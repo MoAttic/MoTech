@@ -39,8 +39,9 @@ int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechVec3 origin, M
     }
     MoTechRayHit local;
     MoTechRayHit *h = hit ? hit : &local;
-    if (!api->raycast(api->self, origin, dir, max_distance, h)) {
-        return 0;
+    int result = api->raycast(api->self, origin, dir, max_distance, h);
+    if (result <= 0) {
+        return result;
     }
     int rc = api->body_impulse(api->self, h->body, motech_vec3_scale(dir, magnitude));
     return rc == MOTECH_OK ? 1 : rc;
