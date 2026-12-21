@@ -70,6 +70,10 @@ MOTECH_BUILD_TESTS, all on by default.
 - tests/ unit tests per module and an end to end fake game mod test,
   including a deterministic reference physics plugin.
 
+## Documentation
+
+Guides live in [docs](docs/Home.md).
+
 ## License
 
 MIT.

@@ -1,0 +1,43 @@
+# GameMod Conformance
+
+A GameMod proves compliance from its own CTest suite. The header is `include/motech/conformance.h`. The library is `motech_conformance`.
+
+## Use
+
+1. The test links `motech_conformance`.
+2. The test boots its engine.
+3. The test calls `motech_conformance_run_all`.
+4. The test fails when the report holds a failure.
+
+`motech_conformance_init` sets up a report with a log callback.
+
+## Checks
+
+Each check records passes and failures in the report.
+
+- `motech_conformance_console` checks the ten console commands.
+- `motech_conformance_engine` checks boot and the GameMod callbacks.
+- `motech_conformance_pack` checks pack layering and canonical assets.
+- `motech_conformance_input` checks action and axis mapping.
+- `motech_conformance_ui` checks 9 slice, anchors and safe zone math.
+- `motech_conformance_physics` checks a Physics plugin table.
+- `motech_conformance_render` checks a Renderer plugin table.
+
+## Requirements
+
+- `motech_conformance` needs every module built.
+- The physics and render checks take the plugin function table the GameMod uses.
+- The pack check takes a `MoTechFs` and a scratch directory.
+
+## Rules
+
+- A GameMod MUST run the full conformance suite in CI.
+- A GameMod MUST NOT skip a failing check.
+- A GameMod MUST NOT patch the engine to pass a check.
+- A new engine contract MUST add a conformance check in the same commit.
+- A conformance check MUST be deterministic and finish in 100 ms.
+
+## Reference
+
+- `tests/test_e2e.c` is the reference fake GameMod.
+- `tests/ref_physics.c` is the reference Physics plugin.
