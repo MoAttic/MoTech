@@ -10,6 +10,7 @@
 #include "motech/fs.h"
 #include "motech/pack.h"
 #include "motech/render.h"
+#include "motech/scene.h"
 #include "motech/ui.h"
 
 static void record(MoTechConformance *r, bool ok, const char *expr, int line) {
@@ -529,6 +530,200 @@ int motech_conformance_render(MoTechConformance *r, const MoTechRendererApi *api
     return verdict(r);
 }
 
+/* Scene. */
+
+/* A floor from -4 to 4 at y = 0, seen from above at height 6 with a 90 degree field of view. */
+static const MoTechSceneVertex scene_floor[4] = {{{-4, 0, -4}, {0, 1, 0}},
+                                                 {{-4, 0, 4}, {0, 1, 0}},
+                                                 {{4, 0, 4}, {0, 1, 0}},
+                                                 {{4, 0, -4}, {0, 1, 0}}};
+/* A thin shadow caster at y = 2 over the middle. */
+static const MoTechSceneVertex scene_blocker[4] = {{{-0.5f, 2, -1}, {0, 1, 0}},
+                                                   {{-0.5f, 2, 1}, {0, 1, 0}},
+                                                   {{0.5f, 2, 1}, {0, 1, 0}},
+                                                   {{0.5f, 2, -1}, {0, 1, 0}}};
+/* An emissive patch over the upper left corner of the floor. */
+static const MoTechSceneVertex scene_patch[4] = {{{-3.5f, 0.5f, -3.5f}, {0, 1, 0}},
+                                                 {{-3.5f, 0.5f, -2.5f}, {0, 1, 0}},
+                                                 {{-2.5f, 0.5f, -2.5f}, {0, 1, 0}},
+                                                 {{-2.5f, 0.5f, -3.5f}, {0, 1, 0}}};
+static const uint32_t scene_quad[6] = {0, 1, 2, 0, 2, 3};
+
+typedef struct SceneCase {
+    float ambient;
+    const MoTechLight *light; /* may be nullptr */
+    bool blocker;
+    bool patch;
+} SceneCase;
+
+static int scene_render(const MoTechSceneApi *api, const SceneCase *c, uint8_t *out) {
+    MoTechSceneMesh floor = {scene_floor, scene_quad, 4, 6, motech_material_default()};
+    MoTechSceneMesh blocker = {scene_blocker, scene_quad, 4, 6, motech_material_default()};
+    MoTechSceneMesh patch = {scene_patch, scene_quad, 4, 6, motech_material_default()};
+    patch.material.base_color = (MoTechVec3){0.0f, 0.0f, 0.0f};
+    patch.material.emissive = (MoTechVec3){1.0f, 0.0f, 0.0f};
+    MoTechSceneGeometry geometry = {&floor, 1};
+    MoTechSceneCamera camera = {{0, 6, 0}, {0, -1, 0}, {0, 0, -1}, 1.5707964f, 0.1f, 100.0f};
+    MoTechSceneEnvironment env = {{c->ambient, c->ambient, c->ambient}, {0.25f, 0.25f, 0.25f}};
+    int bad = 0;
+    bad += failed(api->set_geometry(api->self, &geometry));
+    bad += failed(api->begin_scene(api->self, RENDER_SIZE, RENDER_SIZE));
+    bad += failed(api->set_camera(api->self, &camera));
+    bad += failed(api->set_environment(api->self, &env));
+    if (c->light) {
+        bad += failed(api->submit_light(api->self, c->light));
+    }
+    MoTechSceneInstance inst = {&blocker, motech_mat4_identity(), nullptr};
+    if (c->blocker) {
+        bad += failed(api->submit_instance(api->self, &inst));
+    }
+    if (c->patch) {
+        inst.mesh = &patch;
+        bad += failed(api->submit_instance(api->self, &inst));
+    }
+    bad += failed(api->end_scene(api->self));
+    uint32_t w = 0, h = 0;
+    bad +=
+        failed(api->readback_rgba(api->self, out, (size_t)RENDER_SIZE * RENDER_SIZE * 4u, &w, &h));
+    /* the meshes above live on this stack, so the borrowed map must not outlive them */
+    bad += failed(api->set_geometry(api->self, nullptr));
+    return bad + (w != RENDER_SIZE || h != RENDER_SIZE ? 1 : 0);
+}
+
+/* The green channel stands for the brightness, every probed surface is white or gray. */
+static int shade_at(const uint8_t *buf, uint32_t x, uint32_t y) {
+    return buf[((size_t)y * RENDER_SIZE + x) * 4u + 1u];
+}
+
+int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
+    EXPECT(r, api != nullptr);
+    EXPECT(r, motech_scene_api_complete(api));
+    if (!api || !motech_scene_api_complete(api)) {
+        return verdict(r);
+    }
+
+    /* the evaluator: every light type, attenuation and cones */
+    MoTechLight sun = {MOTECH_LIGHT_DIRECTIONAL,
+                       0,
+                       {0, 0, 0},
+                       {0, -1, 0},
+                       {1, 1, 1},
+                       3.0f,
+                       {0, 0, 0, 0},
+                       0,
+                       0,
+                       {0, 0, 0},
+                       0,
+                       0};
+    MoTechLight bulb = sun;
+    bulb.type = MOTECH_LIGHT_POINT;
+    bulb.position = (MoTechVec3){0, 2, 0};
+    bulb.intensity = 4.0f;
+    bulb.attenuation = motech_attenuation_inverse_square(0.0f);
+    MoTechLight spot = bulb;
+    spot.type = MOTECH_LIGHT_SPOT;
+    spot.inner_cone = 0.2f;
+    spot.outer_cone = 0.5f;
+    MoTechLight panel = bulb;
+    panel.type = MOTECH_LIGHT_AREA;
+    panel.right = (MoTechVec3){1, 0, 0};
+    panel.half_width = 0.5f;
+    panel.half_height = 0.5f;
+    MoTechLightSample s;
+    EXPECT(r, motech_light_valid(&sun) && motech_light_valid(&bulb) && motech_light_valid(&spot) &&
+                  motech_light_valid(&panel));
+    EXPECT(r, motech_light_sample(&sun, (MoTechVec3){5, 0, 5}, &s));
+    EXPECT(r, near_eq(s.to_light.y, 1.0, 1.0e-6) && near_eq(s.radiance.x, 3.0, 1.0e-6));
+    EXPECT(r, motech_light_sample(&bulb, (MoTechVec3){0, 0, 0}, &s));
+    EXPECT(r, near_eq(s.distance, 2.0, 1.0e-5) && near_eq(s.radiance.x, 1.0, 1.0e-5));
+    EXPECT(r, motech_light_sample(&bulb, (MoTechVec3){0, -2, 0}, &s));
+    EXPECT(r, near_eq(s.radiance.x, 0.25, 1.0e-5));
+    EXPECT(r, motech_light_sample(&spot, (MoTechVec3){0, 0, 0}, &s));
+    EXPECT(r, near_eq(s.radiance.x, 1.0, 1.0e-5));
+    EXPECT(r, !motech_light_sample(&spot, (MoTechVec3){3, 0, 0}, &s));
+    EXPECT(r, motech_light_sample(&panel, (MoTechVec3){0, 0, 0}, &s));
+    EXPECT(r, !motech_light_sample(&panel, (MoTechVec3){0, 4, 0}, &s));
+    bulb.flags = MOTECH_LIGHT_DISABLED;
+    EXPECT(r, !motech_light_sample(&bulb, (MoTechVec3){0, 0, 0}, &s));
+    bulb.flags = 0;
+    bulb.intensity = -1.0f;
+    EXPECT(r, !motech_light_valid(&bulb));
+    bulb.intensity = 4.0f;
+    MoTechMaterial m = motech_material_default();
+    MoTechLightSample overhead = {{0, 1, 0}, 1.0f, {1, 1, 1}};
+    MoTechVec3 lit = motech_pbr_shade(&m, (MoTechVec3){0, 1, 0}, (MoTechVec3){0, 1, 0}, &overhead);
+    EXPECT(r, lit.x > 0.3f && near_eq(lit.x, lit.z, 1.0e-6));
+    m.metallic = 1.0f;
+    m.base_color = (MoTechVec3){1, 0, 0};
+    lit = motech_pbr_shade(&m, (MoTechVec3){0, 1, 0}, (MoTechVec3){0, 1, 0}, &overhead);
+    EXPECT(r, lit.x > lit.y * 4.0f);
+
+    /* scene rules: submissions need a scene, a scene needs a camera */
+    EXPECT(r, api->submit_light(api->self, &bulb) != MOTECH_OK);
+    EXPECT(r, api->end_scene(api->self) != MOTECH_OK);
+    EXPECT(r, api->begin_scene(api->self, 0, 8) != MOTECH_OK);
+    EXPECT(r, api->readback_rgba(api->self, nullptr, 0, nullptr, nullptr) != MOTECH_OK);
+
+    uint8_t base[RENDER_SIZE * RENDER_SIZE * 4];
+    uint8_t point[RENDER_SIZE * RENDER_SIZE * 4];
+    uint8_t shadow_on[RENDER_SIZE * RENDER_SIZE * 4];
+    uint8_t shadow_off[RENDER_SIZE * RENDER_SIZE * 4];
+    uint8_t emit[RENDER_SIZE * RENDER_SIZE * 4];
+    uint8_t again[RENDER_SIZE * RENDER_SIZE * 4];
+    MoTechLight sun_shadow = sun;
+    sun_shadow.direction = (MoTechVec3){1, -1, 0};
+    MoTechLight sun_open = sun_shadow;
+    sun_shadow.flags = MOTECH_LIGHT_CAST_SHADOW;
+    SceneCase c_base = {0.1f, nullptr, false, false};
+    SceneCase c_point = {0.1f, &bulb, false, false};
+    SceneCase c_on = {0.1f, &sun_shadow, true, false};
+    SceneCase c_off = {0.1f, &sun_open, true, false};
+    SceneCase c_emit = {0.0f, nullptr, false, true};
+    EXPECT(r, scene_render(api, &c_base, base) == 0);
+    EXPECT(r, scene_render(api, &c_point, point) == 0);
+    EXPECT(r, scene_render(api, &c_on, shadow_on) == 0);
+    EXPECT(r, scene_render(api, &c_off, shadow_off) == 0);
+    EXPECT(r, scene_render(api, &c_emit, emit) == 0);
+
+    /* the background, ambient only and emission without any light */
+    EXPECT(r, pixel_is(base, 0, 0, (MoTechColor){128, 128, 128, 255}, 3));
+    EXPECT(r, shade_at(base, 16, 16) > shade_at(emit, 16, 16) + 20);
+    EXPECT(r, pixel_is(emit, 16, 16, (MoTechColor){0, 0, 0, 255}, 2));
+    EXPECT(r, pixel_is(emit, 7, 7, (MoTechColor){255, 0, 0, 255}, 2));
+    /* a point light falls off with distance and never darkens the ambient */
+    EXPECT(r, shade_at(point, 16, 16) > shade_at(base, 16, 16) + 40);
+    EXPECT(r, shade_at(point, 16, 16) > shade_at(point, 7, 16) + 30);
+    EXPECT(r, shade_at(point, 7, 16) >= shade_at(base, 7, 16));
+    /* a shadow flag darkens what the blocker hides and nothing else */
+    EXPECT(r, shade_at(shadow_off, 21, 16) > shade_at(base, 21, 16) + 20);
+    EXPECT(r, abs(shade_at(shadow_on, 21, 16) - shade_at(base, 21, 16)) <= 2);
+    EXPECT(r, abs(shade_at(shadow_on, 10, 16) - shade_at(shadow_off, 10, 16)) <= 1);
+    EXPECT(r, shade_at(shadow_on, 10, 16) > shade_at(base, 10, 16) + 20);
+    /* the same submission gives the same pixels */
+    EXPECT(r, scene_render(api, &c_point, again) == 0);
+    EXPECT(r, motech_render_hash(point, sizeof(point)) == motech_render_hash(again, sizeof(again)));
+
+    /* bad input is refused, the scene stays open and can still finish */
+    EXPECT(r, api->begin_scene(api->self, 8, 8) == MOTECH_OK);
+    EXPECT(r, api->begin_scene(api->self, 8, 8) != MOTECH_OK);
+    EXPECT(r, api->end_scene(api->self) != MOTECH_OK);
+    MoTechLight negative = bulb;
+    negative.intensity = -1.0f;
+    EXPECT(r, api->submit_light(api->self, &negative) != MOTECH_OK);
+    EXPECT(r, api->submit_instance(api->self, nullptr) != MOTECH_OK);
+    MoTechSceneInstance no_mesh = {nullptr, motech_mat4_identity(), nullptr};
+    EXPECT(r, api->submit_instance(api->self, &no_mesh) != MOTECH_OK);
+    MoTechSceneCamera flat = {{0, 1, 0}, {0, 0, 0}, {0, 1, 0}, 1.0f, 0.1f, 10.0f};
+    EXPECT(r, api->set_camera(api->self, &flat) != MOTECH_OK);
+    MoTechSceneCamera good = {{0, 1, 0}, {0, 0, 1}, {0, 1, 0}, 1.0f, 0.1f, 10.0f};
+    EXPECT(r, api->set_camera(api->self, &good) == MOTECH_OK);
+    EXPECT(r, api->end_scene(api->self) == MOTECH_OK);
+    uint32_t w = 0, h = 0;
+    EXPECT(r, api->readback_rgba(api->self, nullptr, 0, &w, &h) == MOTECH_ERR_FULL);
+    EXPECT(r, w == 8 && h == 8);
+    return verdict(r);
+}
+
 /* Audio. */
 
 static bool silent(const int16_t *buf, size_t count) {
@@ -793,6 +988,13 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
         }
         motech_soft_mixer_destroy(soft);
         motech_cvar_registry_destroy(own);
+    }
+    /* Scene: the software reference, there is no scene plugin kind yet */
+    MoTechSoftScene *scene = motech_soft_scene_create();
+    EXPECT(r, scene != nullptr);
+    if (scene) {
+        (void)motech_conformance_scene(r, motech_soft_scene_api(scene));
+        motech_soft_scene_destroy(scene);
     }
     (void)motech_conformance_config(r, engine);
     return verdict(r);

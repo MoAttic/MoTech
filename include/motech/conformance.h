@@ -7,6 +7,7 @@
 #include "motech/engine.h"
 #include "motech/physics.h"
 #include "motech/render.h"
+#include "motech/scene.h"
 #include "motech/status.h"
 
 /*
@@ -54,6 +55,13 @@ int motech_conformance_physics(MoTechConformance *report, const MoTechPhysicsApi
  */
 int motech_conformance_render(MoTechConformance *report, const MoTechRendererApi *api);
 /*
+ * Scene plugin hook: complete table, the light evaluator for every light type,
+ * scene rules, ambient, emission, point light falloff, shadow flags, determinism
+ * and refused input. It probes pixels well inside shapes, so a GPU backend can
+ * pass too.
+ */
+int motech_conformance_scene(MoTechConformance *report, const MoTechSceneApi *api);
+/*
  * Audio plugin hook: complete table, play, loop, stop, gain, voice ends and
  * invalid input. With `cvars` it also checks that s_volume and s_musicvolume
  * exist, are archived and scale the output. `cvars` may be nullptr.
@@ -71,7 +79,7 @@ int motech_conformance_config(MoTechConformance *report, MoTechEngine *engine);
 /*
  * Runs everything. Physics, Renderer and Audio run when the engine holds that
  * plugin. Renderer and Audio fall back to the built in software reference, so
- * they never count as skipped.
+ * they never count as skipped. Scene always runs the software reference.
  */
 int motech_conformance_run_all(MoTechConformance *report, MoTechEngine *engine,
                                const char *scratch_dir);

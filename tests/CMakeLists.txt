@@ -35,6 +35,7 @@ if(TARGET motech_conformance)
   # These tests also run the conformance checks, so they need every module.
   set(MOTECH_TEST_LIBS motech)
   motech_test(test_render)
+  motech_test(test_scene)
   motech_test(test_audio)
   motech_test(test_config)
   motech_test(test_e2e ref_physics.c)

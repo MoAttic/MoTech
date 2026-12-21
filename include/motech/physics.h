@@ -5,10 +5,7 @@
 #include <stdint.h>
 
 #include "motech/status.h"
-
-typedef struct MoTechVec3 {
-    float x, y, z;
-} MoTechVec3;
+#include "motech/vec3.h"
 
 typedef uint32_t MoTechBodyId;    /* 0 is invalid */
 typedef uint32_t MoTechRagdollId; /* 0 is invalid */
@@ -69,24 +66,6 @@ typedef struct MoTechPhysicsApi {
     /* Looks up the body of a bone by name. Returns 0 when missing. */
     MoTechBodyId (*ragdoll_bone)(void *self, MoTechRagdollId ragdoll, const char *bone);
 } MoTechPhysicsApi;
-
-static inline MoTechVec3 motech_vec3(float x, float y, float z) {
-    MoTechVec3 v = {x, y, z};
-    return v;
-}
-static inline MoTechVec3 motech_vec3_add(MoTechVec3 a, MoTechVec3 b) {
-    return motech_vec3(a.x + b.x, a.y + b.y, a.z + b.z);
-}
-static inline MoTechVec3 motech_vec3_scale(MoTechVec3 a, float s) {
-    return motech_vec3(a.x * s, a.y * s, a.z * s);
-}
-static inline float motech_vec3_dot(MoTechVec3 a, MoTechVec3 b) {
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-float motech_vec3_length(MoTechVec3 a);
-/* A zero vector stays zero. */
-MoTechVec3 motech_vec3_normalize(MoTechVec3 a);
 
 /* Checks parents, bone names (unique, non empty) and joint count. */
 int motech_ragdoll_validate(const MoTechRagdollDesc *desc);

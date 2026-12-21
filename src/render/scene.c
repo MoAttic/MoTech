@@ -1,0 +1,837 @@
+#include "motech/scene.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+constexpr float PI_F = 3.14159265358979f;
+constexpr float FAR_DISTANCE = 1.0e30f;
+constexpr float MIN_ROUGHNESS = 0.04f;
+constexpr float SHADOW_BIAS = 2.0e-3f;
+constexpr float SHADOW_EPSILON = 1.0e-4f;
+constexpr float MIN_ATTENUATION_DENOM = 1.0e-4f;
+constexpr uint32_t MAX_DIMENSION = 4096;
+constexpr uint32_t MAX_MESHES = 1u << 16;
+constexpr size_t MAX_TRIANGLES = (size_t)1 << 20;
+
+/* Vectors and matrices. */
+
+MoTechMat4 motech_mat4_identity(void) {
+    MoTechMat4 r = {{0}};
+    r.m[0] = 1.0f;
+    r.m[5] = 1.0f;
+    r.m[10] = 1.0f;
+    r.m[15] = 1.0f;
+    return r;
+}
+
+MoTechMat4 motech_mat4_translation(MoTechVec3 offset) {
+    MoTechMat4 r = motech_mat4_identity();
+    r.m[12] = offset.x;
+    r.m[13] = offset.y;
+    r.m[14] = offset.z;
+    return r;
+}
+
+MoTechMat4 motech_mat4_scaling(MoTechVec3 factors) {
+    MoTechMat4 r = motech_mat4_identity();
+    r.m[0] = factors.x;
+    r.m[5] = factors.y;
+    r.m[10] = factors.z;
+    return r;
+}
+
+MoTechMat4 motech_mat4_rotation_y(float radians) {
+    MoTechMat4 r = motech_mat4_identity();
+    float c = cosf(radians);
+    float s = sinf(radians);
+    r.m[0] = c;
+    r.m[2] = -s;
+    r.m[8] = s;
+    r.m[10] = c;
+    return r;
+}
+
+MoTechMat4 motech_mat4_mul(const MoTechMat4 *a, const MoTechMat4 *b) {
+    MoTechMat4 r = {{0}};
+    for (size_t col = 0; col < 4; col++) {
+        for (size_t row = 0; row < 4; row++) {
+            float sum = 0.0f;
+            for (size_t k = 0; k < 4; k++) {
+                sum += a->m[k * 4 + row] * b->m[col * 4 + k];
+            }
+            r.m[col * 4 + row] = sum;
+        }
+    }
+    return r;
+}
+
+MoTechVec3 motech_mat4_point(const MoTechMat4 *m, MoTechVec3 p) {
+    return (MoTechVec3){m->m[0] * p.x + m->m[4] * p.y + m->m[8] * p.z + m->m[12],
+                        m->m[1] * p.x + m->m[5] * p.y + m->m[9] * p.z + m->m[13],
+                        m->m[2] * p.x + m->m[6] * p.y + m->m[10] * p.z + m->m[14]};
+}
+
+MoTechVec3 motech_mat4_direction(const MoTechMat4 *m, MoTechVec3 d) {
+    return (MoTechVec3){m->m[0] * d.x + m->m[4] * d.y + m->m[8] * d.z,
+                        m->m[1] * d.x + m->m[5] * d.y + m->m[9] * d.z,
+                        m->m[2] * d.x + m->m[6] * d.y + m->m[10] * d.z};
+}
+
+static float clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static float maxf(float a, float b) {
+    return a > b ? a : b;
+}
+
+static bool finite3(MoTechVec3 v) {
+    return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
+}
+
+static bool nonneg3(MoTechVec3 v) {
+    return finite3(v) && v.x >= 0.0f && v.y >= 0.0f && v.z >= 0.0f;
+}
+
+static bool in_unit(float v) {
+    return isfinite(v) && v >= 0.0f && v <= 1.0f;
+}
+
+/* Materials. */
+
+MoTechMaterial motech_material_default(void) {
+    MoTechMaterial m = {{1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, {0.0f, 0.0f, 0.0f}, 1.0f, 0};
+    m.flags = MOTECH_SURFACE_DEFAULT;
+    return m;
+}
+
+bool motech_material_valid(const MoTechMaterial *m) {
+    return m && nonneg3(m->base_color) && m->base_color.x <= 1.0f && m->base_color.y <= 1.0f &&
+           m->base_color.z <= 1.0f && in_unit(m->metallic) && in_unit(m->roughness) &&
+           nonneg3(m->emissive) && in_unit(m->opacity);
+}
+
+/* Lights. */
+
+MoTechAttenuation motech_attenuation_inverse_square(float range) {
+    return (MoTechAttenuation){0.0f, 0.0f, 1.0f, range};
+}
+
+static bool attenuation_valid(const MoTechAttenuation *a) {
+    return isfinite(a->constant) && isfinite(a->linear) && isfinite(a->quadratic) &&
+           isfinite(a->range) && a->constant >= 0.0f && a->linear >= 0.0f && a->quadratic >= 0.0f &&
+           a->range >= 0.0f && (a->constant + a->linear + a->quadratic) > 0.0f;
+}
+
+/* The rectangle's up axis, perpendicular to both the normal and `right`. */
+static MoTechVec3 area_up(const MoTechLight *l, MoTechVec3 normal, MoTechVec3 *right) {
+    MoTechVec3 r =
+        motech_vec3_sub(l->right, motech_vec3_scale(normal, motech_vec3_dot(l->right, normal)));
+    *right = motech_vec3_normalize(r);
+    return motech_vec3_cross(normal, *right);
+}
+
+bool motech_light_valid(const MoTechLight *l) {
+    if (!l || (int)l->type < MOTECH_LIGHT_DIRECTIONAL || (int)l->type > MOTECH_LIGHT_AREA ||
+        !nonneg3(l->color) || !isfinite(l->intensity) || l->intensity < 0.0f ||
+        !finite3(l->position) || !finite3(l->direction) || !finite3(l->right)) {
+        return false;
+    }
+    if (l->type == MOTECH_LIGHT_DIRECTIONAL) {
+        return motech_vec3_length(l->direction) > 1.0e-6f;
+    }
+    if (!attenuation_valid(&l->attenuation)) {
+        return false;
+    }
+    if (l->type == MOTECH_LIGHT_POINT) {
+        return true;
+    }
+    MoTechVec3 n = motech_vec3_normalize(l->direction);
+    if (!(motech_vec3_length(n) > 0.5f)) {
+        return false;
+    }
+    if (l->type == MOTECH_LIGHT_SPOT) {
+        return isfinite(l->inner_cone) && isfinite(l->outer_cone) && l->inner_cone >= 0.0f &&
+               l->inner_cone <= l->outer_cone && l->outer_cone <= PI_F * 0.5f;
+    }
+    MoTechVec3 r;
+    (void)area_up(l, n, &r);
+    return isfinite(l->half_width) && isfinite(l->half_height) && l->half_width >= 0.0f &&
+           l->half_height >= 0.0f && motech_vec3_length(r) > 0.5f;
+}
+
+static float attenuate(const MoTechAttenuation *a, float d) {
+    float denom = maxf(a->constant + a->linear * d + a->quadratic * d * d, MIN_ATTENUATION_DENOM);
+    float att = 1.0f / denom;
+    if (a->range > 0.0f) {
+        if (d >= a->range) {
+            return 0.0f;
+        }
+        float x = d / a->range;
+        float x2 = x * x;
+        float window = 1.0f - x2 * x2;
+        att *= window * window;
+    }
+    return att;
+}
+
+bool motech_light_sample(const MoTechLight *l, MoTechVec3 point, MoTechLightSample *out) {
+    if (!l || !out || (l->flags & MOTECH_LIGHT_DISABLED) != 0) {
+        return false;
+    }
+    MoTechVec3 base = motech_vec3_scale(l->color, l->intensity);
+    if (l->type == MOTECH_LIGHT_DIRECTIONAL) {
+        MoTechVec3 to = motech_vec3_scale(motech_vec3_normalize(l->direction), -1.0f);
+        if (!(motech_vec3_length(to) > 0.5f)) {
+            return false;
+        }
+        *out = (MoTechLightSample){to, FAR_DISTANCE, base};
+        return true;
+    }
+    MoTechVec3 source = l->position;
+    MoTechVec3 axis = motech_vec3_normalize(l->direction);
+    float scale = 1.0f;
+    if (l->type == MOTECH_LIGHT_AREA) {
+        MoTechVec3 right;
+        MoTechVec3 up = area_up(l, axis, &right);
+        MoTechVec3 rel = motech_vec3_sub(point, l->position);
+        if (!(motech_vec3_dot(rel, axis) > 0.0f)) {
+            return false; /* behind the emitting side */
+        }
+        float a = clampf(motech_vec3_dot(rel, right), -l->half_width, l->half_width);
+        float b = clampf(motech_vec3_dot(rel, up), -l->half_height, l->half_height);
+        source = motech_vec3_add(
+            l->position, motech_vec3_add(motech_vec3_scale(right, a), motech_vec3_scale(up, b)));
+    }
+    MoTechVec3 delta = motech_vec3_sub(source, point);
+    float dist = motech_vec3_length(delta);
+    if (!isfinite(dist) || !(dist > 1.0e-6f)) {
+        return false;
+    }
+    MoTechVec3 to = motech_vec3_scale(delta, 1.0f / dist);
+    float emitted = -motech_vec3_dot(axis, to); /* cosine from the light axis */
+    if (l->type == MOTECH_LIGHT_SPOT) {
+        float outer = cosf(l->outer_cone);
+        float inner = cosf(l->inner_cone);
+        if (!(emitted > outer)) {
+            return false;
+        }
+        float t = inner - outer > 1.0e-6f ? clampf((emitted - outer) / (inner - outer), 0.0f, 1.0f)
+                                          : 1.0f;
+        scale = t * t * (3.0f - 2.0f * t);
+    } else if (l->type == MOTECH_LIGHT_AREA) {
+        scale = clampf(emitted, 0.0f, 1.0f);
+    }
+    float att = attenuate(&l->attenuation, dist) * scale;
+    if (!(att > 0.0f)) {
+        return false;
+    }
+    *out = (MoTechLightSample){to, dist, motech_vec3_scale(base, att)};
+    return true;
+}
+
+/* PBR. */
+
+static float geometry_schlick(float x, float k) {
+    return x / (x * (1.0f - k) + k);
+}
+
+MoTechVec3 motech_pbr_shade(const MoTechMaterial *m, MoTechVec3 n, MoTechVec3 v,
+                            const MoTechLightSample *s) {
+    MoTechVec3 zero = {0.0f, 0.0f, 0.0f};
+    if (!m || !s) {
+        return zero;
+    }
+    float ndl = motech_vec3_dot(n, s->to_light);
+    if (!(ndl > 0.0f)) {
+        return zero;
+    }
+    MoTechVec3 h = motech_vec3_normalize(motech_vec3_add(v, s->to_light));
+    if (!(motech_vec3_length(h) > 0.5f)) {
+        h = n;
+    }
+    float ndv = maxf(motech_vec3_dot(n, v), 1.0e-4f);
+    float ndh = maxf(motech_vec3_dot(n, h), 0.0f);
+    float vdh = maxf(motech_vec3_dot(v, h), 0.0f);
+    float rough = maxf(m->roughness, MIN_ROUGHNESS);
+    float a = rough * rough;
+    float a2 = a * a;
+    float denom = ndh * ndh * (a2 - 1.0f) + 1.0f;
+    float dist = a2 / (PI_F * denom * denom);
+    float k = (rough + 1.0f) * (rough + 1.0f) * 0.125f;
+    float geo = geometry_schlick(ndl, k) * geometry_schlick(ndv, k);
+    float fw = 1.0f - vdh;
+    float fw2 = fw * fw;
+    float fresnel_weight = fw2 * fw2 * fw;
+    float lin[3];
+    const float base[3] = {m->base_color.x, m->base_color.y, m->base_color.z};
+    const float rad[3] = {s->radiance.x, s->radiance.y, s->radiance.z};
+    for (size_t i = 0; i < 3; i++) {
+        float f0 = 0.04f * (1.0f - m->metallic) + base[i] * m->metallic;
+        float f = f0 + (1.0f - f0) * fresnel_weight;
+        float spec = dist * geo * f / (4.0f * ndv * ndl);
+        float diffuse = (1.0f - f) * (1.0f - m->metallic) * base[i] / PI_F;
+        lin[i] = maxf((diffuse + spec) * rad[i] * ndl, 0.0f);
+    }
+    return (MoTechVec3){lin[0], lin[1], lin[2]};
+}
+
+/* Scene state. */
+
+typedef struct SceneTri {
+    MoTechVec3 p[3];
+    MoTechVec3 n[3];
+    const MoTechMaterial *material;
+} SceneTri;
+
+struct MoTechSoftScene {
+    MoTechSceneApi api;
+    uint8_t *pixels;
+    float *color;
+    float *depth;
+    size_t buffer_pixels; /* capacity in pixels of all three buffers */
+    SceneTri *tris;
+    size_t tri_capacity;
+    uint32_t width;
+    uint32_t height;
+    bool in_scene;
+    bool have_frame;
+    bool have_camera;
+    MoTechSceneCamera camera;
+    MoTechSceneEnvironment environment;
+    MoTechSceneGeometry geometry;
+    uint32_t light_count;
+    uint32_t instance_count;
+    MoTechLight lights[MOTECH_SCENE_MAX_LIGHTS];
+    MoTechSceneInstance instances[MOTECH_SCENE_MAX_INSTANCES];
+};
+
+static size_t mesh_triangles(const MoTechSceneMesh *mesh) {
+    return (mesh->indices ? mesh->index_count : mesh->vertex_count) / 3u;
+}
+
+static bool mesh_valid(const MoTechSceneMesh *mesh) {
+    if (!mesh || (mesh->vertex_count > 0 && !mesh->vertices) ||
+        !motech_material_valid(&mesh->material)) {
+        return false;
+    }
+    uint32_t count = mesh->indices ? mesh->index_count : mesh->vertex_count;
+    if (count % 3u != 0) {
+        return false;
+    }
+    if (mesh->indices) {
+        for (uint32_t i = 0; i < count; i++) {
+            if (mesh->indices[i] >= mesh->vertex_count) {
+                return false;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < mesh->vertex_count; i++) {
+        if (!finite3(mesh->vertices[i].position) || !finite3(mesh->vertices[i].normal)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int ss_set_geometry(void *self, const MoTechSceneGeometry *geo) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || s->in_scene) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!geo) {
+        s->geometry = (MoTechSceneGeometry){nullptr, 0};
+        return MOTECH_OK;
+    }
+    if (geo->mesh_count > MAX_MESHES || (geo->mesh_count > 0 && !geo->meshes)) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t total = 0;
+    for (uint32_t i = 0; i < geo->mesh_count; i++) {
+        if (!mesh_valid(&geo->meshes[i])) {
+            return MOTECH_ERR_INVALID;
+        }
+        total += mesh_triangles(&geo->meshes[i]);
+        if (total > MAX_TRIANGLES) {
+            return MOTECH_ERR_FULL;
+        }
+    }
+    s->geometry = *geo;
+    return MOTECH_OK;
+}
+
+static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || s->in_scene || width == 0 || height == 0 || width > MAX_DIMENSION ||
+        height > MAX_DIMENSION) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t need = (size_t)width * height;
+    if (need > s->buffer_pixels) {
+        uint8_t *p = (uint8_t *)realloc(s->pixels, need * 4u);
+        if (!p) {
+            return MOTECH_ERR_NOMEM;
+        }
+        s->pixels = p;
+        float *c = (float *)realloc(s->color, need * 3u * sizeof(float));
+        if (!c) {
+            return MOTECH_ERR_NOMEM;
+        }
+        s->color = c;
+        float *d = (float *)realloc(s->depth, need * sizeof(float));
+        if (!d) {
+            return MOTECH_ERR_NOMEM;
+        }
+        s->depth = d;
+        s->buffer_pixels = need;
+    }
+    s->width = width;
+    s->height = height;
+    s->light_count = 0;
+    s->instance_count = 0;
+    s->have_camera = false;
+    s->environment = (MoTechSceneEnvironment){{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    s->in_scene = true;
+    return MOTECH_OK;
+}
+
+static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || !s->in_scene || !cam || !finite3(cam->position) || !finite3(cam->forward) ||
+        !finite3(cam->up) || !isfinite(cam->fov_y) || !(cam->fov_y > 0.0f) ||
+        !(cam->fov_y < PI_F) || !isfinite(cam->near_plane) || !(cam->near_plane > 0.0f) ||
+        !isfinite(cam->far_plane) || !(cam->far_plane > cam->near_plane)) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechVec3 f = motech_vec3_normalize(cam->forward);
+    MoTechVec3 r = motech_vec3_normalize(motech_vec3_cross(f, cam->up));
+    if (!(motech_vec3_length(f) > 0.5f) || !(motech_vec3_length(r) > 0.5f)) {
+        return MOTECH_ERR_INVALID;
+    }
+    s->camera = *cam;
+    s->have_camera = true;
+    return MOTECH_OK;
+}
+
+static int ss_set_environment(void *self, const MoTechSceneEnvironment *env) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || !s->in_scene || !env || !nonneg3(env->ambient) || !nonneg3(env->background)) {
+        return MOTECH_ERR_INVALID;
+    }
+    s->environment = *env;
+    return MOTECH_OK;
+}
+
+static int ss_submit_light(void *self, const MoTechLight *light) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || !s->in_scene || !motech_light_valid(light)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (s->light_count >= MOTECH_SCENE_MAX_LIGHTS) {
+        return MOTECH_ERR_FULL;
+    }
+    s->lights[s->light_count++] = *light;
+    return MOTECH_OK;
+}
+
+static int ss_submit_instance(void *self, const MoTechSceneInstance *inst) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || !s->in_scene || !inst || !mesh_valid(inst->mesh) ||
+        (inst->material_override && !motech_material_valid(inst->material_override))) {
+        return MOTECH_ERR_INVALID;
+    }
+    for (size_t i = 0; i < 16; i++) {
+        if (!isfinite(inst->transform.m[i])) {
+            return MOTECH_ERR_INVALID;
+        }
+    }
+    if (s->instance_count >= MOTECH_SCENE_MAX_INSTANCES) {
+        return MOTECH_ERR_FULL;
+    }
+    s->instances[s->instance_count++] = *inst;
+    return MOTECH_OK;
+}
+
+/* Triangles in world space, static map first and instances after it in submission order. */
+static int build_triangles(MoTechSoftScene *s, size_t *count_out) {
+    size_t count = 0;
+    for (uint32_t i = 0; i < s->geometry.mesh_count; i++) {
+        count += mesh_triangles(&s->geometry.meshes[i]);
+    }
+    for (uint32_t i = 0; i < s->instance_count; i++) {
+        count += mesh_triangles(s->instances[i].mesh);
+    }
+    if (count > MAX_TRIANGLES) {
+        return MOTECH_ERR_FULL;
+    }
+    if (count > s->tri_capacity) {
+        SceneTri *t = (SceneTri *)realloc(s->tris, count * sizeof(SceneTri));
+        if (!t) {
+            return MOTECH_ERR_NOMEM;
+        }
+        s->tris = t;
+        s->tri_capacity = count;
+    }
+    size_t at = 0;
+    uint32_t total = s->geometry.mesh_count + s->instance_count;
+    for (uint32_t m = 0; m < total; m++) {
+        bool is_instance = m >= s->geometry.mesh_count;
+        const MoTechSceneInstance *inst =
+            is_instance ? &s->instances[m - s->geometry.mesh_count] : nullptr;
+        const MoTechSceneMesh *mesh = is_instance ? inst->mesh : &s->geometry.meshes[m];
+        const MoTechMaterial *mat =
+            inst && inst->material_override ? inst->material_override : &mesh->material;
+        MoTechMat4 identity = motech_mat4_identity();
+        const MoTechMat4 *xf = inst ? &inst->transform : &identity;
+        size_t tri_count = mesh_triangles(mesh);
+        for (size_t t = 0; t < tri_count; t++) {
+            SceneTri *out = &s->tris[at++];
+            for (size_t k = 0; k < 3; k++) {
+                size_t idx = mesh->indices ? mesh->indices[t * 3 + k] : t * 3 + k;
+                const MoTechSceneVertex *vtx = &mesh->vertices[idx];
+                out->p[k] = motech_mat4_point(xf, vtx->position);
+                out->n[k] = motech_vec3_normalize(motech_mat4_direction(xf, vtx->normal));
+            }
+            out->material = mat;
+        }
+    }
+    *count_out = at;
+    return MOTECH_OK;
+}
+
+/* Fraction of the light that reaches `origin` along `dir` for `dist`, from 0 to 1. */
+static float shadow_transmittance(const SceneTri *tris, size_t count, MoTechVec3 origin,
+                                  MoTechVec3 dir, float dist) {
+    float visible = 1.0f;
+    for (size_t i = 0; i < count; i++) {
+        const SceneTri *t = &tris[i];
+        if ((t->material->flags & MOTECH_SURFACE_CAST_SHADOW) == 0 ||
+            !(t->material->opacity > 0.0f)) {
+            continue;
+        }
+        MoTechVec3 e1 = motech_vec3_sub(t->p[1], t->p[0]);
+        MoTechVec3 e2 = motech_vec3_sub(t->p[2], t->p[0]);
+        MoTechVec3 pv = motech_vec3_cross(dir, e2);
+        float det = motech_vec3_dot(e1, pv);
+        if (fabsf(det) < 1.0e-12f) {
+            continue;
+        }
+        float inv = 1.0f / det;
+        MoTechVec3 tv = motech_vec3_sub(origin, t->p[0]);
+        float u = motech_vec3_dot(tv, pv) * inv;
+        if (u < 0.0f || u > 1.0f) {
+            continue;
+        }
+        MoTechVec3 qv = motech_vec3_cross(tv, e1);
+        float v = motech_vec3_dot(dir, qv) * inv;
+        if (v < 0.0f || u + v > 1.0f) {
+            continue;
+        }
+        float hit = motech_vec3_dot(e2, qv) * inv;
+        if (hit > SHADOW_EPSILON && hit < dist - SHADOW_EPSILON) {
+            visible *= 1.0f - t->material->opacity;
+            if (visible <= 0.001f) {
+                return 0.0f;
+            }
+        }
+    }
+    return visible;
+}
+
+static MoTechVec3 shade_point(const MoTechSoftScene *s, size_t tri_count, const MoTechMaterial *mat,
+                              MoTechVec3 p, MoTechVec3 n, MoTechVec3 view) {
+    MoTechVec3 out = {mat->emissive.x + s->environment.ambient.x * mat->base_color.x,
+                      mat->emissive.y + s->environment.ambient.y * mat->base_color.y,
+                      mat->emissive.z + s->environment.ambient.z * mat->base_color.z};
+    for (uint32_t i = 0; i < s->light_count; i++) {
+        const MoTechLight *light = &s->lights[i];
+        MoTechLightSample sample;
+        if (!motech_light_sample(light, p, &sample) ||
+            !(motech_vec3_dot(n, sample.to_light) > 0.0f)) {
+            continue;
+        }
+        if ((light->flags & MOTECH_LIGHT_CAST_SHADOW) != 0 &&
+            (mat->flags & MOTECH_SURFACE_RECEIVE_SHADOW) != 0) {
+            MoTechVec3 origin = motech_vec3_add(p, motech_vec3_scale(n, SHADOW_BIAS));
+            float vis =
+                shadow_transmittance(s->tris, tri_count, origin, sample.to_light, sample.distance);
+            sample.radiance = motech_vec3_scale(sample.radiance, vis);
+        }
+        out = motech_vec3_add(out, motech_pbr_shade(mat, n, view, &sample));
+    }
+    return out;
+}
+
+/* A vertex in camera space with the attributes the shader needs. */
+typedef struct CamVertex {
+    float x, y, z; /* z is the distance along the view direction */
+    MoTechVec3 world;
+    MoTechVec3 normal;
+} CamVertex;
+
+typedef struct Projection {
+    MoTechVec3 eye, right, up, forward;
+    float scale_x, scale_y; /* pixels per unit of x / z and y / z */
+    float half_w, half_h;
+} Projection;
+
+static CamVertex lerp_vertex(const CamVertex *a, const CamVertex *b, float t) {
+    CamVertex r;
+    r.x = a->x + (b->x - a->x) * t;
+    r.y = a->y + (b->y - a->y) * t;
+    r.z = a->z + (b->z - a->z) * t;
+    r.world = motech_vec3_add(a->world, motech_vec3_scale(motech_vec3_sub(b->world, a->world), t));
+    r.normal =
+        motech_vec3_add(a->normal, motech_vec3_scale(motech_vec3_sub(b->normal, a->normal), t));
+    return r;
+}
+
+typedef struct ScreenPoint {
+    float x, y;
+} ScreenPoint;
+
+static float edge_fn(ScreenPoint a, ScreenPoint b, float px, float py) {
+    return (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+}
+
+static MoTechVec3 attr3(const CamVertex *v, const float w[3], float z, bool use_normal) {
+    MoTechVec3 sum = {0.0f, 0.0f, 0.0f};
+    for (size_t i = 0; i < 3; i++) {
+        MoTechVec3 a = use_normal ? v[i].normal : v[i].world;
+        sum = motech_vec3_add(sum, motech_vec3_scale(a, w[i] / v[i].z));
+    }
+    return motech_vec3_scale(sum, z);
+}
+
+static void draw_clipped(MoTechSoftScene *s, const Projection *pr, size_t tri_count,
+                         const SceneTri *tri, const CamVertex v[3], bool flip, MoTechVec3 face) {
+    ScreenPoint sp[3];
+    for (size_t i = 0; i < 3; i++) {
+        sp[i].x = pr->half_w + v[i].x / v[i].z * pr->scale_x;
+        sp[i].y = pr->half_h - v[i].y / v[i].z * pr->scale_y;
+        if (!isfinite(sp[i].x) || !isfinite(sp[i].y)) {
+            return;
+        }
+    }
+    float area = edge_fn(sp[0], sp[1], sp[2].x, sp[2].y);
+    if (!(fabsf(area) > 1.0e-6f)) {
+        return;
+    }
+    float inv_area = 1.0f / area;
+    float fw = (float)s->width, fh = (float)s->height;
+    float minx = clampf(floorf(fminf(sp[0].x, fminf(sp[1].x, sp[2].x))), 0.0f, fw);
+    float maxx = clampf(ceilf(fmaxf(sp[0].x, fmaxf(sp[1].x, sp[2].x))), 0.0f, fw);
+    float miny = clampf(floorf(fminf(sp[0].y, fminf(sp[1].y, sp[2].y))), 0.0f, fh);
+    float maxy = clampf(ceilf(fmaxf(sp[0].y, fmaxf(sp[1].y, sp[2].y))), 0.0f, fh);
+    const MoTechMaterial *mat = tri->material;
+    bool owns[3];
+    for (size_t i = 0; i < 3; i++) {
+        ScreenPoint a = sp[(i + 1) % 3];
+        ScreenPoint b = sp[(i + 2) % 3];
+        if (area < 0.0f) {
+            ScreenPoint t = a;
+            a = b;
+            b = t;
+        }
+        owns[i] = b.y < a.y || (b.y == a.y && b.x > a.x);
+    }
+    for (uint32_t y = (uint32_t)miny; y < (uint32_t)maxy; y++) {
+        float py = (float)y + 0.5f;
+        for (uint32_t x = (uint32_t)minx; x < (uint32_t)maxx; x++) {
+            float px = (float)x + 0.5f;
+            float w[3] = {edge_fn(sp[1], sp[2], px, py) * inv_area,
+                          edge_fn(sp[2], sp[0], px, py) * inv_area,
+                          edge_fn(sp[0], sp[1], px, py) * inv_area};
+            /* a pixel center on a shared edge belongs to one of the two triangles only */
+            if (!(w[0] > 0.0f || (w[0] == 0.0f && owns[0])) ||
+                !(w[1] > 0.0f || (w[1] == 0.0f && owns[1])) ||
+                !(w[2] > 0.0f || (w[2] == 0.0f && owns[2]))) {
+                continue;
+            }
+            float inv_z = w[0] / v[0].z + w[1] / v[1].z + w[2] / v[2].z;
+            float z = 1.0f / inv_z;
+            size_t at = (size_t)y * s->width + x;
+            if (!(z < s->depth[at]) || z > s->camera.far_plane) {
+                continue;
+            }
+            MoTechVec3 p = attr3(v, w, z, false);
+            MoTechVec3 n = motech_vec3_normalize(attr3(v, w, z, true));
+            if (flip) {
+                n = motech_vec3_scale(n, -1.0f);
+            }
+            if (!(motech_vec3_length(n) > 0.5f)) {
+                n = face;
+            }
+            MoTechVec3 view = motech_vec3_normalize(motech_vec3_sub(pr->eye, p));
+            MoTechVec3 c = shade_point(s, tri_count, mat, p, n, view);
+            float *dst = &s->color[at * 3u];
+            if (mat->opacity >= 1.0f) {
+                dst[0] = c.x;
+                dst[1] = c.y;
+                dst[2] = c.z;
+                s->depth[at] = z;
+            } else {
+                float a = mat->opacity;
+                dst[0] += (c.x - dst[0]) * a;
+                dst[1] += (c.y - dst[1]) * a;
+                dst[2] += (c.z - dst[2]) * a;
+            }
+        }
+    }
+}
+
+static void draw_triangle(MoTechSoftScene *s, const Projection *pr, size_t tri_count,
+                          const SceneTri *tri) {
+    MoTechVec3 gn = motech_vec3_cross(motech_vec3_sub(tri->p[1], tri->p[0]),
+                                      motech_vec3_sub(tri->p[2], tri->p[0]));
+    bool front = motech_vec3_dot(gn, motech_vec3_sub(pr->eye, tri->p[0])) > 0.0f;
+    if (!front && (tri->material->flags & MOTECH_SURFACE_DOUBLE_SIDED) == 0) {
+        return;
+    }
+    MoTechVec3 face = motech_vec3_normalize(gn);
+    if (!front) {
+        face = motech_vec3_scale(face, -1.0f);
+    }
+    CamVertex cv[3];
+    for (size_t i = 0; i < 3; i++) {
+        MoTechVec3 d = motech_vec3_sub(tri->p[i], pr->eye);
+        cv[i] = (CamVertex){motech_vec3_dot(d, pr->right), motech_vec3_dot(d, pr->up),
+                            motech_vec3_dot(d, pr->forward), tri->p[i], tri->n[i]};
+    }
+    /* clip against the near plane, a triangle becomes a polygon of at most four corners */
+    CamVertex poly[6];
+    size_t n = 0;
+    float near_plane = s->camera.near_plane;
+    for (size_t i = 0; i < 3; i++) {
+        const CamVertex *cur = &cv[i];
+        const CamVertex *nxt = &cv[(i + 1) % 3];
+        bool in_cur = cur->z >= near_plane;
+        bool in_nxt = nxt->z >= near_plane;
+        if (in_cur) {
+            poly[n++] = *cur;
+        }
+        if (in_cur != in_nxt) {
+            poly[n++] = lerp_vertex(cur, nxt, (near_plane - cur->z) / (nxt->z - cur->z));
+        }
+    }
+    for (size_t i = 1; i + 1 < n; i++) {
+        CamVertex corner[3] = {poly[0], poly[i], poly[i + 1]};
+        draw_clipped(s, pr, tri_count, tri, corner, !front, face);
+    }
+}
+
+static uint8_t encode(float linear) {
+    float v = linear > 0.0f ? sqrtf(clampf(linear, 0.0f, 1.0f)) : 0.0f;
+    return (uint8_t)(v * 255.0f + 0.5f);
+}
+
+static int ss_end_scene(void *self) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || !s->in_scene || !s->have_camera) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t tri_count = 0;
+    int rc = build_triangles(s, &tri_count);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    size_t pixels = (size_t)s->width * s->height;
+    for (size_t i = 0; i < pixels; i++) {
+        s->color[i * 3u] = s->environment.background.x;
+        s->color[i * 3u + 1u] = s->environment.background.y;
+        s->color[i * 3u + 2u] = s->environment.background.z;
+        s->depth[i] = FAR_DISTANCE;
+    }
+    Projection pr;
+    pr.eye = s->camera.position;
+    pr.forward = motech_vec3_normalize(s->camera.forward);
+    pr.right = motech_vec3_normalize(motech_vec3_cross(pr.forward, s->camera.up));
+    pr.up = motech_vec3_cross(pr.right, pr.forward);
+    float th = tanf(s->camera.fov_y * 0.5f);
+    float aspect = (float)s->width / (float)s->height;
+    pr.half_w = (float)s->width * 0.5f;
+    pr.half_h = (float)s->height * 0.5f;
+    pr.scale_y = pr.half_h / th;
+    pr.scale_x = pr.half_w / (th * aspect);
+    for (size_t i = 0; i < tri_count; i++) {
+        draw_triangle(s, &pr, tri_count, &s->tris[i]);
+    }
+    for (size_t i = 0; i < pixels; i++) {
+        s->pixels[i * 4u] = encode(s->color[i * 3u]);
+        s->pixels[i * 4u + 1u] = encode(s->color[i * 3u + 1u]);
+        s->pixels[i * 4u + 2u] = encode(s->color[i * 3u + 2u]);
+        s->pixels[i * 4u + 3u] = 255;
+    }
+    s->in_scene = false;
+    s->have_frame = true;
+    return MOTECH_OK;
+}
+
+static int ss_readback(void *self, uint8_t *out, size_t capacity, uint32_t *width,
+                       uint32_t *height) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || !s->have_frame || s->in_scene) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (width) {
+        *width = s->width;
+    }
+    if (height) {
+        *height = s->height;
+    }
+    size_t need = (size_t)s->width * s->height * 4u;
+    if (!out || capacity < need) {
+        return MOTECH_ERR_FULL;
+    }
+    memcpy(out, s->pixels, need);
+    return MOTECH_OK;
+}
+
+bool motech_scene_api_complete(const MoTechSceneApi *a) {
+    return a && a->set_geometry && a->begin_scene && a->set_camera && a->set_environment &&
+           a->submit_light && a->submit_instance && a->end_scene && a->readback_rgba;
+}
+
+MoTechSoftScene *motech_soft_scene_create(void) {
+    MoTechSoftScene *s = (MoTechSoftScene *)calloc(1, sizeof(MoTechSoftScene));
+    if (!s) {
+        return nullptr;
+    }
+    s->api = (MoTechSceneApi){s,
+                              ss_set_geometry,
+                              ss_begin_scene,
+                              ss_set_camera,
+                              ss_set_environment,
+                              ss_submit_light,
+                              ss_submit_instance,
+                              ss_end_scene,
+                              ss_readback};
+    return s;
+}
+
+void motech_soft_scene_destroy(MoTechSoftScene *s) {
+    if (s) {
+        free(s->pixels);
+        free(s->color);
+        free(s->depth);
+        free(s->tris);
+        free(s);
+    }
+}
+
+const MoTechSceneApi *motech_soft_scene_api(const MoTechSoftScene *s) {
+    return s ? &s->api : nullptr;
+}
+
+int motech_soft_scene_present(const MoTechSoftScene *s, const MoTechRendererApi *renderer) {
+    if (!s || !s->have_frame || s->in_scene || !motech_renderer_api_complete(renderer)) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechImage image = {s->width, s->height, s->pixels};
+    MoTechQuad quad = {{0.0f, 0.0f, (float)s->width, (float)s->height},
+                       {0.0f, 0.0f, 0.0f, 0.0f},
+                       &image,
+                       {255, 255, 255, 255}};
+    return renderer->draw_quad(renderer->self, &quad);
+}

@@ -3,15 +3,6 @@
 #include <math.h>
 #include <string.h>
 
-float motech_vec3_length(MoTechVec3 a) {
-    return sqrtf(motech_vec3_dot(a, a));
-}
-
-MoTechVec3 motech_vec3_normalize(MoTechVec3 a) {
-    float len = motech_vec3_length(a);
-    return len > 0.0f ? motech_vec3_scale(a, 1.0f / len) : motech_vec3(0.0f, 0.0f, 0.0f);
-}
-
 int motech_ragdoll_validate(const MoTechRagdollDesc *desc) {
     if (!desc || !desc->joints || desc->joint_count == 0 ||
         desc->joint_count > MOTECH_RAGDOLL_MAX_JOINTS) {
