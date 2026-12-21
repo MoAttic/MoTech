@@ -1,0 +1,265 @@
+#include "check.h"
+#include "motech/input.h"
+
+enum { KEY_W = 17, KEY_S = 31, KEY_SPACE = 57, PAD_A = 0, PAD_LX = 0, PAD_TRIGGER = 4 };
+
+static MoTechInputSource src(uint32_t device, uint32_t type, uint32_t code) {
+    MoTechInputSource s = {device, type, code};
+    return s;
+}
+
+static MoTechInputEvent button(uint32_t device, uint32_t code, float value) {
+    MoTechInputEvent e = {MOTECH_INPUT_BUTTON, device, code, value, 0, 0};
+    return e;
+}
+
+static MoTechInputEvent analog(uint32_t device, uint32_t code, float value) {
+    MoTechInputEvent e = {MOTECH_INPUT_AXIS, device, code, value, 0, 0};
+    return e;
+}
+
+static MoTechInputEvent motion(float dx, float dy) {
+    MoTechInputEvent e = {MOTECH_INPUT_MOTION, MOTECH_DEVICE_MOUSE, 0, 0, dx, dy};
+    return e;
+}
+
+static void test_actions(void) {
+    MoTechInputMap *m = motech_input_create();
+    CHECK(m != NULL);
+    int jump = motech_input_define_action(m, "jump");
+    CHECK(jump >= 0);
+    CHECK_EQ(motech_input_define_action(m, "jump"), jump);
+    CHECK_EQ(motech_input_find_action(m, "jump"), jump);
+    CHECK_EQ(motech_input_find_action(m, "nope"), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_input_define_action(m, ""), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_input_define_action(NULL, "x"), MOTECH_ERR_INVALID);
+
+    /* two sources for one action */
+    CHECK_EQ(motech_input_bind_action(m, jump,
+                                      src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_SPACE)),
+             MOTECH_OK);
+    CHECK_EQ(
+        motech_input_bind_action(m, jump, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_BUTTON, PAD_A)),
+        MOTECH_OK);
+    CHECK_EQ(
+        motech_input_bind_action(m, jump, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_BUTTON, PAD_A)),
+        MOTECH_ERR_EXISTS);
+    CHECK_EQ(motech_input_bind_action(m, jump, src(0, MOTECH_INPUT_BUTTON, 1)), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_input_bind_action(m, jump, src(MOTECH_DEVICE_MOUSE, MOTECH_INPUT_MOTION, 0)),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_input_bind_action(m, 55, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, 1)),
+             MOTECH_ERR_INVALID);
+
+    CHECK(!motech_input_action_down(m, jump));
+    motech_input_begin_frame(m);
+    MoTechInputEvent e = button(MOTECH_DEVICE_KEYBOARD, KEY_SPACE, 1);
+    motech_input_handle_event(m, &e);
+    CHECK(motech_input_action_down(m, jump));
+    CHECK(motech_input_action_pressed(m, jump));
+    CHECK(!motech_input_action_released(m, jump));
+
+    /* edges last one frame, the level stays */
+    motech_input_begin_frame(m);
+    CHECK(motech_input_action_down(m, jump));
+    CHECK(!motech_input_action_pressed(m, jump));
+
+    /* a second source keeps the action down */
+    e = button(MOTECH_DEVICE_GAMEPAD, PAD_A, 1);
+    motech_input_handle_event(m, &e);
+    CHECK(!motech_input_action_pressed(m, jump)); /* already down */
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_SPACE, 0);
+    motech_input_handle_event(m, &e);
+    CHECK(motech_input_action_down(m, jump));
+    CHECK(!motech_input_action_released(m, jump));
+    e = button(MOTECH_DEVICE_GAMEPAD, PAD_A, 0);
+    motech_input_handle_event(m, &e);
+    CHECK(!motech_input_action_down(m, jump));
+    CHECK(motech_input_action_released(m, jump));
+
+    /* events of other devices, types and codes do nothing */
+    motech_input_begin_frame(m);
+    e = button(MOTECH_DEVICE_MOUSE, KEY_SPACE, 1);
+    motech_input_handle_event(m, &e);
+    e = analog(MOTECH_DEVICE_KEYBOARD, KEY_SPACE, 1);
+    motech_input_handle_event(m, &e);
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1);
+    motech_input_handle_event(m, &e);
+    CHECK(!motech_input_action_down(m, jump));
+
+    /* an analog trigger acts as a button past half travel */
+    int fire = motech_input_define_action(m, "fire");
+    motech_input_bind_action(m, fire, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, PAD_TRIGGER));
+    e = analog(MOTECH_DEVICE_GAMEPAD, PAD_TRIGGER, 0.3f);
+    motech_input_handle_event(m, &e);
+    CHECK(!motech_input_action_down(m, fire));
+    e = analog(MOTECH_DEVICE_GAMEPAD, PAD_TRIGGER, 0.8f);
+    motech_input_handle_event(m, &e);
+    CHECK(motech_input_action_down(m, fire));
+
+    /* rebinding replaces every old source */
+    CHECK_EQ(motech_input_rebind_action(m, jump,
+                                        src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_W)),
+             MOTECH_OK);
+    motech_input_begin_frame(m);
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_SPACE, 1);
+    motech_input_handle_event(m, &e);
+    CHECK(!motech_input_action_down(m, jump));
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1);
+    motech_input_handle_event(m, &e);
+    CHECK(motech_input_action_down(m, jump));
+
+    /* clearing a held action releases it */
+    motech_input_begin_frame(m);
+    CHECK_EQ(motech_input_clear_action(m, jump), MOTECH_OK);
+    CHECK(!motech_input_action_down(m, jump));
+    CHECK(motech_input_action_released(m, jump));
+    CHECK_EQ(motech_input_clear_action(m, 60), MOTECH_ERR_INVALID);
+
+    /* out of range ids are inert */
+    CHECK(!motech_input_action_down(m, -1));
+    CHECK(!motech_input_action_down(m, 999));
+    CHECK(!motech_input_action_pressed(m, 40));
+
+    /* the binding cap */
+    int many = motech_input_define_action(m, "many");
+    for (uint32_t i = 0; i < MOTECH_INPUT_MAX_BINDINGS; i++) {
+        CHECK_EQ(motech_input_bind_action(
+                     m, many, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, 100 + i)),
+                 MOTECH_OK);
+    }
+    CHECK_EQ(
+        motech_input_bind_action(m, many, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, 500)),
+        MOTECH_ERR_FULL);
+
+    /* the action cap */
+    int last = 0;
+    for (int i = 0; i < MOTECH_INPUT_MAX_ACTIONS; i++) {
+        char n[16];
+        snprintf(n, sizeof(n), "a%d", i);
+        last = motech_input_define_action(m, n);
+        if (last < 0) {
+            break;
+        }
+    }
+    CHECK_EQ(last, MOTECH_ERR_FULL);
+    motech_input_destroy(m);
+}
+
+static void test_axes(void) {
+    MoTechInputMap *m = motech_input_create();
+    int move = motech_input_define_axis(m, "move", 1);
+    int look = motech_input_define_axis(m, "look_x", 0);
+    CHECK(move >= 0 && look >= 0 && move != look);
+    CHECK_EQ(motech_input_define_axis(m, "move", 0), move);
+    CHECK_EQ(motech_input_find_axis(m, "look_x"), look);
+    CHECK_EQ(motech_input_find_axis(m, "nope"), MOTECH_ERR_NOT_FOUND);
+
+    /* keys form an axis, a stick adds to it, the total clamps */
+    CHECK_EQ(motech_input_bind_axis(
+                 m, move, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_W), 1.0f, 0),
+             MOTECH_OK);
+    CHECK_EQ(motech_input_bind_axis(
+                 m, move, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_S), -1.0f, 0),
+             MOTECH_OK);
+    CHECK_EQ(motech_input_bind_axis(m, move, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, PAD_LX),
+                                    1.0f, 0.2f),
+             MOTECH_OK);
+    CHECK_EQ(motech_input_bind_axis(m, move, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, PAD_LX),
+                                    1.0f, 0.2f),
+             MOTECH_ERR_EXISTS);
+    CHECK_EQ(
+        motech_input_bind_axis(m, move, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, 9), NAN, 0),
+        MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_input_bind_axis(m, move, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, 9), 1.0f,
+                                    -1.0f),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(
+        motech_input_bind_axis(m, 30, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, 9), 1.0f, 0),
+        MOTECH_ERR_INVALID);
+
+    CHECK_NEAR(motech_input_axis_value(m, move), 0.0, 1e-6);
+    MoTechInputEvent e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), 1.0, 1e-6);
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_S, 1);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), 0.0, 1e-6); /* opposing keys cancel */
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 0);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), -1.0, 1e-6);
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_S, 0);
+    motech_input_handle_event(m, &e);
+
+    /* a hard dead zone and no smoothing: values pass through untouched */
+    e = analog(MOTECH_DEVICE_GAMEPAD, PAD_LX, 0.15f);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), 0.0, 1e-6);
+    e = analog(MOTECH_DEVICE_GAMEPAD, PAD_LX, 0.25f);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), 0.25, 1e-6);
+    e = analog(MOTECH_DEVICE_GAMEPAD, PAD_LX, -0.6f);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), -0.6, 1e-6);
+    e = analog(MOTECH_DEVICE_GAMEPAD, PAD_LX, 0.0f);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), 0.0, 1e-6); /* instant return, no decay */
+
+    /* sum clamps to the unit range */
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1);
+    motech_input_handle_event(m, &e);
+    e = analog(MOTECH_DEVICE_GAMEPAD, PAD_LX, 0.9f);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), 1.0, 1e-6);
+
+    /* raw mouse motion adds up per frame and is scaled only by the binding */
+    CHECK_EQ(motech_input_bind_axis(
+                 m, look, src(MOTECH_DEVICE_MOUSE, MOTECH_INPUT_MOTION, MOTECH_MOTION_X), 0.5f, 0),
+             MOTECH_OK);
+    int look_y = motech_input_define_axis(m, "look_y", 0);
+    CHECK_EQ(motech_input_bind_axis(m, look_y,
+                                    src(MOTECH_DEVICE_MOUSE, MOTECH_INPUT_MOTION, MOTECH_MOTION_Y),
+                                    -1.0f, 0),
+             MOTECH_OK);
+    motech_input_begin_frame(m);
+    e = motion(10, 4);
+    motech_input_handle_event(m, &e);
+    e = motion(30, -2);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, look), 20.0, 1e-6); /* beyond one, no clamp */
+    CHECK_NEAR(motech_input_axis_value(m, look_y), -2.0, 1e-6);
+    motech_input_begin_frame(m);
+    CHECK_NEAR(motech_input_axis_value(m, look), 0.0, 1e-6);
+    CHECK_NEAR(motech_input_axis_value(m, look_y), 0.0, 1e-6);
+    /* a tiny delta is never dropped */
+    e = motion(0.001f, 0);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, look), 0.0005, 1e-6);
+
+    /* button state survives the frame reset */
+    motech_input_begin_frame(m);
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1);
+    motech_input_handle_event(m, &e);
+    motech_input_begin_frame(m);
+    CHECK_NEAR(motech_input_axis_value(m, move), 1.0, 1e-6);
+
+    /* rebinding swaps the sources */
+    CHECK_EQ(motech_input_rebind_axis(
+                 m, move, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_SPACE), 2.0f, 0),
+             MOTECH_OK);
+    CHECK_NEAR(motech_input_axis_value(m, move), 0.0, 1e-6);
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_SPACE, 1);
+    motech_input_handle_event(m, &e);
+    CHECK_NEAR(motech_input_axis_value(m, move), 1.0, 1e-6); /* 2.0 clamped */
+    CHECK_EQ(motech_input_clear_axis(m, move), MOTECH_OK);
+    CHECK_NEAR(motech_input_axis_value(m, move), 0.0, 1e-6);
+    CHECK_EQ(motech_input_clear_axis(m, 31), MOTECH_ERR_INVALID);
+    CHECK_NEAR(motech_input_axis_value(m, -1), 0.0, 1e-6);
+
+    motech_input_destroy(m);
+}
+
+int main(void) {
+    test_actions();
+    test_axes();
+    return test_finish();
+}

@@ -1,0 +1,122 @@
+#include "check.h"
+#include "motech/cvar.h"
+
+static void count_visit(void *user, const MoTechCvar *cv) {
+    (void)cv;
+    (*(int *)user)++;
+}
+
+static void order_visit(void *user, const MoTechCvar *cv) {
+    strcat((char *)user, cv->name);
+}
+
+int main(void) {
+    CHECK(motech_cvar_name_valid("r_mode"));
+    CHECK(motech_cvar_name_valid("net.rate9"));
+    CHECK(!motech_cvar_name_valid(""));
+    CHECK(!motech_cvar_name_valid(NULL));
+    CHECK(!motech_cvar_name_valid("bad name"));
+    CHECK(!motech_cvar_name_valid("semi;colon"));
+
+    MoTechCvarRegistry *reg = motech_cvar_registry_create();
+    CHECK(reg != NULL);
+    CHECK_EQ(motech_cvar_count(reg), 0u);
+
+    const MoTechCvar *a = motech_cvar_register(reg, "alpha", "12", MOTECH_CVAR_ARCHIVE);
+    CHECK(a != NULL);
+    if (!a) {
+        return 1;
+    }
+    CHECK_STR(a->name, "alpha");
+    CHECK_STR(a->string, "12");
+    CHECK_STR(a->reset, "12");
+    CHECK_EQ(a->integer, 12);
+    CHECK_NEAR(a->value, 12.0, 1e-6);
+    CHECK_EQ(a->flags, (uint32_t)MOTECH_CVAR_ARCHIVE);
+    CHECK_EQ(a->modified, 0);
+
+    /* numbers */
+    motech_cvar_register(reg, "ratio", "0.25", 0);
+    CHECK_NEAR(motech_cvar_find(reg, "ratio")->value, 0.25, 1e-6);
+    CHECK_EQ(motech_cvar_find(reg, "ratio")->integer, 0);
+    motech_cvar_register(reg, "text", "hello", 0);
+    CHECK_EQ(motech_cvar_find(reg, "text")->integer, 0);
+    motech_cvar_register(reg, "neg", "-7", 0);
+    CHECK_EQ(motech_cvar_find(reg, "neg")->integer, -7);
+    motech_cvar_register(reg, "huge", "99999999999999", 0);
+    CHECK_EQ(motech_cvar_find(reg, "huge")->integer, INT32_MAX);
+
+    /* set keeps the pointer stable and tracks modification */
+    CHECK_EQ(motech_cvar_set(reg, "alpha", "20"), MOTECH_OK);
+    CHECK(motech_cvar_find(reg, "alpha") == a);
+    CHECK_STR(a->string, "20");
+    CHECK_EQ(a->integer, 20);
+    CHECK_EQ(a->modified, 1);
+    CHECK_STR(a->reset, "12");
+    motech_cvar_clear_modified(reg, "alpha");
+    CHECK_EQ(a->modified, 0);
+    CHECK_EQ(motech_cvar_set(reg, "alpha", "20"), MOTECH_OK);
+    CHECK_EQ(a->modified, 0); /* same value is not a change */
+
+    /* names ignore case */
+    CHECK(motech_cvar_find(reg, "ALPHA") == a);
+    CHECK_EQ(motech_cvar_set(reg, "AlPhA", "21"), MOTECH_OK);
+    CHECK_EQ(a->integer, 21);
+
+    /* reset */
+    CHECK_EQ(motech_cvar_reset(reg, "alpha"), MOTECH_OK);
+    CHECK_STR(a->string, "12");
+
+    /* re register keeps value, merges flags, updates default */
+    motech_cvar_set(reg, "alpha", "30");
+    const MoTechCvar *again = motech_cvar_register(reg, "alpha", "5", MOTECH_CVAR_READONLY);
+    CHECK(again == a);
+    CHECK_STR(a->string, "30");
+    CHECK_STR(a->reset, "5");
+    CHECK_EQ(a->flags, (uint32_t)(MOTECH_CVAR_ARCHIVE | MOTECH_CVAR_READONLY));
+    CHECK_EQ(motech_cvar_count(reg), 5u);
+
+    /* read only refuses set and reset but not force */
+    CHECK_EQ(motech_cvar_set(reg, "alpha", "1"), MOTECH_ERR_READONLY);
+    CHECK_EQ(motech_cvar_reset(reg, "alpha"), MOTECH_ERR_READONLY);
+    CHECK_STR(a->string, "30");
+    CHECK_EQ(motech_cvar_set_force(reg, "alpha", "1"), MOTECH_OK);
+    CHECK_STR(a->string, "1");
+
+    /* errors */
+    CHECK_EQ(motech_cvar_set(reg, "missing", "1"), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_cvar_reset(reg, "missing"), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_cvar_set(reg, "ratio", NULL), MOTECH_ERR_INVALID);
+    CHECK(motech_cvar_find(reg, "missing") == NULL);
+    CHECK(motech_cvar_find(reg, NULL) == NULL);
+    CHECK(motech_cvar_register(reg, "bad name", "1", 0) == NULL);
+    CHECK(motech_cvar_register(reg, "ok", NULL, 0) == NULL);
+    CHECK(motech_cvar_register(NULL, "ok", "1", 0) == NULL);
+
+    /* pointers survive growth */
+    for (int i = 0; i < 100; i++) {
+        char n[16];
+        snprintf(n, sizeof(n), "grow%d", i);
+        motech_cvar_register(reg, n, "0", 0);
+    }
+    CHECK(motech_cvar_find(reg, "alpha") == a);
+    CHECK_STR(a->string, "1");
+    CHECK_EQ(motech_cvar_count(reg), 105u);
+
+    int visited = 0;
+    motech_cvar_each(reg, count_visit, &visited);
+    CHECK_EQ(visited, 105);
+    motech_cvar_registry_destroy(reg);
+
+    /* iteration follows registration order */
+    reg = motech_cvar_registry_create();
+    char order[32] = "";
+    motech_cvar_register(reg, "c", "0", 0);
+    motech_cvar_register(reg, "a", "0", 0);
+    motech_cvar_register(reg, "b", "0", 0);
+    motech_cvar_each(reg, order_visit, order);
+    CHECK_STR(order, "cab");
+    motech_cvar_registry_destroy(reg);
+
+    return test_finish();
+}
