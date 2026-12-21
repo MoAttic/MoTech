@@ -25,10 +25,10 @@ static void test_ragdoll_validate(void) {
     MoTechRagdollDesc d = {ok, 4};
     CHECK_EQ(motech_ragdoll_validate(&d), MOTECH_OK);
 
-    CHECK_EQ(motech_ragdoll_validate(NULL), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ragdoll_validate(nullptr), MOTECH_ERR_INVALID);
     MoTechRagdollDesc empty = {ok, 0};
     CHECK_EQ(motech_ragdoll_validate(&empty), MOTECH_ERR_INVALID);
-    MoTechRagdollDesc nojoints = {NULL, 2};
+    MoTechRagdollDesc nojoints = {nullptr, 2};
     CHECK_EQ(motech_ragdoll_validate(&nojoints), MOTECH_ERR_INVALID);
 
     MoTechRagdollJoint dup[] = {{"hips", -1, b}, {"hips", 0, b}};
@@ -89,7 +89,7 @@ static void test_world(void) {
     CHECK_EQ(api.body_create(api.self, &box), 0u); /* unsupported shape */
     MoTechBodyDesc flat = sphere(0, 0, 0, 0, 1);
     CHECK_EQ(api.body_create(api.self, &flat), 0u);
-    CHECK_EQ(api.body_create(api.self, NULL), 0u);
+    CHECK_EQ(api.body_create(api.self, nullptr), 0u);
 
     api.set_gravity(api.self, motech_vec3(0, -10, 0));
     for (int i = 0; i < 4; i++) {
@@ -191,17 +191,17 @@ static void test_ragdoll_and_hit(void) {
 
     /* misses and bad input */
     CHECK_EQ(motech_physics_hit_impulse(&api, motech_vec3(-10, 50, 0), motech_vec3(1, 0, 0), 50, 8,
-                                        NULL),
+                                        nullptr),
              0);
-    CHECK_EQ(
-        motech_physics_hit_impulse(&api, motech_vec3(-10, 2, 0), motech_vec3(0, 0, 0), 50, 8, NULL),
-        MOTECH_ERR_INVALID);
-    CHECK_EQ(
-        motech_physics_hit_impulse(NULL, motech_vec3(0, 0, 0), motech_vec3(1, 0, 0), 5, 1, NULL),
-        MOTECH_ERR_INVALID);
-    CHECK_EQ(
-        motech_physics_hit_impulse(&api, motech_vec3(-10, 1, 0), motech_vec3(1, 0, 0), 50, 8, NULL),
-        1); /* hit without a result struct */
+    CHECK_EQ(motech_physics_hit_impulse(&api, motech_vec3(-10, 2, 0), motech_vec3(0, 0, 0), 50, 8,
+                                        nullptr),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_physics_hit_impulse(nullptr, motech_vec3(0, 0, 0), motech_vec3(1, 0, 0), 5, 1,
+                                        nullptr),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_physics_hit_impulse(&api, motech_vec3(-10, 1, 0), motech_vec3(1, 0, 0), 50, 8,
+                                        nullptr),
+             1); /* hit without a result struct */
 
     /* invalid skeletons are refused, destroy frees every bone */
     MoTechRagdollJoint bad[] = {{"a", 0, sphere(0, 0, 0, 1, 1)}};

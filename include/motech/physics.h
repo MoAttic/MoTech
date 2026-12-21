@@ -6,8 +6,6 @@
 
 #include "motech/status.h"
 
-MOTECH_EXTERN_C_BEGIN
-
 typedef struct MoTechVec3 {
     float x, y, z;
 } MoTechVec3;
@@ -100,7 +98,5 @@ int motech_ragdoll_validate(const MoTechRagdollDesc *desc);
  */
 int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechVec3 origin, MoTechVec3 direction,
                                float max_distance, float magnitude, MoTechRayHit *hit);
-
-MOTECH_EXTERN_C_END
 
 #endif

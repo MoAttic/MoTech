@@ -5,8 +5,6 @@
 
 #include "motech/status.h"
 
-MOTECH_EXTERN_C_BEGIN
-
 /*
  * Canonical editable pack layout. Every file is plain, editable data:
  *   images (png)   audio (wav)   music (mid)   data (json)
@@ -32,8 +30,8 @@ typedef struct MoTechPackApi {
     void (*release)(void *self, void *data);
 } MoTechPackApi;
 
-int motech_pack_name_valid(const char *name);
-int motech_pack_path_valid(const char *path);
+bool motech_pack_name_valid(const char *name);
+bool motech_pack_path_valid(const char *path);
 const char *motech_pack_asset_dir(MoTechAssetKind kind);
 MoTechAssetKind motech_pack_classify(const char *path);
 
@@ -57,7 +55,7 @@ const char *motech_vfs_layer_name(const MoTechVfs *vfs, size_t layer);
 /* Finds the winning layer for `path` and writes its full file path when `out` is set. */
 int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t out_size,
                        size_t *layer);
-int motech_vfs_exists(const MoTechVfs *vfs, const char *path);
+bool motech_vfs_exists(const MoTechVfs *vfs, const char *path);
 /* Reads the winning file. The buffer has one extra NUL byte. Free with motech_vfs_free. */
 int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t *size);
 void motech_vfs_free(void *data);
@@ -73,7 +71,5 @@ int motech_vfs_validate(const MoTechVfs *vfs, MoTechVfsReportFn report, void *us
 
 /* Exposes the vfs as a Pack plugin table. The vfs must outlive the table. */
 void motech_vfs_pack_api(MoTechVfs *vfs, MoTechPackApi *out);
-
-MOTECH_EXTERN_C_END
 
 #endif

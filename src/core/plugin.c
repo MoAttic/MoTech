@@ -37,12 +37,16 @@ const char *motech_status_name(int status) {
         return "full";
     case MOTECH_ERR_READONLY:
         return "read only";
+    case MOTECH_ERR_CONTRACT:
+        return "contract violated";
+    case MOTECH_ERR_CONSOLE:
+        return "console missing";
     default:
         return "unknown";
     }
 }
 
-int motech_abi_compatible(uint32_t host, uint32_t plugin) {
+bool motech_abi_compatible(uint32_t host, uint32_t plugin) {
     return MOTECH_ABI_VERSION_MAJOR(host) == MOTECH_ABI_VERSION_MAJOR(plugin) &&
            MOTECH_ABI_VERSION_MINOR(plugin) <= MOTECH_ABI_VERSION_MINOR(host);
 }
@@ -112,7 +116,7 @@ int motech_plugin_unregister(MoTechPluginRegistry *registry, uint32_t kind) {
 const MoTechPluginInfo *motech_plugin_find(const MoTechPluginRegistry *registry, uint32_t kind) {
     if (!registry || kind == MOTECH_PLUGIN_NONE || kind >= MOTECH_PLUGIN_KIND_COUNT ||
         !registry->slots[kind].used) {
-        return NULL;
+        return nullptr;
     }
     return &registry->slots[kind].info;
 }

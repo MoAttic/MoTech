@@ -30,7 +30,7 @@ struct RefWorld {
 };
 
 static Body *body_at(RefWorld *w, MoTechBodyId id) {
-    return id >= 1 && id <= MAX_BODIES && w->bodies[id - 1].used ? &w->bodies[id - 1] : NULL;
+    return id >= 1 && id <= MAX_BODIES && w->bodies[id - 1].used ? &w->bodies[id - 1] : nullptr;
 }
 
 static void ref_set_gravity(void *self, MoTechVec3 g) {

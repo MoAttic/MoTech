@@ -31,11 +31,22 @@ static void say(MoTechConsole *con, void *user, int argc, const char *const *arg
     motech_console_print(con, "said");
 }
 
+static int script_reader([[maybe_unused]] void *user, const char *path, char **text) {
+    if (strcmp(path, "data/a.cfg") == 0) {
+        *text = strdup("echo from script");
+    } else if (strcmp(path, "data/loop.cfg") == 0) {
+        *text = strdup("exec data/loop.cfg");
+    } else {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    return *text ? MOTECH_OK : MOTECH_ERR_NOMEM;
+}
+
 int main(void) {
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
     MoTechConsole *con = motech_console_create(cvars);
-    CHECK(con != NULL);
-    CHECK(motech_console_create(NULL) == NULL);
+    CHECK(con != nullptr);
+    CHECK(motech_console_create(nullptr) == nullptr);
     Capture cap;
     memset(&cap, 0, sizeof(cap));
     motech_console_set_output(con, on_output, &cap);
@@ -44,11 +55,11 @@ int main(void) {
     CHECK_EQ(motech_console_register(con, "rec", record, &cap, "records"), MOTECH_OK);
     CHECK_EQ(motech_console_register(con, "REC", record, &cap, ""), MOTECH_ERR_EXISTS);
     CHECK_EQ(motech_console_register(con, "bad name", record, &cap, ""), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_console_register(con, "nofn", NULL, &cap, ""), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_console_register(con, "nofn", nullptr, &cap, ""), MOTECH_ERR_INVALID);
     CHECK(motech_console_has_command(con, "Rec"));
     CHECK_STR(motech_console_help(con, "rec"), "records");
-    CHECK(motech_console_help(con, "nothing") == NULL);
-    CHECK_EQ(motech_console_command_count(con), 3u); /* set, echo, rec */
+    CHECK(motech_console_help(con, "nothing") == nullptr);
+    CHECK_EQ(motech_console_command_count(con), 11u); /* ten built ins and rec */
 
     CHECK_EQ(motech_console_exec(con, "rec one two"), MOTECH_OK);
     CHECK_EQ(cap.calls, 1);
@@ -88,12 +99,12 @@ int main(void) {
     CHECK_EQ(motech_cvar_find(cvars, "volume")->integer, 9);
     cap.text[0] = 0;
     motech_console_exec(con, "set volume");
-    CHECK(strstr(cap.text, "usage") != NULL);
+    CHECK(strstr(cap.text, "usage") != nullptr);
 
     /* a cvar name alone prints, with a value sets */
     cap.text[0] = 0;
     CHECK_EQ(motech_console_exec(con, "VOLUME"), MOTECH_OK);
-    CHECK(strstr(cap.text, "\"volume\" is \"9\"") != NULL);
+    CHECK(strstr(cap.text, "\"volume\" is \"9\"") != nullptr);
     CHECK_EQ(motech_console_exec(con, "volume 3"), MOTECH_OK);
     CHECK_EQ(motech_cvar_find(cvars, "volume")->integer, 3);
 
@@ -102,17 +113,17 @@ int main(void) {
     cap.text[0] = 0;
     CHECK_EQ(motech_console_exec(con, "locked 2"), MOTECH_ERR_READONLY);
     CHECK_STR(motech_cvar_find(cvars, "locked")->string, "1");
-    CHECK(strstr(cap.text, "read only") != NULL);
+    CHECK(strstr(cap.text, "read only") != nullptr);
 
     /* unknown names report, later statements still run, first error is returned */
     cap.text[0] = 0;
     cap.calls = 0;
     CHECK_EQ(motech_console_exec(con, "nosuch; rec ok; locked 5"), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(cap.calls, 1);
-    CHECK(strstr(cap.text, "unknown command \"nosuch\"") != NULL);
+    CHECK(strstr(cap.text, "unknown command \"nosuch\"") != nullptr);
 
     /* a command may print through the console */
-    motech_console_register(con, "say", say, NULL, NULL);
+    motech_console_register(con, "say", say, nullptr, nullptr);
     cap.text[0] = 0;
     motech_console_exec(con, "say");
     CHECK_STR(cap.text, "said\n");
@@ -128,13 +139,64 @@ int main(void) {
     for (int i = 0; i < 40; i++) {
         char n[16];
         snprintf(n, sizeof(n), "cmd%d", i);
-        CHECK_EQ(motech_console_register(con, n, record, &cap, NULL), MOTECH_OK);
+        CHECK_EQ(motech_console_register(con, n, record, &cap, nullptr), MOTECH_OK);
     }
     cap.calls = 0;
     CHECK_EQ(motech_console_exec(con, "cmd39"), MOTECH_OK);
     CHECK_EQ(cap.calls, 1);
 
-    CHECK_EQ(motech_console_exec(con, NULL), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_console_exec(con, nullptr), MOTECH_ERR_INVALID);
+
+    /* built ins: from here on read the log ring instead of the sink */
+    motech_console_set_output(con, nullptr, nullptr);
+    CHECK(motech_console_is_complete(con));
+    motech_console_log_clear(con);
+    CHECK_EQ(motech_console_exec(con, "set vol 5; get vol"), MOTECH_OK);
+    CHECK_STR(motech_console_log_line(con, 0), "vol = 5");
+    CHECK_EQ(motech_console_log_count(con), 1u);
+    CHECK_EQ(motech_console_exec(con, "toggle vol; toggle vol"), MOTECH_OK);
+    CHECK_EQ(motech_cvar_find(cvars, "vol")->integer, 1);
+    CHECK_EQ(motech_console_exec(con, "help get"), MOTECH_OK);
+    CHECK(strncmp(motech_console_log_line(con, motech_console_log_count(con) - 1), "get:", 4) == 0);
+    CHECK_EQ(motech_console_exec(con, "clear"), MOTECH_OK);
+    CHECK_EQ(motech_console_log_count(con), 0u);
+
+    /* open, close and capture */
+    MoTechInputEvent tick = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, 1, 1, 0, 0};
+    MoTechInputEvent tog = {
+        MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, MOTECH_CONSOLE_TOGGLE_CODE, 1, 0, 0};
+    CHECK(!motech_console_is_open(con));
+    CHECK(!motech_console_handle_input(con, &tick));
+    CHECK(motech_console_handle_input(con, &tog));
+    CHECK(motech_console_is_open(con));
+    CHECK(motech_console_handle_input(con, &tick));
+    motech_console_toggle(con);
+    CHECK(!motech_console_is_open(con));
+
+    /* line editor and history */
+    motech_console_input_text(con, "echo hi");
+    CHECK_EQ(motech_console_submit(con), MOTECH_OK);
+    CHECK_EQ(motech_console_history_count(con), 1u);
+    CHECK_STR(motech_console_history_line(con, 0), "echo hi");
+    CHECK_EQ(motech_console_submit(con), MOTECH_OK); /* empty line is ignored */
+    CHECK_EQ(motech_console_history_count(con), 1u);
+
+    /* exec needs a reader and stops at the nesting limit */
+    CHECK_EQ(motech_console_exec(con, "exec data/a.cfg"), MOTECH_OK);
+    CHECK_STR(motech_console_log_line(con, motech_console_log_count(con) - 1),
+              "exec: no script reader");
+    motech_console_set_reader(con, script_reader, nullptr);
+    CHECK_EQ(motech_console_exec(con, "exec data/a.cfg"), MOTECH_OK);
+    CHECK_STR(motech_console_log_line(con, motech_console_log_count(con) - 1), "from script");
+    CHECK_EQ(motech_console_exec(con, "exec data/loop.cfg"), MOTECH_OK);
+    CHECK_STR(motech_console_log_line(con, motech_console_log_count(con) - 1),
+              "exec: nested too deep");
+
+    /* the log ring wraps */
+    for (size_t i = 0; i < MOTECH_CONSOLE_LOG_LINES + 3; i++) {
+        motech_console_log(con, "x");
+    }
+    CHECK_EQ(motech_console_log_count(con), MOTECH_CONSOLE_LOG_LINES);
     motech_console_destroy(con);
     motech_cvar_registry_destroy(cvars);
     return test_finish();

@@ -1,4 +1,5 @@
 #include "assets.h"
+#include "motech/conformance.h"
 #include "motech/engine.h"
 #include "motech/input.h"
 #include "motech/pack.h"
@@ -37,7 +38,7 @@ static int game_init(void *self, const MoTechHost *host) {
     host->cvar_register(host, "g_gravity", "0", MOTECH_CVAR_ARCHIVE);
     host->cmd_register(host, "shots", cmd_shots, g, "prints the shot count");
 
-    void *data = NULL;
+    void *data = nullptr;
     size_t size = 0;
     int rc = host->pack_read(host, "data/game.json", &data, &size);
     if (rc != MOTECH_OK) {
@@ -72,7 +73,7 @@ static void game_shutdown(void *self) {
     Game *g = (Game *)self;
     g->physics->ragdoll_destroy(g->physics->self, g->ragdoll);
     motech_input_destroy(g->map);
-    g->map = NULL;
+    g->map = nullptr;
 }
 
 static void game_tick(void *self, double dt) {
@@ -94,7 +95,7 @@ static void game_input(void *self, const MoTechInputEvent *ev) {
     motech_input_handle_event(g->map, ev);
     if (ev->value != 0.0f && motech_input_action_pressed(g->map, g->fire)) {
         int rc = motech_physics_hit_impulse(g->physics, motech_vec3(-10, 2, 0),
-                                            motech_vec3(1, 0, 0), 50, 10, NULL);
+                                            motech_vec3(1, 0, 0), 50, 10, nullptr);
         g->shots += rc == 1 ? 1 : 0;
     }
 }
@@ -112,6 +113,22 @@ static int feed_poll(void *self, MoTechInputEvent *out) {
     }
     *out = f->events[f->next++];
     return 1;
+}
+
+static int noop_init(void *, const MoTechHost *) {
+    return MOTECH_OK;
+}
+static void noop_shutdown(void *) {
+}
+static void noop_tick(void *, double) {
+}
+static void noop_render(void *, double) {
+}
+static void noop_input(void *, const MoTechInputEvent *) {
+}
+
+static void report_line(void *, const char *line) {
+    fprintf(stderr, "%s\n", line);
 }
 
 typedef struct Env {
@@ -198,11 +215,11 @@ int main(int argc, char **argv) {
 
     /* boot, tick, interpolation alpha */
     Env env;
-    MoTechEngine *e = build(&env, root, NULL, 0, 1);
+    MoTechEngine *e = build(&env, root, nullptr, 0, 1);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
     Game *g = &env.game;
-    CHECK(strstr(g->config, "\"base\"") != NULL);
-    CHECK(motech_cvar_find(motech_engine_cvars(e), "g_gravity") != NULL);
+    CHECK(strstr(g->config, "\"base\"") != nullptr);
+    CHECK(motech_cvar_find(motech_engine_cvars(e), "g_gravity") != nullptr);
     CHECK_EQ(motech_engine_advance(e, step * 3.5), 3);
     CHECK_EQ(g->ticks, 3);
     CHECK_NEAR(g->tick_dt, step, 1e-12);
@@ -238,34 +255,34 @@ int main(int argc, char **argv) {
     const char *mods[] = {"override"};
     e = build(&env, root, mods, 1, 1);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
-    CHECK(strstr(env.game.config, "\"override\"") != NULL);
-    CHECK(strstr(env.game.config, "\"base\"") == NULL);
+    CHECK(strstr(env.game.config, "\"override\"") != nullptr);
+    CHECK(strstr(env.game.config, "\"base\"") == nullptr);
     const MoTechHost *host = motech_engine_host(e);
     CHECK_EQ(host->pack_exists(host, "data/extra.json"), 1);
     CHECK_EQ(host->pack_exists(host, "images/sprite.png"), 1); /* base assets stay visible */
     size_t problems = 99;
-    CHECK_EQ(motech_vfs_validate(env.vfs, NULL, NULL, &problems), MOTECH_OK);
+    CHECK_EQ(motech_vfs_validate(env.vfs, nullptr, nullptr, &problems), MOTECH_OK);
     CHECK_EQ(problems, 0u);
     CHECK_EQ(motech_engine_advance(e, step * 2.0), 2);
     teardown(&env);
 
     /* the same base without the mod does not see the extra file */
-    e = build(&env, root, NULL, 0, 1);
+    e = build(&env, root, nullptr, 0, 1);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
     CHECK_EQ(motech_engine_host(e)->pack_exists(motech_engine_host(e), "data/extra.json"), 0);
     teardown(&env);
 
     /* a mod that cannot find a required plugin fails to boot and never ticks */
-    e = build(&env, root, NULL, 0, 0);
+    e = build(&env, root, nullptr, 0, 0);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_engine_advance(e, step), MOTECH_ERR_INVALID);
     CHECK_EQ(env.game.ticks, 0);
-    env.game.physics = NULL;
+    env.game.physics = nullptr;
     teardown(&env);
 
     /* a mod that declares a newer ABI is refused */
-    e = motech_engine_create(NULL);
-    MoTechGameModApi bare = {NULL, NULL, NULL, NULL, NULL, NULL};
+    e = motech_engine_create(nullptr);
+    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
     MoTechPluginInfo future = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION + 1, "future", &bare};
     CHECK_EQ(motech_engine_register_plugin(e, &future), MOTECH_ERR_VERSION);
     motech_engine_destroy(e);
@@ -274,5 +291,104 @@ int main(int argc, char **argv) {
     MoTechUiLayout layout;
     motech_ui_layout_compute(&layout, 1920, 1080, 5, 0);
     CHECK_NEAR(layout.safe.x, 96, 1e-3);
+
+    /* the full conformance suite passes on a booted game with a mod layer */
+    e = build(&env, root, mods, 1, 1);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    char scratch[1024];
+    snprintf(scratch, sizeof(scratch), "%s_conformance", root);
+    MoTechConformance report;
+    motech_conformance_init(&report, report_line, nullptr);
+    CHECK_EQ(motech_conformance_run_all(&report, e, scratch), MOTECH_OK);
+    CHECK_EQ(report.failed, 0u);
+    CHECK(report.passed > 100u);
+    CHECK_EQ(report.skipped, 0u);
+
+    /* exec runs a script from the layered pack (written late: scripts are not canonical assets) */
+    test_write_text(root, "base/data/boot.cfg", "g_gravity -3\necho booted");
+    CHECK_EQ(motech_console_exec(motech_engine_console(e), "exec data/boot.cfg"), MOTECH_OK);
+    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -3);
+
+    /* console open captures input so the game never sees it, closing releases it */
+    MoTechConsole *con = motech_engine_console(e);
+    MoTechInputEvent fire = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, KEY_FIRE, 1, 0, 0};
+    MoTechInputEvent toggle = {
+        MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, MOTECH_CONSOLE_TOGGLE_CODE, 1, 0, 0};
+    int shots = env.game.shots;
+    env.feed = (Feed){{toggle, fire}, 2, 0};
+    CHECK_EQ(motech_engine_pump_input(e), 2);
+    CHECK(motech_console_is_open(con));
+    CHECK_EQ(env.game.shots, shots);
+    env.feed = (Feed){{toggle, fire}, 2, 0};
+    CHECK_EQ(motech_engine_pump_input(e), 2);
+    CHECK(!motech_console_is_open(con));
+    CHECK_EQ(env.game.shots, shots + 1);
+
+    /* a conformance run reports a damaged console */
+    CHECK_EQ(motech_console_unregister(con, "toggle"), MOTECH_OK);
+    MoTechConformance broken;
+    motech_conformance_init(&broken, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_console(&broken, e), MOTECH_ERR_CONTRACT);
+    CHECK(broken.failed > 0);
+    CHECK(broken.first_failure[0] != 0);
+    teardown(&env);
+
+    /* boot refuses a missing console command, before any game code runs */
+    e = build(&env, root, nullptr, 0, 1);
+    CHECK_EQ(motech_console_unregister(motech_engine_console(e), "help"), MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONSOLE);
+    CHECK(strstr(motech_engine_contract_error(e), "console") != nullptr);
+    CHECK_EQ(env.game.config[0], 0);
+    CHECK_EQ(motech_engine_advance(e, step), MOTECH_ERR_INVALID);
+    teardown(&env);
+
+    /* boot refuses a GameMod that leaves any callback out */
+    static const char *const names[] = {"init", "shutdown", "tick", "render", "on_input"};
+    for (size_t i = 0; i < 5; i++) {
+        e = motech_engine_create(nullptr);
+        MoTechGameModApi api = {nullptr,   noop_init,   noop_shutdown,
+                                noop_tick, noop_render, noop_input};
+        CHECK_EQ(motech_engine_register_plugin(
+                     e, &(MoTechPluginInfo){MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "n", &api}),
+                 MOTECH_OK);
+        switch (i) {
+        case 0:
+            api.init = nullptr;
+            break;
+        case 1:
+            api.shutdown = nullptr;
+            break;
+        case 2:
+            api.tick = nullptr;
+            break;
+        case 3:
+            api.render = nullptr;
+            break;
+        default:
+            api.on_input = nullptr;
+            break;
+        }
+        CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);
+        CHECK(strstr(motech_engine_contract_error(e), names[i]) != nullptr);
+        motech_engine_destroy(e);
+    }
+
+    /* the complete no-op GameMod boots, proving the checks are the only gate */
+    e = motech_engine_create(nullptr);
+    MoTechGameModApi full = {nullptr, noop_init, noop_shutdown, noop_tick, noop_render, noop_input};
+    CHECK_EQ(motech_engine_register_plugin(
+                 e, &(MoTechPluginInfo){MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "ok", &full}),
+             MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    CHECK_STR(motech_engine_contract_error(e), "");
+    motech_engine_destroy(e);
+
+    /* an ABI mismatch never reaches boot: another major or a newer minor is refused */
+    e = motech_engine_create(nullptr);
+    MoTechPluginInfo major = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION + (1u << 16), "major",
+                              &full};
+    CHECK_EQ(motech_engine_register_plugin(e, &major), MOTECH_ERR_VERSION);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_NOT_FOUND);
+    motech_engine_destroy(e);
     return test_finish();
 }

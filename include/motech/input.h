@@ -6,8 +6,6 @@
 
 #include "motech/status.h"
 
-MOTECH_EXTERN_C_BEGIN
-
 typedef enum MoTechInputDevice {
     MOTECH_DEVICE_KEYBOARD = 1,
     MOTECH_DEVICE_MOUSE,
@@ -87,11 +85,9 @@ int motech_input_clear_axis(MoTechInputMap *map, int axis);
 void motech_input_begin_frame(MoTechInputMap *map);
 void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *event);
 
-int motech_input_action_down(const MoTechInputMap *map, int action);
-int motech_input_action_pressed(const MoTechInputMap *map, int action);
-int motech_input_action_released(const MoTechInputMap *map, int action);
+bool motech_input_action_down(const MoTechInputMap *map, int action);
+bool motech_input_action_pressed(const MoTechInputMap *map, int action);
+bool motech_input_action_released(const MoTechInputMap *map, int action);
 float motech_input_axis_value(const MoTechInputMap *map, int axis);
-
-MOTECH_EXTERN_C_END
 
 #endif

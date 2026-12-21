@@ -14,16 +14,16 @@ int main(void) {
     CHECK(motech_cvar_name_valid("r_mode"));
     CHECK(motech_cvar_name_valid("net.rate9"));
     CHECK(!motech_cvar_name_valid(""));
-    CHECK(!motech_cvar_name_valid(NULL));
+    CHECK(!motech_cvar_name_valid(nullptr));
     CHECK(!motech_cvar_name_valid("bad name"));
     CHECK(!motech_cvar_name_valid("semi;colon"));
 
     MoTechCvarRegistry *reg = motech_cvar_registry_create();
-    CHECK(reg != NULL);
+    CHECK(reg != nullptr);
     CHECK_EQ(motech_cvar_count(reg), 0u);
 
     const MoTechCvar *a = motech_cvar_register(reg, "alpha", "12", MOTECH_CVAR_ARCHIVE);
-    CHECK(a != NULL);
+    CHECK(a != nullptr);
     if (!a) {
         return 1;
     }
@@ -86,12 +86,12 @@ int main(void) {
     /* errors */
     CHECK_EQ(motech_cvar_set(reg, "missing", "1"), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_cvar_reset(reg, "missing"), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(motech_cvar_set(reg, "ratio", NULL), MOTECH_ERR_INVALID);
-    CHECK(motech_cvar_find(reg, "missing") == NULL);
-    CHECK(motech_cvar_find(reg, NULL) == NULL);
-    CHECK(motech_cvar_register(reg, "bad name", "1", 0) == NULL);
-    CHECK(motech_cvar_register(reg, "ok", NULL, 0) == NULL);
-    CHECK(motech_cvar_register(NULL, "ok", "1", 0) == NULL);
+    CHECK_EQ(motech_cvar_set(reg, "ratio", nullptr), MOTECH_ERR_INVALID);
+    CHECK(motech_cvar_find(reg, "missing") == nullptr);
+    CHECK(motech_cvar_find(reg, nullptr) == nullptr);
+    CHECK(motech_cvar_register(reg, "bad name", "1", 0) == nullptr);
+    CHECK(motech_cvar_register(reg, "ok", nullptr, 0) == nullptr);
+    CHECK(motech_cvar_register(nullptr, "ok", "1", 0) == nullptr);
 
     /* pointers survive growth */
     for (int i = 0; i < 100; i++) {

@@ -1,16 +1,6 @@
 #ifndef MOTECH_STATUS_H
 #define MOTECH_STATUS_H
 
-#ifdef __cplusplus
-#define MOTECH_EXTERN_C_BEGIN extern "C" {
-#define MOTECH_EXTERN_C_END }
-#else
-#define MOTECH_EXTERN_C_BEGIN
-#define MOTECH_EXTERN_C_END
-#endif
-
-MOTECH_EXTERN_C_BEGIN
-
 /* Every fallible MoTech call returns an int: 0 on success, a negative code on failure. */
 typedef enum MoTechStatus {
     MOTECH_OK = 0,
@@ -23,11 +13,11 @@ typedef enum MoTechStatus {
     MOTECH_ERR_VERSION = -7,
     MOTECH_ERR_FORMAT = -8,
     MOTECH_ERR_FULL = -9,
-    MOTECH_ERR_READONLY = -10
+    MOTECH_ERR_READONLY = -10,
+    MOTECH_ERR_CONTRACT = -11, /* a mandatory callback or core contract is missing */
+    MOTECH_ERR_CONSOLE = -12   /* the demanded console is missing or incomplete */
 } MoTechStatus;
 
-const char *motech_status_name(int status);
-
-MOTECH_EXTERN_C_END
+[[nodiscard]] const char *motech_status_name(int status);
 
 #endif

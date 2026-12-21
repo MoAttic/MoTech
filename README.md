@@ -1,6 +1,6 @@
 # MoTech
 
-MoTech is a small, modular C11 engine library in the spirit of Quake 3.
+MoTech is a small, modular ISO C23 engine library in the spirit of Quake 3.
 The engine knows nothing about any game. Every game, and every community
 mod, is a plugin that talks to the engine through a versioned C ABI.
 
@@ -15,7 +15,20 @@ opt in through CMake options.
 - motech_ui: 9 slice splitting, HUD anchors, safe zone, transition math.
 - motech_input: native action and axis mapping with rebinding.
 - motech_physics: physics and ragdoll plugin contract helpers.
+- motech_conformance: reusable E2E conformance checks, see below.
 - motech: umbrella target that links every enabled module.
+
+## Contract
+
+The console is demanded. It ships ten built in commands: help, cvarlist,
+cmdlist, set, get, toggle, echo, exec, history and clear. It opens and
+closes on a key, captures input while open and keeps a log and history.
+motech_engine_boot refuses a missing console command, a missing GameMod
+callback (init, shutdown, tick, render, on_input) or an unwired host
+service, with a clear status and message.
+
+A GameMod proves compliance from its own CTest suite by booting its
+engine and calling motech_conformance_run_all (motech/conformance.h).
 
 ## Plugins
 

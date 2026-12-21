@@ -117,12 +117,12 @@ int motech_input_define_axis(MoTechInputMap *map, const char *name, int clamp_un
 static Action *action_at(MoTechInputMap *map, int id) {
     return map && id >= 0 && id < MOTECH_INPUT_MAX_ACTIONS && map->actions[id].used
                ? &map->actions[id]
-               : NULL;
+               : nullptr;
 }
 
 static Axis *axis_at(MoTechInputMap *map, int id) {
     return map && id >= 0 && id < MOTECH_INPUT_MAX_AXES && map->axes[id].used ? &map->axes[id]
-                                                                              : NULL;
+                                                                              : nullptr;
 }
 
 static int source_ok(MoTechInputSource s) {
@@ -281,17 +281,17 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *ev) 
     }
 }
 
-int motech_input_action_down(const MoTechInputMap *map, int id) {
+bool motech_input_action_down(const MoTechInputMap *map, int id) {
     Action *a = action_at((MoTechInputMap *)map, id);
     return a ? a->down : 0;
 }
 
-int motech_input_action_pressed(const MoTechInputMap *map, int id) {
+bool motech_input_action_pressed(const MoTechInputMap *map, int id) {
     Action *a = action_at((MoTechInputMap *)map, id);
     return a ? a->pressed : 0;
 }
 
-int motech_input_action_released(const MoTechInputMap *map, int id) {
+bool motech_input_action_released(const MoTechInputMap *map, int id) {
     Action *a = action_at((MoTechInputMap *)map, id);
     return a ? a->released : 0;
 }

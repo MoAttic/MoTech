@@ -10,8 +10,6 @@
 #include "motech/plugin.h"
 #include "motech/status.h"
 
-MOTECH_EXTERN_C_BEGIN
-
 typedef enum MoTechLogLevel {
     MOTECH_LOG_DEBUG = 0,
     MOTECH_LOG_INFO,
@@ -40,7 +38,10 @@ struct MoTechHost {
     const MoTechPluginInfo *(*query_plugin)(const MoTechHost *host, uint32_t kind);
 };
 
-/* GameMod plugin contract. Every member may be NULL. */
+/*
+ * GameMod plugin contract. init, shutdown, tick, render and on_input are all
+ * mandatory: motech_engine_boot refuses a GameMod that leaves one nullptr.
+ */
 typedef struct MoTechGameModApi {
     void *self;
     int (*init)(void *self, const MoTechHost *host); /* nonzero aborts boot */
@@ -53,16 +54,16 @@ typedef struct MoTechGameModApi {
 typedef struct MoTechEngineConfig {
     double fixed_hz;              /* simulation rate, 0 selects 60 */
     uint32_t max_steps_per_frame; /* spiral guard, 0 selects 8 */
-    double (*clock)(void *user);  /* seconds, NULL selects the system monotonic clock */
+    double (*clock)(void *user);  /* seconds, nullptr selects the system monotonic clock */
     void *clock_user;
-    void (*log)(void *user, int level, const char *message); /* NULL selects stderr */
+    void (*log)(void *user, int level, const char *message); /* nullptr selects stderr */
     void *log_user;
 } MoTechEngineConfig;
 
 typedef struct MoTechEngine MoTechEngine;
 
-/* `config` may be NULL for defaults. */
-MoTechEngine *motech_engine_create(const MoTechEngineConfig *config);
+/* `config` may be nullptr for defaults. */
+[[nodiscard]] MoTechEngine *motech_engine_create(const MoTechEngineConfig *config);
 void motech_engine_destroy(MoTechEngine *engine);
 
 const MoTechHost *motech_engine_host(const MoTechEngine *engine);
@@ -72,8 +73,16 @@ MoTechConsole *motech_engine_console(MoTechEngine *engine);
 
 int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *info);
 
-/* Runs init of the registered GameMod. */
-int motech_engine_boot(MoTechEngine *engine);
+/*
+ * Validates the contract, then runs init of the registered GameMod. Refuses with
+ * MOTECH_ERR_CONSOLE when the demanded console or one of its built in commands
+ * is missing, MOTECH_ERR_CONTRACT when a core subsystem, a host service or a
+ * GameMod callback is missing, MOTECH_ERR_NOT_FOUND without a GameMod and
+ * MOTECH_ERR_VERSION on an incompatible ABI. Nothing runs when it refuses.
+ */
+[[nodiscard]] int motech_engine_boot(MoTechEngine *engine);
+/* Describes the last boot refusal, or "" when none happened. */
+const char *motech_engine_contract_error(const MoTechEngine *engine);
 void motech_engine_shutdown(MoTechEngine *engine);
 
 /*
@@ -84,13 +93,15 @@ void motech_engine_shutdown(MoTechEngine *engine);
 int motech_engine_advance(MoTechEngine *engine, double dt);
 /* Same as advance with the dt measured from the configured clock. */
 int motech_engine_frame(MoTechEngine *engine);
-/* Drains the Input plugin into the GameMod. Returns the event count. */
+/*
+ * Drains the Input plugin. The console sees every event first and captures it
+ * while open (and on its toggle key), so the GameMod only receives what the
+ * console passes on. Returns the number of events drained.
+ */
 int motech_engine_pump_input(MoTechEngine *engine);
 
 double motech_engine_fixed_dt(const MoTechEngine *engine);
 double motech_engine_alpha(const MoTechEngine *engine);
 uint64_t motech_engine_tick_count(const MoTechEngine *engine);
-
-MOTECH_EXTERN_C_END
 
 #endif

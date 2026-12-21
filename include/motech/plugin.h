@@ -6,8 +6,6 @@
 
 #include "motech/status.h"
 
-MOTECH_EXTERN_C_BEGIN
-
 /* ABI version: major breaks compatibility, minor only adds. */
 #define MOTECH_ABI_MAJOR 1u
 #define MOTECH_ABI_MINOR 0u
@@ -42,7 +40,7 @@ typedef struct MoTechPluginInfo {
 } MoTechPluginInfo;
 
 /* Nonzero when a plugin built for `plugin` can run on a host built for `host`. */
-int motech_abi_compatible(uint32_t host, uint32_t plugin);
+bool motech_abi_compatible(uint32_t host, uint32_t plugin);
 const char *motech_plugin_kind_name(uint32_t kind);
 
 /* Holds at most one plugin per kind. */
@@ -56,7 +54,5 @@ int motech_plugin_register(MoTechPluginRegistry *registry, const MoTechPluginInf
 int motech_plugin_unregister(MoTechPluginRegistry *registry, uint32_t kind);
 const MoTechPluginInfo *motech_plugin_find(const MoTechPluginRegistry *registry, uint32_t kind);
 size_t motech_plugin_count(const MoTechPluginRegistry *registry);
-
-MOTECH_EXTERN_C_END
 
 #endif

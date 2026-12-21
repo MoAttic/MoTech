@@ -3,13 +3,14 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #include "motech/pack.h"
 
-#define DEFAULT_HZ 60.0
-#define DEFAULT_MAX_STEPS 8u
-#define EPSILON 1e-9
+constexpr double DEFAULT_HZ = 60.0;
+constexpr uint32_t DEFAULT_MAX_STEPS = 8;
+constexpr double EPSILON = 1e-9;
 
 struct MoTechEngine {
     MoTechEngineConfig cfg;
@@ -20,10 +21,11 @@ struct MoTechEngine {
     double fixed_dt;
     double accumulator;
     double last_time;
-    int have_time;
+    bool have_time;
     uint64_t ticks;
-    int booted;
+    bool booted;
     const MoTechGameModApi *mod;
+    char error[160];
 };
 
 static double system_clock(void *user) {
@@ -48,7 +50,9 @@ static MoTechEngine *self_of(const MoTechHost *host) {
 
 static void host_log(const MoTechHost *host, int level, const char *message) {
     MoTechEngine *e = self_of(host);
-    e->cfg.log(e->cfg.log_user, level, message ? message : "");
+    const char *text = message ? message : "";
+    motech_console_log(e->console, text);
+    e->cfg.log(e->cfg.log_user, level, text);
 }
 
 static const MoTechCvar *host_cvar_register(const MoTechHost *host, const char *name,
@@ -76,7 +80,7 @@ static double host_clock(const MoTechHost *host) {
 
 static const MoTechPackApi *pack_api(const MoTechHost *host) {
     const MoTechPluginInfo *info = motech_plugin_find(self_of(host)->plugins, MOTECH_PLUGIN_PACK);
-    return info ? (const MoTechPackApi *)info->api : NULL;
+    return info ? (const MoTechPackApi *)info->api : nullptr;
 }
 
 static int host_pack_exists(const MoTechHost *host, const char *path) {
@@ -108,10 +112,31 @@ static void console_to_log(void *user, const char *text) {
     e->cfg.log(e->cfg.log_user, MOTECH_LOG_INFO, text);
 }
 
+/* Console exec reads scripts through the Pack plugin. */
+static int console_read(void *user, const char *path, char **text) {
+    MoTechEngine *e = (MoTechEngine *)user;
+    void *data = nullptr;
+    size_t size = 0;
+    int rc = host_pack_read(&e->host, path, &data, &size);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    char *copy = (char *)malloc(size + 1);
+    if (!copy) {
+        host_pack_free(&e->host, data);
+        return MOTECH_ERR_NOMEM;
+    }
+    memcpy(copy, data, size);
+    copy[size] = 0;
+    host_pack_free(&e->host, data);
+    *text = copy;
+    return MOTECH_OK;
+}
+
 MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     MoTechEngine *e = (MoTechEngine *)calloc(1, sizeof(MoTechEngine));
     if (!e) {
-        return NULL;
+        return nullptr;
     }
     if (config) {
         e->cfg = *config;
@@ -131,12 +156,13 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     e->fixed_dt = 1.0 / e->cfg.fixed_hz;
     e->plugins = motech_plugin_registry_create();
     e->cvars = motech_cvar_registry_create();
-    e->console = e->cvars ? motech_console_create(e->cvars) : NULL;
+    e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
     if (!e->plugins || !e->cvars || !e->console) {
         motech_engine_destroy(e);
-        return NULL;
+        return nullptr;
     }
     motech_console_set_output(e->console, console_to_log, e);
+    motech_console_set_reader(e->console, console_read, e);
     e->host.abi_version = MOTECH_ABI_VERSION;
     e->host.engine = e;
     e->host.log = host_log;
@@ -183,6 +209,19 @@ int motech_engine_register_plugin(MoTechEngine *e, const MoTechPluginInfo *info)
     return e ? motech_plugin_register(e->plugins, info) : MOTECH_ERR_INVALID;
 }
 
+static int refuse(MoTechEngine *e, int status, const char *what) {
+    snprintf(e->error, sizeof(e->error), "%s: %s", motech_status_name(status), what);
+    e->cfg.log(e->cfg.log_user, MOTECH_LOG_ERROR, e->error);
+    return status;
+}
+
+/* Every host service a plugin may call must be wired. */
+static bool host_complete(const MoTechHost *h) {
+    return h->abi_version == MOTECH_ABI_VERSION && h->engine && h->log && h->cvar_register &&
+           h->cvar_set && h->cmd_register && h->cmd_exec && h->clock && h->pack_exists &&
+           h->pack_read && h->pack_free && h->query_plugin;
+}
+
 int motech_engine_boot(MoTechEngine *e) {
     if (!e) {
         return MOTECH_ERR_INVALID;
@@ -190,32 +229,66 @@ int motech_engine_boot(MoTechEngine *e) {
     if (e->booted) {
         return MOTECH_ERR_EXISTS;
     }
+    e->error[0] = 0;
+    if (!e->console) {
+        return refuse(e, MOTECH_ERR_CONSOLE, "the console is demanded and missing");
+    }
+    if (!motech_console_is_complete(e->console)) {
+        return refuse(e, MOTECH_ERR_CONSOLE, "a built in console command is missing");
+    }
+    if (!e->plugins || !e->cvars) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "plugin or cvar registry missing");
+    }
+    if (!e->cfg.clock || !e->cfg.log || !host_complete(&e->host)) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "host services incomplete");
+    }
     const MoTechPluginInfo *info = motech_plugin_find(e->plugins, MOTECH_PLUGIN_GAMEMOD);
     if (!info) {
-        return MOTECH_ERR_NOT_FOUND;
+        return refuse(e, MOTECH_ERR_NOT_FOUND, "no GameMod registered");
+    }
+    if (!motech_abi_compatible(MOTECH_ABI_VERSION, info->abi_version)) {
+        return refuse(e, MOTECH_ERR_VERSION, "GameMod ABI is incompatible");
     }
     const MoTechGameModApi *mod = (const MoTechGameModApi *)info->api;
-    if (mod->init) {
-        int rc = mod->init(mod->self, &e->host);
-        if (rc != MOTECH_OK) {
-            return rc;
-        }
+    if (!mod) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod has no api table");
+    }
+    if (!mod->init) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback init is missing");
+    }
+    if (!mod->shutdown) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback shutdown is missing");
+    }
+    if (!mod->tick) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback tick is missing");
+    }
+    if (!mod->render) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback render is missing");
+    }
+    if (!mod->on_input) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback on_input is missing");
+    }
+    int rc = mod->init(mod->self, &e->host);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
     e->mod = mod;
-    e->booted = 1;
+    e->booted = true;
     e->accumulator = 0.0;
     e->ticks = 0;
-    e->have_time = 0;
+    e->have_time = false;
     return MOTECH_OK;
+}
+
+const char *motech_engine_contract_error(const MoTechEngine *e) {
+    return e ? e->error : "";
 }
 
 void motech_engine_shutdown(MoTechEngine *e) {
     if (e && e->booted) {
-        if (e->mod->shutdown) {
-            e->mod->shutdown(e->mod->self);
-        }
-        e->booted = 0;
-        e->mod = NULL;
+        e->mod->shutdown(e->mod->self);
+        e->booted = false;
+        e->mod = nullptr;
     }
 }
 
@@ -256,7 +329,7 @@ int motech_engine_frame(MoTechEngine *e) {
     double now = e->cfg.clock(e->cfg.clock_user);
     double dt = e->have_time ? now - e->last_time : 0.0;
     e->last_time = now;
-    e->have_time = 1;
+    e->have_time = true;
     return motech_engine_advance(e, dt < 0.0 ? 0.0 : dt);
 }
 
@@ -272,7 +345,7 @@ int motech_engine_pump_input(MoTechEngine *e) {
     MoTechInputEvent event;
     int count = 0;
     while (api->poll && api->poll(api->self, &event) == 1) {
-        if (e->mod->on_input) {
+        if (!motech_console_handle_input(e->console, &event)) {
             e->mod->on_input(e->mod->self, &event);
         }
         count++;

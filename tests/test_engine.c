@@ -123,8 +123,8 @@ int main(void) {
     memset(&fake, 0, sizeof(fake));
 
     /* defaults */
-    MoTechEngine *d = motech_engine_create(NULL);
-    CHECK(d != NULL);
+    MoTechEngine *d = motech_engine_create(nullptr);
+    CHECK(d != nullptr);
     CHECK_NEAR(motech_engine_fixed_dt(d), 1.0 / 60.0, 1e-12);
     CHECK_EQ(motech_engine_boot(d), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_engine_advance(d, 0.1), MOTECH_ERR_INVALID);
@@ -201,13 +201,13 @@ int main(void) {
     motech_engine_destroy(e);
     CHECK_EQ(mod.shutdowns, 2);
 
-    /* optional members may be NULL */
+    /* every GameMod callback is mandatory */
     e = make(&fake, 64.0, 0);
-    MoTechGameModApi bare = {NULL, NULL, NULL, NULL, NULL, NULL};
-    reg_mod(e, &bare);
-    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
-    CHECK_EQ(motech_engine_advance(e, step * 2), 2);
-    CHECK_EQ(motech_engine_pump_input(e), 0);
+    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    CHECK_EQ(reg_mod(e, &bare), MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);
+    CHECK(strstr(motech_engine_contract_error(e), "init") != nullptr);
+    CHECK_EQ(motech_engine_advance(e, step * 2), MOTECH_ERR_INVALID);
     motech_engine_destroy(e);
 
     /* host services */
@@ -216,7 +216,7 @@ int main(void) {
     reg_mod(e, &api);
     const MoTechHost *h = motech_engine_host(e);
     const MoTechCvar *cv = h->cvar_register(h, "svc_value", "4", MOTECH_CVAR_ARCHIVE);
-    CHECK(cv != NULL);
+    CHECK(cv != nullptr);
     CHECK(motech_cvar_find(motech_engine_cvars(e), "svc_value") == cv);
     CHECK_EQ(h->cvar_set(h, "svc_value", "8"), MOTECH_OK);
     CHECK_EQ(cv->integer, 8);
@@ -234,15 +234,15 @@ int main(void) {
     CHECK_EQ(fake.level, MOTECH_LOG_WARN);
     fake.now = 12.5;
     CHECK_NEAR(h->clock(h), 12.5, 1e-12);
-    CHECK(h->query_plugin(h, MOTECH_PLUGIN_GAMEMOD) != NULL);
-    CHECK(h->query_plugin(h, MOTECH_PLUGIN_PHYSICS) == NULL);
+    CHECK(h->query_plugin(h, MOTECH_PLUGIN_GAMEMOD) != nullptr);
+    CHECK(h->query_plugin(h, MOTECH_PLUGIN_PHYSICS) == nullptr);
 
     /* pack services need a Pack plugin */
-    void *data = NULL;
+    void *data = nullptr;
     size_t size = 0;
     CHECK_EQ(h->pack_exists(h, "data/x.json"), 0);
     CHECK_EQ(h->pack_read(h, "data/x.json", &data, &size), MOTECH_ERR_NOT_FOUND);
-    MoTechPackApi pack = {NULL, pack_exists, pack_read, pack_release};
+    MoTechPackApi pack = {nullptr, pack_exists, pack_read, pack_release};
     MoTechPluginInfo pinfo = {MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, "fakepack", &pack};
     CHECK_EQ(motech_engine_register_plugin(e, &pinfo), MOTECH_OK);
     CHECK_EQ(h->pack_exists(h, "data/x.json"), 1);
@@ -273,7 +273,7 @@ int main(void) {
     CHECK_EQ(mod.last_code, 12u);
     CHECK_EQ(motech_engine_pump_input(e), 0);
 
-    CHECK_EQ(motech_engine_register_plugin(NULL, &iinfo), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_register_plugin(nullptr, &iinfo), MOTECH_ERR_INVALID);
     motech_engine_destroy(e);
     return test_finish();
 }

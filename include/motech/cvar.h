@@ -6,8 +6,6 @@
 
 #include "motech/status.h"
 
-MOTECH_EXTERN_C_BEGIN
-
 typedef enum MoTechCvarFlags {
     MOTECH_CVAR_ARCHIVE = 1u << 0, /* meant to be saved by the host */
     MOTECH_CVAR_READONLY = 1u << 1 /* ordinary set is refused */
@@ -31,11 +29,11 @@ MoTechCvarRegistry *motech_cvar_registry_create(void);
 void motech_cvar_registry_destroy(MoTechCvarRegistry *registry);
 
 /* Names use letters, digits, '_' and '.'. Lookup ignores case. */
-int motech_cvar_name_valid(const char *name);
+bool motech_cvar_name_valid(const char *name);
 
 /*
  * Registers a cvar. An existing cvar keeps its value, gains the new flags and
- * takes the new default as its reset value. Returns NULL on invalid input.
+ * takes the new default as its reset value. Returns nullptr on invalid input.
  */
 const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *registry, const char *name,
                                        const char *def, uint32_t flags);
@@ -49,7 +47,5 @@ void motech_cvar_clear_modified(MoTechCvarRegistry *registry, const char *name);
 size_t motech_cvar_count(const MoTechCvarRegistry *registry);
 /* Visits in registration order. */
 void motech_cvar_each(const MoTechCvarRegistry *registry, MoTechCvarVisitFn fn, void *user);
-
-MOTECH_EXTERN_C_END
 
 #endif

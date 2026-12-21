@@ -124,7 +124,7 @@ size_t motech_vfs_layer_count(const MoTechVfs *vfs) {
 }
 
 const char *motech_vfs_layer_name(const MoTechVfs *vfs, size_t layer) {
-    return vfs && layer < vfs->count ? vfs->layers[layer].name : NULL;
+    return vfs && layer < vfs->count ? vfs->layers[layer].name : nullptr;
 }
 
 int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t out_size,
@@ -153,8 +153,8 @@ int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t
     return MOTECH_ERR_NOT_FOUND;
 }
 
-int motech_vfs_exists(const MoTechVfs *vfs, const char *path) {
-    return motech_vfs_resolve(vfs, path, NULL, 0, NULL) == MOTECH_OK;
+bool motech_vfs_exists(const MoTechVfs *vfs, const char *path) {
+    return motech_vfs_resolve(vfs, path, nullptr, 0, nullptr) == MOTECH_OK;
 }
 
 int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t *size) {
@@ -162,7 +162,7 @@ int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t 
         return MOTECH_ERR_INVALID;
     }
     char full[FULL_PATH_MAX];
-    int rc = motech_vfs_resolve(vfs, path, full, sizeof(full), NULL);
+    int rc = motech_vfs_resolve(vfs, path, full, sizeof(full), nullptr);
     if (rc != MOTECH_OK) {
         return rc;
     }
@@ -183,7 +183,7 @@ int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t 
         unsigned char *bigger = (unsigned char *)realloc(buf, cap + 1);
         if (!bigger) {
             free(buf);
-            buf = NULL;
+            buf = nullptr;
         } else {
             buf = bigger;
         }
@@ -235,7 +235,7 @@ static int walk(FoundList *list, const char *dir, const char *rel, size_t layer)
     }
     int rc = MOTECH_OK;
     struct dirent *ent;
-    while (rc == MOTECH_OK && (ent = readdir(d)) != NULL) {
+    while (rc == MOTECH_OK && (ent = readdir(d)) != nullptr) {
         if (ent->d_name[0] == '.') {
             continue; /* ".", ".." and hidden files */
         }
@@ -320,7 +320,7 @@ int motech_vfs_validate(const MoTechVfs *vfs, MoTechVfsReportFn report, void *us
         return MOTECH_ERR_INVALID;
     }
     FoundList list = {0};
-    int rc = merged(vfs, NULL, &list);
+    int rc = merged(vfs, nullptr, &list);
     if (rc != MOTECH_OK) {
         return rc;
     }
@@ -329,7 +329,7 @@ int motech_vfs_validate(const MoTechVfs *vfs, MoTechVfsReportFn report, void *us
         const char *path = list.items[i].path;
         int status = motech_pack_validate_path(path);
         if (status == MOTECH_OK) {
-            void *data = NULL;
+            void *data = nullptr;
             size_t size = 0;
             status = motech_vfs_read(vfs, path, &data, &size);
             if (status == MOTECH_OK) {

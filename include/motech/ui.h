@@ -3,8 +3,6 @@
 
 #include "motech/status.h"
 
-MOTECH_EXTERN_C_BEGIN
-
 typedef struct MoTechRect {
     float x, y, w, h;
 } MoTechRect;
@@ -63,8 +61,6 @@ void motech_ui_transition_start(MoTechUiTransition *t, float from, float to, flo
 void motech_ui_transition_advance(MoTechUiTransition *t, double dt);
 /* Eased with smoothstep. */
 float motech_ui_transition_value(const MoTechUiTransition *t);
-int motech_ui_transition_done(const MoTechUiTransition *t);
-
-MOTECH_EXTERN_C_END
+bool motech_ui_transition_done(const MoTechUiTransition *t);
 
 #endif

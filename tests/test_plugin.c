@@ -27,9 +27,9 @@ int main(void) {
     CHECK_EQ(MOTECH_ABI_VERSION_MINOR(MOTECH_ABI_VERSION), MOTECH_ABI_MINOR);
 
     MoTechPluginRegistry *reg = motech_plugin_registry_create();
-    CHECK(reg != NULL);
+    CHECK(reg != nullptr);
     CHECK_EQ(motech_plugin_count(reg), 0u);
-    CHECK(motech_plugin_find(reg, MOTECH_PLUGIN_PACK) == NULL);
+    CHECK(motech_plugin_find(reg, MOTECH_PLUGIN_PACK) == nullptr);
 
     /* the registry keeps its own copy of the name */
     char name[16] = "first";
@@ -37,7 +37,7 @@ int main(void) {
     CHECK_EQ(motech_plugin_register(reg, &a), MOTECH_OK);
     strcpy(name, "changed");
     const MoTechPluginInfo *found = motech_plugin_find(reg, MOTECH_PLUGIN_PACK);
-    CHECK(found != NULL);
+    CHECK(found != nullptr);
     if (found) {
         CHECK_STR(found->name, "first");
         CHECK(found->api == &api_token);
@@ -60,18 +60,18 @@ int main(void) {
     CHECK_EQ(motech_plugin_register(reg, &bad), MOTECH_ERR_INVALID);
     bad = info(MOTECH_PLUGIN_KIND_COUNT, MOTECH_ABI_VERSION, "x", &api_token);
     CHECK_EQ(motech_plugin_register(reg, &bad), MOTECH_ERR_INVALID);
-    bad = info(MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, NULL, &api_token);
+    bad = info(MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, nullptr, &api_token);
     CHECK_EQ(motech_plugin_register(reg, &bad), MOTECH_ERR_INVALID);
-    bad = info(MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, "x", NULL);
+    bad = info(MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, "x", nullptr);
     CHECK_EQ(motech_plugin_register(reg, &bad), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_plugin_register(reg, NULL), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_plugin_register(NULL, &a), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_plugin_register(reg, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_plugin_register(nullptr, &a), MOTECH_ERR_INVALID);
 
     /* unregister then replace */
     CHECK_EQ(motech_plugin_unregister(reg, MOTECH_PLUGIN_PACK), MOTECH_OK);
     CHECK_EQ(motech_plugin_unregister(reg, MOTECH_PLUGIN_PACK), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_plugin_unregister(reg, MOTECH_PLUGIN_NONE), MOTECH_ERR_INVALID);
-    CHECK(motech_plugin_find(reg, MOTECH_PLUGIN_PACK) == NULL);
+    CHECK(motech_plugin_find(reg, MOTECH_PLUGIN_PACK) == nullptr);
     MoTechPluginInfo b = info(MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, "second", &api_token);
     CHECK_EQ(motech_plugin_register(reg, &b), MOTECH_OK);
     CHECK_STR(motech_plugin_find(reg, MOTECH_PLUGIN_PACK)->name, "second");

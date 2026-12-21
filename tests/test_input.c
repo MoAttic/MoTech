@@ -25,14 +25,14 @@ static MoTechInputEvent motion(float dx, float dy) {
 
 static void test_actions(void) {
     MoTechInputMap *m = motech_input_create();
-    CHECK(m != NULL);
+    CHECK(m != nullptr);
     int jump = motech_input_define_action(m, "jump");
     CHECK(jump >= 0);
     CHECK_EQ(motech_input_define_action(m, "jump"), jump);
     CHECK_EQ(motech_input_find_action(m, "jump"), jump);
     CHECK_EQ(motech_input_find_action(m, "nope"), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_input_define_action(m, ""), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_input_define_action(NULL, "x"), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_input_define_action(nullptr, "x"), MOTECH_ERR_INVALID);
 
     /* two sources for one action */
     CHECK_EQ(motech_input_bind_action(m, jump,

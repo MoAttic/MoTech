@@ -20,26 +20,26 @@ struct MoTechCvarRegistry {
 };
 
 static void parse_numbers(Entry *e) {
-    long n = strtol(e->string, NULL, 10);
+    long n = strtol(e->string, nullptr, 10);
     if (n > INT32_MAX) {
         n = INT32_MAX;
     } else if (n < INT32_MIN) {
         n = INT32_MIN;
     }
     e->pub.integer = (int32_t)n;
-    e->pub.value = strtof(e->string, NULL);
+    e->pub.value = strtof(e->string, nullptr);
 }
 
 static Entry *lookup(const MoTechCvarRegistry *r, const char *name) {
     if (!r || !name) {
-        return NULL;
+        return nullptr;
     }
     for (size_t i = 0; i < r->count; i++) {
         if (strcasecmp(r->items[i]->name, name) == 0) {
             return r->items[i];
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 static int assign(Entry *e, const char *value) {
@@ -58,19 +58,19 @@ static int assign(Entry *e, const char *value) {
     return MOTECH_OK;
 }
 
-int motech_cvar_name_valid(const char *name) {
+bool motech_cvar_name_valid(const char *name) {
     if (!name || !*name) {
-        return 0;
+        return false;
     }
     for (const char *p = name; *p; p++) {
         char c = *p;
         int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                  c == '_' || c == '.';
         if (!ok) {
-            return 0;
+            return false;
         }
     }
-    return 1;
+    return true;
 }
 
 MoTechCvarRegistry *motech_cvar_registry_create(void) {
@@ -95,13 +95,13 @@ void motech_cvar_registry_destroy(MoTechCvarRegistry *r) {
 const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *r, const char *name, const char *def,
                                        uint32_t flags) {
     if (!r || !def || !motech_cvar_name_valid(name)) {
-        return NULL;
+        return nullptr;
     }
     Entry *e = lookup(r, name);
     if (e) {
         char *reset = motech_strdup(def);
         if (!reset) {
-            return NULL;
+            return nullptr;
         }
         free(e->reset);
         e->reset = reset;
@@ -113,14 +113,14 @@ const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *r, const char *name, 
         size_t cap = r->cap ? r->cap * 2 : 16;
         Entry **items = (Entry **)realloc(r->items, cap * sizeof(Entry *));
         if (!items) {
-            return NULL;
+            return nullptr;
         }
         r->items = items;
         r->cap = cap;
     }
     e = (Entry *)calloc(1, sizeof(Entry));
     if (!e) {
-        return NULL;
+        return nullptr;
     }
     e->name = motech_strdup(name);
     e->string = motech_strdup(def);
@@ -130,7 +130,7 @@ const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *r, const char *name, 
         free(e->string);
         free(e->reset);
         free(e);
-        return NULL;
+        return nullptr;
     }
     e->pub.name = e->name;
     e->pub.string = e->string;
@@ -143,7 +143,7 @@ const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *r, const char *name, 
 
 const MoTechCvar *motech_cvar_find(const MoTechCvarRegistry *r, const char *name) {
     Entry *e = lookup(r, name);
-    return e ? &e->pub : NULL;
+    return e ? &e->pub : nullptr;
 }
 
 int motech_cvar_set_force(MoTechCvarRegistry *r, const char *name, const char *value) {

@@ -22,35 +22,35 @@ static int name_char(char c) {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
 }
 
-int motech_pack_name_valid(const char *name) {
+bool motech_pack_name_valid(const char *name) {
     if (!name || !*name || strlen(name) > 64) {
-        return 0;
+        return false;
     }
     for (const char *p = name; *p; p++) {
         if (!name_char(*p)) {
-            return 0;
+            return false;
         }
     }
-    return 1;
+    return true;
 }
 
-int motech_pack_path_valid(const char *path) {
+bool motech_pack_path_valid(const char *path) {
     if (!path || !*path || strlen(path) > MAX_PATH_LEN) {
-        return 0;
+        return false;
     }
     size_t seg = 0;
     for (const char *p = path;; p++) {
         if (*p == '/' || *p == 0) {
             if (seg == 0) {
-                return 0; /* empty segment, leading or trailing slash */
+                return false; /* empty segment, leading or trailing slash */
             }
             if (*p == 0) {
-                return 1;
+                return true;
             }
             seg = 0;
         } else {
             if (!name_char(*p) && !(*p == '.' && seg > 0)) {
-                return 0; /* bad character or hidden segment, which also rejects ".." */
+                return false; /* bad character or hidden segment, which also rejects ".." */
             }
             seg++;
         }
@@ -63,7 +63,7 @@ const char *motech_pack_asset_dir(MoTechAssetKind kind) {
             return kLayout[i].dir;
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 MoTechAssetKind motech_pack_classify(const char *path) {

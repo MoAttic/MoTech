@@ -123,7 +123,7 @@ void motech_ui_transition_advance(MoTechUiTransition *t, double dt) {
     t->elapsed = e >= (double)t->duration ? t->duration : (float)e;
 }
 
-int motech_ui_transition_done(const MoTechUiTransition *t) {
+bool motech_ui_transition_done(const MoTechUiTransition *t) {
     return !(t->duration > 0.0f) || t->elapsed >= t->duration;
 }
 
