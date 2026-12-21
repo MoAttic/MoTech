@@ -1,0 +1,385 @@
+#include "check.h"
+#include "motech/conformance.h"
+#include "motech/render.h"
+
+static const MoTechRendererApi *g_api;
+static uint8_t g_buf[64 * 64 * 4];
+
+static const uint8_t *px(uint32_t w, uint32_t x, uint32_t y) {
+    return g_buf + ((size_t)y * w + x) * 4u;
+}
+
+static bool is_color(const uint8_t *p, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    return p[0] == r && p[1] == g && p[2] == b && p[3] == a;
+}
+
+static MoTechQuad solid(float x, float y, float w, float h, MoTechColor c) {
+    MoTechQuad q = {{x, y, w, h}, {0, 0, 0, 0}, nullptr, c};
+    return q;
+}
+
+static void begin(uint32_t w, uint32_t h) {
+    CHECK_EQ(g_api->begin_frame(g_api->self, w, h), MOTECH_OK);
+}
+
+static void finish(uint32_t w, uint32_t h) {
+    uint32_t rw = 0, rh = 0;
+    CHECK_EQ(g_api->end_frame(g_api->self), MOTECH_OK);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, sizeof(g_buf), &rw, &rh), MOTECH_OK);
+    CHECK_EQ(rw, w);
+    CHECK_EQ(rh, h);
+}
+
+static void test_frame_rules(void) {
+    MoTechQuad q = solid(0, 0, 1, 1, (MoTechColor){1, 2, 3, 255});
+    uint32_t w, h;
+    CHECK(motech_renderer_api_complete(g_api));
+    CHECK_EQ(g_api->draw_quad(g_api->self, &q), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->end_frame(g_api->self), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, sizeof(g_buf), &w, &h), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_frame(g_api->self, 0, 4), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_frame(g_api->self, 4, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_frame(g_api->self, 20000, 4), MOTECH_ERR_INVALID);
+    begin(4, 4);
+    CHECK_EQ(g_api->begin_frame(g_api->self, 4, 4), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, sizeof(g_buf), &w, &h), MOTECH_ERR_INVALID);
+    finish(4, 4);
+
+    /* a size query and a buffer that is too small */
+    CHECK_EQ(g_api->readback_rgba(g_api->self, nullptr, 0, &w, &h), MOTECH_ERR_FULL);
+    CHECK_EQ(w, 4u);
+    CHECK_EQ(h, 4u);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, 63, &w, &h), MOTECH_ERR_FULL);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, 64, &w, &h), MOTECH_OK);
+}
+
+static void test_clear_and_quad(void) {
+    begin(8, 8);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){10, 20, 30, 255}), MOTECH_OK);
+    /* pixel centers decide: x 1.4 to 3.4 covers the centers 1.5 and 2.5 */
+    MoTechQuad q = solid(1.4f, 1.4f, 2.0f, 2.0f, (MoTechColor){200, 100, 50, 255});
+    CHECK_EQ(g_api->draw_quad(g_api->self, &q), MOTECH_OK);
+    finish(8, 8);
+    CHECK(is_color(px(8, 0, 0), 10, 20, 30, 255));
+    CHECK(is_color(px(8, 0, 1), 10, 20, 30, 255));
+    CHECK(is_color(px(8, 1, 1), 200, 100, 50, 255));
+    CHECK(is_color(px(8, 2, 2), 200, 100, 50, 255));
+    CHECK(is_color(px(8, 3, 2), 10, 20, 30, 255));
+    CHECK(is_color(px(8, 2, 3), 10, 20, 30, 255));
+
+    /* empty and inverted quads draw nothing, and a quad off the target is clipped */
+    begin(8, 8);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    MoTechQuad none = solid(2, 2, 0, 5, (MoTechColor){255, 255, 255, 255});
+    MoTechQuad neg = solid(2, 2, -3, 5, (MoTechColor){255, 255, 255, 255});
+    MoTechQuad far = solid(-50, -50, 200, 200, (MoTechColor){9, 9, 9, 255});
+    MoTechQuad away = solid(100, 100, 5, 5, (MoTechColor){255, 255, 255, 255});
+    CHECK_EQ(g_api->draw_quad(g_api->self, &none), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &neg), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &away), MOTECH_OK);
+    finish(8, 8);
+    CHECK(is_color(px(8, 3, 3), 0, 0, 0, 255));
+    begin(8, 8);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &far), MOTECH_OK);
+    finish(8, 8);
+    CHECK(is_color(px(8, 0, 0), 9, 9, 9, 255));
+    CHECK(is_color(px(8, 7, 7), 9, 9, 9, 255));
+}
+
+static void test_blend_and_tint(void) {
+    begin(4, 4);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    MoTechQuad glass = solid(0, 0, 2, 2, (MoTechColor){255, 255, 255, 128});
+    MoTechQuad zero = solid(2, 0, 2, 2, (MoTechColor){255, 255, 255, 0});
+    CHECK_EQ(g_api->draw_quad(g_api->self, &glass), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &zero), MOTECH_OK);
+    finish(4, 4);
+    CHECK(is_color(px(4, 0, 0), 128, 128, 128, 255));
+    CHECK(is_color(px(4, 3, 0), 0, 0, 0, 255));
+
+    /* a transparent target keeps straight alpha */
+    begin(4, 4);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 0}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &glass), MOTECH_OK);
+    finish(4, 4);
+    CHECK(is_color(px(4, 0, 0), 128, 128, 128, 128));
+
+    /* the tint multiplies the texel */
+    static const uint8_t texel[4] = {200, 100, 50, 255};
+    MoTechImage img = {1, 1, texel};
+    MoTechQuad tinted = {{0, 0, 2, 2}, {0, 0, 0, 0}, &img, {128, 128, 128, 255}};
+    begin(4, 4);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &tinted), MOTECH_OK);
+    finish(4, 4);
+    CHECK(is_color(px(4, 1, 1), 100, 50, 25, 255));
+}
+
+static void test_texture(void) {
+    static const uint8_t tex[2 * 2 * 4] = {255, 0, 0,   255, 0,   255, 0,   255,
+                                           0,   0, 255, 255, 255, 255, 255, 255};
+    MoTechImage img = {2, 2, tex};
+    MoTechQuad q = {{0, 0, 4, 4}, {0, 0, 0, 0}, &img, {255, 255, 255, 255}};
+    begin(4, 4);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &q), MOTECH_OK);
+    finish(4, 4);
+    CHECK(is_color(px(4, 0, 0), 255, 0, 0, 255));
+    CHECK(is_color(px(4, 1, 1), 255, 0, 0, 255));
+    CHECK(is_color(px(4, 2, 0), 0, 255, 0, 255));
+    CHECK(is_color(px(4, 1, 3), 0, 0, 255, 255));
+    CHECK(is_color(px(4, 3, 3), 255, 255, 255, 255));
+
+    /* a source rect picks one texel */
+    MoTechQuad part = {{0, 0, 4, 4}, {1, 1, 1, 1}, &img, {255, 255, 255, 255}};
+    begin(4, 4);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &part), MOTECH_OK);
+    finish(4, 4);
+    CHECK(is_color(px(4, 0, 0), 255, 255, 255, 255));
+    CHECK(is_color(px(4, 3, 3), 255, 255, 255, 255));
+
+    MoTechImage bad = {0, 0, nullptr};
+    MoTechQuad broken = {{0, 0, 4, 4}, {0, 0, 0, 0}, &bad, {255, 255, 255, 255}};
+    begin(4, 4);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &broken), MOTECH_ERR_INVALID);
+    finish(4, 4);
+}
+
+static void test_9slice(void) {
+    uint8_t tex[3 * 3 * 4];
+    for (int i = 0; i < 9; i++) {
+        bool corner = (i % 3 != 1) && (i / 3 != 1);
+        uint8_t v = i == 4 ? 3 : (corner ? 1 : 2);
+        tex[i * 4] = v * 80;
+        tex[i * 4 + 1] = 0;
+        tex[i * 4 + 2] = 0;
+        tex[i * 4 + 3] = 255;
+    }
+    MoTechImage img = {3, 3, tex};
+    MoTech9Slice s = {{0, 0, 10, 8}, {2, 2, 2, 2}, &img, {1, 1, 1, 1}, {255, 255, 255, 255}};
+    begin(10, 8);
+    CHECK_EQ(g_api->draw_9slice(g_api->self, &s), MOTECH_OK);
+    finish(10, 8);
+    CHECK_EQ(px(10, 0, 0)[0], 80); /* corners keep their size */
+    CHECK_EQ(px(10, 1, 1)[0], 80);
+    CHECK_EQ(px(10, 9, 7)[0], 80);
+    CHECK_EQ(px(10, 8, 6)[0], 80);
+    CHECK_EQ(px(10, 2, 0)[0], 160); /* edges stretch */
+    CHECK_EQ(px(10, 7, 0)[0], 160);
+    CHECK_EQ(px(10, 0, 4)[0], 160);
+    CHECK_EQ(px(10, 5, 4)[0], 240); /* center stretches */
+    CHECK_EQ(px(10, 2, 2)[0], 240);
+    CHECK_EQ(px(10, 7, 5)[0], 240);
+
+    /* borders that do not fit shrink together and still cover the panel */
+    MoTech9Slice tight = {{0, 0, 4, 4}, {4, 4, 4, 4}, &img, {1, 1, 1, 1}, {255, 255, 255, 255}};
+    begin(4, 4);
+    CHECK_EQ(g_api->draw_9slice(g_api->self, &tight), MOTECH_OK);
+    finish(4, 4);
+    for (uint32_t y = 0; y < 4; y++) {
+        for (uint32_t x = 0; x < 4; x++) {
+            CHECK_EQ(px(4, x, y)[0], 80);
+            CHECK_EQ(px(4, x, y)[3], 255);
+        }
+    }
+    MoTech9Slice no_image = {
+        {0, 0, 4, 4}, {1, 1, 1, 1}, nullptr, {1, 1, 1, 1}, {255, 255, 255, 255}};
+    begin(4, 4);
+    CHECK_EQ(g_api->draw_9slice(g_api->self, &no_image), MOTECH_ERR_INVALID);
+    finish(4, 4);
+}
+
+static void test_mesh(void) {
+    static const MoTechColor white = {255, 255, 255, 255};
+    static const MoTechVertex tri[3] = {{0, 0, white}, {8, 0, white}, {0, 8, white}};
+    MoTechMesh m = {tri, 3, nullptr, 0};
+    begin(10, 10);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &m), MOTECH_OK);
+    finish(10, 10);
+    int covered = 0;
+    for (uint32_t y = 0; y < 10; y++) {
+        for (uint32_t x = 0; x < 10; x++) {
+            covered += px(10, x, y)[0] == 255;
+        }
+    }
+    CHECK_EQ(covered, 28); /* centers with x + y + 1 < 8, the diagonal itself is out */
+
+    /* two triangles of a square share an edge: no pixel is drawn twice or missed */
+    static const MoTechColor half = {255, 255, 255, 128};
+    static const MoTechVertex square[4] = {{0, 0, half}, {8, 0, half}, {8, 8, half}, {0, 8, half}};
+    static const uint32_t idx[6] = {0, 1, 2, 0, 2, 3};
+    MoTechMesh quad = {square, 4, idx, 6};
+    begin(10, 10);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &quad), MOTECH_OK);
+    finish(10, 10);
+    for (uint32_t y = 0; y < 10; y++) {
+        for (uint32_t x = 0; x < 10; x++) {
+            CHECK_EQ(px(10, x, y)[0], (x < 8 && y < 8) ? 128 : 0);
+        }
+    }
+
+    /* winding does not matter, the first vertex gives the color, order is painter order */
+    static const MoTechVertex ccw[3] = {
+        {0, 0, {255, 0, 0, 255}}, {0, 8, {0, 255, 0, 255}}, {8, 0, {0, 0, 255, 255}}};
+    MoTechMesh flipped = {ccw, 3, nullptr, 0};
+    begin(10, 10);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &flipped), MOTECH_OK);
+    finish(10, 10);
+    CHECK(is_color(px(10, 1, 1), 255, 0, 0, 255));
+
+    /* camera and viewport move the mesh */
+    static const MoTechVertex small[3] = {{0, 0, white}, {2, 0, white}, {0, 2, white}};
+    MoTechMesh sm = {small, 3, nullptr, 0};
+    MoTechCamera cam = {-4, -4, 2};
+    begin(16, 16);
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &sm), MOTECH_OK);
+    finish(16, 16);
+    CHECK_EQ(px(16, 8, 8)[0], 255); /* world (0, 0) at 8, 8 */
+    CHECK_EQ(px(16, 9, 9)[0], 255);
+    CHECK_EQ(px(16, 7, 7)[0], 0);
+    CHECK_EQ(px(16, 12, 12)[0], 0);
+
+    /* bad meshes */
+    static const uint32_t out_of_range[3] = {0, 1, 7};
+    MoTechMesh bad_index = {tri, 3, out_of_range, 3};
+    MoTechMesh odd = {tri, 2, nullptr, 0};
+    MoTechMesh missing = {nullptr, 3, nullptr, 0};
+    MoTechMesh empty = {nullptr, 0, nullptr, 0};
+    begin(4, 4);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &bad_index), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &odd), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &missing), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &empty), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, nullptr), MOTECH_ERR_INVALID);
+    finish(4, 4);
+}
+
+static void test_camera_and_viewport(void) {
+    MoTechColor c = {255, 255, 255, 255};
+    begin(16, 16);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->set_viewport(g_api->self, (MoTechViewport){8, 8, 8, 8}), MOTECH_OK);
+    MoTechCamera cam = {1, 1, 2};
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    MoTechQuad q = solid(1, 1, 2, 2, c); /* screen 8..12 */
+    MoTechQuad wide = solid(-100, -100, 400, 400, (MoTechColor){0, 255, 0, 255});
+    CHECK_EQ(g_api->draw_quad(g_api->self, &q), MOTECH_OK);
+    finish(16, 16);
+    CHECK_EQ(px(16, 8, 8)[0], 255);
+    CHECK_EQ(px(16, 11, 11)[0], 255);
+    CHECK_EQ(px(16, 12, 12)[0], 0);
+    CHECK_EQ(px(16, 7, 7)[0], 0);
+
+    /* the viewport clips, and a zero viewport selects the whole target again */
+    begin(16, 16);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->set_viewport(g_api->self, (MoTechViewport){4, 4, 8, 8}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &wide), MOTECH_OK);
+    CHECK_EQ(g_api->set_viewport(g_api->self, (MoTechViewport){0, 0, 0, 0}), MOTECH_OK);
+    MoTechQuad dot = solid(0, 0, 1, 1, c);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &dot), MOTECH_OK);
+    finish(16, 16);
+    CHECK_EQ(px(16, 3, 3)[1], 0);
+    CHECK_EQ(px(16, 4, 4)[1], 255);
+    CHECK_EQ(px(16, 11, 11)[1], 255);
+    CHECK_EQ(px(16, 12, 12)[1], 0);
+    CHECK_EQ(px(16, 0, 0)[0], 255);
+
+    /* a viewport that sticks out of the target is clipped to it */
+    begin(16, 16);
+    CHECK_EQ(g_api->set_viewport(g_api->self, (MoTechViewport){-4, 12, 40, 40}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &wide), MOTECH_OK);
+    finish(16, 16);
+    CHECK_EQ(px(16, 0, 12)[1], 255);
+    CHECK_EQ(px(16, 15, 15)[1], 255);
+
+    /* a new frame resets both, bad values are refused */
+    begin(16, 16);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &dot), MOTECH_OK);
+    MoTechCamera zero = {0, 0, 0};
+    MoTechCamera not_a_number = {NAN, 0, 1};
+    CHECK_EQ(g_api->set_camera(g_api->self, &zero), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_camera(g_api->self, &not_a_number), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_camera(g_api->self, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_viewport(g_api->self, (MoTechViewport){0, 0, -1, 4}), MOTECH_ERR_INVALID);
+    finish(16, 16);
+    CHECK_EQ(px(16, 0, 0)[0], 255);
+}
+
+static uint64_t scene_hash(void) {
+    static const uint8_t tex[2 * 2 * 4] = {255, 0, 0,   255, 0,   255, 0, 255,
+                                           0,   0, 255, 255, 255, 255, 0, 128};
+    MoTechImage img = {2, 2, tex};
+    static const MoTechVertex tri[3] = {{3.3f, 2.2f, {250, 20, 20, 255}},
+                                        {28.7f, 9.1f, {0, 0, 0, 255}},
+                                        {7.5f, 27.9f, {0, 0, 0, 255}}};
+    MoTechMesh mesh = {tri, 3, nullptr, 0};
+    MoTechQuad q = {{5.5f, 6.25f, 13.3f, 9.7f}, {0, 0, 0, 0}, &img, {240, 250, 255, 200}};
+    MoTech9Slice s = {{10, 12, 20, 18}, {3, 3, 3, 3}, &img, {1, 1, 1, 1}, {255, 255, 255, 180}};
+    MoTechCamera cam = {1.5f, -0.5f, 1.25f};
+    begin(32, 32);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){12, 34, 56, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &mesh), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &q), MOTECH_OK);
+    CHECK_EQ(g_api->draw_9slice(g_api->self, &s), MOTECH_OK);
+    finish(32, 32);
+    return motech_render_hash(g_buf, 32u * 32u * 4u);
+}
+
+static void test_determinism(void) {
+    uint64_t a = scene_hash();
+    uint64_t b = scene_hash();
+    CHECK_EQ(a, b);
+    /* a second renderer with other history gives the same frame */
+    MoTechSoftRenderer *other = motech_soft_renderer_create();
+    const MoTechRendererApi *saved = g_api;
+    g_api = motech_soft_renderer_api(other);
+    begin(7, 3);
+    finish(7, 3);
+    CHECK_EQ(scene_hash(), a);
+    g_api = saved;
+    motech_soft_renderer_destroy(other);
+    /* pinned: integer blending and edge functions must not drift between compilers */
+    CHECK_EQ(a, 0xea405fd6fa880ea1ull);
+    CHECK_EQ(motech_render_hash(nullptr, 0), 0xcbf29ce484222325ull);
+}
+
+static void test_conformance(void) {
+    MoTechConformance report;
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_render(&report, g_api), MOTECH_OK);
+    CHECK_EQ(report.failed, 0u);
+    CHECK(report.passed > 20u);
+
+    /* a table with a hole is reported */
+    MoTechRendererApi broken = *g_api;
+    broken.draw_mesh = nullptr;
+    CHECK(!motech_renderer_api_complete(&broken));
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_render(&report, &broken), MOTECH_ERR_CONTRACT);
+    CHECK(report.first_failure[0] != 0);
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_render(&report, nullptr), MOTECH_ERR_CONTRACT);
+}
+
+int main(void) {
+    MoTechSoftRenderer *r = motech_soft_renderer_create();
+    CHECK(r != nullptr);
+    CHECK(motech_soft_renderer_api(nullptr) == nullptr);
+    g_api = motech_soft_renderer_api(r);
+    test_frame_rules();
+    test_clear_and_quad();
+    test_blend_and_tint();
+    test_texture();
+    test_9slice();
+    test_mesh();
+    test_camera_and_viewport();
+    test_determinism();
+    test_conformance();
+    motech_soft_renderer_destroy(r);
+    return test_finish();
+}

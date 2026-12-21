@@ -1,0 +1,441 @@
+#include "check.h"
+#include "motech/audio.h"
+#include "motech/conformance.h"
+
+static MoTechCvarRegistry *g_cvars;
+static MoTechSoftMixer *g_mixer;
+static const MoTechAudioApi *g_api;
+
+static void fresh(uint32_t rate, const char *volume, const char *music) {
+    motech_soft_mixer_destroy(g_mixer);
+    motech_cvar_registry_destroy(g_cvars);
+    g_cvars = motech_cvar_registry_create();
+    g_mixer = motech_soft_mixer_create(rate, g_cvars);
+    g_api = motech_soft_mixer_api(g_mixer);
+    CHECK_EQ(motech_cvar_set(g_cvars, MOTECH_CVAR_S_VOLUME, volume), MOTECH_OK);
+    CHECK_EQ(motech_cvar_set(g_cvars, MOTECH_CVAR_S_MUSICVOLUME, music), MOTECH_OK);
+}
+
+static int play(const MoTechPcm *pcm, uint32_t cls, float gain, float pan, bool loop) {
+    MoTechPlayDesc d = {pcm, cls, gain, pan, loop};
+    return g_api->play_pcm(g_api->self, &d);
+}
+
+static void mix(int16_t *out, size_t frames) {
+    CHECK_EQ(g_api->mix_frames(g_api->self, out, frames), (int)frames);
+}
+
+static void test_cvars(void) {
+    fresh(8000, "1", "1");
+    motech_cvar_registry_destroy(g_cvars);
+    motech_soft_mixer_destroy(g_mixer);
+    g_cvars = motech_cvar_registry_create();
+    g_mixer = motech_soft_mixer_create(48000, g_cvars);
+    g_api = motech_soft_mixer_api(g_mixer);
+    const MoTechCvar *vol = motech_cvar_find(g_cvars, "s_volume");
+    const MoTechCvar *mus = motech_cvar_find(g_cvars, "s_musicvolume");
+    CHECK(vol != nullptr && mus != nullptr);
+    CHECK_STR(vol->string, "0.8");
+    CHECK_STR(mus->string, "0.25");
+    CHECK(vol->flags & MOTECH_CVAR_ARCHIVE);
+    CHECK(mus->flags & MOTECH_CVAR_ARCHIVE);
+    CHECK(motech_audio_api_complete(g_api));
+
+    /* bad rates, no registry means full volume */
+    CHECK(motech_soft_mixer_create(100, g_cvars) == nullptr);
+    CHECK(motech_soft_mixer_create(500000, g_cvars) == nullptr);
+    CHECK(motech_soft_mixer_api(nullptr) == nullptr);
+    MoTechSoftMixer *bare = motech_soft_mixer_create(8000, nullptr);
+    int16_t one[] = {1000};
+    MoTechPcm pcm = {one, 1, 1, 8000};
+    MoTechPlayDesc d = {&pcm, MOTECH_AUDIO_MUSIC, 1.0f, 0.0f, false};
+    const MoTechAudioApi *bare_api = motech_soft_mixer_api(bare);
+    int16_t out[2];
+    CHECK(bare_api->play_pcm(bare_api->self, &d) > 0);
+    CHECK_EQ(bare_api->mix_frames(bare_api->self, out, 1), 1);
+    CHECK_EQ(out[0], 1000);
+    motech_soft_mixer_destroy(bare);
+}
+
+static void test_mixing_math(void) {
+    int16_t tone[] = {1000, -2000, 3000, 4000};
+    MoTechPcm mono = {tone, 4, 1, 8000};
+    int16_t out[16];
+
+    fresh(8000, "1", "1");
+    CHECK(play(&mono, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false) > 0);
+    CHECK_EQ(motech_soft_mixer_active_voices(g_mixer), 1u);
+    mix(out, 6);
+    const int16_t expect[] = {1000, 1000, -2000, -2000, 3000, 3000, 4000, 4000, 0, 0, 0, 0};
+    CHECK_EQ(memcmp(out, expect, sizeof(expect)), 0);
+    CHECK_EQ(motech_soft_mixer_active_voices(g_mixer), 0u);
+
+    /* voice gain, master volume and music volume multiply */
+    CHECK(play(&mono, MOTECH_AUDIO_SFX, 0.5f, 0.0f, false) > 0);
+    mix(out, 2);
+    CHECK_EQ(out[0], 500);
+    CHECK_EQ(out[2], -1000);
+    fresh(8000, "0.5", "1");
+    CHECK(play(&mono, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false) > 0);
+    mix(out, 1);
+    CHECK_EQ(out[0], 500);
+    fresh(8000, "1", "0.5");
+    CHECK(play(&mono, MOTECH_AUDIO_MUSIC, 1.0f, 0.0f, false) > 0);
+    CHECK(play(&mono, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false) > 0);
+    mix(out, 1);
+    CHECK_EQ(out[0], 1500); /* music 500 plus sfx 1000: music volume spares sfx */
+    fresh(8000, "0", "1");
+    CHECK(play(&mono, MOTECH_AUDIO_MUSIC, 1.0f, 0.0f, false) > 0);
+    mix(out, 4);
+    for (int i = 0; i < 8; i++) {
+        CHECK_EQ(out[i], 0);
+    }
+
+    /* a cvar change is heard at the next mix */
+    fresh(8000, "1", "1");
+    int16_t loop_tone[] = {1000};
+    MoTechPcm hold = {loop_tone, 1, 1, 8000};
+    CHECK(play(&hold, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
+    mix(out, 1);
+    CHECK_EQ(out[0], 1000);
+    CHECK_EQ(motech_cvar_set(g_cvars, "s_volume", "0.5"), MOTECH_OK);
+    mix(out, 1);
+    CHECK_EQ(out[0], 500);
+
+    /* pan: right halves the left side, gain above 1 and below 0 clamp */
+    fresh(8000, "1", "1");
+    CHECK(play(&hold, MOTECH_AUDIO_SFX, 1.0f, 0.5f, true) > 0);
+    CHECK(play(&hold, MOTECH_AUDIO_SFX, 7.0f, 0.0f, false) > 0);
+    CHECK(play(&hold, MOTECH_AUDIO_SFX, -1.0f, 0.0f, false) > 0);
+    mix(out, 1);
+    CHECK_EQ(out[0], 500 + 1000);
+    CHECK_EQ(out[1], 1000 + 1000);
+    fresh(8000, "1", "1");
+    CHECK(play(&hold, MOTECH_AUDIO_SFX, 1.0f, -9.0f, true) > 0);
+    mix(out, 1);
+    CHECK_EQ(out[0], 1000);
+    CHECK_EQ(out[1], 0);
+
+    /* stereo sources keep their sides */
+    int16_t pairs[] = {100, -100, 200, -200};
+    MoTechPcm stereo = {pairs, 2, 2, 8000};
+    fresh(8000, "1", "1");
+    CHECK(play(&stereo, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false) > 0);
+    mix(out, 2);
+    CHECK_EQ(out[0], 100);
+    CHECK_EQ(out[1], -100);
+    CHECK_EQ(out[2], 200);
+    CHECK_EQ(out[3], -200);
+
+    /* the sum clips to 16 bit */
+    int16_t loud[] = {30000};
+    int16_t quiet[] = {-30000};
+    MoTechPcm hi = {loud, 1, 1, 8000};
+    MoTechPcm lo = {quiet, 1, 1, 8000};
+    fresh(8000, "1", "1");
+    CHECK(play(&hi, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
+    CHECK(play(&hi, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
+    mix(out, 1);
+    CHECK_EQ(out[0], 32767);
+    fresh(8000, "1", "1");
+    CHECK(play(&lo, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
+    CHECK(play(&lo, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
+    mix(out, 1);
+    CHECK_EQ(out[0], -32768);
+}
+
+static void test_resampling_and_loop(void) {
+    int16_t out[32];
+    int16_t two[] = {100, 200};
+    MoTechPcm slow = {two, 2, 1, 4000};
+    fresh(8000, "1", "1");
+    CHECK(play(&slow, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false) > 0);
+    mix(out, 5);
+    const int16_t up[] = {100, 100, 100, 100, 200, 200, 200, 200, 0, 0};
+    CHECK_EQ(memcmp(out, up, sizeof(up)), 0);
+
+    int16_t four[] = {1, 2, 3, 4};
+    MoTechPcm fast = {four, 4, 1, 16000};
+    fresh(8000, "1", "1");
+    CHECK(play(&fast, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false) > 0);
+    mix(out, 3);
+    const int16_t down[] = {1, 1, 3, 3, 0, 0};
+    CHECK_EQ(memcmp(out, down, sizeof(down)), 0);
+
+    int16_t three[] = {1000, 2000, 3000};
+    MoTechPcm cycle = {three, 3, 1, 8000};
+    fresh(8000, "1", "1");
+    int id = play(&cycle, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true);
+    CHECK(id > 0);
+    mix(out, 7);
+    const int16_t loop[] = {1000, 1000, 2000, 2000, 3000, 3000, 1000,
+                            1000, 2000, 2000, 3000, 3000, 1000, 1000};
+    CHECK_EQ(memcmp(out, loop, sizeof(loop)), 0);
+    CHECK_EQ(motech_soft_mixer_active_voices(g_mixer), 1u);
+
+    /* chunked mixing equals one big mix */
+    int16_t big[64], parts[64];
+    fresh(8000, "1", "1");
+    CHECK(play(&cycle, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
+    mix(big, 32);
+    fresh(8000, "1", "1");
+    CHECK(play(&cycle, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
+    mix(parts, 5);
+    mix(parts + 10, 27);
+    CHECK_EQ(memcmp(big, parts, sizeof(big)), 0);
+}
+
+static void test_voices(void) {
+    int16_t tone[] = {500};
+    MoTechPcm pcm = {tone, 1, 1, 8000};
+    int16_t out[8];
+    fresh(8000, "1", "1");
+    int ids[MOTECH_AUDIO_MAX_VOICES];
+    for (size_t i = 0; i < MOTECH_AUDIO_MAX_VOICES; i++) {
+        ids[i] = play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true);
+        CHECK(ids[i] > 0);
+    }
+    CHECK_EQ(play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_soft_mixer_active_voices(g_mixer), MOTECH_AUDIO_MAX_VOICES);
+    CHECK_EQ(g_api->stop_voice(g_api->self, ids[3]), MOTECH_OK);
+    int again = play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true);
+    CHECK(again > ids[MOTECH_AUDIO_MAX_VOICES - 1]); /* a freed slot gets a new id */
+    CHECK_EQ(g_api->stop_voice(g_api->self, ids[3]), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(g_api->set_gain(g_api->self, ids[3], 1.0f), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(g_api->set_gain(g_api->self, again, NAN), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_gain(g_api->self, again, 0.0f), MOTECH_OK);
+    CHECK_EQ(g_api->stop_voice(g_api->self, -4), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(g_api->stop_voice(g_api->self, 0), MOTECH_ERR_NOT_FOUND);
+
+    /* bad descriptions and bad output buffers */
+    int16_t samples[2] = {0, 0};
+    MoTechPcm no_samples = {nullptr, 1, 1, 8000};
+    MoTechPcm no_frames = {samples, 0, 1, 8000};
+    MoTechPcm three_channels = {samples, 1, 3, 8000};
+    MoTechPcm no_rate = {samples, 1, 1, 0};
+    CHECK(play(&no_samples, MOTECH_AUDIO_SFX, 1, 0, false) < 0);
+    CHECK(play(&no_frames, MOTECH_AUDIO_SFX, 1, 0, false) < 0);
+    CHECK(play(&three_channels, MOTECH_AUDIO_SFX, 1, 0, false) < 0);
+    CHECK(play(&no_rate, MOTECH_AUDIO_SFX, 1, 0, false) < 0);
+    CHECK(play(&pcm, 9, 1, 0, false) < 0);
+    CHECK(play(&pcm, MOTECH_AUDIO_SFX, NAN, 0, false) < 0);
+    CHECK(play(nullptr, MOTECH_AUDIO_SFX, 1, 0, false) < 0);
+    CHECK_EQ(g_api->play_pcm(g_api->self, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->mix_frames(g_api->self, nullptr, 4), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->mix_frames(g_api->self, out, 0), 0);
+}
+
+static uint32_t lcg(uint32_t *s) {
+    *s = *s * 1664525u + 1013904223u;
+    return *s >> 8;
+}
+
+static void test_determinism(void) {
+    static int16_t noise[3000];
+    static int16_t stereo[2 * 1500];
+    uint32_t seed = 7;
+    for (size_t i = 0; i < 3000; i++) {
+        noise[i] = (int16_t)((int)(lcg(&seed) % 40000u) - 20000);
+    }
+    for (size_t i = 0; i < 3000; i++) {
+        stereo[i] = (int16_t)((int)(lcg(&seed) % 40000u) - 20000);
+    }
+    MoTechPcm a = {noise, 3000, 1, 22050};
+    MoTechPcm b = {stereo, 1500, 2, 44100};
+    static int16_t first[2 * 4000], second[2 * 4000];
+    for (int round = 0; round < 2; round++) {
+        fresh(48000, "0.7", "0.3");
+        CHECK(play(&a, MOTECH_AUDIO_SFX, 0.9f, -0.3f, true) > 0);
+        CHECK(play(&b, MOTECH_AUDIO_MUSIC, 0.6f, 0.4f, false) > 0);
+        int16_t *dst = round ? second : first;
+        mix(dst, 1000);
+        mix(dst + 2000, 3000);
+    }
+    CHECK_EQ(memcmp(first, second, sizeof(first)), 0);
+    /* pinned: the mixer is integer only, so every compiler must give these bytes */
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < sizeof(first); i++) {
+        h ^= ((const uint8_t *)first)[i];
+        h *= 0x100000001b3ull;
+    }
+    CHECK_EQ(h, 0x3b72f72eb7c02e92ull);
+}
+
+/* WAV loader. */
+
+static size_t put32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+    return 4;
+}
+
+static size_t put16(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    return 2;
+}
+
+/* Builds a WAV. `odd` adds an odd sized LIST chunk before the data to test padding. */
+static size_t make_wav(uint8_t *w, uint32_t tag, uint32_t channels, uint32_t rate, uint32_t bits,
+                       const uint8_t *data, uint32_t len, bool odd) {
+    size_t n = 0;
+    memcpy(w + n, "RIFF", 4);
+    n += 4;
+    n += put32(w + n, 0); /* patched below */
+    memcpy(w + n, "WAVEfmt ", 8);
+    n += 8;
+    n += put32(w + n, 16);
+    n += put16(w + n, tag);
+    n += put16(w + n, channels);
+    n += put32(w + n, rate);
+    n += put32(w + n, rate * channels * bits / 8);
+    n += put16(w + n, channels * bits / 8);
+    n += put16(w + n, bits);
+    if (odd) {
+        memcpy(w + n, "LIST", 4);
+        n += 4;
+        n += put32(w + n, 3);
+        memcpy(w + n, "abc", 3);
+        n += 3;
+        w[n++] = 0; /* pad byte */
+    }
+    memcpy(w + n, "data", 4);
+    n += 4;
+    n += put32(w + n, len);
+    memcpy(w + n, data, len);
+    n += len;
+    put32(w + 4, (uint32_t)n - 8u);
+    return n;
+}
+
+static void test_wav(void) {
+    uint8_t wav[256];
+    MoTechPcm pcm;
+    const uint8_t s16[] = {0xe8, 0x03, 0x18, 0xfc,
+                           0xff, 0x7f, 0x00, 0x80}; /* 1000 -1000 32767 -32768 */
+    size_t n = make_wav(wav, 1, 1, 22050, 16, s16, sizeof(s16), true);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_OK);
+    CHECK_EQ(pcm.frames, 4u);
+    CHECK_EQ(pcm.channels, 1u);
+    CHECK_EQ(pcm.sample_rate, 22050u);
+    CHECK_EQ(pcm.samples[0], 1000);
+    CHECK_EQ(pcm.samples[1], -1000);
+    CHECK_EQ(pcm.samples[2], 32767);
+    CHECK_EQ(pcm.samples[3], -32768);
+    motech_pcm_release(&pcm);
+    CHECK(pcm.samples == nullptr);
+    motech_pcm_release(&pcm);
+    motech_pcm_release(nullptr);
+
+    /* 8 bit stereo is unsigned and widens to 16 bit */
+    const uint8_t u8[] = {128, 255, 0, 128};
+    n = make_wav(wav, 1, 2, 8000, 8, u8, sizeof(u8), false);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_OK);
+    CHECK_EQ(pcm.frames, 2u);
+    CHECK_EQ(pcm.channels, 2u);
+    CHECK_EQ(pcm.samples[0], 0);
+    CHECK_EQ(pcm.samples[1], 127 * 256);
+    CHECK_EQ(pcm.samples[2], -128 * 256);
+    CHECK_EQ(pcm.samples[3], 0);
+    motech_pcm_release(&pcm);
+
+    /* a partial last frame is dropped */
+    const uint8_t ragged[] = {1, 0, 2, 0, 3};
+    n = make_wav(wav, 1, 1, 8000, 16, ragged, sizeof(ragged), false);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_OK);
+    CHECK_EQ(pcm.frames, 2u);
+    motech_pcm_release(&pcm);
+
+    /* it plays through the mixer */
+    n = make_wav(wav, 1, 1, 8000, 16, s16, sizeof(s16), false);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_OK);
+    fresh(8000, "1", "1");
+    CHECK(play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false) > 0);
+    int16_t out[4];
+    mix(out, 2);
+    CHECK_EQ(out[0], 1000);
+    CHECK_EQ(out[2], -1000);
+    motech_pcm_release(&pcm);
+
+    /* refused input: format tag, bit depth, channels, order, empty data, bad sizes */
+    n = make_wav(wav, 3, 1, 8000, 16, s16, sizeof(s16), false);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
+    n = make_wav(wav, 1, 1, 8000, 24, s16, sizeof(s16), false);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
+    n = make_wav(wav, 1, 6, 8000, 16, s16, sizeof(s16), false);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
+    n = make_wav(wav, 1, 1, 0, 16, s16, sizeof(s16), false);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
+    n = make_wav(wav, 1, 1, 8000, 16, s16, 0, false);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
+    n = make_wav(wav, 1, 1, 8000, 16, s16, sizeof(s16), false);
+    put32(wav + 40, 9999); /* data length beyond the file */
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
+    CHECK(pcm.samples == nullptr);
+    n = make_wav(wav, 1, 1, 8000, 16, s16, sizeof(s16), false);
+    memcpy(wav + 12, "data", 4); /* data where fmt belongs */
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
+    n = make_wav(wav, 1, 1, 8000, 16, s16, sizeof(s16), false);
+    memcpy(wav, "RIFX", 4);
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_audio_wav_load(nullptr, 4, &pcm), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_wav_load(wav, n, nullptr), MOTECH_ERR_INVALID);
+
+    /* every cut of a good file is refused without reading out of bounds */
+    n = make_wav(wav, 1, 2, 44100, 16, s16, sizeof(s16), true);
+    for (size_t cut = 0; cut < n; cut++) {
+        uint8_t *copy = (uint8_t *)malloc(cut ? cut : 1);
+        memcpy(copy, wav, cut);
+        int rc = motech_audio_wav_load(copy, cut, &pcm);
+        CHECK_EQ(rc, MOTECH_ERR_FORMAT);
+        free(copy);
+    }
+}
+
+static void test_conformance(void) {
+    fresh(44100, "0.8", "0.25");
+    MoTechConformance report;
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_audio(&report, g_api, g_cvars), MOTECH_OK);
+    CHECK_EQ(report.failed, 0u);
+    CHECK(report.passed > 25u);
+    /* the check leaves the volumes as it found them */
+    CHECK_STR(motech_cvar_find(g_cvars, "s_volume")->string, "0.8");
+    CHECK_STR(motech_cvar_find(g_cvars, "s_musicvolume")->string, "0.25");
+
+    fresh(44100, "0.8", "0.25");
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_audio(&report, g_api, nullptr), MOTECH_OK);
+
+    MoTechAudioApi broken = *g_api;
+    broken.set_gain = nullptr;
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_audio(&report, &broken, g_cvars), MOTECH_ERR_CONTRACT);
+    CHECK(report.first_failure[0] != 0);
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_audio(&report, nullptr, nullptr), MOTECH_ERR_CONTRACT);
+
+    /* a backend that ignores the volume cvars fails the check */
+    fresh(44100, "0.8", "0.25");
+    MoTechCvarRegistry *other = motech_cvar_registry_create();
+    motech_cvar_register(other, "s_volume", "0.8", MOTECH_CVAR_ARCHIVE);
+    motech_cvar_register(other, "s_musicvolume", "0.25", MOTECH_CVAR_ARCHIVE);
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_audio(&report, g_api, other), MOTECH_ERR_CONTRACT);
+    motech_cvar_registry_destroy(other);
+}
+
+int main(void) {
+    test_cvars();
+    test_mixing_math();
+    test_resampling_and_loop();
+    test_voices();
+    test_determinism();
+    test_wav();
+    test_conformance();
+    motech_soft_mixer_destroy(g_mixer);
+    motech_cvar_registry_destroy(g_cvars);
+    return test_finish();
+}

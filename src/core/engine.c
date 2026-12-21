@@ -18,6 +18,7 @@ struct MoTechEngine {
     MoTechPluginRegistry *plugins;
     MoTechCvarRegistry *cvars;
     MoTechConsole *console;
+    MoTechConfig *config;
     double fixed_dt;
     double accumulator;
     double last_time;
@@ -119,7 +120,8 @@ static int console_read(void *user, const char *path, char **text) {
     size_t size = 0;
     int rc = host_pack_read(&e->host, path, &data, &size);
     if (rc != MOTECH_OK) {
-        return rc;
+        /* Not in the pack: a written config lives under the config folder. */
+        return e->config ? motech_config_read_file(e->config, path, text) : rc;
     }
     char *copy = (char *)malloc(size + 1);
     if (!copy) {
@@ -163,6 +165,11 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     }
     motech_console_set_output(e->console, console_to_log, e);
     motech_console_set_reader(e->console, console_read, e);
+    e->config = motech_config_create(e->console, e->cvars, e->cfg.config_dir);
+    if (!e->config) {
+        motech_engine_destroy(e);
+        return nullptr;
+    }
     e->host.abi_version = MOTECH_ABI_VERSION;
     e->host.engine = e;
     e->host.log = host_log;
@@ -183,6 +190,7 @@ void motech_engine_destroy(MoTechEngine *e) {
         return;
     }
     motech_engine_shutdown(e);
+    motech_config_destroy(e->config);
     motech_console_destroy(e->console);
     motech_cvar_registry_destroy(e->cvars);
     motech_plugin_registry_destroy(e->plugins);
@@ -203,6 +211,10 @@ MoTechCvarRegistry *motech_engine_cvars(MoTechEngine *e) {
 
 MoTechConsole *motech_engine_console(MoTechEngine *e) {
     return e->console;
+}
+
+MoTechConfig *motech_engine_config(MoTechEngine *e) {
+    return e->config;
 }
 
 int motech_engine_register_plugin(MoTechEngine *e, const MoTechPluginInfo *info) {
@@ -236,6 +248,9 @@ int motech_engine_boot(MoTechEngine *e) {
     if (!motech_console_is_complete(e->console)) {
         return refuse(e, MOTECH_ERR_CONSOLE, "a built in console command is missing");
     }
+    if (!e->config || !motech_config_is_complete(e->console)) {
+        return refuse(e, MOTECH_ERR_CONSOLE, "a config command is missing");
+    }
     if (!e->plugins || !e->cvars) {
         return refuse(e, MOTECH_ERR_CONTRACT, "plugin or cvar registry missing");
     }
@@ -267,6 +282,14 @@ int motech_engine_boot(MoTechEngine *e) {
     }
     if (!mod->on_input) {
         return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback on_input is missing");
+    }
+    if (e->cfg.config_dir) {
+        /* Saved cvars and binds apply before the GameMod registers its own. */
+        char *text = nullptr;
+        if (motech_config_read_file(e->config, "config.cfg", &text) == MOTECH_OK) {
+            (void)motech_config_load_text(e->config, text);
+            free(text);
+        }
     }
     int rc = mod->init(mod->self, &e->host);
     if (rc != MOTECH_OK) {
@@ -345,7 +368,8 @@ int motech_engine_pump_input(MoTechEngine *e) {
     MoTechInputEvent event;
     int count = 0;
     while (api->poll && api->poll(api->self, &event) == 1) {
-        if (!motech_console_handle_input(e->console, &event)) {
+        if (!motech_console_handle_input(e->console, &event) &&
+            !motech_config_handle_input(e->config, &event)) {
             e->mod->on_input(e->mod->self, &event);
         }
         count++;

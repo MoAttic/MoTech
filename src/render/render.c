@@ -1,0 +1,420 @@
+#include "motech/render.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+constexpr uint32_t MAX_DIMENSION = 16384;
+constexpr float COORD_LIMIT = 1.0e6f;
+constexpr int FIX_SHIFT = 8;
+
+struct MoTechSoftRenderer {
+    MoTechRendererApi api;
+    uint8_t *pixels;
+    uint32_t width;
+    uint32_t height;
+    size_t capacity;
+    bool in_frame;
+    bool have_frame;
+    MoTechViewport viewport; /* resolved against the target */
+    MoTechCamera camera;
+};
+
+bool motech_renderer_api_complete(const MoTechRendererApi *a) {
+    return a && a->begin_frame && a->clear && a->set_viewport && a->set_camera && a->draw_quad &&
+           a->draw_9slice && a->draw_mesh && a->end_frame && a->readback_rgba;
+}
+
+uint64_t motech_render_hash(const uint8_t *rgba, size_t size) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (size_t i = 0; rgba && i < size; i++) {
+        h ^= rgba[i];
+        h *= 0x100000001b3ull;
+    }
+    return h;
+}
+
+static uint32_t mul255(uint32_t a, uint32_t b) {
+    return (a * b + 127u) / 255u;
+}
+
+static float clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/* Source over blend of one pixel. */
+static void blend(uint8_t *dst, uint8_t r, uint8_t g, uint8_t b, uint32_t a) {
+    if (a == 0) {
+        return;
+    }
+    if (a == 255) {
+        dst[0] = r;
+        dst[1] = g;
+        dst[2] = b;
+        dst[3] = 255;
+        return;
+    }
+    uint32_t ia = 255u - a;
+    dst[0] = (uint8_t)((r * a + dst[0] * ia + 127u) / 255u);
+    dst[1] = (uint8_t)((g * a + dst[1] * ia + 127u) / 255u);
+    dst[2] = (uint8_t)((b * a + dst[2] * ia + 127u) / 255u);
+    dst[3] = (uint8_t)(a + mul255(dst[3], ia));
+}
+
+typedef struct Clip {
+    int32_t x0, y0, x1, y1; /* half open, inside the target */
+} Clip;
+
+static Clip clip_of(const MoTechSoftRenderer *r) {
+    Clip c;
+    int64_t x0 = r->viewport.x;
+    int64_t y0 = r->viewport.y;
+    int64_t x1 = x0 + r->viewport.width;
+    int64_t y1 = y0 + r->viewport.height;
+    c.x0 = (int32_t)(x0 < 0 ? 0 : x0);
+    c.y0 = (int32_t)(y0 < 0 ? 0 : y0);
+    c.x1 = (int32_t)(x1 > (int64_t)r->width ? (int64_t)r->width : x1);
+    c.y1 = (int32_t)(y1 > (int64_t)r->height ? (int64_t)r->height : y1);
+    return c;
+}
+
+static float to_screen_x(const MoTechSoftRenderer *r, float wx) {
+    return (float)r->viewport.x +
+           (clampf(wx, -COORD_LIMIT, COORD_LIMIT) - r->camera.x) * r->camera.zoom;
+}
+
+static float to_screen_y(const MoTechSoftRenderer *r, float wy) {
+    return (float)r->viewport.y +
+           (clampf(wy, -COORD_LIMIT, COORD_LIMIT) - r->camera.y) * r->camera.zoom;
+}
+
+static bool image_valid(const MoTechImage *img) {
+    return img && img->rgba && img->width > 0 && img->height > 0 && img->width <= MAX_DIMENSION &&
+           img->height <= MAX_DIMENSION;
+}
+
+static int need_frame(const MoTechSoftRenderer *r) {
+    return r && r->in_frame ? MOTECH_OK : MOTECH_ERR_INVALID;
+}
+
+static int sr_begin_frame(void *self, uint32_t width, uint32_t height) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    if (!r || r->in_frame || width == 0 || height == 0 || width > MAX_DIMENSION ||
+        height > MAX_DIMENSION) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t need = (size_t)width * height * 4u;
+    if (need > r->capacity) {
+        uint8_t *p = (uint8_t *)realloc(r->pixels, need);
+        if (!p) {
+            return MOTECH_ERR_NOMEM;
+        }
+        r->pixels = p;
+        r->capacity = need;
+    }
+    if (width != r->width || height != r->height) {
+        memset(r->pixels, 0, need);
+    }
+    r->width = width;
+    r->height = height;
+    r->viewport = (MoTechViewport){0, 0, (int32_t)width, (int32_t)height};
+    r->camera = (MoTechCamera){0.0f, 0.0f, 1.0f};
+    r->in_frame = true;
+    return MOTECH_OK;
+}
+
+static int sr_clear(void *self, MoTechColor c) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    int rc = need_frame(r);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    size_t n = (size_t)r->width * r->height;
+    for (size_t i = 0; i < n; i++) {
+        uint8_t *p = r->pixels + i * 4u;
+        p[0] = c.r;
+        p[1] = c.g;
+        p[2] = c.b;
+        p[3] = c.a;
+    }
+    return MOTECH_OK;
+}
+
+static int sr_set_viewport(void *self, MoTechViewport v) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    int rc = need_frame(r);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (v.width < 0 || v.height < 0) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (v.width == 0 || v.height == 0) {
+        v = (MoTechViewport){0, 0, (int32_t)r->width, (int32_t)r->height};
+    }
+    r->viewport = v;
+    return MOTECH_OK;
+}
+
+static int sr_set_camera(void *self, const MoTechCamera *cam) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    int rc = need_frame(r);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (!cam || !(cam->zoom > 0.0f) || !isfinite(cam->x) || !isfinite(cam->y) ||
+        !isfinite(cam->zoom)) {
+        return MOTECH_ERR_INVALID;
+    }
+    r->camera = *cam;
+    return MOTECH_OK;
+}
+
+static int sr_draw_quad(void *self, const MoTechQuad *q) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    int rc = need_frame(r);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (!q || (q->image && !image_valid(q->image))) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!(q->dst.w > 0.0f) || !(q->dst.h > 0.0f)) {
+        return MOTECH_OK;
+    }
+    float sx0 = to_screen_x(r, q->dst.x);
+    float sy0 = to_screen_y(r, q->dst.y);
+    float sx1 = sx0 + q->dst.w * r->camera.zoom;
+    float sy1 = sy0 + q->dst.h * r->camera.zoom;
+    Clip c = clip_of(r);
+    float fx0 = fmaxf(ceilf(sx0 - 0.5f), (float)c.x0);
+    float fy0 = fmaxf(ceilf(sy0 - 0.5f), (float)c.y0);
+    float fx1 = fminf(ceilf(sx1 - 0.5f), (float)c.x1);
+    float fy1 = fminf(ceilf(sy1 - 0.5f), (float)c.y1);
+    if (!(fx0 < fx1) || !(fy0 < fy1)) {
+        return MOTECH_OK;
+    }
+    int32_t px0 = (int32_t)fx0, py0 = (int32_t)fy0, px1 = (int32_t)fx1, py1 = (int32_t)fy1;
+
+    if (!q->image) {
+        for (int32_t y = py0; y < py1; y++) {
+            for (int32_t x = px0; x < px1; x++) {
+                blend(r->pixels + ((size_t)y * r->width + (size_t)x) * 4u, q->color.r, q->color.g,
+                      q->color.b, q->color.a);
+            }
+        }
+        return MOTECH_OK;
+    }
+
+    const MoTechImage *img = q->image;
+    float src_x = q->src.x, src_y = q->src.y, src_w = q->src.w, src_h = q->src.h;
+    if (!(src_w > 0.0f) || !(src_h > 0.0f)) {
+        src_x = 0.0f;
+        src_y = 0.0f;
+        src_w = (float)img->width;
+        src_h = (float)img->height;
+    }
+    float inv_w = src_w / (sx1 - sx0);
+    float inv_h = src_h / (sy1 - sy0);
+    for (int32_t y = py0; y < py1; y++) {
+        float v = src_y + ((float)y + 0.5f - sy0) * inv_h;
+        int32_t ty = (int32_t)floorf(clampf(v, 0.0f, (float)img->height - 1.0f));
+        for (int32_t x = px0; x < px1; x++) {
+            float u = src_x + ((float)x + 0.5f - sx0) * inv_w;
+            int32_t tx = (int32_t)floorf(clampf(u, 0.0f, (float)img->width - 1.0f));
+            const uint8_t *t = img->rgba + ((size_t)ty * img->width + (size_t)tx) * 4u;
+            blend(r->pixels + ((size_t)y * r->width + (size_t)x) * 4u,
+                  (uint8_t)mul255(t[0], q->color.r), (uint8_t)mul255(t[1], q->color.g),
+                  (uint8_t)mul255(t[2], q->color.b), mul255(t[3], q->color.a));
+        }
+    }
+    return MOTECH_OK;
+}
+
+static int sr_draw_9slice(void *self, const MoTech9Slice *s) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    int rc = need_frame(r);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (!s || !image_valid(s->image)) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechRect dst[9];
+    MoTechRect src[9];
+    motech_ui_nine_slice(s->dst, s->dst_border, dst);
+    motech_ui_nine_slice((MoTechRect){0.0f, 0.0f, (float)s->image->width, (float)s->image->height},
+                         s->src_border, src);
+    for (int i = 0; i < 9; i++) {
+        if (!(src[i].w > 0.0f) || !(src[i].h > 0.0f) || !(dst[i].w > 0.0f) || !(dst[i].h > 0.0f)) {
+            continue;
+        }
+        MoTechQuad q = {dst[i], src[i], s->image, s->color};
+        rc = sr_draw_quad(self, &q);
+        if (rc != MOTECH_OK) {
+            return rc;
+        }
+    }
+    return MOTECH_OK;
+}
+
+typedef struct FixPoint {
+    int64_t x, y;
+} FixPoint;
+
+static FixPoint to_fix(const MoTechSoftRenderer *r, const MoTechVertex *v) {
+    FixPoint p;
+    p.x = (int64_t)lroundf(to_screen_x(r, v->x) * (float)(1 << FIX_SHIFT));
+    p.y = (int64_t)lroundf(to_screen_y(r, v->y) * (float)(1 << FIX_SHIFT));
+    return p;
+}
+
+static int64_t edge(FixPoint a, FixPoint b, int64_t px, int64_t py) {
+    return (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+}
+
+static bool top_left(FixPoint a, FixPoint b) {
+    int64_t dx = b.x - a.x, dy = b.y - a.y;
+    return dy < 0 || (dy == 0 && dx > 0);
+}
+
+static bool inside(int64_t e, bool tl) {
+    return e > 0 || (e == 0 && tl);
+}
+
+static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoint c,
+                          MoTechColor col) {
+    int64_t area = edge(a, b, c.x, c.y);
+    if (area == 0) {
+        return;
+    }
+    if (area < 0) {
+        FixPoint t = b;
+        b = c;
+        c = t;
+    }
+    Clip cl = clip_of(r);
+    int64_t minx = a.x < b.x ? (a.x < c.x ? a.x : c.x) : (b.x < c.x ? b.x : c.x);
+    int64_t maxx = a.x > b.x ? (a.x > c.x ? a.x : c.x) : (b.x > c.x ? b.x : c.x);
+    int64_t miny = a.y < b.y ? (a.y < c.y ? a.y : c.y) : (b.y < c.y ? b.y : c.y);
+    int64_t maxy = a.y > b.y ? (a.y > c.y ? a.y : c.y) : (b.y > c.y ? b.y : c.y);
+    int64_t x0 = (minx >> FIX_SHIFT) - 1, x1 = (maxx >> FIX_SHIFT) + 1;
+    int64_t y0 = (miny >> FIX_SHIFT) - 1, y1 = (maxy >> FIX_SHIFT) + 1;
+    if (x0 < cl.x0) {
+        x0 = cl.x0;
+    }
+    if (y0 < cl.y0) {
+        y0 = cl.y0;
+    }
+    if (x1 > cl.x1 - 1) {
+        x1 = cl.x1 - 1;
+    }
+    if (y1 > cl.y1 - 1) {
+        y1 = cl.y1 - 1;
+    }
+    bool tl_ab = top_left(a, b), tl_bc = top_left(b, c), tl_ca = top_left(c, a);
+    constexpr int64_t HALF = 1 << (FIX_SHIFT - 1);
+    constexpr int64_t ONE = 1 << FIX_SHIFT;
+    for (int64_t y = y0; y <= y1; y++) {
+        int64_t py = y * ONE + HALF;
+        for (int64_t x = x0; x <= x1; x++) {
+            int64_t px = x * ONE + HALF;
+            if (inside(edge(a, b, px, py), tl_ab) && inside(edge(b, c, px, py), tl_bc) &&
+                inside(edge(c, a, px, py), tl_ca)) {
+                blend(r->pixels + ((size_t)y * r->width + (size_t)x) * 4u, col.r, col.g, col.b,
+                      col.a);
+            }
+        }
+    }
+}
+
+static int sr_draw_mesh(void *self, const MoTechMesh *m) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    int rc = need_frame(r);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (!m || (m->vertex_count > 0 && !m->vertices)) {
+        return MOTECH_ERR_INVALID;
+    }
+    uint32_t count = m->indices ? m->index_count : m->vertex_count;
+    if (count % 3u != 0) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (m->indices) {
+        for (uint32_t i = 0; i < count; i++) {
+            if (m->indices[i] >= m->vertex_count) {
+                return MOTECH_ERR_INVALID;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < count; i += 3) {
+        uint32_t i0 = m->indices ? m->indices[i] : i;
+        uint32_t i1 = m->indices ? m->indices[i + 1] : i + 1;
+        uint32_t i2 = m->indices ? m->indices[i + 2] : i + 2;
+        fill_triangle(r, to_fix(r, &m->vertices[i0]), to_fix(r, &m->vertices[i1]),
+                      to_fix(r, &m->vertices[i2]), m->vertices[i0].color);
+    }
+    return MOTECH_OK;
+}
+
+static int sr_end_frame(void *self) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    int rc = need_frame(r);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    r->in_frame = false;
+    r->have_frame = true;
+    return MOTECH_OK;
+}
+
+static int sr_readback(void *self, uint8_t *out, size_t capacity, uint32_t *width,
+                       uint32_t *height) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    if (!r || !r->have_frame || r->in_frame) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (width) {
+        *width = r->width;
+    }
+    if (height) {
+        *height = r->height;
+    }
+    size_t need = (size_t)r->width * r->height * 4u;
+    if (!out || capacity < need) {
+        return MOTECH_ERR_FULL;
+    }
+    memcpy(out, r->pixels, need);
+    return MOTECH_OK;
+}
+
+MoTechSoftRenderer *motech_soft_renderer_create(void) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)calloc(1, sizeof(MoTechSoftRenderer));
+    if (!r) {
+        return nullptr;
+    }
+    r->api = (MoTechRendererApi){r,
+                                 sr_begin_frame,
+                                 sr_clear,
+                                 sr_set_viewport,
+                                 sr_set_camera,
+                                 sr_draw_quad,
+                                 sr_draw_9slice,
+                                 sr_draw_mesh,
+                                 sr_end_frame,
+                                 sr_readback};
+    r->camera.zoom = 1.0f;
+    return r;
+}
+
+void motech_soft_renderer_destroy(MoTechSoftRenderer *r) {
+    if (r) {
+        free(r->pixels);
+        free(r);
+    }
+}
+
+const MoTechRendererApi *motech_soft_renderer_api(const MoTechSoftRenderer *r) {
+    return r ? &r->api : nullptr;
+}

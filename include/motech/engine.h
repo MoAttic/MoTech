@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/config.h"
 #include "motech/console.h"
 #include "motech/cvar.h"
 #include "motech/input.h"
@@ -58,6 +59,11 @@ typedef struct MoTechEngineConfig {
     void *clock_user;
     void (*log)(void *user, int level, const char *message); /* nullptr selects stderr */
     void *log_user;
+    /*
+     * Folder for config.cfg and the files of writeconfig, nullptr selects the
+     * current folder. When set, boot runs config.cfg from it if it exists.
+     */
+    const char *config_dir;
 } MoTechEngineConfig;
 
 typedef struct MoTechEngine MoTechEngine;
@@ -70,6 +76,8 @@ const MoTechHost *motech_engine_host(const MoTechEngine *engine);
 MoTechPluginRegistry *motech_engine_plugins(MoTechEngine *engine);
 MoTechCvarRegistry *motech_engine_cvars(MoTechEngine *engine);
 MoTechConsole *motech_engine_console(MoTechEngine *engine);
+/* Owns the commands writeconfig, bind, unbind, unbindall and seta. Boot demands them. */
+MoTechConfig *motech_engine_config(MoTechEngine *engine);
 
 int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *info);
 

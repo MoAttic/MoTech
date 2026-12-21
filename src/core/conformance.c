@@ -7,7 +7,10 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "motech/audio.h"
+#include "motech/config.h"
 #include "motech/pack.h"
+#include "motech/render.h"
 #include "motech/ui.h"
 
 static void record(MoTechConformance *r, bool ok, const char *expr, int line) {
@@ -415,6 +418,351 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     return verdict(r);
 }
 
+/* Renderer. */
+
+constexpr uint32_t RENDER_SIZE = 32;
+
+static bool pixel_is(const uint8_t *buf, uint32_t x, uint32_t y, MoTechColor c, int tol) {
+    const uint8_t *p = buf + ((size_t)y * RENDER_SIZE + x) * 4u;
+    return abs(p[0] - c.r) <= tol && abs(p[1] - c.g) <= tol && abs(p[2] - c.b) <= tol &&
+           abs(p[3] - c.a) <= tol;
+}
+
+/* Draws the conformance scene. Returns the sum of the statuses, 0 when every call passed. */
+static int render_scene(const MoTechRendererApi *api, uint8_t *out) {
+    static const MoTechColor corner = {255, 255, 0, 255};
+    static const MoTechColor edge = {0, 255, 255, 255};
+    static const MoTechColor center = {255, 0, 255, 255};
+    uint8_t tex[3 * 3 * 4];
+    for (int i = 0; i < 9; i++) {
+        bool is_corner = (i % 3 != 1) && (i / 3 != 1);
+        MoTechColor c = i == 4 ? center : (is_corner ? corner : edge);
+        tex[i * 4] = c.r;
+        tex[i * 4 + 1] = c.g;
+        tex[i * 4 + 2] = c.b;
+        tex[i * 4 + 3] = c.a;
+    }
+    MoTechImage image = {3, 3, tex};
+    int bad = 0;
+    bad |= api->begin_frame(api->self, RENDER_SIZE, RENDER_SIZE);
+    bad |= api->clear(api->self, (MoTechColor){10, 20, 30, 255});
+    MoTechQuad red = {{2, 2, 4, 4}, {0, 0, 0, 0}, nullptr, {255, 0, 0, 255}};
+    bad |= api->draw_quad(api->self, &red);
+    bad |= api->set_viewport(api->self, (MoTechViewport){16, 0, 16, 16});
+    MoTechQuad blue = {{0, 0, 100, 100}, {0, 0, 0, 0}, nullptr, {0, 0, 255, 255}};
+    bad |= api->draw_quad(api->self, &blue);
+    /* world units count from the viewport corner, so this lands on 18..30 by 2..12 */
+    static const MoTechVertex tri[3] = {
+        {2, 2, {255, 0, 255, 255}}, {14, 2, {255, 0, 255, 255}}, {2, 12, {255, 0, 255, 255}}};
+    static const uint32_t order[3] = {0, 2, 1};
+    MoTechMesh flipped = {tri, 3, order, 3};
+    bad |= api->draw_mesh(api->self, &flipped);
+    bad |= api->set_viewport(api->self, (MoTechViewport){0, 0, 0, 0});
+    MoTechCamera zoom = {0, 0, 2};
+    bad |= api->set_camera(api->self, &zoom);
+    MoTechQuad green = {{1, 9, 2, 2}, {0, 0, 0, 0}, nullptr, {0, 255, 0, 255}};
+    bad |= api->draw_quad(api->self, &green);
+    MoTechCamera plain = {0, 0, 1};
+    bad |= api->set_camera(api->self, &plain);
+    MoTech9Slice panel = {
+        {8, 16, 16, 16}, {4, 4, 4, 4}, &image, {1, 1, 1, 1}, {255, 255, 255, 255}};
+    bad |= api->draw_9slice(api->self, &panel);
+    static const MoTechVertex flat[3] = {
+        {2, 10, {255, 255, 0, 255}}, {14, 10, {0, 0, 0, 255}}, {2, 14, {0, 0, 0, 255}}};
+    MoTechMesh yellow = {flat, 3, nullptr, 0};
+    bad |= api->draw_mesh(api->self, &yellow);
+    MoTechQuad glass = {{26, 20, 4, 4}, {0, 0, 0, 0}, nullptr, {255, 255, 255, 128}};
+    bad |= api->draw_quad(api->self, &glass);
+    bad |= api->end_frame(api->self);
+    uint32_t w = 0, h = 0;
+    bad |= api->readback_rgba(api->self, out, (size_t)RENDER_SIZE * RENDER_SIZE * 4u, &w, &h);
+    return bad | (w != RENDER_SIZE || h != RENDER_SIZE);
+}
+
+int motech_conformance_render(MoTechConformance *r, const MoTechRendererApi *api) {
+    EXPECT(r, api != nullptr);
+    EXPECT(r, motech_renderer_api_complete(api));
+    if (!api || !motech_renderer_api_complete(api)) {
+        return verdict(r);
+    }
+
+    /* frame rules: state and draw calls need a frame, readback needs a finished one */
+    MoTechQuad dot = {{0, 0, 1, 1}, {0, 0, 0, 0}, nullptr, {1, 2, 3, 255}};
+    EXPECT(r, api->draw_quad(api->self, &dot) != MOTECH_OK);
+    EXPECT(r, api->clear(api->self, (MoTechColor){0, 0, 0, 255}) != MOTECH_OK);
+    EXPECT(r, api->end_frame(api->self) != MOTECH_OK);
+    EXPECT(r, api->begin_frame(api->self, 0, 8) != MOTECH_OK);
+
+    uint8_t first[RENDER_SIZE * RENDER_SIZE * 4];
+    uint8_t second[RENDER_SIZE * RENDER_SIZE * 4];
+    EXPECT(r, render_scene(api, first) == 0);
+    const uint8_t *f = first;
+    EXPECT(r, pixel_is(f, 0, 0, (MoTechColor){10, 20, 30, 255}, 2));      /* clear */
+    EXPECT(r, pixel_is(f, 3, 3, (MoTechColor){255, 0, 0, 255}, 2));       /* quad */
+    EXPECT(r, pixel_is(f, 8, 3, (MoTechColor){10, 20, 30, 255}, 2));      /* outside the quad */
+    EXPECT(r, pixel_is(f, 30, 14, (MoTechColor){0, 0, 255, 255}, 2));     /* viewport quad */
+    EXPECT(r, pixel_is(f, 10, 5, (MoTechColor){10, 20, 30, 255}, 2));     /* clipped to viewport */
+    EXPECT(r, pixel_is(f, 20, 4, (MoTechColor){255, 0, 255, 255}, 2));    /* either winding */
+    EXPECT(r, pixel_is(f, 29, 11, (MoTechColor){0, 0, 255, 255}, 2));     /* outside the triangle */
+    EXPECT(r, pixel_is(f, 4, 20, (MoTechColor){0, 255, 0, 255}, 2));      /* camera zoom */
+    EXPECT(r, pixel_is(f, 7, 20, (MoTechColor){10, 20, 30, 255}, 2));     /* zoomed size */
+    EXPECT(r, pixel_is(f, 9, 17, (MoTechColor){255, 255, 0, 255}, 2));    /* 9 slice corner */
+    EXPECT(r, pixel_is(f, 16, 17, (MoTechColor){0, 255, 255, 255}, 2));   /* 9 slice edge */
+    EXPECT(r, pixel_is(f, 16, 24, (MoTechColor){255, 0, 255, 255}, 2));   /* 9 slice center */
+    EXPECT(r, pixel_is(f, 22, 30, (MoTechColor){255, 255, 0, 255}, 2));   /* 9 slice corner */
+    EXPECT(r, pixel_is(f, 4, 11, (MoTechColor){255, 255, 0, 255}, 2));    /* flat triangle */
+    EXPECT(r, pixel_is(f, 13, 13, (MoTechColor){10, 20, 30, 255}, 2));    /* outside it */
+    EXPECT(r, pixel_is(f, 27, 21, (MoTechColor){132, 137, 142, 255}, 4)); /* alpha blend */
+
+    /* the same calls give the same frame */
+    EXPECT(r, render_scene(api, second) == 0);
+    EXPECT(r,
+           motech_render_hash(first, sizeof(first)) == motech_render_hash(second, sizeof(second)));
+
+    /* readback reports the size first, and refuses a small buffer */
+    uint32_t w = 0, h = 0;
+    uint8_t tiny[4];
+    EXPECT(r, api->readback_rgba(api->self, nullptr, 0, &w, &h) == MOTECH_ERR_FULL);
+    EXPECT(r, w == RENDER_SIZE && h == RENDER_SIZE);
+    EXPECT(r, api->readback_rgba(api->self, tiny, sizeof(tiny), &w, &h) == MOTECH_ERR_FULL);
+
+    /* bad input is refused inside a frame, and the next frame still works */
+    EXPECT(r, api->begin_frame(api->self, 8, 8) == MOTECH_OK);
+    EXPECT(r, api->begin_frame(api->self, 8, 8) != MOTECH_OK);
+    MoTech9Slice no_image = {
+        {0, 0, 8, 8}, {1, 1, 1, 1}, nullptr, {1, 1, 1, 1}, {255, 255, 255, 255}};
+    EXPECT(r, api->draw_9slice(api->self, &no_image) != MOTECH_OK);
+    MoTechCamera bad_zoom = {0, 0, 0};
+    EXPECT(r, api->set_camera(api->self, &bad_zoom) != MOTECH_OK);
+    static const MoTechVertex pair[2] = {{0, 0, {1, 1, 1, 255}}, {1, 0, {1, 1, 1, 255}}};
+    MoTechMesh odd = {pair, 2, nullptr, 0};
+    EXPECT(r, api->draw_mesh(api->self, &odd) != MOTECH_OK);
+    EXPECT(r, api->end_frame(api->self) == MOTECH_OK);
+    EXPECT(r, api->readback_rgba(api->self, nullptr, 0, &w, &h) == MOTECH_ERR_FULL);
+    EXPECT(r, w == 8 && h == 8);
+    return verdict(r);
+}
+
+/* Audio. */
+
+static bool silent(const int16_t *buf, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (buf[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Mixes `frames` frames and tells whether any sample is nonzero. */
+static bool audible(const MoTechAudioApi *api, size_t frames) {
+    int16_t buf[512];
+    size_t n = frames > 256 ? 256 : frames;
+    if (api->mix_frames(api->self, buf, n) != (int)n) {
+        return false;
+    }
+    return !silent(buf, n * 2);
+}
+
+static void set_cvar_value(MoTechCvarRegistry *cvars, const char *name, const char *value) {
+    (void)motech_cvar_set(cvars, name, value);
+}
+
+int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
+                             MoTechCvarRegistry *cvars) {
+    EXPECT(r, api != nullptr);
+    EXPECT(r, motech_audio_api_complete(api));
+    if (!api || !motech_audio_api_complete(api)) {
+        return verdict(r);
+    }
+    static int16_t tone[2048];
+    for (size_t i = 0; i < 2048; i++) {
+        tone[i] = 8000;
+    }
+    static int16_t blip[16];
+    for (size_t i = 0; i < 16; i++) {
+        blip[i] = 8000;
+    }
+    MoTechPcm loop_pcm = {tone, 2048, 1, 44100};
+    MoTechPcm blip_pcm = {blip, 16, 1, 44100};
+    MoTechPlayDesc loop_sfx = {&loop_pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true};
+    int16_t buf[512];
+
+    /* silence without voices, and the frame count comes back */
+    EXPECT(r, api->mix_frames(api->self, buf, 64) == 64);
+    EXPECT(r, silent(buf, 128));
+
+    /* a looping voice plays, centered sound is equal on both sides */
+    int voice = api->play_pcm(api->self, &loop_sfx);
+    EXPECT(r, voice > 0);
+    EXPECT(r, api->mix_frames(api->self, buf, 64) == 64);
+    EXPECT(r, buf[0] != 0 && buf[0] == buf[1]);
+    EXPECT(r, audible(api, 4096)); /* still playing after a long mix: it loops */
+
+    /* gain, stop and stale ids */
+    EXPECT(r, api->set_gain(api->self, voice, 0.0f) == MOTECH_OK);
+    EXPECT(r, !audible(api, 64));
+    EXPECT(r, api->set_gain(api->self, voice, 1.0f) == MOTECH_OK);
+    EXPECT(r, audible(api, 64));
+    EXPECT(r, api->stop_voice(api->self, voice) == MOTECH_OK);
+    EXPECT(r, !audible(api, 64));
+    EXPECT(r, api->stop_voice(api->self, voice) == MOTECH_ERR_NOT_FOUND);
+    EXPECT(r, api->set_gain(api->self, voice, 0.5f) == MOTECH_ERR_NOT_FOUND);
+    EXPECT(r, api->stop_voice(api->self, 0) != MOTECH_OK);
+
+    /* a one shot ends by itself and its id is not reused */
+    MoTechPlayDesc once = {&blip_pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
+    int shot = api->play_pcm(api->self, &once);
+    EXPECT(r, shot > 0 && shot != voice);
+    EXPECT(r, audible(api, 8));
+    for (int i = 0; i < 40; i++) {
+        (void)api->mix_frames(api->self, buf, 256);
+    }
+    EXPECT(r, !audible(api, 256));
+    EXPECT(r, api->stop_voice(api->self, shot) == MOTECH_ERR_NOT_FOUND);
+
+    /* panning moves sound between the sides */
+    MoTechPlayDesc left = {&loop_pcm, MOTECH_AUDIO_SFX, 1.0f, -1.0f, true};
+    int pan = api->play_pcm(api->self, &left);
+    EXPECT(r, pan > 0);
+    EXPECT(r, api->mix_frames(api->self, buf, 32) == 32);
+    EXPECT(r, buf[0] != 0 && buf[1] == 0);
+    EXPECT(r, api->stop_voice(api->self, pan) == MOTECH_OK);
+
+    /* bad input */
+    MoTechPlayDesc none = {nullptr, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
+    EXPECT(r, api->play_pcm(api->self, &none) < 0);
+    EXPECT(r, api->play_pcm(api->self, nullptr) < 0);
+    EXPECT(r, api->mix_frames(api->self, nullptr, 16) < 0);
+
+    /* volume cvars: archived, and they scale the output */
+    if (cvars) {
+        const MoTechCvar *vol = motech_cvar_find(cvars, MOTECH_CVAR_S_VOLUME);
+        const MoTechCvar *mus = motech_cvar_find(cvars, MOTECH_CVAR_S_MUSICVOLUME);
+        EXPECT(r, vol != nullptr && (vol->flags & MOTECH_CVAR_ARCHIVE) != 0);
+        EXPECT(r, mus != nullptr && (mus->flags & MOTECH_CVAR_ARCHIVE) != 0);
+        if (vol && mus) {
+            char vol_saved[64], mus_saved[64];
+            snprintf(vol_saved, sizeof(vol_saved), "%s", vol->string);
+            snprintf(mus_saved, sizeof(mus_saved), "%s", mus->string);
+            MoTechPlayDesc song = loop_sfx;
+            song.audio_class = MOTECH_AUDIO_MUSIC;
+            int sfx_id = api->play_pcm(api->self, &loop_sfx);
+            int song_id = api->play_pcm(api->self, &song);
+            set_cvar_value(cvars, MOTECH_CVAR_S_VOLUME, "1");
+            set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, "1");
+            EXPECT(r, audible(api, 64));
+            api->stop_voice(api->self, sfx_id);
+            set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, "0");
+            EXPECT(r, !audible(api, 64)); /* music only, music volume 0 */
+            set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, "1");
+            EXPECT(r, audible(api, 64));
+            set_cvar_value(cvars, MOTECH_CVAR_S_VOLUME, "0");
+            EXPECT(r, !audible(api, 64)); /* master 0 silences music too */
+            api->stop_voice(api->self, song_id);
+            set_cvar_value(cvars, MOTECH_CVAR_S_VOLUME, vol_saved);
+            set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, mus_saved);
+        }
+    }
+    return verdict(r);
+}
+
+/* Config persistence. */
+
+static int count_lines_with(const char *text, const char *needle) {
+    int n = 0;
+    for (const char *p = strstr(text, needle); p; p = strstr(p + 1, needle)) {
+        n++;
+    }
+    return n;
+}
+
+int motech_conformance_config(MoTechConformance *r, MoTechEngine *engine) {
+    EXPECT(r, engine != nullptr);
+    MoTechConfig *cfg = engine ? motech_engine_config(engine) : nullptr;
+    MoTechConsole *con = engine ? motech_engine_console(engine) : nullptr;
+    MoTechCvarRegistry *cvars = engine ? motech_engine_cvars(engine) : nullptr;
+    EXPECT(r, cfg != nullptr && con != nullptr && cvars != nullptr);
+    if (!cfg || !con || !cvars) {
+        return verdict(r);
+    }
+
+    /* the commands are there and explain themselves */
+    static const char *const names[] = {"writeconfig", "bind", "unbind",
+                                        "unbindall",   "seta", "exec"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        const char *help = motech_console_help(con, names[i]);
+        EXPECT(r, motech_console_has_command(con, names[i]));
+        EXPECT(r, help != nullptr && help[0] != 0);
+    }
+    EXPECT(r, motech_config_is_complete(con));
+
+    /* keep the state to put back */
+    char *before = nullptr;
+    EXPECT(r, motech_config_render(cfg, &before) == MOTECH_OK);
+    if (!before) {
+        return verdict(r);
+    }
+
+    /* archived cvars and binds reach the text, plain cvars do not */
+    const MoTechCvar *keep = motech_cvar_register(cvars, "conf_cfg_keep", "1", MOTECH_CVAR_ARCHIVE);
+    const MoTechCvar *plain = motech_cvar_register(cvars, "conf_cfg_plain", "1", 0);
+    EXPECT(r, keep != nullptr && plain != nullptr);
+    EXPECT(r, motech_console_exec(con, "conf_cfg_keep 5; conf_cfg_plain 6") == MOTECH_OK);
+    EXPECT(r, motech_console_exec(con, "bind f5 \"set conf_cfg_hit 1; echo hit\"") == MOTECH_OK);
+    EXPECT(r, motech_console_exec(con, "bind mouse1 +attack") == MOTECH_OK);
+    EXPECT(r, motech_console_exec(con, "bind SPACE jump") == MOTECH_OK);
+    EXPECT(r, motech_console_exec(con, "bind space") == MOTECH_OK);
+    EXPECT(r, strstr(last_log(con), "jump") != nullptr);
+    EXPECT(r, motech_config_bind_count(cfg) >= 3);
+    char *text = nullptr;
+    EXPECT(r, motech_config_render(cfg, &text) == MOTECH_OK);
+    if (text) {
+        EXPECT(r, strstr(text, "seta conf_cfg_keep \"5\"") != nullptr);
+        EXPECT(r, strstr(text, "conf_cfg_plain") == nullptr);
+        EXPECT(r, strstr(text, "bind f5 \"set conf_cfg_hit 1; echo hit\"") != nullptr);
+        EXPECT(r, strstr(text, "bind mouse1 \"+attack\"") != nullptr);
+        EXPECT(r, strstr(text, "bind space \"jump\"") != nullptr);
+        EXPECT(r, count_lines_with(text, "unbindall") == 1);
+
+        /* loading the text restores everything the game changed after saving */
+        EXPECT(r,
+               motech_console_exec(con, "conf_cfg_keep 9; unbind f5; bind x other") == MOTECH_OK);
+        EXPECT(r, motech_config_load_text(cfg, text) == MOTECH_OK);
+        EXPECT(r, keep != nullptr && keep->integer == 5);
+        EXPECT(r, motech_config_binding(cfg, "f5") != nullptr);
+        EXPECT(r, motech_config_binding(cfg, "x") == nullptr);
+        EXPECT(r, motech_config_binding(cfg, "mouse1") != nullptr);
+    }
+    free(text);
+
+    /* a bound key runs its command, press and release are both consumed */
+    MoTechInputEvent f5_down = key_event(0x125, 1.0f);
+    MoTechInputEvent f5_up = key_event(0x125, 0.0f);
+    MoTechInputEvent other = key_event(0x7a, 1.0f);
+    EXPECT(r, motech_config_handle_input(cfg, &f5_down));
+    const MoTechCvar *hit = motech_cvar_find(cvars, "conf_cfg_hit");
+    EXPECT(r, hit != nullptr && hit->integer == 1);
+    EXPECT(r, motech_config_handle_input(cfg, &f5_up));
+    EXPECT(r, !motech_config_handle_input(cfg, &other));
+    EXPECT(r, motech_console_exec(con, "unbind f5") == MOTECH_OK);
+    EXPECT(r, !motech_config_handle_input(cfg, &f5_down));
+
+    /* bad keys, bad commands and unsafe paths are refused */
+    EXPECT(r, motech_config_bind(cfg, "nokey", "x") == MOTECH_ERR_INVALID);
+    EXPECT(r, motech_config_bind(cfg, "f5", "say \"quoted\"") == MOTECH_ERR_INVALID);
+    EXPECT(r, motech_config_unbind(cfg, "f12") == MOTECH_ERR_NOT_FOUND);
+    EXPECT(r, !motech_config_path_valid("../config.cfg"));
+    EXPECT(r, !motech_config_path_valid("/etc/passwd"));
+    EXPECT(r, motech_config_path_valid("config.cfg"));
+
+    /* the original state comes back */
+    EXPECT(r, motech_config_load_text(cfg, before) == MOTECH_OK);
+    EXPECT(r, motech_config_binding(cfg, "f5") == nullptr);
+    free(before);
+    return verdict(r);
+}
+
 int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
                                const char *scratch_dir) {
     (void)motech_conformance_console(r, engine);
@@ -429,5 +777,36 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
     } else {
         r->skipped++;
     }
+
+    /* Renderer and Audio: the registered plugin, else the software reference */
+    const MoTechPluginInfo *rend =
+        engine ? motech_plugin_find(motech_engine_plugins(engine), MOTECH_PLUGIN_RENDERER)
+               : nullptr;
+    if (rend) {
+        (void)motech_conformance_render(r, (const MoTechRendererApi *)rend->api);
+    } else {
+        MoTechSoftRenderer *soft = motech_soft_renderer_create();
+        EXPECT(r, soft != nullptr);
+        if (soft) {
+            (void)motech_conformance_render(r, motech_soft_renderer_api(soft));
+            motech_soft_renderer_destroy(soft);
+        }
+    }
+    const MoTechPluginInfo *aud =
+        engine ? motech_plugin_find(motech_engine_plugins(engine), MOTECH_PLUGIN_AUDIO) : nullptr;
+    if (aud) {
+        (void)motech_conformance_audio(r, (const MoTechAudioApi *)aud->api,
+                                       motech_engine_cvars(engine));
+    } else {
+        MoTechCvarRegistry *own = motech_cvar_registry_create();
+        MoTechSoftMixer *soft = own ? motech_soft_mixer_create(48000, own) : nullptr;
+        EXPECT(r, soft != nullptr);
+        if (soft) {
+            (void)motech_conformance_audio(r, motech_soft_mixer_api(soft), own);
+        }
+        motech_soft_mixer_destroy(soft);
+        motech_cvar_registry_destroy(own);
+    }
+    (void)motech_conformance_config(r, engine);
     return verdict(r);
 }

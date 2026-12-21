@@ -3,8 +3,10 @@
 
 #include <stdint.h>
 
+#include "motech/audio.h"
 #include "motech/engine.h"
 #include "motech/physics.h"
+#include "motech/render.h"
 #include "motech/status.h"
 
 /*
@@ -42,7 +44,32 @@ int motech_conformance_ui(MoTechConformance *report);
 /* Physics plugin hook: complete table, impulse, raycast and deterministic stepping. */
 int motech_conformance_physics(MoTechConformance *report, const MoTechPhysicsApi *api);
 
-/* Runs everything. Physics runs when the engine holds a Physics plugin. */
+/*
+ * Renderer plugin hook: complete table, frame rules, clear, quads, 9 slice,
+ * triangles, camera, viewport clipping, blending, determinism and readback. It
+ * probes pixels well inside shapes, so a GPU backend can pass too.
+ */
+int motech_conformance_render(MoTechConformance *report, const MoTechRendererApi *api);
+/*
+ * Audio plugin hook: complete table, play, loop, stop, gain, voice ends and
+ * invalid input. With `cvars` it also checks that s_volume and s_musicvolume
+ * exist, are archived and scale the output. `cvars` may be nullptr.
+ */
+int motech_conformance_audio(MoTechConformance *report, const MoTechAudioApi *api,
+                             MoTechCvarRegistry *cvars);
+/*
+ * Config persistence on a booted engine: the commands writeconfig, bind, unbind,
+ * unbindall, seta and exec, archived cvars and binds in the saved text, a load
+ * that restores them, bound key dispatch and refused paths. The engine state is
+ * restored when the check ends.
+ */
+int motech_conformance_config(MoTechConformance *report, MoTechEngine *engine);
+
+/*
+ * Runs everything. Physics, Renderer and Audio run when the engine holds that
+ * plugin. Renderer and Audio fall back to the built in software reference, so
+ * they never count as skipped.
+ */
 int motech_conformance_run_all(MoTechConformance *report, MoTechEngine *engine,
                                const char *scratch_dir);
 

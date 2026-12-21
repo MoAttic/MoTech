@@ -1,9 +1,11 @@
 #include "assets.h"
+#include "motech/audio.h"
 #include "motech/conformance.h"
 #include "motech/engine.h"
 #include "motech/input.h"
 #include "motech/pack.h"
 #include "motech/physics.h"
+#include "motech/render.h"
 #include "motech/ui.h"
 #include "ref_physics.h"
 
@@ -23,7 +25,18 @@ typedef struct Game {
     MoTechRagdollId ragdoll;
     MoTechBodyId head;
     MoTechBodyId hips;
+    const MoTechRendererApi *renderer;
+    const MoTechAudioApi *audio;
+    int frames_drawn;
+    int inputs_seen;
+    uint64_t frame_hash;
 } Game;
+
+/* A short looping tone the mod plays when it fires. */
+static int16_t g_shot_samples[64];
+static MoTechPcm g_shot_pcm = {g_shot_samples, 64, 1, 48000};
+/* Where the engine keeps config.cfg, set by main before any build. */
+static const char *g_config_dir;
 
 static void cmd_shots(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     (void)argc;
@@ -52,6 +65,13 @@ static int game_init(void *self, const MoTechHost *host) {
         return MOTECH_ERR_NOT_FOUND;
     }
     g->physics = (const MoTechPhysicsApi *)info->api;
+    const MoTechPluginInfo *rend = host->query_plugin(host, MOTECH_PLUGIN_RENDERER);
+    const MoTechPluginInfo *aud = host->query_plugin(host, MOTECH_PLUGIN_AUDIO);
+    if (!rend || !aud) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    g->renderer = (const MoTechRendererApi *)rend->api;
+    g->audio = (const MoTechAudioApi *)aud->api;
     MoTechBodyDesc b = {MOTECH_SHAPE_SPHERE, {0.5f, 0, 0}, {0, 0, 0}, 5.0f};
     MoTechRagdollJoint joints[2] = {{"hips", -1, b}, {"head", 0, b}};
     joints[1].body.position = motech_vec3(0, 2, 0);
@@ -88,12 +108,37 @@ static void game_render(void *self, double alpha) {
     g->renders++;
     g->alpha = alpha;
     motech_input_begin_frame(g->map);
+
+    /* draw a small HUD through the Renderer plugin and keep the frame hash */
+    const MoTechRendererApi *r = g->renderer;
+    static const uint8_t hud[3 * 3 * 4] = {255, 255, 255, 255, 90, 90, 90, 255, 90, 90, 90, 255,
+                                           90,  90,  90,  255, 20, 20, 20, 255, 90, 90, 90, 255,
+                                           90,  90,  90,  255, 90, 90, 90, 255, 90, 90, 90, 255};
+    MoTechImage image = {3, 3, hud};
+    MoTechQuad bar = {{8, 8, 32, 8}, {0, 0, 0, 0}, nullptr, {200, 30, 30, 255}};
+    MoTech9Slice panel = {
+        {4, 24, 40, 30}, {4, 4, 4, 4}, &image, {1, 1, 1, 1}, {255, 255, 255, 255}};
+    static uint8_t pixels[64 * 64 * 4];
+    uint32_t w = 0, h = 0;
+    if (r->begin_frame(r->self, 64, 64) == MOTECH_OK) {
+        (void)r->clear(r->self, (MoTechColor){0, 0, 0, 255});
+        (void)r->draw_quad(r->self, &bar);
+        (void)r->draw_9slice(r->self, &panel);
+        (void)r->end_frame(r->self);
+        if (r->readback_rgba(r->self, pixels, sizeof(pixels), &w, &h) == MOTECH_OK) {
+            g->frame_hash = motech_render_hash(pixels, sizeof(pixels));
+            g->frames_drawn++;
+        }
+    }
 }
 
 static void game_input(void *self, const MoTechInputEvent *ev) {
     Game *g = (Game *)self;
+    g->inputs_seen++;
     motech_input_handle_event(g->map, ev);
     if (ev->value != 0.0f && motech_input_action_pressed(g->map, g->fire)) {
+        MoTechPlayDesc shot = {&g_shot_pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
+        (void)g->audio->play_pcm(g->audio->self, &shot);
         int rc = motech_physics_hit_impulse(g->physics, motech_vec3(-10, 2, 0),
                                             motech_vec3(1, 0, 0), 50, 10, nullptr);
         g->shots += rc == 1 ? 1 : 0;
@@ -142,6 +187,10 @@ typedef struct Env {
     MoTechInputApi input;
     MoTechGameModApi mod;
     int ref_physics_enabled;
+    MoTechSoftRenderer *gfx;
+    MoTechSoftMixer *mixer;
+    MoTechPluginInfo gfx_info;
+    MoTechPluginInfo audio_info;
 } Env;
 
 static void quiet_log(void *user, int level, const char *msg) {
@@ -157,6 +206,7 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
     memset(&cfg, 0, sizeof(cfg));
     cfg.fixed_hz = 64.0;
     cfg.log = quiet_log;
+    cfg.config_dir = g_config_dir;
     env->engine = motech_engine_create(&cfg);
     env->vfs = motech_vfs_create();
     CHECK_EQ(motech_vfs_mount(env->vfs, root, mods, mod_count), MOTECH_OK);
@@ -172,6 +222,17 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
                               &env->physics};
         CHECK_EQ(motech_engine_register_plugin(env->engine, &p), MOTECH_OK);
     }
+
+    /* the software reference renderer and mixer, as ordinary plugins */
+    env->gfx = motech_soft_renderer_create();
+    env->mixer = motech_soft_mixer_create(48000, motech_engine_cvars(env->engine));
+    CHECK(env->gfx != nullptr && env->mixer != nullptr);
+    env->gfx_info = (MoTechPluginInfo){MOTECH_PLUGIN_RENDERER, MOTECH_ABI_VERSION, "soft-render",
+                                       motech_soft_renderer_api(env->gfx)};
+    env->audio_info = (MoTechPluginInfo){MOTECH_PLUGIN_AUDIO, MOTECH_ABI_VERSION, "soft-mixer",
+                                         motech_soft_mixer_api(env->mixer)};
+    CHECK_EQ(motech_engine_register_plugin(env->engine, &env->gfx_info), MOTECH_OK);
+    CHECK_EQ(motech_engine_register_plugin(env->engine, &env->audio_info), MOTECH_OK);
 
     env->input.self = &env->feed;
     env->input.poll = feed_poll;
@@ -191,6 +252,8 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
 
 static void teardown(Env *env) {
     motech_engine_destroy(env->engine);
+    motech_soft_mixer_destroy(env->mixer);
+    motech_soft_renderer_destroy(env->gfx);
     motech_vfs_destroy(env->vfs);
     ref_physics_destroy(env->world);
 }
@@ -212,6 +275,13 @@ int main(int argc, char **argv) {
     const char *root = argv[1];
     make_game_files(root);
     double step = 1.0 / 64.0;
+    for (size_t i = 0; i < 64; i++) {
+        g_shot_samples[i] = (int16_t)(i % 2 ? -6000 : 6000);
+    }
+    char config_dir[1024];
+    snprintf(config_dir, sizeof(config_dir), "%s_config", root);
+    test_scratch(config_dir);
+    g_config_dir = config_dir;
 
     /* boot, tick, interpolation alpha */
     Env env;
@@ -249,6 +319,31 @@ int main(int argc, char **argv) {
     CHECK_NEAR(head1.position.x, 2.0 * step, 1e-6);
     CHECK_NEAR(hips1.velocity.x, 0.0, 1e-9);
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "shots"), MOTECH_OK);
+
+    /* the HUD went through the Renderer plugin: bar and panel are in the frame */
+    CHECK(g->frames_drawn >= 1);
+    uint8_t shot[64 * 64 * 4];
+    uint32_t sw = 0, sh = 0;
+    CHECK_EQ(env.gfx_info.kind, (uint32_t)MOTECH_PLUGIN_RENDERER);
+    CHECK_EQ(g->renderer->readback_rgba(g->renderer->self, shot, sizeof(shot), &sw, &sh),
+             MOTECH_OK);
+    CHECK_EQ(sw, 64u);
+    CHECK_EQ(sh, 64u);
+    CHECK_EQ(shot[(10 * 64 + 10) * 4], 200); /* the red bar */
+    CHECK_EQ(shot[(40 * 64 + 20) * 4], 20);  /* the panel center */
+    CHECK_EQ(shot[(26 * 64 + 20) * 4], 90);  /* the panel edge */
+    CHECK_EQ(shot[(25 * 64 + 5) * 4], 255);  /* the panel corner */
+    CHECK_EQ(shot[(60 * 64 + 60) * 4], 0);   /* clear color */
+    CHECK_EQ(g->frame_hash, motech_render_hash(shot, sizeof(shot)));
+
+    /* the shot played a voice on the Audio plugin and the volume cvars are live */
+    CHECK_EQ(motech_soft_mixer_active_voices(env.mixer), 1u);
+    int16_t pcm[16];
+    CHECK_EQ(g->audio->mix_frames(g->audio->self, pcm, 8), 8);
+    CHECK(pcm[0] > 0 && pcm[0] == pcm[1]);
+    CHECK_EQ(motech_console_exec(motech_engine_console(e), "s_volume 0"), MOTECH_OK);
+    CHECK(env.audio_info.kind == MOTECH_PLUGIN_AUDIO);
+    CHECK(motech_cvar_find(motech_engine_cvars(e), "s_musicvolume") != nullptr);
     teardown(&env);
 
     /* mod override: the layered pack decides what the mod reads */
@@ -390,5 +485,43 @@ int main(int argc, char **argv) {
     CHECK_EQ(motech_engine_register_plugin(e, &major), MOTECH_ERR_VERSION);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_NOT_FOUND);
     motech_engine_destroy(e);
+
+    /* config persistence: bind and cvars written by one run come back in the next */
+    test_scratch(config_dir);
+    e = build(&env, root, nullptr, 0, 1);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    MoTechConsole *cmd = motech_engine_console(e);
+    CHECK_EQ(
+        motech_console_exec(cmd, "g_gravity -4; bind f7 \"g_gravity -9\"; bind 9 \"echo nine\""),
+        MOTECH_OK);
+    MoTechInputEvent f7_down = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, 0x127, 1, 0, 0};
+    MoTechInputEvent f7_up = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, 0x127, 0, 0, 0};
+    MoTechInputEvent fire_down = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, KEY_FIRE, 1, 0, 0};
+    env.feed = (Feed){{f7_down, f7_up, fire_down}, 3, 0};
+    CHECK_EQ(motech_engine_pump_input(e), 3);
+    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
+    CHECK_EQ(env.game.inputs_seen, 1); /* the bound key never reached the GameMod */
+    CHECK_EQ(env.game.shots, 1);       /* the unbound fire key did */
+    CHECK_EQ(motech_console_exec(cmd, "writeconfig"), MOTECH_OK);
+    char saved_path[1100];
+    snprintf(saved_path, sizeof(saved_path), "%s/config.cfg", config_dir);
+    FILE *saved_file = fopen(saved_path, "rb");
+    CHECK(saved_file != nullptr);
+    if (saved_file) {
+        fclose(saved_file);
+    }
+    teardown(&env);
+
+    e = build(&env, root, nullptr, 0, 1);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    cmd = motech_engine_console(e);
+    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
+    CHECK_STR(motech_config_binding(motech_engine_config(e), "f7"), "g_gravity -9");
+    CHECK_STR(motech_config_binding(motech_engine_config(e), "9"), "echo nine");
+    CHECK_EQ(motech_console_exec(cmd, "g_gravity 0; unbindall; exec config.cfg"), MOTECH_OK);
+    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
+    CHECK_EQ(motech_config_bind_count(motech_engine_config(e)), 2u);
+    teardown(&env);
+    test_rm_rf(config_dir);
     return test_finish();
 }
