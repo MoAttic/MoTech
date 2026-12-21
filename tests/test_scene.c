@@ -329,6 +329,21 @@ static void test_frame_rules(void) {
     CHECK_EQ(g_api->submit_instance(g_api->self, nullptr), MOTECH_ERR_INVALID);
     cam = top_down(4);
     CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_ERR_INVALID); /* no environment yet */
+    env = (MoTechSceneEnvironment){{0, 0, 0}, {0, 0, 0}};
+    CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
+
+    /* the environment alone is not enough, and it does not carry over to the next scene */
+    CHECK_EQ(g_api->begin_scene(g_api->self, 4, 4), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_ERR_INVALID); /* no camera */
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
+    CHECK_EQ(g_api->begin_scene(g_api->self, 4, 4), MOTECH_OK);
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
     CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
 
     /* a size query and a buffer that is too small */
@@ -558,8 +573,10 @@ static void test_near_clip(void) {
     /* a floor that runs behind the camera is clipped at the near plane */
     MoTechSceneMesh *floor = make_quad(0, 0.0f, 50.0f, true, glow(1, 1, 1));
     MoTechSceneCamera cam = {{0, 1, 0}, {0, 0, -1}, {0, 1, 0}, 1.5707964f, 0.1f, 1000.0f};
+    MoTechSceneEnvironment dark = {{0, 0, 0}, {0, 0, 0}};
     CHECK_EQ(g_api->begin_scene(g_api->self, SIZE, SIZE), MOTECH_OK);
     CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &dark), MOTECH_OK);
     put(floor, motech_mat4_identity(), nullptr);
     finish();
     CHECK(is_rgb(8, 15, 255, 255, 255, 0)); /* the floor under the camera's feet */
@@ -569,6 +586,7 @@ static void test_near_clip(void) {
     cam.far_plane = 0.5f;
     CHECK_EQ(g_api->begin_scene(g_api->self, SIZE, SIZE), MOTECH_OK);
     CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &dark), MOTECH_OK);
     put(floor, motech_mat4_identity(), nullptr);
     finish();
     CHECK(is_rgb(8, 15, 0, 0, 0, 0));
@@ -630,6 +648,8 @@ static void test_determinism_and_present(void) {
              MOTECH_ERR_INVALID);
     MoTechSceneCamera cam = top_down(4.0f);
     CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    MoTechSceneEnvironment dark = {{0, 0, 0}, {0, 0, 0}};
+    CHECK_EQ(g_api->set_environment(g_api->self, &dark), MOTECH_OK);
     CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
     CHECK_EQ(motech_soft_scene_present((const MoTechSoftScene *)g_api->self, ra), MOTECH_OK);
     CHECK_EQ(ra->end_frame(ra->self), MOTECH_OK);

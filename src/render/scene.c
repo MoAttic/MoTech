@@ -298,6 +298,7 @@ struct MoTechSoftScene {
     bool in_scene;
     bool have_frame;
     bool have_camera;
+    bool have_environment;
     MoTechSceneCamera camera;
     MoTechSceneEnvironment environment;
     MoTechSceneGeometry geometry;
@@ -391,7 +392,7 @@ static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
     s->light_count = 0;
     s->instance_count = 0;
     s->have_camera = false;
-    s->environment = (MoTechSceneEnvironment){{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    s->have_environment = false;
     s->in_scene = true;
     return MOTECH_OK;
 }
@@ -420,6 +421,7 @@ static int ss_set_environment(void *self, const MoTechSceneEnvironment *env) {
         return MOTECH_ERR_INVALID;
     }
     s->environment = *env;
+    s->have_environment = true;
     return MOTECH_OK;
 }
 
@@ -728,7 +730,7 @@ static uint8_t encode(float linear) {
 
 static int ss_end_scene(void *self) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || !s->in_scene || !s->have_camera) {
+    if (!s || !s->in_scene || !s->have_camera || !s->have_environment) {
         return MOTECH_ERR_INVALID;
     }
     size_t tri_count = 0;

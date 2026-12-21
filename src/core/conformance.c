@@ -717,6 +717,16 @@ int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
     EXPECT(r, api->set_camera(api->self, &flat) != MOTECH_OK);
     MoTechSceneCamera good = {{0, 1, 0}, {0, 0, 1}, {0, 1, 0}, 1.0f, 0.1f, 10.0f};
     EXPECT(r, api->set_camera(api->self, &good) == MOTECH_OK);
+    /* no environment was set in this scene, and nothing is defaulted */
+    EXPECT(r, api->end_scene(api->self) == MOTECH_ERR_INVALID);
+    MoTechSceneEnvironment dark = {{0, 0, 0}, {0, 0, 0}};
+    EXPECT(r, api->set_environment(api->self, &dark) == MOTECH_OK);
+    EXPECT(r, api->end_scene(api->self) == MOTECH_OK);
+    /* the environment of the last scene does not carry over */
+    EXPECT(r, api->begin_scene(api->self, 8, 8) == MOTECH_OK);
+    EXPECT(r, api->set_camera(api->self, &good) == MOTECH_OK);
+    EXPECT(r, api->end_scene(api->self) == MOTECH_ERR_INVALID);
+    EXPECT(r, api->set_environment(api->self, &dark) == MOTECH_OK);
     EXPECT(r, api->end_scene(api->self) == MOTECH_OK);
     uint32_t w = 0, h = 0;
     EXPECT(r, api->readback_rgba(api->self, nullptr, 0, &w, &h) == MOTECH_ERR_FULL);

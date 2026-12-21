@@ -174,13 +174,14 @@ enum : uint32_t { MOTECH_SCENE_MAX_LIGHTS = 64, MOTECH_SCENE_MAX_INSTANCES = 102
 
 /*
  * Scene renderer plugin contract. Every callback is mandatory. A frame runs
- * begin_scene, then any of set_camera, set_environment, submit_light and
+ * begin_scene, then set_camera, set_environment, any submit_light and
  * submit_instance, then end_scene, which renders. Submissions are valid between
  * begin_scene and end_scene only and return MOTECH_ERR_INVALID outside a scene.
  * set_geometry is valid outside a scene and stays for later frames. Submissions
- * past the limits return MOTECH_ERR_FULL. end_scene returns MOTECH_ERR_INVALID
- * without a camera. A refused call leaves the scene open. Borrowed data must
- * outlive end_scene.
+ * past the limits return MOTECH_ERR_FULL. Nothing carries over from the last
+ * scene and nothing has a default: end_scene returns MOTECH_ERR_INVALID when
+ * set_camera or set_environment was not called in that scene. A refused call
+ * leaves the scene open. Borrowed data must outlive end_scene.
  */
 typedef struct MoTechSceneApi {
     void *self;
