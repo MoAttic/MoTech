@@ -12,7 +12,7 @@
 
 /*
  * Canonical editable pack layout. Every file is plain, editable data:
- *   images (png)   audio (wav)   music (mid)   data (json)
+ *   images (png)   audio (wav)   music (mid)   data (json)   models (glb)
  * Paths are relative, lowercase, use '/' and the characters a-z 0-9 '_' '-' '.'.
  * A game is the directory "base" plus ordered directories "mods/<name>".
  */
@@ -29,7 +29,8 @@ typedef enum MoTechAssetKind {
     MOTECH_ASSET_IMAGE,
     MOTECH_ASSET_SOUND,
     MOTECH_ASSET_MUSIC,
-    MOTECH_ASSET_DATA
+    MOTECH_ASSET_DATA,
+    MOTECH_ASSET_MODEL /* glb files in the models folder */
 } MoTechAssetKind;
 
 /**

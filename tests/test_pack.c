@@ -328,8 +328,59 @@ static void test_validate(void) {
     memfs_free(&fs);
 }
 
+static void test_models(void) {
+    CHECK_EQ(motech_pack_classify("models/ship.glb"), MOTECH_ASSET_MODEL);
+    CHECK_EQ(motech_pack_classify("models/props/crate.glb"), MOTECH_ASSET_MODEL);
+    CHECK_EQ(motech_pack_classify("models/ship.gltf"), MOTECH_ASSET_UNKNOWN);
+    CHECK_EQ(motech_pack_classify("models/.glb"), MOTECH_ASSET_UNKNOWN);
+    CHECK_EQ(motech_pack_classify("images/ship.glb"), MOTECH_ASSET_UNKNOWN);
+    CHECK_EQ(motech_pack_classify("mesh/ship.glb"), MOTECH_ASSET_UNKNOWN);
+    CHECK_STR(motech_pack_asset_dir(MOTECH_ASSET_MODEL), "models");
+    CHECK_EQ(motech_pack_validate_path("models/ship.glb"), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_path("models/ship.obj"), MOTECH_ERR_FORMAT);
+
+    unsigned char glb[24] = {'g', 'l', 'T', 'F', 2, 0, 0, 0, 24, 0, 0,   0,
+                             4,   0,   0,   0,   'J', 'S', 'O', 'N', '{', '}', ' ', ' '};
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, sizeof(glb)), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, 19), MOTECH_ERR_FORMAT);
+    glb[0] = 'X';
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, sizeof(glb)), MOTECH_ERR_FORMAT);
+    glb[0] = 'g';
+    glb[4] = 1; /* glTF 1 is refused */
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, sizeof(glb)), MOTECH_ERR_FORMAT);
+    glb[4] = 2;
+    glb[8] = 30; /* header length differs from the size */
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, sizeof(glb)), MOTECH_ERR_FORMAT);
+    glb[8] = 24;
+    glb[12] = 5; /* chunk runs past the end */
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, sizeof(glb)), MOTECH_ERR_FORMAT);
+    glb[12] = 4;
+    glb[16] = 'B'; /* first chunk is not JSON */
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, sizeof(glb)), MOTECH_ERR_FORMAT);
+    glb[16] = 'J';
+
+    const char *root = "/mem/models";
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_bytes(&fs, root, "base/models/ship.glb", glb, sizeof(glb));
+    memfs_text(&fs, root, "base/models/bad.glb", "not a glb file at all");
+    MoTechVfs *vfs = vfs_on(&fs);
+    CHECK_EQ(motech_vfs_mount(vfs, root, nullptr, 0), MOTECH_OK);
+    Report rep;
+    memset(&rep, 0, sizeof(rep));
+    size_t problems = 99;
+    CHECK_EQ(motech_vfs_validate(vfs, on_report, &rep, &problems), MOTECH_OK);
+    CHECK_EQ(problems, 1u);
+    CHECK_EQ(rep.count, 1u);
+    CHECK_STR(rep.paths[0], "models/bad.glb");
+    CHECK_EQ(rep.statuses[0], MOTECH_ERR_FORMAT);
+    motech_vfs_destroy(vfs);
+    memfs_free(&fs);
+}
+
 int main(void) {
     test_begin();
+    test_models();
     test_names_and_paths();
     test_content();
     test_vfs();

@@ -42,6 +42,12 @@ typedef struct MoTechCvar {
  */
 typedef struct MoTechCvarRegistry MoTechCvarRegistry;
 typedef void (*MoTechCvarVisitFn)(void *user, const MoTechCvar *cvar);
+/**
+ * Decides whether a cvar accepts a value.
+ * @behavior Returns true to accept the value and false to refuse it.
+ * @invariant The callback must not change the registry.
+ */
+typedef bool (*MoTechCvarValidateFn)(void *user, const char *value);
 
 /**
  * Creates an empty registry.
@@ -80,13 +86,22 @@ const MoTechCvar *motech_cvar_find(const MoTechCvarRegistry *registry, const cha
 
 /**
  * Sets a cvar.
- * @behavior Stores the value and marks the cvar modified. A read only cvar is refused.
+ * @behavior Stores the value and marks the cvar modified. A read only cvar is refused with
+ * MOTECH_ERR_READONLY and a value the validator refuses gives MOTECH_ERR_INVALID.
  * @invariant A refused call leaves the value unchanged.
  */
 int motech_cvar_set(MoTechCvarRegistry *registry, const char *name, const char *value);
 /**
+ * Installs the validator of a cvar. A null function removes the validator.
+ * @behavior Makes every later set and forced set ask the validator first.
+ * @invariant Returns MOTECH_ERR_NOT_FOUND for an unknown name and MOTECH_ERR_INVALID when the
+ * registry is null or the current value is refused. A refused call changes nothing.
+ */
+int motech_cvar_set_validator(MoTechCvarRegistry *registry, const char *name,
+                              MoTechCvarValidateFn fn, void *user);
+/**
  * Sets a cvar and ignores the read only flag.
- * @behavior Stores the value and marks the cvar modified.
+ * @behavior Stores the value and marks the cvar modified. The validator still applies.
  * @invariant The flags of the cvar are not changed.
  */
 int motech_cvar_set_force(MoTechCvarRegistry *registry, const char *name, const char *value);

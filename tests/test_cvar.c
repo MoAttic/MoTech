@@ -12,8 +12,71 @@ static void order_visit(void *user, const MoTechCvar *cv) {
     test_append((char *)user, ORDER_CAP, cv->name);
 }
 
+typedef struct Limit {
+    int max;
+    int calls;
+} Limit;
+
+static bool under_limit(void *user, const char *value) {
+    Limit *lim = (Limit *)user;
+    lim->calls++;
+    return atoi(value) <= lim->max;
+}
+
+static bool refuse_all(void *user, [[maybe_unused]] const char *value) {
+    (void)user;
+    return false;
+}
+
+static void test_validator(void) {
+    MoTechCvarRegistry *reg = motech_cvar_registry_create();
+    const MoTechCvar *cv = motech_cvar_register(reg, "r_limit", "5", 0);
+    CHECK(cv != nullptr);
+    if (!cv) {
+        return;
+    }
+    Limit lim = {10, 0};
+    CHECK_EQ(motech_cvar_set_validator(reg, "r_limit", under_limit, &lim), MOTECH_OK);
+    CHECK_EQ(lim.calls, 1); /* the current value was checked */
+
+    CHECK_EQ(motech_cvar_set(reg, "r_limit", "8"), MOTECH_OK);
+    CHECK_STR(cv->string, "8");
+    CHECK_EQ(cv->integer, 8);
+    CHECK_EQ(cv->modified, 1);
+    motech_cvar_clear_modified(reg, "r_limit");
+
+    /* a refused value leaves the cvar unchanged */
+    CHECK_EQ(motech_cvar_set(reg, "r_limit", "99"), MOTECH_ERR_INVALID);
+    CHECK_STR(cv->string, "8");
+    CHECK_EQ(cv->integer, 8);
+    CHECK_EQ(cv->modified, 0);
+    CHECK_EQ(motech_cvar_set_force(reg, "r_limit", "99"), MOTECH_ERR_INVALID);
+    CHECK_STR(cv->string, "8");
+
+    /* a validator that refuses the current value is not installed */
+    CHECK_EQ(motech_cvar_set_validator(reg, "r_limit", refuse_all, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_cvar_set(reg, "r_limit", "9"), MOTECH_OK);
+    CHECK_STR(cv->string, "9");
+
+    /* read only is reported before the validator runs */
+    motech_cvar_register(reg, "r_limit", "5", MOTECH_CVAR_READONLY);
+    int calls = lim.calls;
+    CHECK_EQ(motech_cvar_set(reg, "r_limit", "99"), MOTECH_ERR_READONLY);
+    CHECK_EQ(lim.calls, calls);
+
+    /* a null function removes the validator */
+    CHECK_EQ(motech_cvar_set_validator(reg, "r_limit", nullptr, nullptr), MOTECH_OK);
+    CHECK_EQ(motech_cvar_set_force(reg, "r_limit", "99"), MOTECH_OK);
+    CHECK_STR(cv->string, "99");
+
+    CHECK_EQ(motech_cvar_set_validator(reg, "missing", under_limit, &lim), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_cvar_set_validator(nullptr, "r_limit", under_limit, &lim), MOTECH_ERR_INVALID);
+    motech_cvar_registry_destroy(reg);
+}
+
 int main(void) {
     test_begin();
+    test_validator();
     CHECK(motech_cvar_name_valid("r_mode"));
     CHECK(motech_cvar_name_valid("net.rate9"));
     CHECK(!motech_cvar_name_valid(""));

@@ -11,6 +11,8 @@ typedef struct Entry {
     char *name;
     char *string;
     char *reset;
+    MoTechCvarValidateFn validate;
+    void *validate_user;
 } Entry;
 
 struct MoTechCvarRegistry {
@@ -154,7 +156,27 @@ int motech_cvar_set_force(MoTechCvarRegistry *r, const char *name, const char *v
     if (!value) {
         return MOTECH_ERR_INVALID;
     }
+    if (e->validate && !e->validate(e->validate_user, value)) {
+        return MOTECH_ERR_INVALID;
+    }
     return assign(e, value);
+}
+
+int motech_cvar_set_validator(MoTechCvarRegistry *r, const char *name, MoTechCvarValidateFn fn,
+                              void *user) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
+    Entry *e = lookup(r, name);
+    if (!e) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (fn && !fn(user, e->string)) {
+        return MOTECH_ERR_INVALID;
+    }
+    e->validate = fn;
+    e->validate_user = fn ? user : nullptr;
+    return MOTECH_OK;
 }
 
 int motech_cvar_set(MoTechCvarRegistry *r, const char *name, const char *value) {

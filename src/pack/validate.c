@@ -16,6 +16,7 @@ static const struct {
     {MOTECH_ASSET_SOUND, "audio", ".wav"},
     {MOTECH_ASSET_MUSIC, "music", ".mid"},
     {MOTECH_ASSET_DATA, "data", ".json"},
+    {MOTECH_ASSET_MODEL, "models", ".glb"},
 };
 
 static int name_char(char c) {
@@ -110,6 +111,20 @@ static int check_wav(const unsigned char *d, size_t n) {
 
 static int check_mid(const unsigned char *d, size_t n) {
     return n >= 14 && memcmp(d, "MThd", 4) == 0 && be32(d + 4) == 6 ? MOTECH_OK : MOTECH_ERR_FORMAT;
+}
+
+static uint32_t le32(const unsigned char *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* Binary glTF 2: a 12 byte header whose length is the file size, then a JSON chunk first. */
+static int check_glb(const unsigned char *d, size_t n) {
+    if (n < 20 || memcmp(d, "glTF", 4) != 0 || le32(d + 4) != 2 || le32(d + 8) != n ||
+        memcmp(d + 16, "JSON", 4) != 0) {
+        return MOTECH_ERR_FORMAT;
+    }
+    uint32_t chunk = le32(d + 12);
+    return chunk > 0 && (size_t)chunk <= n - 20 ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
 typedef struct Json {
@@ -285,6 +300,8 @@ int motech_pack_validate_data(MoTechAssetKind kind, const void *data, size_t siz
         return check_mid(d, size);
     case MOTECH_ASSET_DATA:
         return check_json(d, size);
+    case MOTECH_ASSET_MODEL:
+        return check_glb(d, size);
     default:
         return MOTECH_ERR_INVALID;
     }
