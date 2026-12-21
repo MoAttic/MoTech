@@ -7,34 +7,56 @@
 #include "motech/status.h"
 #include "motech/ui.h"
 
-/* RGBA8, straight (not premultiplied) alpha. */
+/**
+ * @module The 2D Renderer plugin contract and the headless software reference renderer.
+ */
+
+/**
+ * RGBA8, straight (not premultiplied) alpha.
+ * @behavior Holds four 8 bit channels r, g, b and a.
+ * @invariant The alpha is straight, never premultiplied.
+ */
 typedef struct MoTechColor {
     uint8_t r, g, b, a;
 } MoTechColor;
 
-/* Borrowed RGBA8 pixels, row major, top row first. The caller keeps them alive. */
+/**
+ * Borrowed RGBA8 pixels, row major, top row first. The caller keeps them alive.
+ * @behavior Describes an image by size and a pointer to its pixels.
+ * @invariant The pixel buffer holds width * height * 4 bytes and outlives its use.
+ */
 typedef struct MoTechImage {
     uint32_t width;
     uint32_t height;
     const uint8_t *rgba; /* width * height * 4 bytes */
 } MoTechImage;
 
-/* Target pixels. Zero width or height selects the whole target. */
+/**
+ * Target pixels. Zero width or height selects the whole target.
+ * @behavior Holds the clip rectangle of the target in pixels.
+ * @invariant A zero width or height selects the whole target.
+ */
 typedef struct MoTechViewport {
     int32_t x, y, width, height;
 } MoTechViewport;
 
-/*
+/**
  * 2D camera. A world point (wx, wy) lands on the viewport pixel
  * ((wx - x) * zoom, (wy - y) * zoom). The default camera {0, 0, 1} makes world
  * units equal to viewport pixels.
+ * @behavior Maps world units to viewport pixels by an offset and a zoom.
+ * @invariant The zoom is greater than 0.
  */
 typedef struct MoTechCamera {
     float x, y;
     float zoom; /* greater than 0 */
 } MoTechCamera;
 
-/* An axis aligned quad in world units. A nullptr image fills with `color`. */
+/**
+ * An axis aligned quad in world units. A nullptr image fills with `color`.
+ * @behavior Describes one rectangle to draw, textured or filled.
+ * @invariant A zero source width or height selects all of the image.
+ */
 typedef struct MoTechQuad {
     MoTechRect dst;
     MoTechRect src; /* pixels of the image, zero width or height selects all of it */
@@ -42,10 +64,12 @@ typedef struct MoTechQuad {
     MoTechColor color; /* multiplied with the image, or the fill without an image */
 } MoTechQuad;
 
-/*
+/**
  * A 9 slice panel. The borders cut the image (src_border, in image pixels) and
  * the destination (dst_border, in world units). Borders that do not fit shrink
  * together, the same rule as motech_ui_nine_slice.
+ * @behavior Describes a panel drawn as nine parts around its borders.
+ * @invariant The image is required and borders that do not fit shrink together.
  */
 typedef struct MoTech9Slice {
     MoTechRect dst;
@@ -55,15 +79,22 @@ typedef struct MoTech9Slice {
     MoTechColor color; /* multiplied with the image */
 } MoTech9Slice;
 
+/**
+ * One mesh vertex.
+ * @behavior Holds a position in world units and a color.
+ * @invariant The position is 2D.
+ */
 typedef struct MoTechVertex {
     float x, y; /* world units */
     MoTechColor color;
 } MoTechVertex;
 
-/*
+/**
  * Flat shaded triangles. Each triangle is filled with the color of its first
  * vertex. Without indices the vertices are taken three at a time. Winding does
  * not matter and triangles draw in order, so later ones cover earlier ones.
+ * @behavior Describes triangles by vertices and optional indices.
+ * @invariant Each triangle takes the color of its first vertex and winding does not matter.
  */
 typedef struct MoTechMesh {
     const MoTechVertex *vertices;
@@ -72,11 +103,13 @@ typedef struct MoTechMesh {
     uint32_t index_count;
 } MoTechMesh;
 
-/*
+/**
  * Renderer plugin contract. Every callback is mandatory. Draw calls and the
  * state setters are valid between begin_frame and end_frame only and return
  * MOTECH_ERR_INVALID outside a frame. begin_frame resets the viewport to the
  * whole target and the camera to {0, 0, 1}.
+ * @behavior Draws one frame of quads, 9 slices and meshes and reads the pixels back.
+ * @invariant Draw calls and state setters outside a frame return MOTECH_ERR_INVALID.
  */
 typedef struct MoTechRendererApi {
     void *self;
@@ -97,25 +130,49 @@ typedef struct MoTechRendererApi {
                          uint32_t *height);
 } MoTechRendererApi;
 
-/* True when every callback of the table is set. */
+/**
+ * Checks a table.
+ * @behavior Returns true when every callback of the table is set.
+ * @invariant The table is not changed.
+ */
 bool motech_renderer_api_complete(const MoTechRendererApi *api);
 
-/*
+/**
  * Headless software reference renderer. Pure integer blending and edge
  * functions give the same pixels on every compiler and machine. It needs no
  * window, SDL or OpenGL and is the oracle for the renderer conformance checks.
  *
  * Pixel centers decide coverage. Blending is source over with straight alpha:
  * out = (src * a + dst * (255 - a) + 127) / 255 per color channel.
+ * @behavior Renders frames on the CPU with integer math.
+ * @invariant Every compiler and machine gives the same pixels.
  */
 typedef struct MoTechSoftRenderer MoTechSoftRenderer;
 
+/**
+ * Creates a renderer.
+ * @behavior Returns a software renderer, or nullptr on failure.
+ * @invariant The caller destroys the renderer exactly once.
+ */
 [[nodiscard]] MoTechSoftRenderer *motech_soft_renderer_create(void);
+/**
+ * Destroys a renderer.
+ * @behavior Frees the renderer.
+ * @invariant The table of the renderer is invalid afterwards.
+ */
 void motech_soft_renderer_destroy(MoTechSoftRenderer *renderer);
-/* The table stays valid until the renderer is destroyed. */
+/**
+ * The plugin table of a renderer.
+ * @behavior Returns the table that drives the renderer.
+ * @invariant The table stays valid until the renderer is destroyed.
+ */
 const MoTechRendererApi *motech_soft_renderer_api(const MoTechSoftRenderer *renderer);
 
-/* 64 bit FNV-1a over RGBA8 bytes, handy to compare frames. */
+/**
+ * 64 bit FNV-1a over RGBA8 bytes, handy to compare frames.
+ * @behavior Returns the FNV-1a hash of the bytes.
+ * @invariant The same bytes always give the same hash.
+ */
 uint64_t motech_render_hash(const uint8_t *rgba, size_t size);
 
 #endif

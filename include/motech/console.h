@@ -7,6 +7,10 @@
 #include "motech/input.h"
 #include "motech/status.h"
 
+/**
+ * @module The command console: dispatcher, log ring, history, line editor and input capture.
+ */
+
 typedef struct MoTechConsole MoTechConsole;
 
 /* argv[0] is the command name. */
@@ -21,7 +25,7 @@ constexpr size_t MOTECH_CONSOLE_LINE_MAX = 256;
 /* Default toggle key: keyboard code 0x60 (the backtick). */
 constexpr uint32_t MOTECH_CONSOLE_TOGGLE_CODE = 0x60;
 
-/*
+/**
  * Command dispatcher over a cvar registry. A line holds statements separated by
  * ';' or newlines. Tokens split on whitespace, double quotes group a token and
  * "//" starts a comment. A statement names a command, or a cvar: the name alone
@@ -29,57 +33,178 @@ constexpr uint32_t MOTECH_CONSOLE_TOGGLE_CODE = 0x60;
  *
  * Built in commands, always present: help, cvarlist, cmdlist, set, get, toggle,
  * echo, exec, history and clear.
+ * @behavior Returns a console over the cvar registry that runs command lines, or nullptr on
+ * failure.
+ * @invariant The ten built in commands are always registered.
  */
 [[nodiscard]] MoTechConsole *motech_console_create(MoTechCvarRegistry *cvars);
+/**
+ * Destroys a console.
+ * @behavior Frees the console, its log and its history.
+ * @invariant The cvar registry is not freed.
+ */
 void motech_console_destroy(MoTechConsole *console);
 
+/**
+ * Sets the output sink.
+ * @behavior Sends every printed line to the callback.
+ * @invariant The log ring still receives the line.
+ */
 void motech_console_set_output(MoTechConsole *console, MoTechConsoleOutputFn fn, void *user);
+/**
+ * Sets the script reader.
+ * @behavior Lets the exec command load scripts through the callback.
+ * @invariant The text from the reader is released with free().
+ */
 void motech_console_set_reader(MoTechConsole *console, MoTechConsoleReadFn fn, void *user);
-/* Prints a line: it lands in the log ring and goes to the output sink. */
+/**
+ * Prints a line: it lands in the log ring and goes to the output sink.
+ * @behavior Records the line and forwards it to the sink.
+ * @invariant The log keeps at most MOTECH_CONSOLE_LOG_LINES lines.
+ */
 void motech_console_print(MoTechConsole *console, const char *text);
-/* Adds a line to the log ring only. */
+/**
+ * Adds a line to the log ring only.
+ * @behavior Records the line without calling the sink.
+ * @invariant The log keeps at most MOTECH_CONSOLE_LOG_LINES lines.
+ */
 void motech_console_log(MoTechConsole *console, const char *text);
 
+/**
+ * Registers a command.
+ * @behavior Adds the command with its callback and help text.
+ * @invariant Names ignore case.
+ */
 int motech_console_register(MoTechConsole *console, const char *name, MoTechCmdFn fn, void *user,
                             const char *help);
+/**
+ * Removes a command.
+ * @behavior Drops the command of the name.
+ * @invariant Other commands are not touched.
+ */
 int motech_console_unregister(MoTechConsole *console, const char *name);
+/**
+ * Tests for a command.
+ * @behavior Returns true when the command is registered.
+ * @invariant The console is not changed.
+ */
 bool motech_console_has_command(const MoTechConsole *console, const char *name);
+/**
+ * Reads help text.
+ * @behavior Returns the help text of the command.
+ * @invariant The console is not changed.
+ */
 const char *motech_console_help(const MoTechConsole *console, const char *name);
+/**
+ * Counts commands.
+ * @behavior Returns the number of registered commands.
+ * @invariant The count includes the ten built in commands.
+ */
 size_t motech_console_command_count(const MoTechConsole *console);
 
-/* True when every built in command is registered. */
+/**
+ * Checks the built in commands.
+ * @behavior Returns true when every built in command is registered.
+ * @invariant The console is not changed.
+ */
 bool motech_console_is_complete(const MoTechConsole *console);
 
-/* Runs every statement. Returns the first failure status, or MOTECH_OK. */
+/**
+ * Runs every statement.
+ * @behavior Returns the first failure status, or MOTECH_OK.
+ * @invariant Statements run in order.
+ */
 int motech_console_exec(MoTechConsole *console, const char *line);
 
-/* Log ring: index 0 is the oldest kept line. */
+/**
+ * Counts log lines.
+ * @behavior Returns the number of kept log lines.
+ * @invariant The count never exceeds MOTECH_CONSOLE_LOG_LINES.
+ */
 size_t motech_console_log_count(const MoTechConsole *console);
+/**
+ * Reads a log line.
+ * @behavior Returns the log line at the index, where index 0 is the oldest kept line.
+ * @invariant The index is below the log count.
+ */
 const char *motech_console_log_line(const MoTechConsole *console, size_t index);
+/**
+ * Clears the log.
+ * @behavior Drops every log line.
+ * @invariant The log count is 0 afterwards.
+ */
 void motech_console_log_clear(MoTechConsole *console);
 
-/* History of submitted lines: index 0 is the oldest kept line. */
+/**
+ * Counts history lines.
+ * @behavior Returns the number of kept submitted lines.
+ * @invariant The count never exceeds MOTECH_CONSOLE_HISTORY_LINES.
+ */
 size_t motech_console_history_count(const MoTechConsole *console);
+/**
+ * Reads a history line.
+ * @behavior Returns the submitted line at the index, where index 0 is the oldest kept line.
+ * @invariant The index is below the history count.
+ */
 const char *motech_console_history_line(const MoTechConsole *console, size_t index);
 
-/* Open and close. A closed console never captures input. */
+/**
+ * Tests the open state.
+ * @behavior Returns true while the console is open.
+ * @invariant A closed console never captures input.
+ */
 bool motech_console_is_open(const MoTechConsole *console);
+/**
+ * Opens or closes the console.
+ * @behavior Sets the open state.
+ * @invariant A closed console never captures input.
+ */
 void motech_console_set_open(MoTechConsole *console, bool open);
+/**
+ * Toggles the console.
+ * @behavior Opens a closed console and closes an open one.
+ * @invariant A closed console never captures input.
+ */
 void motech_console_toggle(MoTechConsole *console);
+/**
+ * Sets the toggle key.
+ * @behavior Selects the input source that toggles the console.
+ * @invariant The default is the keyboard code MOTECH_CONSOLE_TOGGLE_CODE.
+ */
 void motech_console_set_toggle_source(MoTechConsole *console, MoTechInputSource source);
 
-/*
+/**
  * Input capture routing. Returns true when the console consumed the event: the
  * toggle key press and release always, and every event while the console is
  * open. The caller must not pass a captured event on to the game.
+ * @behavior Decides whether the console consumes an input event.
+ * @invariant The toggle key press and release are always consumed.
  */
 bool motech_console_handle_input(MoTechConsole *console, const MoTechInputEvent *event);
 
-/* Line editor used while open. Text beyond the line limit is dropped. */
+/**
+ * Line editor used while open. Text beyond the line limit is dropped.
+ * @behavior Appends text to the pending line.
+ * @invariant The pending line never exceeds MOTECH_CONSOLE_LINE_MAX.
+ */
 void motech_console_input_text(MoTechConsole *console, const char *text);
+/**
+ * Erases one character.
+ * @behavior Removes the last character of the pending line.
+ * @invariant An empty line stays empty.
+ */
 void motech_console_input_backspace(MoTechConsole *console);
+/**
+ * Reads the pending line.
+ * @behavior Returns the text typed so far.
+ * @invariant The console is not changed.
+ */
 const char *motech_console_input_line(const MoTechConsole *console);
-/* Records the pending line in the history, runs it and clears it. */
+/**
+ * Records the pending line in the history, runs it and clears it.
+ * @behavior Submits the pending line.
+ * @invariant The pending line is empty afterwards.
+ */
 int motech_console_submit(MoTechConsole *console);
 
 #endif

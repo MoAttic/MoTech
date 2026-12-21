@@ -34,7 +34,6 @@ Each check records passes and failures in the report.
 - A GameMod MUST run the full conformance suite in CI.
 - A GameMod MUST NOT skip a failing check.
 - A GameMod MUST NOT patch the engine to pass a check.
-- A new engine contract MUST add a conformance check in the same commit.
 - A conformance check MUST be deterministic and finish in 100 ms.
 
 ## Reference

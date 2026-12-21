@@ -12,6 +12,15 @@
 #include "motech/plugin.h"
 #include "motech/status.h"
 
+/**
+ * @module The engine core: host services for plugins, GameMod contract, boot and the fixed loop.
+ */
+
+/**
+ * Log severity.
+ * @behavior Orders log messages from debug to error.
+ * @invariant MOTECH_LOG_DEBUG is 0 and each level is one higher than the last.
+ */
 typedef enum MoTechLogLevel {
     MOTECH_LOG_DEBUG = 0,
     MOTECH_LOG_INFO,
@@ -21,7 +30,11 @@ typedef enum MoTechLogLevel {
 
 typedef struct MoTechHost MoTechHost;
 
-/* Services the engine lends to plugins. Every function takes the host as first argument. */
+/**
+ * Services the engine lends to plugins. Every function takes the host as first argument.
+ * @behavior Offers log, cvar, command, clock, pack and plugin query services to a plugin.
+ * @invariant The pack services resolve through the registered Pack plugin.
+ */
 struct MoTechHost {
     uint32_t abi_version;
     void *engine;
@@ -40,9 +53,11 @@ struct MoTechHost {
     const MoTechPluginInfo *(*query_plugin)(const MoTechHost *host, uint32_t kind);
 };
 
-/*
+/**
  * GameMod plugin contract. init, shutdown, tick, render and on_input are all
  * mandatory: motech_engine_boot refuses a GameMod that leaves one nullptr.
+ * @behavior Lets a game run inside the engine through five callbacks.
+ * @invariant Every callback is set. A nonzero init result aborts boot.
  */
 typedef struct MoTechGameModApi {
     void *self;
@@ -53,6 +68,11 @@ typedef struct MoTechGameModApi {
     void (*on_input)(void *self, const MoTechInputEvent *event);
 } MoTechGameModApi;
 
+/**
+ * Engine creation settings.
+ * @behavior Sets the simulation rate, the step cap, the clock, the log sink and the config folder.
+ * @invariant Every zero or nullptr field selects its documented default.
+ */
 typedef struct MoTechEngineConfig {
     double fixed_hz;              /* simulation rate, 0 selects 60 */
     uint32_t max_steps_per_frame; /* spiral guard, 0 selects 8 */
@@ -70,52 +90,133 @@ typedef struct MoTechEngineConfig {
     const MoTechFs *fs;
 } MoTechEngineConfig;
 
+/**
+ * The engine.
+ * @behavior Owns the plugin registry, the cvars, the console, the config and the fixed loop.
+ * @invariant The caller destroys the engine exactly once.
+ */
 typedef struct MoTechEngine MoTechEngine;
 
-/* `config` may be nullptr for defaults. */
+/**
+ * Creates an engine. `config` may be nullptr for defaults.
+ * @behavior Returns a new engine, or nullptr on failure.
+ * @invariant The engine is not booted and holds no plugin.
+ */
 [[nodiscard]] MoTechEngine *motech_engine_create(const MoTechEngineConfig *config);
+/**
+ * Destroys an engine.
+ * @behavior Frees the engine and everything it owns.
+ * @invariant Every pointer taken from the engine is invalid afterwards.
+ */
 void motech_engine_destroy(MoTechEngine *engine);
 
+/**
+ * The host table of the engine.
+ * @behavior Returns the services lent to plugins.
+ * @invariant The table lives as long as the engine.
+ */
 const MoTechHost *motech_engine_host(const MoTechEngine *engine);
+/**
+ * The plugin registry of the engine.
+ * @behavior Returns the registry that holds the plugins.
+ * @invariant The registry lives as long as the engine.
+ */
 MoTechPluginRegistry *motech_engine_plugins(MoTechEngine *engine);
+/**
+ * The cvar registry of the engine.
+ * @behavior Returns the registry that holds the cvars.
+ * @invariant The registry lives as long as the engine.
+ */
 MoTechCvarRegistry *motech_engine_cvars(MoTechEngine *engine);
+/**
+ * The console of the engine.
+ * @behavior Returns the console that runs commands.
+ * @invariant The console lives as long as the engine.
+ */
 MoTechConsole *motech_engine_console(MoTechEngine *engine);
-/* Owns the commands writeconfig, bind, unbind, unbindall and seta. Boot demands them. */
+/**
+ * The config of the engine. Owns the commands writeconfig, bind, unbind, unbindall and seta.
+ * @behavior Returns the config that saves and loads archived cvars and binds.
+ * @invariant Boot demands the commands of the config.
+ */
 MoTechConfig *motech_engine_config(MoTechEngine *engine);
-/* The file system seam the engine was created with. Never nullptr. */
+/**
+ * The file system seam the engine was created with.
+ * @behavior Returns the table used for every disk access of the engine.
+ * @invariant The result is never nullptr.
+ */
 const MoTechFs *motech_engine_fs(const MoTechEngine *engine);
 
+/**
+ * Registers a plugin on the engine.
+ * @behavior Stores the plugin in the registry of the engine.
+ * @invariant The refusals are those of motech_plugin_register.
+ */
 int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *info);
 
-/*
+/**
  * Validates the contract, then runs init of the registered GameMod. Refuses with
  * MOTECH_ERR_CONSOLE when the demanded console or one of its built in commands
  * is missing, MOTECH_ERR_CONTRACT when a core subsystem, a host service or a
  * GameMod callback is missing, MOTECH_ERR_NOT_FOUND without a GameMod and
  * MOTECH_ERR_VERSION on an incompatible ABI. Nothing runs when it refuses.
+ * @behavior Boots the engine and the GameMod, or refuses with a status and a message.
+ * @invariant A refused boot runs no GameMod callback.
  */
 [[nodiscard]] int motech_engine_boot(MoTechEngine *engine);
-/* Describes the last boot refusal, or "" when none happened. */
+/**
+ * Describes the last boot refusal.
+ * @behavior Returns the message of the last refusal, or "" when none happened.
+ * @invariant The result is never nullptr.
+ */
 const char *motech_engine_contract_error(const MoTechEngine *engine);
+/**
+ * Shuts the GameMod down.
+ * @behavior Runs shutdown of the GameMod once.
+ * @invariant The engine stays valid until it is destroyed.
+ */
 void motech_engine_shutdown(MoTechEngine *engine);
 
-/*
+/**
  * Advances by `dt` seconds: runs as many fixed ticks as fit (at most
  * max_steps_per_frame, extra time is dropped) then one render with the
  * interpolation alpha. Returns the tick count or a negative status.
+ * @behavior Runs the fixed ticks and one render for the elapsed time.
+ * @invariant No more than max_steps_per_frame ticks run in one call.
  */
 int motech_engine_advance(MoTechEngine *engine, double dt);
-/* Same as advance with the dt measured from the configured clock. */
+/**
+ * Same as advance with the dt measured from the configured clock.
+ * @behavior Measures the elapsed time and advances by it.
+ * @invariant The elapsed time always comes from the configured clock.
+ */
 int motech_engine_frame(MoTechEngine *engine);
-/*
+/**
  * Drains the Input plugin. The console sees every event first and captures it
  * while open (and on its toggle key), so the GameMod only receives what the
  * console passes on. Returns the number of events drained.
+ * @behavior Polls every pending input event and routes it to the console, then the GameMod.
+ * @invariant A captured event never reaches the GameMod.
  */
 int motech_engine_pump_input(MoTechEngine *engine);
 
+/**
+ * The fixed step.
+ * @behavior Returns the length of one fixed tick in seconds.
+ * @invariant The value is 1 divided by fixed_hz.
+ */
 double motech_engine_fixed_dt(const MoTechEngine *engine);
+/**
+ * The interpolation alpha.
+ * @behavior Returns the fraction of a tick left over after the last advance.
+ * @invariant The value is from 0 to 1.
+ */
 double motech_engine_alpha(const MoTechEngine *engine);
+/**
+ * The tick count.
+ * @behavior Returns the number of fixed ticks run since boot.
+ * @invariant The count never decreases.
+ */
 uint64_t motech_engine_tick_count(const MoTechEngine *engine);
 
 #endif

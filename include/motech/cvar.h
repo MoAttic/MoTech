@@ -6,12 +6,25 @@
 
 #include "motech/status.h"
 
+/**
+ * @module Console variables: named values with defaults, flags and change tracking.
+ */
+
+/**
+ * Cvar behavior flags.
+ * @behavior Selects whether the host saves a cvar and whether an ordinary set is refused.
+ * @invariant Each flag is one distinct bit, so flags combine with bitwise or.
+ */
 typedef enum MoTechCvarFlags : uint32_t {
     MOTECH_CVAR_ARCHIVE = 1u << 0, /* meant to be saved by the host */
     MOTECH_CVAR_READONLY = 1u << 1 /* ordinary set is refused */
 } MoTechCvarFlags;
 
-/* Read only view. The registry owns the storage and keeps the pointer stable. */
+/**
+ * Read only view of one cvar. The registry owns the storage and keeps the pointer stable.
+ * @behavior Exposes the name, the string, the default, the integer and float values and the flags.
+ * @invariant The pointer stays valid until the registry is destroyed.
+ */
 typedef struct MoTechCvar {
     const char *name;
     const char *string;
@@ -22,30 +35,85 @@ typedef struct MoTechCvar {
     int modified; /* set on change, cleared by motech_cvar_clear_modified */
 } MoTechCvar;
 
+/**
+ * The cvar registry.
+ * @behavior Owns every cvar and finds them by name.
+ * @invariant Lookup ignores case and the order of registration is kept.
+ */
 typedef struct MoTechCvarRegistry MoTechCvarRegistry;
 typedef void (*MoTechCvarVisitFn)(void *user, const MoTechCvar *cvar);
 
+/**
+ * Creates an empty registry.
+ * @behavior Returns a registry with no cvar, or nullptr on failure.
+ * @invariant The caller destroys the registry exactly once.
+ */
 MoTechCvarRegistry *motech_cvar_registry_create(void);
+/**
+ * Destroys a registry.
+ * @behavior Frees the registry and every cvar it owns.
+ * @invariant Every MoTechCvar pointer of the registry is invalid afterwards.
+ */
 void motech_cvar_registry_destroy(MoTechCvarRegistry *registry);
 
-/* Names use letters, digits, '_' and '.'. Lookup ignores case. */
+/**
+ * Checks a cvar name.
+ * @behavior Returns true when the name is made of letters, digits, '_' and '.'.
+ * @invariant An empty name is never valid.
+ */
 bool motech_cvar_name_valid(const char *name);
 
-/*
+/**
  * Registers a cvar. An existing cvar keeps its value, gains the new flags and
  * takes the new default as its reset value. Returns nullptr on invalid input.
+ * @behavior Creates the cvar with the default as its value, or updates an existing one.
+ * @invariant An existing cvar never loses its current value through registration.
  */
 const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *registry, const char *name,
                                        const char *def, uint32_t flags);
+/**
+ * Finds a cvar.
+ * @behavior Returns the cvar of the name, ignoring case, or nullptr when it is unknown.
+ * @invariant The registry is not changed.
+ */
 const MoTechCvar *motech_cvar_find(const MoTechCvarRegistry *registry, const char *name);
 
+/**
+ * Sets a cvar.
+ * @behavior Stores the value and marks the cvar modified. A read only cvar is refused.
+ * @invariant A refused call leaves the value unchanged.
+ */
 int motech_cvar_set(MoTechCvarRegistry *registry, const char *name, const char *value);
+/**
+ * Sets a cvar and ignores the read only flag.
+ * @behavior Stores the value and marks the cvar modified.
+ * @invariant The flags of the cvar are not changed.
+ */
 int motech_cvar_set_force(MoTechCvarRegistry *registry, const char *name, const char *value);
+/**
+ * Resets a cvar.
+ * @behavior Restores the default value of the cvar.
+ * @invariant The default value is not changed.
+ */
 int motech_cvar_reset(MoTechCvarRegistry *registry, const char *name);
+/**
+ * Clears the modified mark.
+ * @behavior Sets the modified field of the cvar to 0.
+ * @invariant The value is not changed.
+ */
 void motech_cvar_clear_modified(MoTechCvarRegistry *registry, const char *name);
 
+/**
+ * Counts cvars.
+ * @behavior Returns the number of registered cvars.
+ * @invariant The count never decreases while the registry lives.
+ */
 size_t motech_cvar_count(const MoTechCvarRegistry *registry);
-/* Visits in registration order. */
+/**
+ * Visits every cvar.
+ * @behavior Calls the visitor once per cvar in registration order.
+ * @invariant The order of the visits is the order of registration.
+ */
 void motech_cvar_each(const MoTechCvarRegistry *registry, MoTechCvarVisitFn fn, void *user);
 
 #endif

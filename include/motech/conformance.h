@@ -10,17 +10,20 @@
 #include "motech/scene.h"
 #include "motech/status.h"
 
-/*
+/**
+ * @module Reusable E2E conformance and clean code checks that a GameMod links into its CTest suite.
+ */
+
+typedef void (*MoTechConformanceLogFn)(void *user, const char *line);
+
+/**
  * Reusable E2E conformance and clean code checks. A GameMod links
  * motech_conformance into its own CTest suite, boots its engine and calls
  * motech_conformance_run_all. Each check records passes and failures in the
  * report. A check for a module that was not built counts as skipped.
- *
- * Every function returns MOTECH_OK when the report has no failure, or
- * MOTECH_ERR_CONTRACT otherwise.
+ * @behavior Counts passed, failed and skipped checks and keeps the first failure text.
+ * @invariant Every check function returns MOTECH_OK when the report has no failure.
  */
-typedef void (*MoTechConformanceLogFn)(void *user, const char *line);
-
 typedef struct MoTechConformance {
     uint32_t passed;
     uint32_t failed;
@@ -30,56 +33,93 @@ typedef struct MoTechConformance {
     void *log_user;
 } MoTechConformance;
 
+/**
+ * Starts a report.
+ * @behavior Zeroes the counters and sets the log callback.
+ * @invariant The counters are 0 afterwards.
+ */
 void motech_conformance_init(MoTechConformance *report, MoTechConformanceLogFn log, void *user);
 
-/* Console demanded: built in commands, cvars, open and close, input capture, log and history. */
+/**
+ * Console demanded: built in commands, cvars, open and close, input capture, log and history.
+ * @behavior Checks the console of the engine.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
 int motech_conformance_console(MoTechConformance *report, MoTechEngine *engine);
-/* Booted GameMod with every callback, complete host table, deterministic fixed timestep ticks. */
+/**
+ * Booted GameMod with every callback, complete host table, deterministic fixed timestep ticks.
+ * @behavior Checks the boot and the GameMod contract of the engine.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
 int motech_conformance_engine(MoTechConformance *report, MoTechEngine *engine);
-/*
+/**
  * Layered base/ plus mods/ override. `scratch_dir` is an absolute path on `fs`,
  * it is created, filled and removed. run_all uses the engine's file system seam.
+ * @behavior Checks pack layering on a scratch folder.
+ * @invariant The scratch folder is removed when the check ends.
  */
 int motech_conformance_pack(MoTechConformance *report, const MoTechFs *fs, const char *scratch_dir);
-/* Native input mapping, dead zone, clamp and rebind. */
+/**
+ * Native input mapping, dead zone, clamp and rebind.
+ * @behavior Checks the input map.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
 int motech_conformance_input(MoTechConformance *report);
-/* 9 slice, HUD safe zone and anchors, transitions independent of the refresh rate. */
+/**
+ * 9 slice, HUD safe zone and anchors, transitions independent of the refresh rate.
+ * @behavior Checks the UI math.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
 int motech_conformance_ui(MoTechConformance *report);
-/* Physics plugin hook: complete table, impulse, raycast and deterministic stepping. */
+/**
+ * Physics plugin hook: complete table, impulse, raycast and deterministic stepping.
+ * @behavior Checks a Physics plugin table.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
 int motech_conformance_physics(MoTechConformance *report, const MoTechPhysicsApi *api);
 
-/*
+/**
  * Renderer plugin hook: complete table, frame rules, clear, quads, 9 slice,
  * triangles, camera, viewport clipping, blending, determinism and readback. It
  * probes pixels well inside shapes, so a GPU backend can pass too.
+ * @behavior Checks a Renderer plugin table.
+ * @invariant Pixels are probed well inside shapes, so a GPU backend can pass.
  */
 int motech_conformance_render(MoTechConformance *report, const MoTechRendererApi *api);
-/*
+/**
  * Scene plugin hook: complete table, the light evaluator for every light type,
  * scene rules, ambient, emission, point light falloff, shadow flags, determinism
  * and refused input. It probes pixels well inside shapes, so a GPU backend can
  * pass too.
+ * @behavior Checks a Scene plugin table.
+ * @invariant Pixels are probed well inside shapes, so a GPU backend can pass.
  */
 int motech_conformance_scene(MoTechConformance *report, const MoTechSceneApi *api);
-/*
+/**
  * Audio plugin hook: complete table, play, loop, stop, gain, voice ends and
  * invalid input. With `cvars` it also checks that s_volume and s_musicvolume
  * exist, are archived and scale the output. `cvars` may be nullptr.
+ * @behavior Checks an Audio plugin table.
+ * @invariant The volume cvars are checked only when `cvars` is set.
  */
 int motech_conformance_audio(MoTechConformance *report, const MoTechAudioApi *api,
                              MoTechCvarRegistry *cvars);
-/*
+/**
  * Config persistence on a booted engine: the commands writeconfig, bind, unbind,
  * unbindall, seta and exec, archived cvars and binds in the saved text, a load
  * that restores them, bound key dispatch and refused paths. The engine state is
  * restored when the check ends.
+ * @behavior Checks config save and load on the engine.
+ * @invariant The engine state is restored when the check ends.
  */
 int motech_conformance_config(MoTechConformance *report, MoTechEngine *engine);
 
-/*
+/**
  * Runs everything. Physics, Renderer and Audio run when the engine holds that
  * plugin. Renderer and Audio fall back to the built in software reference, so
  * they never count as skipped. Scene always runs the software reference.
+ * @behavior Runs every check in one report.
+ * @invariant Renderer, Audio and Scene never count as skipped.
  */
 int motech_conformance_run_all(MoTechConformance *report, MoTechEngine *engine,
                                const char *scratch_dir);

@@ -5,16 +5,26 @@
 
 #include "motech/status.h"
 
-/*
- * File system seam. Every disk access of the engine goes through one of these
- * tables, so a test can lend an in memory table and never touch the disk.
- * motech_fs_posix is the real one. Paths use '/' and are passed through as given.
+/**
+ * @module The file system seam. Every disk access of the engine goes through one table.
+ */
+
+/**
+ * What lives at a path.
+ * @behavior Tells a missing path, a file and a folder apart.
+ * @invariant MOTECH_FS_MISSING is 0, so a zeroed kind means no entry.
  */
 typedef enum MoTechFsKind { MOTECH_FS_MISSING = 0, MOTECH_FS_FILE, MOTECH_FS_DIR } MoTechFsKind;
 
 /* Called once per entry name of a folder. A nonzero return stops the listing and is returned. */
 typedef int (*MoTechFsNameFn)(void *user, const char *name);
 
+/**
+ * File system seam. A test can lend an in memory table and never touch the disk.
+ * motech_fs_posix is the real one. Paths use '/' and are passed through as given.
+ * @behavior Bundles the file operations of the engine behind one function table.
+ * @invariant Every disk access of the engine goes through a table of this type.
+ */
 typedef struct MoTechFs {
     void *self;
     MoTechFsKind (*kind)(void *self, const char *path);
@@ -33,12 +43,24 @@ typedef struct MoTechFs {
     int (*remove_all)(void *self, const char *path);
 } MoTechFs;
 
-/* The real disk. */
+/**
+ * The real disk.
+ * @behavior Returns the table that reads and writes the real file system.
+ * @invariant The table is static, never nullptr and never freed.
+ */
 [[nodiscard]] const MoTechFs *motech_fs_posix(void);
 
-/* Creates `path` and every missing parent folder. */
+/**
+ * Creates `path` and every missing parent folder.
+ * @behavior Makes the whole folder chain and succeeds when it already exists.
+ * @invariant An existing folder of the chain is left as it is.
+ */
 int motech_fs_mkdirs(const MoTechFs *fs, const char *path);
-/* Writes `<root>/<rel>`, creating the parent folders first. */
+/**
+ * Writes `<root>/<rel>`, creating the parent folders first.
+ * @behavior Stores the bytes in one file below the root.
+ * @invariant The file is replaced in one step through the table, never appended.
+ */
 int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, const void *data,
                          size_t size);
 
