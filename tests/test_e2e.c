@@ -1,4 +1,4 @@
-#include "assets.h"
+#include "memfs.h"
 #include "motech/audio.h"
 #include "motech/conformance.h"
 #include "motech/engine.h"
@@ -35,14 +35,17 @@ typedef struct Game {
 /* A short looping tone the mod plays when it fires. */
 static int16_t g_shot_samples[64];
 static MoTechPcm g_shot_pcm = {g_shot_samples, 64, 1, 48000};
-/* Where the engine keeps config.cfg, set by main before any build. */
-static const char *g_config_dir;
+/* The in memory disk every engine and vfs of this test uses. */
+static MemFs g_fs;
+static const char g_root[] = "/mem/e2e";
+static const char g_config_dir[] = "/mem/e2e_config";
+static const char g_scratch[] = "/mem/e2e_conformance";
 
 static void cmd_shots(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     (void)argc;
     (void)argv;
     char text[32];
-    snprintf(text, sizeof(text), "shots=%d", ((Game *)user)->shots);
+    (void)snprintf(text, sizeof(text), "shots=%d", ((Game *)user)->shots);
     motech_console_print(con, text);
 }
 
@@ -57,7 +60,7 @@ static int game_init(void *self, const MoTechHost *host) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    snprintf(g->config, sizeof(g->config), "%s", (const char *)data);
+    (void)snprintf(g->config, sizeof(g->config), "%s", (const char *)data);
     host->pack_free(host, data);
 
     const MoTechPluginInfo *info = host->query_plugin(host, MOTECH_PLUGIN_PHYSICS);
@@ -173,7 +176,7 @@ static void noop_input(void *, const MoTechInputEvent *) {
 }
 
 static void report_line(void *, const char *line) {
-    fprintf(stderr, "%s\n", line);
+    (void)fprintf(stderr, "%s\n", line);
 }
 
 typedef struct Env {
@@ -207,8 +210,10 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
     cfg.fixed_hz = 64.0;
     cfg.log = quiet_log;
     cfg.config_dir = g_config_dir;
+    cfg.fs = &g_fs.api;
     env->engine = motech_engine_create(&cfg);
     env->vfs = motech_vfs_create();
+    motech_vfs_set_fs(env->vfs, &g_fs.api);
     CHECK_EQ(motech_vfs_mount(env->vfs, root, mods, mod_count), MOTECH_OK);
 
     motech_vfs_pack_api(env->vfs, &env->pack);
@@ -259,29 +264,24 @@ static void teardown(Env *env) {
 }
 
 static void make_game_files(const char *root) {
-    test_scratch(root);
-    test_write_text(root, "base/data/game.json", "{\"title\":\"base\"}");
-    test_write_png(root, "base/images/sprite.png");
-    test_write_wav(root, "base/audio/shot.wav");
-    test_write_mid(root, "base/music/loop.mid");
-    test_write_text(root, "mods/override/data/game.json", "{\"title\":\"override\"}");
-    test_write_text(root, "mods/override/data/extra.json", "{\"extra\":true}");
+    memfs_init(&g_fs);
+    memfs_text(&g_fs, root, "base/data/game.json", "{\"title\":\"base\"}");
+    memfs_png(&g_fs, root, "base/images/sprite.png");
+    memfs_wav(&g_fs, root, "base/audio/shot.wav");
+    memfs_mid(&g_fs, root, "base/music/loop.mid");
+    memfs_text(&g_fs, root, "mods/override/data/game.json", "{\"title\":\"override\"}");
+    memfs_text(&g_fs, root, "mods/override/data/extra.json", "{\"extra\":true}");
 }
 
-int main(int argc, char **argv) {
-    if (argc < 2) {
-        return 1;
-    }
-    const char *root = argv[1];
+int main(void) {
+    test_begin();
+    const char *root = g_root;
     make_game_files(root);
     double step = 1.0 / 64.0;
     for (size_t i = 0; i < 64; i++) {
         g_shot_samples[i] = (int16_t)(i % 2 ? -6000 : 6000);
     }
-    char config_dir[1024];
-    snprintf(config_dir, sizeof(config_dir), "%s_config", root);
-    test_scratch(config_dir);
-    g_config_dir = config_dir;
+    CHECK_EQ(motech_fs_mkdirs(&g_fs.api, g_config_dir), MOTECH_OK);
 
     /* boot, tick, interpolation alpha */
     Env env;
@@ -329,11 +329,11 @@ int main(int argc, char **argv) {
              MOTECH_OK);
     CHECK_EQ(sw, 64u);
     CHECK_EQ(sh, 64u);
-    CHECK_EQ(shot[(10 * 64 + 10) * 4], 200); /* the red bar */
-    CHECK_EQ(shot[(40 * 64 + 20) * 4], 20);  /* the panel center */
-    CHECK_EQ(shot[(26 * 64 + 20) * 4], 90);  /* the panel edge */
-    CHECK_EQ(shot[(25 * 64 + 5) * 4], 255);  /* the panel corner */
-    CHECK_EQ(shot[(60 * 64 + 60) * 4], 0);   /* clear color */
+    CHECK_EQ(shot[((size_t)10 * 64 + 10) * 4], 200); /* the red bar */
+    CHECK_EQ(shot[((size_t)40 * 64 + 20) * 4], 20);  /* the panel center */
+    CHECK_EQ(shot[((size_t)26 * 64 + 20) * 4], 90);  /* the panel edge */
+    CHECK_EQ(shot[((size_t)25 * 64 + 5) * 4], 255);  /* the panel corner */
+    CHECK_EQ(shot[((size_t)60 * 64 + 60) * 4], 0);   /* clear color */
     CHECK_EQ(g->frame_hash, motech_render_hash(shot, sizeof(shot)));
 
     /* the shot played a voice on the Audio plugin and the volume cvars are live */
@@ -390,17 +390,15 @@ int main(int argc, char **argv) {
     /* the full conformance suite passes on a booted game with a mod layer */
     e = build(&env, root, mods, 1, 1);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
-    char scratch[1024];
-    snprintf(scratch, sizeof(scratch), "%s_conformance", root);
     MoTechConformance report;
     motech_conformance_init(&report, report_line, nullptr);
-    CHECK_EQ(motech_conformance_run_all(&report, e, scratch), MOTECH_OK);
+    CHECK_EQ(motech_conformance_run_all(&report, e, g_scratch), MOTECH_OK);
     CHECK_EQ(report.failed, 0u);
     CHECK(report.passed > 100u);
     CHECK_EQ(report.skipped, 0u);
 
     /* exec runs a script from the layered pack (written late: scripts are not canonical assets) */
-    test_write_text(root, "base/data/boot.cfg", "g_gravity -3\necho booted");
+    memfs_text(&g_fs, root, "base/data/boot.cfg", "g_gravity -3\necho booted");
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "exec data/boot.cfg"), MOTECH_OK);
     CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -3);
 
@@ -487,7 +485,8 @@ int main(int argc, char **argv) {
     motech_engine_destroy(e);
 
     /* config persistence: bind and cvars written by one run come back in the next */
-    test_scratch(config_dir);
+    CHECK_EQ(g_fs.api.remove_all(g_fs.api.self, g_config_dir), MOTECH_OK);
+    CHECK_EQ(motech_fs_mkdirs(&g_fs.api, g_config_dir), MOTECH_OK);
     e = build(&env, root, nullptr, 0, 1);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
     MoTechConsole *cmd = motech_engine_console(e);
@@ -504,12 +503,8 @@ int main(int argc, char **argv) {
     CHECK_EQ(env.game.shots, 1);       /* the unbound fire key did */
     CHECK_EQ(motech_console_exec(cmd, "writeconfig"), MOTECH_OK);
     char saved_path[1100];
-    snprintf(saved_path, sizeof(saved_path), "%s/config.cfg", config_dir);
-    FILE *saved_file = fopen(saved_path, "rb");
-    CHECK(saved_file != nullptr);
-    if (saved_file) {
-        fclose(saved_file);
-    }
+    (void)snprintf(saved_path, sizeof(saved_path), "%s/config.cfg", g_config_dir);
+    CHECK_EQ(memfs_kind(&g_fs, saved_path), MOTECH_FS_FILE);
     teardown(&env);
 
     e = build(&env, root, nullptr, 0, 1);
@@ -522,6 +517,6 @@ int main(int argc, char **argv) {
     CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
     CHECK_EQ(motech_config_bind_count(motech_engine_config(e)), 2u);
     teardown(&env);
-    test_rm_rf(config_dir);
+    memfs_free(&g_fs);
     return test_finish();
 }

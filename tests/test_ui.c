@@ -173,6 +173,7 @@ static void test_transitions(void) {
 }
 
 int main(void) {
+    test_begin();
     test_nine_slice();
     test_layout();
     test_transitions();

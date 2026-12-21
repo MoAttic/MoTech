@@ -1,14 +1,13 @@
 #include "motech/conformance.h"
 
-#include <ftw.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "motech/audio.h"
 #include "motech/config.h"
+#include "motech/fs.h"
 #include "motech/pack.h"
 #include "motech/render.h"
 #include "motech/ui.h"
@@ -20,9 +19,9 @@ static void record(MoTechConformance *r, bool ok, const char *expr, int line) {
         return;
     }
     r->failed++;
-    snprintf(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
+    (void)snprintf(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
     if (r->first_failure[0] == 0) {
-        snprintf(r->first_failure, sizeof(r->first_failure), "%s", text);
+        (void)snprintf(r->first_failure, sizeof(r->first_failure), "%s", text);
     }
     if (r->log) {
         r->log(r->log_user, text);
@@ -156,7 +155,11 @@ int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
         return verdict(r);
     }
     const MoTechHost *host = motech_engine_host(engine);
-    EXPECT(r, host != nullptr && host->abi_version == MOTECH_ABI_VERSION);
+    EXPECT(r, host != nullptr);
+    if (!host) {
+        return verdict(r);
+    }
+    EXPECT(r, host->abi_version == MOTECH_ABI_VERSION);
     EXPECT(r, host->log && host->cvar_register && host->cvar_set && host->cmd_register);
     EXPECT(r, host->cmd_exec && host->clock && host->pack_exists && host->pack_read);
     EXPECT(r, host->pack_free && host->query_plugin);
@@ -185,41 +188,8 @@ int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
     return verdict(r);
 }
 
-static int rm_entry(const char *path, const struct stat *sb, int flag, struct FTW *ftw) {
-    (void)sb;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
-static void make_dirs(const char *path) {
-    char buf[1024];
-    snprintf(buf, sizeof(buf), "%s", path);
-    for (char *p = buf + 1; *p; p++) {
-        if (*p == '/') {
-            *p = 0;
-            mkdir(buf, 0777);
-            *p = '/';
-        }
-    }
-    mkdir(buf, 0777);
-}
-
-static void write_text(const char *root, const char *rel, const char *text) {
-    char path[1024];
-    snprintf(path, sizeof(path), "%s/%s", root, rel);
-    char dir[1024];
-    snprintf(dir, sizeof(dir), "%s", path);
-    char *slash = strrchr(dir, '/');
-    if (slash) {
-        *slash = 0;
-        make_dirs(dir);
-    }
-    FILE *f = fopen(path, "wb");
-    if (f) {
-        fwrite(text, 1, strlen(text), f);
-        fclose(f);
-    }
+static int write_text(const MoTechFs *fs, const char *root, const char *rel, const char *text) {
+    return motech_fs_write_file(fs, root, rel, text, strlen(text));
 }
 
 static bool read_equals(const MoTechVfs *vfs, const char *path, const char *expected) {
@@ -233,29 +203,38 @@ static bool read_equals(const MoTechVfs *vfs, const char *path, const char *expe
     return same;
 }
 
-int motech_conformance_pack(MoTechConformance *r, const char *scratch_dir) {
+int motech_conformance_pack(MoTechConformance *r, const MoTechFs *fs, const char *scratch_dir) {
+    EXPECT(r, fs != nullptr);
     EXPECT(r, scratch_dir != nullptr && scratch_dir[0] == '/');
-    if (!scratch_dir || scratch_dir[0] != '/') {
+    if (!fs || !scratch_dir || scratch_dir[0] != '/') {
         return verdict(r);
     }
-    nftw(scratch_dir, rm_entry, 16, FTW_DEPTH | FTW_PHYS);
-    make_dirs(scratch_dir);
-    write_text(scratch_dir, "base/data/conf.json", "{\"layer\":\"base\"}");
-    write_text(scratch_dir, "base/data/only_base.json", "{}");
-    write_text(scratch_dir, "mods/conf_mod/data/conf.json", "{\"layer\":\"mod\"}");
-    write_text(scratch_dir, "mods/conf_mod/data/only_mod.json", "{}");
+    EXPECT(r, fs->remove_all(fs->self, scratch_dir) == MOTECH_OK);
+    EXPECT(r, motech_fs_mkdirs(fs, scratch_dir) == MOTECH_OK);
+    EXPECT(r,
+           write_text(fs, scratch_dir, "base/data/conf.json", "{\"layer\":\"base\"}") == MOTECH_OK);
+    EXPECT(r, write_text(fs, scratch_dir, "base/data/only_base.json", "{}") == MOTECH_OK);
+    EXPECT(r, write_text(fs, scratch_dir, "mods/conf_mod/data/conf.json", "{\"layer\":\"mod\"}") ==
+                  MOTECH_OK);
+    EXPECT(r, write_text(fs, scratch_dir, "mods/conf_mod/data/only_mod.json", "{}") == MOTECH_OK);
 
     MoTechVfs *plain = motech_vfs_create();
     EXPECT(r, plain != nullptr);
     if (!plain) {
         return verdict(r);
     }
+    motech_vfs_set_fs(plain, fs);
     EXPECT(r, motech_vfs_mount(plain, scratch_dir, nullptr, 0) == MOTECH_OK);
     EXPECT(r, read_equals(plain, "data/conf.json", "{\"layer\":\"base\"}"));
     EXPECT(r, !motech_vfs_exists(plain, "data/only_mod.json"));
     motech_vfs_destroy(plain);
 
     MoTechVfs *vfs = motech_vfs_create();
+    EXPECT(r, vfs != nullptr);
+    if (!vfs) {
+        return verdict(r);
+    }
+    motech_vfs_set_fs(vfs, fs);
     const char *mods[] = {"conf_mod"};
     EXPECT(r, motech_vfs_mount(vfs, scratch_dir, mods, 1) == MOTECH_OK);
     EXPECT(r, motech_vfs_layer_count(vfs) == 2);
@@ -274,9 +253,11 @@ int motech_conformance_pack(MoTechConformance *r, const char *scratch_dir) {
     MoTechPackApi api;
     motech_vfs_pack_api(vfs, &api);
     EXPECT(r, api.exists && api.read && api.release);
-    EXPECT(r, api.exists(api.self, "data/only_mod.json") == 1);
+    if (api.exists) {
+        EXPECT(r, api.exists(api.self, "data/only_mod.json") == 1);
+    }
     motech_vfs_destroy(vfs);
-    nftw(scratch_dir, rm_entry, 16, FTW_DEPTH | FTW_PHYS);
+    EXPECT(r, fs->remove_all(fs->self, scratch_dir) == MOTECH_OK);
     return verdict(r);
 }
 
@@ -428,13 +409,17 @@ static bool pixel_is(const uint8_t *buf, uint32_t x, uint32_t y, MoTechColor c, 
            abs(p[3] - c.a) <= tol;
 }
 
-/* Draws the conformance scene. Returns the sum of the statuses, 0 when every call passed. */
+static int failed(int status) {
+    return status != MOTECH_OK ? 1 : 0;
+}
+
+/* Draws the conformance scene. Returns the number of failed calls, 0 when every call passed. */
 static int render_scene(const MoTechRendererApi *api, uint8_t *out) {
     static const MoTechColor corner = {255, 255, 0, 255};
     static const MoTechColor edge = {0, 255, 255, 255};
     static const MoTechColor center = {255, 0, 255, 255};
     uint8_t tex[3 * 3 * 4];
-    for (int i = 0; i < 9; i++) {
+    for (size_t i = 0; i < 9; i++) {
         bool is_corner = (i % 3 != 1) && (i / 3 != 1);
         MoTechColor c = i == 4 ? center : (is_corner ? corner : edge);
         tex[i * 4] = c.r;
@@ -444,39 +429,40 @@ static int render_scene(const MoTechRendererApi *api, uint8_t *out) {
     }
     MoTechImage image = {3, 3, tex};
     int bad = 0;
-    bad |= api->begin_frame(api->self, RENDER_SIZE, RENDER_SIZE);
-    bad |= api->clear(api->self, (MoTechColor){10, 20, 30, 255});
+    bad += failed(api->begin_frame(api->self, RENDER_SIZE, RENDER_SIZE));
+    bad += failed(api->clear(api->self, (MoTechColor){10, 20, 30, 255}));
     MoTechQuad red = {{2, 2, 4, 4}, {0, 0, 0, 0}, nullptr, {255, 0, 0, 255}};
-    bad |= api->draw_quad(api->self, &red);
-    bad |= api->set_viewport(api->self, (MoTechViewport){16, 0, 16, 16});
+    bad += failed(api->draw_quad(api->self, &red));
+    bad += failed(api->set_viewport(api->self, (MoTechViewport){16, 0, 16, 16}));
     MoTechQuad blue = {{0, 0, 100, 100}, {0, 0, 0, 0}, nullptr, {0, 0, 255, 255}};
-    bad |= api->draw_quad(api->self, &blue);
+    bad += failed(api->draw_quad(api->self, &blue));
     /* world units count from the viewport corner, so this lands on 18..30 by 2..12 */
     static const MoTechVertex tri[3] = {
         {2, 2, {255, 0, 255, 255}}, {14, 2, {255, 0, 255, 255}}, {2, 12, {255, 0, 255, 255}}};
     static const uint32_t order[3] = {0, 2, 1};
     MoTechMesh flipped = {tri, 3, order, 3};
-    bad |= api->draw_mesh(api->self, &flipped);
-    bad |= api->set_viewport(api->self, (MoTechViewport){0, 0, 0, 0});
+    bad += failed(api->draw_mesh(api->self, &flipped));
+    bad += failed(api->set_viewport(api->self, (MoTechViewport){0, 0, 0, 0}));
     MoTechCamera zoom = {0, 0, 2};
-    bad |= api->set_camera(api->self, &zoom);
+    bad += failed(api->set_camera(api->self, &zoom));
     MoTechQuad green = {{1, 9, 2, 2}, {0, 0, 0, 0}, nullptr, {0, 255, 0, 255}};
-    bad |= api->draw_quad(api->self, &green);
+    bad += failed(api->draw_quad(api->self, &green));
     MoTechCamera plain = {0, 0, 1};
-    bad |= api->set_camera(api->self, &plain);
+    bad += failed(api->set_camera(api->self, &plain));
     MoTech9Slice panel = {
         {8, 16, 16, 16}, {4, 4, 4, 4}, &image, {1, 1, 1, 1}, {255, 255, 255, 255}};
-    bad |= api->draw_9slice(api->self, &panel);
+    bad += failed(api->draw_9slice(api->self, &panel));
     static const MoTechVertex flat[3] = {
         {2, 10, {255, 255, 0, 255}}, {14, 10, {0, 0, 0, 255}}, {2, 14, {0, 0, 0, 255}}};
     MoTechMesh yellow = {flat, 3, nullptr, 0};
-    bad |= api->draw_mesh(api->self, &yellow);
+    bad += failed(api->draw_mesh(api->self, &yellow));
     MoTechQuad glass = {{26, 20, 4, 4}, {0, 0, 0, 0}, nullptr, {255, 255, 255, 128}};
-    bad |= api->draw_quad(api->self, &glass);
-    bad |= api->end_frame(api->self);
+    bad += failed(api->draw_quad(api->self, &glass));
+    bad += failed(api->end_frame(api->self));
     uint32_t w = 0, h = 0;
-    bad |= api->readback_rgba(api->self, out, (size_t)RENDER_SIZE * RENDER_SIZE * 4u, &w, &h);
-    return bad | (w != RENDER_SIZE || h != RENDER_SIZE);
+    bad +=
+        failed(api->readback_rgba(api->self, out, (size_t)RENDER_SIZE * RENDER_SIZE * 4u, &w, &h));
+    return bad + (w != RENDER_SIZE || h != RENDER_SIZE ? 1 : 0);
 }
 
 int motech_conformance_render(MoTechConformance *r, const MoTechRendererApi *api) {
@@ -643,8 +629,8 @@ int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
         EXPECT(r, mus != nullptr && (mus->flags & MOTECH_CVAR_ARCHIVE) != 0);
         if (vol && mus) {
             char vol_saved[64], mus_saved[64];
-            snprintf(vol_saved, sizeof(vol_saved), "%s", vol->string);
-            snprintf(mus_saved, sizeof(mus_saved), "%s", mus->string);
+            (void)snprintf(vol_saved, sizeof(vol_saved), "%s", vol->string);
+            (void)snprintf(mus_saved, sizeof(mus_saved), "%s", mus->string);
             MoTechPlayDesc song = loop_sfx;
             song.audio_class = MOTECH_AUDIO_MUSIC;
             int sfx_id = api->play_pcm(api->self, &loop_sfx);
@@ -767,7 +753,8 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
                                const char *scratch_dir) {
     (void)motech_conformance_console(r, engine);
     (void)motech_conformance_engine(r, engine);
-    (void)motech_conformance_pack(r, scratch_dir);
+    (void)motech_conformance_pack(r, engine ? motech_engine_fs(engine) : motech_fs_posix(),
+                                  scratch_dir);
     (void)motech_conformance_input(r);
     (void)motech_conformance_ui(r);
     const MoTechPluginInfo *phys =

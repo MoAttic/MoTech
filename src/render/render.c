@@ -6,7 +6,8 @@
 
 constexpr uint32_t MAX_DIMENSION = 16384;
 constexpr float COORD_LIMIT = 1.0e6f;
-constexpr int FIX_SHIFT = 8;
+constexpr unsigned FIX_SHIFT = 8;
+constexpr int64_t FIX_ONE = (int64_t)(1u << FIX_SHIFT);
 
 struct MoTechSoftRenderer {
     MoTechRendererApi api;
@@ -264,9 +265,15 @@ typedef struct FixPoint {
 
 static FixPoint to_fix(const MoTechSoftRenderer *r, const MoTechVertex *v) {
     FixPoint p;
-    p.x = (int64_t)lroundf(to_screen_x(r, v->x) * (float)(1 << FIX_SHIFT));
-    p.y = (int64_t)lroundf(to_screen_y(r, v->y) * (float)(1 << FIX_SHIFT));
+    p.x = (int64_t)lroundf(to_screen_x(r, v->x) * (float)FIX_ONE);
+    p.y = (int64_t)lroundf(to_screen_y(r, v->y) * (float)FIX_ONE);
     return p;
+}
+
+/* Rounds toward negative infinity, like an arithmetic shift right by FIX_SHIFT. */
+static int64_t fix_floor(int64_t v) {
+    int64_t q = v / FIX_ONE;
+    return v % FIX_ONE < 0 ? q - 1 : q;
 }
 
 static int64_t edge(FixPoint a, FixPoint b, int64_t px, int64_t py) {
@@ -298,8 +305,8 @@ static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoin
     int64_t maxx = a.x > b.x ? (a.x > c.x ? a.x : c.x) : (b.x > c.x ? b.x : c.x);
     int64_t miny = a.y < b.y ? (a.y < c.y ? a.y : c.y) : (b.y < c.y ? b.y : c.y);
     int64_t maxy = a.y > b.y ? (a.y > c.y ? a.y : c.y) : (b.y > c.y ? b.y : c.y);
-    int64_t x0 = (minx >> FIX_SHIFT) - 1, x1 = (maxx >> FIX_SHIFT) + 1;
-    int64_t y0 = (miny >> FIX_SHIFT) - 1, y1 = (maxy >> FIX_SHIFT) + 1;
+    int64_t x0 = fix_floor(minx) - 1, x1 = fix_floor(maxx) + 1;
+    int64_t y0 = fix_floor(miny) - 1, y1 = fix_floor(maxy) + 1;
     if (x0 < cl.x0) {
         x0 = cl.x0;
     }
@@ -313,8 +320,8 @@ static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoin
         y1 = cl.y1 - 1;
     }
     bool tl_ab = top_left(a, b), tl_bc = top_left(b, c), tl_ca = top_left(c, a);
-    constexpr int64_t HALF = 1 << (FIX_SHIFT - 1);
-    constexpr int64_t ONE = 1 << FIX_SHIFT;
+    constexpr int64_t HALF = FIX_ONE / 2;
+    constexpr int64_t ONE = FIX_ONE;
     for (int64_t y = y0; y <= y1; y++) {
         int64_t py = y * ONE + HALF;
         for (int64_t x = x0; x <= x1; x++) {

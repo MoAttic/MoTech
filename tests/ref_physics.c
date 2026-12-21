@@ -1,6 +1,7 @@
 #include "ref_physics.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -159,7 +160,7 @@ static MoTechRagdollId ref_ragdoll_create(void *self, const MoTechRagdollDesc *d
                 return 0;
             }
             r->bodies[j] = id;
-            strcpy(r->bones[j], desc->joints[j].bone);
+            (void)snprintf(r->bones[j], sizeof(r->bones[j]), "%s", desc->joints[j].bone);
             w->bodies[id - 1].ragdoll = (MoTechRagdollId)(i + 1);
             w->bodies[id - 1].joint = (int32_t)j;
         }

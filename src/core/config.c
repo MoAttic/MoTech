@@ -23,6 +23,7 @@ struct MoTechConfig {
     MoTechConsole *console;
     MoTechCvarRegistry *cvars;
     char *dir;
+    const MoTechFs *fs;
     Bind *binds;
     size_t count;
     size_t registered; /* commands this config put on the console, in table order */
@@ -62,7 +63,7 @@ int motech_config_key_parse(const char *name, MoTechInputSource *source) {
     if (!name || !source || !name[0] || strlen(name) > 15) {
         return MOTECH_ERR_INVALID;
     }
-    char key[16];
+    char key[16] = {0};
     size_t n = strlen(name);
     for (size_t i = 0; i <= n; i++) {
         key[i] = (char)tolower((unsigned char)name[i]);
@@ -105,11 +106,11 @@ bool motech_config_key_format(MoTechInputSource s, char out[16]) {
         return false;
     }
     if (s.device == MOTECH_DEVICE_MOUSE && s.code >= 1 && s.code <= 8) {
-        snprintf(out, 16, "mouse%u", s.code);
+        (void)snprintf(out, 16, "mouse%u", s.code);
         return true;
     }
     if (s.device == MOTECH_DEVICE_GAMEPAD && s.code <= 31) {
-        snprintf(out, 16, "pad%u", s.code);
+        (void)snprintf(out, 16, "pad%u", s.code);
         return true;
     }
     if (s.device != MOTECH_DEVICE_KEYBOARD) {
@@ -117,12 +118,12 @@ bool motech_config_key_format(MoTechInputSource s, char out[16]) {
     }
     for (size_t i = 0; i < sizeof(named_keys) / sizeof(named_keys[0]); i++) {
         if (named_keys[i].code == s.code) {
-            snprintf(out, 16, "%s", named_keys[i].name);
+            (void)snprintf(out, 16, "%s", named_keys[i].name);
             return true;
         }
     }
     if (s.code >= KEY_F1 && s.code < KEY_F1 + 12u) {
-        snprintf(out, 16, "f%u", s.code - KEY_F1 + 1u);
+        (void)snprintf(out, 16, "f%u", s.code - KEY_F1 + 1u);
         return true;
     }
     if (s.code > 0x20 && s.code < 0x7f && !isupper((int)s.code)) {
@@ -328,22 +329,17 @@ static int join_path(const MoTechConfig *c, const char *path, char *out, size_t 
 
 static int file_write(void *user, const char *path, const char *text, size_t size) {
     const MoTechConfig *c = (const MoTechConfig *)user;
-    char full[1024], tmp[1100];
+    char full[1024];
     if (join_path(c, path, full, sizeof(full)) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
-    snprintf(tmp, sizeof(tmp), "%s.tmp", full);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) {
-        return MOTECH_ERR_IO;
+    return c->fs->write(c->fs->self, full, text, size);
+}
+
+void motech_config_set_fs(MoTechConfig *c, const MoTechFs *fs) {
+    if (c) {
+        c->fs = fs ? fs : motech_fs_posix();
     }
-    bool ok = fwrite(text, 1, size, f) == size;
-    ok = (fclose(f) == 0) && ok;
-    if (!ok || rename(tmp, full) != 0) {
-        remove(tmp);
-        return MOTECH_ERR_IO;
-    }
-    return MOTECH_OK;
 }
 
 int motech_config_save(MoTechConfig *c, const char *path) {
@@ -373,24 +369,13 @@ int motech_config_read_file(const MoTechConfig *c, const char *path, char **text
         join_path(c, path, full, sizeof(full)) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
-    FILE *f = fopen(full, "rb");
-    if (!f) {
-        return MOTECH_ERR_NOT_FOUND;
+    void *data = nullptr;
+    size_t size = 0;
+    int rc = c->fs->read(c->fs->self, full, MAX_FILE, &data, &size);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
-    char *buf = (char *)malloc(MAX_FILE + 1);
-    if (!buf) {
-        fclose(f);
-        return MOTECH_ERR_NOMEM;
-    }
-    size_t n = fread(buf, 1, MAX_FILE + 1, f);
-    bool bad = ferror(f) != 0;
-    fclose(f);
-    if (bad || n > MAX_FILE) {
-        free(buf);
-        return bad ? MOTECH_ERR_IO : MOTECH_ERR_FORMAT;
-    }
-    buf[n] = 0;
-    *text = buf;
+    *text = (char *)data;
     return MOTECH_OK;
 }
 
@@ -406,12 +391,25 @@ static void cmd_writeconfig(MoTechConsole *con, void *user, int argc, const char
     }
     int rc = motech_config_save(c, path);
     if (rc == MOTECH_OK) {
-        snprintf(msg, sizeof(msg), "wrote %s", path);
+        (void)snprintf(msg, sizeof(msg), "wrote %s", path);
     } else {
-        snprintf(msg, sizeof(msg), "writeconfig: cannot write \"%s\": %s", path,
-                 motech_status_name(rc));
+        (void)snprintf(msg, sizeof(msg), "writeconfig: cannot write \"%s\": %s", path,
+                       motech_status_name(rc));
     }
     motech_console_print(con, msg);
+}
+
+/* Appends an optional space and `word` at offset `n`, cutting what does not fit. */
+static size_t append_word(char *buf, size_t cap, size_t n, bool space, const char *word) {
+    if (space && n + 1 < cap) {
+        buf[n++] = ' ';
+    }
+    size_t len = strlen(word);
+    size_t room = cap - 1 - n;
+    len = len < room ? len : room;
+    memcpy(buf + n, word, len);
+    buf[n + len] = 0;
+    return n + len;
 }
 
 static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const *argv) {
@@ -424,9 +422,9 @@ static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const
     if (argc == 2) {
         const char *cmd = motech_config_binding(c, argv[1]);
         if (cmd) {
-            snprintf(msg, sizeof(msg), "\"%s\" = \"%s\"", argv[1], cmd);
+            (void)snprintf(msg, sizeof(msg), "\"%s\" = \"%s\"", argv[1], cmd);
         } else {
-            snprintf(msg, sizeof(msg), "\"%s\" is not bound", argv[1]);
+            (void)snprintf(msg, sizeof(msg), "\"%s\" is not bound", argv[1]);
         }
         motech_console_print(con, msg);
         return;
@@ -435,18 +433,12 @@ static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const
     size_t n = 0;
     command[0] = 0;
     for (int i = 2; i < argc && n <= MAX_COMMAND; i++) {
-        int w = snprintf(command + n, sizeof(command) - n, "%s%s", i > 2 ? " " : "", argv[i]);
-        if (w < 0) {
-            break;
-        }
-        n += (size_t)w;
-        if (n >= sizeof(command)) {
-            n = sizeof(command) - 1;
-        }
+        n = append_word(command, sizeof(command), n, i > 2, argv[i]);
     }
     int rc = motech_config_bind(c, argv[1], command);
     if (rc != MOTECH_OK) {
-        snprintf(msg, sizeof(msg), "bind: cannot bind \"%s\": %s", argv[1], motech_status_name(rc));
+        (void)snprintf(msg, sizeof(msg), "bind: cannot bind \"%s\": %s", argv[1],
+                       motech_status_name(rc));
         motech_console_print(con, msg);
     }
 }
@@ -459,7 +451,7 @@ static void cmd_unbind(MoTechConsole *con, void *user, int argc, const char *con
     }
     int rc = motech_config_unbind((MoTechConfig *)user, argv[1]);
     if (rc != MOTECH_OK) {
-        snprintf(msg, sizeof(msg), "unbind: \"%s\": %s", argv[1], motech_status_name(rc));
+        (void)snprintf(msg, sizeof(msg), "unbind: \"%s\": %s", argv[1], motech_status_name(rc));
         motech_console_print(con, msg);
     }
 }
@@ -494,7 +486,7 @@ static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const
     int rc = motech_cvar_set(c->cvars, argv[1], argv[2]);
     if (rc != MOTECH_OK) {
         char msg[300];
-        snprintf(msg, sizeof(msg), "cannot set \"%s\": %s", argv[1], motech_status_name(rc));
+        (void)snprintf(msg, sizeof(msg), "cannot set \"%s\": %s", argv[1], motech_status_name(rc));
         motech_console_print(con, msg);
     }
 }
@@ -526,6 +518,7 @@ MoTechConfig *motech_config_create(MoTechConsole *console, MoTechCvarRegistry *c
     }
     c->console = console;
     c->cvars = cvars;
+    c->fs = motech_fs_posix();
     c->dir = dir && dir[0] ? motech_strdup(dir) : nullptr;
     motech_config_set_writer(c, nullptr, nullptr);
     static const struct {

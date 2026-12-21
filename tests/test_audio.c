@@ -35,6 +35,9 @@ static void test_cvars(void) {
     const MoTechCvar *vol = motech_cvar_find(g_cvars, "s_volume");
     const MoTechCvar *mus = motech_cvar_find(g_cvars, "s_musicvolume");
     CHECK(vol != nullptr && mus != nullptr);
+    if (vol == nullptr || mus == nullptr) {
+        return;
+    }
     CHECK_STR(vol->string, "0.8");
     CHECK_STR(mus->string, "0.25");
     CHECK(vol->flags & MOTECH_CVAR_ARCHIVE);
@@ -254,14 +257,22 @@ static void test_determinism(void) {
     CHECK_EQ(memcmp(first, second, sizeof(first)), 0);
     /* pinned: the mixer is integer only, so every compiler must give these bytes */
     uint64_t h = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < sizeof(first); i++) {
-        h ^= ((const uint8_t *)first)[i];
+    const uint8_t *bytes = (const uint8_t *)first;
+    for (size_t i = 0; i < (size_t)2 * 4000 * sizeof(int16_t); i++) {
+        h ^= bytes[i];
         h *= 0x100000001b3ull;
     }
     CHECK_EQ(h, 0x3b72f72eb7c02e92ull);
 }
 
 /* WAV loader. */
+
+static void put_tag(uint8_t *p, char a, char b, char c, char d) {
+    p[0] = (uint8_t)a;
+    p[1] = (uint8_t)b;
+    p[2] = (uint8_t)c;
+    p[3] = (uint8_t)d;
+}
 
 static size_t put32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)v;
@@ -375,10 +386,10 @@ static void test_wav(void) {
     CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
     CHECK(pcm.samples == nullptr);
     n = make_wav(wav, 1, 1, 8000, 16, s16, sizeof(s16), false);
-    memcpy(wav + 12, "data", 4); /* data where fmt belongs */
+    put_tag(wav + 12, 'd', 'a', 't', 'a'); /* data where fmt belongs */
     CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
     n = make_wav(wav, 1, 1, 8000, 16, s16, sizeof(s16), false);
-    memcpy(wav, "RIFX", 4);
+    put_tag(wav, 'R', 'I', 'F', 'X');
     CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
     CHECK_EQ(motech_audio_wav_load(nullptr, 4, &pcm), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_audio_wav_load(wav, n, nullptr), MOTECH_ERR_INVALID);
@@ -428,6 +439,7 @@ static void test_conformance(void) {
 }
 
 int main(void) {
+    test_begin();
     test_cvars();
     test_mixing_math();
     test_resampling_and_loop();

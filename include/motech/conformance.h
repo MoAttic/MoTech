@@ -35,8 +35,11 @@ void motech_conformance_init(MoTechConformance *report, MoTechConformanceLogFn l
 int motech_conformance_console(MoTechConformance *report, MoTechEngine *engine);
 /* Booted GameMod with every callback, complete host table, deterministic fixed timestep ticks. */
 int motech_conformance_engine(MoTechConformance *report, MoTechEngine *engine);
-/* Layered base/ plus mods/ override. `scratch_dir` is created, filled and removed. */
-int motech_conformance_pack(MoTechConformance *report, const char *scratch_dir);
+/*
+ * Layered base/ plus mods/ override. `scratch_dir` is an absolute path on `fs`,
+ * it is created, filled and removed. run_all uses the engine's file system seam.
+ */
+int motech_conformance_pack(MoTechConformance *report, const MoTechFs *fs, const char *scratch_dir);
 /* Native input mapping, dead zone, clamp and rebind. */
 int motech_conformance_input(MoTechConformance *report);
 /* 9 slice, HUD safe zone and anchors, transitions independent of the refresh rate. */

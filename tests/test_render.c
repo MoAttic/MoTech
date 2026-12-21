@@ -147,10 +147,10 @@ static void test_texture(void) {
 
 static void test_9slice(void) {
     uint8_t tex[3 * 3 * 4];
-    for (int i = 0; i < 9; i++) {
+    for (size_t i = 0; i < 9; i++) {
         bool corner = (i % 3 != 1) && (i / 3 != 1);
         uint8_t v = i == 4 ? 3 : (corner ? 1 : 2);
-        tex[i * 4] = v * 80;
+        tex[i * 4] = (uint8_t)(v * 80);
         tex[i * 4 + 1] = 0;
         tex[i * 4 + 2] = 0;
         tex[i * 4 + 3] = 255;
@@ -327,7 +327,7 @@ static uint64_t scene_hash(void) {
     CHECK_EQ(g_api->draw_quad(g_api->self, &q), MOTECH_OK);
     CHECK_EQ(g_api->draw_9slice(g_api->self, &s), MOTECH_OK);
     finish(32, 32);
-    return motech_render_hash(g_buf, 32u * 32u * 4u);
+    return motech_render_hash(g_buf, (size_t)32 * 32 * 4);
 }
 
 static void test_determinism(void) {
@@ -367,6 +367,7 @@ static void test_conformance(void) {
 }
 
 int main(void) {
+    test_begin();
     MoTechSoftRenderer *r = motech_soft_renderer_create();
     CHECK(r != nullptr);
     CHECK(motech_soft_renderer_api(nullptr) == nullptr);

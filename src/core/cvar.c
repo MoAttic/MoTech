@@ -88,7 +88,7 @@ void motech_cvar_registry_destroy(MoTechCvarRegistry *r) {
         free(e->reset);
         free(e);
     }
-    free(r->items);
+    free((void *)r->items);
     free(r);
 }
 
@@ -111,7 +111,7 @@ const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *r, const char *name, 
     }
     if (r->count == r->cap) {
         size_t cap = r->cap ? r->cap * 2 : 16;
-        Entry **items = (Entry **)realloc(r->items, cap * sizeof(Entry *));
+        Entry **items = (Entry **)realloc((void *)r->items, cap * sizeof(Entry *));
         if (!items) {
             return nullptr;
         }

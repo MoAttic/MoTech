@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+#include "motech/fs.h"
 #include "motech/status.h"
 
 /*
@@ -42,8 +43,10 @@ int motech_pack_validate_path(const char *path);
 
 typedef struct MoTechVfs MoTechVfs;
 
-MoTechVfs *motech_vfs_create(void);
+[[nodiscard]] MoTechVfs *motech_vfs_create(void);
 void motech_vfs_destroy(MoTechVfs *vfs);
+/* Selects the file system seam, nullptr selects the real disk. It must outlive the vfs. */
+void motech_vfs_set_fs(MoTechVfs *vfs, const MoTechFs *fs);
 
 /* Later layers override earlier ones. `dir` must be an existing directory. */
 int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir);

@@ -1,10 +1,12 @@
+# Every unit test has a hard budget of 100 ms CPU time, enforced inside the test by
+# check.h (test_begin arms a CPU timer, test_finish checks it). The CTest timeout is
+# only a guard against a hang. Tests use in memory seams and never touch the disk.
 function(motech_test name)
   add_executable(${name} ${name}.c ${ARGN})
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_compile_definitions(${name} PRIVATE _XOPEN_SOURCE=700)
-  target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  target_link_libraries(${name} PRIVATE ${MOTECH_TEST_LIBS})
-  add_test(NAME ${name} COMMAND ${name} ${CMAKE_CURRENT_BINARY_DIR}/scratch_${name})
+  target_link_libraries(${name} PRIVATE motech_flags ${MOTECH_TEST_LIBS})
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES TIMEOUT 5 LABELS unit)
 endfunction()
 
 set(MOTECH_TEST_LIBS motech_core)

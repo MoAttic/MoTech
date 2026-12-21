@@ -6,11 +6,14 @@ static void count_visit(void *user, const MoTechCvar *cv) {
     (*(int *)user)++;
 }
 
+constexpr size_t ORDER_CAP = 32;
+
 static void order_visit(void *user, const MoTechCvar *cv) {
-    strcat((char *)user, cv->name);
+    test_append((char *)user, ORDER_CAP, cv->name);
 }
 
 int main(void) {
+    test_begin();
     CHECK(motech_cvar_name_valid("r_mode"));
     CHECK(motech_cvar_name_valid("net.rate9"));
     CHECK(!motech_cvar_name_valid(""));
@@ -96,7 +99,7 @@ int main(void) {
     /* pointers survive growth */
     for (int i = 0; i < 100; i++) {
         char n[16];
-        snprintf(n, sizeof(n), "grow%d", i);
+        (void)snprintf(n, sizeof(n), "grow%d", i);
         motech_cvar_register(reg, n, "0", 0);
     }
     CHECK(motech_cvar_find(reg, "alpha") == a);
@@ -110,7 +113,7 @@ int main(void) {
 
     /* iteration follows registration order */
     reg = motech_cvar_registry_create();
-    char order[32] = "";
+    char order[ORDER_CAP] = "";
     motech_cvar_register(reg, "c", "0", 0);
     motech_cvar_register(reg, "a", "0", 0);
     motech_cvar_register(reg, "b", "0", 0);

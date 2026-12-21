@@ -62,7 +62,7 @@ static void test_ragdoll_validate(void) {
     static MoTechRagdollJoint many[MOTECH_RAGDOLL_MAX_JOINTS + 1];
     static char names[MOTECH_RAGDOLL_MAX_JOINTS + 1][8];
     for (size_t i = 0; i < MOTECH_RAGDOLL_MAX_JOINTS + 1; i++) {
-        snprintf(names[i], sizeof(names[i]), "j%zu", i);
+        (void)snprintf(names[i], sizeof(names[i]), "j%zu", i);
         many[i].bone = names[i];
         many[i].parent = i ? 0 : -1;
         many[i].body = b;
@@ -115,7 +115,10 @@ static void test_world(void) {
     MoTechBodyState s1, s2;
     api.body_state(api.self, id, &s1);
     api2.body_state(api2.self, id2, &s2);
-    CHECK(memcmp(&s1, &s2, sizeof(s1)) == 0);
+    CHECK(s1.position.x == s2.position.x && s1.position.y == s2.position.y &&
+          s1.position.z == s2.position.z);
+    CHECK(s1.velocity.x == s2.velocity.x && s1.velocity.y == s2.velocity.y &&
+          s1.velocity.z == s2.velocity.z);
     ref_physics_destroy(w2);
 
     /* impulses change velocity by impulse over mass, static bodies ignore them */
@@ -215,6 +218,7 @@ static void test_ragdoll_and_hit(void) {
 }
 
 int main(void) {
+    test_begin();
     test_vec3();
     test_ragdoll_validate();
     test_world();

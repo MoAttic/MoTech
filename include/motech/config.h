@@ -6,6 +6,7 @@
 
 #include "motech/console.h"
 #include "motech/cvar.h"
+#include "motech/fs.h"
 #include "motech/input.h"
 #include "motech/status.h"
 
@@ -46,6 +47,8 @@ typedef int (*MoTechConfigWriteFn)(void *user, const char *path, const char *tex
 void motech_config_destroy(MoTechConfig *config);
 
 void motech_config_set_writer(MoTechConfig *config, MoTechConfigWriteFn fn, void *user);
+/* Selects the file system seam for reads and the default writer, nullptr selects the real disk. */
+void motech_config_set_fs(MoTechConfig *config, const MoTechFs *fs);
 
 /* True when the console holds every command the config registers. */
 bool motech_config_is_complete(const MoTechConsole *console);

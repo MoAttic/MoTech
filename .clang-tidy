@@ -1,0 +1,23 @@
+---
+# Rust like safety for ISO C23: bugprone, the clang static analyzer and CERT C rules,
+# every finding is an error. Each exclusion below names why it is a false positive here.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  cert-*,
+  -bugprone-easily-swappable-parameters,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(include|src|tests)/.*'
+FormatStyle: file
+CheckOptions:
+  # A positive literal such as the 16 in "x << 16" cannot set the sign bit by itself.
+  # Signed variables and enums are still reported.
+  bugprone-signed-bitwise.IgnorePositiveIntegerLiterals: true
+# Excluded checks and why:
+#   bugprone-easily-swappable-parameters: it objects to API shapes such as
+#     (width, height) or (x, y) pairs of one type, which are the natural contract.
+#   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling: it demands the
+#     Annex K functions (memcpy_s and friends). Annex K is optional in ISO C23 and absent
+#     from glibc and musl, so no portable code can satisfy it. Every copy here is bounded.

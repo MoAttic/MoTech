@@ -7,6 +7,7 @@ static MoTechPluginInfo info(uint32_t kind, uint32_t abi, const char *name, cons
 }
 
 int main(void) {
+    test_begin();
     static const int api_token = 1;
 
     CHECK_STR(motech_status_name(MOTECH_OK), "ok");
@@ -35,7 +36,7 @@ int main(void) {
     char name[16] = "first";
     MoTechPluginInfo a = info(MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, name, &api_token);
     CHECK_EQ(motech_plugin_register(reg, &a), MOTECH_OK);
-    strcpy(name, "changed");
+    memcpy(name, "changed", sizeof("changed"));
     const MoTechPluginInfo *found = motech_plugin_find(reg, MOTECH_PLUGIN_PACK);
     CHECK(found != nullptr);
     if (found) {

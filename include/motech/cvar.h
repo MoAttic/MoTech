@@ -6,7 +6,7 @@
 
 #include "motech/status.h"
 
-typedef enum MoTechCvarFlags {
+typedef enum MoTechCvarFlags : uint32_t {
     MOTECH_CVAR_ARCHIVE = 1u << 0, /* meant to be saved by the host */
     MOTECH_CVAR_READONLY = 1u << 1 /* ordinary set is refused */
 } MoTechCvarFlags;

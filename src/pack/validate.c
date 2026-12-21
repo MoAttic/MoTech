@@ -87,7 +87,7 @@ int motech_pack_validate_path(const char *path) {
 }
 
 static uint32_t be32(const unsigned char *p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
 static int check_png(const unsigned char *d, size_t n) {
@@ -199,7 +199,7 @@ static int json_number(Json *j) {
     return 1;
 }
 
-static int json_container(Json *j, int depth, char close, int keyed) {
+static int json_container(Json *j, int depth, unsigned char close, int keyed) {
     j->p++; /* opening bracket */
     skip_ws(j);
     if (j->p < j->end && *j->p == close) {

@@ -67,7 +67,7 @@ static double fake_clock(void *user) {
 static void fake_log(void *user, int level, const char *msg) {
     Fake *f = (Fake *)user;
     f->level = level;
-    strcat(f->log, msg);
+    test_append(f->log, sizeof(f->log), msg);
 }
 
 static int pack_exists(void *self, const char *path) {
@@ -119,6 +119,7 @@ static int reg_mod(MoTechEngine *e, const MoTechGameModApi *api) {
 }
 
 int main(void) {
+    test_begin();
     Fake fake;
     memset(&fake, 0, sizeof(fake));
 

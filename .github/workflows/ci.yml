@@ -4,38 +4,79 @@ on:
   push:
   pull_request:
 
+# Pure ISO C23 with strict safety warnings. Every job builds with -Werror.
 jobs:
-  c23:
-    name: C23 ${{ matrix.cc }}
+  clang-sanitize:
+    name: Clang 23 C23 with ASan UBSan LSan
     runs-on: ubuntu-latest
-    container: debian:trixie
-    strategy:
-      fail-fast: false
-      matrix:
-        cc: [clang, gcc]
+    container: debian:forky
     steps:
       - name: Install toolchain
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates ${{ matrix.cc }}
+          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates clang-23 libclang-rt-23-dev
+      - uses: actions/checkout@v4
+      - name: Configure ISO C23 with sanitizers
+        env:
+          CC: clang-23
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_SANITIZE=ON
+      - name: Build with the strict warning set and -Werror
+        run: cmake --build build
+      - name: Unit tests and E2E conformance under ASan UBSan LSan
+        run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
+      - name: Every test finishes in 100 ms
+        run: |
+          grep -o 'name="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
+          ! grep -o 'time="[0-9.]*"' build/junit.xml | sed 's/time="\(.*\)"/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
+
+  clang-tidy:
+    name: clang-tidy bugprone clang-analyzer cert
+    runs-on: ubuntu-latest
+    container: debian:forky
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates clang-23 clang-tidy-23 findutils
+      - uses: actions/checkout@v4
+      - name: Configure
+        env:
+          CC: clang-23
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: clang-tidy with warnings as errors
+        run: find src tests -name '*.c' | sort | xargs clang-tidy-23 -p build --quiet
+
+  gcc:
+    name: GCC 14 C23
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates gcc-14
       - uses: actions/checkout@v4
       - name: Configure ISO C23
         env:
-          CC: ${{ matrix.cc }}
+          CC: gcc-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - name: Build with -Wall -Wextra -Wpedantic -Werror
+      - name: Build with the strict warning set and -Werror
         run: cmake --build build
-      - name: E2E conformance and unit tests
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Unit tests and E2E conformance
+        run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
+      - name: Every test finishes in 100 ms
+        run: |
+          grep -o 'name="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
+          ! grep -o 'time="[0-9.]*"' build/junit.xml | sed 's/time="\(.*\)"/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
 
   format:
     runs-on: ubuntu-latest
-    container: debian:trixie
+    container: debian:forky
     steps:
       - name: Install clang-format
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends clang-format git ca-certificates findutils
+          apt-get install -y --no-install-recommends clang-format-23 git ca-certificates findutils
       - uses: actions/checkout@v4
       - name: clang-format --dry-run --Werror
-        run: find include src tests -name '*.c' -o -name '*.h' | sort | xargs clang-format --dry-run --Werror
+        run: find include src tests -name '*.c' -o -name '*.h' | sort | xargs clang-format-23 --dry-run --Werror

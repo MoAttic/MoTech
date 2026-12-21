@@ -42,7 +42,7 @@ static void stderr_log(void *user, int level, const char *message) {
     if (level < 0 || level > MOTECH_LOG_ERROR) {
         level = MOTECH_LOG_ERROR;
     }
-    fprintf(stderr, "[%s] %s\n", names[level], message);
+    (void)fprintf(stderr, "[%s] %s\n", names[level], message);
 }
 
 static MoTechEngine *self_of(const MoTechHost *host) {
@@ -155,6 +155,9 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     if (!e->cfg.log) {
         e->cfg.log = stderr_log;
     }
+    if (!e->cfg.fs) {
+        e->cfg.fs = motech_fs_posix();
+    }
     e->fixed_dt = 1.0 / e->cfg.fixed_hz;
     e->plugins = motech_plugin_registry_create();
     e->cvars = motech_cvar_registry_create();
@@ -170,6 +173,7 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
         motech_engine_destroy(e);
         return nullptr;
     }
+    motech_config_set_fs(e->config, e->cfg.fs);
     e->host.abi_version = MOTECH_ABI_VERSION;
     e->host.engine = e;
     e->host.log = host_log;
@@ -217,12 +221,16 @@ MoTechConfig *motech_engine_config(MoTechEngine *e) {
     return e->config;
 }
 
+const MoTechFs *motech_engine_fs(const MoTechEngine *e) {
+    return e->cfg.fs;
+}
+
 int motech_engine_register_plugin(MoTechEngine *e, const MoTechPluginInfo *info) {
     return e ? motech_plugin_register(e->plugins, info) : MOTECH_ERR_INVALID;
 }
 
 static int refuse(MoTechEngine *e, int status, const char *what) {
-    snprintf(e->error, sizeof(e->error), "%s: %s", motech_status_name(status), what);
+    (void)snprintf(e->error, sizeof(e->error), "%s: %s", motech_status_name(status), what);
     e->cfg.log(e->cfg.log_user, MOTECH_LOG_ERROR, e->error);
     return status;
 }

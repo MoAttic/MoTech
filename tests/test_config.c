@@ -1,25 +1,34 @@
-#include "check.h"
+#include "memfs.h"
 #include "motech/config.h"
 #include "motech/conformance.h"
 #include "motech/engine.h"
 
+static const char SCRATCH[] = "/mem/config";
+
 typedef struct Rig {
+    MemFs fs;
     MoTechCvarRegistry *cvars;
     MoTechConsole *con;
     MoTechConfig *cfg;
 } Rig;
 
 static void rig_open(Rig *r, const char *dir) {
+    memfs_init(&r->fs);
     r->cvars = motech_cvar_registry_create();
     r->con = motech_console_create(r->cvars);
     r->cfg = motech_config_create(r->con, r->cvars, dir);
     CHECK(r->cfg != nullptr);
+    motech_config_set_fs(r->cfg, &r->fs.api);
+    if (dir != nullptr) {
+        CHECK_EQ(motech_fs_mkdirs(&r->fs.api, dir), MOTECH_OK);
+    }
 }
 
 static void rig_close(Rig *r) {
     motech_config_destroy(r->cfg);
     motech_console_destroy(r->con);
     motech_cvar_registry_destroy(r->cvars);
+    memfs_free(&r->fs);
 }
 
 static const char *last(const Rig *r) {
@@ -32,8 +41,8 @@ static void test_keys(void) {
     char name[16];
     /* every key name parses and formats back to itself */
     char single[2] = {0, 0};
-    for (char c = '!'; c <= '~'; c++) {
-        single[0] = c;
+    for (int c = '!'; c <= '~'; c++) {
+        single[0] = (char)c;
         if (c == ';' || c == '"' || (c >= 'A' && c <= 'Z')) {
             continue;
         }
@@ -155,8 +164,7 @@ static void test_commands(void) {
     r.cfg = nullptr;
     CHECK(!motech_console_has_command(r.con, "bind"));
     CHECK(!motech_config_is_complete(r.con));
-    motech_console_destroy(r.con);
-    motech_cvar_registry_destroy(r.cvars);
+    rig_close(&r);
 }
 
 static void test_seta(void) {
@@ -217,8 +225,10 @@ static void test_render_and_roundtrip(const char *scratch) {
     CHECK_EQ(motech_config_render(a.cfg, &text), MOTECH_OK);
     CHECK_STR(saved, text);
     char path[1024];
-    snprintf(path, sizeof(path), "%s/config.cfg.tmp", scratch);
-    CHECK(fopen(path, "rb") == nullptr);
+    (void)snprintf(path, sizeof(path), "%s/config.cfg", scratch);
+    CHECK_EQ(memfs_kind(&a.fs, path), MOTECH_FS_FILE);
+    (void)snprintf(path, sizeof(path), "%s/config.cfg.tmp", scratch);
+    CHECK_EQ(memfs_kind(&a.fs, path), MOTECH_FS_MISSING);
     free(text);
 
     /* a fresh engine side loads it with plain exec */
@@ -271,8 +281,10 @@ typedef struct Capture {
 static int capture_write(void *user, const char *path, const char *text, size_t size) {
     Capture *c = (Capture *)user;
     c->calls++;
-    snprintf(c->path, sizeof(c->path), "%s", path);
-    snprintf(c->text, sizeof(c->text), "%.*s", (int)size, text);
+    (void)snprintf(c->path, sizeof(c->path), "%s", path);
+    size_t n = size < sizeof(c->text) - 1 ? size : sizeof(c->text) - 1;
+    memcpy(c->text, text, n);
+    c->text[n] = 0;
     return c->rc;
 }
 
@@ -363,9 +375,9 @@ static void test_files(const char *scratch) {
     static char big[(1u << 20) + 16];
     memset(big, '/', sizeof(big) - 1);
     big[sizeof(big) - 1] = 0;
-    test_write(scratch, "big.cfg", big, sizeof(big) - 1);
+    memfs_bytes(&r.fs, scratch, "big.cfg", big, sizeof(big) - 1);
     CHECK_EQ(motech_config_read_file(r.cfg, "big.cfg", &text), MOTECH_ERR_FORMAT);
-    test_write_text(scratch, "small.cfg", "seta from_file \"4\"\n");
+    memfs_text(&r.fs, scratch, "small.cfg", "seta from_file \"4\"\n");
     CHECK_EQ(motech_config_read_file(r.cfg, "small.cfg", &text), MOTECH_OK);
     CHECK_STR(text, "seta from_file \"4\"\n");
     free(text);
@@ -388,12 +400,15 @@ static void quiet(void *, int, const char *) {
 }
 
 static void test_engine(const char *scratch) {
-    test_write_text(scratch, "config.cfg",
-                    "unbindall\nseta g_saved \"7\"\nbind f2 \"echo saved\"\n");
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_text(&fs, scratch, "config.cfg",
+               "unbindall\nseta g_saved \"7\"\nbind f2 \"echo saved\"\n");
     MoTechEngineConfig ec;
     memset(&ec, 0, sizeof(ec));
     ec.log = quiet;
     ec.config_dir = scratch;
+    ec.fs = &fs.api;
     MoTechEngine *e = motech_engine_create(&ec);
     CHECK(e != nullptr);
     MoTechGameModApi mod = {nullptr, noop_init, noop_shutdown, noop_tick, noop_render, noop_input};
@@ -417,7 +432,7 @@ static void test_engine(const char *scratch) {
     CHECK_STR(motech_config_binding(motech_engine_config(e), "f2"), "echo saved");
 
     /* exec finds a file under the config folder when the pack has none */
-    test_write_text(scratch, "extra.cfg", "seta g_extra \"3\"\n");
+    memfs_text(&fs, scratch, "extra.cfg", "seta g_extra \"3\"\n");
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "exec extra.cfg"), MOTECH_OK);
     CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_extra")->integer, 3);
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "exec ../escape.cfg"), MOTECH_OK);
@@ -458,20 +473,18 @@ static void test_engine(const char *scratch) {
     motech_conformance_init(&report, nullptr, nullptr);
     CHECK_EQ(motech_conformance_config(&report, nullptr), MOTECH_ERR_CONTRACT);
     motech_engine_destroy(e);
+    memfs_free(&fs);
 }
 
-int main(int argc, char **argv) {
-    const char *scratch = argc > 1 ? argv[1] : "scratch_test_config";
-    test_scratch(scratch);
+int main(void) {
+    test_begin();
     test_keys();
     test_commands();
     test_seta();
-    test_render_and_roundtrip(scratch);
+    test_render_and_roundtrip(SCRATCH);
     test_writer();
     test_input();
-    test_files(scratch);
-    test_scratch(scratch);
-    test_engine(scratch);
-    test_rm_rf(scratch);
+    test_files(SCRATCH);
+    test_engine(SCRATCH);
     return test_finish();
 }

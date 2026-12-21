@@ -87,7 +87,7 @@ int motech_input_define_action(MoTechInputMap *map, const char *name) {
         if (!map->actions[i].used) {
             memset(&map->actions[i], 0, sizeof(Action));
             map->actions[i].used = 1;
-            strcpy(map->actions[i].name, name);
+            memcpy(map->actions[i].name, name, strlen(name) + 1);
             return i;
         }
     }
@@ -107,11 +107,22 @@ int motech_input_define_axis(MoTechInputMap *map, const char *name, int clamp_un
             memset(&map->axes[i], 0, sizeof(Axis));
             map->axes[i].used = 1;
             map->axes[i].clamp_unit = clamp_unit != 0;
-            strcpy(map->axes[i].name, name);
+            memcpy(map->axes[i].name, name, strlen(name) + 1);
             return i;
         }
     }
     return MOTECH_ERR_FULL;
+}
+
+static const Action *action_get(const MoTechInputMap *map, int id) {
+    return map && id >= 0 && id < MOTECH_INPUT_MAX_ACTIONS && map->actions[id].used
+               ? &map->actions[id]
+               : nullptr;
+}
+
+static const Axis *axis_get(const MoTechInputMap *map, int id) {
+    return map && id >= 0 && id < MOTECH_INPUT_MAX_AXES && map->axes[id].used ? &map->axes[id]
+                                                                              : nullptr;
 }
 
 static Action *action_at(MoTechInputMap *map, int id) {
@@ -282,22 +293,22 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *ev) 
 }
 
 bool motech_input_action_down(const MoTechInputMap *map, int id) {
-    Action *a = action_at((MoTechInputMap *)map, id);
+    const Action *a = action_get(map, id);
     return a ? a->down : 0;
 }
 
 bool motech_input_action_pressed(const MoTechInputMap *map, int id) {
-    Action *a = action_at((MoTechInputMap *)map, id);
+    const Action *a = action_get(map, id);
     return a ? a->pressed : 0;
 }
 
 bool motech_input_action_released(const MoTechInputMap *map, int id) {
-    Action *a = action_at((MoTechInputMap *)map, id);
+    const Action *a = action_get(map, id);
     return a ? a->released : 0;
 }
 
 float motech_input_axis_value(const MoTechInputMap *map, int id) {
-    Axis *a = axis_at((MoTechInputMap *)map, id);
+    const Axis *a = axis_get(map, id);
     if (!a) {
         return 0.0f;
     }

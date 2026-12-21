@@ -7,6 +7,7 @@
 #include "motech/config.h"
 #include "motech/console.h"
 #include "motech/cvar.h"
+#include "motech/fs.h"
 #include "motech/input.h"
 #include "motech/plugin.h"
 #include "motech/status.h"
@@ -64,6 +65,9 @@ typedef struct MoTechEngineConfig {
      * current folder. When set, boot runs config.cfg from it if it exists.
      */
     const char *config_dir;
+    /* File system seam for the config files, nullptr selects the real disk. It must outlive the
+     * engine. */
+    const MoTechFs *fs;
 } MoTechEngineConfig;
 
 typedef struct MoTechEngine MoTechEngine;
@@ -78,6 +82,8 @@ MoTechCvarRegistry *motech_engine_cvars(MoTechEngine *engine);
 MoTechConsole *motech_engine_console(MoTechEngine *engine);
 /* Owns the commands writeconfig, bind, unbind, unbindall and seta. Boot demands them. */
 MoTechConfig *motech_engine_config(MoTechEngine *engine);
+/* The file system seam the engine was created with. Never nullptr. */
+const MoTechFs *motech_engine_fs(const MoTechEngine *engine);
 
 int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *info);
 

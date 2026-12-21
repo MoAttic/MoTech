@@ -10,8 +10,8 @@ typedef struct Capture {
 
 static void on_output(void *user, const char *text) {
     Capture *c = (Capture *)user;
-    strcat(c->text, text);
-    strcat(c->text, "\n");
+    test_append(c->text, sizeof(c->text), text);
+    test_append(c->text, sizeof(c->text), "\n");
 }
 
 static void record(MoTechConsole *con, void *user, int argc, const char *const *argv) {
@@ -20,7 +20,7 @@ static void record(MoTechConsole *con, void *user, int argc, const char *const *
     c->calls++;
     c->argc = argc;
     for (int i = 0; i < argc && i < 8; i++) {
-        snprintf(c->args[i], sizeof(c->args[i]), "%s", argv[i]);
+        (void)snprintf(c->args[i], sizeof(c->args[i]), "%s", argv[i]);
     }
 }
 
@@ -43,6 +43,7 @@ static int script_reader([[maybe_unused]] void *user, const char *path, char **t
 }
 
 int main(void) {
+    test_begin();
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
     MoTechConsole *con = motech_console_create(cvars);
     CHECK(con != nullptr);
@@ -138,7 +139,7 @@ int main(void) {
     /* growth past the initial capacity */
     for (int i = 0; i < 40; i++) {
         char n[16];
-        snprintf(n, sizeof(n), "cmd%d", i);
+        (void)snprintf(n, sizeof(n), "cmd%d", i);
         CHECK_EQ(motech_console_register(con, n, record, &cap, nullptr), MOTECH_OK);
     }
     cap.calls = 0;

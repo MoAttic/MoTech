@@ -1,5 +1,12 @@
-#include "assets.h"
+#include "memfs.h"
 #include "motech/pack.h"
+
+static MoTechVfs *vfs_on(MemFs *fs) {
+    MoTechVfs *vfs = motech_vfs_create();
+    CHECK(vfs != nullptr);
+    motech_vfs_set_fs(vfs, &fs->api);
+    return vfs;
+}
 
 typedef struct Listing {
     char paths[32][64];
@@ -10,7 +17,7 @@ typedef struct Listing {
 static void on_list(void *user, const char *path, size_t layer) {
     Listing *l = (Listing *)user;
     if (l->count < 32) {
-        snprintf(l->paths[l->count], sizeof(l->paths[0]), "%s", path);
+        (void)snprintf(l->paths[l->count], sizeof(l->paths[0]), "%s", path);
         l->layers[l->count] = layer;
         l->count++;
     }
@@ -26,7 +33,7 @@ static void on_report(void *user, const char *path, size_t layer, int status) {
     Report *r = (Report *)user;
     (void)layer;
     if (r->count < 16) {
-        snprintf(r->paths[r->count], sizeof(r->paths[0]), "%s", path);
+        (void)snprintf(r->paths[r->count], sizeof(r->paths[0]), "%s", path);
         r->statuses[r->count] = status;
         r->count++;
     }
@@ -37,7 +44,7 @@ static int read_text(const MoTechVfs *vfs, const char *path, char *out, size_t c
     size_t size = 0;
     int rc = motech_vfs_read(vfs, path, &data, &size);
     if (rc == MOTECH_OK) {
-        snprintf(out, cap, "%s", (const char *)data);
+        (void)snprintf(out, cap, "%s", (const char *)data);
         motech_vfs_free(data);
     }
     return rc;
@@ -150,21 +157,22 @@ static void test_content(void) {
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_DATA, nullptr, 0), MOTECH_ERR_INVALID);
 }
 
-static void test_vfs(const char *root) {
-    test_scratch(root);
-    test_write_text(root, "base/data/config.json", "{\"from\":\"base\"}");
-    test_write_text(root, "base/data/only_base.json", "{}");
-    test_write_png(root, "base/images/logo.png");
-    test_write_wav(root, "base/audio/hit.wav");
-    test_write_mid(root, "base/music/theme.mid");
-    test_write_text(root, "mods/alpha/data/config.json", "{\"from\":\"alpha\"}");
-    test_write_text(root, "mods/alpha/data/only_alpha.json", "{}");
-    test_write_text(root, "mods/beta/data/config.json", "{\"from\":\"beta\"}");
-    test_write_png(root, "mods/beta/images/logo.png");
-    test_write_text(root, "base/data/.hidden.json", "ignored");
+static void test_vfs(void) {
+    const char *root = "/mem/vfs";
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_text(&fs, root, "base/data/config.json", "{\"from\":\"base\"}");
+    memfs_text(&fs, root, "base/data/only_base.json", "{}");
+    memfs_png(&fs, root, "base/images/logo.png");
+    memfs_wav(&fs, root, "base/audio/hit.wav");
+    memfs_mid(&fs, root, "base/music/theme.mid");
+    memfs_text(&fs, root, "mods/alpha/data/config.json", "{\"from\":\"alpha\"}");
+    memfs_text(&fs, root, "mods/alpha/data/only_alpha.json", "{}");
+    memfs_text(&fs, root, "mods/beta/data/config.json", "{\"from\":\"beta\"}");
+    memfs_png(&fs, root, "mods/beta/images/logo.png");
+    memfs_text(&fs, root, "base/data/.hidden.json", "ignored");
 
-    MoTechVfs *vfs = motech_vfs_create();
-    CHECK(vfs != nullptr);
+    MoTechVfs *vfs = vfs_on(&fs);
     CHECK_EQ(motech_vfs_layer_count(vfs), 0u);
     CHECK_EQ(motech_vfs_exists(vfs, "data/config.json"), 0);
 
@@ -219,7 +227,7 @@ static void test_vfs(const char *root) {
     big[0] = '[';
     big[9999] = ']';
     big[10000] = 0;
-    test_write_text(root, "mods/alpha/data/big.json", big);
+    memfs_text(&fs, root, "mods/alpha/data/big.json", big);
     free(big);
     CHECK_EQ(motech_vfs_read(vfs, "data/big.json", &data, &size), MOTECH_OK);
     CHECK_EQ(size, 10000u);
@@ -245,7 +253,7 @@ static void test_vfs(const char *root) {
     CHECK_EQ(list.layers[0], 2u); /* beta replaced the base logo */
 
     /* the mount order decides, not the names */
-    MoTechVfs *swapped = motech_vfs_create();
+    MoTechVfs *swapped = vfs_on(&fs);
     const char *rev[] = {"beta", "alpha"};
     CHECK_EQ(motech_vfs_mount(swapped, root, rev, 2), MOTECH_OK);
     CHECK_EQ(read_text(swapped, "data/config.json", text, sizeof(text)), MOTECH_OK);
@@ -253,7 +261,7 @@ static void test_vfs(const char *root) {
     motech_vfs_destroy(swapped);
 
     /* base only */
-    MoTechVfs *only = motech_vfs_create();
+    MoTechVfs *only = vfs_on(&fs);
     CHECK_EQ(motech_vfs_mount(only, root, nullptr, 0), MOTECH_OK);
     CHECK_EQ(read_text(only, "data/config.json", text, sizeof(text)), MOTECH_OK);
     CHECK_STR(text, "{\"from\":\"base\"}");
@@ -269,19 +277,22 @@ static void test_vfs(const char *root) {
     api.release(api.self, data);
 
     motech_vfs_destroy(vfs);
+    memfs_free(&fs);
 }
 
-static void test_validate(const char *root) {
-    test_scratch(root);
-    test_write_text(root, "base/data/ok.json", "{}");
-    test_write_png(root, "base/images/ok.png");
-    test_write_text(root, "base/data/broken.json", "{oops");
-    test_write_text(root, "base/images/fake.png", "not a png");
-    test_write_text(root, "base/notes.txt", "stray file");
-    test_write_text(root, "base/data/Upper.json", "{}");
-    test_write_text(root, "mods/fix/data/broken.json", "{}");
+static void test_validate(void) {
+    const char *root = "/mem/validate";
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_text(&fs, root, "base/data/ok.json", "{}");
+    memfs_png(&fs, root, "base/images/ok.png");
+    memfs_text(&fs, root, "base/data/broken.json", "{oops");
+    memfs_text(&fs, root, "base/images/fake.png", "not a png");
+    memfs_text(&fs, root, "base/notes.txt", "stray file");
+    memfs_text(&fs, root, "base/data/Upper.json", "{}");
+    memfs_text(&fs, root, "mods/fix/data/broken.json", "{}");
 
-    MoTechVfs *vfs = motech_vfs_create();
+    MoTechVfs *vfs = vfs_on(&fs);
     CHECK_EQ(motech_vfs_mount(vfs, root, nullptr, 0), MOTECH_OK);
     Report rep;
     memset(&rep, 0, sizeof(rep));
@@ -298,7 +309,7 @@ static void test_validate(const char *root) {
     motech_vfs_destroy(vfs);
 
     /* a mod that replaces the broken file clears that problem */
-    vfs = motech_vfs_create();
+    vfs = vfs_on(&fs);
     const char *mods[] = {"fix"};
     CHECK_EQ(motech_vfs_mount(vfs, root, mods, 1), MOTECH_OK);
     CHECK_EQ(motech_vfs_validate(vfs, nullptr, nullptr, &problems), MOTECH_OK);
@@ -306,32 +317,31 @@ static void test_validate(const char *root) {
     motech_vfs_destroy(vfs);
 
     /* a clean pack reports nothing */
-    test_scratch(root);
-    test_write_text(root, "base/data/ok.json", "[]");
-    vfs = motech_vfs_create();
+    memfs_free(&fs);
+    memfs_init(&fs);
+    memfs_text(&fs, root, "base/data/ok.json", "[]");
+    vfs = vfs_on(&fs);
     CHECK_EQ(motech_vfs_mount(vfs, root, nullptr, 0), MOTECH_OK);
     CHECK_EQ(motech_vfs_validate(vfs, on_report, &rep, &problems), MOTECH_OK);
     CHECK_EQ(problems, 0u);
     motech_vfs_destroy(vfs);
+    memfs_free(&fs);
 }
 
-int main(int argc, char **argv) {
-    CHECK(argc > 1);
-    if (argc < 2) {
-        return 1;
-    }
-    char root[512];
+int main(void) {
+    test_begin();
     test_names_and_paths();
     test_content();
-    snprintf(root, sizeof(root), "%s_vfs", argv[1]);
-    test_vfs(root);
-    snprintf(root, sizeof(root), "%s_validate", argv[1]);
-    test_validate(root);
+    test_vfs();
+    test_validate();
 
-    MoTechVfs *vfs = motech_vfs_create();
+    MemFs fs;
+    memfs_init(&fs);
+    MoTechVfs *vfs = vfs_on(&fs);
     CHECK_EQ(motech_vfs_add_layer(vfs, "x", "/definitely/not/here"), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_vfs_add_layer(vfs, "", "."), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_vfs_add_layer(nullptr, "x", "."), MOTECH_ERR_INVALID);
     motech_vfs_destroy(vfs);
+    memfs_free(&fs);
     return test_finish();
 }

@@ -4,6 +4,7 @@ project(MoTech VERSION 0.1.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(MOTECH_BUILD_PACK "Build motech_pack" ON)
 option(MOTECH_BUILD_UI "Build motech_ui" ON)
@@ -12,17 +13,36 @@ option(MOTECH_BUILD_PHYSICS "Build motech_physics" ON)
 option(MOTECH_BUILD_RENDER "Build motech_render" ON)
 option(MOTECH_BUILD_AUDIO "Build motech_audio" ON)
 option(MOTECH_BUILD_TESTS "Build the tests" ON)
+option(MOTECH_SANITIZE "Build with AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer" OFF)
+
+# Strict ISO C23 safety flags shared by every target.
+set(MOTECH_WARNINGS
+    -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
+    -Wnull-dereference -Wformat=2 -Wvla -Wstrict-prototypes -Wmissing-prototypes
+    -Wcast-qual -Wwrite-strings -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  list(APPEND MOTECH_WARNINGS -Wformat-truncation=2)
+endif()
+set(MOTECH_SANITIZE_FLAGS -fsanitize=address,undefined,leak -fno-omit-frame-pointer
+                          -fno-sanitize-recover=all)
+
+add_library(motech_flags INTERFACE)
+target_compile_options(motech_flags INTERFACE ${MOTECH_WARNINGS})
+target_compile_definitions(motech_flags INTERFACE _XOPEN_SOURCE=700)
+if(MOTECH_SANITIZE)
+  target_compile_options(motech_flags INTERFACE ${MOTECH_SANITIZE_FLAGS})
+  target_link_options(motech_flags INTERFACE ${MOTECH_SANITIZE_FLAGS})
+endif()
 
 # motech_core is always built. Every other module is opt in.
 function(motech_library name)
   add_library(${name} STATIC ${ARGN})
   target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  target_compile_definitions(${name} PRIVATE _XOPEN_SOURCE=700)
-  target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_libraries(${name} PRIVATE motech_flags)
 endfunction()
 
 motech_library(motech_core src/core/plugin.c src/core/cvar.c src/core/console.c
-               src/core/engine.c src/core/config.c)
+               src/core/engine.c src/core/config.c src/core/fs.c)
 target_link_libraries(motech_core PUBLIC m)
 set(MOTECH_MODULES motech_core)
 

@@ -97,7 +97,7 @@ int motech_plugin_register(MoTechPluginRegistry *registry, const MoTechPluginInf
     }
     slot->used = 1;
     slot->info = *info;
-    strcpy(slot->name, info->name);
+    memcpy(slot->name, info->name, strlen(info->name) + 1);
     slot->info.name = slot->name;
     return MOTECH_OK;
 }
