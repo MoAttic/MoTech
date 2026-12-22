@@ -7,20 +7,25 @@
 #define MAX_PATH_LEN 255
 #define MAX_JSON_DEPTH 64
 
+static const char kExtPng[] = ".png";
+static const char kExtTxt[] = ".txt";
+static const char kDirData[] = "data";
+static const char kDirLevels[] = "levels";
+
 static const struct {
     MoTechAssetKind kind;
     const char *dir;
     const char *ext;
 } kLayout[] = {
-    {MOTECH_ASSET_IMAGE, "images", ".png"},   {MOTECH_ASSET_TEXT, "images", ".txt"},
-    {MOTECH_ASSET_IMAGE, "textures", ".png"}, {MOTECH_ASSET_TEXT, "textures", ".txt"},
-    {MOTECH_ASSET_IMAGE, "fonts", ".png"},
-    {MOTECH_ASSET_SOUND, "audio", ".wav"},  {MOTECH_ASSET_MUSIC, "music", ".mid"},
-    {MOTECH_ASSET_MUSIC, "audio", ".mid"},  {MOTECH_ASSET_DATA, "data", ".json"},
-    {MOTECH_ASSET_DATA, "levels", ".json"}, {MOTECH_ASSET_TEXT, "data", ".txt"},
-    {MOTECH_ASSET_BINARY, "data", ".bin"},  {MOTECH_ASSET_BINARY, "levels", ".bin"},
-    {MOTECH_ASSET_TEXT, "data", ".cfg"},    {MOTECH_ASSET_MODEL, "models", ".glb"},
-    {MOTECH_ASSET_MODEL, "levels", ".glb"},
+    {MOTECH_ASSET_IMAGE, "images", kExtPng},   {MOTECH_ASSET_TEXT, "images", kExtTxt},
+    {MOTECH_ASSET_IMAGE, "textures", kExtPng}, {MOTECH_ASSET_TEXT, "textures", kExtTxt},
+    {MOTECH_ASSET_IMAGE, "fonts", kExtPng},
+    {MOTECH_ASSET_SOUND, "audio", ".wav"},     {MOTECH_ASSET_MUSIC, "music", ".mid"},
+    {MOTECH_ASSET_MUSIC, "audio", ".mid"},     {MOTECH_ASSET_DATA, kDirData, ".json"},
+    {MOTECH_ASSET_DATA, kDirLevels, ".json"},  {MOTECH_ASSET_TEXT, kDirData, kExtTxt},
+    {MOTECH_ASSET_BINARY, kDirData, ".bin"},   {MOTECH_ASSET_BINARY, kDirLevels, ".bin"},
+    {MOTECH_ASSET_TEXT, kDirData, ".cfg"},     {MOTECH_ASSET_MODEL, "models", ".glb"},
+    {MOTECH_ASSET_MODEL, kDirLevels, ".glb"},
 };
 
 static int name_char(char c) {

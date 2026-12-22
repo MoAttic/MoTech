@@ -24,7 +24,6 @@ clean.parameters src/render/scene.c 2
 clean.parameters src/ui/font.c 2
 clean.parameters src/ui/ui.c 1
 clean.repeated-literal src/core/conformance.c 4
-clean.repeated-literal src/pack/validate.c 2
 clean.repeated-literal src/pack/vfs.c 1
 clean.undocumented src/audio/audio.c 11
 clean.undocumented src/core/config.c 20
