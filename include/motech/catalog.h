@@ -18,13 +18,11 @@
  * @behavior Names what a game lets a modpack change. Zero means the game mounts base alone.
  * @invariant MOTECH_MOD_NONE is 0 and every other flag is one distinct bit.
  */
-typedef enum MoTechModCap {
-    MOTECH_MOD_NONE = 0u,
-    MOTECH_MOD_ASSETS_OVERRIDE = 1u << 0, /* mods may replace files of base */
-    MOTECH_MOD_HD_TEXTURES = 1u << 1,     /* an image override may exceed its design size */
-    MOTECH_MOD_HD_FONTS = 1u << 2,        /* a font grid override may exceed its design size */
-    MOTECH_MOD_LIVE_RELOAD = 1u << 3      /* the game reloads assets without a restart */
-} MoTechModCap;
+constexpr uint32_t MOTECH_MOD_NONE = 0u;
+constexpr uint32_t MOTECH_MOD_ASSETS_OVERRIDE = 1u << 0; /* mods may replace files of base */
+constexpr uint32_t MOTECH_MOD_HD_TEXTURES = 1u << 1; /* an image override may exceed its design size */
+constexpr uint32_t MOTECH_MOD_HD_FONTS = 1u << 2;    /* a font grid override may exceed its design size */
+constexpr uint32_t MOTECH_MOD_LIVE_RELOAD = 1u << 3; /* the game reloads assets without a restart */
 
 /**
  * The container format an asset must have beyond its kind.
@@ -168,10 +166,11 @@ int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload)
 /**
  * Why a file failed the gate.
  * @behavior Classifies one issue of the recovery list.
- * @invariant Every value is distinct and nonzero.
+ * @invariant MOTECH_BOOT_NONE is 0 and every failure reason is distinct and nonzero.
  */
 typedef enum MoTechBootReason {
-    MOTECH_BOOT_MISSING = 1,
+    MOTECH_BOOT_NONE = 0,
+    MOTECH_BOOT_MISSING,
     MOTECH_BOOT_CORRUPT,
     MOTECH_BOOT_WRONG_FORMAT,
     MOTECH_BOOT_BAD_GEOMETRY,

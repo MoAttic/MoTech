@@ -11,7 +11,6 @@ The boot asset catalog, the per edition integrity gate and the resolution indepe
 
 ## Types
 
-- `MoTechModCap`: Names what a game lets a modpack change. Zero means the game mounts base alone.
 - `MoTechAssetFormat`: Pins the exact pixel or sample layout the game decodes.
 - `MoTechRuleKind`: Selects how the pixel size of an image is judged against its design size.
 - `MoTechAssetRule`: Accepts a pixel size that keeps the design aspect ratio, stays between min_scale times the design size and max_dim, and for a grid divides evenly into its cells.

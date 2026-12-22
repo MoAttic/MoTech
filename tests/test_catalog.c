@@ -51,9 +51,9 @@ static void put_png(MemFs *fs, const char *root, const char *rel, uint32_t w, ui
     unsigned char png[33] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0,
                              13,   'I', 'H', 'D', 'R',  0,    0,    0,    0, 0, 0,
                              0,    0,   8,   6,   0,    0,    0,    0,    0, 0, 0};
-    for (int i = 0; i < 4; i++) {
-        png[16 + i] = (unsigned char)(w >> (24 - 8 * i));
-        png[20 + i] = (unsigned char)(h >> (24 - 8 * i));
+    for (unsigned i = 0; i < 4; i++) {
+        png[16 + i] = (unsigned char)(w >> (24u - 8u * i));
+        png[20 + i] = (unsigned char)(h >> (24u - 8u * i));
     }
     png[25] = color;
     memfs_bytes(fs, root, rel, png, sizeof(png));
