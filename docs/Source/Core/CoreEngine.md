@@ -5,7 +5,7 @@
 
 The engine core: host services for plugins, GameMod contract, boot and the fixed loop.
 
-- Tier: `Tier 1`
+- Module: `core`
 - Header: `include/motech/engine.h`
 - Source: `src/core/engine.c`
 
@@ -42,6 +42,6 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 
 ## Related
 
-- Tier: `Tier 1`
+- Module: `core`
 - Uses: [CoreConfig](CoreConfig), [CoreConsole](CoreConsole), [CoreCvar](CoreCvar), [CoreFs](CoreFs), [CorePlugin](CorePlugin), [CoreStatus](CoreStatus), [Input](Input), [PackVfs](PackVfs)
 - Used By: [CoreConformance](CoreConformance)

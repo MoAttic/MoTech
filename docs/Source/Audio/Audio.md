@@ -5,7 +5,7 @@ Prev | [Up](Home) | [Next](CoreConfig)
 
 The Audio plugin contract, the deterministic software mixer and the WAV loader.
 
-- Tier: `Tier 2`
+- Module: `audio`
 - Header: `include/motech/audio.h`
 - Source: `src/audio/audio.c`
 
@@ -31,6 +31,6 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader.
 
 ## Related
 
-- Tier: `Tier 2`
+- Module: `audio`
 - Uses: [CoreCvar](CoreCvar), [CoreStatus](CoreStatus)
 - Used By: [CoreConformance](CoreConformance)

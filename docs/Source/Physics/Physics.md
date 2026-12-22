@@ -5,7 +5,7 @@
 
 The Physics plugin contract: rigid bodies, raycasts and ragdolls.
 
-- Tier: `Tier 2`
+- Module: `physics`
 - Header: `include/motech/physics.h`
 - Source: `src/physics/physics.c`
 
@@ -28,6 +28,6 @@ The Physics plugin contract: rigid bodies, raycasts and ragdolls.
 
 ## Related
 
-- Tier: `Tier 2`
+- Module: `physics`
 - Uses: [CoreStatus](CoreStatus), [CoreVec3](CoreVec3)
 - Used By: [CoreConformance](CoreConformance)

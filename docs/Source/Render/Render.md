@@ -5,7 +5,7 @@
 
 The 2D Renderer plugin contract and the headless software reference renderer.
 
-- Tier: `Tier 2`
+- Module: `render`
 - Header: `include/motech/render.h`
 - Source: `src/render/render.c`
 
@@ -34,6 +34,6 @@ The 2D Renderer plugin contract and the headless software reference renderer.
 
 ## Related
 
-- Tier: `Tier 2`
+- Module: `render`
 - Uses: [CoreStatus](CoreStatus), [Ui](Ui)
 - Used By: [CoreConformance](CoreConformance), [RenderScene](RenderScene)

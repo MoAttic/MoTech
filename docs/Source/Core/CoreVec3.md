@@ -5,7 +5,7 @@
 
 The 3D vector type and its float math, shared by physics and the scene renderer.
 
-- Tier: `Tier 0`
+- Module: `contracts`
 - Header: `include/motech/vec3.h`
 
 ## Types
@@ -27,6 +27,6 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
 
 ## Related
 
-- Tier: `Tier 0`
+- Module: `contracts`
 - Uses: none
 - Used By: [Physics](Physics), [RenderScene](RenderScene)

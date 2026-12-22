@@ -5,7 +5,7 @@
 
 Native input: the Input plugin contract and the action and axis map.
 
-- Tier: `Tier 1`
+- Module: `input`
 - Header: `include/motech/input.h`
 - Source: `src/input/input.c`
 
@@ -43,6 +43,6 @@ Native input: the Input plugin contract and the action and axis map.
 
 ## Related
 
-- Tier: `Tier 1`
+- Module: `input`
 - Uses: [CoreStatus](CoreStatus)
 - Used By: [CoreConfig](CoreConfig), [CoreConsole](CoreConsole), [CoreEngine](CoreEngine)

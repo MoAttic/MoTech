@@ -5,7 +5,7 @@
 
 UI math: 9 slice, safe zone, anchors and refresh rate independent transitions.
 
-- Tier: `Tier 2`
+- Module: `ui`
 - Header: `include/motech/ui.h`
 - Source: `src/ui/ui.c`
 
@@ -34,6 +34,6 @@ UI math: 9 slice, safe zone, anchors and refresh rate independent transitions.
 
 ## Related
 
-- Tier: `Tier 2`
+- Module: `ui`
 - Uses: [CoreStatus](CoreStatus)
 - Used By: [CoreConformance](CoreConformance), [Render](Render)

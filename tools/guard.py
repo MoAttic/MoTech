@@ -19,48 +19,44 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # ============================================================================
-# 4-Tier Acyclic Dependency Graph (hard contract)
+# Acyclic Module Dependency Graph (hard contract)
 # ============================================================================
-# Tier 0: Contracts and primitives (ISO C23 stdlib + Tier 0 only)
-# Tier 1: Core runtime chassis (Tier 0 + Tier 1 only; engine.c may see pack ABI struct)
-# Tier 2: Optional subsystem libraries (Tier 0 + Tier 1 + declared peer render->ui)
-# Tier 3: Conformance and external plugins (Tiers 0..2 downward only)
+# Every header and source belongs to one module. Each module may only depend
+# on itself and the modules listed in MODULE_DEPS.
 
-HEADER_TIER: dict[str, int] = {
-    # Tier 0
-    "motech/status.h": 0,
-    "motech/vec3.h": 0,
-    "motech/plugin.h": 0,
-    "motech/fs.h": 0,
-    # Tier 1
-    "motech/cvar.h": 1,
-    "motech/input.h": 1,
-    "motech/console.h": 1,
-    "motech/config.h": 1,
-    "motech/engine.h": 1,
-    # Tier 2
-    "motech/pack.h": 2,
-    "motech/ui.h": 2,
-    "motech/render.h": 2,
-    "motech/scene.h": 2,
-    "motech/audio.h": 2,
-    "motech/physics.h": 2,
-    "motech/net.h": 2,
-    # Tier 3
-    "motech/conformance.h": 3,
+MODULE_DEPS: dict[str, set[str]] = {
+    "contracts": set(),
+    "input": {"contracts"},
+    "core": {"contracts", "input"},
+    "pack": {"contracts", "core"},
+    "ui": {"contracts", "core"},
+    "render": {"contracts", "core", "ui"},
+    "audio": {"contracts", "core"},
+    "physics": {"contracts", "core"},
+    "net": {"contracts", "core"},
+    "conformance": {
+        "contracts",
+        "core",
+        "input",
+        "pack",
+        "ui",
+        "render",
+        "audio",
+        "physics",
+        "net",
+    },
 }
 
-# Module ownership for Tier 2 peer isolation (render -> ui is the sole peer edge).
 HEADER_MODULE: dict[str, str] = {
-    "motech/status.h": "core",
-    "motech/vec3.h": "core",
-    "motech/plugin.h": "core",
-    "motech/fs.h": "core",
+    "motech/status.h": "contracts",
+    "motech/vec3.h": "contracts",
+    "motech/plugin.h": "contracts",
+    "motech/fs.h": "contracts",
     "motech/cvar.h": "core",
-    "motech/input.h": "input",
     "motech/console.h": "core",
     "motech/config.h": "core",
     "motech/engine.h": "core",
+    "motech/input.h": "input",
     "motech/pack.h": "pack",
     "motech/ui.h": "ui",
     "motech/render.h": "render",
@@ -71,40 +67,15 @@ HEADER_MODULE: dict[str, str] = {
     "motech/conformance.h": "conformance",
 }
 
-ALLOWED_TIER2_PEERS: dict[str, set[str]] = {
-    "render": {"ui"},
-}
-
-# Sole ABI-only struct include allowed from Tier 1 engine.c into Tier 2 pack.h
+# Sole ABI-only struct include allowed from core engine.c into pack.h
 # (engine.c does not link motech_pack; it dispatches through MoTechPackApi).
 ALLOWED_ABI_ONLY_INCLUDES: set[tuple[str, str]] = {
     ("src/core/engine.c", "motech/pack.h"),
 }
 
-SOURCE_TIER: dict[str, int] = {
-    "src/core/plugin.c": 0,
-    "src/core/fs.c": 0,
-    "src/core/internal.h": 1,
-    "src/core/cvar.c": 1,
-    "src/core/console.c": 1,
-    "src/core/config.c": 1,
-    "src/core/engine.c": 1,
-    "src/input/input.c": 1,
-    "src/pack/validate.c": 2,
-    "src/pack/vfs.c": 2,
-    "src/ui/ui.c": 2,
-    "src/render/render.c": 2,
-    "src/render/scene.c": 2,
-    "src/audio/audio.c": 2,
-    "src/physics/physics.c": 2,
-    "src/net/net.c": 2,
-    "src/core/conformance.c": 3,
-    "src/core/conformance_net.c": 3,
-}
-
 SOURCE_MODULE: dict[str, str] = {
-    "src/core/plugin.c": "core",
-    "src/core/fs.c": "core",
+    "src/core/plugin.c": "contracts",
+    "src/core/fs.c": "contracts",
     "src/core/internal.h": "core",
     "src/core/cvar.c": "core",
     "src/core/console.c": "core",
@@ -190,8 +161,8 @@ META_LEAK_PATTERNS = (
 
 TOP_LEVEL_TOPICS = [
     ("Home", "Overview and module index."),
-    ("Architecture", "Four-tier layout, boot contract, loop, and packs."),
-    ("TiersAndGuardrails", "Enforced tier DAG, C23 safety bans, and zero-waiver CI gates."),
+    ("Architecture", "Module layout, boot contract, loop, and packs."),
+    ("Guardrails", "Enforced module DAG, C23 safety bans, and zero-waiver CI gates."),
     ("PluginAbi", "Plugin kinds, ABI versioning, and GameMod host table."),
     ("C23SafetyAndTesting", "Compiler flags, sanitizers, clang-tidy, and sub 100 ms tests."),
     ("GameModConformance", "Executable GameMod compliance checks."),
@@ -300,7 +271,7 @@ class ModuleSpec:
     folder: str          # e.g. "Core", "Pack", "Render"
     page_name: str       # e.g. "CoreCvar", "PackVfs"
     rel_doc_path: str    # e.g. "docs/Source/Core/CoreCvar.md"
-    tier: int
+    module: str
     header_rel: str | None
     source_rel: str | None
     module_desc: str = ""
@@ -456,7 +427,7 @@ def discover_modules() -> list[ModuleSpec]:
 
         s_rel = rel_str(sp)
         h_rel = rel_str(hp) if hp is not None else None
-        tier = SOURCE_TIER.get(s_rel, 2)
+        mod_name = SOURCE_MODULE.get(s_rel, folder_raw)
 
         desc = ""
         syms: list[DocSymbol] = []
@@ -477,7 +448,7 @@ def discover_modules() -> list[ModuleSpec]:
                 folder=folder,
                 page_name=page_name,
                 rel_doc_path=f"docs/Source/{folder}/{page_name}.md",
-                tier=tier,
+                module=mod_name,
                 header_rel=h_rel,
                 source_rel=s_rel,
                 module_desc=desc or f"Implementation unit `{s_rel}`.",
@@ -487,23 +458,20 @@ def discover_modules() -> list[ModuleSpec]:
         )
 
     # Header-only contracts (status.h, vec3.h)
-    header_folder_map = {
-        "status": ("Core", 0),
-        "vec3": ("Core", 0),
-    }
     for stem, hp in sorted(headers.items()):
         if stem in paired_headers:
             continue
-        folder, tier = header_folder_map.get(stem, ("Core", 0))
+        folder = "Core"
         page_name = make_page_name(folder, stem)
         h_rel = rel_str(hp)
+        mod_name = HEADER_MODULE.get(h_rel.removeprefix("include/"), "contracts")
         desc, syms = parse_docblocks(hp)
         modules.append(
             ModuleSpec(
                 folder=folder,
                 page_name=page_name,
                 rel_doc_path=f"docs/Source/{folder}/{page_name}.md",
-                tier=tier,
+                module=mod_name,
                 header_rel=h_rel,
                 source_rel=None,
                 module_desc=desc or f"Header contract `{h_rel}`.",
@@ -561,7 +529,7 @@ def render_generated_docs(modules: list[ModuleSpec]) -> dict[str, str]:
             "",
             mod.module_desc,
             "",
-            f"- Tier: `Tier {mod.tier}`",
+            f"- Module: `{mod.module}`",
         ]
         if mod.header_rel:
             lines.append(f"- Header: `{mod.header_rel}`")
@@ -594,7 +562,7 @@ def render_generated_docs(modules: list[ModuleSpec]) -> dict[str, str]:
                 "",
                 "## Related",
                 "",
-                f"- Tier: `Tier {mod.tier}`",
+                f"- Module: `{mod.module}`",
                 f"- Uses: {uses_txt}",
                 f"- Used By: {used_by_txt}",
                 "",
@@ -645,7 +613,7 @@ def render_home_modules_block(modules: list[ModuleSpec]) -> str:
             n_funcs = sum(1 for s in mod.symbols if s.kind == "function")
             n_types = sum(1 for s in mod.symbols if s.kind != "function")
             lines.append(
-                f"  - [{mod.page_name}]({mod.page_name}): Tier {mod.tier}, "
+                f"  - [{mod.page_name}]({mod.page_name}): {mod.module}, "
                 f"{n_funcs} functions, {n_types} types"
             )
     lines.append("<!-- motech:modules:end -->")
@@ -680,7 +648,37 @@ def replace_marker_block(text: str, begin: str, end: str, replacement: str) -> s
 # ============================================================================
 
 
-def check_tiers_and_includes(findings: list[Finding]) -> None:
+def verify_graph_acyclic(findings: list[Finding]) -> None:
+    state: dict[str, int] = {}
+
+    def visit(node: str) -> bool:
+        st = state.get(node, 0)
+        if st == 1:
+            return False
+        if st == 2:
+            return True
+        state[node] = 1
+        for dep in MODULE_DEPS.get(node, set()):
+            if dep not in MODULE_DEPS or not visit(dep):
+                return False
+        state[node] = 2
+        return True
+
+    for node in sorted(MODULE_DEPS):
+        if not visit(node):
+            findings.append(
+                Finding(
+                    "graph.cycle",
+                    "tools/guard.py",
+                    1,
+                    f'MODULE_DEPS contains a cycle or unknown node reachable from "{node}"',
+                )
+            )
+            return
+
+
+def check_module_graph(findings: list[Finding]) -> None:
+    verify_graph_acyclic(findings)
     files_to_check = (
         sorted((ROOT / "include" / "motech").glob("*.h"))
         + sorted((ROOT / "src").glob("*/*.[ch]"))
@@ -691,32 +689,31 @@ def check_tiers_and_includes(findings: list[Finding]) -> None:
         text = path.read_text(encoding="utf-8")
         if f_rel.startswith("include/"):
             short = f_rel.removeprefix("include/")
-            if short not in HEADER_TIER:
+            if short not in HEADER_MODULE:
                 findings.append(
                     Finding(
-                        "tier.unclassified",
+                        "graph.unclassified",
                         f_rel,
                         1,
-                        "Public header is missing from HEADER_TIER in tools/guard.py",
+                        "Public header is missing from HEADER_MODULE in tools/guard.py",
                     )
                 )
                 continue
-            my_tier = HEADER_TIER[short]
             my_mod = HEADER_MODULE[short]
         else:
-            if f_rel not in SOURCE_TIER:
+            if f_rel not in SOURCE_MODULE:
                 findings.append(
                     Finding(
-                        "tier.unclassified",
+                        "graph.unclassified",
                         f_rel,
                         1,
-                        "Source file is missing from SOURCE_TIER in tools/guard.py",
+                        "Source file is missing from SOURCE_MODULE in tools/guard.py",
                     )
                 )
                 continue
-            my_tier = SOURCE_TIER[f_rel]
             my_mod = SOURCE_MODULE[f_rel]
 
+        allowed_deps = MODULE_DEPS.get(my_mod, set())
         for lineno, line in enumerate(text.splitlines(), 1):
             m = re.match(r'^\s*#\s*include\s+"([^"]+)"', line)
             if not m:
@@ -725,7 +722,7 @@ def check_tiers_and_includes(findings: list[Finding]) -> None:
             if ".." in inc.split("/"):
                 findings.append(
                     Finding(
-                        "tier.no-relative-private-include",
+                        "include.no-parent-traversal",
                         f_rel,
                         lineno,
                         f'Cross-module relative include "{inc}" is forbidden',
@@ -733,21 +730,20 @@ def check_tiers_and_includes(findings: list[Finding]) -> None:
                 )
                 continue
             if not inc.startswith("motech/"):
-                # Same-directory private include (e.g. internal.h inside src/core/)
                 if f_rel.startswith("include/"):
                     findings.append(
                         Finding(
-                            "tier.public-header-private-include",
+                            "include.private-from-public",
                             f_rel,
                             lineno,
                             f'Public header includes non-public "{inc}"',
                         )
                     )
                 continue
-            if inc not in HEADER_TIER:
+            if inc not in HEADER_MODULE:
                 findings.append(
                     Finding(
-                        "tier.unknown-header",
+                        "include.unknown-header",
                         f_rel,
                         lineno,
                         f'Unknown MoTech header "{inc}"',
@@ -756,74 +752,47 @@ def check_tiers_and_includes(findings: list[Finding]) -> None:
                 continue
             if (f_rel, inc) in ALLOWED_ABI_ONLY_INCLUDES:
                 continue
-            target_tier = HEADER_TIER[inc]
             target_mod = HEADER_MODULE[inc]
-            if target_tier > my_tier:
+            if target_mod != my_mod and target_mod not in allowed_deps:
                 findings.append(
                     Finding(
-                        "tier.dependency-direction",
+                        "graph.forbidden-edge",
                         f_rel,
                         lineno,
-                        f'Tier {my_tier} file cannot include Tier {target_tier} "{inc}"',
+                        f'Module "{my_mod}" cannot include "{inc}" (module "{target_mod}")',
                     )
                 )
-            elif my_tier == 2 and target_tier == 2 and target_mod != my_mod:
-                if target_mod not in ALLOWED_TIER2_PEERS.get(my_mod, set()):
-                    findings.append(
-                        Finding(
-                            "tier.peer-isolation",
-                            f_rel,
-                            lineno,
-                            f'Tier 2 module "{my_mod}" cannot include peer "{target_mod}" ("{inc}")',
-                        )
-                    )
 
-
-    # Check CMake target_link_libraries respects the 4-tier DAG
+    # Check CMake target_link_libraries respects MODULE_DEPS
     cmake_path = ROOT / "CMakeLists.txt"
     cmake_txt = cmake_path.read_text(encoding="utf-8")
-    target_tier = {
-        "motech_core": 1,
-        "motech_input": 1,
-        "motech_pack": 2,
-        "motech_ui": 2,
-        "motech_audio": 2,
-        "motech_physics": 2,
-        "motech_net": 2,
-        "motech_render": 2,
-        "motech_conformance": 3,
-    }
     for lineno, line in enumerate(cmake_txt.splitlines(), 1):
-        m = re.match(r"^\s*target_link_libraries\(\s*(motech_[a-z_]+)\s+(?:PUBLIC|PRIVATE|INTERFACE)\s+([^)]+)\)", line)
+        m = re.match(
+            r"^\s*target_link_libraries\(\s*(motech_[a-z_]+)\s+(?:PUBLIC|PRIVATE|INTERFACE)\s+([^)]+)\)",
+            line,
+        )
         if not m:
             continue
         src_tgt = m.group(1)
-        if src_tgt not in target_tier:
+        src_mod = src_tgt.removeprefix("motech_")
+        if src_mod not in MODULE_DEPS:
             continue
-        s_tier = target_tier[src_tgt]
+        allowed_deps = MODULE_DEPS[src_mod]
         for dep in m.group(2).split():
-            if dep not in target_tier:
+            if not dep.startswith("motech_"):
                 continue
-            d_tier = target_tier[dep]
-            if d_tier > s_tier:
+            dep_mod = dep.removeprefix("motech_")
+            if dep_mod not in MODULE_DEPS:
+                continue
+            if dep_mod != src_mod and dep_mod not in allowed_deps:
                 findings.append(
                     Finding(
-                        "tier.cmake-link-direction",
+                        "graph.cmake-forbidden-link",
                         "CMakeLists.txt",
                         lineno,
-                        f"Tier {s_tier} target {src_tgt} cannot link Tier {d_tier} {dep}",
+                        f"Target {src_tgt} cannot link {dep} (not in MODULE_DEPS[{src_mod}])",
                     )
                 )
-            elif s_tier == 2 and d_tier == 2 and src_tgt != dep:
-                if not (src_tgt == "motech_render" and dep == "motech_ui"):
-                    findings.append(
-                        Finding(
-                            "tier.cmake-peer-isolation",
-                            "CMakeLists.txt",
-                            lineno,
-                            f"Tier 2 target {src_tgt} cannot link peer {dep}",
-                        )
-                    )
 
 
 def check_c23_safety_and_hygiene(findings: list[Finding]) -> None:
@@ -1335,7 +1304,7 @@ def main() -> int:
         return 0
 
     findings: list[Finding] = []
-    check_tiers_and_includes(findings)
+    check_module_graph(findings)
     check_c23_safety_and_hygiene(findings)
     check_docblock_coverage(findings)
     check_docs_and_parity(modules, findings)
@@ -1349,7 +1318,7 @@ def main() -> int:
 
     print(
         f"guard: 0 findings ({len(modules)} source modules, "
-        f"{len(HEADER_TIER)} public headers, 4-tier DAG verified)"
+        f"{len(HEADER_MODULE)} public headers, module DAG verified)"
     )
     return 0
 

@@ -2,7 +2,7 @@
 
 * [Home](Home)
 * [Architecture](Architecture)
-* [TiersAndGuardrails](TiersAndGuardrails)
+* [Guardrails](Guardrails)
 * [PluginAbi](PluginAbi)
 * [C23SafetyAndTesting](C23SafetyAndTesting)
 * [GameModConformance](GameModConformance)

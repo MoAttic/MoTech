@@ -5,7 +5,7 @@
 
 The Network plugin contract: sessions, peers, channels, packets and stats.
 
-- Tier: `Tier 2`
+- Module: `net`
 - Header: `include/motech/net.h`
 - Source: `src/net/net.c`
 
@@ -29,6 +29,6 @@ The Network plugin contract: sessions, peers, channels, packets and stats.
 
 ## Related
 
-- Tier: `Tier 2`
+- Module: `net`
 - Uses: [CoreStatus](CoreStatus)
 - Used By: [CoreConformance](CoreConformance)

@@ -5,7 +5,7 @@
 
 The file system seam. Every disk access of the engine goes through one table.
 
-- Tier: `Tier 0`
+- Module: `contracts`
 - Header: `include/motech/fs.h`
 - Source: `src/core/fs.c`
 
@@ -24,6 +24,6 @@ The file system seam. Every disk access of the engine goes through one table.
 
 ## Related
 
-- Tier: `Tier 0`
+- Module: `contracts`
 - Uses: [CoreStatus](CoreStatus)
 - Used By: [CoreConfig](CoreConfig), [CoreConformance](CoreConformance), [CoreEngine](CoreEngine), [PackVfs](PackVfs)

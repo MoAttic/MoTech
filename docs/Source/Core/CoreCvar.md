@@ -5,7 +5,7 @@
 
 Console variables: named values with defaults, flags and change tracking.
 
-- Tier: `Tier 1`
+- Module: `core`
 - Header: `include/motech/cvar.h`
 - Source: `src/core/cvar.c`
 
@@ -35,6 +35,6 @@ Console variables: named values with defaults, flags and change tracking.
 
 ## Related
 
-- Tier: `Tier 1`
+- Module: `core`
 - Uses: [CoreStatus](CoreStatus)
 - Used By: [Audio](Audio), [CoreConfig](CoreConfig), [CoreConsole](CoreConsole), [CoreEngine](CoreEngine)

@@ -5,7 +5,7 @@
 
 Reusable E2E conformance and clean code checks that a GameMod links into its CTest suite.
 
-- Tier: `Tier 3`
+- Module: `conformance`
 - Header: `include/motech/conformance.h`
 - Source: `src/core/conformance.c`
 
@@ -33,6 +33,6 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 
 ## Related
 
-- Tier: `Tier 3`
+- Module: `conformance`
 - Uses: [Audio](Audio), [CoreConfig](CoreConfig), [CoreEngine](CoreEngine), [CoreFs](CoreFs), [CoreStatus](CoreStatus), [Net](Net), [PackVfs](PackVfs), [Physics](Physics), [Render](Render), [RenderScene](RenderScene), [Ui](Ui)
 - Used By: [CoreConformanceNet](CoreConformanceNet)

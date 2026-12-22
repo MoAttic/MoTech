@@ -5,13 +5,13 @@
 
 Implementation unit `src/core/conformance_net.c`.
 
-- Tier: `Tier 3`
+- Module: `conformance`
 - Source: `src/core/conformance_net.c`
 
 ---
 
 ## Related
 
-- Tier: `Tier 3`
+- Module: `conformance`
 - Uses: [CoreConformance](CoreConformance)
 - Used By: none

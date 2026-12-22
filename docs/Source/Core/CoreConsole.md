@@ -5,7 +5,7 @@
 
 The command console: dispatcher, log ring, history, line editor and input capture.
 
-- Tier: `Tier 1`
+- Module: `core`
 - Header: `include/motech/console.h`
 - Source: `src/core/console.c`
 
@@ -43,6 +43,6 @@ The command console: dispatcher, log ring, history, line editor and input captur
 
 ## Related
 
-- Tier: `Tier 1`
+- Module: `core`
 - Uses: [CoreCvar](CoreCvar), [CoreStatus](CoreStatus), [Input](Input)
 - Used By: [CoreConfig](CoreConfig), [CoreEngine](CoreEngine)

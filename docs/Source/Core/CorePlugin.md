@@ -5,7 +5,7 @@
 
 The versioned plugin ABI and the registry that holds one plugin per kind.
 
-- Tier: `Tier 0`
+- Module: `contracts`
 - Header: `include/motech/plugin.h`
 - Source: `src/core/plugin.c`
 
@@ -30,6 +30,6 @@ The versioned plugin ABI and the registry that holds one plugin per kind.
 
 ## Related
 
-- Tier: `Tier 0`
+- Module: `contracts`
 - Uses: [CoreStatus](CoreStatus)
 - Used By: [CoreEngine](CoreEngine)

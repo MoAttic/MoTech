@@ -69,5 +69,5 @@ A GameMod MUST supply every callback.
 
 ## External plugins
 
-- Concrete backends for Renderer, Audio, Physics, and Net live outside MoTech as separate plugins implementing the Tier 2 C ABI headers.
+- Concrete backends for Renderer, Audio, Physics, and Net live outside MoTech as separate plugins implementing the subsystem C ABI headers.
 - A plugin MAY be absent. A game MUST query `motech_plugin_find` before using an optional plugin.

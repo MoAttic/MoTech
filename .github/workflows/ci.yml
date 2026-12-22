@@ -4,10 +4,10 @@ on:
   push:
   pull_request:
 
-# Pure ISO C23 with strict safety warnings, tier guardrails, and sub 100 ms tests.
+# Pure ISO C23 with strict safety warnings, module guardrails, and sub 100 ms tests.
 jobs:
   guardrails:
-    name: Tier DAG, C23 hygiene, and 1:1 docs parity
+    name: Module DAG, C23 hygiene, and 1:1 docs parity
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +62,7 @@ jobs:
       - name: Install toolchain
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates gcc-14
+          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates gcc-14 libc6-dev
       - uses: actions/checkout@v4
       - name: Configure ISO C23
         env:

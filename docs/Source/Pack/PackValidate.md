@@ -5,13 +5,13 @@
 
 Implementation unit `src/pack/validate.c`.
 
-- Tier: `Tier 2`
+- Module: `pack`
 - Source: `src/pack/validate.c`
 
 ---
 
 ## Related
 
-- Tier: `Tier 2`
+- Module: `pack`
 - Uses: [PackVfs](PackVfs)
 - Used By: none

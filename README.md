@@ -18,7 +18,7 @@ MoTech is a shape forcing micro game engine framework.
 
 ## Tenets
 
-- Modules MUST obey a four tier acyclic graph.
+- Modules MUST obey a strict acyclic dependency graph.
 - Boot MUST fail fast and MUST NOT fall back silently.
 - Core MUST stay OS agnostic and MUST NOT add third party dependencies.
 - Code MUST build clean in strict ISO C23 with zero warning suppressions.

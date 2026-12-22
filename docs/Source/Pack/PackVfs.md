@@ -5,7 +5,7 @@
 
 The canonical editable pack layout and the layered virtual file system.
 
-- Tier: `Tier 2`
+- Module: `pack`
 - Header: `include/motech/pack.h`
 - Source: `src/pack/vfs.c`
 
@@ -42,6 +42,6 @@ The canonical editable pack layout and the layered virtual file system.
 
 ## Related
 
-- Tier: `Tier 2`
+- Module: `pack`
 - Uses: [CoreFs](CoreFs), [CoreStatus](CoreStatus)
 - Used By: [CoreConformance](CoreConformance), [CoreEngine](CoreEngine), [PackValidate](PackValidate)

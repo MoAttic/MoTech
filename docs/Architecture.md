@@ -4,12 +4,12 @@
 
 Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 
-## Targets by Tier
+## Targets
 
-- Tier 0: `status.h`, `vec3.h`, `plugin.h`, `fs.h`.
-- Tier 1: `motech_core`, `motech_input`.
-- Tier 2: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_net`.
-- Tier 3: `motech_conformance`. Umbrella target: `motech`.
+- Contracts: `status.h`, `vec3.h`, `plugin.h`, `fs.h`.
+- Core: `motech_core`, `motech_input`.
+- Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_net`.
+- Conformance: `motech_conformance`. Umbrella target: `motech`.
 
 ## Boot Contract
 

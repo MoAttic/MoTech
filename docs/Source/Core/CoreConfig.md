@@ -5,7 +5,7 @@
 
 Quake 3 style config persistence: archived cvars and key binds as a console script.
 
-- Tier: `Tier 1`
+- Module: `core`
 - Header: `include/motech/config.h`
 - Source: `src/core/config.c`
 
@@ -38,6 +38,6 @@ Quake 3 style config persistence: archived cvars and key binds as a console scri
 
 ## Related
 
-- Tier: `Tier 1`
+- Module: `core`
 - Uses: [CoreConsole](CoreConsole), [CoreCvar](CoreCvar), [CoreFs](CoreFs), [CoreStatus](CoreStatus), [Input](Input)
 - Used By: [CoreConformance](CoreConformance), [CoreEngine](CoreEngine)

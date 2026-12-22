@@ -1,17 +1,18 @@
 [Up](Home)
 
-# Tiers and Guardrails
+# Guardrails
 
 All rules below are enforced by `tools/guard.py --check`, CMake, and CI with zero waivers.
 
-## Dependency Tiers
+## Module Dependency Graph
 
 Dependencies MUST flow downward only.
 
-- Tier 0 (`status.h`, `vec3.h`, `plugin.h`, `fs.h`, `src/core/{plugin,fs}.c`): ISO C23 stdlib and Tier 0 only.
-- Tier 1 (`motech_core`, `motech_input`): Tier 0 and Tier 1 only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
-- Tier 2 (`motech_pack`, `motech_ui`, `motech_render`, `motech_audio`, `motech_physics`, `motech_net`): Tier 0, Tier 1, and sole peer edge `motech_render -> motech_ui`.
-- Tier 3 (`motech_conformance`, external plugins): Tiers 0 to 2 downward.
+- Contracts (`status.h`, `vec3.h`, `plugin.h`, `fs.h`, `src/core/{plugin,fs}.c`): ISO C23 stdlib and contracts only.
+- Input (`motech_input`): contracts and `-lm` only.
+- Core (`motech_core`): contracts and input only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
+- Subsystems (`motech_pack`, `motech_ui`, `motech_render`, `motech_audio`, `motech_physics`, `motech_net`): contracts, core, and sole peer edge `motech_render -> motech_ui`.
+- Conformance (`motech_conformance`, external plugins): contracts, input, core, and subsystems downward.
 
 ## Encapsulation and OS Isolation
 
