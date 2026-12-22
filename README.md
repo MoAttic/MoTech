@@ -4,19 +4,20 @@ MoTech is a shape forcing micro game engine framework in the direction of Quake 
 
 ## Features
 
-- Core runtime: plugin registry, Quake 3 console, cvars, `config.cfg`, input bindings, fixed timestep loop.
-- Layered pack VFS (`base/` plus `mods/<name>/`) with asset header validation.
-- C23 plugin ABI contracts: renderer, audio, UI math, physics, network, and GameMod.
-- Reusable E2E conformance suite (`motech_conformance_run_all`).
-- Pure ISO C23 (`-lm` only), OS agnostic, zero third party dependencies.
+- Quake 3 console and cvars.
+- Layered base and mod packs.
+- Versioned C23 plugin ABI.
+- Executable conformance suite.
+- OS agnostic, `-lm` only.
 
 ## Tenets
 
-- Four tier acyclic dependency graph enforced in CI.
-- Fail fast boot with zero silent fallbacks.
-- Strict ISO C23 (`-Werror`, sanitizers, `clang-tidy`, zero warning suppressions).
-- Deterministic sub 100 ms in memory tests.
-- Code sourced 1:1 specs verified in CI.
+- Modules MUST obey a four tier acyclic graph.
+- Boot MUST fail fast and MUST NOT fall back silently.
+- Core MUST stay OS agnostic and MUST NOT add third party dependencies.
+- Code MUST build clean in strict ISO C23 with zero warning suppressions.
+- Tests MUST stay deterministic and MUST finish under 100 ms.
+- Specs MUST be generated from code and verified in CI.
 
 ## Users
 

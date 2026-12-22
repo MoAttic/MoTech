@@ -2,7 +2,7 @@
 
 # Meta
 
-Sole authority for `docs/` rules. RFC 2119 key words apply.
+Sole authority for `docs/` rules.
 
 ## Rules
 
