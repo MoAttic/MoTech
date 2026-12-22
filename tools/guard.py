@@ -19,7 +19,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+import guard_clean
+from guard_clean import blank_literals, strip_c_comments
+
+ROOT =Path(__file__).resolve().parent.parent
 
 # ============================================================================
 # Acyclic Module Dependency Graph (hard contract)
@@ -199,62 +202,6 @@ class Finding:
     def format(self) -> str:
         loc = f"{self.path}:{self.line}" if self.line > 0 else self.path
         return f"{loc}: {self.rule}: {self.message}"
-
-
-def strip_c_comments(text: str) -> str:
-    """Replace comments with spaces while preserving line numbers."""
-    out: list[str] = []
-    i = 0
-    n = len(text)
-    in_str = False
-    in_chr = False
-    while i < n:
-        ch = text[i]
-        nxt = text[i + 1] if i + 1 < n else ""
-        if in_str:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(nxt)
-                i += 2
-                continue
-            if ch == '"':
-                in_str = False
-            i += 1
-        elif in_chr:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(nxt)
-                i += 2
-                continue
-            if ch == "'":
-                in_chr = False
-            i += 1
-        elif ch == '"':
-            in_str = True
-            out.append(ch)
-            i += 1
-        elif ch == "'":
-            in_chr = True
-            out.append(ch)
-            i += 1
-        elif ch == "/" and nxt == "/":
-            while i < n and text[i] != "\n":
-                out.append(" ")
-                i += 1
-        elif ch == "/" and nxt == "*":
-            out.append("  ")
-            i += 2
-            while i < n:
-                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
-                    out.append("  ")
-                    i += 2
-                    break
-                out.append("\n" if text[i] == "\n" else " ")
-                i += 1
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
 
 
 def rel_str(path: Path) -> str:
@@ -1356,14 +1303,12 @@ TIMING_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "bare aspect ratio; derive it with motech_viewport_aspect",
     ),
 )
-_STRING_RE = re.compile(r'"(?:\\.|[^"\\\n])*"')
-_CHAR_RE = re.compile(r"(?<![0-9A-Za-z_])'(?:\\.|[^'\\\n])+'")
-
-
-def blank_literals(code: str) -> str:
-    """Empty the contents of string and char literals, keeping the length and the lines."""
-    code = _STRING_RE.sub(lambda m: '"' + " " * (len(m.group(0)) - 2) + '"', code)
-    return _CHAR_RE.sub(lambda m: "'" + " " * (len(m.group(0)) - 2) + "'", code)
+def check_clean_code(findings: list[Finding]) -> int:
+    """Run every pluggable clean-code rule against the ratchet baseline. Returns functions judged."""
+    found, judged = guard_clean.check_clean_code(ROOT)
+    for v in guard_clean.apply_baseline(found, guard_clean.load_baseline(ROOT)):
+        findings.append(Finding(v.rule, v.path, v.line, v.message))
+    return judged
 
 
 def is_lint_fixture(rel: Path) -> bool:
@@ -1502,6 +1447,7 @@ def main() -> int:
     check_docs_and_parity(modules, findings)
     check_public_hygiene(findings)
     check_timing_and_resolution(ROOT, findings)
+    judged = check_clean_code(findings)
 
     if findings:
         for f in findings:
@@ -1511,7 +1457,7 @@ def main() -> int:
 
     print(
         f"guard: 0 findings ({len(modules)} source modules, "
-        f"{len(HEADER_MODULE)} public headers, module DAG verified)"
+        f"{len(HEADER_MODULE)} public headers, module DAG verified, {judged} functions judged clean)"
     )
     return 0
 
