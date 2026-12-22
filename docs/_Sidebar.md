@@ -43,6 +43,8 @@
     * [render](src/render/render.md)
     * [scene](src/render/scene.md)
   * ui
+    * [font](src/ui/font.md)
+    * [font_data](src/ui/font_data.md)
     * [ui](src/ui/ui.md)
   * viewport
     * [viewport](src/viewport/viewport.md)

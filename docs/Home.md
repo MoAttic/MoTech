@@ -52,6 +52,8 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [render](src/render/render.md): render, 6 functions, 10 types
   - [scene](src/render/scene.md): render, 18 functions, 16 types
 - ui
+  - [font](src/ui/font.md): ui, 9 functions, 2 types
+  - [font_data](src/ui/font_data.md): ui, 0 functions, 0 types
   - [ui](src/ui/ui.md): ui, 10 functions, 5 types
 - viewport
   - [viewport](src/viewport/viewport.md): viewport, 10 functions, 4 types

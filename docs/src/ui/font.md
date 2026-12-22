@@ -1,0 +1,35 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](../render/scene.md) | [Up](../../Home.md) | [Next](font_data.md)
+
+# font
+
+Built in default font: a prebaked single channel signed distance field atlas of Metropolis SemiBold for printable ASCII 32 through 126, with proportional metrics, kerning, measure and quad layout. The atlas is static read only data and needs no font file at run time.
+
+- Module: `ui`
+- Header: `include/motech/font.h`
+- Source: `src/ui/font.c`
+
+## Types
+
+- `MoTechFontGlyph`: Holds the atlas rectangle x, y, w, h in pixels, the offset xoff, yoff of the rectangle from the pen on the baseline in baked pixels (y grows down) and the advance in em units of MOTECH_FONT_UNITS_PER_EM.
+- `MoTechFontQuad`: Holds the screen corners x0, y0, x1, y1 and the atlas texture corners u0, v0, u1, v1.
+
+## Functions
+
+- `motech_font_atlas`: Returns the single channel 8 bit pixels, MOTECH_FONT_ATLAS_W by MOTECH_FONT_ATLAS_H, row by row.
+- `motech_font_glyph`: Copies the glyph of a printable ASCII code point into out.
+- `motech_font_kerning`: Stores the pen shift between two code points at the pixel size in out.
+- `motech_font_ascent`: Returns the distance from the baseline up to the line top at the pixel size.
+- `motech_font_descent`: Returns the distance from the baseline down to the line bottom at the pixel size.
+- `motech_font_line_height`: Returns the distance between two baselines at the pixel size.
+- `motech_font_sdf_range`: Returns the number of screen pixels from the glyph edge to the end of the field at the pixel size.
+- `motech_font_measure`: Stores the advance width of the NUL terminated string at the pixel size, kerning included.
+- `motech_font_layout`: Writes one quad per glyph with ink for the string with the pen starting at x on the baseline y.
+
+---
+
+## Related
+
+- Module: `ui`
+- Uses: [status](../../include/motech/status.md)
+- Used By: none
