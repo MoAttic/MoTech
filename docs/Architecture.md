@@ -26,5 +26,5 @@ Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 ## Packs and Content Sandboxing
 
 - Mount order: `base/` then ordered `mods/<name>/`. Later layers override earlier ones.
-- Validated asset kinds: `images/*.png`, `audio/*.wav`, `music/*.mid`, `models/*.glb`, `data/*.json`, text, binary.
+- Validated asset kinds: `images/*.png`, `textures/*.png`, `textures/*.txt`, `fonts/*.png`, `audio/*.wav`, `music/*.mid`, `models/*.glb`, `data/*.json`, text, binary.
 - Content isolation: user and mod packs are data-only and read-only through `MoTechPackApi`. Native binaries, path traversal, and host filesystem escapes are forbidden.

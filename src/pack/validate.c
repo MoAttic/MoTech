@@ -12,7 +12,9 @@ static const struct {
     const char *dir;
     const char *ext;
 } kLayout[] = {
-    {MOTECH_ASSET_IMAGE, "images", ".png"}, {MOTECH_ASSET_TEXT, "images", ".txt"},
+    {MOTECH_ASSET_IMAGE, "images", ".png"},   {MOTECH_ASSET_TEXT, "images", ".txt"},
+    {MOTECH_ASSET_IMAGE, "textures", ".png"}, {MOTECH_ASSET_TEXT, "textures", ".txt"},
+    {MOTECH_ASSET_IMAGE, "fonts", ".png"},
     {MOTECH_ASSET_SOUND, "audio", ".wav"},  {MOTECH_ASSET_MUSIC, "music", ".mid"},
     {MOTECH_ASSET_MUSIC, "audio", ".mid"},  {MOTECH_ASSET_DATA, "data", ".json"},
     {MOTECH_ASSET_DATA, "levels", ".json"}, {MOTECH_ASSET_TEXT, "data", ".txt"},

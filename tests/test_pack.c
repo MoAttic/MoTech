@@ -346,6 +346,22 @@ static void test_validate(void) {
     memfs_free(&fs);
 }
 
+static void test_textures_fonts(void) {
+    CHECK_EQ(motech_pack_classify("textures/wall.png"), MOTECH_ASSET_IMAGE);
+    CHECK_EQ(motech_pack_classify("textures/sky/top.png"), MOTECH_ASSET_IMAGE);
+    CHECK_EQ(motech_pack_classify("textures/index.txt"), MOTECH_ASSET_TEXT);
+    CHECK_EQ(motech_pack_classify("fonts/metro.png"), MOTECH_ASSET_IMAGE);
+    CHECK_EQ(motech_pack_classify("fonts/metro.txt"), MOTECH_ASSET_UNKNOWN);
+    CHECK_EQ(motech_pack_classify("textures/wall.wav"), MOTECH_ASSET_UNKNOWN);
+    CHECK_EQ(motech_pack_classify("textures/.png"), MOTECH_ASSET_UNKNOWN);
+    CHECK_EQ(motech_pack_classify("texture/wall.png"), MOTECH_ASSET_UNKNOWN);
+    CHECK_STR(motech_pack_asset_dir(MOTECH_ASSET_IMAGE), "images");
+    CHECK_STR(motech_pack_asset_dir(MOTECH_ASSET_TEXT), "images");
+    CHECK_EQ(motech_pack_validate_path("textures/wall.png"), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_path("fonts/metro.png"), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_path("fonts/metro.bin"), MOTECH_ERR_FORMAT);
+}
+
 static void test_models(void) {
     CHECK_EQ(motech_pack_classify("models/ship.glb"), MOTECH_ASSET_MODEL);
     CHECK_EQ(motech_pack_classify("models/props/crate.glb"), MOTECH_ASSET_MODEL);
@@ -605,6 +621,7 @@ int main(void) {
     test_live_remount();
     test_manifest();
     test_models();
+    test_textures_fonts();
     test_names_and_paths();
     test_content();
     test_vfs();

@@ -20,7 +20,7 @@ The canonical editable pack layout and the layered virtual file system.
 
 - `motech_pack_name_valid`: Returns true when the name is valid as a mod name.
 - `motech_pack_path_valid`: Returns true for a relative, lowercase path that uses '/' and the canonical characters.
-- `motech_pack_asset_dir`: Returns the folder name that holds files of the kind.
+- `motech_pack_asset_dir`: Returns the first folder name that holds files of the kind, such as images for a png.
 - `motech_pack_classify`: Returns the asset kind of the path from its folder and extension.
 - `motech_pack_validate_data`: Returns MOTECH_OK for a valid asset and MOTECH_ERR_FORMAT on failure.
 - `motech_pack_validate_path`: Returns MOTECH_OK for a canonical path and an error status otherwise.

@@ -27,12 +27,12 @@
  */
 typedef enum MoTechAssetKind {
     MOTECH_ASSET_UNKNOWN = 0,
-    MOTECH_ASSET_IMAGE,
+    MOTECH_ASSET_IMAGE, /* png files in the images, textures or fonts folder */
     MOTECH_ASSET_SOUND,
     MOTECH_ASSET_MUSIC,
     MOTECH_ASSET_DATA,
     MOTECH_ASSET_MODEL, /* glb files in the models or levels folder */
-    MOTECH_ASSET_TEXT,  /* utf-8 text index and cfg script files in images or data */
+    MOTECH_ASSET_TEXT,  /* utf-8 text index and cfg script files in images, textures or data */
     MOTECH_ASSET_BINARY /* binary table or level section files in data or levels */
 } MoTechAssetKind;
 
@@ -62,7 +62,7 @@ bool motech_pack_name_valid(const char *name);
 bool motech_pack_path_valid(const char *path);
 /**
  * The canonical folder of an asset kind.
- * @behavior Returns the folder name that holds files of the kind.
+ * @behavior Returns the first folder name that holds files of the kind, such as images for a png.
  * @invariant The result is a read only string.
  */
 const char *motech_pack_asset_dir(MoTechAssetKind kind);
