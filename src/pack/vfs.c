@@ -15,7 +15,6 @@ static char *vfs_strdup(const char *s) {
 }
 
 constexpr size_t FULL_PATH_MAX = 4096;
-constexpr size_t MAX_ASSET_BYTES = (size_t)1 << 30;
 
 typedef struct Layer {
     char *name;
@@ -27,6 +26,9 @@ struct MoTechVfs {
     Layer *layers;
     size_t count;
     size_t cap;
+    uint64_t generation;
+    MoTechVfsReloadFn reload;
+    void *reload_user;
 };
 
 typedef struct Found {
@@ -55,16 +57,49 @@ void motech_vfs_set_fs(MoTechVfs *vfs, const MoTechFs *fs) {
     }
 }
 
+static void drop_layers(Layer *layers, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        free(layers[i].name);
+        free(layers[i].dir);
+    }
+    free(layers);
+}
+
 void motech_vfs_destroy(MoTechVfs *vfs) {
     if (!vfs) {
         return;
     }
-    for (size_t i = 0; i < vfs->count; i++) {
-        free(vfs->layers[i].name);
-        free(vfs->layers[i].dir);
-    }
-    free(vfs->layers);
+    drop_layers(vfs->layers, vfs->count);
     free(vfs);
+}
+
+static void swapped(MoTechVfs *vfs) {
+    vfs->generation++;
+    if (vfs->reload) {
+        vfs->reload(vfs->reload_user, vfs);
+    }
+}
+
+void motech_vfs_clear(MoTechVfs *vfs) {
+    if (!vfs) {
+        return;
+    }
+    drop_layers(vfs->layers, vfs->count);
+    vfs->layers = nullptr;
+    vfs->count = 0;
+    vfs->cap = 0;
+    swapped(vfs);
+}
+
+void motech_vfs_set_reload(MoTechVfs *vfs, MoTechVfsReloadFn fn, void *user) {
+    if (vfs) {
+        vfs->reload = fn;
+        vfs->reload_user = fn ? user : nullptr;
+    }
+}
+
+uint64_t motech_vfs_generation(const MoTechVfs *vfs) {
+    return vfs ? vfs->generation : 0;
 }
 
 static bool is_dir(const MoTechFs *fs, const char *path) {
@@ -136,6 +171,25 @@ int motech_vfs_mount(MoTechVfs *vfs, const char *root, const char *const *mods, 
     return rc;
 }
 
+int motech_vfs_remount(MoTechVfs *vfs, const char *root, const char *const *mods,
+                       size_t mod_count) {
+    if (!vfs) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechVfs stage = {.fs = vfs->fs};
+    int rc = motech_vfs_mount(&stage, root, mods, mod_count);
+    if (rc != MOTECH_OK) {
+        drop_layers(stage.layers, stage.count);
+        return rc;
+    }
+    drop_layers(vfs->layers, vfs->count);
+    vfs->layers = stage.layers;
+    vfs->count = stage.count;
+    vfs->cap = stage.cap;
+    swapped(vfs);
+    return MOTECH_OK;
+}
+
 size_t motech_vfs_layer_count(const MoTechVfs *vfs) {
     return vfs ? vfs->count : 0;
 }
@@ -154,7 +208,8 @@ int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t
         if (snprintf(full, sizeof(full), "%s/%s", vfs->layers[i].dir, path) >= (int)sizeof(full)) {
             continue;
         }
-        if (is_file(vfs->fs, full)) {
+        if (is_file(vfs->fs, full) && is_dir(vfs->fs, vfs->layers[i].dir) &&
+            motech_fs_contained(vfs->fs, vfs->layers[i].dir, path)) {
             if (out) {
                 size_t len = strlen(full);
                 if (len >= out_size) {
@@ -184,7 +239,25 @@ int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t 
     if (rc != MOTECH_OK) {
         return rc;
     }
-    return vfs->fs->read(vfs->fs->self, full, MAX_ASSET_BYTES, data, size);
+    rc = motech_pack_validate_path(path);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    MoTechAssetKind kind = motech_pack_classify(path);
+    void *bytes = nullptr;
+    size_t len = 0;
+    rc = vfs->fs->read(vfs->fs->self, full, motech_pack_max_bytes(kind), &bytes, &len);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    rc = motech_pack_validate_data(kind, bytes, len);
+    if (rc != MOTECH_OK) {
+        free(bytes);
+        return rc;
+    }
+    *data = bytes;
+    *size = len;
+    return MOTECH_OK;
 }
 
 void motech_vfs_free(void *data) {
@@ -327,9 +400,8 @@ int motech_vfs_validate(const MoTechVfs *vfs, MoTechVfsReportFn report, void *us
         if (status == MOTECH_OK) {
             void *data = nullptr;
             size_t size = 0;
-            status = motech_vfs_read(vfs, path, &data, &size);
+            status = motech_vfs_read(vfs, path, &data, &size); /* read also validates the bytes */
             if (status == MOTECH_OK) {
-                status = motech_pack_validate_data(motech_pack_classify(path), data, size);
                 motech_vfs_free(data);
             }
         }

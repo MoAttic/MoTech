@@ -128,6 +128,12 @@ typedef struct MoTechRendererApi {
      */
     int (*readback_rgba)(void *self, uint8_t *out, size_t capacity, uint32_t *width,
                          uint32_t *height);
+    /*
+     * Optional live hook, may stay nullptr. Runs after the content packs were swapped, so the
+     * renderer drops what it cached from the old content. Returns MOTECH_ERR_INVALID inside a
+     * frame.
+     */
+    int (*reload)(void *self);
 } MoTechRendererApi;
 
 /**
@@ -136,6 +142,14 @@ typedef struct MoTechRendererApi {
  * @invariant The table is not changed.
  */
 bool motech_renderer_api_complete(const MoTechRendererApi *api);
+/**
+ * Reloads a renderer live.
+ * @behavior Runs the optional reload hook so the renderer drops content derived state without
+ * a restart. The soft renderer drops its last finished frame.
+ * @invariant Returns MOTECH_ERR_CONTRACT for an incomplete table and MOTECH_ERR_UNSUPPORTED
+ * when the table has no reload hook.
+ */
+int motech_renderer_reload(const MoTechRendererApi *api);
 
 /**
  * Headless software reference renderer. Pure integer blending and edge

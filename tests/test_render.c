@@ -366,6 +366,33 @@ static void test_conformance(void) {
     CHECK_EQ(motech_conformance_render(&report, nullptr), MOTECH_ERR_CONTRACT);
 }
 
+static void test_live_reload(void) {
+    begin(4, 4);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){1, 2, 3, 255}), MOTECH_OK);
+    finish(4, 4);
+    CHECK(is_color(px(4, 0, 0), 1, 2, 3, 255));
+
+    /* a reload inside a frame is refused and keeps the frame */
+    begin(4, 4);
+    CHECK_EQ(motech_renderer_reload(g_api), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->end_frame(g_api->self), MOTECH_OK);
+
+    /* a reload drops the finished frame, and the next frame draws as usual */
+    CHECK_EQ(motech_renderer_reload(g_api), MOTECH_OK);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, sizeof(g_buf), nullptr, nullptr),
+             MOTECH_ERR_INVALID); /* the old frame is gone */
+    begin(4, 4);
+    finish(4, 4);
+
+    /* a table without the optional hook says so, an incomplete table is a contract error */
+    MoTechRendererApi plain = *g_api;
+    plain.reload = nullptr;
+    CHECK_EQ(motech_renderer_reload(&plain), MOTECH_ERR_UNSUPPORTED);
+    plain.draw_quad = nullptr;
+    CHECK_EQ(motech_renderer_reload(&plain), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_renderer_reload(nullptr), MOTECH_ERR_CONTRACT);
+}
+
 int main(void) {
     test_begin();
     MoTechSoftRenderer *r = motech_soft_renderer_create();
@@ -373,6 +400,7 @@ int main(void) {
     CHECK(motech_soft_renderer_api(nullptr) == nullptr);
     g_api = motech_soft_renderer_api(r);
     test_frame_rules();
+    test_live_reload();
     test_clear_and_quad();
     test_blend_and_tint();
     test_texture();

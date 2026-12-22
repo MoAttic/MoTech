@@ -85,6 +85,7 @@ SOURCE_MODULE: dict[str, str] = {
     "src/input/input.c": "input",
     "src/pack/validate.c": "pack",
     "src/pack/vfs.c": "pack",
+    "src/pack/manifest.c": "pack",
     "src/ui/ui.c": "ui",
     "src/render/render.c": "render",
     "src/render/scene.c": "render",

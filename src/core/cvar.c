@@ -14,10 +14,20 @@ typedef struct Entry {
     void *validate_user;
 } Entry;
 
+typedef struct Observer {
+    char *name; /* nullptr observes every cvar */
+    MoTechCvarObserverFn fn;
+    void *user;
+} Observer;
+
 struct MoTechCvarRegistry {
     Entry **items;
     size_t count;
     size_t cap;
+    Observer *observers;
+    size_t observer_count;
+    size_t observer_cap;
+    int notifying; /* depth of running notifications */
 };
 
 static void parse_numbers(Entry *e) {
@@ -43,7 +53,36 @@ static Entry *lookup(const MoTechCvarRegistry *r, const char *name) {
     return nullptr;
 }
 
-static int assign(Entry *e, const char *value) {
+static void compact_observers(MoTechCvarRegistry *r) {
+    size_t kept = 0;
+    for (size_t i = 0; i < r->observer_count; i++) {
+        if (r->observers[i].fn) {
+            r->observers[kept++] = r->observers[i];
+        } else {
+            free(r->observers[i].name);
+        }
+    }
+    r->observer_count = kept;
+}
+
+static void notify(MoTechCvarRegistry *r, const Entry *e, const char *old_value) {
+    size_t n = r->observer_count; /* observers added by a callback wait for the next change */
+    r->notifying++;
+    for (size_t i = 0; i < n; i++) {
+        MoTechCvarObserverFn fn = r->observers[i].fn;
+        void *user = r->observers[i].user;
+        const char *want = r->observers[i].name;
+        if (fn && (!want || motech_strcasecmp(want, e->name) == 0)) {
+            fn(user, &e->pub, old_value);
+        }
+    }
+    r->notifying--;
+    if (r->notifying == 0) {
+        compact_observers(r);
+    }
+}
+
+static int assign(MoTechCvarRegistry *r, Entry *e, const char *value) {
     if (strcmp(e->string, value) == 0) {
         return MOTECH_OK;
     }
@@ -51,11 +90,13 @@ static int assign(Entry *e, const char *value) {
     if (!copy) {
         return MOTECH_ERR_NOMEM;
     }
-    free(e->string);
+    char *old = e->string;
     e->string = copy;
     e->pub.string = copy;
     e->pub.modified = 1;
     parse_numbers(e);
+    notify(r, e, old);
+    free(old);
     return MOTECH_OK;
 }
 
@@ -89,6 +130,10 @@ void motech_cvar_registry_destroy(MoTechCvarRegistry *r) {
         free(e->reset);
         free(e);
     }
+    for (size_t i = 0; i < r->observer_count; i++) {
+        free(r->observers[i].name);
+    }
+    free(r->observers);
     free((void *)r->items);
     free(r);
 }
@@ -158,7 +203,7 @@ int motech_cvar_set_force(MoTechCvarRegistry *r, const char *name, const char *v
     if (e->validate && !e->validate(e->validate_user, value)) {
         return MOTECH_ERR_INVALID;
     }
-    return assign(e, value);
+    return assign(r, e, value);
 }
 
 int motech_cvar_set_validator(MoTechCvarRegistry *r, const char *name, MoTechCvarValidateFn fn,
@@ -194,7 +239,63 @@ int motech_cvar_reset(MoTechCvarRegistry *r, const char *name) {
     if (e->pub.flags & MOTECH_CVAR_READONLY) {
         return MOTECH_ERR_READONLY;
     }
-    return assign(e, e->reset);
+    return assign(r, e, e->reset);
+}
+
+static Observer *find_observer(MoTechCvarRegistry *r, const char *name, MoTechCvarObserverFn fn,
+                               void *user) {
+    for (size_t i = 0; i < r->observer_count; i++) {
+        Observer *o = &r->observers[i];
+        bool same_name = name ? (o->name && motech_strcasecmp(o->name, name) == 0) : !o->name;
+        if (o->fn == fn && o->user == user && same_name) {
+            return o;
+        }
+    }
+    return nullptr;
+}
+
+int motech_cvar_observe(MoTechCvarRegistry *r, const char *name, MoTechCvarObserverFn fn,
+                        void *user) {
+    if (!r || !fn) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (name && !lookup(r, name)) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (find_observer(r, name, fn, user)) {
+        return MOTECH_ERR_EXISTS;
+    }
+    if (r->observer_count == r->observer_cap) {
+        size_t cap = r->observer_cap ? r->observer_cap * 2 : 8;
+        Observer *grown = (Observer *)realloc(r->observers, cap * sizeof(Observer));
+        if (!grown) {
+            return MOTECH_ERR_NOMEM;
+        }
+        r->observers = grown;
+        r->observer_cap = cap;
+    }
+    char *copy = name ? motech_strdup(name) : nullptr;
+    if (name && !copy) {
+        return MOTECH_ERR_NOMEM;
+    }
+    r->observers[r->observer_count++] = (Observer){copy, fn, user};
+    return MOTECH_OK;
+}
+
+int motech_cvar_unobserve(MoTechCvarRegistry *r, const char *name, MoTechCvarObserverFn fn,
+                          void *user) {
+    if (!r || !fn) {
+        return MOTECH_ERR_INVALID;
+    }
+    Observer *o = find_observer(r, name, fn, user);
+    if (!o) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    o->fn = nullptr; /* a running notification still walks the slot */
+    if (r->notifying == 0) {
+        compact_observers(r);
+    }
+    return MOTECH_OK;
 }
 
 void motech_cvar_clear_modified(MoTechCvarRegistry *r, const char *name) {

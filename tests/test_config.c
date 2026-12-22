@@ -258,11 +258,11 @@ static void test_render_and_roundtrip(const char *scratch) {
 
     /* paths the command refuses, and a folder that does not exist */
     CHECK_EQ(motech_console_exec(a.con, "writeconfig ../evil.cfg"), MOTECH_OK);
-    CHECK_STR(last(&a), "usage: writeconfig [relative path]");
+    CHECK_STR(last(&a), "usage: writeconfig [relative path ending in .cfg]");
     CHECK_EQ(motech_console_exec(a.con, "writeconfig /tmp/evil.cfg"), MOTECH_OK);
-    CHECK_STR(last(&a), "usage: writeconfig [relative path]");
+    CHECK_STR(last(&a), "usage: writeconfig [relative path ending in .cfg]");
     CHECK_EQ(motech_console_exec(a.con, "writeconfig a b"), MOTECH_OK);
-    CHECK_STR(last(&a), "usage: writeconfig [relative path]");
+    CHECK_STR(last(&a), "usage: writeconfig [relative path ending in .cfg]");
     CHECK_EQ(motech_console_exec(a.con, "writeconfig nodir/x.cfg"), MOTECH_OK);
     CHECK(strstr(last(&a), "cannot write") != nullptr);
     CHECK_EQ(motech_console_exec(a.con, "writeconfig other.cfg"), MOTECH_OK);
@@ -307,6 +307,57 @@ static void test_writer(void) {
     CHECK_EQ(motech_config_save(nullptr, "x"), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_config_render(nullptr, nullptr), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_config_load_text(r.cfg, nullptr), MOTECH_ERR_INVALID);
+    rig_close(&r);
+}
+
+static void test_save_sandbox(void) {
+    Rig r;
+    rig_open(&r, SCRATCH);
+    CHECK_EQ(motech_fs_mkdirs(&r.fs.api, "/mem/config/saves"), MOTECH_OK);
+    motech_cvar_register(r.cvars, "q_val", "1", MOTECH_CVAR_ARCHIVE);
+
+    /* only a valid relative path that ends in .cfg is written */
+    CHECK_EQ(motech_config_save(r.cfg, "saves/a.cfg"), MOTECH_OK);
+    CHECK_EQ(memfs_kind(&r.fs, "/mem/config/saves/a.cfg"), MOTECH_FS_FILE);
+    int writes = r.fs.writes;
+    static const char *const refused[] = {"../escape.cfg",
+                                          "saves/../../escape.cfg",
+                                          "/etc/passwd.cfg",
+                                          "saves\\a.cfg",
+                                          "a..cfg",
+                                          "saves/a.txt",
+                                          "saves/a.cfg.bak",
+                                          "config",
+                                          ".cfg",
+                                          "saves/",
+                                          "saves/a.CFG",
+                                          "bad\nname.cfg",
+                                          "",
+                                          "saves/a.sh",
+                                          "x.json"};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        CHECK_EQ(motech_config_save(r.cfg, refused[i]), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_config_save(r.cfg, nullptr), MOTECH_ERR_INVALID);
+    char longpath[300];
+    memset(longpath, 'a', sizeof(longpath));
+    memcpy(longpath + sizeof(longpath) - 5, ".cfg", 5);
+    CHECK_EQ(motech_config_save(r.cfg, longpath), MOTECH_ERR_INVALID);
+    CHECK_EQ(r.fs.writes, writes); /* nothing reached the file system */
+
+    /* the console command refuses the same names and writes nothing */
+    CHECK_EQ(motech_console_exec(r.con, "writeconfig saves/a.txt"), MOTECH_OK);
+    CHECK_STR(last(&r), "usage: writeconfig [relative path ending in .cfg]");
+    CHECK_EQ(motech_console_exec(r.con, "writeconfig ../a.cfg"), MOTECH_OK);
+    CHECK_STR(last(&r), "usage: writeconfig [relative path ending in .cfg]");
+    CHECK_EQ(r.fs.writes, writes);
+
+    /* the read side keeps the traversal rules */
+    char *text = nullptr;
+    CHECK_EQ(motech_config_read_file(r.cfg, "saves/a.cfg", &text), MOTECH_OK);
+    free(text);
+    CHECK_EQ(motech_config_read_file(r.cfg, "../a.cfg", &text), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_config_read_file(r.cfg, "/mem/config/saves/a.cfg", &text), MOTECH_ERR_INVALID);
     rig_close(&r);
 }
 
@@ -411,7 +462,8 @@ static void test_engine(const char *scratch) {
     ec.fs = &fs.api;
     MoTechEngine *e = motech_engine_create(&ec);
     CHECK(e != nullptr);
-    MoTechGameModApi mod = {nullptr, noop_init, noop_shutdown, noop_tick, noop_render, noop_input};
+    MoTechGameModApi mod = {nullptr,     noop_init,  noop_shutdown, noop_tick,
+                            noop_render, noop_input, nullptr,       nullptr};
     MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "noop", &mod};
     CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
     CHECK(motech_engine_config(e) != nullptr);
@@ -483,6 +535,7 @@ int main(void) {
     test_seta();
     test_render_and_roundtrip(SCRATCH);
     test_writer();
+    test_save_sandbox();
     test_input();
     test_files(SCRATCH);
     test_engine(SCRATCH);

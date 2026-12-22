@@ -396,8 +396,214 @@ static void test_models(void) {
     memfs_free(&fs);
 }
 
+static void test_sandboxed_reads(void) {
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_png(&fs, "/mem/s", "base/images/ok.png");
+    memfs_text(&fs, "/mem/s", "base/images/bad.png", "this is not a png");
+    memfs_text(&fs, "/mem/s", "base/data/bad.json", "{\"open\": ");
+    memfs_text(&fs, "/mem/s", "base/notes/readme.md", "outside the canonical layout");
+    memfs_text(&fs, "/mem/s", "base/data/ok.json", "{}");
+    MoTechVfs *vfs = vfs_on(&fs);
+    CHECK_EQ(motech_vfs_mount(vfs, "/mem/s", nullptr, 0), MOTECH_OK);
+
+    void *data = nullptr;
+    size_t size = 0;
+    CHECK_EQ(motech_vfs_read(vfs, "images/ok.png", &data, &size), MOTECH_OK);
+    CHECK_EQ(size, 33u);
+    motech_vfs_free(data);
+
+    /* a file with a wrong header or syntax is never handed out */
+    data = nullptr;
+    CHECK_EQ(motech_vfs_read(vfs, "images/bad.png", &data, &size), MOTECH_ERR_FORMAT);
+    CHECK(data == nullptr);
+    CHECK_EQ(motech_vfs_read(vfs, "data/bad.json", &data, &size), MOTECH_ERR_FORMAT);
+    CHECK(data == nullptr);
+    /* a path outside the canonical layout is refused although the file exists */
+    CHECK(motech_vfs_exists(vfs, "notes/readme.md"));
+    CHECK_EQ(motech_vfs_read(vfs, "notes/readme.md", &data, &size), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_vfs_read(vfs, "../escape.png", &data, &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_vfs_read(vfs, "images/missing.png", &data, &size), MOTECH_ERR_NOT_FOUND);
+
+    /* every kind has a cap, an unknown kind has none */
+    CHECK_EQ(motech_pack_max_bytes(MOTECH_ASSET_UNKNOWN), 0u);
+    for (int k = MOTECH_ASSET_IMAGE; k <= MOTECH_ASSET_BINARY; k++) {
+        size_t cap = motech_pack_max_bytes((MoTechAssetKind)k);
+        CHECK(cap > 0u && cap <= ((size_t)64 << 20));
+    }
+
+    /* a text file is capped at 1 MiB: the limit passes, one byte more is refused */
+    size_t limit = motech_pack_max_bytes(MOTECH_ASSET_TEXT);
+    unsigned char *big = (unsigned char *)malloc(limit + 1);
+    CHECK(big != nullptr);
+    if (big != nullptr) {
+        memset(big, 'a', limit + 1);
+        memfs_bytes(&fs, "/mem/s", "base/data/at.txt", big, limit);
+        memfs_bytes(&fs, "/mem/s", "base/data/over.txt", big, limit + 1);
+        CHECK_EQ(motech_vfs_read(vfs, "data/at.txt", &data, &size), MOTECH_OK);
+        CHECK_EQ(size, limit);
+        motech_vfs_free(data);
+        data = nullptr;
+        CHECK_EQ(motech_vfs_read(vfs, "data/over.txt", &data, &size), MOTECH_ERR_FORMAT);
+        CHECK(data == nullptr);
+        free(big);
+    }
+    motech_vfs_destroy(vfs);
+    memfs_free(&fs);
+}
+
+typedef struct Reloads {
+    int calls;
+    size_t layers;
+    uint64_t generation;
+} Reloads;
+
+static void on_reload(void *user, const MoTechVfs *vfs) {
+    Reloads *r = (Reloads *)user;
+    r->calls++;
+    r->layers = motech_vfs_layer_count(vfs);
+    r->generation = motech_vfs_generation(vfs);
+}
+
+static void test_live_remount(void) {
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_png(&fs, "/mem/one", "base/images/a.png");
+    memfs_png(&fs, "/mem/two", "base/images/b.png");
+    memfs_png(&fs, "/mem/two", "mods/extra/images/c.png");
+    MoTechVfs *vfs = vfs_on(&fs);
+    Reloads rel = {0, 0, 0};
+    motech_vfs_set_reload(vfs, on_reload, &rel);
+    CHECK_EQ(motech_vfs_generation(vfs), 0u);
+    CHECK_EQ(motech_vfs_mount(vfs, "/mem/one", nullptr, 0), MOTECH_OK);
+    CHECK(motech_vfs_exists(vfs, "images/a.png"));
+    CHECK_EQ(rel.calls, 0); /* a plain mount is not a swap */
+
+    /* the packs swap while the vfs stays alive */
+    const char *const mods[] = {"extra"};
+    CHECK_EQ(motech_vfs_remount(vfs, "/mem/two", mods, 1), MOTECH_OK);
+    CHECK_EQ(rel.calls, 1);
+    CHECK_EQ(rel.layers, 2u);
+    CHECK_EQ(rel.generation, 1u);
+    CHECK(!motech_vfs_exists(vfs, "images/a.png"));
+    CHECK(motech_vfs_exists(vfs, "images/b.png"));
+    CHECK(motech_vfs_exists(vfs, "images/c.png"));
+    CHECK_STR(motech_vfs_layer_name(vfs, 1), "extra");
+
+    /* a refused remount keeps the old layers, the generation and the callback count */
+    CHECK_EQ(motech_vfs_remount(vfs, "/mem/missing", nullptr, 0), MOTECH_ERR_NOT_FOUND);
+    const char *const bad[] = {"Bad Name"};
+    CHECK_EQ(motech_vfs_remount(vfs, "/mem/one", bad, 1), MOTECH_ERR_INVALID);
+    const char *const absent[] = {"nomod"};
+    CHECK_EQ(motech_vfs_remount(vfs, "/mem/one", absent, 1), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_vfs_remount(nullptr, "/mem/one", nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_vfs_generation(vfs), 1u);
+    CHECK_EQ(rel.calls, 1);
+    CHECK_EQ(motech_vfs_layer_count(vfs), 2u);
+    CHECK(motech_vfs_exists(vfs, "images/c.png"));
+
+    /* clear empties the view, mounting again works */
+    motech_vfs_clear(vfs);
+    CHECK_EQ(motech_vfs_layer_count(vfs), 0u);
+    CHECK_EQ(rel.calls, 2);
+    CHECK_EQ(rel.layers, 0u);
+    CHECK_EQ(motech_vfs_generation(vfs), 2u);
+    CHECK(!motech_vfs_exists(vfs, "images/b.png"));
+    CHECK_EQ(motech_vfs_remount(vfs, "/mem/one", nullptr, 0), MOTECH_OK);
+    CHECK(motech_vfs_exists(vfs, "images/a.png"));
+    CHECK_EQ(motech_vfs_generation(vfs), 3u);
+
+    /* without a callback a swap still counts */
+    motech_vfs_set_reload(vfs, nullptr, nullptr);
+    motech_vfs_clear(vfs);
+    CHECK_EQ(rel.calls, 3);
+    CHECK_EQ(motech_vfs_generation(vfs), 4u);
+    motech_vfs_clear(nullptr);
+    CHECK_EQ(motech_vfs_generation(nullptr), 0u);
+    motech_vfs_destroy(vfs);
+    memfs_free(&fs);
+}
+
+static void check_sha(const char *text, const char *hex) {
+    MoTechDigest d;
+    char out[65];
+    motech_pack_sha256(text, strlen(text), &d);
+    motech_pack_digest_hex(&d, out);
+    CHECK_STR(out, hex);
+    CHECK_EQ(strlen(out), 64u);
+}
+
+static void manifest_hex(const MoTechVfs *vfs, char out[65]) {
+    MoTechDigest d;
+    CHECK_EQ(motech_vfs_manifest(vfs, &d), MOTECH_OK);
+    motech_pack_digest_hex(&d, out);
+}
+
+static void test_manifest(void) {
+    check_sha("", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    check_sha("abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    check_sha("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+              "248d6a61d20638b8e5c026930c3e6039a33ce459"
+              "64ff2167f6ecedd419db06c1");
+    MoTechDigest a;
+    MoTechDigest b;
+    motech_pack_sha256("x", 1, &a);
+    motech_pack_sha256("x", 1, &b);
+    CHECK(motech_pack_digest_equal(&a, &b));
+    b.bytes[31] ^= 1u;
+    CHECK(!motech_pack_digest_equal(&a, &b));
+    CHECK(!motech_pack_digest_equal(&a, nullptr));
+
+    /* game one: a base with a mod that overrides a data file */
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_png(&fs, "/mem/m1", "base/images/a.png");
+    memfs_text(&fs, "/mem/m1", "base/data/x.json", "{\"v\":1}");
+    memfs_text(&fs, "/mem/m1", "mods/m/data/x.json", "{\"v\":2}");
+    /* game two holds the merged result as a single layer */
+    memfs_png(&fs, "/mem/m2", "base/images/a.png");
+    memfs_text(&fs, "/mem/m2", "base/data/x.json", "{\"v\":2}");
+    MoTechVfs *vfs = vfs_on(&fs);
+    const char *const mods[] = {"m"};
+    CHECK_EQ(motech_vfs_mount(vfs, "/mem/m1", mods, 1), MOTECH_OK);
+    char layered[65];
+    char flat[65];
+    char base_only[65];
+    manifest_hex(vfs, layered);
+    char again[65];
+    manifest_hex(vfs, again);
+    CHECK_STR(layered, again); /* deterministic */
+
+    CHECK_EQ(motech_vfs_remount(vfs, "/mem/m2", nullptr, 0), MOTECH_OK);
+    manifest_hex(vfs, flat);
+    CHECK_STR(layered, flat); /* the same visible content gives the same checksum */
+
+    CHECK_EQ(motech_vfs_remount(vfs, "/mem/m1", nullptr, 0), MOTECH_OK);
+    manifest_hex(vfs, base_only);
+    CHECK(strcmp(layered, base_only) != 0); /* different content gives a different checksum */
+
+    /* one changed byte changes the checksum */
+    memfs_text(&fs, "/mem/m2", "base/data/x.json", "{\"v\":3}");
+    CHECK_EQ(motech_vfs_remount(vfs, "/mem/m2", nullptr, 0), MOTECH_OK);
+    char edited[65];
+    manifest_hex(vfs, edited);
+    CHECK(strcmp(edited, flat) != 0);
+
+    /* an invalid file refuses the manifest, and bad arguments are refused */
+    memfs_text(&fs, "/mem/m2", "base/images/bad.png", "nope");
+    MoTechDigest d;
+    CHECK_EQ(motech_vfs_manifest(vfs, &d), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_vfs_manifest(nullptr, &d), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_vfs_manifest(vfs, nullptr), MOTECH_ERR_INVALID);
+    motech_vfs_destroy(vfs);
+    memfs_free(&fs);
+}
+
 int main(void) {
     test_begin();
+    test_sandboxed_reads();
+    test_live_remount();
+    test_manifest();
     test_models();
     test_names_and_paths();
     test_content();

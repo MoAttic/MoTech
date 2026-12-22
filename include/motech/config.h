@@ -138,8 +138,10 @@ bool motech_config_handle_input(MoTechConfig *config, const MoTechInputEvent *ev
 int motech_config_render(const MoTechConfig *config, char **text);
 /**
  * Renders and stores it through the writer.
- * @behavior Saves the config text under the path.
- * @invariant A path that fails the path rules is refused.
+ * @behavior Saves the config text under the path, which must pass motech_config_path_valid and
+ * end in ".cfg". The default writer also refuses a path that crosses a symbolic link.
+ * @invariant A path that fails these rules is refused with MOTECH_ERR_INVALID and no file is
+ * written.
  */
 int motech_config_save(MoTechConfig *config, const char *path);
 /**

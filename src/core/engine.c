@@ -11,6 +11,9 @@
 constexpr double DEFAULT_HZ = 60.0;
 constexpr uint32_t DEFAULT_MAX_STEPS = 8;
 constexpr double EPSILON = 1e-9;
+constexpr double MIN_HZ = 1.0;
+constexpr double MAX_HZ = 1000.0;
+#define FIXED_HZ_CVAR "engine.fixed_hz"
 
 struct MoTechEngine {
     MoTechEngineConfig cfg;
@@ -25,6 +28,7 @@ struct MoTechEngine {
     bool have_time;
     uint64_t ticks;
     bool booted;
+    bool syncing; /* the engine itself is writing the fixed_hz cvar */
     const MoTechGameModApi *mod;
     char error[160];
 };
@@ -135,6 +139,75 @@ static int console_read(void *user, const char *path, char **text) {
     return MOTECH_OK;
 }
 
+static bool hz_ok(double hz) {
+    return isfinite(hz) && hz >= MIN_HZ && hz <= MAX_HZ;
+}
+
+static bool hz_validate(void *user, const char *value) {
+    (void)user;
+    char *end = nullptr;
+    double hz = strtod(value, &end);
+    return end != value && *end == 0 && hz_ok(hz);
+}
+
+static void apply_hz(MoTechEngine *e, double hz) {
+    double alpha = motech_engine_alpha(e);
+    e->cfg.fixed_hz = hz;
+    e->fixed_dt = 1.0 / hz;
+    e->accumulator = alpha * e->fixed_dt; /* the interpolation alpha survives the change */
+    if (e->booted && e->mod->reconfigure) {
+        e->mod->reconfigure(e->mod->self, hz);
+    }
+}
+
+static void hz_changed(void *user, const MoTechCvar *cvar, const char *old_value) {
+    (void)old_value;
+    MoTechEngine *e = (MoTechEngine *)user;
+    if (!e->syncing) {
+        apply_hz(e, strtod(cvar->string, nullptr));
+    }
+}
+
+int motech_engine_set_fixed_hz(MoTechEngine *e, double hz) {
+    if (!e || !hz_ok(hz)) {
+        return MOTECH_ERR_INVALID;
+    }
+    char text[32];
+    (void)snprintf(text, sizeof(text), "%.9g", hz);
+    e->syncing = true;
+    int rc = motech_cvar_set_force(e->cvars, FIXED_HZ_CVAR, text);
+    e->syncing = false;
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    apply_hz(e, hz);
+    return MOTECH_OK;
+}
+
+double motech_engine_fixed_hz(const MoTechEngine *e) {
+    return e->cfg.fixed_hz;
+}
+
+int motech_engine_reload(MoTechEngine *e) {
+    if (!e || !e->booted) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!e->mod->reload) {
+        return MOTECH_ERR_UNSUPPORTED;
+    }
+    e->mod->reload(e->mod->self, &e->host);
+    return MOTECH_OK;
+}
+
+/* Registers the live fixed rate cvar: a set to it retimes the loop at once. */
+static bool register_fixed_hz(MoTechEngine *e) {
+    char text[32];
+    (void)snprintf(text, sizeof(text), "%.9g", e->cfg.fixed_hz);
+    return motech_cvar_register(e->cvars, FIXED_HZ_CVAR, text, 0) != nullptr &&
+           motech_cvar_set_validator(e->cvars, FIXED_HZ_CVAR, hz_validate, nullptr) == MOTECH_OK &&
+           motech_cvar_observe(e->cvars, FIXED_HZ_CVAR, hz_changed, e) == MOTECH_OK;
+}
+
 MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     MoTechEngine *e = (MoTechEngine *)calloc(1, sizeof(MoTechEngine));
     if (!e) {
@@ -162,7 +235,7 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     e->plugins = motech_plugin_registry_create();
     e->cvars = motech_cvar_registry_create();
     e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
-    if (!e->plugins || !e->cvars || !e->console) {
+    if (!e->plugins || !e->cvars || !e->console || !register_fixed_hz(e)) {
         motech_engine_destroy(e);
         return nullptr;
     }

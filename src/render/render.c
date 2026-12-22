@@ -26,6 +26,13 @@ bool motech_renderer_api_complete(const MoTechRendererApi *a) {
            a->draw_9slice && a->draw_mesh && a->end_frame && a->readback_rgba;
 }
 
+int motech_renderer_reload(const MoTechRendererApi *a) {
+    if (!motech_renderer_api_complete(a)) {
+        return MOTECH_ERR_CONTRACT;
+    }
+    return a->reload ? a->reload(a->self) : MOTECH_ERR_UNSUPPORTED;
+}
+
 uint64_t motech_render_hash(const uint8_t *rgba, size_t size) {
     uint64_t h = 0xcbf29ce484222325ull;
     for (size_t i = 0; rgba && i < size; i++) {
@@ -398,6 +405,15 @@ static int sr_readback(void *self, uint8_t *out, size_t capacity, uint32_t *widt
     return MOTECH_OK;
 }
 
+static int sr_reload(void *self) {
+    MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
+    if (!r || r->in_frame) {
+        return MOTECH_ERR_INVALID;
+    }
+    r->have_frame = false; /* the finished frame came from the old content */
+    return MOTECH_OK;
+}
+
 MoTechSoftRenderer *motech_soft_renderer_create(void) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)calloc(1, sizeof(MoTechSoftRenderer));
     if (!r) {
@@ -412,7 +428,8 @@ MoTechSoftRenderer *motech_soft_renderer_create(void) {
                                  sr_draw_9slice,
                                  sr_draw_mesh,
                                  sr_end_frame,
-                                 sr_readback};
+                                 sr_readback,
+                                 sr_reload};
     r->camera.zoom = 1.0f;
     return r;
 }

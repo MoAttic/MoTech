@@ -30,6 +30,9 @@ Console variables: named values with defaults, flags and change tracking.
 - `motech_cvar_clear_modified`: Sets the modified field of the cvar to 0.
 - `motech_cvar_count`: Returns the number of registered cvars.
 - `motech_cvar_each`: Calls the visitor once per cvar in registration order.
+- `void`: Is called after the value changed, with the new cvar view and the previous string.
+- `motech_cvar_observe`: Makes every later change of the named cvar call the observer, so a subsystem reacts live without a restart. Set, forced set and reset all notify.
+- `motech_cvar_unobserve`: Stops the calls of the observer added with the same name, function and user.
 
 ---
 

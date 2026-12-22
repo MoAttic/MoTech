@@ -25,6 +25,7 @@ The 2D Renderer plugin contract and the headless software reference renderer.
 ## Functions
 
 - `motech_renderer_api_complete`: Returns true when every callback of the table is set.
+- `motech_renderer_reload`: Runs the optional reload hook so the renderer drops content derived state without a restart. The soft renderer drops its last finished frame.
 - `motech_soft_renderer_create`: Returns a software renderer, or nullptr on failure.
 - `motech_soft_renderer_destroy`: Frees the renderer.
 - `motech_soft_renderer_api`: Returns the table that drives the renderer.

@@ -13,7 +13,21 @@ typedef struct Mod {
     double last_alpha;
     uint32_t last_code;
     const MoTechHost *host;
+    int reloads;
+    int reconfigs;
+    double last_hz;
 } Mod;
+
+static void mod_reload(void *self, const MoTechHost *host) {
+    Mod *m = (Mod *)self;
+    m->reloads++;
+    m->host = host;
+}
+static void mod_reconfigure(void *self, double hz) {
+    Mod *m = (Mod *)self;
+    m->reconfigs++;
+    m->last_hz = hz;
+}
 
 static int mod_init(void *self, const MoTechHost *host) {
     Mod *m = (Mod *)self;
@@ -109,7 +123,8 @@ static MoTechEngine *make(Fake *fake, double hz, uint32_t max_steps) {
 }
 
 static MoTechGameModApi mod_api(Mod *m) {
-    MoTechGameModApi api = {m, mod_init, mod_shutdown, mod_tick, mod_render, mod_input};
+    MoTechGameModApi api = {m,          mod_init,  mod_shutdown, mod_tick,
+                            mod_render, mod_input, nullptr,      nullptr};
     return api;
 }
 
@@ -118,8 +133,78 @@ static int reg_mod(MoTechEngine *e, const MoTechGameModApi *api) {
     return motech_engine_register_plugin(e, &info);
 }
 
+static void test_live_reconfigure(void) {
+    Fake fake;
+    memset(&fake, 0, sizeof(fake));
+    MoTechEngine *e = make(&fake, 64.0, 8);
+    Mod mod;
+    memset(&mod, 0, sizeof(mod));
+    MoTechGameModApi api = mod_api(&mod);
+    api.reload = mod_reload;
+    api.reconfigure = mod_reconfigure;
+    CHECK_EQ(reg_mod(e, &api), MOTECH_OK);
+    CHECK_NEAR(motech_engine_fixed_hz(e), 64.0, 1e-12);
+    CHECK_EQ(motech_engine_reload(e), MOTECH_ERR_INVALID); /* not booted */
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+
+    /* the setter retimes the loop, keeps the alpha and mirrors into the cvar */
+    CHECK_EQ(motech_engine_advance(e, 0.5 / 64.0), 0);
+    CHECK_NEAR(motech_engine_alpha(e), 0.5, 1e-9);
+    CHECK_EQ(motech_engine_set_fixed_hz(e, 30.0), MOTECH_OK);
+    CHECK_NEAR(motech_engine_fixed_hz(e), 30.0, 1e-12);
+    CHECK_NEAR(motech_engine_fixed_dt(e), 1.0 / 30.0, 1e-12);
+    CHECK_NEAR(motech_engine_alpha(e), 0.5, 1e-9);
+    CHECK_EQ(mod.reconfigs, 1);
+    CHECK_NEAR(mod.last_hz, 30.0, 1e-12);
+    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "engine.fixed_hz")->integer, 30);
+    CHECK_EQ(motech_engine_advance(e, 1.0 / 30.0), 1);
+
+    /* a set of the cvar does the same through the observer, with no feedback loop */
+    CHECK_EQ(motech_console_exec(motech_engine_console(e), "set engine.fixed_hz 120"), MOTECH_OK);
+    CHECK_NEAR(motech_engine_fixed_hz(e), 120.0, 1e-12);
+    CHECK_EQ(mod.reconfigs, 2);
+    CHECK_NEAR(mod.last_hz, 120.0, 1e-12);
+    uint64_t ticks = motech_engine_tick_count(e);
+    CHECK_EQ(motech_engine_advance(e, 1.0 / 120.0 * 3.0), 3);
+    CHECK_EQ(motech_engine_tick_count(e) - ticks, 3u);
+
+    /* refused rates change nothing */
+    CHECK_EQ(motech_engine_set_fixed_hz(e, 0.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_fixed_hz(e, -5.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_fixed_hz(e, 5000.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_fixed_hz(e, (double)NAN), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_fixed_hz(nullptr, 60.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_cvar_set(motech_engine_cvars(e), "engine.fixed_hz", "abc"), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_cvar_set(motech_engine_cvars(e), "engine.fixed_hz", "0"), MOTECH_ERR_INVALID);
+    CHECK_NEAR(motech_engine_fixed_hz(e), 120.0, 1e-12);
+    CHECK_EQ(mod.reconfigs, 2);
+
+    /* the reload hook reaches the GameMod with the host */
+    mod.host = nullptr;
+    CHECK_EQ(motech_engine_reload(e), MOTECH_OK);
+    CHECK_EQ(mod.reloads, 1);
+    CHECK(mod.host == motech_engine_host(e));
+    motech_engine_destroy(e);
+
+    /* a GameMod without the optional hooks still boots, and a reload says so */
+    e = make(&fake, 60.0, 8);
+    Mod plain;
+    memset(&plain, 0, sizeof(plain));
+    MoTechGameModApi plain_api = mod_api(&plain);
+    CHECK_EQ(reg_mod(e, &plain_api), MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    CHECK_EQ(motech_engine_reload(e), MOTECH_ERR_UNSUPPORTED);
+    CHECK_EQ(motech_engine_set_fixed_hz(e, 90.0), MOTECH_OK);
+    CHECK_NEAR(motech_engine_fixed_hz(e), 90.0, 1e-12);
+    motech_engine_destroy(e);
+
+    /* a configured rate outside the live range is refused at creation */
+    CHECK(make(&fake, 5000.0, 4) == nullptr);
+}
+
 int main(void) {
     test_begin();
+    test_live_reconfigure();
     Fake fake;
     memset(&fake, 0, sizeof(fake));
 
@@ -204,7 +289,8 @@ int main(void) {
 
     /* every GameMod callback is mandatory */
     e = make(&fake, 64.0, 0);
-    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr,
+                             nullptr, nullptr, nullptr, nullptr};
     CHECK_EQ(reg_mod(e, &bare), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);
     CHECK(strstr(motech_engine_contract_error(e), "init") != nullptr);

@@ -327,10 +327,20 @@ static int join_path(const MoTechConfig *c, const char *path, char *out, size_t 
     return n > 0 && (size_t)n < cap ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
+/* A link anywhere below the config folder would let a path leave it. */
+static bool contained(const MoTechConfig *c, const char *path) {
+    return motech_fs_contained(c->fs, c->dir ? c->dir : ".", path);
+}
+
+static bool cfg_extension(const char *path) {
+    size_t n = strlen(path);
+    return n > 4 && strcmp(path + n - 4, ".cfg") == 0;
+}
+
 static int file_write(void *user, const char *path, const char *text, size_t size) {
     const MoTechConfig *c = (const MoTechConfig *)user;
     char full[1024];
-    if (join_path(c, path, full, sizeof(full)) != MOTECH_OK) {
+    if (join_path(c, path, full, sizeof(full)) != MOTECH_OK || !contained(c, path)) {
         return MOTECH_ERR_INVALID;
     }
     return c->fs->write(c->fs->self, full, text, size);
@@ -343,7 +353,7 @@ void motech_config_set_fs(MoTechConfig *c, const MoTechFs *fs) {
 }
 
 int motech_config_save(MoTechConfig *c, const char *path) {
-    if (!c || !path || !path[0]) {
+    if (!c || !motech_config_path_valid(path) || !cfg_extension(path)) {
         return MOTECH_ERR_INVALID;
     }
     char *text = nullptr;
@@ -366,7 +376,7 @@ int motech_config_load_text(MoTechConfig *c, const char *text) {
 int motech_config_read_file(const MoTechConfig *c, const char *path, char **text) {
     char full[1024];
     if (!c || !text || !motech_config_path_valid(path) ||
-        join_path(c, path, full, sizeof(full)) != MOTECH_OK) {
+        join_path(c, path, full, sizeof(full)) != MOTECH_OK || !contained(c, path)) {
         return MOTECH_ERR_INVALID;
     }
     void *data = nullptr;
@@ -385,8 +395,8 @@ static void cmd_writeconfig(MoTechConsole *con, void *user, int argc, const char
     MoTechConfig *c = (MoTechConfig *)user;
     const char *path = argc >= 2 ? argv[1] : "config.cfg";
     char msg[300];
-    if (argc > 2 || !motech_config_path_valid(path)) {
-        motech_console_print(con, "usage: writeconfig [relative path]");
+    if (argc > 2 || !motech_config_path_valid(path) || !cfg_extension(path)) {
+        motech_console_print(con, "usage: writeconfig [relative path ending in .cfg]");
         return;
     }
     int rc = motech_config_save(c, path);

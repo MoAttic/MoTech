@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../net/net.md) | [Up](../../Home.md) | [Next](vfs.md)
+[Prev](manifest.md) | [Up](../../Home.md) | [Next](vfs.md)
 
 # validate
 

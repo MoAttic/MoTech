@@ -30,6 +30,94 @@ static bool refuse_all(void *user, [[maybe_unused]] const char *value) {
     return false;
 }
 
+typedef struct Watch {
+    int calls;
+    char last_old[16];
+    char last_new[16];
+    char last_name[16];
+    MoTechCvarRegistry *reg;
+    const char *chain;     /* a cvar to set from inside the callback */
+    const char *unobserve; /* an observer to drop from inside the callback */
+} Watch;
+
+static void on_change(void *user, const MoTechCvar *cv, const char *old_value) {
+    Watch *w = (Watch *)user;
+    w->calls++;
+    (void)snprintf(w->last_old, sizeof(w->last_old), "%s", old_value);
+    (void)snprintf(w->last_new, sizeof(w->last_new), "%s", cv->string);
+    (void)snprintf(w->last_name, sizeof(w->last_name), "%s", cv->name);
+    if (w->chain != nullptr) {
+        const char *name = w->chain;
+        w->chain = nullptr;
+        CHECK_EQ(motech_cvar_set(w->reg, name, "chained"), MOTECH_OK);
+    }
+    if (w->unobserve != nullptr) {
+        CHECK_EQ(motech_cvar_unobserve(w->reg, w->unobserve, on_change, w), MOTECH_OK);
+        w->unobserve = nullptr;
+    }
+}
+
+static void test_observers(void) {
+    MoTechCvarRegistry *reg = motech_cvar_registry_create();
+    motech_cvar_register(reg, "r_mode", "1", 0);
+    motech_cvar_register(reg, "r_other", "a", 0);
+    motech_cvar_register(reg, "r_ro", "7", MOTECH_CVAR_READONLY);
+    Watch one = {.reg = reg};
+    Watch all = {.reg = reg};
+
+    CHECK_EQ(motech_cvar_observe(nullptr, "r_mode", on_change, &one), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_cvar_observe(reg, "r_mode", nullptr, &one), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_cvar_observe(reg, "r_unknown", on_change, &one), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_cvar_observe(reg, "R_MODE", on_change, &one), MOTECH_OK);
+    CHECK_EQ(motech_cvar_observe(reg, "r_mode", on_change, &one), MOTECH_ERR_EXISTS);
+    CHECK_EQ(motech_cvar_observe(reg, nullptr, on_change, &all), MOTECH_OK);
+
+    /* a set calls the named observer and the global one, with the old and the new value */
+    CHECK_EQ(motech_cvar_set(reg, "r_mode", "2"), MOTECH_OK);
+    CHECK_EQ(one.calls, 1);
+    CHECK_EQ(all.calls, 1);
+    CHECK_STR(one.last_old, "1");
+    CHECK_STR(one.last_new, "2");
+    CHECK_STR(one.last_name, "r_mode");
+
+    /* the same value, a refused read only set and a refused value notify nobody */
+    CHECK_EQ(motech_cvar_set(reg, "r_mode", "2"), MOTECH_OK);
+    CHECK_EQ(motech_cvar_set(reg, "r_ro", "8"), MOTECH_ERR_READONLY);
+    CHECK_EQ(one.calls, 1);
+    CHECK_EQ(all.calls, 1);
+
+    /* forced set and reset notify too, and only the global observer sees another cvar */
+    CHECK_EQ(motech_cvar_set_force(reg, "r_ro", "9"), MOTECH_OK);
+    CHECK_EQ(all.calls, 2);
+    CHECK_EQ(one.calls, 1);
+    CHECK_EQ(motech_cvar_reset(reg, "r_mode"), MOTECH_OK);
+    CHECK_EQ(one.calls, 2);
+    CHECK_STR(one.last_old, "2");
+    CHECK_STR(one.last_new, "1");
+
+    /* a callback may set another cvar, which notifies the global observer in turn */
+    one.chain = "r_other";
+    int before = all.calls;
+    CHECK_EQ(motech_cvar_set(reg, "r_mode", "3"), MOTECH_OK);
+    CHECK_EQ(all.calls, before + 2);
+    CHECK_STR(motech_cvar_find(reg, "r_other")->string, "chained");
+
+    /* removal inside a callback is safe and takes effect at once */
+    all.unobserve = nullptr;
+    one.unobserve = "r_mode";
+    CHECK_EQ(motech_cvar_set(reg, "r_mode", "4"), MOTECH_OK);
+    int one_calls = one.calls;
+    CHECK_EQ(motech_cvar_set(reg, "r_mode", "5"), MOTECH_OK);
+    CHECK_EQ(one.calls, one_calls);
+    CHECK_EQ(motech_cvar_unobserve(reg, "r_mode", on_change, &one), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_cvar_unobserve(reg, nullptr, on_change, &all), MOTECH_OK);
+    int all_calls = all.calls;
+    CHECK_EQ(motech_cvar_set(reg, "r_mode", "6"), MOTECH_OK);
+    CHECK_EQ(all.calls, all_calls);
+    CHECK_EQ(motech_cvar_unobserve(nullptr, nullptr, on_change, &all), MOTECH_ERR_INVALID);
+    motech_cvar_registry_destroy(reg);
+}
+
 static void test_validator(void) {
     MoTechCvarRegistry *reg = motech_cvar_registry_create();
     const MoTechCvar *cv = motech_cvar_register(reg, "r_limit", "5", 0);
@@ -185,6 +273,8 @@ int main(void) {
     motech_cvar_each(reg, order_visit, order);
     CHECK_STR(order, "cab");
     motech_cvar_registry_destroy(reg);
+
+    test_observers();
 
     return test_finish();
 }

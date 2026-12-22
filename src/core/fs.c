@@ -1,12 +1,15 @@
 #include "motech/fs.h"
 
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <ftw.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 constexpr size_t PATH_CAP = 4096;
 constexpr size_t FIRST_READ = 4096;
@@ -14,8 +17,11 @@ constexpr size_t FIRST_READ = 4096;
 static MoTechFsKind posix_kind(void *self, const char *path) {
     (void)self;
     struct stat st;
-    if (stat(path, &st) != 0) {
+    if (lstat(path, &st) != 0) {
         return MOTECH_FS_MISSING;
+    }
+    if (S_ISLNK(st.st_mode)) {
+        return MOTECH_FS_SYMLINK;
     }
     if (S_ISDIR(st.st_mode)) {
         return MOTECH_FS_DIR;
@@ -25,9 +31,19 @@ static MoTechFsKind posix_kind(void *self, const char *path) {
 
 static int posix_read(void *self, const char *path, size_t max, void **data, size_t *size) {
     (void)self;
-    FILE *f = fopen(path, "rb");
-    if (f == nullptr) {
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) {
+        return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        (void)close(fd);
         return MOTECH_ERR_NOT_FOUND;
+    }
+    FILE *f = fdopen(fd, "rb");
+    if (f == nullptr) {
+        (void)close(fd);
+        return MOTECH_ERR_NOMEM;
     }
     size_t cap = FIRST_READ;
     size_t len = 0;
@@ -73,8 +89,19 @@ static int posix_write(void *self, const char *path, const void *data, size_t si
     if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) {
         return MOTECH_ERR_INVALID;
     }
-    FILE *f = fopen(tmp, "wb");
+    if (posix_kind(nullptr, path) == MOTECH_FS_SYMLINK ||
+        posix_kind(nullptr, tmp) == MOTECH_FS_SYMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
+    (void)remove(tmp); /* a stale temporary file never carries over */
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666);
+    if (fd < 0) {
+        return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_IO;
+    }
+    FILE *f = fdopen(fd, "wb");
     if (f == nullptr) {
+        (void)close(fd);
+        (void)remove(tmp);
         return MOTECH_ERR_IO;
     }
     bool ok = fwrite(data, 1, size, f) == size;
@@ -119,8 +146,12 @@ static int remove_entry(const char *path, [[maybe_unused]] const struct stat *sb
 
 static int posix_remove_all(void *self, const char *path) {
     (void)self;
-    if (posix_kind(nullptr, path) == MOTECH_FS_MISSING) {
+    MoTechFsKind kind = posix_kind(nullptr, path);
+    if (kind == MOTECH_FS_MISSING) {
         return MOTECH_OK;
+    }
+    if (kind == MOTECH_FS_SYMLINK) {
+        return remove(path) == 0 ? MOTECH_OK : MOTECH_ERR_IO; /* the link goes, never its target */
     }
     return nftw(path, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0 ? MOTECH_OK : MOTECH_ERR_IO;
 }
@@ -129,6 +160,31 @@ const MoTechFs *motech_fs_posix(void) {
     static const MoTechFs table = {nullptr,     posix_kind, posix_read,      posix_write,
                                    posix_mkdir, posix_list, posix_remove_all};
     return &table;
+}
+
+bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) {
+    if (fs == nullptr || root == nullptr || rel == nullptr ||
+        strlen(root) + strlen(rel) + 2 >= PATH_CAP) {
+        return false;
+    }
+    char buf[PATH_CAP];
+    size_t used = strlen(root);
+    memcpy(buf, root, used + 1);
+    for (const char *p = rel; *p != 0;) {
+        size_t n = strcspn(p, "/");
+        if (n > 0) {
+            buf[used++] = '/';
+            memcpy(buf + used, p, n);
+            used += n;
+            buf[used] = 0;
+            if (fs->kind(fs->self, buf) == MOTECH_FS_SYMLINK) {
+                return false;
+            }
+        }
+        p += n;
+        p += *p == '/' ? 1 : 0;
+    }
+    return true;
 }
 
 int motech_fs_mkdirs(const MoTechFs *fs, const char *path) {

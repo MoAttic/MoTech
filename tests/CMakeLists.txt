@@ -1,6 +1,7 @@
 # Every unit test has a hard budget of 100 ms CPU time, enforced inside the test by
 # check.h (test_begin arms a CPU timer, test_finish checks it). The CTest timeout is
-# only a guard against a hang. Tests use in memory seams and never touch the disk.
+# only a guard against a hang. Tests use in memory seams and never touch the disk, except
+# test_fs, which needs a real disk to prove that symbolic links never escape a folder.
 function(motech_test name)
   add_executable(${name} ${name}.c ${ARGN})
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -18,6 +19,7 @@ motech_test(test_engine)
 if(TARGET motech_pack)
   set(MOTECH_TEST_LIBS motech_pack)
   motech_test(test_pack)
+  motech_test(test_fs)
 endif()
 if(TARGET motech_ui)
   set(MOTECH_TEST_LIBS motech_ui)

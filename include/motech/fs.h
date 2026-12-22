@@ -11,10 +11,16 @@
 
 /**
  * What lives at a path.
- * @behavior Tells a missing path, a file and a folder apart.
- * @invariant MOTECH_FS_MISSING is 0, so a zeroed kind means no entry.
+ * @behavior Tells a missing path, a file, a folder and a symbolic link apart.
+ * @invariant MOTECH_FS_MISSING is 0, so a zeroed kind means no entry. The kind of a link is
+ * MOTECH_FS_SYMLINK and the link is never followed.
  */
-typedef enum MoTechFsKind { MOTECH_FS_MISSING = 0, MOTECH_FS_FILE, MOTECH_FS_DIR } MoTechFsKind;
+typedef enum MoTechFsKind {
+    MOTECH_FS_MISSING = 0,
+    MOTECH_FS_FILE,
+    MOTECH_FS_DIR,
+    MOTECH_FS_SYMLINK
+} MoTechFsKind;
 
 /* Called once per entry name of a folder. A nonzero return stops the listing and is returned. */
 typedef int (*MoTechFsNameFn)(void *user, const char *name);
@@ -30,10 +36,12 @@ typedef struct MoTechFs {
     MoTechFsKind (*kind)(void *self, const char *path);
     /*
      * Reads a whole file into a heap buffer with one extra NUL byte, free() it.
-     * MOTECH_ERR_NOT_FOUND when absent, MOTECH_ERR_FORMAT when larger than `max`.
+     * MOTECH_ERR_NOT_FOUND when absent, MOTECH_ERR_FORMAT when larger than `max` and
+     * MOTECH_ERR_INVALID when the path is a symbolic link, which is never followed.
      */
     int (*read)(void *self, const char *path, size_t max, void **data, size_t *size);
-    /* Replaces a file in one step. The parent folder must exist. */
+    /* Replaces a file in one step. The parent folder must exist. A symbolic link at the path
+     * or at the temporary file is refused with MOTECH_ERR_INVALID. */
     int (*write)(void *self, const char *path, const void *data, size_t size);
     /* Creates one folder. The parent must exist. An existing folder is success. */
     int (*mkdir)(void *self, const char *path);
@@ -50,6 +58,13 @@ typedef struct MoTechFs {
  */
 [[nodiscard]] const MoTechFs *motech_fs_posix(void);
 
+/**
+ * Checks that no component of `rel` below `root` is a symbolic link.
+ * @behavior Returns true when every existing component of `<root>/<rel>` below the root is not
+ * a link. A component that does not exist yet passes. The root itself is not checked.
+ * @invariant A link at any component below the root gives false, so a path cannot leave the root.
+ */
+bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel);
 /**
  * Creates `path` and every missing parent folder.
  * @behavior Makes the whole folder chain and succeeds when it already exists.

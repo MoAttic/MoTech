@@ -31,21 +31,22 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [conformance](src/core/conformance.md): conformance, 13 functions, 1 types
   - [conformance_net](src/core/conformance_net.md): conformance, 0 functions, 0 types
   - [console](src/core/console.md): core, 27 functions, 0 types
-  - [cvar](src/core/cvar.md): core, 13 functions, 3 types
-  - [engine](src/core/engine.md): core, 18 functions, 5 types
-  - [fs](src/core/fs.md): contracts, 3 functions, 2 types
+  - [cvar](src/core/cvar.md): core, 16 functions, 3 types
+  - [engine](src/core/engine.md): core, 21 functions, 5 types
+  - [fs](src/core/fs.md): contracts, 4 functions, 2 types
   - [plugin](src/core/plugin.md): contracts, 8 functions, 3 types
 - input
   - [input](src/input/input.md): input, 18 functions, 6 types
 - net
-  - [net](src/net/net.md): net, 3 functions, 7 types
+  - [net](src/net/net.md): net, 6 functions, 7 types
 - pack
+  - [manifest](src/pack/manifest.md): pack, 0 functions, 0 types
   - [validate](src/pack/validate.md): pack, 0 functions, 0 types
-  - [vfs](src/pack/vfs.md): pack, 20 functions, 3 types
+  - [vfs](src/pack/vfs.md): pack, 30 functions, 4 types
 - physics
   - [physics](src/physics/physics.md): physics, 2 functions, 7 types
 - render
-  - [render](src/render/render.md): render, 5 functions, 10 types
+  - [render](src/render/render.md): render, 6 functions, 10 types
   - [scene](src/render/scene.md): render, 18 functions, 16 types
 - ui
   - [ui](src/ui/ui.md): ui, 10 functions, 5 types

@@ -11,12 +11,13 @@ The file system seam. Every disk access of the engine goes through one table.
 
 ## Types
 
-- `MoTechFsKind`: Tells a missing path, a file and a folder apart.
+- `MoTechFsKind`: Tells a missing path, a file, a folder and a symbolic link apart.
 - `MoTechFs`: Bundles the file operations of the engine behind one function table.
 
 ## Functions
 
 - `motech_fs_posix`: Returns the table that reads and writes the real file system.
+- `motech_fs_contained`: Returns true when every existing component of `<root>/<rel>` below the root is not a link. A component that does not exist yet passes. The root itself is not checked.
 - `motech_fs_mkdirs`: Makes the whole folder chain and succeeds when it already exists.
 - `motech_fs_write_file`: Stores the bytes in one file below the root.
 

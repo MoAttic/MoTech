@@ -2,6 +2,7 @@
 #define MOTECH_PACK_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "motech/fs.h"
 #include "motech/status.h"
@@ -31,7 +32,7 @@ typedef enum MoTechAssetKind {
     MOTECH_ASSET_MUSIC,
     MOTECH_ASSET_DATA,
     MOTECH_ASSET_MODEL, /* glb files in the models or levels folder */
-    MOTECH_ASSET_TEXT,  /* utf-8 text index files in images or data */
+    MOTECH_ASSET_TEXT,  /* utf-8 text index and cfg script files in images or data */
     MOTECH_ASSET_BINARY /* binary table or level section files in data or levels */
 } MoTechAssetKind;
 
@@ -84,6 +85,40 @@ int motech_pack_validate_data(MoTechAssetKind kind, const void *data, size_t siz
  * @invariant A path that passes is classified as a known asset kind.
  */
 int motech_pack_validate_path(const char *path);
+/**
+ * The byte cap of one asset of a kind.
+ * @behavior Returns the largest size in bytes that a file of the kind may have.
+ * @invariant The cap of MOTECH_ASSET_UNKNOWN is 0, and every other cap is at most 64 MiB.
+ */
+size_t motech_pack_max_bytes(MoTechAssetKind kind);
+
+/**
+ * A SHA-256 digest.
+ * @behavior Holds the 32 bytes of one SHA-256 result.
+ * @invariant The same input always gives the same bytes on every machine.
+ */
+typedef struct MoTechDigest {
+    uint8_t bytes[32];
+} MoTechDigest;
+
+/**
+ * Hashes a buffer with SHA-256.
+ * @behavior Writes the SHA-256 digest of the bytes.
+ * @invariant A zero size is valid and gives the digest of the empty input.
+ */
+void motech_pack_sha256(const void *data, size_t size, MoTechDigest *out);
+/**
+ * Prints a digest.
+ * @behavior Writes 64 lowercase hex digits and a NUL byte, so `out` holds 65 bytes.
+ * @invariant The text of a digest is always 64 characters long.
+ */
+void motech_pack_digest_hex(const MoTechDigest *digest, char out[65]);
+/**
+ * Compares two digests.
+ * @behavior Returns true when all 32 bytes match, in time that does not depend on the bytes.
+ * @invariant A null digest never matches.
+ */
+bool motech_pack_digest_equal(const MoTechDigest *a, const MoTechDigest *b);
 
 /**
  * The virtual file system.
@@ -124,9 +159,41 @@ int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir);
  */
 int motech_vfs_mount(MoTechVfs *vfs, const char *root, const char *const *mods, size_t mod_count);
 /**
+ * Removes every layer.
+ * @behavior Empties the layer list so a new pack set can be mounted without a restart.
+ * @invariant The file system seam and the reload callback are kept. The generation grows by one
+ * and the reload callback runs.
+ */
+void motech_vfs_clear(MoTechVfs *vfs);
+/**
+ * Swaps the mounted packs for a new game and mod set in one step.
+ * @behavior Mounts <root>/base and each mod like motech_vfs_mount into a staging list, then
+ * replaces every layer at once and runs the reload callback.
+ * @invariant A refused call leaves the old layers and the generation untouched.
+ */
+int motech_vfs_remount(MoTechVfs *vfs, const char *root, const char *const *mods, size_t mod_count);
+/**
+ * Called after the layers changed through clear or remount.
+ * @behavior Lets a subsystem drop what it cached from the old packs.
+ * @invariant The vfs already holds the new layers when the callback runs.
+ */
+typedef void (*MoTechVfsReloadFn)(void *user, const MoTechVfs *vfs);
+/**
+ * Installs the reload callback. A null function removes it.
+ * @behavior Makes every later clear and remount call the function.
+ * @invariant A vfs holds one callback at a time.
+ */
+void motech_vfs_set_reload(MoTechVfs *vfs, MoTechVfsReloadFn fn, void *user);
+/**
+ * Counts layer swaps.
+ * @behavior Returns how many times clear or remount changed the layers.
+ * @invariant The value never decreases while the vfs lives.
+ */
+uint64_t motech_vfs_generation(const MoTechVfs *vfs);
+/**
  * Counts layers.
  * @behavior Returns the number of layers.
- * @invariant The count never decreases while the vfs lives.
+ * @invariant The count only changes through add, mount, clear and remount.
  */
 size_t motech_vfs_layer_count(const MoTechVfs *vfs);
 /**
@@ -151,8 +218,11 @@ int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t
 bool motech_vfs_exists(const MoTechVfs *vfs, const char *path);
 /**
  * Reads the winning file. The buffer has one extra NUL byte. Free with motech_vfs_free.
- * @behavior Returns the bytes of the file of the topmost layer.
- * @invariant The buffer always ends with one NUL byte beyond the size.
+ * @behavior Refuses a path that motech_pack_validate_path refuses, reads at most
+ * motech_pack_max_bytes of the kind, then refuses bytes that motech_pack_validate_data refuses
+ * with MOTECH_ERR_FORMAT. A symbolic link below a layer is never followed.
+ * @invariant The buffer always ends with one NUL byte beyond the size. Only a validated asset
+ * is returned.
  */
 int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t *size);
 /**
@@ -178,6 +248,15 @@ typedef void (*MoTechVfsReportFn)(void *user, const char *path, size_t layer, in
  */
 int motech_vfs_validate(const MoTechVfs *vfs, MoTechVfsReportFn report, void *user,
                         size_t *problems);
+
+/**
+ * Computes the manifest checksum of the merged view.
+ * @behavior Hashes, for each visible path in sorted order, the path, one zero byte and the
+ * SHA-256 of the validated file. Peers compare the result to prove they hold the same content.
+ * @invariant The result depends on the visible paths and bytes only, never on the layer
+ * names or the order of the layers. Any unreadable or invalid file fails the call.
+ */
+int motech_vfs_manifest(const MoTechVfs *vfs, MoTechDigest *out);
 
 /**
  * Exposes the vfs as a Pack plugin table.

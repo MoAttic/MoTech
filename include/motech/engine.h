@@ -55,9 +55,11 @@ struct MoTechHost {
 
 /**
  * GameMod plugin contract. init, shutdown, tick, render and on_input are all
- * mandatory: motech_engine_boot refuses a GameMod that leaves one nullptr.
- * @behavior Lets a game run inside the engine through five callbacks.
- * @invariant Every callback is set. A nonzero init result aborts boot.
+ * mandatory: motech_engine_boot refuses a GameMod that leaves one nullptr. reload and
+ * reconfigure are optional live hooks, so a game changes without a restart.
+ * @behavior Lets a game run inside the engine through five callbacks and two optional hooks.
+ * @invariant Every mandatory callback is set. A nonzero init result aborts boot. An optional
+ * hook may stay nullptr and is then never called.
  */
 typedef struct MoTechGameModApi {
     void *self;
@@ -66,6 +68,10 @@ typedef struct MoTechGameModApi {
     void (*tick)(void *self, double fixed_dt);
     void (*render)(void *self, double alpha); /* alpha is 0 to 1 between ticks */
     void (*on_input)(void *self, const MoTechInputEvent *event);
+    /* Optional. Runs after the content packs were swapped, so the game drops cached assets. */
+    void (*reload)(void *self, const MoTechHost *host);
+    /* Optional. Runs after the fixed rate changed, with the new rate in hertz. */
+    void (*reconfigure)(void *self, double fixed_hz);
 } MoTechGameModApi;
 
 /**
@@ -199,6 +205,28 @@ int motech_engine_frame(MoTechEngine *engine);
  * @invariant A captured event never reaches the GameMod.
  */
 int motech_engine_pump_input(MoTechEngine *engine);
+
+/**
+ * Changes the simulation rate while the engine runs.
+ * @behavior Accepts a finite rate from 1 to 1000 hertz, keeps the interpolation alpha, mirrors
+ * the rate into the cvar engine.fixed_hz and runs the optional reconfigure hook of the GameMod.
+ * Setting the cvar engine.fixed_hz has the same effect.
+ * @invariant A refused rate returns MOTECH_ERR_INVALID and changes nothing.
+ */
+int motech_engine_set_fixed_hz(MoTechEngine *engine, double hz);
+/**
+ * The simulation rate.
+ * @behavior Returns the current fixed rate in hertz.
+ * @invariant The value is from 1 to 1000.
+ */
+double motech_engine_fixed_hz(const MoTechEngine *engine);
+/**
+ * Tells the booted GameMod that the content packs were swapped.
+ * @behavior Runs the optional reload hook of the GameMod with the host table.
+ * @invariant Returns MOTECH_ERR_INVALID before boot and MOTECH_ERR_UNSUPPORTED when the
+ * GameMod has no reload hook, so a caller never assumes a reload that did not happen.
+ */
+int motech_engine_reload(MoTechEngine *engine);
 
 /**
  * The fixed step.

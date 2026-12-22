@@ -17,7 +17,8 @@ static const struct {
     {MOTECH_ASSET_MUSIC, "audio", ".mid"},  {MOTECH_ASSET_DATA, "data", ".json"},
     {MOTECH_ASSET_DATA, "levels", ".json"}, {MOTECH_ASSET_TEXT, "data", ".txt"},
     {MOTECH_ASSET_BINARY, "data", ".bin"},  {MOTECH_ASSET_BINARY, "levels", ".bin"},
-    {MOTECH_ASSET_MODEL, "models", ".glb"}, {MOTECH_ASSET_MODEL, "levels", ".glb"},
+    {MOTECH_ASSET_TEXT, "data", ".cfg"},    {MOTECH_ASSET_MODEL, "models", ".glb"},
+    {MOTECH_ASSET_MODEL, "levels", ".glb"},
 };
 
 static int name_char(char c) {
@@ -86,6 +87,30 @@ MoTechAssetKind motech_pack_classify(const char *path) {
 
 int motech_pack_validate_path(const char *path) {
     return motech_pack_classify(path) == MOTECH_ASSET_UNKNOWN ? MOTECH_ERR_FORMAT : MOTECH_OK;
+}
+
+constexpr size_t MIB = (size_t)1 << 20;
+
+size_t motech_pack_max_bytes(MoTechAssetKind kind) {
+    switch (kind) {
+    case MOTECH_ASSET_IMAGE:
+        return 32 * MIB;
+    case MOTECH_ASSET_SOUND:
+        return 64 * MIB;
+    case MOTECH_ASSET_MUSIC:
+        return 4 * MIB;
+    case MOTECH_ASSET_DATA:
+        return 8 * MIB;
+    case MOTECH_ASSET_MODEL:
+        return 64 * MIB;
+    case MOTECH_ASSET_TEXT:
+        return 1 * MIB;
+    case MOTECH_ASSET_BINARY:
+        return 32 * MIB;
+    case MOTECH_ASSET_UNKNOWN:
+    default:
+        return 0;
+    }
 }
 
 static uint32_t be32(const unsigned char *p) {

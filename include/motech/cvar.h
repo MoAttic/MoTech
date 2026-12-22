@@ -131,4 +131,31 @@ size_t motech_cvar_count(const MoTechCvarRegistry *registry);
  */
 void motech_cvar_each(const MoTechCvarRegistry *registry, MoTechCvarVisitFn fn, void *user);
 
+/**
+ * Reacts to a cvar change while the process runs.
+ * @behavior Is called after the value changed, with the new cvar view and the previous string.
+ * @invariant The previous string is valid during the call only. The callback may set other
+ * cvars and may add or remove observers.
+ */
+typedef void (*MoTechCvarObserverFn)(void *user, const MoTechCvar *cvar, const char *old_value);
+
+/**
+ * Adds a change observer. A null name observes every cvar.
+ * @behavior Makes every later change of the named cvar call the observer, so a subsystem
+ * reacts live without a restart. Set, forced set and reset all notify.
+ * @invariant Returns MOTECH_ERR_INVALID for a null registry or function, MOTECH_ERR_NOT_FOUND
+ * for an unknown name and MOTECH_ERR_EXISTS for the same name, function and user twice.
+ * A set to the value the cvar already holds notifies nobody.
+ */
+int motech_cvar_observe(MoTechCvarRegistry *registry, const char *name, MoTechCvarObserverFn fn,
+                        void *user);
+/**
+ * Removes a change observer.
+ * @behavior Stops the calls of the observer added with the same name, function and user.
+ * @invariant Returns MOTECH_ERR_NOT_FOUND when no such observer exists. Removal during a
+ * notification is safe.
+ */
+int motech_cvar_unobserve(MoTechCvarRegistry *registry, const char *name, MoTechCvarObserverFn fn,
+                          void *user);
+
 #endif

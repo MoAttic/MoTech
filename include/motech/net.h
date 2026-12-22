@@ -128,4 +128,29 @@ bool motech_net_sequence_newer(uint16_t a, uint16_t b);
 int motech_net_broadcast(const MoTechNetApi *api, const MoTechNetPeerId *peers, size_t peer_count,
                          MoTechNetChannel channel, uint64_t tick, const void *data, size_t size);
 
+/* Size in bytes of a pack manifest digest, the SHA-256 of motech_vfs_manifest. */
+#define MOTECH_NET_MANIFEST_BYTES 32u
+
+/**
+ * Compares the manifest a peer announced with the local one.
+ * @behavior Returns MOTECH_OK when the payload holds exactly the 32 bytes of `expected`,
+ * MOTECH_ERR_FORMAT when the payload size is wrong and MOTECH_ERR_VERSION on different content.
+ * @invariant The comparison time does not depend on where the bytes differ.
+ */
+int motech_net_manifest_verify(const uint8_t *expected, const void *data, size_t size);
+/**
+ * Announces the local manifest to peers on the reliable channel.
+ * @behavior Sends the 32 byte digest to each peer through motech_net_broadcast.
+ * @invariant Nothing is sent when the digest or the table is invalid.
+ */
+int motech_net_manifest_announce(const MoTechNetApi *api, const MoTechNetPeerId *peers,
+                                 size_t peer_count, uint64_t tick, const uint8_t *manifest);
+/**
+ * Verifies the manifest of one peer and drops the peer on a mismatch.
+ * @behavior Runs motech_net_manifest_verify and disconnects the peer when it fails.
+ * @invariant A peer with different content never stays connected through this call.
+ */
+int motech_net_manifest_accept(const MoTechNetApi *api, MoTechNetPeerId peer,
+                               const uint8_t *expected, const void *data, size_t size);
+
 #endif
