@@ -2,34 +2,13 @@
 
 # Meta
 
-This page is the sole authority for writing and maintaining pages in `docs/`. Key words MUST, MUST NOT, SHOULD, and MAY follow RFC 2119.
+Sole authority for `docs/` rules. RFC 2119 key words apply.
 
-## Authority
+## Rules
 
-- Only `Meta.md` MAY state rules about writing, naming, moving, or checking documentation.
-- Every other page MUST state technical facts and behavioral contracts only.
+- Only `Meta.md` MAY state documentation rules. Topic pages hold technical specs only.
+- All docs live in `docs/`. Filenames MUST be unique PascalCase (`_Sidebar.md` sole exception).
 - `DocumentationMeta.md` and `OriginalBugs.md` MUST NOT exist.
-
-## Location and Filenames
-
-- All documentation MUST live in `docs/`. Diagrams and branding live in `docs/Artifacts/`.
-- Every Markdown filename MUST be PascalCase without hyphens, spaces, or underscores. `_Sidebar.md` is the sole exception.
-- Every basename MUST be unique across `docs/` so flat wiki links never collide.
-- `Home.md` and `_Sidebar.md` MUST list every top-level topic page.
-
-## Style and Bounds
-
-- Sentences MUST be short, plain, and technical without marketing filler.
-- Pages MUST NOT contain middle dot characters.
-- Pages MUST NOT name private hosts, private tools, private paths, or game-specific titles.
-- Every Markdown page MUST stay at or under 150 lines and 8 KiB.
-- Code identifiers MUST be wrapped in backticks.
-
-## Code-Sourced 1:1 Pages
-
-- `python3 tools/guard.py --generate-docs` writes one page per header/source unit under `docs/Source/<Module>/`.
-- Each generated page carries a `Prev | Up | Next` breadcrumb header and a `Related` footer listing its `Tier`, `Uses`, and `Used By` links.
-- Public headers in `include/motech/` MUST carry a `/** @module ... */` block and a `@behavior` tag on every public function and type.
-- Optional `@invariant` and `@hazard` tags document invariants and pointer hazards (`docs/PointerHazards.md`).
-- Generated files and `<!-- motech:modules:begin -->` blocks MUST NOT be edited by hand.
-- `python3 tools/guard.py --check` fails CI when any generated page or index is missing, stale, or leftover.
+- Every page MUST stay at or under 150 lines and 8 KiB, with zero middle dots (`U+00B7`) and zero dead local links.
+- `python3 tools/guard.py --generate-docs` owns `docs/Source/`, `docs/PointerHazards.md`, and the `<!-- motech:modules:begin -->` blocks in `Home.md` and `_Sidebar.md`.
+- `python3 tools/guard.py --check` MUST exit 0 on every commit.

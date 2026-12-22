@@ -1,17 +1,15 @@
 # MoTech
 
-MoTech is a shape forcing micro game engine framework in pure ISO C23 (`-lm` only) with a 4-tier acyclic architecture, versioned C plugin contracts, and zero-waiver CI guardrails.
+Spec index for the MoTech ISO C23 micro game engine framework.
 
-![MoTech 4-Tier Acyclic Dependency Model](Artifacts/LayerArchitecture.svg)
+## Specs
 
-## Guide
-
-- [Architecture](Architecture): modules by tier, boot refusal contract, fixed timestep loop, and pack layering.
-- [TiersAndGuardrails](TiersAndGuardrails): enforced 4-tier DAG, C23 safety bans, and CI gates.
-- [PluginAbi](PluginAbi): plugin kinds, ABI versions, and the GameMod host table.
-- [C23SafetyAndTesting](C23SafetyAndTesting): compiler flags, sanitizers, static analysis, and sub 100 ms tests.
-- [GameModConformance](GameModConformance): executable compliance checks for games and backend plugins.
-- [Meta](Meta): documentation authority and layout rules.
+- [Architecture](Architecture)
+- [TiersAndGuardrails](TiersAndGuardrails)
+- [PluginAbi](PluginAbi)
+- [C23SafetyAndTesting](C23SafetyAndTesting)
+- [GameModConformance](GameModConformance)
+- [Meta](Meta)
 
 <!-- motech:modules:begin -->
 ## Source Modules
