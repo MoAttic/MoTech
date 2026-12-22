@@ -29,4 +29,4 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
 
 - Module: `contracts`
 - Uses: none
-- Used By: [physics](../../src/physics/physics.md), [scene](../../src/render/scene.md)
+- Used By: [interp](../../src/interp/interp.md), [physics](../../src/physics/physics.md), [scene](../../src/render/scene.md)

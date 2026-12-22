@@ -1,3 +1,5 @@
+/* motech:cartridge-boundary
+ * The default simulation rate below is the one declared rate constant of the engine. */
 #include "motech/engine.h"
 
 #include <math.h>

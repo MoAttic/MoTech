@@ -28,8 +28,9 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [audio](src/audio/audio.md): audio, 7 functions, 5 types
 - core
   - [config](src/core/config.md): core, 18 functions, 1 types
-  - [conformance](src/core/conformance.md): conformance, 13 functions, 1 types
+  - [conformance](src/core/conformance.md): conformance, 15 functions, 1 types
   - [conformance_net](src/core/conformance_net.md): conformance, 0 functions, 0 types
+  - [conformance_timing](src/core/conformance_timing.md): conformance, 0 functions, 0 types
   - [console](src/core/console.md): core, 27 functions, 0 types
   - [cvar](src/core/cvar.md): core, 16 functions, 3 types
   - [engine](src/core/engine.md): core, 21 functions, 5 types
@@ -37,6 +38,8 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [plugin](src/core/plugin.md): contracts, 8 functions, 3 types
 - input
   - [input](src/input/input.md): input, 18 functions, 6 types
+- interp
+  - [interp](src/interp/interp.md): interp, 9 functions, 2 types
 - net
   - [net](src/net/net.md): net, 6 functions, 7 types
 - pack
@@ -50,4 +53,6 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [scene](src/render/scene.md): render, 18 functions, 16 types
 - ui
   - [ui](src/ui/ui.md): ui, 10 functions, 5 types
+- viewport
+  - [viewport](src/viewport/viewport.md): viewport, 10 functions, 4 types
 <!-- motech:modules:end -->

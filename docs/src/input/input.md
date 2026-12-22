@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../core/plugin.md) | [Up](../../Home.md) | [Next](../net/net.md)
+[Prev](../core/plugin.md) | [Up](../../Home.md) | [Next](../interp/interp.md)
 
 # input
 

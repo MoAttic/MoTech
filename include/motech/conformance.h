@@ -123,6 +123,23 @@ int motech_conformance_audio(MoTechConformance *report, const MoTechAudioApi *ap
 int motech_conformance_config(MoTechConformance *report, MoTechEngine *engine);
 
 /**
+ * Fixed step invariance on a booted engine: the engine is advanced at render cadences of 30, 60,
+ * 144 and 240 hertz. The tick count follows the simulated time at every cadence, the fixed step
+ * never changes, the alpha stays in 0 to 1 and drives the interpolation primitives exactly. A
+ * cadence that would need more than four ticks per frame is left to the spiral guard.
+ * @behavior Checks that the fixed step progression does not depend on the render cadence.
+ * @invariant The fixed step of the engine is the same before and after the check.
+ */
+int motech_conformance_timing(MoTechConformance *report, MoTechEngine *engine);
+/**
+ * Viewport scaling on 4:3, 16:9, 21:9 and portrait surfaces: aspect derivation, orientation,
+ * fitting, normalized layout round trips, safe insets and refusal of bad input.
+ * @behavior Checks the viewport math on surfaces built from ratios, never from fixed pixel sizes.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_viewport(MoTechConformance *report);
+
+/**
  * Runs everything. Physics, Renderer and Audio run when the engine holds that
  * plugin. Renderer and Audio fall back to the built in software reference, so
  * they never count as skipped. Scene always runs the software reference.

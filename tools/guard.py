@@ -6,6 +6,8 @@ Pure Python 3 standard library. Zero external dependencies. Zero waivers.
 Modes:
   python3 tools/guard.py --check          Verify all guardrails and docs parity.
   python3 tools/guard.py --generate-docs  Regenerate 1:1 docs/Source/ and index blocks.
+  python3 tools/guard.py --game-root DIR  Lint a GameMod repository for bare Hz, tick, pixel
+                                          resolution and aspect numbers.
 """
 
 from __future__ import annotations
@@ -35,10 +37,14 @@ MODULE_DEPS: dict[str, set[str]] = {
     "audio": {"contracts", "core"},
     "physics": {"contracts", "core"},
     "net": {"contracts", "core"},
+    "interp": {"contracts"},
+    "viewport": {"contracts"},
     "conformance": {
         "contracts",
         "core",
         "input",
+        "interp",
+        "viewport",
         "pack",
         "ui",
         "render",
@@ -65,6 +71,8 @@ HEADER_MODULE: dict[str, str] = {
     "motech/audio.h": "audio",
     "motech/physics.h": "physics",
     "motech/net.h": "net",
+    "motech/interp.h": "interp",
+    "motech/viewport.h": "viewport",
     "motech/conformance.h": "conformance",
 }
 
@@ -94,6 +102,9 @@ SOURCE_MODULE: dict[str, str] = {
     "src/net/net.c": "net",
     "src/core/conformance.c": "conformance",
     "src/core/conformance_net.c": "conformance",
+    "src/core/conformance_timing.c": "conformance",
+    "src/interp/interp.c": "interp",
+    "src/viewport/viewport.c": "viewport",
 }
 
 # ============================================================================
@@ -1292,6 +1303,114 @@ def check_public_hygiene(findings: list[Finding]) -> None:
                     )
 
 
+# ============================================================================
+# Generic timing and resolution lint (runs on MoTech and on any GameMod repo)
+# ============================================================================
+
+# A file that owns a rate or a resolution on purpose declares it with this marker in a comment.
+BOUNDARY_MARKER = "motech:cartridge-boundary"
+LINT_EXTENSIONS = {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".inl"}
+LINT_SKIP_DIRS = {"third_party", "vendor", "extern", "external", "node_modules", "transcripts"}
+LINT_FIXTURE_DIRS = {"tests", "test", "fixtures", "fixture"}
+_NUM = r"(?<![\w.])"
+_CLOSE = r"[fFlL]?(?![\w.])"
+_CMP = r"(?:<=|>=|<|>)"
+_CLAMP = r"(?:max|min|clamp\w*|fmaxf?|fminf?)"
+TIMING_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    (
+        "magic.hz",
+        re.compile(_NUM + r"(?:30|60)\.0*" + _CLOSE),
+        "bare tick rate; read the rate from the engine (motech_engine_fixed_hz)",
+    ),
+    (
+        "magic.hz",
+        re.compile(r"\b1000\.0*\s*/\s*60(?:\.0*)?" + _CLOSE),
+        "bare 1000/60 frame time; read the step from the engine (motech_engine_fixed_dt)",
+    ),
+    (
+        "magic.hz",
+        re.compile(_NUM + r"(?:16\.66|33\.33)\d*" + _CLOSE),
+        "bare frame time in milliseconds; read the step from the engine",
+    ),
+    (
+        "magic.hz",
+        re.compile(
+            r"(?i)\b" + _CLAMP + r"\s*\([^;]*retrace|retrace\w*[^;]*\b" + _CLAMP + r"\s*\("
+            r"|\bretrace\w*\s*" + _CMP + r"\s*\d|\d\s*" + _CMP + r"\s*\w*retrace"
+            r"|\bvi_?floor\w*"
+        ),
+        "bare VI retrace floor clamp; pace by engine alpha, never by a retrace count",
+    ),
+    (
+        "magic.resolution",
+        re.compile(_NUM + r"(?:284|222|320|240|480|360|640|1920|1080)(?![\w.])"),
+        "bare pixel resolution; derive sizes from the surface (motech/viewport.h)",
+    ),
+    (
+        "magic.aspect",
+        re.compile(_NUM + r"(?:1\.333|1\.777|2\.666)\d*" + _CLOSE),
+        "bare aspect ratio; derive it with motech_viewport_aspect",
+    ),
+)
+_STRING_RE = re.compile(r'"(?:\\.|[^"\\\n])*"')
+_CHAR_RE = re.compile(r"(?<![0-9A-Za-z_])'(?:\\.|[^'\\\n])+'")
+
+
+def blank_literals(code: str) -> str:
+    """Empty the contents of string and char literals, keeping the length and the lines."""
+    code = _STRING_RE.sub(lambda m: '"' + " " * (len(m.group(0)) - 2) + '"', code)
+    return _CHAR_RE.sub(lambda m: "'" + " " * (len(m.group(0)) - 2) + "'", code)
+
+
+def is_lint_fixture(rel: Path) -> bool:
+    name = rel.name
+    return (
+        any(part in LINT_FIXTURE_DIRS for part in rel.parts[:-1])
+        or name.startswith("test_")
+        or Path(name).stem.endswith(("_test", "_tests"))
+    )
+
+
+def lint_source_files(root: Path) -> list[Path]:
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if not d.startswith(".")
+            and not d.startswith(("build", "cmake-build"))
+            and d not in LINT_SKIP_DIRS
+        )
+        for name in sorted(filenames):
+            if Path(name).suffix in LINT_EXTENSIONS:
+                found.append(Path(dirpath) / name)
+    return found
+
+
+def check_timing_and_resolution(root: Path, findings: list[Finding]) -> int:
+    """Reject bare Hz, tick, retrace, pixel and aspect numbers outside declared boundary files
+    and test fixtures. Returns the number of files scanned."""
+    scanned = 0
+    for path in lint_source_files(root):
+        rel = path.relative_to(root)
+        if is_lint_fixture(rel):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if BOUNDARY_MARKER in text:
+            continue
+        scanned += 1
+        code = blank_literals(strip_c_comments(text))
+        for lineno, line in enumerate(code.splitlines(), 1):
+            for rule, pattern, advice in TIMING_RULES:
+                m = pattern.search(line)
+                if m:
+                    findings.append(
+                        Finding(rule, rel.as_posix(), lineno, f'"{m.group(0).strip()}": {advice}')
+                    )
+                    break
+    return scanned
+
+
 def generate_docs(modules: list[ModuleSpec]) -> None:
     docs_dir = ROOT / "docs"
     expected = render_generated_docs(modules)
@@ -1345,7 +1464,27 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--check", action="store_true", help="Run all hard guardrails")
     group.add_argument("--generate-docs", action="store_true", help="Regenerate 1:1 docs/Source/")
+    group.add_argument(
+        "--game-root",
+        metavar="PATH",
+        help="Run only the generic timing and resolution lint on a GameMod repository",
+    )
     args = parser.parse_args()
+
+    findings: list[Finding] = []
+    if args.game_root is not None:
+        game_root = Path(args.game_root).resolve()
+        if not game_root.is_dir():
+            print(f"guard: --game-root {args.game_root} is not a directory", file=sys.stderr)
+            return 2
+        scanned = check_timing_and_resolution(game_root, findings)
+        if findings:
+            for f in findings:
+                print(f.format(), file=sys.stderr)
+            print(f"guard: {len(findings)} finding(s) failed", file=sys.stderr)
+            return 1
+        print(f"guard: 0 findings ({scanned} files linted for bare timing and resolution numbers)")
+        return 0
 
     modules = discover_modules()
     if args.generate_docs:
@@ -1353,12 +1492,12 @@ def main() -> int:
         print(f"guard: generated {len(modules)} source pages + PointerHazards.md")
         return 0
 
-    findings: list[Finding] = []
     check_module_graph(findings)
     check_c23_safety_and_hygiene(findings)
     check_docblock_coverage(findings)
     check_docs_and_parity(modules, findings)
     check_public_hygiene(findings)
+    check_timing_and_resolution(ROOT, findings)
 
     if findings:
         for f in findings:

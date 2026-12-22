@@ -21,6 +21,7 @@
     * [config](src/core/config.md)
     * [conformance](src/core/conformance.md)
     * [conformance_net](src/core/conformance_net.md)
+    * [conformance_timing](src/core/conformance_timing.md)
     * [console](src/core/console.md)
     * [cvar](src/core/cvar.md)
     * [engine](src/core/engine.md)
@@ -28,6 +29,8 @@
     * [plugin](src/core/plugin.md)
   * input
     * [input](src/input/input.md)
+  * interp
+    * [interp](src/interp/interp.md)
   * net
     * [net](src/net/net.md)
   * pack
@@ -41,4 +44,6 @@
     * [scene](src/render/scene.md)
   * ui
     * [ui](src/ui/ui.md)
+  * viewport
+    * [viewport](src/viewport/viewport.md)
 <!-- motech:modules:end -->

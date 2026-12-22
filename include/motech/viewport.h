@@ -1,0 +1,125 @@
+#ifndef MOTECH_VIEWPORT_H
+#define MOTECH_VIEWPORT_H
+
+#include "motech/status.h"
+
+/**
+ * @module Generic normalized layout, aspect derivation and safe inset math for any surface size.
+ */
+
+/**
+ * A rectangle in surface units.
+ * @behavior Holds the origin x, y and the size w, h as floats.
+ * @invariant A value is a plain copy with no hidden state.
+ */
+typedef struct MoTechViewportRect {
+    float x, y, w, h;
+} MoTechViewportRect;
+
+/**
+ * A rectangle in normalized units, where 0 to 1 spans the whole surface on each axis.
+ * @behavior Holds the origin x, y and the size w, h as fractions of the surface.
+ * @invariant A value is a plain copy with no hidden state.
+ */
+typedef struct MoTechNormRect {
+    float x, y, w, h;
+} MoTechNormRect;
+
+/**
+ * Border widths as fractions of the surface: left and right of the width, top and bottom of the height.
+ * @behavior Holds the four normalized insets.
+ * @invariant A value is a plain copy with no hidden state.
+ */
+typedef struct MoTechNormInsets {
+    float left, top, right, bottom;
+} MoTechNormInsets;
+
+/**
+ * The orientation of a surface.
+ * @behavior Names whether a surface is wider than tall, taller than wide or square.
+ * @invariant MOTECH_VIEWPORT_LANDSCAPE is 0.
+ */
+typedef enum MoTechViewportOrientation {
+    MOTECH_VIEWPORT_LANDSCAPE = 0,
+    MOTECH_VIEWPORT_PORTRAIT,
+    MOTECH_VIEWPORT_SQUARE
+} MoTechViewportOrientation;
+
+#define MOTECH_VIEWPORT_MAX_SAFE_PERCENT 15.0f
+
+/**
+ * Aspect of a surface.
+ * @behavior Writes width divided by height.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a size that is not finite
+ * and positive, or a null out.
+ */
+int motech_viewport_aspect(float width, float height, float *out);
+/**
+ * Orientation of a surface.
+ * @behavior Writes landscape, portrait or square from the size.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a size that is not finite
+ * and positive, or a null out.
+ */
+int motech_viewport_orientation(float width, float height, MoTechViewportOrientation *out);
+/**
+ * Derives a width from a height and an aspect.
+ * @behavior Writes height times aspect.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged when an input is not finite and
+ * positive, or out is null.
+ */
+int motech_viewport_width_for(float height, float aspect, float *out);
+/**
+ * Derives a height from a width and an aspect.
+ * @behavior Writes width divided by aspect.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged when an input is not finite and
+ * positive, or out is null.
+ */
+int motech_viewport_height_for(float width, float aspect, float *out);
+/**
+ * The unit of a surface, the length of its shorter side, so one layout reads the same in
+ * landscape and portrait.
+ * @behavior Writes the smaller of width and height.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a size that is not finite
+ * and positive, or a null out.
+ */
+int motech_viewport_unit(float width, float height, float *out);
+/**
+ * Fits the largest rectangle of a given aspect inside a surface, centered, so the rest is a
+ * letterbox or pillarbox.
+ * @behavior Writes the fitted rectangle in surface units.
+ * @invariant The rectangle lies inside the surface and keeps the requested aspect. Returns
+ * MOTECH_ERR_INVALID and leaves out unchanged for an input that is not finite and positive.
+ */
+int motech_viewport_fit(float width, float height, float aspect, MoTechViewportRect *out);
+/**
+ * Turns a normalized rectangle into surface units.
+ * @behavior Scales x and w by the width and y and h by the height.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, a non finite or
+ * negative sized rectangle, or a rectangle that leaves the 0 to 1 range.
+ */
+int motech_viewport_resolve(float width, float height, MoTechNormRect norm, MoTechViewportRect *out);
+/**
+ * Turns a rectangle in surface units into a normalized one.
+ * @behavior Divides x and w by the width and y and h by the height.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, a non finite or
+ * negative sized rectangle, or a rectangle that leaves the surface.
+ */
+int motech_viewport_normalize(float width, float height, MoTechViewportRect rect,
+                              MoTechNormRect *out);
+/**
+ * Safe inset of a surface: percent of each dimension cut from every side.
+ * @behavior Writes the same normalized fraction on all four sides.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a percent below 0 or above
+ * MOTECH_VIEWPORT_MAX_SAFE_PERCENT. The percent is never clamped.
+ */
+int motech_viewport_safe_insets(float percent, MoTechNormInsets *out);
+/**
+ * Applies normalized insets to a surface.
+ * @behavior Writes the rectangle left inside the insets, in surface units.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, an inset below
+ * 0, or insets that leave no area on either axis.
+ */
+int motech_viewport_inset(float width, float height, MoTechNormInsets insets,
+                          MoTechViewportRect *out);
+
+#endif

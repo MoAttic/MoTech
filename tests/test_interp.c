@@ -1,0 +1,119 @@
+#include "check.h"
+#include "motech/interp.h"
+
+constexpr double PI = 3.14159265358979323846;
+
+static void test_alpha(void) {
+    CHECK(motech_interp_alpha_valid(0.0));
+    CHECK(motech_interp_alpha_valid(1.0));
+    CHECK(motech_interp_alpha_valid(0.5));
+    CHECK(!motech_interp_alpha_valid(-0.001));
+    CHECK(!motech_interp_alpha_valid(1.001));
+    CHECK(!motech_interp_alpha_valid((double)NAN));
+    CHECK(!motech_interp_alpha_valid((double)INFINITY));
+}
+
+static void test_scalar(void) {
+    float out = 99.0f;
+    CHECK_EQ(motech_interp_scalar(2.0f, 10.0f, 0.0, &out), MOTECH_OK);
+    CHECK_EQ(out, 2.0f);
+    CHECK_EQ(motech_interp_scalar(2.0f, 10.0f, 1.0, &out), MOTECH_OK);
+    CHECK_EQ(out, 10.0f);
+    CHECK_EQ(motech_interp_scalar(2.0f, 10.0f, 0.25, &out), MOTECH_OK);
+    CHECK_NEAR(out, 4.0, 1e-6);
+    out = 99.0f;
+    CHECK_EQ(motech_interp_scalar(2.0f, 10.0f, 1.5, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_scalar(2.0f, 10.0f, -0.1, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_scalar((float)NAN, 10.0f, 0.5, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_scalar(2.0f, 10.0f, 0.5, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(out, 99.0f);
+}
+
+static void test_vec(void) {
+    MoTechVec3 out = motech_vec3(9, 9, 9);
+    CHECK_EQ(motech_interp_vec3(motech_vec3(0, 10, -4), motech_vec3(10, 20, 4), 0.5, &out),
+             MOTECH_OK);
+    CHECK_NEAR(out.x, 5.0, 1e-6);
+    CHECK_NEAR(out.y, 15.0, 1e-6);
+    CHECK_NEAR(out.z, 0.0, 1e-6);
+    CHECK_EQ(motech_interp_vec3(motech_vec3(0, 0, (float)NAN), motech_vec3(0, 0, 0), 0.5, &out),
+             MOTECH_ERR_INVALID);
+    CHECK_NEAR(out.x, 5.0, 1e-6);
+
+    MoTechInterpVec2 v2 = {9, 9};
+    CHECK_EQ(motech_interp_vec2((MoTechInterpVec2){0, 4}, (MoTechInterpVec2){8, 0}, 0.5, &v2),
+             MOTECH_OK);
+    CHECK_NEAR(v2.x, 4.0, 1e-6);
+    CHECK_NEAR(v2.y, 2.0, 1e-6);
+    CHECK_EQ(motech_interp_vec2(v2, v2, 2.0, &v2), MOTECH_ERR_INVALID);
+}
+
+static void test_angle(void) {
+    float out = 0.0f;
+    CHECK_EQ(motech_interp_wrap_angle((float)(3.0 * PI), &out), MOTECH_OK);
+    CHECK_NEAR(fabs((double)out), PI, 1e-5);
+    CHECK_EQ(motech_interp_wrap_angle(0.5f, &out), MOTECH_OK);
+    CHECK_NEAR(out, 0.5, 1e-6);
+    CHECK_EQ(motech_interp_wrap_angle((float)INFINITY, &out), MOTECH_ERR_INVALID);
+
+    /* the shortest arc crosses the wrap point instead of spinning the long way */
+    float prev = (float)(PI - 0.1);
+    float curr = (float)(-PI + 0.1);
+    CHECK_EQ(motech_interp_angle(prev, curr, 0.5, &out), MOTECH_OK);
+    CHECK_NEAR(fabs((double)out), PI, 1e-4);
+    CHECK_EQ(motech_interp_angle(prev, curr, 0.0, &out), MOTECH_OK);
+    CHECK_NEAR(out, prev, 1e-5);
+    CHECK_EQ(motech_interp_angle(prev, curr, 1.0, &out), MOTECH_OK);
+    CHECK_NEAR(out, curr, 1e-5);
+    CHECK_EQ(motech_interp_angle(0.0f, 1.0f, 0.5, &out), MOTECH_OK);
+    CHECK_NEAR(out, 0.5, 1e-6);
+    CHECK_EQ(motech_interp_angle(0.0f, 1.0f, 1.5, &out), MOTECH_ERR_INVALID);
+}
+
+static void test_transform(void) {
+    MoTechInterpTransform a = {motech_vec3(0, 0, 0), (float)(PI - 0.2), motech_vec3(1, 1, 1)};
+    MoTechInterpTransform b = {motech_vec3(10, 0, 0), (float)(-PI + 0.2), motech_vec3(3, 1, 1)};
+    MoTechInterpTransform out;
+    CHECK_EQ(motech_interp_transform(&a, &b, 0.5, &out), MOTECH_OK);
+    CHECK_NEAR(out.position.x, 5.0, 1e-5);
+    CHECK_NEAR(out.scale.x, 2.0, 1e-5);
+    CHECK_NEAR(fabs((double)out.yaw), PI, 1e-4);
+    CHECK_EQ(motech_interp_transform(&a, &b, 2.0, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_transform(nullptr, &b, 0.5, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_transform(&a, &b, 0.5, nullptr), MOTECH_ERR_INVALID);
+    /* a refused call leaves the output untouched */
+    MoTechInterpTransform keep = a;
+    CHECK_EQ(motech_interp_transform(&a, &b, -1.0, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(keep.position.x, a.position.x);
+}
+
+static void test_progress(void) {
+    float out = 0.0f;
+    CHECK_EQ(motech_interp_progress(10.0f, 20.0f, 15.0f, &out), MOTECH_OK);
+    CHECK_NEAR(out, 0.5, 1e-6);
+    CHECK_EQ(motech_interp_progress(20.0f, 10.0f, 15.0f, &out), MOTECH_OK);
+    CHECK_NEAR(out, 0.5, 1e-6);
+    CHECK_EQ(motech_interp_progress(10.0f, 10.0f, 10.0f, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_progress(10.0f, 20.0f, 25.0f, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_progress(10.0f, 20.0f, 5.0f, &out), MOTECH_ERR_INVALID);
+    MoTechInterpVec2 p = {0, 0};
+    CHECK_EQ(motech_interp_progress2((MoTechInterpVec2){0, 0}, (MoTechInterpVec2){4, 8},
+                                     (MoTechInterpVec2){1, 4}, &p),
+             MOTECH_OK);
+    CHECK_NEAR(p.x, 0.25, 1e-6);
+    CHECK_NEAR(p.y, 0.5, 1e-6);
+    CHECK_EQ(motech_interp_progress2((MoTechInterpVec2){0, 0}, (MoTechInterpVec2){4, 8},
+                                     (MoTechInterpVec2){5, 4}, &p),
+             MOTECH_ERR_INVALID);
+}
+
+int main(void) {
+    test_begin();
+    test_alpha();
+    test_scalar();
+    test_vec();
+    test_angle();
+    test_transform();
+    test_progress();
+    return test_finish();
+}

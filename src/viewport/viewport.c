@@ -1,0 +1,122 @@
+#include "motech/viewport.h"
+
+#include <math.h>
+
+constexpr float SLACK = 1e-5f;
+
+static bool positive(float v) {
+    return isfinite(v) && v > 0.0f;
+}
+
+static bool size_ok(float width, float height) {
+    return positive(width) && positive(height);
+}
+
+int motech_viewport_aspect(float width, float height, float *out) {
+    if (!out || !size_ok(width, height)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = width / height;
+    return MOTECH_OK;
+}
+
+int motech_viewport_orientation(float width, float height, MoTechViewportOrientation *out) {
+    if (!out || !size_ok(width, height)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (width > height) {
+        *out = MOTECH_VIEWPORT_LANDSCAPE;
+    } else if (width < height) {
+        *out = MOTECH_VIEWPORT_PORTRAIT;
+    } else {
+        *out = MOTECH_VIEWPORT_SQUARE;
+    }
+    return MOTECH_OK;
+}
+
+int motech_viewport_width_for(float height, float aspect, float *out) {
+    if (!out || !size_ok(height, aspect)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = height * aspect;
+    return MOTECH_OK;
+}
+
+int motech_viewport_height_for(float width, float aspect, float *out) {
+    if (!out || !size_ok(width, aspect)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = width / aspect;
+    return MOTECH_OK;
+}
+
+int motech_viewport_unit(float width, float height, float *out) {
+    if (!out || !size_ok(width, height)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = width < height ? width : height;
+    return MOTECH_OK;
+}
+
+int motech_viewport_fit(float width, float height, float aspect, MoTechViewportRect *out) {
+    if (!out || !size_ok(width, height) || !positive(aspect)) {
+        return MOTECH_ERR_INVALID;
+    }
+    float w = width;
+    float h = height;
+    if (width / height > aspect) {
+        w = height * aspect; /* surface is wider: pillarbox */
+    } else {
+        h = width / aspect; /* surface is taller or equal: letterbox */
+    }
+    *out = (MoTechViewportRect){(width - w) * 0.5f, (height - h) * 0.5f, w, h};
+    return MOTECH_OK;
+}
+
+static bool rect_finite(float x, float y, float w, float h) {
+    return isfinite(x) && isfinite(y) && isfinite(w) && isfinite(h) && w >= 0.0f && h >= 0.0f;
+}
+
+int motech_viewport_resolve(float width, float height, MoTechNormRect norm, MoTechViewportRect *out) {
+    if (!out || !size_ok(width, height) || !rect_finite(norm.x, norm.y, norm.w, norm.h) ||
+        norm.x < 0.0f || norm.y < 0.0f || norm.x + norm.w > 1.0f + SLACK ||
+        norm.y + norm.h > 1.0f + SLACK) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = (MoTechViewportRect){norm.x * width, norm.y * height, norm.w * width, norm.h * height};
+    return MOTECH_OK;
+}
+
+int motech_viewport_normalize(float width, float height, MoTechViewportRect rect,
+                              MoTechNormRect *out) {
+    if (!out || !size_ok(width, height) || !rect_finite(rect.x, rect.y, rect.w, rect.h) ||
+        rect.x < 0.0f || rect.y < 0.0f || rect.x + rect.w > width * (1.0f + SLACK) ||
+        rect.y + rect.h > height * (1.0f + SLACK)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = (MoTechNormRect){rect.x / width, rect.y / height, rect.w / width, rect.h / height};
+    return MOTECH_OK;
+}
+
+int motech_viewport_safe_insets(float percent, MoTechNormInsets *out) {
+    if (!out || !isfinite(percent) || percent < 0.0f || percent > MOTECH_VIEWPORT_MAX_SAFE_PERCENT) {
+        return MOTECH_ERR_INVALID;
+    }
+    float f = percent * 0.01f;
+    *out = (MoTechNormInsets){f, f, f, f};
+    return MOTECH_OK;
+}
+
+int motech_viewport_inset(float width, float height, MoTechNormInsets insets,
+                          MoTechViewportRect *out) {
+    if (!out || !size_ok(width, height) || !isfinite(insets.left) || !isfinite(insets.top) ||
+        !isfinite(insets.right) || !isfinite(insets.bottom) || insets.left < 0.0f ||
+        insets.top < 0.0f || insets.right < 0.0f || insets.bottom < 0.0f ||
+        insets.left + insets.right >= 1.0f || insets.top + insets.bottom >= 1.0f) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = (MoTechViewportRect){insets.left * width, insets.top * height,
+                                (1.0f - insets.left - insets.right) * width,
+                                (1.0f - insets.top - insets.bottom) * height};
+    return MOTECH_OK;
+}

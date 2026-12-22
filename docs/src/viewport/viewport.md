@@ -1,0 +1,38 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](../ui/ui.md) | [Up](../../Home.md) | Next
+
+# viewport
+
+Generic normalized layout, aspect derivation and safe inset math for any surface size.
+
+- Module: `viewport`
+- Header: `include/motech/viewport.h`
+- Source: `src/viewport/viewport.c`
+
+## Types
+
+- `MoTechViewportRect`: Holds the origin x, y and the size w, h as floats.
+- `MoTechNormRect`: Holds the origin x, y and the size w, h as fractions of the surface.
+- `MoTechNormInsets`: Holds the four normalized insets.
+- `MoTechViewportOrientation`: Names whether a surface is wider than tall, taller than wide or square.
+
+## Functions
+
+- `motech_viewport_aspect`: Writes width divided by height.
+- `motech_viewport_orientation`: Writes landscape, portrait or square from the size.
+- `motech_viewport_width_for`: Writes height times aspect.
+- `motech_viewport_height_for`: Writes width divided by aspect.
+- `motech_viewport_unit`: Writes the smaller of width and height.
+- `motech_viewport_fit`: Writes the fitted rectangle in surface units.
+- `motech_viewport_resolve`: Scales x and w by the width and y and h by the height.
+- `motech_viewport_normalize`: Divides x and w by the width and y and h by the height.
+- `motech_viewport_safe_insets`: Writes the same normalized fraction on all four sides.
+- `motech_viewport_inset`: Writes the rectangle left inside the insets, in surface units.
+
+---
+
+## Related
+
+- Module: `viewport`
+- Uses: [status](../../include/motech/status.md)
+- Used By: [conformance_timing](../core/conformance_timing.md)

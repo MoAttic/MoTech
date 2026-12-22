@@ -328,18 +328,18 @@ int motech_conformance_ui(MoTechConformance *r) {
     EXPECT(r, rect_is(cells[4], 10, 10, 80, 80));
     EXPECT(r, rect_is(cells[8], 90, 90, 10, 10));
 
-    EXPECT(r, rect_is(motech_ui_safe_rect(1920, 1080, 5), 96, 54, 1728, 972));
+    EXPECT(r, rect_is(motech_ui_safe_rect(2000, 1000, 5), 100, 50, 1800, 900));
     EXPECT(r, rect_is(motech_ui_safe_rect(100, 100, 50), 15, 15, 70, 70)); /* clamped to 15 */
 
     MoTechUiLayout layout;
-    motech_ui_layout_compute(&layout, 1920, 1080, 5, 0);
+    motech_ui_layout_compute(&layout, 2000, 1000, 5, 0);
     MoTechRect tl = motech_ui_anchor_rect(&layout, MOTECH_ANCHOR_TOP_LEFT, 100, 20, 0, 0);
     EXPECT(r, rect_is(tl, layout.safe.x, layout.safe.y, 100, 20));
     MoTechRect br = motech_ui_anchor_rect(&layout, MOTECH_ANCHOR_BOTTOM_RIGHT, 100, 20, 0, 0);
     EXPECT(r, near_eq(br.x + br.w, layout.safe.x + layout.safe.w, 1e-3f));
     EXPECT(r, near_eq(br.y + br.h, layout.safe.y + layout.safe.h, 1e-3f));
-    motech_ui_layout_compute(&layout, 3440, 1080, 5, 16.0f / 9.0f);
-    EXPECT(r, layout.center.w <= 1080.0f * 16.0f / 9.0f + 1e-2f);
+    motech_ui_layout_compute(&layout, 3400, 1000, 5, 16.0f / 9.0f);
+    EXPECT(r, layout.center.w <= 1000.0f * 16.0f / 9.0f + 1e-2f);
 
     /* transitions do not depend on the refresh rate */
     float one = motech_ui_approach(0.0f, 1.0f, 4.0f, 0.5);
@@ -1014,5 +1014,7 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
         motech_soft_scene_destroy(scene);
     }
     (void)motech_conformance_config(r, engine);
+    (void)motech_conformance_timing(r, engine);
+    (void)motech_conformance_viewport(r);
     return verdict(r);
 }
