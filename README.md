@@ -1,6 +1,6 @@
 # MoTech
 
-MoTech is a shape forcing micro game engine framework in the direction of Quake and GoldSrc.
+MoTech is a shape forcing micro game engine framework.
 
 ## Features
 
