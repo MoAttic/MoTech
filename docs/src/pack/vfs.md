@@ -55,4 +55,4 @@ The canonical editable pack layout and the layered virtual file system.
 
 - Module: `pack`
 - Uses: [status](../../include/motech/status.md), [fs](../core/fs.md)
-- Used By: [conformance](../core/conformance.md), [engine](../core/engine.md), [manifest](manifest.md), [validate](validate.md)
+- Used By: [conformance](../core/conformance.md), [engine](../core/engine.md), [catalog](catalog.md), [manifest](manifest.md), [validate](validate.md)

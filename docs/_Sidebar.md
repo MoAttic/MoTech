@@ -34,6 +34,7 @@
   * net
     * [net](src/net/net.md)
   * pack
+    * [catalog](src/pack/catalog.md)
     * [manifest](src/pack/manifest.md)
     * [validate](src/pack/validate.md)
     * [vfs](src/pack/vfs.md)

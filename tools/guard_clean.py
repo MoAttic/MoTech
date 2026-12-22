@@ -146,6 +146,7 @@ class CFile:
     code: str
     functions: list[CFunction] = field(default_factory=list)
     aggregates: list[CAggregate] = field(default_factory=list)
+    declared_docs: set[str] = field(default_factory=set)
 
 
 def count_params(header: str) -> int:
@@ -341,7 +342,7 @@ def judge_docblocks(cf: CFile) -> list[Violation]:
     found = [
         Violation("clean.undocumented", cf.rel, fn.line, f'function "{fn.name}" has no docblock')
         for fn in cf.functions
-        if not fn.documented
+        if not fn.documented and fn.name not in cf.declared_docs
     ]
     found.extend(
         Violation("clean.undocumented", cf.rel, ag.line, f'{ag.kind} "{ag.name or "(anonymous)"}" has no docblock')
@@ -378,17 +379,34 @@ def c_files(root: Path) -> list[Path]:
     return found
 
 
+def documented_prototypes(root: Path) -> set[str]:
+    """Names of functions whose public header prototype carries a docblock."""
+    names: set[str] = set()
+    for path in c_files(root / "include"):
+        raw = path.read_text(encoding="utf-8", errors="ignore")
+        for block in re.finditer(r"/\*\*.*?\*/", raw, re.S):
+            rest = raw[block.end() :]
+            end = min((i for i in (rest.find(";"), rest.find("{")) if i >= 0), default=-1)
+            decl = rest[:end] if end >= 0 else ""
+            if "(" in decl and not decl.lstrip().startswith(("typedef", "#")):
+                names.add(function_name(decl))
+    names.discard("")
+    return names
+
+
 def check_clean_code(root: Path) -> tuple[list[Violation], int]:
     """Run every registered rule over the library sources under root/src.
 
     Returns the violations and the number of functions judged."""
     found: list[Violation] = []
     judged = 0
+    declared = documented_prototypes(root)
     for path in c_files(root / "src"):
         rel = path.relative_to(root)
         if is_fixture(rel):
             continue
         parsed = parse_c(rel.as_posix(), path.read_text(encoding="utf-8", errors="ignore"))
+        parsed.declared_docs = declared
         judged += len(parsed.functions)
         for rule in REGISTRY:
             found.extend(rule.judge(parsed))

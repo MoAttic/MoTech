@@ -6,6 +6,7 @@ Run with: python3 -I tools/test_guard.py
 
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import guard  # noqa: E402
+import guard_clean  # noqa: E402
 
 
 def lint(files: dict[str, str]) -> list[guard.Finding]:
@@ -142,6 +144,66 @@ class Exemptions(unittest.TestCase):
 
     def test_non_c_files_are_skipped(self) -> None:
         self.assertEqual(rules("1920 60.0", "docs/readme.md"), [])
+
+
+def clean(code: str, header: str = "") -> list[str]:
+    parsed = guard_clean.parse_c("src/a.c", code)
+    parsed.declared_docs = {m.group(1) for m in re.finditer(r"(\w+)\(", header)}
+    found: list[guard_clean.Violation] = []
+    for rule in guard_clean.REGISTRY:
+        found.extend(rule.judge(parsed))
+    return sorted(v.rule for v in found)
+
+
+DOC = "/** Does a thing. */\n"
+
+
+class CleanCodeRules(unittest.TestCase):
+    def test_small_documented_function_is_clean(self) -> None:
+        self.assertEqual(clean(DOC + "int f(int a) {\n    return a;\n}\n"), [])
+
+    def test_undocumented_function_and_struct(self) -> None:
+        self.assertEqual(clean("int f(void) {\n    return 1;\n}\n"), ["clean.undocumented"])
+        self.assertEqual(clean("struct S {\n    int a;\n};\n"), ["clean.undocumented"])
+        self.assertEqual(clean(DOC + "struct S {\n    int a;\n};\n"), [])
+
+    def test_prototype_docblock_in_a_header_counts(self) -> None:
+        code = "int f(void) {\n    return 1;\n}\n"
+        self.assertEqual(clean(code, "int f(void);"), [])
+
+    def test_parameter_limit(self) -> None:
+        self.assertEqual(clean(DOC + "void f(int a, int b, int c, int d, int e) {\n}\n"), [])
+        self.assertEqual(clean(DOC + "void f(int a, int b, int c, int d, int e, int g) {\n}\n"), ["clean.parameters"])
+
+    def test_function_length_limit(self) -> None:
+        body = "    a++;\n" * 59
+        self.assertEqual(clean(DOC + "void f(int a) {\n" + body + "}\n"), ["clean.function-length"])
+
+    def test_complexity_and_nesting_limits(self) -> None:
+        branches = "".join(f"    if (a == {i}) {{\n        a++;\n    }}\n" for i in range(15))
+        self.assertEqual(clean(DOC + "void f(int a) {\n" + branches + "}\n"), ["clean.complexity"])
+        deep = "if (a) {\n" * 5 + "a++;\n" + "}\n" * 5
+        self.assertEqual(clean(DOC + "void f(int a) {\n" + deep + "}\n"), ["clean.nesting"])
+
+    def test_repeated_literals(self) -> None:
+        code = DOC + 'void f(void) {\n    g("hello");\n    g("hello");\n    g("hello");\n}\n'
+        self.assertEqual(clean(code), ["clean.repeated-literal"])
+        self.assertEqual(clean(DOC + 'void f(void) {\n    g("hello");\n    g("hello");\n}\n'), [])
+
+    def test_comments_and_literals_do_not_count(self) -> None:
+        code = DOC + 'void f(void) {\n    g("if (a) { while && ||");\n    /* if for while */\n}\n'
+        self.assertEqual(clean(code), [])
+
+    def test_duplicate_rule_id_fails_fast(self) -> None:
+        with self.assertRaises(ValueError):
+            guard_clean.register_rule("clean.function-size", lambda cf: [])
+
+    def test_baseline_only_shrinks(self) -> None:
+        v = guard_clean.Violation("clean.complexity", "src/a.c", 1, "x")
+        self.assertEqual(guard_clean.apply_baseline([v], {("clean.complexity", "src/a.c"): 1}), [])
+        self.assertEqual(len(guard_clean.apply_baseline([v], {})), 1)
+        stale = guard_clean.apply_baseline([], {("clean.complexity", "src/a.c"): 1})
+        self.assertEqual([s.rule for s in stale], ["clean.baseline-stale"])
 
 
 class MotechItself(unittest.TestCase):

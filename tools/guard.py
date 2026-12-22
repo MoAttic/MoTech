@@ -19,8 +19,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import guard_clean
-from guard_clean import blank_literals, strip_c_comments
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # isolated mode drops the script folder
+import guard_clean  # noqa: E402
+from guard_clean import blank_literals, strip_c_comments  # noqa: E402
 
 ROOT =Path(__file__).resolve().parent.parent
 
@@ -68,6 +69,7 @@ HEADER_MODULE: dict[str, str] = {
     "motech/engine.h": "core",
     "motech/input.h": "input",
     "motech/pack.h": "pack",
+    "motech/catalog.h": "pack",
     "motech/ui.h": "ui",
     "motech/font.h": "ui",
     "motech/render.h": "render",
@@ -97,6 +99,7 @@ SOURCE_MODULE: dict[str, str] = {
     "src/input/input.c": "input",
     "src/pack/validate.c": "pack",
     "src/pack/vfs.c": "pack",
+    "src/pack/catalog.c": "pack",
     "src/pack/manifest.c": "pack",
     "src/ui/ui.c": "ui",
     "src/ui/font.c": "ui",

@@ -27,4 +27,4 @@ The file system seam. Every disk access of the engine goes through one table.
 
 - Module: `contracts`
 - Uses: [status](../../include/motech/status.md)
-- Used By: [config](config.md), [conformance](conformance.md), [engine](engine.md), [vfs](../pack/vfs.md)
+- Used By: [config](config.md), [conformance](conformance.md), [engine](engine.md), [catalog](../pack/catalog.md), [vfs](../pack/vfs.md)
