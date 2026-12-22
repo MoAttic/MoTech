@@ -74,9 +74,16 @@ static void test_names_and_paths(void) {
     CHECK(!motech_pack_path_valid("images/a b.png"));
 
     CHECK_EQ(motech_pack_classify("images/a.png"), MOTECH_ASSET_IMAGE);
+    CHECK_EQ(motech_pack_classify("images/world/index.txt"), MOTECH_ASSET_TEXT);
     CHECK_EQ(motech_pack_classify("audio/x/y.wav"), MOTECH_ASSET_SOUND);
     CHECK_EQ(motech_pack_classify("music/t.mid"), MOTECH_ASSET_MUSIC);
+    CHECK_EQ(motech_pack_classify("audio/music/0050.mid"), MOTECH_ASSET_MUSIC);
     CHECK_EQ(motech_pack_classify("data/c.json"), MOTECH_ASSET_DATA);
+    CHECK_EQ(motech_pack_classify("levels/0000/level.json"), MOTECH_ASSET_DATA);
+    CHECK_EQ(motech_pack_classify("data/index.txt"), MOTECH_ASSET_TEXT);
+    CHECK_EQ(motech_pack_classify("data/world/levels_index.bin"), MOTECH_ASSET_BINARY);
+    CHECK_EQ(motech_pack_classify("levels/0000/collision.bin"), MOTECH_ASSET_BINARY);
+    CHECK_EQ(motech_pack_classify("levels/0000/level.glb"), MOTECH_ASSET_MODEL);
     CHECK_EQ(motech_pack_classify("images/a.wav"), MOTECH_ASSET_UNKNOWN);
     CHECK_EQ(motech_pack_classify("sounds/a.wav"), MOTECH_ASSET_UNKNOWN);
     CHECK_EQ(motech_pack_classify("images/.png"), MOTECH_ASSET_UNKNOWN);
@@ -86,8 +93,12 @@ static void test_names_and_paths(void) {
     CHECK_STR(motech_pack_asset_dir(MOTECH_ASSET_SOUND), "audio");
     CHECK_STR(motech_pack_asset_dir(MOTECH_ASSET_MUSIC), "music");
     CHECK_STR(motech_pack_asset_dir(MOTECH_ASSET_DATA), "data");
+    CHECK_STR(motech_pack_asset_dir(MOTECH_ASSET_TEXT), "images");
+    CHECK_STR(motech_pack_asset_dir(MOTECH_ASSET_BINARY), "data");
     CHECK(motech_pack_asset_dir(MOTECH_ASSET_UNKNOWN) == nullptr);
     CHECK_EQ(motech_pack_validate_path("images/a.png"), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_path("levels/0000/level.json"), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_path("levels/0000/collision.bin"), MOTECH_OK);
     CHECK_EQ(motech_pack_validate_path("misc/a.bin"), MOTECH_ERR_FORMAT);
 }
 
@@ -152,6 +163,13 @@ static void test_content(void) {
     mid[7] = 7;
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, mid, sizeof(mid)), MOTECH_ERR_FORMAT);
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, mid, 4), MOTECH_ERR_FORMAT);
+
+    const char *txt = "0001 images/world/0001.png\n";
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_TEXT, txt, strlen(txt)), MOTECH_OK);
+    const char nul_txt[4] = {'a', 0, 'b', '\n'};
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_TEXT, nul_txt, sizeof(nul_txt)),
+             MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_BINARY, nul_txt, sizeof(nul_txt)), MOTECH_OK);
 
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_UNKNOWN, mid, sizeof(mid)), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_DATA, nullptr, 0), MOTECH_ERR_INVALID);

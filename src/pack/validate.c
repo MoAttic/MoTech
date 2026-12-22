@@ -13,10 +13,17 @@ static const struct {
     const char *ext;
 } kLayout[] = {
     {MOTECH_ASSET_IMAGE, "images", ".png"},
+    {MOTECH_ASSET_TEXT, "images", ".txt"},
     {MOTECH_ASSET_SOUND, "audio", ".wav"},
     {MOTECH_ASSET_MUSIC, "music", ".mid"},
+    {MOTECH_ASSET_MUSIC, "audio", ".mid"},
     {MOTECH_ASSET_DATA, "data", ".json"},
+    {MOTECH_ASSET_DATA, "levels", ".json"},
+    {MOTECH_ASSET_TEXT, "data", ".txt"},
+    {MOTECH_ASSET_BINARY, "data", ".bin"},
+    {MOTECH_ASSET_BINARY, "levels", ".bin"},
     {MOTECH_ASSET_MODEL, "models", ".glb"},
+    {MOTECH_ASSET_MODEL, "levels", ".glb"},
 };
 
 static int name_char(char c) {
@@ -286,6 +293,10 @@ static int check_json(const unsigned char *d, size_t n) {
     return j.p == j.end ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
+static int check_text(const unsigned char *d, size_t n) {
+    return memchr(d, 0, n) == nullptr ? MOTECH_OK : MOTECH_ERR_FORMAT;
+}
+
 int motech_pack_validate_data(MoTechAssetKind kind, const void *data, size_t size) {
     if (!data) {
         return MOTECH_ERR_INVALID;
@@ -302,6 +313,10 @@ int motech_pack_validate_data(MoTechAssetKind kind, const void *data, size_t siz
         return check_json(d, size);
     case MOTECH_ASSET_MODEL:
         return check_glb(d, size);
+    case MOTECH_ASSET_TEXT:
+        return check_text(d, size);
+    case MOTECH_ASSET_BINARY:
+        return MOTECH_OK;
     default:
         return MOTECH_ERR_INVALID;
     }

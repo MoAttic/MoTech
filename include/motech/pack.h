@@ -30,7 +30,9 @@ typedef enum MoTechAssetKind {
     MOTECH_ASSET_SOUND,
     MOTECH_ASSET_MUSIC,
     MOTECH_ASSET_DATA,
-    MOTECH_ASSET_MODEL /* glb files in the models folder */
+    MOTECH_ASSET_MODEL,  /* glb files in the models or levels folder */
+    MOTECH_ASSET_TEXT,   /* utf-8 text index files in images or data */
+    MOTECH_ASSET_BINARY  /* binary table or level section files in data or levels */
 } MoTechAssetKind;
 
 /**
