@@ -1,0 +1,47 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](CoreCvar) | [Up](Home) | [Next](CoreFs)
+
+# CoreEngine
+
+The engine core: host services for plugins, GameMod contract, boot and the fixed loop.
+
+- Tier: `Tier 1`
+- Header: `include/motech/engine.h`
+- Source: `src/core/engine.c`
+
+## Types
+
+- `MoTechLogLevel`: Orders log messages from debug to error.
+- `MoTechHost`: Offers log, cvar, command, clock, pack and plugin query services to a plugin.
+- `MoTechGameModApi`: Lets a game run inside the engine through five callbacks.
+- `MoTechEngineConfig`: Sets the simulation rate, the step cap, the clock, the log sink and the config folder.
+- `MoTechEngine`: Owns the plugin registry, the cvars, the console, the config and the fixed loop.
+
+## Functions
+
+- `motech_engine_create`: Returns a new engine, or nullptr on failure.
+- `motech_engine_destroy`: Frees the engine and everything it owns.
+- `motech_engine_host`: Returns the services lent to plugins.
+- `motech_engine_plugins`: Returns the registry that holds the plugins.
+- `motech_engine_cvars`: Returns the registry that holds the cvars.
+- `motech_engine_console`: Returns the console that runs commands.
+- `motech_engine_config`: Returns the config that saves and loads archived cvars and binds.
+- `motech_engine_fs`: Returns the table used for every disk access of the engine.
+- `motech_engine_register_plugin`: Stores the plugin in the registry of the engine.
+- `motech_engine_boot`: Boots the engine and the GameMod, or refuses with a status and a message.
+- `motech_engine_contract_error`: Returns the message of the last refusal, or "" when none happened.
+- `motech_engine_shutdown`: Runs shutdown of the GameMod once.
+- `motech_engine_advance`: Runs the fixed ticks and one render for the elapsed time.
+- `motech_engine_frame`: Measures the elapsed time and advances by it.
+- `motech_engine_pump_input`: Polls every pending input event and routes it to the console, then the GameMod.
+- `motech_engine_fixed_dt`: Returns the length of one fixed tick in seconds.
+- `motech_engine_alpha`: Returns the fraction of a tick left over after the last advance.
+- `motech_engine_tick_count`: Returns the number of fixed ticks run since boot.
+
+---
+
+## Related
+
+- Tier: `Tier 1`
+- Uses: [CoreConfig](CoreConfig), [CoreConsole](CoreConsole), [CoreCvar](CoreCvar), [CoreFs](CoreFs), [CorePlugin](CorePlugin), [CoreStatus](CoreStatus), [Input](Input), [PackVfs](PackVfs)
+- Used By: [CoreConformance](CoreConformance)

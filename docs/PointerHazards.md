@@ -1,7 +1,8 @@
-<!-- cakeunbake:generated, do not edit by hand -->
+<!-- motech:generated, do not edit by hand -->
+[Up](Home)
 
 # Pointer Hazards
 
-Every `@hazard` tag of the code, linked to the module page and the symbol.
+Every `@hazard` tag declared in public engine contracts.
 
-No `@hazard` tag in the code yet.
+No `@hazard` tags are currently declared.

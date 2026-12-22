@@ -1,0 +1,40 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](CoreConsole) | [Up](Home) | [Next](CoreEngine)
+
+# CoreCvar
+
+Console variables: named values with defaults, flags and change tracking.
+
+- Tier: `Tier 1`
+- Header: `include/motech/cvar.h`
+- Source: `src/core/cvar.c`
+
+## Types
+
+- `MoTechCvarFlags`: Selects whether the host saves a cvar and whether an ordinary set is refused.
+- `MoTechCvar`: Exposes the name, the string, the default, the integer and float values and the flags.
+- `MoTechCvarRegistry`: Owns every cvar and finds them by name.
+
+## Functions
+
+- `bool`: Returns true to accept the value and false to refuse it.
+- `motech_cvar_registry_create`: Returns a registry with no cvar, or nullptr on failure.
+- `motech_cvar_registry_destroy`: Frees the registry and every cvar it owns.
+- `motech_cvar_name_valid`: Returns true when the name is made of letters, digits, '_' and '.'.
+- `motech_cvar_register`: Creates the cvar with the default as its value, or updates an existing one.
+- `motech_cvar_find`: Returns the cvar of the name, ignoring case, or nullptr when it is unknown.
+- `motech_cvar_set`: Stores the value and marks the cvar modified. A read only cvar is refused with MOTECH_ERR_READONLY and a value the validator refuses gives MOTECH_ERR_INVALID.
+- `motech_cvar_set_validator`: Makes every later set and forced set ask the validator first.
+- `motech_cvar_set_force`: Stores the value and marks the cvar modified. The validator still applies.
+- `motech_cvar_reset`: Restores the default value of the cvar.
+- `motech_cvar_clear_modified`: Sets the modified field of the cvar to 0.
+- `motech_cvar_count`: Returns the number of registered cvars.
+- `motech_cvar_each`: Calls the visitor once per cvar in registration order.
+
+---
+
+## Related
+
+- Tier: `Tier 1`
+- Uses: [CoreStatus](CoreStatus)
+- Used By: [Audio](Audio), [CoreConfig](CoreConfig), [CoreConsole](CoreConsole), [CoreEngine](CoreEngine)

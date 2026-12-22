@@ -1,79 +1,54 @@
-# MoTech
+<p align="center">
+  <img src="docs/Artifacts/MoTechBanner.svg" alt="MoTech — Shape-Forcing Micro Game Engine" width="100%">
+</p>
 
-MoTech is a small, modular ISO C23 engine library in the spirit of Quake 3.
-The engine knows nothing about any game. Every game, and every community
-mod, is a plugin that talks to the engine through a versioned C ABI.
+<p align="center">
+  <a href="https://github.com/MoAttic/MoTech/actions/workflows/ci.yml"><img src="https://github.com/MoAttic/MoTech/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/ISO-C23-39c5cf.svg" alt="ISO C23">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3fb950.svg" alt="MIT License"></a>
+  <a href="https://ko-fi.com/mo_alawi"><img src="https://img.shields.io/badge/Support-Ko--fi-ff5e5b.svg?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
+</p>
 
-## Modules
+MoTech is a shape forcing micro game engine framework in the direction of Quake and GoldSrc. It defines clean versioned C23 plugin boundaries and executable guardrails while staying under 6K lines with zero third party dependencies.
 
-Each module is a static library. The core is always built, the rest are
-opt in through CMake options.
+## Features
 
-- motech_core: plugin registry, host services, cvars, console, fixed
-  timestep loop with an interpolation alpha.
-- motech_pack: layered virtual file system and canonical asset checks.
-- motech_ui: 9 slice splitting, HUD anchors, safe zone, transition math.
-- motech_input: native action and axis mapping with rebinding.
-- motech_physics: physics and ragdoll plugin contract helpers.
-- motech_render: Renderer plugin ABI and a headless software renderer
-  for quads, 9 slice panels and flat triangles into an RGBA8 buffer.
-- motech_audio: Audio plugin ABI, a deterministic stereo PCM mixer with
-  the s_volume and s_musicvolume cvars, and a WAV loader.
-- motech_conformance: reusable E2E conformance checks, see below.
-- motech: umbrella target that links every enabled module.
+- **Core chassis (`motech_core`, `motech_input`):** plugin registry, Quake 3 style console, cvars, `config.cfg` persistence, key/axis rebinding, and fixed timestep simulation loop.
+- **Layered mod packs (`motech_pack`):** deterministic `base/` plus ordered `mods/<name>/` VFS with header validation for editable assets (`png`, `wav`, `mid`, `glb`, `json`).
+- **Subsystem shapes (`motech_render`, `motech_audio`, `motech_ui`, `motech_physics`, `motech_net`):** pure C ABI contracts for scene/PBR rendering, audio mixing, 9 slice HUD layout, rigid body/ragdoll physics, and peer/channel networking.
+- **Executable conformance (`motech_conformance`):** reusable CTest suite (`motech_conformance_run_all`) that proves a game or backend plugin obeys every engine contract.
+- **Zero dependency, OS-agnostic footprint:** pure ISO C23 linking only `-lm` with injectable clock and filesystem seams; no OS headers, `#ifdef _WIN32`/`__linux__` branches, or bundled GPU, audio, windowing, physics, or socket backends.
 
-## Contract
+## Tenets
 
-The console is demanded. It ships ten built in commands: help, cvarlist,
-cmdlist, set, get, toggle, echo, exec, history and clear. It opens and
-closes on a key, captures input while open and keeps a log and history.
-motech_engine_boot refuses a missing console command, a missing GameMod
-callback (init, shutdown, tick, render, on_input) or an unwired host
-service, with a clear status and message.
+- **4-tier acyclic dependency graph:** Tier 0 contracts, Tier 1 core runtime, Tier 2 subsystem shapes (`render -> ui` sole peer edge), Tier 3 conformance and external plugins. Upward or cross-module private includes fail CI.
+- **Fail fast, zero silent fallbacks:** `motech_engine_boot` refuses missing console commands, missing GameMod callbacks, or unwired host services with an explicit status.
+- **Zero-waiver C23 safety:** `-std=c23`, zero extensions, `-Werror` across Clang 23 (ASan/UBSan/LSan) and GCC 14, `clang-tidy`, `clang-format`, and `python3 tools/guard.py --check` banning unsafe C APIs, stdio leaks, and warning suppressions.
+- **OS-agnostic by enforcement:** `tools/guard.py` bans OS headers (`unistd.h`, `windows.h`, `sys/*`, `pthread.h`, `strings.h`) and platform `#ifdef` branches across headers and modules; host filesystem/clock adapters live behind injectable seams.
+- **Code-sourced 1:1 documentation:** every public symbol carries `@behavior` and generates `docs/Source/` verified byte-for-byte in CI.
 
-Config persistence follows Quake 3. writeconfig saves every archived
-cvar and every bind to config.cfg, bind and unbind map keys to console
-commands, and exec loads a config back. With config_dir set, boot runs
-config.cfg before the GameMod starts.
+<p align="center">
+  <img src="docs/Artifacts/LayerArchitecture.svg" alt="MoTech 4-Tier Acyclic Dependency Model" width="100%">
+</p>
 
-A GameMod proves compliance from its own CTest suite by booting its
-engine and calling motech_conformance_run_all (motech/conformance.h).
+## Users
 
-## Plugins
+- [MoAttic/MonkeyWars](https://github.com/MoAttic/MonkeyWars)
+- [MoAttic/DutyFree2000](https://github.com/MoAttic/DutyFree2000)
 
-A plugin has a kind (Pack, Renderer, Ui, Input, Audio, Net, Physics,
-GameMod) and an ABI version. The registry accepts one plugin per kind and
-refuses a different major version. A GameMod receives a host table with
-log, cvar, cmd, clock, pack and query_plugin services, then gets init,
-tick(fixed_dt), render(alpha), on_input and shutdown calls.
+## Quick Start
 
-## Packs
-
-A game is the directory base/ plus ordered directories mods/NAME/. Later
-mods override earlier ones, so resolution is deterministic. Files are plain
-and editable: images/*.png, audio/*.wav, music/*.mid and data/*.json.
-
-## Build
-
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-    cmake --build build
-    ctest --test-dir build --output-on-failure
-
-Options: MOTECH_BUILD_PACK, MOTECH_BUILD_UI, MOTECH_BUILD_INPUT,
-MOTECH_BUILD_PHYSICS, MOTECH_BUILD_RENDER, MOTECH_BUILD_AUDIO and
-MOTECH_BUILD_TESTS, all on by default.
-
-## Layout
-
-- include/motech/ public headers, the only supported API.
-- src/ one folder per module.
-- tests/ unit tests per module and an end to end fake game mod test,
-  including a deterministic reference physics plugin.
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_SANITIZE=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+python3 tools/guard.py --check
+```
 
 ## Documentation
 
-Guides live in [docs](docs/Home.md).
+Contracts and 1:1 module docs live in [docs/Home.md](docs/Home.md): [Architecture](docs/Architecture.md), [TiersAndGuardrails](docs/TiersAndGuardrails.md), [PluginAbi](docs/PluginAbi.md), [C23SafetyAndTesting](docs/C23SafetyAndTesting.md), [GameModConformance](docs/GameModConformance.md), and [Meta](docs/Meta.md).
 
 ## License
 
-MIT.
+MIT. See [LICENSE](LICENSE).

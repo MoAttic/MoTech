@@ -5,6 +5,7 @@
 
 #include "motech/audio.h"
 #include "motech/engine.h"
+#include "motech/net.h"
 #include "motech/physics.h"
 #include "motech/render.h"
 #include "motech/scene.h"
@@ -77,6 +78,13 @@ int motech_conformance_ui(MoTechConformance *report);
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
  */
 int motech_conformance_physics(MoTechConformance *report, const MoTechPhysicsApi *api);
+/**
+ * Network plugin hook: complete table, session lifecycle, peer connect/disconnect,
+ * typed channel send/poll, stats and refused invalid input.
+ * @behavior Checks a Network plugin table.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_net(MoTechConformance *report, const MoTechNetApi *api);
 
 /**
  * Renderer plugin hook: complete table, frame rules, clear, quads, 9 slice,

@@ -179,8 +179,8 @@ int main(void) {
 
     /* bad deltas */
     CHECK_EQ(motech_engine_advance(e, -1.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_engine_advance(e, NAN), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_engine_advance(e, INFINITY), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_advance(e, (double)NAN), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_advance(e, (double)INFINITY), MOTECH_ERR_INVALID);
 
     /* frame uses the injected clock: first call measures zero */
     int renders = mod.renders;

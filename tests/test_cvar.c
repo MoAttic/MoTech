@@ -20,7 +20,9 @@ typedef struct Limit {
 static bool under_limit(void *user, const char *value) {
     Limit *lim = (Limit *)user;
     lim->calls++;
-    return atoi(value) <= lim->max;
+    char *end = nullptr;
+    long n = strtol(value, &end, 10);
+    return end != value && *end == '\0' && n <= lim->max;
 }
 
 static bool refuse_all(void *user, [[maybe_unused]] const char *value) {

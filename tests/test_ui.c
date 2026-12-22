@@ -26,7 +26,7 @@ static void test_nine_slice(void) {
     /* the slices tile the destination exactly */
     double area = 0;
     for (int i = 0; i < 9; i++) {
-        area += (double)out[i].w * out[i].h;
+        area += (double)out[i].w * (double)out[i].h;
     }
     CHECK_NEAR(area, 100.0 * 80.0, 1e-3);
 
@@ -84,11 +84,11 @@ static void test_layout(void) {
     motech_ui_layout_compute(&l, 3440, 1440, 0, aspect);
     CHECK_NEAR(l.center.h, 1440, 1e-3);
     CHECK_NEAR(l.center.w, 1440 * aspect, 1e-2);
-    CHECK_NEAR(l.center.x + l.center.w * 0.5, 1720, 1e-2);
+    CHECK_NEAR(l.center.x + l.center.w * 0.5f, 1720, 1e-2);
     MoTechRect tr = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_RIGHT, 100, 50, 0, 0);
     CHECK_NEAR(tr.x + tr.w, 3440, 1e-3);
     MoTechRect c = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, 200, 100, 0, 0);
-    CHECK_NEAR(c.x + c.w * 0.5, 1720, 1e-2);
+    CHECK_NEAR(c.x + c.w * 0.5f, 1720, 1e-2);
 
     /* a narrow screen is not widened by the limit */
     motech_ui_layout_compute(&l, 800, 800, 0, aspect);
@@ -98,7 +98,7 @@ static void test_layout(void) {
     motech_ui_layout_compute(&l, 3440, 1440, 10, aspect);
     CHECK_NEAR(l.center.h, 1152, 1e-2);
     CHECK_NEAR(l.center.w, 1152 * aspect, 1e-2);
-    CHECK_NEAR(l.center.x + l.center.w * 0.5, 1720, 1e-2);
+    CHECK_NEAR(l.center.x + l.center.w * 0.5f, 1720, 1e-2);
 }
 
 static void test_transitions(void) {
@@ -110,8 +110,8 @@ static void test_transitions(void) {
     CHECK_NEAR(motech_ui_approach(0, 10, 5, 0.0), 0.0, 1e-6);
     CHECK_NEAR(motech_ui_approach(0, 10, 5, -1.0), 0.0, 1e-6);
     CHECK_NEAR(motech_ui_approach(0, 10, 0, 1.0), 0.0, 1e-6);
-    CHECK_NEAR(motech_ui_approach(0, 10, 5, INFINITY), 10.0, 1e-6);
-    CHECK_NEAR(motech_ui_approach(0, 10, 5, NAN), 0.0, 1e-6);
+    CHECK_NEAR(motech_ui_approach(0, 10, 5, (double)INFINITY), 10.0, 1e-6);
+    CHECK_NEAR(motech_ui_approach(0, 10, 5, (double)NAN), 0.0, 1e-6);
 
     /* the result does not depend on how dt is split */
     float one = motech_ui_approach(0, 100, 10, 2.0);
@@ -132,7 +132,7 @@ static void test_transitions(void) {
     CHECK_NEAR(whole, fine, 1e-3);
     CHECK_NEAR(motech_ui_smooth(0, 1, 6, 0.0), 0.0, 1e-9);
     CHECK_NEAR(motech_ui_smooth(0, 1, 6, -2.0), 0.0, 1e-9);
-    CHECK_NEAR(motech_ui_smooth(0, 1, 6, INFINITY), 1.0, 1e-9);
+    CHECK_NEAR(motech_ui_smooth(0, 1, 6, (double)INFINITY), 1.0, 1e-9);
     CHECK_NEAR(motech_ui_smooth(0, 1, 0, 5.0), 0.0, 1e-9);
     CHECK_NEAR(motech_ui_smooth(0, 1, 6, 1e-12), 0.0, 1e-9);
     CHECK(motech_ui_smooth(0, 1, 6, 0.1) < 1.0f);
@@ -150,7 +150,7 @@ static void test_transitions(void) {
     motech_ui_transition_advance(&t, 0.5);
     float v = motech_ui_transition_value(&t);
     CHECK(v > 15.0f && v < 20.0f);
-    motech_ui_transition_advance(&t, INFINITY);
+    motech_ui_transition_advance(&t, (double)INFINITY);
     CHECK(motech_ui_transition_done(&t));
     CHECK_NEAR(motech_ui_transition_value(&t), 20.0, 1e-6);
     motech_ui_transition_advance(&t, 1.0);

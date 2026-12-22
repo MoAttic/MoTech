@@ -3,7 +3,7 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <strings.h>
+#include <string.h>
 
 #include "internal.h"
 
@@ -49,7 +49,7 @@ static Command *find_command(const MoTechConsole *c, const char *name) {
         return nullptr;
     }
     for (size_t i = 0; i < c->count; i++) {
-        if (strcasecmp(c->commands[i].name, name) == 0) {
+        if (motech_strcasecmp(c->commands[i].name, name) == 0) {
             return &c->commands[i];
         }
     }

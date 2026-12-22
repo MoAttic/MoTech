@@ -31,8 +31,8 @@ static void record(MoTechConformance *r, bool ok, const char *expr, int line) {
 
 #define EXPECT(r, cond) record((r), (cond), #cond, __LINE__)
 
-static bool near_eq(double a, double b, double eps) {
-    return fabs(a - b) <= eps;
+static bool near_eq(float a, float b, float eps) {
+    return fabsf(a - b) <= eps;
 }
 
 static int verdict(const MoTechConformance *r) {
@@ -183,7 +183,7 @@ int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
     double alpha = motech_engine_alpha(engine);
     EXPECT(r, alpha >= 0.0 && alpha < 1.0);
     EXPECT(r, motech_engine_advance(engine, -1.0) == MOTECH_ERR_INVALID);
-    EXPECT(r, motech_engine_advance(engine, NAN) == MOTECH_ERR_INVALID);
+    EXPECT(r, motech_engine_advance(engine, (double)NAN) == MOTECH_ERR_INVALID);
     EXPECT(r, motech_engine_tick_count(engine) == before + 2);
     EXPECT(r, motech_engine_advance(engine, step * 0.25) >= 0);
     return verdict(r);
@@ -305,20 +305,20 @@ int motech_conformance_input(MoTechConformance *r) {
     MoTechInputEvent tilt = {MOTECH_INPUT_AXIS, MOTECH_DEVICE_GAMEPAD, 0, 0.05f, 0, 0};
     motech_input_begin_frame(map);
     motech_input_handle_event(map, &tilt);
-    EXPECT(r, near_eq(motech_input_axis_value(map, move), 0.0, 1e-6));
+    EXPECT(r, near_eq(motech_input_axis_value(map, move), 0.0f, 1e-6f));
     tilt.value = 0.4f;
     motech_input_handle_event(map, &tilt);
-    EXPECT(r, near_eq(motech_input_axis_value(map, move), 0.8, 1e-5));
+    EXPECT(r, near_eq(motech_input_axis_value(map, move), 0.8f, 1e-5f));
     tilt.value = 0.9f;
     motech_input_handle_event(map, &tilt);
-    EXPECT(r, near_eq(motech_input_axis_value(map, move), 1.0, 1e-6));
+    EXPECT(r, near_eq(motech_input_axis_value(map, move), 1.0f, 1e-6f));
     motech_input_destroy(map);
     return verdict(r);
 }
 
 static bool rect_is(MoTechRect a, float x, float y, float w, float h) {
-    return near_eq(a.x, x, 1e-3) && near_eq(a.y, y, 1e-3) && near_eq(a.w, w, 1e-3) &&
-           near_eq(a.h, h, 1e-3);
+    return near_eq(a.x, x, 1e-3f) && near_eq(a.y, y, 1e-3f) && near_eq(a.w, w, 1e-3f) &&
+           near_eq(a.h, h, 1e-3f);
 }
 
 int motech_conformance_ui(MoTechConformance *r) {
@@ -336,8 +336,8 @@ int motech_conformance_ui(MoTechConformance *r) {
     MoTechRect tl = motech_ui_anchor_rect(&layout, MOTECH_ANCHOR_TOP_LEFT, 100, 20, 0, 0);
     EXPECT(r, rect_is(tl, layout.safe.x, layout.safe.y, 100, 20));
     MoTechRect br = motech_ui_anchor_rect(&layout, MOTECH_ANCHOR_BOTTOM_RIGHT, 100, 20, 0, 0);
-    EXPECT(r, near_eq(br.x + br.w, layout.safe.x + layout.safe.w, 1e-3));
-    EXPECT(r, near_eq(br.y + br.h, layout.safe.y + layout.safe.h, 1e-3));
+    EXPECT(r, near_eq(br.x + br.w, layout.safe.x + layout.safe.w, 1e-3f));
+    EXPECT(r, near_eq(br.y + br.h, layout.safe.y + layout.safe.h, 1e-3f));
     motech_ui_layout_compute(&layout, 3440, 1080, 5, 16.0f / 9.0f);
     EXPECT(r, layout.center.w <= 1080.0f * 16.0f / 9.0f + 1e-2f);
 
@@ -345,17 +345,17 @@ int motech_conformance_ui(MoTechConformance *r) {
     float one = motech_ui_approach(0.0f, 1.0f, 4.0f, 0.5);
     float split = motech_ui_approach(0.0f, 1.0f, 4.0f, 0.25);
     split = motech_ui_approach(split, 1.0f, 4.0f, 0.25);
-    EXPECT(r, near_eq(one, split, 1e-5));
+    EXPECT(r, near_eq(one, split, 1e-5f));
     EXPECT(r, motech_ui_approach(0.25f, 1.0f, 4.0f, 0.0) == 0.25f);
-    EXPECT(r, motech_ui_approach(0.25f, 1.0f, 4.0f, INFINITY) == 1.0f);
+    EXPECT(r, motech_ui_approach(0.25f, 1.0f, 4.0f, (double)INFINITY) == 1.0f);
     MoTechUiTransition t;
     motech_ui_transition_start(&t, 0.0f, 1.0f, 1.0f);
     EXPECT(r, !motech_ui_transition_done(&t));
     motech_ui_transition_advance(&t, 0.5);
-    EXPECT(r, near_eq(motech_ui_transition_value(&t), 0.5, 1e-5));
+    EXPECT(r, near_eq(motech_ui_transition_value(&t), 0.5f, 1e-5f));
     motech_ui_transition_advance(&t, 0.5);
     EXPECT(r, motech_ui_transition_done(&t));
-    EXPECT(r, near_eq(motech_ui_transition_value(&t), 1.0, 1e-6));
+    EXPECT(r, near_eq(motech_ui_transition_value(&t), 1.0f, 1e-6f));
     return verdict(r);
 }
 
@@ -386,14 +386,14 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     EXPECT(r, api->body_impulse(api->self, b, motech_vec3(4, 0, 0)) == MOTECH_OK);
     MoTechBodyState sa, sb;
     EXPECT(r, api->body_state(api->self, a, &sa) == MOTECH_OK);
-    EXPECT(r, near_eq(sa.velocity.x, 2.0, 1e-5));
+    EXPECT(r, near_eq(sa.velocity.x, 2.0f, 1e-5f));
     for (int i = 0; i < 8; i++) {
         api->step(api->self, 1.0 / 64.0);
     }
     EXPECT(r, api->body_state(api->self, a, &sa) == MOTECH_OK);
     EXPECT(r, api->body_state(api->self, b, &sb) == MOTECH_OK);
     EXPECT(r, sa.position.x == sb.position.x && sa.velocity.x == sb.velocity.x);
-    EXPECT(r, near_eq(sa.position.x, 2.0 * 8.0 / 64.0, 1e-5));
+    EXPECT(r, near_eq(sa.position.x, 2.0f * 8.0f / 64.0f, 1e-5f));
     EXPECT(r, api->body_destroy(api->self, a) == MOTECH_OK);
     EXPECT(r, api->body_destroy(api->self, b) == MOTECH_OK);
     EXPECT(r, api->body_state(api->self, a, &sa) != MOTECH_OK);
@@ -633,13 +633,13 @@ int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
     EXPECT(r, motech_light_valid(&sun) && motech_light_valid(&bulb) && motech_light_valid(&spot) &&
                   motech_light_valid(&panel));
     EXPECT(r, motech_light_sample(&sun, (MoTechVec3){5, 0, 5}, &s));
-    EXPECT(r, near_eq(s.to_light.y, 1.0, 1.0e-6) && near_eq(s.radiance.x, 3.0, 1.0e-6));
+    EXPECT(r, near_eq(s.to_light.y, 1.0f, 1.0e-6f) && near_eq(s.radiance.x, 3.0f, 1.0e-6f));
     EXPECT(r, motech_light_sample(&bulb, (MoTechVec3){0, 0, 0}, &s));
-    EXPECT(r, near_eq(s.distance, 2.0, 1.0e-5) && near_eq(s.radiance.x, 1.0, 1.0e-5));
+    EXPECT(r, near_eq(s.distance, 2.0f, 1.0e-5f) && near_eq(s.radiance.x, 1.0f, 1.0e-5f));
     EXPECT(r, motech_light_sample(&bulb, (MoTechVec3){0, -2, 0}, &s));
-    EXPECT(r, near_eq(s.radiance.x, 0.25, 1.0e-5));
+    EXPECT(r, near_eq(s.radiance.x, 0.25f, 1.0e-5f));
     EXPECT(r, motech_light_sample(&spot, (MoTechVec3){0, 0, 0}, &s));
-    EXPECT(r, near_eq(s.radiance.x, 1.0, 1.0e-5));
+    EXPECT(r, near_eq(s.radiance.x, 1.0f, 1.0e-5f));
     EXPECT(r, !motech_light_sample(&spot, (MoTechVec3){3, 0, 0}, &s));
     EXPECT(r, motech_light_sample(&panel, (MoTechVec3){0, 0, 0}, &s));
     EXPECT(r, !motech_light_sample(&panel, (MoTechVec3){0, 4, 0}, &s));
@@ -652,7 +652,7 @@ int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
     MoTechMaterial m = motech_material_default();
     MoTechLightSample overhead = {{0, 1, 0}, 1.0f, {1, 1, 1}};
     MoTechVec3 lit = motech_pbr_shade(&m, (MoTechVec3){0, 1, 0}, (MoTechVec3){0, 1, 0}, &overhead);
-    EXPECT(r, lit.x > 0.3f && near_eq(lit.x, lit.z, 1.0e-6));
+    EXPECT(r, lit.x > 0.3f && near_eq(lit.x, lit.z, 1.0e-6f));
     m.metallic = 1.0f;
     m.base_color = (MoTechVec3){1, 0, 0};
     lit = motech_pbr_shade(&m, (MoTechVec3){0, 1, 0}, (MoTechVec3){0, 1, 0}, &overhead);
@@ -966,6 +966,13 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
         engine ? motech_plugin_find(motech_engine_plugins(engine), MOTECH_PLUGIN_PHYSICS) : nullptr;
     if (phys) {
         (void)motech_conformance_physics(r, (const MoTechPhysicsApi *)phys->api);
+    } else {
+        r->skipped++;
+    }
+    const MoTechPluginInfo *net =
+        engine ? motech_plugin_find(motech_engine_plugins(engine), MOTECH_PLUGIN_NET) : nullptr;
+    if (net) {
+        (void)motech_conformance_net(r, (const MoTechNetApi *)net->api);
     } else {
         r->skipped++;
     }

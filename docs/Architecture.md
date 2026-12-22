@@ -1,57 +1,30 @@
+[Up](Home)
+
 # Architecture
 
-MoTech is a set of static libraries. Public headers in `include/motech/` are the only supported API.
+MoTech is a 4-tier shape forcing micro game engine library in pure ISO C23 linking only `-lm`. Public headers in `include/motech/` are the only supported API. See [TiersAndGuardrails](TiersAndGuardrails) for enforced dependency boundaries.
 
-## Modules
+## Modules by Tier
 
-- `motech_core` holds the plugin registry, host services, cvars, console and the fixed timestep loop. It is always built.
-- `motech_pack` holds the layered virtual file system and canonical asset checks.
-- `motech_ui` holds 9 slice splitting, HUD anchors, safe zone and transition math.
-- `motech_input` holds native action and axis mapping with rebinding.
-- `motech_physics` holds the physics and ragdoll plugin contract helpers.
-- `motech_render` holds the Renderer plugin ABI and a headless software renderer. It needs `motech_ui`.
-- `motech_audio` holds the Audio plugin ABI, a deterministic stereo PCM mixer and a WAV loader.
-- `motech_conformance` holds reusable E2E checks. It needs every module above.
+- **Tier 0 (Contracts):** `status.h`, `vec3.h`, `plugin.h`, `fs.h` (ISO C23 stdlib only).
+- **Tier 1 (Core Runtime):** `motech_core` (registry, host services, cvars, console, config, fixed timestep loop) and `motech_input` (action/axis bindings).
+- **Tier 2 (Subsystem Shapes):** `motech_pack` (layered VFS and asset checks), `motech_ui` (9 slice, HUD anchors, safe zone, transitions), `motech_render` (Renderer ABI, PBR scene submission, headless software reference; depends on `motech_ui`), `motech_audio` (Audio ABI, deterministic stereo PCM mixer, WAV loader), `motech_physics` (rigid body, raycast, and ragdoll ABI contract), `motech_net` (session, peer, channel, and packet ABI contract).
+- **Tier 3 (Conformance and External Plugins):** `motech_conformance` (reusable E2E checks). Concrete GPU, audio, physics, and network backend plugins live outside MoTech and implement Tier 2 C ABI headers.
 - `motech` is an umbrella target that links every enabled module.
 
-## Build options
-
-- `MOTECH_BUILD_PACK`, `MOTECH_BUILD_UI`, `MOTECH_BUILD_INPUT`, `MOTECH_BUILD_PHYSICS`, `MOTECH_BUILD_RENDER`, `MOTECH_BUILD_AUDIO` and `MOTECH_BUILD_TESTS` default to ON.
-- `MOTECH_BUILD_JOLT` defaults to OFF. It builds the optional Jolt physics plugin and needs `MOTECH_BUILD_PHYSICS`.
-- `MOTECH_SANITIZE` builds with ASan, UBSan and LSan.
-
-## Boot
+## Boot Refusal Contract
 
 - `motech_engine_boot` starts the engine and the GameMod.
-- Boot MUST refuse a missing console command.
-- Boot MUST refuse a missing GameMod callback.
-- Boot MUST refuse an unwired host service.
-- Each refusal returns a status and a message.
+- Boot MUST refuse a missing console command, a missing GameMod callback, or an unwired host service with an explicit status and message.
 - With `config_dir` set, boot runs `config.cfg` before the GameMod starts.
 
-## Console and config
+## Console, Config, and Loop
 
-- The console ships ten commands: `help`, `cvarlist`, `cmdlist`, `set`, `get`, `toggle`, `echo`, `exec`, `history` and `clear`.
-- The console opens and closes on a key and captures input while open.
-- `writeconfig` saves every archived cvar and every bind to `config.cfg`.
-- `bind` and `unbind` map keys to console commands.
-- `exec` loads a config back.
-
-## Loop
-
-- The loop runs a fixed timestep.
-- The GameMod `tick` receives `fixed_dt`.
-- The GameMod `render` receives an interpolation alpha.
+- The console ships ten mandatory commands: `help`, `cvarlist`, `cmdlist`, `set`, `get`, `toggle`, `echo`, `exec`, `history`, and `clear`.
+- `writeconfig` persists archived cvars and key binds to `config.cfg`; `bind`, `unbind`, and `exec` follow Quake 3 semantics.
+- The loop runs a fixed timestep: `tick` receives `fixed_dt`, `render` receives interpolation `alpha`.
 
 ## Packs
 
-- A game is the directory `base/` plus ordered directories `mods/NAME/`.
-- Later mods override earlier ones. Resolution is deterministic.
-- Files are plain and editable: `images/*.png`, `audio/*.wav`, `music/*.mid` and `data/*.json`.
-
-## Layout
-
-- `include/motech/` holds the public headers.
-- `src/` holds one folder per module.
-- `plugins/jolt/` holds the Jolt physics plugin.
-- `tests/` holds unit tests per module and an end to end fake GameMod test.
+- A game mounts `base/` followed by ordered `mods/<name>/` directories. Later mods override earlier ones deterministically.
+- Canonical editable assets live under `images/*.png`, `audio/*.wav`, `music/*.mid`, `models/*.glb`, and `data/*.json`.

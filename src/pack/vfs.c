@@ -2,9 +2,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../core/internal.h"
 #include "motech/fs.h"
 #include "motech/pack.h"
+
+static char *vfs_strdup(const char *s) {
+    size_t n = strlen(s) + 1;
+    char *p = (char *)malloc(n);
+    if (p) {
+        memcpy(p, s, n);
+    }
+    return p;
+}
 
 constexpr size_t FULL_PATH_MAX = 4096;
 constexpr size_t MAX_ASSET_BYTES = (size_t)1 << 30;
@@ -84,8 +92,8 @@ int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir) {
         vfs->cap = cap;
     }
     Layer *l = &vfs->layers[vfs->count];
-    l->name = motech_strdup(name);
-    l->dir = motech_strdup(dir);
+    l->name = vfs_strdup(name);
+    l->dir = vfs_strdup(dir);
     if (!l->name || !l->dir) {
         free(l->name);
         free(l->dir);
@@ -193,7 +201,7 @@ static int add_found(FoundList *list, const char *rel, size_t layer) {
         list->items = items;
         list->cap = cap;
     }
-    char *copy = motech_strdup(rel);
+    char *copy = vfs_strdup(rel);
     if (!copy) {
         return MOTECH_ERR_NOMEM;
     }

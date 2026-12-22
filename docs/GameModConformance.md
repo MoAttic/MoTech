@@ -1,3 +1,5 @@
+[Up](Home)
+
 # GameMod Conformance
 
 A GameMod proves compliance from its own CTest suite. The header is `include/motech/conformance.h`. The library is `motech_conformance`.
@@ -21,6 +23,7 @@ Each check records passes and failures in the report.
 - `motech_conformance_input` checks action and axis mapping.
 - `motech_conformance_ui` checks 9 slice, anchors and safe zone math.
 - `motech_conformance_physics` checks a Physics plugin table.
+- `motech_conformance_net` checks a Network plugin table.
 - `motech_conformance_render` checks a Renderer plugin table.
 
 ## Requirements
@@ -39,4 +42,5 @@ Each check records passes and failures in the report.
 ## Reference
 
 - `tests/test_e2e.c` is the reference fake GameMod.
-- `tests/ref_physics.c` is the reference Physics plugin.
+- `tests/ref_physics.c` is the deterministic reference Physics plugin.
+- `tests/ref_net.c` is the deterministic in-memory loopback Network plugin.

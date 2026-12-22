@@ -1,0 +1,1358 @@
+#!/usr/bin/env python3
+"""MoTech standalone architectural, C23 safety, hygiene, and 1:1 docs guardrail.
+
+Pure Python 3 standard library. Zero external dependencies. Zero waivers.
+
+Modes:
+  python3 tools/guard.py --check          Verify all guardrails and docs parity.
+  python3 tools/guard.py --generate-docs  Regenerate 1:1 docs/Source/ and index blocks.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# ============================================================================
+# 4-Tier Acyclic Dependency Graph (hard contract)
+# ============================================================================
+# Tier 0: Contracts and primitives (ISO C23 stdlib + Tier 0 only)
+# Tier 1: Core runtime chassis (Tier 0 + Tier 1 only; engine.c may see pack ABI struct)
+# Tier 2: Optional subsystem libraries (Tier 0 + Tier 1 + declared peer render->ui)
+# Tier 3: Conformance and external plugins (Tiers 0..2 downward only)
+
+HEADER_TIER: dict[str, int] = {
+    # Tier 0
+    "motech/status.h": 0,
+    "motech/vec3.h": 0,
+    "motech/plugin.h": 0,
+    "motech/fs.h": 0,
+    # Tier 1
+    "motech/cvar.h": 1,
+    "motech/input.h": 1,
+    "motech/console.h": 1,
+    "motech/config.h": 1,
+    "motech/engine.h": 1,
+    # Tier 2
+    "motech/pack.h": 2,
+    "motech/ui.h": 2,
+    "motech/render.h": 2,
+    "motech/scene.h": 2,
+    "motech/audio.h": 2,
+    "motech/physics.h": 2,
+    "motech/net.h": 2,
+    # Tier 3
+    "motech/conformance.h": 3,
+}
+
+# Module ownership for Tier 2 peer isolation (render -> ui is the sole peer edge).
+HEADER_MODULE: dict[str, str] = {
+    "motech/status.h": "core",
+    "motech/vec3.h": "core",
+    "motech/plugin.h": "core",
+    "motech/fs.h": "core",
+    "motech/cvar.h": "core",
+    "motech/input.h": "input",
+    "motech/console.h": "core",
+    "motech/config.h": "core",
+    "motech/engine.h": "core",
+    "motech/pack.h": "pack",
+    "motech/ui.h": "ui",
+    "motech/render.h": "render",
+    "motech/scene.h": "render",
+    "motech/audio.h": "audio",
+    "motech/physics.h": "physics",
+    "motech/net.h": "net",
+    "motech/conformance.h": "conformance",
+}
+
+ALLOWED_TIER2_PEERS: dict[str, set[str]] = {
+    "render": {"ui"},
+}
+
+# Sole ABI-only struct include allowed from Tier 1 engine.c into Tier 2 pack.h
+# (engine.c does not link motech_pack; it dispatches through MoTechPackApi).
+ALLOWED_ABI_ONLY_INCLUDES: set[tuple[str, str]] = {
+    ("src/core/engine.c", "motech/pack.h"),
+}
+
+SOURCE_TIER: dict[str, int] = {
+    "src/core/plugin.c": 0,
+    "src/core/fs.c": 0,
+    "src/core/internal.h": 1,
+    "src/core/cvar.c": 1,
+    "src/core/console.c": 1,
+    "src/core/config.c": 1,
+    "src/core/engine.c": 1,
+    "src/input/input.c": 1,
+    "src/pack/validate.c": 2,
+    "src/pack/vfs.c": 2,
+    "src/ui/ui.c": 2,
+    "src/render/render.c": 2,
+    "src/render/scene.c": 2,
+    "src/audio/audio.c": 2,
+    "src/physics/physics.c": 2,
+    "src/net/net.c": 2,
+    "src/core/conformance.c": 3,
+    "src/core/conformance_net.c": 3,
+}
+
+SOURCE_MODULE: dict[str, str] = {
+    "src/core/plugin.c": "core",
+    "src/core/fs.c": "core",
+    "src/core/internal.h": "core",
+    "src/core/cvar.c": "core",
+    "src/core/console.c": "core",
+    "src/core/config.c": "core",
+    "src/core/engine.c": "core",
+    "src/input/input.c": "input",
+    "src/pack/validate.c": "pack",
+    "src/pack/vfs.c": "pack",
+    "src/ui/ui.c": "ui",
+    "src/render/render.c": "render",
+    "src/render/scene.c": "render",
+    "src/audio/audio.c": "audio",
+    "src/physics/physics.c": "physics",
+    "src/net/net.c": "net",
+    "src/core/conformance.c": "conformance",
+    "src/core/conformance_net.c": "conformance",
+}
+
+# ============================================================================
+# Hard C23 Safety & Hygiene Bans
+# ============================================================================
+
+BANNED_CALLS = (
+    "strcpy",
+    "strcat",
+    "sprintf",
+    "vsprintf",
+    "gets",
+    "scanf",
+    "sscanf",
+    "atoi",
+    "atol",
+    "atoll",
+    "atof",
+    "strtok",
+    "rand",
+    "srand",
+    "system",
+    "popen",
+    "tmpnam",
+    "mktemp",
+    "alloca",
+)
+BANNED_CALL_RE = re.compile(r"\b(" + "|".join(BANNED_CALLS) + r")\s*\(")
+STDIO_LEAK_RE = re.compile(r"\b(printf|vprintf|puts|putchar)\s*\(")
+FPRINTF_RE = re.compile(r"\bfprintf\s*\(")
+SUPPRESSION_RE = re.compile(
+    r"(#\s*pragma\s+(GCC|clang)\s+diagnostic|\bNOLINT(NEXTLINE|BEGIN|END)?\b)"
+)
+COMPILER_EXT_RE = re.compile(r"(\b__attribute__\b|\b__extension__\b|#\s*pragma\s+once\b)")
+PLACEHOLDER_RE = re.compile(r"\b(TODO|FIXME|XXX|HACK)\b")
+INTERNAL_LEAK_RE = re.compile(
+    r"(\bruling\s+\d+\b|\babuservices\b|\bdevbox\d*\b|\.mo\.internal\b|\bmotoolchain\b)",
+    re.IGNORECASE,
+)
+GAME_NAME_RE = re.compile(
+    r"(\bmonkeywars\b|\bragewars\b|\bdutyfree\b|\bnewsanfran\b"
+    r"|\bbattletanx\b|\btimesplitters\b|\bturok\b)",
+    re.IGNORECASE,
+)
+
+OS_HEADER_RE = re.compile(
+    r"^\s*#\s*include\s*<(unistd\.h|strings\.h|pthread\.h|dlfcn\.h|fcntl\.h|"
+    r"dirent\.h|ftw\.h|sys/[^>]+\.h|windows\.h|winsock2\.h|mach/[^>]+\.h|android/[^>]+\.h)>"
+)
+OS_IFDEF_RE = re.compile(
+    r"^\s*#\s*(if|ifdef|ifndef|elif)\b.*(_WIN32|_WIN64|__linux__|__APPLE__|__ANDROID__|__unix__|__posix__)"
+)
+# Only src/core/fs.c may host the optional POSIX fallback implementation of MoTechFs.
+OS_ADAPTER_ALLOWLIST = {"src/core/fs.c"}
+MAX_HEADER_LINES = 400
+MAX_SOURCE_LINES = 1050
+MAX_DOC_LINES = 150
+MAX_DOC_BYTES = 8192
+
+PASCAL_STEM_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
+META_LEAK_PATTERNS = (
+    re.compile(r"add a line on this page", re.IGNORECASE),
+    re.compile(r"must be renamed here", re.IGNORECASE),
+    re.compile(r"how to write and maintain", re.IGNORECASE),
+    re.compile(r"pages in `docs/` must", re.IGNORECASE),
+)
+
+TOP_LEVEL_TOPICS = [
+    ("Home", "Overview and module index."),
+    ("Architecture", "Four-tier layout, boot contract, loop, and packs."),
+    ("TiersAndGuardrails", "Enforced tier DAG, C23 safety bans, and zero-waiver CI gates."),
+    ("PluginAbi", "Plugin kinds, ABI versioning, and GameMod host table."),
+    ("C23SafetyAndTesting", "Compiler flags, sanitizers, clang-tidy, and sub 100 ms tests."),
+    ("GameModConformance", "Executable GameMod compliance checks."),
+    ("Meta", "Rules for authoring and checking pages in `docs/`."),
+]
+
+DOC_GENERATED_MARKER = "<!-- motech:generated, do not edit by hand -->"
+
+
+@dataclass
+class Finding:
+    rule: str
+    path: str
+    line: int
+    message: str
+
+    def format(self) -> str:
+        loc = f"{self.path}:{self.line}" if self.line > 0 else self.path
+        return f"{loc}: {self.rule}: {self.message}"
+
+
+def strip_c_comments(text: str) -> str:
+    """Replace comments with spaces while preserving line numbers."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False
+    in_chr = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+        elif in_chr:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == "'":
+                in_chr = False
+            i += 1
+        elif ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+        elif ch == "'":
+            in_chr = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif ch == "/" and nxt == "*":
+            out.append("  ")
+            i += 2
+            while i < n:
+                if text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    out.append("  ")
+                    i += 2
+                    break
+                out.append("\n" if text[i] == "\n" else " ")
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def rel_str(path: Path) -> str:
+    return path.relative_to(ROOT).as_posix()
+
+
+def to_pascal(stem: str) -> str:
+    parts = [p for p in re.split(r"[^A-Za-z0-9]+", stem) if p]
+    return "".join(p[0].upper() + p[1:] for p in parts)
+
+
+# ============================================================================
+# Docblock Parser & 1:1 Source Page Generator
+# ============================================================================
+
+
+@dataclass
+class DocSymbol:
+    name: str
+    kind: str  # "function" | "type" | "enum" | "typedef"
+    summary: str
+    behavior: str = ""
+    invariant: str = ""
+    hazard: str = ""
+    file_rel: str = ""
+    line: int = 0
+
+
+@dataclass
+class ModuleSpec:
+    folder: str          # e.g. "Core", "Pack", "Render"
+    page_name: str       # e.g. "CoreCvar", "PackVfs"
+    rel_doc_path: str    # e.g. "docs/Source/Core/CoreCvar.md"
+    tier: int
+    header_rel: str | None
+    source_rel: str | None
+    module_desc: str = ""
+    symbols: list[DocSymbol] = field(default_factory=list)
+    includes: list[str] = field(default_factory=list)
+
+
+DOCBLOCK_RE = re.compile(r"/\*\*(.*?)\*/", re.DOTALL)
+
+
+def parse_docblocks(path: Path) -> tuple[str, list[DocSymbol]]:
+    """Extract @module description and symbol docblocks from a C header/source."""
+    text = path.read_text(encoding="utf-8")
+    module_desc = ""
+    symbols: list[DocSymbol] = []
+    f_rel = rel_str(path)
+
+    for m in DOCBLOCK_RE.finditer(text):
+        raw_block = m.group(1)
+        lines = []
+        for ln in raw_block.splitlines():
+            cleaned = re.sub(r"^\s*\*\s?", "", ln).strip()
+            if cleaned:
+                lines.append(cleaned)
+
+        if any(ln.startswith("@module") for ln in lines):
+            parts = []
+            for ln in lines:
+                if ln.startswith("@module"):
+                    parts.append(ln[len("@module") :].strip())
+                elif not ln.startswith("@"):
+                    parts.append(ln)
+            module_desc = " ".join(p for p in parts if p).strip()
+            continue
+
+        summary_parts: list[str] = []
+        behavior_parts: list[str] = []
+        invariant_parts: list[str] = []
+        hazard_parts: list[str] = []
+        current = "summary"
+        for ln in lines:
+            if ln.startswith("@behavior"):
+                current = "behavior"
+                behavior_parts.append(ln[len("@behavior") :].strip())
+            elif ln.startswith("@invariant"):
+                current = "invariant"
+                invariant_parts.append(ln[len("@invariant") :].strip())
+            elif ln.startswith("@hazard"):
+                current = "hazard"
+                hazard_parts.append(ln[len("@hazard") :].strip())
+            elif ln.startswith("@"):
+                current = "other"
+            else:
+                if current == "summary":
+                    summary_parts.append(ln)
+                elif current == "behavior":
+                    behavior_parts.append(ln)
+                elif current == "invariant":
+                    invariant_parts.append(ln)
+                elif current == "hazard":
+                    hazard_parts.append(ln)
+
+        # Find the immediately following declaration line
+        after = text[m.end() :]
+        decl_lines = []
+        for ln in after.splitlines():
+            s = ln.strip()
+            if not s:
+                if decl_lines:
+                    break
+                continue
+            decl_lines.append(s)
+            if ";" in s or "{" in s or ")" in s:
+                break
+        decl = " ".join(decl_lines)
+        line_no = text[: m.end()].count("\n") + 1
+
+        sym_name, sym_kind = extract_symbol_from_decl(decl)
+        if sym_name:
+            symbols.append(
+                DocSymbol(
+                    name=sym_name,
+                    kind=sym_kind,
+                    summary=" ".join(summary_parts).strip(),
+                    behavior=" ".join(behavior_parts).strip(),
+                    invariant=" ".join(invariant_parts).strip(),
+                    hazard=" ".join(hazard_parts).strip(),
+                    file_rel=f_rel,
+                    line=line_no,
+                )
+            )
+    return module_desc, symbols
+
+
+def extract_symbol_from_decl(decl: str) -> tuple[str | None, str]:
+    if not decl:
+        return None, ""
+    m = re.match(r"^typedef\s+enum\s+([A-Za-z_][A-Za-z0-9_]*)", decl)
+    if m:
+        return m.group(1), "enum"
+    m = re.match(r"^typedef\s+struct\s+([A-Za-z_][A-Za-z0-9_]*)", decl)
+    if m:
+        return m.group(1), "type"
+    m = re.match(r"^typedef\s+.*\b\(\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", decl)
+    if m:
+        return m.group(1), "typedef"
+    m = re.match(r"^enum\s+([A-Za-z_][A-Za-z0-9_]*)", decl)
+    if m:
+        return m.group(1), "enum"
+    m = re.match(r"^struct\s+([A-Za-z_][A-Za-z0-9_]*)", decl)
+    if m:
+        return m.group(1), "type"
+    # Function prototype or definition
+    m = re.search(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", decl)
+    if m and not decl.startswith("#"):
+        return m.group(1), "function"
+    return None, ""
+
+
+def make_page_name(folder: str, stem: str) -> str:
+    stem_pascal = to_pascal(stem)
+    if stem_pascal == folder or stem_pascal.startswith(folder):
+        return stem_pascal
+    return folder + stem_pascal
+
+
+def discover_modules() -> list[ModuleSpec]:
+    """Pair each public header with its implementation unit 1:1 into docs/Source/."""
+    # Map stem -> header path
+    headers: dict[str, Path] = {}
+    for hp in sorted((ROOT / "include" / "motech").glob("*.h")):
+        headers[hp.stem] = hp
+
+    # Map source files under src/<folder>/<stem>.c
+    sources: dict[tuple[str, str], Path] = {}
+    for sp in sorted((ROOT / "src").glob("*/*.c")):
+        sources[(sp.parent.name, sp.stem)] = sp
+
+    # Pair each source file with its matching header (or folder-owned header)
+    paired_headers: set[str] = set()
+    modules: list[ModuleSpec] = []
+
+    for (folder_raw, stem), sp in sorted(sources.items()):
+        folder = to_pascal(folder_raw)
+        page_name = make_page_name(folder, stem)
+        hp = headers.get(stem)
+        if stem == "validate" and "pack" in headers:
+            hp = None
+        if stem == "vfs" and "pack" in headers:
+            hp = headers["pack"]
+        if hp is not None:
+            paired_headers.add(hp.stem)
+
+        s_rel = rel_str(sp)
+        h_rel = rel_str(hp) if hp is not None else None
+        tier = SOURCE_TIER.get(s_rel, 2)
+
+        desc = ""
+        syms: list[DocSymbol] = []
+        incs: list[str] = []
+        if hp is not None:
+            h_desc, h_syms = parse_docblocks(hp)
+            if h_desc:
+                desc = h_desc
+            syms.extend(h_syms)
+            incs.extend(extract_local_includes(hp))
+        s_desc, _ = parse_docblocks(sp)
+        if not desc and s_desc:
+            desc = s_desc
+        incs.extend(extract_local_includes(sp))
+
+        modules.append(
+            ModuleSpec(
+                folder=folder,
+                page_name=page_name,
+                rel_doc_path=f"docs/Source/{folder}/{page_name}.md",
+                tier=tier,
+                header_rel=h_rel,
+                source_rel=s_rel,
+                module_desc=desc or f"Implementation unit `{s_rel}`.",
+                symbols=syms,
+                includes=sorted(set(incs)),
+            )
+        )
+
+    # Header-only contracts (status.h, vec3.h)
+    header_folder_map = {
+        "status": ("Core", 0),
+        "vec3": ("Core", 0),
+    }
+    for stem, hp in sorted(headers.items()):
+        if stem in paired_headers:
+            continue
+        folder, tier = header_folder_map.get(stem, ("Core", 0))
+        page_name = make_page_name(folder, stem)
+        h_rel = rel_str(hp)
+        desc, syms = parse_docblocks(hp)
+        modules.append(
+            ModuleSpec(
+                folder=folder,
+                page_name=page_name,
+                rel_doc_path=f"docs/Source/{folder}/{page_name}.md",
+                tier=tier,
+                header_rel=h_rel,
+                source_rel=None,
+                module_desc=desc or f"Header contract `{h_rel}`.",
+                symbols=syms,
+                includes=sorted(set(extract_local_includes(hp))),
+            )
+        )
+
+    modules.sort(key=lambda m: (m.folder, m.page_name))
+    return modules
+
+
+def extract_local_includes(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    return re.findall(r'^\s*#\s*include\s+"([^"]+)"', text, re.MULTILINE)
+
+
+def render_generated_docs(modules: list[ModuleSpec]) -> dict[str, str]:
+    """Return map of repo-relative doc path -> exact generated markdown."""
+    out: dict[str, str] = {}
+
+    # Build header -> page_name lookup for Related links
+    header_to_page: dict[str, str] = {}
+    for mod in modules:
+        if mod.header_rel:
+            short = mod.header_rel.removeprefix("include/")
+            header_to_page[short] = mod.page_name
+
+    # Build reverse Used By graph
+    used_by: dict[str, list[str]] = {m.page_name: [] for m in modules}
+    uses_map: dict[str, list[str]] = {}
+    for mod in modules:
+        u_pages = sorted(
+            {
+                header_to_page[inc]
+                for inc in mod.includes
+                if inc in header_to_page and header_to_page[inc] != mod.page_name
+            }
+        )
+        uses_map[mod.page_name] = u_pages
+        for target in u_pages:
+            used_by[target].append(mod.page_name)
+
+    for idx, mod in enumerate(modules):
+        prev_link = f"[Prev]({modules[idx - 1].page_name})" if idx > 0 else "Prev"
+        next_link = (
+            f"[Next]({modules[idx + 1].page_name})" if idx + 1 < len(modules) else "Next"
+        )
+
+        lines: list[str] = [
+            DOC_GENERATED_MARKER,
+            f"{prev_link} | [Up](Home) | {next_link}",
+            "",
+            f"# {mod.page_name}",
+            "",
+            mod.module_desc,
+            "",
+            f"- Tier: `Tier {mod.tier}`",
+        ]
+        if mod.header_rel:
+            lines.append(f"- Header: `{mod.header_rel}`")
+        if mod.source_rel:
+            lines.append(f"- Source: `{mod.source_rel}`")
+
+        types = [s for s in mod.symbols if s.kind in ("type", "enum", "typedef")]
+        funcs = [s for s in mod.symbols if s.kind == "function"]
+
+        if types:
+            lines.extend(["", "## Types", ""])
+            for sym in types:
+                detail = sym.behavior or sym.summary
+                lines.append(f"- `{sym.name}`: {detail}")
+
+        if funcs:
+            lines.extend(["", "## Functions", ""])
+            for sym in funcs:
+                detail = sym.behavior or sym.summary
+                lines.append(f"- `{sym.name}`: {detail}")
+
+        uses_txt = ", ".join(f"[{p}]({p})" for p in uses_map[mod.page_name]) or "none"
+        used_by_txt = (
+            ", ".join(f"[{p}]({p})" for p in sorted(used_by[mod.page_name])) or "none"
+        )
+        lines.extend(
+            [
+                "",
+                "---",
+                "",
+                "## Related",
+                "",
+                f"- Tier: `Tier {mod.tier}`",
+                f"- Uses: {uses_txt}",
+                f"- Used By: {used_by_txt}",
+                "",
+            ]
+        )
+        out[mod.rel_doc_path] = "\n".join(lines)
+
+    # PointerHazards.md
+    hazards: list[tuple[str, DocSymbol]] = []
+    for mod in modules:
+        for sym in mod.symbols:
+            if sym.hazard:
+                hazards.append((mod.page_name, sym))
+    h_lines = [
+        DOC_GENERATED_MARKER,
+        "[Up](Home)",
+        "",
+        "# Pointer Hazards",
+        "",
+        "Every `@hazard` tag declared in public engine contracts.",
+        "",
+    ]
+    if hazards:
+        for page, sym in hazards:
+            h_lines.append(f"- `{sym.name}` ([{page}]({page})): {sym.hazard}")
+    else:
+        h_lines.append("No `@hazard` tags are currently declared.")
+    h_lines.append("")
+    out["docs/PointerHazards.md"] = "\n".join(h_lines)
+
+    return out
+
+
+def render_home_modules_block(modules: list[ModuleSpec]) -> str:
+    lines = [
+        "<!-- motech:modules:begin -->",
+        "## Source Modules",
+        "",
+        "- [PointerHazards](PointerHazards): every `@hazard` tag in public contracts.",
+        "",
+    ]
+    by_folder: dict[str, list[ModuleSpec]] = {}
+    for mod in modules:
+        by_folder.setdefault(mod.folder, []).append(mod)
+    for folder in sorted(by_folder):
+        lines.append(f"- {folder}")
+        for mod in by_folder[folder]:
+            n_funcs = sum(1 for s in mod.symbols if s.kind == "function")
+            n_types = sum(1 for s in mod.symbols if s.kind != "function")
+            lines.append(
+                f"  - [{mod.page_name}]({mod.page_name}): Tier {mod.tier}, "
+                f"{n_funcs} functions, {n_types} types"
+            )
+    lines.append("<!-- motech:modules:end -->")
+    return "\n".join(lines)
+
+
+def render_sidebar_modules_block(modules: list[ModuleSpec]) -> str:
+    lines = [
+        "<!-- motech:modules:begin -->",
+        "* [PointerHazards](PointerHazards)",
+    ]
+    by_folder: dict[str, list[ModuleSpec]] = {}
+    for mod in modules:
+        by_folder.setdefault(mod.folder, []).append(mod)
+    for folder in sorted(by_folder):
+        lines.append(f"* {folder}")
+        for mod in by_folder[folder]:
+            lines.append(f"  * [{mod.page_name}]({mod.page_name})")
+    lines.append("<!-- motech:modules:end -->")
+    return "\n".join(lines)
+
+
+def replace_marker_block(text: str, begin: str, end: str, replacement: str) -> str:
+    pattern = re.compile(re.escape(begin) + r".*?" + re.escape(end), re.DOTALL)
+    if not pattern.search(text):
+        raise ValueError(f"Missing marker pair {begin} .. {end}")
+    return pattern.sub(replacement, text, count=1)
+
+
+# ============================================================================
+# Hard Guardrail Checks
+# ============================================================================
+
+
+def check_tiers_and_includes(findings: list[Finding]) -> None:
+    files_to_check = (
+        sorted((ROOT / "include" / "motech").glob("*.h"))
+        + sorted((ROOT / "src").glob("*/*.[ch]"))
+        + sorted((ROOT / "plugins").glob("*/*.cpp"))
+    )
+    for path in files_to_check:
+        f_rel = rel_str(path)
+        text = path.read_text(encoding="utf-8")
+        if f_rel.startswith("include/"):
+            short = f_rel.removeprefix("include/")
+            if short not in HEADER_TIER:
+                findings.append(
+                    Finding(
+                        "tier.unclassified",
+                        f_rel,
+                        1,
+                        "Public header is missing from HEADER_TIER in tools/guard.py",
+                    )
+                )
+                continue
+            my_tier = HEADER_TIER[short]
+            my_mod = HEADER_MODULE[short]
+        else:
+            if f_rel not in SOURCE_TIER:
+                findings.append(
+                    Finding(
+                        "tier.unclassified",
+                        f_rel,
+                        1,
+                        "Source file is missing from SOURCE_TIER in tools/guard.py",
+                    )
+                )
+                continue
+            my_tier = SOURCE_TIER[f_rel]
+            my_mod = SOURCE_MODULE[f_rel]
+
+        for lineno, line in enumerate(text.splitlines(), 1):
+            m = re.match(r'^\s*#\s*include\s+"([^"]+)"', line)
+            if not m:
+                continue
+            inc = m.group(1)
+            if ".." in inc.split("/"):
+                findings.append(
+                    Finding(
+                        "tier.no-relative-private-include",
+                        f_rel,
+                        lineno,
+                        f'Cross-module relative include "{inc}" is forbidden',
+                    )
+                )
+                continue
+            if not inc.startswith("motech/"):
+                # Same-directory private include (e.g. internal.h inside src/core/)
+                if f_rel.startswith("include/"):
+                    findings.append(
+                        Finding(
+                            "tier.public-header-private-include",
+                            f_rel,
+                            lineno,
+                            f'Public header includes non-public "{inc}"',
+                        )
+                    )
+                continue
+            if inc not in HEADER_TIER:
+                findings.append(
+                    Finding(
+                        "tier.unknown-header",
+                        f_rel,
+                        lineno,
+                        f'Unknown MoTech header "{inc}"',
+                    )
+                )
+                continue
+            if (f_rel, inc) in ALLOWED_ABI_ONLY_INCLUDES:
+                continue
+            target_tier = HEADER_TIER[inc]
+            target_mod = HEADER_MODULE[inc]
+            if target_tier > my_tier:
+                findings.append(
+                    Finding(
+                        "tier.dependency-direction",
+                        f_rel,
+                        lineno,
+                        f'Tier {my_tier} file cannot include Tier {target_tier} "{inc}"',
+                    )
+                )
+            elif my_tier == 2 and target_tier == 2 and target_mod != my_mod:
+                if target_mod not in ALLOWED_TIER2_PEERS.get(my_mod, set()):
+                    findings.append(
+                        Finding(
+                            "tier.peer-isolation",
+                            f_rel,
+                            lineno,
+                            f'Tier 2 module "{my_mod}" cannot include peer "{target_mod}" ("{inc}")',
+                        )
+                    )
+
+
+    # Check CMake target_link_libraries respects the 4-tier DAG
+    cmake_path = ROOT / "CMakeLists.txt"
+    cmake_txt = cmake_path.read_text(encoding="utf-8")
+    target_tier = {
+        "motech_core": 1,
+        "motech_input": 1,
+        "motech_pack": 2,
+        "motech_ui": 2,
+        "motech_audio": 2,
+        "motech_physics": 2,
+        "motech_net": 2,
+        "motech_render": 2,
+        "motech_conformance": 3,
+    }
+    for lineno, line in enumerate(cmake_txt.splitlines(), 1):
+        m = re.match(r"^\s*target_link_libraries\(\s*(motech_[a-z_]+)\s+(?:PUBLIC|PRIVATE|INTERFACE)\s+([^)]+)\)", line)
+        if not m:
+            continue
+        src_tgt = m.group(1)
+        if src_tgt not in target_tier:
+            continue
+        s_tier = target_tier[src_tgt]
+        for dep in m.group(2).split():
+            if dep not in target_tier:
+                continue
+            d_tier = target_tier[dep]
+            if d_tier > s_tier:
+                findings.append(
+                    Finding(
+                        "tier.cmake-link-direction",
+                        "CMakeLists.txt",
+                        lineno,
+                        f"Tier {s_tier} target {src_tgt} cannot link Tier {d_tier} {dep}",
+                    )
+                )
+            elif s_tier == 2 and d_tier == 2 and src_tgt != dep:
+                if not (src_tgt == "motech_render" and dep == "motech_ui"):
+                    findings.append(
+                        Finding(
+                            "tier.cmake-peer-isolation",
+                            "CMakeLists.txt",
+                            lineno,
+                            f"Tier 2 target {src_tgt} cannot link peer {dep}",
+                        )
+                    )
+
+
+def check_c23_safety_and_hygiene(findings: list[Finding]) -> None:
+    headers = sorted((ROOT / "include" / "motech").glob("*.h"))
+    sources = sorted((ROOT / "src").glob("*/*.[ch]"))
+    plugins = sorted((ROOT / "plugins").glob("*/*.cpp"))
+    tests = sorted((ROOT / "tests").glob("*.[ch]"))
+
+    # Header guard and line bounds on public headers
+    for hp in headers:
+        f_rel = rel_str(hp)
+        text = hp.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        guard = f"MOTECH_{hp.stem.upper()}_H"
+        if len(lines) < 2 or lines[0].strip() != f"#ifndef {guard}" or lines[1].strip() != f"#define {guard}":
+            findings.append(
+                Finding(
+                    "c23.header-guard",
+                    f_rel,
+                    1,
+                    f"Public header must start with #ifndef {guard} / #define {guard}",
+                )
+            )
+        if len(lines) > MAX_HEADER_LINES:
+            findings.append(
+                Finding(
+                    "size.header-bound",
+                    f_rel,
+                    len(lines),
+                    f"Public header has {len(lines)} lines (limit {MAX_HEADER_LINES})",
+                )
+            )
+
+    # Source file bounds, symbol prefix, stdio leak
+    for sp in sources:
+        f_rel = rel_str(sp)
+        text = sp.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        if len(lines) > MAX_SOURCE_LINES:
+            findings.append(
+                Finding(
+                    "size.source-bound",
+                    f_rel,
+                    len(lines),
+                    f"Source file has {len(lines)} lines (limit {MAX_SOURCE_LINES})",
+                )
+            )
+        code = strip_c_comments(text)
+        for lineno, line in enumerate(code.splitlines(), 1):
+            if STDIO_LEAK_RE.search(line):
+                findings.append(
+                    Finding(
+                        "c23.no-stdio-leak",
+                        f_rel,
+                        lineno,
+                        "Engine library code must route diagnostics through MoTechLogFn, not stdio",
+                    )
+                )
+            if FPRINTF_RE.search(line) and f_rel != "src/core/engine.c":
+                findings.append(
+                    Finding(
+                        "c23.no-stdio-leak",
+                        f_rel,
+                        lineno,
+                        "Only src/core/engine.c default fallback sink may call fprintf",
+                    )
+                )
+            # Check top-level non-static function definitions in .c files
+            if sp.suffix == ".c" and not line.startswith((" ", "\t", "#", "}", "{")):
+                m = re.match(
+                    r"^(?:const\s+)?(?:struct\s+|enum\s+)?[A-Za-z_][A-Za-z0-9_]*[\s*]+([A-Za-z_][A-Za-z0-9_]*)\s*\(",
+                    line,
+                )
+                if m:
+                    prefix_tok = line.split()[0]
+                    fn_name = m.group(1)
+                    if prefix_tok not in ("static", "typedef", "return", "if", "while", "for", "switch"):
+                        if not fn_name.startswith("motech_"):
+                            findings.append(
+                                Finding(
+                                    "api.symbol-prefix",
+                                    f_rel,
+                                    lineno,
+                                    f'Exported function "{fn_name}" must start with "motech_" or be static',
+                                )
+                            )
+
+    # Banned calls, compiler extensions, placeholders across include/src/plugins
+    for path in headers + sources + plugins:
+        f_rel = rel_str(path)
+        text = path.read_text(encoding="utf-8")
+        code = strip_c_comments(text)
+        for lineno, line in enumerate(code.splitlines(), 1):
+            m = BANNED_CALL_RE.search(line)
+            if m:
+                findings.append(
+                    Finding(
+                        "c23.banned-api",
+                        f_rel,
+                        lineno,
+                        f'Unsafe legacy C function "{m.group(1)}()" is banned',
+                    )
+                )
+            if path not in plugins:
+                m2 = COMPILER_EXT_RE.search(line)
+                if m2:
+                    findings.append(
+                        Finding(
+                            "c23.no-compiler-ext",
+                            f_rel,
+                            lineno,
+                            f'Compiler extension "{m2.group(1)}" is banned in strict ISO C23',
+                        )
+                    )
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if f_rel not in OS_ADAPTER_ALLOWLIST:
+                m_os = OS_HEADER_RE.match(line)
+                if m_os:
+                    findings.append(
+                        Finding(
+                            "os.agnostic-core",
+                            f_rel,
+                            lineno,
+                            f"OS-specific header <{m_os.group(1)}> is forbidden; inject a host seam",
+                        )
+                    )
+                m_if = OS_IFDEF_RE.match(line)
+                if m_if:
+                    findings.append(
+                        Finding(
+                            "os.no-platform-ifdef",
+                            f_rel,
+                            lineno,
+                            f"Platform conditional ({m_if.group(2)}) is forbidden in OS-agnostic core",
+                        )
+                    )
+            m3 = PLACEHOLDER_RE.search(line)
+            if m3:
+                findings.append(
+                    Finding(
+                        "c23.no-todo-placeholder",
+                        f_rel,
+                        lineno,
+                        f'Unfinished placeholder "{m3.group(1)}" is forbidden',
+                    )
+                )
+
+    # Warning suppression ban across include/src/tests
+    for path in headers + sources + tests:
+        f_rel = rel_str(path)
+        text = path.read_text(encoding="utf-8")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            m = SUPPRESSION_RE.search(line)
+            if m:
+                findings.append(
+                    Finding(
+                        "c23.no-warning-suppression",
+                        f_rel,
+                        lineno,
+                        f'Warning suppression "{m.group(1)}" is forbidden; fix the underlying code',
+                    )
+                )
+
+
+def check_docblock_coverage(findings: list[Finding]) -> None:
+    """Every public function and typedef struct/enum in include/motech/*.h needs @behavior."""
+    for hp in sorted((ROOT / "include" / "motech").glob("*.h")):
+        f_rel = rel_str(hp)
+        text = hp.read_text(encoding="utf-8")
+        module_desc, syms = parse_docblocks(hp)
+        if not module_desc:
+            findings.append(
+                Finding(
+                    "docs.missing-module-tag",
+                    f_rel,
+                    1,
+                    "Public header is missing a /** @module ... */ docblock",
+                )
+            )
+        documented = {s.name: s for s in syms}
+        for sym in syms:
+            if not sym.behavior:
+                findings.append(
+                    Finding(
+                        "docs.missing-behavior-tag",
+                        f_rel,
+                        sym.line,
+                        f'Symbol "{sym.name}" docblock is missing @behavior',
+                    )
+                )
+        # Ensure every exported motech_* prototype has a docblock
+        code = strip_c_comments(text)
+        for lineno, line in enumerate(code.splitlines(), 1):
+            if line.startswith((" ", "\t", "#", "typedef")):
+                continue
+            m = re.search(r"\b(motech_[a-z0-9_]+)\s*\(", line)
+            if m and m.group(1) not in documented:
+                findings.append(
+                    Finding(
+                        "docs.undocumented-symbol",
+                        f_rel,
+                        lineno,
+                        f'Public function "{m.group(1)}" lacks a docblock with @behavior',
+                    )
+                )
+
+
+def check_docs_and_parity(modules: list[ModuleSpec], findings: list[Finding]) -> None:
+    docs_dir = ROOT / "docs"
+    if (docs_dir / "Modules").exists():
+        findings.append(
+            Finding(
+                "docs.legacy-modules-dir",
+                "docs/Modules",
+                0,
+                "Legacy docs/Modules/ must be removed in favor of 1:1 docs/Source/",
+            )
+        )
+    if (docs_dir / "OriginalBugs.md").exists():
+        findings.append(
+            Finding(
+                "docs.no-original-bugs",
+                "docs/OriginalBugs.md",
+                0,
+                "Game-agnostic MoTech must not carry OriginalBugs.md",
+            )
+        )
+
+    md_files = sorted(docs_dir.rglob("*.md"))
+    seen_stems: dict[str, str] = {}
+    all_stems: set[str] = set()
+
+    for md in md_files:
+        f_rel = rel_str(md)
+        stem = md.stem
+        if md.name != "_Sidebar.md" and not PASCAL_STEM_RE.match(stem):
+            findings.append(
+                Finding(
+                    "docs.filename-pascal",
+                    f_rel,
+                    0,
+                    f'Doc filename "{md.name}" must be PascalCase',
+                )
+            )
+        if stem in seen_stems:
+            findings.append(
+                Finding(
+                    "docs.unique-basename",
+                    f_rel,
+                    0,
+                    f'Duplicate doc basename "{stem}" (also at {seen_stems[stem]})',
+                )
+            )
+        seen_stems[stem] = f_rel
+        all_stems.add(stem)
+
+        raw = md.read_bytes()
+        text = raw.decode("utf-8")
+        lines = text.splitlines()
+        if len(lines) > MAX_DOC_LINES:
+            findings.append(
+                Finding(
+                    "docs.line-bound",
+                    f_rel,
+                    len(lines),
+                    f"Doc page has {len(lines)} lines (limit {MAX_DOC_LINES})",
+                )
+            )
+        if len(raw) > MAX_DOC_BYTES:
+            findings.append(
+                Finding(
+                    "docs.byte-bound",
+                    f_rel,
+                    0,
+                    f"Doc page is {len(raw)} bytes (limit {MAX_DOC_BYTES})",
+                )
+            )
+        for lineno, line in enumerate(lines, 1):
+            if "\u00b7" in line:
+                findings.append(
+                    Finding(
+                        "docs.no-middle-dot",
+                        f_rel,
+                        lineno,
+                        "Middle dot character is forbidden in docs",
+                    )
+                )
+            if md.name != "Meta.md":
+                for pat in META_LEAK_PATTERNS:
+                    if pat.search(line):
+                        findings.append(
+                            Finding(
+                                "docs.meta-authority",
+                                f_rel,
+                                lineno,
+                                "Documentation maintenance rules belong only in docs/Meta.md",
+                            )
+                        )
+
+    # Check local wiki links across docs/
+    link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+    for md in md_files:
+        f_rel = rel_str(md)
+        text = md.read_text(encoding="utf-8")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for target in link_re.findall(line):
+                if target.startswith(("http://", "https://", "#", "mailto:")):
+                    continue
+                clean = target.split("#", 1)[0]
+                if clean.endswith((".svg", ".png")):
+                    asset = (md.parent / clean).resolve()
+                    if not asset.exists():
+                        findings.append(
+                            Finding(
+                                "docs.dead-link",
+                                f_rel,
+                                lineno,
+                                f'Missing asset link "{target}"',
+                            )
+                        )
+                    continue
+                stem = Path(clean).stem
+                if stem not in all_stems:
+                    findings.append(
+                        Finding(
+                            "docs.dead-link",
+                            f_rel,
+                            lineno,
+                            f'Wiki link "{target}" does not match any page in docs/',
+                        )
+                    )
+
+    # Parity check against generated docs/Source/ and PointerHazards.md
+    expected = render_generated_docs(modules)
+    source_docs = {rel_str(p) for p in (docs_dir / "Source").rglob("*.md")} if (docs_dir / "Source").exists() else set()
+    expected_source_docs = {k for k in expected if k.startswith("docs/Source/")}
+
+    for extra in sorted(source_docs - expected_source_docs):
+        findings.append(
+            Finding(
+                "docs.stale-generated",
+                extra,
+                0,
+                "Leftover generated page not matched by any source unit",
+            )
+        )
+    for rel_path, content in sorted(expected.items()):
+        actual_path = ROOT / rel_path
+        if not actual_path.exists():
+            findings.append(
+                Finding(
+                    "docs.missing-generated",
+                    rel_path,
+                    0,
+                    "Missing generated doc page; run python3 tools/guard.py --generate-docs",
+                )
+            )
+        elif actual_path.read_text(encoding="utf-8") != content:
+            findings.append(
+                Finding(
+                    "docs.stale-generated",
+                    rel_path,
+                    0,
+                    "Generated doc page is out of date; run python3 tools/guard.py --generate-docs",
+                )
+            )
+
+    # Verify Home.md and _Sidebar.md marker blocks match
+    home_path = docs_dir / "Home.md"
+    sidebar_path = docs_dir / "_Sidebar.md"
+    if home_path.exists():
+        home_txt = home_path.read_text(encoding="utf-8")
+        try:
+            want_home = replace_marker_block(
+                home_txt,
+                "<!-- motech:modules:begin -->",
+                "<!-- motech:modules:end -->",
+                render_home_modules_block(modules),
+            )
+            if want_home != home_txt:
+                findings.append(
+                    Finding(
+                        "docs.stale-home-index",
+                        "docs/Home.md",
+                        0,
+                        "Home.md generated module index is stale; run --generate-docs",
+                    )
+                )
+        except ValueError as exc:
+            findings.append(Finding("docs.missing-markers", "docs/Home.md", 0, str(exc)))
+
+    if sidebar_path.exists():
+        sb_txt = sidebar_path.read_text(encoding="utf-8")
+        try:
+            want_sb = replace_marker_block(
+                sb_txt,
+                "<!-- motech:modules:begin -->",
+                "<!-- motech:modules:end -->",
+                render_sidebar_modules_block(modules),
+            )
+            if want_sb != sb_txt:
+                findings.append(
+                    Finding(
+                        "docs.stale-sidebar-index",
+                        "docs/_Sidebar.md",
+                        0,
+                        "_Sidebar.md generated module index is stale; run --generate-docs",
+                    )
+                )
+        except ValueError as exc:
+            findings.append(Finding("docs.missing-markers", "docs/_Sidebar.md", 0, str(exc)))
+
+
+def check_public_hygiene(findings: list[Finding]) -> None:
+    """Zero internal ruling citations, private hosts, or game-specific strings."""
+    scan_paths: list[Path] = []
+    for base in ("include", "src", "plugins", "tests", "docs", ".github"):
+        p = ROOT / base
+        if p.exists():
+            scan_paths.extend(f for f in sorted(p.rglob("*")) if f.is_file())
+    for top in ("README.md", "CMakeLists.txt", ".clang-tidy", ".clang-format"):
+        p = ROOT / top
+        if p.exists():
+            scan_paths.append(p)
+
+    for path in scan_paths:
+        if path.suffix in (".png", ".ico", ".bin"):
+            continue
+        f_rel = rel_str(path)
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            m = INTERNAL_LEAK_RE.search(line)
+            if m:
+                findings.append(
+                    Finding(
+                        "hygiene.clean-public",
+                        f_rel,
+                        lineno,
+                        f'Forbidden internal token "{m.group(0)}"',
+                    )
+                )
+            if f_rel != "README.md":
+                m2 = GAME_NAME_RE.search(line)
+                if m2:
+                    findings.append(
+                        Finding(
+                            "hygiene.game-agnostic",
+                            f_rel,
+                            lineno,
+                            f'Game-specific name "{m2.group(0)}" is forbidden outside README.md Users',
+                        )
+                    )
+
+
+def generate_docs(modules: list[ModuleSpec]) -> None:
+    docs_dir = ROOT / "docs"
+    src_dir = docs_dir / "Source"
+    expected = render_generated_docs(modules)
+
+    # Remove stale generated files under docs/Source/
+    if src_dir.exists():
+        for existing in sorted(src_dir.rglob("*.md")):
+            if rel_str(existing) not in expected:
+                existing.unlink()
+
+    for rel_path, content in sorted(expected.items()):
+        target = ROOT / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    home_path = docs_dir / "Home.md"
+    if home_path.exists():
+        home_txt = home_path.read_text(encoding="utf-8")
+        home_path.write_text(
+            replace_marker_block(
+                home_txt,
+                "<!-- motech:modules:begin -->",
+                "<!-- motech:modules:end -->",
+                render_home_modules_block(modules),
+            ),
+            encoding="utf-8",
+        )
+
+    sidebar_path = docs_dir / "_Sidebar.md"
+    if sidebar_path.exists():
+        sb_txt = sidebar_path.read_text(encoding="utf-8")
+        sidebar_path.write_text(
+            replace_marker_block(
+                sb_txt,
+                "<!-- motech:modules:begin -->",
+                "<!-- motech:modules:end -->",
+                render_sidebar_modules_block(modules),
+            ),
+            encoding="utf-8",
+        )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="MoTech architectural and safety guardrail")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--check", action="store_true", help="Run all hard guardrails")
+    group.add_argument("--generate-docs", action="store_true", help="Regenerate 1:1 docs/Source/")
+    args = parser.parse_args()
+
+    modules = discover_modules()
+    if args.generate_docs:
+        generate_docs(modules)
+        print(f"guard: generated {len(modules)} source pages + PointerHazards.md")
+        return 0
+
+    findings: list[Finding] = []
+    check_tiers_and_includes(findings)
+    check_c23_safety_and_hygiene(findings)
+    check_docblock_coverage(findings)
+    check_docs_and_parity(modules, findings)
+    check_public_hygiene(findings)
+
+    if findings:
+        for f in findings:
+            print(f.format(), file=sys.stderr)
+        print(f"guard: {len(findings)} finding(s) failed", file=sys.stderr)
+        return 1
+
+    print(
+        f"guard: 0 findings ({len(modules)} source modules, "
+        f"{len(HEADER_TIER)} public headers, 4-tier DAG verified)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

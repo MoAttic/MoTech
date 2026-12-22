@@ -1,11 +1,16 @@
 ---
-# Rust like safety for ISO C23: bugprone, the clang static analyzer and CERT C rules,
-# every finding is an error. Each exclusion below names why it is a false positive here.
+# Hard static analysis for ISO C23: bugprone, clang static analyzer, CERT C,
+# portability, and readability braces/const rules. Every finding is an error.
 Checks: >
   -*,
   bugprone-*,
   clang-analyzer-*,
   cert-*,
+  portability-*,
+  misc-redundant-expression,
+  misc-unused-parameters,
+  readability-braces-around-statements,
+  readability-const-return-type,
   -bugprone-easily-swappable-parameters,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
 WarningsAsErrors: '*'
@@ -16,8 +21,6 @@ CheckOptions:
   # Signed variables and enums are still reported.
   bugprone-signed-bitwise.IgnorePositiveIntegerLiterals: true
 # Excluded checks and why:
-#   bugprone-easily-swappable-parameters: it objects to API shapes such as
-#     (width, height) or (x, y) pairs of one type, which are the natural contract.
-#   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling: it demands the
-#     Annex K functions (memcpy_s and friends). Annex K is optional in ISO C23 and absent
-#     from glibc and musl, so no portable code can satisfy it. Every copy here is bounded.
+#   bugprone-easily-swappable-parameters: objects to natural (width, height) and (x, y) pairs.
+#   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling: requires optional
+#     Annex K functions absent from glibc and musl; all copies here are explicitly bounded.

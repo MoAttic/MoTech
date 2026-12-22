@@ -10,7 +10,7 @@ option(MOTECH_BUILD_PACK "Build motech_pack" ON)
 option(MOTECH_BUILD_UI "Build motech_ui" ON)
 option(MOTECH_BUILD_INPUT "Build motech_input" ON)
 option(MOTECH_BUILD_PHYSICS "Build motech_physics" ON)
-option(MOTECH_BUILD_JOLT "Build the Jolt physics plugin" OFF)
+option(MOTECH_BUILD_NET "Build motech_net" ON)
 option(MOTECH_BUILD_RENDER "Build motech_render" ON)
 option(MOTECH_BUILD_AUDIO "Build motech_audio" ON)
 option(MOTECH_BUILD_TESTS "Build the tests" ON)
@@ -20,9 +20,12 @@ option(MOTECH_SANITIZE "Build with AddressSanitizer, UndefinedBehaviorSanitizer 
 set(MOTECH_WARNINGS
     -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
     -Wnull-dereference -Wformat=2 -Wvla -Wstrict-prototypes -Wmissing-prototypes
-    -Wcast-qual -Wwrite-strings -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3)
+    -Wmissing-declarations -Wredundant-decls -Wold-style-definition -Wundef
+    -Wdouble-promotion -Wswitch-enum -Wcast-qual -Wcast-align -Wbad-function-cast
+    -Wwrite-strings -Wstrict-overflow=5 -Wimplicit-fallthrough
+    -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-  list(APPEND MOTECH_WARNINGS -Wformat-truncation=2)
+  list(APPEND MOTECH_WARNINGS -Wformat-truncation=2 -Wlogical-op)
 endif()
 set(MOTECH_SANITIZE_FLAGS -fsanitize=address,undefined,leak -fno-omit-frame-pointer
                           -fno-sanitize-recover=all)
@@ -77,55 +80,18 @@ if(MOTECH_BUILD_PHYSICS)
   target_link_libraries(motech_physics PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_physics)
 endif()
+if(MOTECH_BUILD_NET)
+  motech_library(motech_net src/net/net.c)
+  target_link_libraries(motech_net PUBLIC motech_core)
+  list(APPEND MOTECH_MODULES motech_net)
+endif()
 
 # Reusable E2E conformance library for GameMod test suites. It needs every module.
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics
-   AND TARGET motech_render AND TARGET motech_audio)
-  motech_library(motech_conformance src/core/conformance.c)
+   AND TARGET motech_net AND TARGET motech_render AND TARGET motech_audio)
+  motech_library(motech_conformance src/core/conformance.c src/core/conformance_net.c)
   target_link_libraries(motech_conformance PUBLIC ${MOTECH_MODULES})
   list(APPEND MOTECH_MODULES motech_conformance)
-endif()
-
-if(MOTECH_BUILD_JOLT)
-  if(NOT TARGET motech_physics)
-    message(FATAL_ERROR "MOTECH_BUILD_JOLT requires MOTECH_BUILD_PHYSICS")
-  endif()
-  enable_language(CXX)
-  set(CMAKE_CXX_STANDARD 20)
-  set(CMAKE_CXX_STANDARD_REQUIRED ON)
-  set(CMAKE_CXX_EXTENSIONS OFF)
-  set(MOTECH_JOLT_SOURCE_DIR "" CACHE PATH "Local JoltPhysics source root")
-  include(FetchContent)
-  if(MOTECH_JOLT_SOURCE_DIR)
-    set(FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS "${MOTECH_JOLT_SOURCE_DIR}")
-  endif()
-  # v5.7.0. Only the library is built when Build is a subdirectory.
-  FetchContent_Declare(JoltPhysics
-    URL https://codeload.github.com/jrouwe/JoltPhysics/tar.gz/cf16769bb0ede9c45d57d06068ff0689e9702f5c
-    URL_HASH SHA256=4a6b3fed152fd0fa3d9a855f0e8ed06e74ecd5fa1021ae2e1fc3249c30d769bd
-    SOURCE_SUBDIR Build)
-  function(motech_load_jolt)
-    set(CROSS_PLATFORM_DETERMINISTIC ON)
-    set(CPP_RTTI_ENABLED ON)
-    set(OVERRIDE_CXX_FLAGS OFF)
-    set(ENABLE_ALL_WARNINGS OFF)
-    set(INTERPROCEDURAL_OPTIMIZATION OFF)
-    set(GENERATE_DEBUG_SYMBOLS OFF)
-    set(ENABLE_INSTALL OFF)
-    FetchContent_MakeAvailable(JoltPhysics)
-    if(NOT TARGET Jolt)
-      message(FATAL_ERROR "Expected a JoltPhysics source root containing Build/CMakeLists.txt")
-    endif()
-  endfunction()
-  motech_load_jolt()
-  add_library(motech_jolt STATIC plugins/jolt/jolt_plugin.cpp)
-  target_link_libraries(motech_jolt PUBLIC motech_physics PRIVATE Jolt)
-  target_compile_options(motech_jolt PRIVATE -ffp-contract=off)
-  if(MOTECH_SANITIZE)
-    target_compile_options(Jolt PRIVATE ${MOTECH_SANITIZE_FLAGS})
-    target_compile_options(motech_jolt PRIVATE ${MOTECH_SANITIZE_FLAGS})
-  endif()
-  list(APPEND MOTECH_MODULES motech_jolt)
 endif()
 
 # Umbrella target: links every enabled module.

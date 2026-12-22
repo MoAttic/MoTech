@@ -1,61 +1,40 @@
+[Up](Home)
+
 # C23 Safety and Testing
 
-MoTech is pure ISO C23. Extensions are off. The Jolt plugin is the only C++ in the tree.
+MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party dependencies (linking only `-lm`).
 
-## Language
+## Language and Warnings
 
-- `CMAKE_C_STANDARD` is 23.
-- `CMAKE_C_EXTENSIONS` is OFF.
-- Code MUST NOT use compiler extensions.
-- Code MUST NOT use variable length arrays.
+- `CMAKE_C_STANDARD` is `23` and `CMAKE_C_EXTENSIONS` is `OFF`.
+- Every target links `motech_flags` with `-Werror`:
+  - `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`
+  - `-Wnull-dereference -Wformat=2 -Wvla -Wstrict-prototypes -Wmissing-prototypes`
+  - `-Wmissing-declarations -Wredundant-decls -Wold-style-definition -Wundef`
+  - `-Wdouble-promotion -Wswitch-enum -Wcast-qual -Wcast-align -Wbad-function-cast`
+  - `-Wwrite-strings -Wstrict-overflow=5 -Wimplicit-fallthrough`
+  - `-ftrivial-auto-var-init=zero -fstrict-flex-arrays=3`
+  - GCC adds `-Wformat-truncation=2 -Wlogical-op`
+- Warnings MUST be fixed in code. Warning suppressions are banned by `tools/guard.py`.
 
-## Warnings
+## Sanitizers and Static Analysis
 
-Every target links `motech_flags`. The flags include:
+- `MOTECH_SANITIZE=ON` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`.
+- `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors.
+- `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, and `tests/`.
+- `python3 tools/guard.py --check` enforces the 4-tier DAG, banned C APIs, symbol prefixes, and 1:1 `docs/Source/` parity.
 
-- `-Wall -Wextra -Wpedantic -Werror`
-- `-Wconversion -Wsign-conversion -Wshadow`
-- `-Wnull-dereference -Wformat=2 -Wvla`
-- `-Wstrict-prototypes -Wmissing-prototypes`
-- `-Wcast-qual -Wwrite-strings`
-- `-ftrivial-auto-var-init=zero -fstrict-flex-arrays=3`
-- `-Wformat-truncation=2` on GCC
-
-A warning MUST be fixed. A warning MUST NOT be silenced by a flag.
-
-## Build and test
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
-
-## Sanitizers
-
-- `MOTECH_SANITIZE=ON` adds ASan, UBSan and LSan.
-- Sanitizer errors MUST abort. `-fno-sanitize-recover=all` is set.
-- CI runs the suite under sanitizers with Clang.
-
-## Lint
-
-- CI runs `clang-tidy` with bugprone, clang-analyzer and cert checks.
-- Lint runs over `src` and `tests`.
-- Lint findings MUST be fixed.
-
-## Test rules
+## Test Contract
 
 - Every module MUST have a unit test in `tests/`.
-- The end to end test boots a fake GameMod.
-- Each test MUST finish in 100 ms.
-- Tests MUST be deterministic.
-- Tests MUST NOT touch the network.
-- Tests use `tests/memfs.h` for file access instead of the disk.
-- `tests/ref_physics.c` is the deterministic reference physics plugin.
+- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` instead of disk, and finish within 100 ms.
+- `tests/test_e2e.c` boots a fake GameMod with `tests/ref_physics.c` and runs `motech_conformance_run_all`.
 
-## CI jobs
+## Build and Verify
 
-- Clang with sanitizers.
-- `clang-tidy`.
-- GCC 14 build and test.
-- Every job builds with `-Werror`.
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_SANITIZE=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+python3 tools/guard.py --check
+```

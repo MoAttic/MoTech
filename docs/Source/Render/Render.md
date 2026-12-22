@@ -1,0 +1,39 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](Physics) | [Up](Home) | [Next](RenderScene)
+
+# Render
+
+The 2D Renderer plugin contract and the headless software reference renderer.
+
+- Tier: `Tier 2`
+- Header: `include/motech/render.h`
+- Source: `src/render/render.c`
+
+## Types
+
+- `MoTechColor`: Holds four 8 bit channels r, g, b and a.
+- `MoTechImage`: Describes an image by size and a pointer to its pixels.
+- `MoTechViewport`: Holds the clip rectangle of the target in pixels.
+- `MoTechCamera`: Maps world units to viewport pixels by an offset and a zoom.
+- `MoTechQuad`: Describes one rectangle to draw, textured or filled.
+- `MoTech9Slice`: Describes a panel drawn as nine parts around its borders.
+- `MoTechVertex`: Holds a position in world units and a color.
+- `MoTechMesh`: Describes triangles by vertices and optional indices.
+- `MoTechRendererApi`: Draws one frame of quads, 9 slices and meshes and reads the pixels back.
+- `MoTechSoftRenderer`: Renders frames on the CPU with integer math.
+
+## Functions
+
+- `motech_renderer_api_complete`: Returns true when every callback of the table is set.
+- `motech_soft_renderer_create`: Returns a software renderer, or nullptr on failure.
+- `motech_soft_renderer_destroy`: Frees the renderer.
+- `motech_soft_renderer_api`: Returns the table that drives the renderer.
+- `motech_render_hash`: Returns the FNV-1a hash of the bytes.
+
+---
+
+## Related
+
+- Tier: `Tier 2`
+- Uses: [CoreStatus](CoreStatus), [Ui](Ui)
+- Used By: [CoreConformance](CoreConformance), [RenderScene](RenderScene)

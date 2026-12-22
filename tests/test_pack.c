@@ -357,7 +357,7 @@ static void test_models(void) {
     CHECK_EQ(motech_pack_validate_path("models/ship.glb"), MOTECH_OK);
     CHECK_EQ(motech_pack_validate_path("models/ship.obj"), MOTECH_ERR_FORMAT);
 
-    unsigned char glb[24] = {'g', 'l', 'T', 'F', 2, 0, 0, 0, 24, 0, 0,   0,
+    unsigned char glb[24] = {'g', 'l', 'T', 'F', 2,   0,   0,   0,   24,  0,   0,   0,
                              4,   0,   0,   0,   'J', 'S', 'O', 'N', '{', '}', ' ', ' '};
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, sizeof(glb)), MOTECH_OK);
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MODEL, glb, 19), MOTECH_ERR_FORMAT);

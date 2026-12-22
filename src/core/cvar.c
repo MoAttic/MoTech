@@ -2,7 +2,6 @@
 
 #include <limits.h>
 #include <stdlib.h>
-#include <strings.h>
 
 #include "internal.h"
 
@@ -37,7 +36,7 @@ static Entry *lookup(const MoTechCvarRegistry *r, const char *name) {
         return nullptr;
     }
     for (size_t i = 0; i < r->count; i++) {
-        if (strcasecmp(r->items[i]->name, name) == 0) {
+        if (motech_strcasecmp(r->items[i]->name, name) == 0) {
             return r->items[i];
         }
     }

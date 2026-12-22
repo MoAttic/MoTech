@@ -1,3 +1,5 @@
+[Up](Home)
+
 # Plugin ABI
 
 The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine only through this ABI.
@@ -65,7 +67,7 @@ A GameMod receives a host table with six services.
 
 A GameMod MUST supply every callback.
 
-## Optional plugins
+## External plugins
 
-- `plugins/jolt/` implements the Physics plugin on Jolt. It is built with `MOTECH_BUILD_JOLT`.
-- A plugin MAY be absent. A game MUST query before it uses one.
+- Concrete backends for Renderer, Audio, Physics, and Net live outside MoTech as separate plugins implementing the Tier 2 C ABI headers.
+- A plugin MAY be absent. A game MUST query `motech_plugin_find` before using an optional plugin.

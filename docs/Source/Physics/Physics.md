@@ -1,0 +1,33 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](PackVfs) | [Up](Home) | [Next](Render)
+
+# Physics
+
+The Physics plugin contract: rigid bodies, raycasts and ragdolls.
+
+- Tier: `Tier 2`
+- Header: `include/motech/physics.h`
+- Source: `src/physics/physics.c`
+
+## Types
+
+- `MoTechShape`: Names the shapes a body can take.
+- `MoTechBodyDesc`: Holds the shape, the size, the start position and the mass.
+- `MoTechBodyState`: Reports the position and the velocity.
+- `MoTechRayHit`: Names the body hit, its ragdoll and joint, the distance and the hit point.
+- `MoTechRagdollJoint`: Names a bone, its parent joint and the body of the bone.
+- `MoTechRagdollDesc`: Holds the joints of the skeleton and their count.
+- `MoTechPhysicsApi`: Steps a world of bodies and ragdolls and answers raycasts.
+
+## Functions
+
+- `motech_ragdoll_validate`: Checks parents, bone names (unique, non empty) and joint count.
+- `motech_physics_hit_impulse`: Casts the ray and pushes the body it hits.
+
+---
+
+## Related
+
+- Tier: `Tier 2`
+- Uses: [CoreStatus](CoreStatus), [CoreVec3](CoreVec3)
+- Used By: [CoreConformance](CoreConformance)

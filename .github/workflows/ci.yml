@@ -4,8 +4,16 @@ on:
   push:
   pull_request:
 
-# Pure ISO C23 with strict safety warnings. Every job builds with -Werror.
+# Pure ISO C23 with strict safety warnings, tier guardrails, and sub 100 ms tests.
 jobs:
+  guardrails:
+    name: Tier DAG, C23 hygiene, and 1:1 docs parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run standalone architectural and safety guardrails
+        run: python3 tools/guard.py --check
+
   clang-sanitize:
     name: Clang 23 C23 with ASan UBSan LSan
     runs-on: ubuntu-latest
@@ -20,7 +28,7 @@ jobs:
         env:
           CC: clang-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_SANITIZE=ON
-      - name: Build with the strict warning set and -Werror
+      - name: Build with hardened warnings and -Werror
         run: cmake --build build
       - name: Unit tests and E2E conformance under ASan UBSan LSan
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
@@ -30,7 +38,7 @@ jobs:
           ! grep -o 'time="[0-9.]*"' build/junit.xml | sed 's/time="\(.*\)"/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
 
   clang-tidy:
-    name: clang-tidy bugprone clang-analyzer cert
+    name: clang-tidy bugprone analyzer cert portability
     runs-on: ubuntu-latest
     container: debian:forky
     steps:
@@ -60,7 +68,7 @@ jobs:
         env:
           CC: gcc-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - name: Build with the strict warning set and -Werror
+      - name: Build with hardened warnings and -Werror
         run: cmake --build build
       - name: Unit tests and E2E conformance
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
@@ -70,6 +78,7 @@ jobs:
           ! grep -o 'time="[0-9.]*"' build/junit.xml | sed 's/time="\(.*\)"/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
 
   format:
+    name: clang-format 23
     runs-on: ubuntu-latest
     container: debian:forky
     steps:

@@ -3,10 +3,12 @@
 #include "motech/conformance.h"
 #include "motech/engine.h"
 #include "motech/input.h"
+#include "motech/net.h"
 #include "motech/pack.h"
 #include "motech/physics.h"
 #include "motech/render.h"
 #include "motech/ui.h"
+#include "ref_net.h"
 #include "ref_physics.h"
 
 enum { KEY_FIRE = 42 };
@@ -183,10 +185,12 @@ typedef struct Env {
     MoTechEngine *engine;
     MoTechVfs *vfs;
     RefWorld *world;
+    RefNet *net_ref;
     Game game;
     Feed feed;
     MoTechPackApi pack;
     MoTechPhysicsApi physics;
+    MoTechNetApi net;
     MoTechInputApi input;
     MoTechGameModApi mod;
     int ref_physics_enabled;
@@ -227,6 +231,10 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
                               &env->physics};
         CHECK_EQ(motech_engine_register_plugin(env->engine, &p), MOTECH_OK);
     }
+    env->net_ref = ref_net_create();
+    ref_net_api(env->net_ref, &env->net);
+    MoTechPluginInfo n = {MOTECH_PLUGIN_NET, MOTECH_ABI_VERSION, "loopback", &env->net};
+    CHECK_EQ(motech_engine_register_plugin(env->engine, &n), MOTECH_OK);
 
     /* the software reference renderer and mixer, as ordinary plugins */
     env->gfx = motech_soft_renderer_create();
@@ -260,6 +268,7 @@ static void teardown(Env *env) {
     motech_soft_mixer_destroy(env->mixer);
     motech_soft_renderer_destroy(env->gfx);
     motech_vfs_destroy(env->vfs);
+    ref_net_destroy(env->net_ref);
     ref_physics_destroy(env->world);
 }
 

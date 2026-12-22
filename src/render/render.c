@@ -219,10 +219,12 @@ static int sr_draw_quad(void *self, const MoTechQuad *q) {
     float inv_h = src_h / (sy1 - sy0);
     for (int32_t y = py0; y < py1; y++) {
         float v = src_y + ((float)y + 0.5f - sy0) * inv_h;
-        int32_t ty = (int32_t)floorf(clampf(v, 0.0f, (float)img->height - 1.0f));
+        float fy = floorf(clampf(v, 0.0f, (float)img->height - 1.0f));
+        int32_t ty = (int32_t)fy;
         for (int32_t x = px0; x < px1; x++) {
             float u = src_x + ((float)x + 0.5f - sx0) * inv_w;
-            int32_t tx = (int32_t)floorf(clampf(u, 0.0f, (float)img->width - 1.0f));
+            float fx = floorf(clampf(u, 0.0f, (float)img->width - 1.0f));
+            int32_t tx = (int32_t)fx;
             const uint8_t *t = img->rgba + ((size_t)ty * img->width + (size_t)tx) * 4u;
             blend(r->pixels + ((size_t)y * r->width + (size_t)x) * 4u,
                   (uint8_t)mul255(t[0], q->color.r), (uint8_t)mul255(t[1], q->color.g),

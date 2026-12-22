@@ -282,7 +282,7 @@ static void test_pbr(void) {
     MoTechLightSample doubled = overhead;
     doubled.radiance = (MoTechVec3){2, 2, 2};
     MoTechVec3 twice = motech_pbr_shade(&m, up, up, &doubled);
-    CHECK_NEAR(twice.x, plastic.x * 2.0, 1e-5);
+    CHECK_NEAR(twice.x, plastic.x * 2.0f, 1e-5);
 }
 
 static void test_frame_rules(void) {
