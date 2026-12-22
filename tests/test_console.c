@@ -56,7 +56,17 @@ int main(void) {
     CHECK_EQ(motech_console_register(con, "rec", record, &cap, "records"), MOTECH_OK);
     CHECK_EQ(motech_console_register(con, "REC", record, &cap, ""), MOTECH_ERR_EXISTS);
     CHECK_EQ(motech_console_register(con, "bad name", record, &cap, ""), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_console_register(con, "+", record, &cap, ""), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_console_register(con, "++a", record, &cap, ""), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_console_register(con, "nofn", nullptr, &cap, ""), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_console_register(con, "+a", record, &cap, "held"), MOTECH_OK);
+    CHECK_EQ(motech_console_register(con, "-a", record, &cap, "release"), MOTECH_OK);
+    cap.calls = 0;
+    CHECK_EQ(motech_console_exec(con, "+a; -a"), MOTECH_OK);
+    CHECK_EQ(cap.calls, 2);
+    cap.calls = 0;
+    CHECK_EQ(motech_console_unregister(con, "+a"), MOTECH_OK);
+    CHECK_EQ(motech_console_unregister(con, "-a"), MOTECH_OK);
     CHECK(motech_console_has_command(con, "Rec"));
     CHECK_STR(motech_console_help(con, "rec"), "records");
     CHECK(motech_console_help(con, "nothing") == nullptr);

@@ -172,9 +172,20 @@ void motech_console_print(MoTechConsole *c, const char *text) {
     }
 }
 
+/* Commands take a cvar name, optionally led by '+' or '-' for Quake style held input actions. */
+static bool command_name_valid(const char *name) {
+    if (!name || !*name) {
+        return false;
+    }
+    if (name[0] == '+' || name[0] == '-') {
+        return motech_cvar_name_valid(name + 1);
+    }
+    return motech_cvar_name_valid(name);
+}
+
 int motech_console_register(MoTechConsole *c, const char *name, MoTechCmdFn fn, void *user,
                             const char *help) {
-    if (!c || !fn || !motech_cvar_name_valid(name)) {
+    if (!c || !fn || !command_name_valid(name)) {
         return MOTECH_ERR_INVALID;
     }
     if (find_command(c, name)) {
