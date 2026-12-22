@@ -9,32 +9,35 @@
 * [Meta](Meta)
 
 <!-- motech:modules:begin -->
-* [PointerHazards](PointerHazards)
-* Audio
-  * [Audio](Audio)
-* Core
-  * [CoreConfig](CoreConfig)
-  * [CoreConformance](CoreConformance)
-  * [CoreConformanceNet](CoreConformanceNet)
-  * [CoreConsole](CoreConsole)
-  * [CoreCvar](CoreCvar)
-  * [CoreEngine](CoreEngine)
-  * [CoreFs](CoreFs)
-  * [CorePlugin](CorePlugin)
-  * [CoreStatus](CoreStatus)
-  * [CoreVec3](CoreVec3)
-* Input
-  * [Input](Input)
-* Net
-  * [Net](Net)
-* Pack
-  * [PackValidate](PackValidate)
-  * [PackVfs](PackVfs)
-* Physics
-  * [Physics](Physics)
-* Render
-  * [Render](Render)
-  * [RenderScene](RenderScene)
-* Ui
-  * [Ui](Ui)
+* [PointerHazards](PointerHazards.md)
+* include
+  * motech
+    * [status](include/motech/status.md)
+    * [vec3](include/motech/vec3.md)
+* src
+  * audio
+    * [audio](src/audio/audio.md)
+  * core
+    * [config](src/core/config.md)
+    * [conformance](src/core/conformance.md)
+    * [conformance_net](src/core/conformance_net.md)
+    * [console](src/core/console.md)
+    * [cvar](src/core/cvar.md)
+    * [engine](src/core/engine.md)
+    * [fs](src/core/fs.md)
+    * [plugin](src/core/plugin.md)
+  * input
+    * [input](src/input/input.md)
+  * net
+    * [net](src/net/net.md)
+  * pack
+    * [validate](src/pack/validate.md)
+    * [vfs](src/pack/vfs.md)
+  * physics
+    * [physics](src/physics/physics.md)
+  * render
+    * [render](src/render/render.md)
+    * [scene](src/render/scene.md)
+  * ui
+    * [ui](src/ui/ui.md)
 <!-- motech:modules:end -->

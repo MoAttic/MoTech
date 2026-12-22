@@ -12,31 +12,24 @@ MoTech is a shape forcing micro game engine framework.
 
 - Quake 3 console and cvars.
 - Layered base and mod packs.
-- Versioned C23 plugin ABI.
-- Executable conformance suite.
-- OS agnostic, `-lm` only.
+- Versioned C23 [plugin ABI](docs/PluginAbi.md).
+- Executable [conformance suite](docs/GameModConformance.md).
+- OS agnostic core, `-lm` only.
 
 ## Tenets
 
-- Modules MUST obey a strict acyclic dependency graph.
-- Boot MUST fail fast and MUST NOT fall back silently.
-- Core MUST stay OS agnostic and MUST NOT add third party dependencies.
-- Code MUST build clean in strict ISO C23 with zero warning suppressions.
-- Tests MUST stay deterministic and MUST finish under 100 ms.
-- Specs MUST be generated from code and verified in CI.
+- **Strict acyclic modules**: Every library sits in a fixed, cycle-checked dependency graph with no cross-module back edges ([Architecture](docs/Architecture.md), [Guardrails](docs/Guardrails.md)).
+- **Fail fast on boot**: The engine refuses missing commands, callbacks, or host services with an explicit status instead of falling back silently ([Architecture](docs/Architecture.md), [Plugin ABI](docs/PluginAbi.md)).
+- **OS agnostic and zero third-party deps**: Core code links only `-lm`, bans OS headers and platform `#ifdef` branches, and injects all host I/O through C function tables ([Guardrails](docs/Guardrails.md)).
+- **Strict ISO C23 with no escape hatches**: Every file builds clean under hardened Clang and GCC warnings, sanitizers, and `clang-tidy`, with warning suppressions and unsafe legacy C APIs banned ([C23 Safety and Testing](docs/C23SafetyAndTesting.md)).
+- **Fast deterministic verification**: Every game and plugin proves compliance through an in-memory [conformance suite](docs/GameModConformance.md) where every test finishes under 100 ms ([C23 Safety and Testing](docs/C23SafetyAndTesting.md)).
+- **Specs stay synced with code**: Module docs mirror the exact source tree and are regenerated from header docblocks, with drift failing CI ([Meta](docs/Meta.md), [Guardrails](docs/Guardrails.md)).
 
-## Users
+## Projects
 
 - [MoAttic/MonkeyWars](https://github.com/MoAttic/MonkeyWars)
 - [MoAttic/DutyFree2000](https://github.com/MoAttic/DutyFree2000)
 
-## Build
-
-```sh
-cmake -S . -B build -G Ninja -DMOTECH_SANITIZE=ON && cmake --build build && ctest --test-dir build
-python3 tools/guard.py --check
-```
-
 ## Documentation
 
-[Wiki](docs/Home.md) | [MIT License](LICENSE)
+[Wiki](docs/Home.md) | [Architecture](docs/Architecture.md) | [Guardrails](docs/Guardrails.md) | [Plugin ABI](docs/PluginAbi.md) | [MIT License](LICENSE)

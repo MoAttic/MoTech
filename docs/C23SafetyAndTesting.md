@@ -22,7 +22,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 - `MOTECH_SANITIZE=ON` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`.
 - `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors.
 - `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, and `tests/`.
-- `python3 tools/guard.py --check` enforces the module DAG, banned C APIs, symbol prefixes, and 1:1 `docs/Source/` parity.
+- `python3 tools/guard.py --check` enforces the module DAG, banned C APIs, symbol prefixes, and 1:1 `docs/src/` and `docs/include/` parity.
 
 ## Test Contract
 

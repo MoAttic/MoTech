@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](Input) | [Up](Home) | [Next](PackValidate)
+[Prev](../input/input.md) | [Up](../../Home.md) | [Next](../pack/validate.md)
 
-# Net
+# net
 
 The Network plugin contract: sessions, peers, channels, packets and stats.
 
@@ -30,5 +30,5 @@ The Network plugin contract: sessions, peers, channels, packets and stats.
 ## Related
 
 - Module: `net`
-- Uses: [CoreStatus](CoreStatus)
-- Used By: [CoreConformance](CoreConformance)
+- Uses: [status](../../include/motech/status.md)
+- Used By: [conformance](../core/conformance.md)

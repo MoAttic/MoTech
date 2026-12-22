@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreFs) | [Up](Home) | [Next](CoreStatus)
+[Prev](fs.md) | [Up](../../Home.md) | [Next](../input/input.md)
 
-# CorePlugin
+# plugin
 
 The versioned plugin ABI and the registry that holds one plugin per kind.
 
@@ -31,5 +31,5 @@ The versioned plugin ABI and the registry that holds one plugin per kind.
 ## Related
 
 - Module: `contracts`
-- Uses: [CoreStatus](CoreStatus)
-- Used By: [CoreEngine](CoreEngine)
+- Uses: [status](../../include/motech/status.md)
+- Used By: [engine](engine.md)

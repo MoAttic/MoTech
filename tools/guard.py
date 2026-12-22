@@ -11,6 +11,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -268,15 +269,24 @@ class DocSymbol:
 
 @dataclass
 class ModuleSpec:
-    folder: str          # e.g. "Core", "Pack", "Render"
-    page_name: str       # e.g. "CoreCvar", "PackVfs"
-    rel_doc_path: str    # e.g. "docs/Source/Core/CoreCvar.md"
+    root_dir: str        # "src" or "include"
+    dirs: tuple[str, ...]  # e.g. ("core",), ("motech",)
+    name: str            # exact file stem, e.g. "cvar", "vfs", "status"
+    rel_doc_path: str    # e.g. "docs/src/core/cvar.md"
     module: str
     header_rel: str | None
     source_rel: str | None
     module_desc: str = ""
     symbols: list[DocSymbol] = field(default_factory=list)
     includes: list[str] = field(default_factory=list)
+
+    @property
+    def doc_rel(self) -> Path:
+        return Path(self.rel_doc_path).relative_to("docs")
+
+    @property
+    def key(self) -> str:
+        return self.doc_rel.with_suffix("").as_posix()
 
 
 DOCBLOCK_RE = re.compile(r"/\*\*(.*?)\*/", re.DOTALL)
@@ -391,32 +401,25 @@ def extract_symbol_from_decl(decl: str) -> tuple[str | None, str]:
     return None, ""
 
 
-def make_page_name(folder: str, stem: str) -> str:
-    stem_pascal = to_pascal(stem)
-    if stem_pascal == folder or stem_pascal.startswith(folder):
-        return stem_pascal
-    return folder + stem_pascal
+def rel_doc_link(from_doc: Path, to_doc: Path, frag: str = "") -> str:
+    target = os.path.relpath(to_doc.as_posix(), from_doc.parent.as_posix()).replace(os.sep, "/")
+    return f"{target}#{frag}" if frag else target
 
 
 def discover_modules() -> list[ModuleSpec]:
-    """Pair each public header with its implementation unit 1:1 into docs/Source/."""
-    # Map stem -> header path
+    """Mirror each source unit and header-only contract 1:1 with exact folder casing and nesting."""
     headers: dict[str, Path] = {}
     for hp in sorted((ROOT / "include" / "motech").glob("*.h")):
         headers[hp.stem] = hp
 
-    # Map source files under src/<folder>/<stem>.c
     sources: dict[tuple[str, str], Path] = {}
     for sp in sorted((ROOT / "src").glob("*/*.c")):
         sources[(sp.parent.name, sp.stem)] = sp
 
-    # Pair each source file with its matching header (or folder-owned header)
     paired_headers: set[str] = set()
     modules: list[ModuleSpec] = []
 
     for (folder_raw, stem), sp in sorted(sources.items()):
-        folder = to_pascal(folder_raw)
-        page_name = make_page_name(folder, stem)
         hp = headers.get(stem)
         if stem == "validate" and "pack" in headers:
             hp = None
@@ -445,9 +448,10 @@ def discover_modules() -> list[ModuleSpec]:
 
         modules.append(
             ModuleSpec(
-                folder=folder,
-                page_name=page_name,
-                rel_doc_path=f"docs/Source/{folder}/{page_name}.md",
+                root_dir="src",
+                dirs=(folder_raw,),
+                name=stem,
+                rel_doc_path=f"docs/src/{folder_raw}/{stem}.md",
                 module=mod_name,
                 header_rel=h_rel,
                 source_rel=s_rel,
@@ -457,20 +461,18 @@ def discover_modules() -> list[ModuleSpec]:
             )
         )
 
-    # Header-only contracts (status.h, vec3.h)
     for stem, hp in sorted(headers.items()):
         if stem in paired_headers:
             continue
-        folder = "Core"
-        page_name = make_page_name(folder, stem)
         h_rel = rel_str(hp)
         mod_name = HEADER_MODULE.get(h_rel.removeprefix("include/"), "contracts")
         desc, syms = parse_docblocks(hp)
         modules.append(
             ModuleSpec(
-                folder=folder,
-                page_name=page_name,
-                rel_doc_path=f"docs/Source/{folder}/{page_name}.md",
+                root_dir="include",
+                dirs=("motech",),
+                name=stem,
+                rel_doc_path=f"docs/include/motech/{stem}.md",
                 module=mod_name,
                 header_rel=h_rel,
                 source_rel=None,
@@ -480,7 +482,7 @@ def discover_modules() -> list[ModuleSpec]:
             )
         )
 
-    modules.sort(key=lambda m: (m.folder, m.page_name))
+    modules.sort(key=lambda m: (m.root_dir, m.dirs, m.name))
     return modules
 
 
@@ -493,39 +495,44 @@ def render_generated_docs(modules: list[ModuleSpec]) -> dict[str, str]:
     """Return map of repo-relative doc path -> exact generated markdown."""
     out: dict[str, str] = {}
 
-    # Build header -> page_name lookup for Related links
-    header_to_page: dict[str, str] = {}
+    header_to_mod: dict[str, ModuleSpec] = {}
     for mod in modules:
         if mod.header_rel:
             short = mod.header_rel.removeprefix("include/")
-            header_to_page[short] = mod.page_name
+            header_to_mod[short] = mod
 
-    # Build reverse Used By graph
-    used_by: dict[str, list[str]] = {m.page_name: [] for m in modules}
+    by_key = {m.key: m for m in modules}
+    used_by: dict[str, list[str]] = {m.key: [] for m in modules}
     uses_map: dict[str, list[str]] = {}
     for mod in modules:
-        u_pages = sorted(
+        u_keys = sorted(
             {
-                header_to_page[inc]
+                header_to_mod[inc].key
                 for inc in mod.includes
-                if inc in header_to_page and header_to_page[inc] != mod.page_name
+                if inc in header_to_mod and header_to_mod[inc].key != mod.key
             }
         )
-        uses_map[mod.page_name] = u_pages
-        for target in u_pages:
-            used_by[target].append(mod.page_name)
+        uses_map[mod.key] = u_keys
+        for target in u_keys:
+            used_by[target].append(mod.key)
 
     for idx, mod in enumerate(modules):
-        prev_link = f"[Prev]({modules[idx - 1].page_name})" if idx > 0 else "Prev"
+        here = mod.doc_rel
+        prev_link = (
+            f"[Prev]({rel_doc_link(here, modules[idx - 1].doc_rel)})" if idx > 0 else "Prev"
+        )
+        up_link = f"[Up]({rel_doc_link(here, Path('Home.md'))})"
         next_link = (
-            f"[Next]({modules[idx + 1].page_name})" if idx + 1 < len(modules) else "Next"
+            f"[Next]({rel_doc_link(here, modules[idx + 1].doc_rel)})"
+            if idx + 1 < len(modules)
+            else "Next"
         )
 
         lines: list[str] = [
             DOC_GENERATED_MARKER,
-            f"{prev_link} | [Up](Home) | {next_link}",
+            f"{prev_link} | {up_link} | {next_link}",
             "",
-            f"# {mod.page_name}",
+            f"# {mod.name}",
             "",
             mod.module_desc,
             "",
@@ -551,9 +558,19 @@ def render_generated_docs(modules: list[ModuleSpec]) -> dict[str, str]:
                 detail = sym.behavior or sym.summary
                 lines.append(f"- `{sym.name}`: {detail}")
 
-        uses_txt = ", ".join(f"[{p}]({p})" for p in uses_map[mod.page_name]) or "none"
+        uses_txt = (
+            ", ".join(
+                f"[{by_key[k].name}]({rel_doc_link(here, by_key[k].doc_rel)})"
+                for k in uses_map[mod.key]
+            )
+            or "none"
+        )
         used_by_txt = (
-            ", ".join(f"[{p}]({p})" for p in sorted(used_by[mod.page_name])) or "none"
+            ", ".join(
+                f"[{by_key[k].name}]({rel_doc_link(here, by_key[k].doc_rel)})"
+                for k in sorted(used_by[mod.key])
+            )
+            or "none"
         )
         lines.extend(
             [
@@ -571,14 +588,14 @@ def render_generated_docs(modules: list[ModuleSpec]) -> dict[str, str]:
         out[mod.rel_doc_path] = "\n".join(lines)
 
     # PointerHazards.md
-    hazards: list[tuple[str, DocSymbol]] = []
+    hazards: list[tuple[ModuleSpec, DocSymbol]] = []
     for mod in modules:
         for sym in mod.symbols:
             if sym.hazard:
-                hazards.append((mod.page_name, sym))
+                hazards.append((mod, sym))
     h_lines = [
         DOC_GENERATED_MARKER,
-        "[Up](Home)",
+        "[Up](Home.md)",
         "",
         "# Pointer Hazards",
         "",
@@ -586,8 +603,8 @@ def render_generated_docs(modules: list[ModuleSpec]) -> dict[str, str]:
         "",
     ]
     if hazards:
-        for page, sym in hazards:
-            h_lines.append(f"- `{sym.name}` ([{page}]({page})): {sym.hazard}")
+        for mod, sym in hazards:
+            h_lines.append(f"- `{sym.name}` ([{mod.name}]({mod.doc_rel.as_posix()})): {sym.hazard}")
     else:
         h_lines.append("No `@hazard` tags are currently declared.")
     h_lines.append("")
@@ -601,21 +618,27 @@ def render_home_modules_block(modules: list[ModuleSpec]) -> str:
         "<!-- motech:modules:begin -->",
         "## Source Modules",
         "",
-        "- [PointerHazards](PointerHazards): every `@hazard` tag in public contracts.",
-        "",
+        "- [PointerHazards](PointerHazards.md): every `@hazard` tag in public contracts.",
     ]
-    by_folder: dict[str, list[ModuleSpec]] = {}
-    for mod in modules:
-        by_folder.setdefault(mod.folder, []).append(mod)
-    for folder in sorted(by_folder):
-        lines.append(f"- {folder}")
-        for mod in by_folder[folder]:
-            n_funcs = sum(1 for s in mod.symbols if s.kind == "function")
-            n_types = sum(1 for s in mod.symbols if s.kind != "function")
-            lines.append(
-                f"  - [{mod.page_name}]({mod.page_name}): {mod.module}, "
-                f"{n_funcs} functions, {n_types} types"
-            )
+    for root_dir in sorted({m.root_dir for m in modules}):
+        lines.extend(["", f"### {root_dir}", ""])
+        by_dir: dict[tuple[str, ...], list[ModuleSpec]] = {}
+        for mod in modules:
+            if mod.root_dir == root_dir:
+                by_dir.setdefault(mod.dirs, []).append(mod)
+        for dirs in sorted(by_dir):
+            if dirs:
+                lines.append(f"- {'/'.join(dirs)}")
+                indent = "  "
+            else:
+                indent = ""
+            for mod in by_dir[dirs]:
+                n_funcs = sum(1 for s in mod.symbols if s.kind == "function")
+                n_types = sum(1 for s in mod.symbols if s.kind != "function")
+                lines.append(
+                    f"{indent}- [{mod.name}]({mod.doc_rel.as_posix()}): {mod.module}, "
+                    f"{n_funcs} functions, {n_types} types"
+                )
     lines.append("<!-- motech:modules:end -->")
     return "\n".join(lines)
 
@@ -623,15 +646,22 @@ def render_home_modules_block(modules: list[ModuleSpec]) -> str:
 def render_sidebar_modules_block(modules: list[ModuleSpec]) -> str:
     lines = [
         "<!-- motech:modules:begin -->",
-        "* [PointerHazards](PointerHazards)",
+        "* [PointerHazards](PointerHazards.md)",
     ]
-    by_folder: dict[str, list[ModuleSpec]] = {}
-    for mod in modules:
-        by_folder.setdefault(mod.folder, []).append(mod)
-    for folder in sorted(by_folder):
-        lines.append(f"* {folder}")
-        for mod in by_folder[folder]:
-            lines.append(f"  * [{mod.page_name}]({mod.page_name})")
+    for root_dir in sorted({m.root_dir for m in modules}):
+        lines.append(f"* {root_dir}")
+        by_dir: dict[tuple[str, ...], list[ModuleSpec]] = {}
+        for mod in modules:
+            if mod.root_dir == root_dir:
+                by_dir.setdefault(mod.dirs, []).append(mod)
+        for dirs in sorted(by_dir):
+            if dirs:
+                lines.append(f"  * {'/'.join(dirs)}")
+                indent = "    "
+            else:
+                indent = "  "
+            for mod in by_dir[dirs]:
+                lines.append(f"{indent}* [{mod.name}]({mod.doc_rel.as_posix()})")
     lines.append("<!-- motech:modules:end -->")
     return "\n".join(lines)
 
@@ -1002,15 +1032,16 @@ def check_docblock_coverage(findings: list[Finding]) -> None:
 
 def check_docs_and_parity(modules: list[ModuleSpec], findings: list[Finding]) -> None:
     docs_dir = ROOT / "docs"
-    if (docs_dir / "Modules").exists():
-        findings.append(
-            Finding(
-                "docs.legacy-modules-dir",
-                "docs/Modules",
-                0,
-                "Legacy docs/Modules/ must be removed in favor of 1:1 docs/Source/",
+    for legacy in ("Modules", "Source"):
+        if (docs_dir / legacy).exists():
+            findings.append(
+                Finding(
+                    "docs.legacy-modules-dir",
+                    f"docs/{legacy}",
+                    0,
+                    f"Legacy docs/{legacy}/ must be removed in favor of exact docs/src/ and docs/include/ mirrors",
+                )
             )
-        )
     if (docs_dir / "OriginalBugs.md").exists():
         findings.append(
             Finding(
@@ -1024,30 +1055,34 @@ def check_docs_and_parity(modules: list[ModuleSpec], findings: list[Finding]) ->
     md_files = sorted(docs_dir.rglob("*.md"))
     seen_stems: dict[str, str] = {}
     all_stems: set[str] = set()
+    all_rel_docs: set[str] = {md.relative_to(docs_dir).as_posix() for md in md_files}
 
     for md in md_files:
         f_rel = rel_str(md)
         stem = md.stem
-        if md.name != "_Sidebar.md" and not PASCAL_STEM_RE.match(stem):
-            findings.append(
-                Finding(
-                    "docs.filename-pascal",
-                    f_rel,
-                    0,
-                    f'Doc filename "{md.name}" must be PascalCase',
+        rel_parts = md.relative_to(docs_dir).parts
+        is_mirrored = len(rel_parts) >= 2 and rel_parts[0] in ("src", "include")
+        if not is_mirrored:
+            if md.name != "_Sidebar.md" and not PASCAL_STEM_RE.match(stem):
+                findings.append(
+                    Finding(
+                        "docs.filename-pascal",
+                        f_rel,
+                        0,
+                        f'Doc filename "{md.name}" must be PascalCase',
+                    )
                 )
-            )
-        if stem in seen_stems:
-            findings.append(
-                Finding(
-                    "docs.unique-basename",
-                    f_rel,
-                    0,
-                    f'Duplicate doc basename "{stem}" (also at {seen_stems[stem]})',
+            if stem in seen_stems:
+                findings.append(
+                    Finding(
+                        "docs.unique-basename",
+                        f_rel,
+                        0,
+                        f'Duplicate doc basename "{stem}" (also at {seen_stems[stem]})',
+                    )
                 )
-            )
-        seen_stems[stem] = f_rel
-        all_stems.add(stem)
+            seen_stems[stem] = f_rel
+            all_stems.add(stem)
 
         raw = md.read_bytes()
         text = raw.decode("utf-8")
@@ -1096,6 +1131,7 @@ def check_docs_and_parity(modules: list[ModuleSpec], findings: list[Finding]) ->
     link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
     for md in md_files:
         f_rel = rel_str(md)
+        md_rel = md.relative_to(docs_dir)
         text = md.read_text(encoding="utf-8")
         for lineno, line in enumerate(text.splitlines(), 1):
             for target in link_re.findall(line):
@@ -1114,6 +1150,9 @@ def check_docs_and_parity(modules: list[ModuleSpec], findings: list[Finding]) ->
                             )
                         )
                     continue
+                resolved = os.path.normpath(os.path.join(md_rel.parent.as_posix(), clean)).replace(os.sep, "/")
+                if resolved in all_rel_docs or f"{resolved}.md" in all_rel_docs:
+                    continue
                 stem = Path(clean).stem
                 if stem not in all_stems:
                     findings.append(
@@ -1125,12 +1164,17 @@ def check_docs_and_parity(modules: list[ModuleSpec], findings: list[Finding]) ->
                         )
                     )
 
-    # Parity check against generated docs/Source/ and PointerHazards.md
+    # Parity check against generated docs/src/, docs/include/, and PointerHazards.md
     expected = render_generated_docs(modules)
-    source_docs = {rel_str(p) for p in (docs_dir / "Source").rglob("*.md")} if (docs_dir / "Source").exists() else set()
-    expected_source_docs = {k for k in expected if k.startswith("docs/Source/")}
+    mirrored_docs: set[str] = set()
+    for base in ("src", "include"):
+        if (docs_dir / base).exists():
+            mirrored_docs.update(rel_str(p) for p in (docs_dir / base).rglob("*.md"))
+    expected_mirrored_docs = {
+        k for k in expected if k.startswith(("docs/src/", "docs/include/"))
+    }
 
-    for extra in sorted(source_docs - expected_source_docs):
+    for extra in sorted(mirrored_docs - expected_mirrored_docs):
         findings.append(
             Finding(
                 "docs.stale-generated",
@@ -1249,14 +1293,19 @@ def check_public_hygiene(findings: list[Finding]) -> None:
 
 def generate_docs(modules: list[ModuleSpec]) -> None:
     docs_dir = ROOT / "docs"
-    src_dir = docs_dir / "Source"
     expected = render_generated_docs(modules)
 
-    # Remove stale generated files under docs/Source/
-    if src_dir.exists():
-        for existing in sorted(src_dir.rglob("*.md")):
-            if rel_str(existing) not in expected:
-                existing.unlink()
+    for base in ("src", "include", "Source"):
+        sub = docs_dir / base
+        if sub.exists():
+            for existing in sorted(sub.rglob("*.md")):
+                if rel_str(existing) not in expected:
+                    existing.unlink()
+            for folder in sorted(sub.rglob("*"), reverse=True):
+                if folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
+            if sub.is_dir() and not any(sub.iterdir()):
+                sub.rmdir()
 
     for rel_path, content in sorted(expected.items()):
         target = ROOT / rel_path

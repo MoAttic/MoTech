@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreConformanceNet) | [Up](Home) | [Next](CoreCvar)
+[Prev](conformance_net.md) | [Up](../../Home.md) | [Next](cvar.md)
 
-# CoreConsole
+# console
 
 The command console: dispatcher, log ring, history, line editor and input capture.
 
@@ -44,5 +44,5 @@ The command console: dispatcher, log ring, history, line editor and input captur
 ## Related
 
 - Module: `core`
-- Uses: [CoreCvar](CoreCvar), [CoreStatus](CoreStatus), [Input](Input)
-- Used By: [CoreConfig](CoreConfig), [CoreEngine](CoreEngine)
+- Uses: [status](../../include/motech/status.md), [cvar](cvar.md), [input](../input/input.md)
+- Used By: [config](config.md), [engine](engine.md)

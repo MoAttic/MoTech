@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreConfig) | [Up](Home) | [Next](CoreConformanceNet)
+[Prev](config.md) | [Up](../../Home.md) | [Next](conformance_net.md)
 
-# CoreConformance
+# conformance
 
 Reusable E2E conformance and clean code checks that a GameMod links into its CTest suite.
 
@@ -34,5 +34,5 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 ## Related
 
 - Module: `conformance`
-- Uses: [Audio](Audio), [CoreConfig](CoreConfig), [CoreEngine](CoreEngine), [CoreFs](CoreFs), [CoreStatus](CoreStatus), [Net](Net), [PackVfs](PackVfs), [Physics](Physics), [Render](Render), [RenderScene](RenderScene), [Ui](Ui)
-- Used By: [CoreConformanceNet](CoreConformanceNet)
+- Uses: [status](../../include/motech/status.md), [audio](../audio/audio.md), [config](config.md), [engine](engine.md), [fs](fs.md), [net](../net/net.md), [vfs](../pack/vfs.md), [physics](../physics/physics.md), [render](../render/render.md), [scene](../render/scene.md), [ui](../ui/ui.md)
+- Used By: [conformance_net](conformance_net.md)

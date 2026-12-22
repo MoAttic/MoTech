@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](Physics) | [Up](Home) | [Next](RenderScene)
+[Prev](../physics/physics.md) | [Up](../../Home.md) | [Next](scene.md)
 
-# Render
+# render
 
 The 2D Renderer plugin contract and the headless software reference renderer.
 
@@ -35,5 +35,5 @@ The 2D Renderer plugin contract and the headless software reference renderer.
 ## Related
 
 - Module: `render`
-- Uses: [CoreStatus](CoreStatus), [Ui](Ui)
-- Used By: [CoreConformance](CoreConformance), [RenderScene](RenderScene)
+- Uses: [status](../../include/motech/status.md), [ui](../ui/ui.md)
+- Used By: [conformance](../core/conformance.md), [scene](scene.md)

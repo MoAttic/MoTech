@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](PackVfs) | [Up](Home) | [Next](Render)
+[Prev](../pack/vfs.md) | [Up](../../Home.md) | [Next](../render/render.md)
 
-# Physics
+# physics
 
 The Physics plugin contract: rigid bodies, raycasts and ragdolls.
 
@@ -29,5 +29,5 @@ The Physics plugin contract: rigid bodies, raycasts and ragdolls.
 ## Related
 
 - Module: `physics`
-- Uses: [CoreStatus](CoreStatus), [CoreVec3](CoreVec3)
-- Used By: [CoreConformance](CoreConformance)
+- Uses: [status](../../include/motech/status.md), [vec3](../../include/motech/vec3.md)
+- Used By: [conformance](../core/conformance.md)

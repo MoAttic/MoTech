@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-Prev | [Up](Home) | [Next](CoreConfig)
+[Prev](../../include/motech/vec3.md) | [Up](../../Home.md) | [Next](../core/config.md)
 
-# Audio
+# audio
 
 The Audio plugin contract, the deterministic software mixer and the WAV loader.
 
@@ -32,5 +32,5 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader.
 ## Related
 
 - Module: `audio`
-- Uses: [CoreCvar](CoreCvar), [CoreStatus](CoreStatus)
-- Used By: [CoreConformance](CoreConformance)
+- Uses: [status](../../include/motech/status.md), [cvar](../core/cvar.md)
+- Used By: [conformance](../core/conformance.md)

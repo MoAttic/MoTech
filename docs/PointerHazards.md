@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Up](Home)
+[Up](Home.md)
 
 # Pointer Hazards
 

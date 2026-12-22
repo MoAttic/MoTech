@@ -1,0 +1,25 @@
+<!-- motech:generated, do not edit by hand -->
+Prev | [Up](../../Home.md) | [Next](vec3.md)
+
+# status
+
+Status codes shared by every fallible MoTech call.
+
+- Module: `contracts`
+- Header: `include/motech/status.h`
+
+## Types
+
+- `MoTechStatus`: Names the failure of a call: zero is success and each negative value is one cause.
+
+## Functions
+
+- `motech_status_name`: Returns the printable name of a status code.
+
+---
+
+## Related
+
+- Module: `contracts`
+- Uses: none
+- Used By: [audio](../../src/audio/audio.md), [config](../../src/core/config.md), [conformance](../../src/core/conformance.md), [console](../../src/core/console.md), [cvar](../../src/core/cvar.md), [engine](../../src/core/engine.md), [fs](../../src/core/fs.md), [plugin](../../src/core/plugin.md), [input](../../src/input/input.md), [net](../../src/net/net.md), [vfs](../../src/pack/vfs.md), [physics](../../src/physics/physics.md), [render](../../src/render/render.md), [scene](../../src/render/scene.md), [ui](../../src/ui/ui.md)

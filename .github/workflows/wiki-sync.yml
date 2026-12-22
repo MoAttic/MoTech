@@ -1,7 +1,8 @@
 name: Wiki Sync
 
-# Mirrors the tracked docs/ folder to the GitHub Wiki. No other repository is
-# checked out. The GitHub Wiki must hold a first page before a push can land.
+# Mirrors the tracked docs/ folder to the GitHub Wiki. Nested code docs keep
+# exact casing via collision-free flat wiki slugs while preserving the nested
+# folder hierarchy in Home.md and _Sidebar.md.
 
 on:
   push:
@@ -38,7 +39,52 @@ jobs:
             exit 0
           fi
           find "$wiki" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-          cp -R "${GITHUB_WORKSPACE}/docs/." "$wiki/"
+          python3 - "${GITHUB_WORKSPACE}/docs" "$wiki" <<'PY'
+          import os, re, shutil, sys
+          from pathlib import Path
+
+          src_root, dst_root = Path(sys.argv[1]), Path(sys.argv[2])
+          code_roots = {"src", "Source", "include", "Include"}
+          link_re = re.compile(r"(!?\[[^\]]*\]\()([^)\s]+)(\))")
+
+          slug_for = {}
+          for md in sorted(src_root.rglob("*.md")):
+              rel = md.relative_to(src_root)
+              if rel.parts[0] in code_roots:
+                  slug = "--".join(rel.with_suffix("").parts)
+              else:
+                  slug = md.stem
+              slug_for[rel.as_posix()] = slug
+
+          for path in sorted(src_root.rglob("*")):
+              if not path.is_file():
+                  continue
+              rel = path.relative_to(src_root)
+              if path.suffix != ".md":
+                  out = dst_root / rel
+                  out.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(path, out)
+                  continue
+              text = path.read_text(encoding="utf-8")
+
+              def rewrite(m):
+                  pre, target, post = m.group(1), m.group(2), m.group(3)
+                  if pre.startswith("!") or target.startswith(("http://", "https://", "#", "mailto:")):
+                      return m.group(0)
+                  base, *frag = target.split("#", 1)
+                  norm = os.path.normpath(os.path.join(rel.parent.as_posix(), base)).replace(os.sep, "/")
+                  if norm in slug_for:
+                      slug = slug_for[norm]
+                  elif f"{norm}.md" in slug_for:
+                      slug = slug_for[f"{norm}.md"]
+                  else:
+                      return m.group(0)
+                  return f"{pre}{slug}{'#' + frag[0] if frag else ''}{post}"
+
+              (dst_root / f"{slug_for[rel.as_posix()]}.md").write_text(
+                  link_re.sub(rewrite, text), encoding="utf-8"
+              )
+          PY
           cd "$wiki"
           git config user.name "mo"
           git config user.email "me@itsmo.me"

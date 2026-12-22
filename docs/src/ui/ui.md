@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](RenderScene) | [Up](Home) | Next
+[Prev](../render/scene.md) | [Up](../../Home.md) | Next
 
-# Ui
+# ui
 
 UI math: 9 slice, safe zone, anchors and refresh rate independent transitions.
 
@@ -35,5 +35,5 @@ UI math: 9 slice, safe zone, anchors and refresh rate independent transitions.
 ## Related
 
 - Module: `ui`
-- Uses: [CoreStatus](CoreStatus)
-- Used By: [CoreConformance](CoreConformance), [Render](Render)
+- Uses: [status](../../include/motech/status.md)
+- Used By: [conformance](../core/conformance.md), [render](../render/render.md)

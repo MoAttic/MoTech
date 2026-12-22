@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreStatus) | [Up](Home) | [Next](Input)
+[Prev](status.md) | [Up](../../Home.md) | [Next](../../src/audio/audio.md)
 
-# CoreVec3
+# vec3
 
 The 3D vector type and its float math, shared by physics and the scene renderer.
 
@@ -29,4 +29,4 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
 
 - Module: `contracts`
 - Uses: none
-- Used By: [Physics](Physics), [RenderScene](RenderScene)
+- Used By: [physics](../../src/physics/physics.md), [scene](../../src/render/scene.md)

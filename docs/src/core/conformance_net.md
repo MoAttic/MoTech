@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreConformance) | [Up](Home) | [Next](CoreConsole)
+[Prev](conformance.md) | [Up](../../Home.md) | [Next](console.md)
 
-# CoreConformanceNet
+# conformance_net
 
 Implementation unit `src/core/conformance_net.c`.
 
@@ -13,5 +13,5 @@ Implementation unit `src/core/conformance_net.c`.
 ## Related
 
 - Module: `conformance`
-- Uses: [CoreConformance](CoreConformance)
+- Uses: [conformance](conformance.md)
 - Used By: none

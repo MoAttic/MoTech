@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](Render) | [Up](Home) | [Next](Ui)
+[Prev](render.md) | [Up](../../Home.md) | [Next](../ui/ui.md)
 
-# RenderScene
+# scene
 
 R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game converts its map once into MoTechSceneGeometry and submits it with set_geometry. Every frame it submits a camera, the dynamic lights and the dynamic instances (doors, props, characters). No game specific lighting code is needed: materials are PBR (metallic roughness) and carry flags that a hardware ray tracing backend can use. The software reference evaluates the same description deterministically on the CPU. Conventions: right handed world, +Y up, the camera looks along its forward vector. Counter clockwise triangles face the viewer. Matrices are column major. Angles are radians. Colors are linear RGB, intensity is a multiplier.
 
@@ -54,5 +54,5 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 ## Related
 
 - Module: `render`
-- Uses: [CoreStatus](CoreStatus), [CoreVec3](CoreVec3), [Render](Render)
-- Used By: [CoreConformance](CoreConformance)
+- Uses: [status](../../include/motech/status.md), [vec3](../../include/motech/vec3.md), [render](render.md)
+- Used By: [conformance](../core/conformance.md)

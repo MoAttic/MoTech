@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](Audio) | [Up](Home) | [Next](CoreConformance)
+[Prev](../audio/audio.md) | [Up](../../Home.md) | [Next](conformance.md)
 
-# CoreConfig
+# config
 
 Quake 3 style config persistence: archived cvars and key binds as a console script.
 
@@ -39,5 +39,5 @@ Quake 3 style config persistence: archived cvars and key binds as a console scri
 ## Related
 
 - Module: `core`
-- Uses: [CoreConsole](CoreConsole), [CoreCvar](CoreCvar), [CoreFs](CoreFs), [CoreStatus](CoreStatus), [Input](Input)
-- Used By: [CoreConformance](CoreConformance), [CoreEngine](CoreEngine)
+- Uses: [status](../../include/motech/status.md), [console](console.md), [cvar](cvar.md), [fs](fs.md), [input](../input/input.md)
+- Used By: [conformance](conformance.md), [engine](engine.md)

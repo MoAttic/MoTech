@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreConsole) | [Up](Home) | [Next](CoreEngine)
+[Prev](console.md) | [Up](../../Home.md) | [Next](engine.md)
 
-# CoreCvar
+# cvar
 
 Console variables: named values with defaults, flags and change tracking.
 
@@ -36,5 +36,5 @@ Console variables: named values with defaults, flags and change tracking.
 ## Related
 
 - Module: `core`
-- Uses: [CoreStatus](CoreStatus)
-- Used By: [Audio](Audio), [CoreConfig](CoreConfig), [CoreConsole](CoreConsole), [CoreEngine](CoreEngine)
+- Uses: [status](../../include/motech/status.md)
+- Used By: [audio](../audio/audio.md), [config](config.md), [console](console.md), [engine](engine.md)

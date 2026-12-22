@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreCvar) | [Up](Home) | [Next](CoreFs)
+[Prev](cvar.md) | [Up](../../Home.md) | [Next](fs.md)
 
-# CoreEngine
+# engine
 
 The engine core: host services for plugins, GameMod contract, boot and the fixed loop.
 
@@ -43,5 +43,5 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 ## Related
 
 - Module: `core`
-- Uses: [CoreConfig](CoreConfig), [CoreConsole](CoreConsole), [CoreCvar](CoreCvar), [CoreFs](CoreFs), [CorePlugin](CorePlugin), [CoreStatus](CoreStatus), [Input](Input), [PackVfs](PackVfs)
-- Used By: [CoreConformance](CoreConformance)
+- Uses: [status](../../include/motech/status.md), [config](config.md), [console](console.md), [cvar](cvar.md), [fs](fs.md), [plugin](plugin.md), [input](../input/input.md), [vfs](../pack/vfs.md)
+- Used By: [conformance](conformance.md)

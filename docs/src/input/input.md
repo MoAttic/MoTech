@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreVec3) | [Up](Home) | [Next](Net)
+[Prev](../core/plugin.md) | [Up](../../Home.md) | [Next](../net/net.md)
 
-# Input
+# input
 
 Native input: the Input plugin contract and the action and axis map.
 
@@ -44,5 +44,5 @@ Native input: the Input plugin contract and the action and axis map.
 ## Related
 
 - Module: `input`
-- Uses: [CoreStatus](CoreStatus)
-- Used By: [CoreConfig](CoreConfig), [CoreConsole](CoreConsole), [CoreEngine](CoreEngine)
+- Uses: [status](../../include/motech/status.md)
+- Used By: [config](../core/config.md), [console](../core/console.md), [engine](../core/engine.md)

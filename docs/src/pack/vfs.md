@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](PackValidate) | [Up](Home) | [Next](Physics)
+[Prev](validate.md) | [Up](../../Home.md) | [Next](../physics/physics.md)
 
-# PackVfs
+# vfs
 
 The canonical editable pack layout and the layered virtual file system.
 
@@ -43,5 +43,5 @@ The canonical editable pack layout and the layered virtual file system.
 ## Related
 
 - Module: `pack`
-- Uses: [CoreFs](CoreFs), [CoreStatus](CoreStatus)
-- Used By: [CoreConformance](CoreConformance), [CoreEngine](CoreEngine), [PackValidate](PackValidate)
+- Uses: [status](../../include/motech/status.md), [fs](../core/fs.md)
+- Used By: [conformance](../core/conformance.md), [engine](../core/engine.md), [validate](validate.md)

@@ -1,7 +1,7 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](CoreEngine) | [Up](Home) | [Next](CorePlugin)
+[Prev](engine.md) | [Up](../../Home.md) | [Next](plugin.md)
 
-# CoreFs
+# fs
 
 The file system seam. Every disk access of the engine goes through one table.
 
@@ -25,5 +25,5 @@ The file system seam. Every disk access of the engine goes through one table.
 ## Related
 
 - Module: `contracts`
-- Uses: [CoreStatus](CoreStatus)
-- Used By: [CoreConfig](CoreConfig), [CoreConformance](CoreConformance), [CoreEngine](CoreEngine), [PackVfs](PackVfs)
+- Uses: [status](../../include/motech/status.md)
+- Used By: [config](config.md), [conformance](conformance.md), [engine](engine.md), [vfs](../pack/vfs.md)
