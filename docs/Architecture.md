@@ -21,8 +21,10 @@ Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 - Mandatory commands: `help`, `cvarlist`, `cmdlist`, `set`, `get`, `toggle`, `echo`, `exec`, `history`, `clear`.
 - `writeconfig`, `bind`, `unbind`, `unbindall`, `seta`, and `exec` persist archived cvars and key binds.
 - Fixed timestep loop: `tick(fixed_dt)`, `render(alpha)`.
+- No restarts: settings, graphics, audio, bindings, and content pack changes MUST apply live without restarting the process.
 
-## Packs
+## Packs and Content Sandboxing
 
 - Mount order: `base/` then ordered `mods/<name>/`. Later layers override earlier ones.
 - Validated asset kinds: `images/*.png`, `audio/*.wav`, `music/*.mid`, `models/*.glb`, `data/*.json`, text, binary.
+- Content isolation: user and mod packs are data-only and read-only through `MoTechPackApi`. Native binaries, path traversal, and host filesystem escapes are forbidden.

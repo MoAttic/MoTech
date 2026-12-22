@@ -28,3 +28,5 @@ Dependencies MUST flow downward only.
 - Banned escape hatches: `__attribute__`, `__extension__`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`.
 - Bounds: headers `<= 400` lines, sources `<= 1050` lines, docs `<= 150` lines and `<= 8 KiB`.
 - Public headers MUST carry `@module`; public functions MUST carry `@behavior`.
+- Content sandboxing: pack paths MUST reject absolute paths, `..` traversal, symlinks escaping the pack root, and non-canonical extensions. Packs MUST NEVER execute native code.
+- Live reconfiguration: user-facing settings, graphics, audio, bindings, and pack changes MUST take effect live without process restarts.

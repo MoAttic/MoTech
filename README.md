@@ -10,7 +10,7 @@ MoTech is a shape forcing micro game engine framework.
 
 ## Features
 
-- Quake 3 console and cvars.
+- Quake style console and cvars.
 - Layered base and mod packs.
 - Versioned C23 [plugin ABI](docs/PluginAbi.md).
 - Executable [conformance suite](docs/GameModConformance.md).
@@ -18,12 +18,12 @@ MoTech is a shape forcing micro game engine framework.
 
 ## Tenets
 
-- **Strict acyclic modules**: Every library sits in a fixed, cycle-checked dependency graph with no cross-module back edges ([Architecture](docs/Architecture.md), [Guardrails](docs/Guardrails.md)).
-- **Fail fast on boot**: The engine refuses missing commands, callbacks, or host services with an explicit status instead of falling back silently ([Architecture](docs/Architecture.md), [Plugin ABI](docs/PluginAbi.md)).
-- **OS agnostic and zero third-party deps**: Core code links only `-lm`, bans OS headers and platform `#ifdef` branches, and injects all host I/O through C function tables ([Guardrails](docs/Guardrails.md)).
-- **Strict ISO C23 with no escape hatches**: Every file builds clean under hardened Clang and GCC warnings, sanitizers, and `clang-tidy`, with warning suppressions and unsafe legacy C APIs banned ([C23 Safety and Testing](docs/C23SafetyAndTesting.md)).
-- **Fast deterministic verification**: Every game and plugin proves compliance through an in-memory [conformance suite](docs/GameModConformance.md) where every test finishes under 100 ms ([C23 Safety and Testing](docs/C23SafetyAndTesting.md)).
-- **Specs stay synced with code**: Module docs mirror the exact source tree and are regenerated from header docblocks, with drift failing CI ([Meta](docs/Meta.md), [Guardrails](docs/Guardrails.md)).
+- **No restarts**: Players change settings, graphics, audio, bindings, and content packs live without restarting the process ([Architecture](docs/Architecture.md)).
+- **Sandboxed content**: User and mod packs stay inside a read-only virtual file system of validated data formats only, never native code or host disk escapes ([Architecture](docs/Architecture.md), [Guardrails](docs/Guardrails.md)).
+- **One-way modules**: Every library sits in a fixed acyclic dependency stack with no back edges and no platform code in the core ([Guardrails](docs/Guardrails.md)).
+- **Fail fast**: Missing commands, callbacks, plugins, or broken assets return explicit errors on the spot instead of silent fallbacks ([Plugin ABI](docs/PluginAbi.md)).
+- **Pure C23, zero baggage**: Core code builds clean as ISO C23 linking only `-lm` under strict warnings, sanitizers, and `clang-tidy` with no warning suppressions ([C23 Safety and Testing](docs/C23SafetyAndTesting.md)).
+- **Fast, truthful checks**: Every game and plugin proves compliance through an in-memory [conformance suite](docs/GameModConformance.md) under 100 ms per test, and specs stay synced with code ([Meta](docs/Meta.md)).
 
 ## Projects
 
