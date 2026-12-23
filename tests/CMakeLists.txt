@@ -43,6 +43,23 @@ if(TARGET motech_physics)
   set(MOTECH_TEST_LIBS motech_physics)
   motech_test(test_physics ref_physics.c)
 endif()
+set(MOTECH_TEST_LIBS m)
+motech_test(test_matrix)
+
+# One test per leaf module, registered when its test file exists next to its module. A leaf test
+# may also use the viewport and input modules when they are built.
+foreach(leaf look pointer cursor touch seat prompt)
+  if(TARGET motech_${leaf} AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test_${leaf}.c)
+    set(MOTECH_TEST_LIBS motech_${leaf})
+    foreach(dep motech_viewport motech_input)
+      if(TARGET ${dep})
+        list(APPEND MOTECH_TEST_LIBS ${dep})
+      endif()
+    endforeach()
+    motech_test(test_${leaf})
+  endif()
+endforeach()
+
 if(TARGET motech_conformance)
   # These tests also run the conformance checks, so they need every module.
   set(MOTECH_TEST_LIBS motech)

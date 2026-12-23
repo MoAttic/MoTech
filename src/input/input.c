@@ -137,7 +137,7 @@ static Axis *axis_at(MoTechInputMap *map, int id) {
 }
 
 static int source_ok(MoTechInputSource s) {
-    return s.device >= MOTECH_DEVICE_KEYBOARD && s.device <= MOTECH_DEVICE_GAMEPAD &&
+    return s.device >= MOTECH_DEVICE_KEYBOARD && s.device <= MOTECH_DEVICE_TOUCH &&
            s.type >= MOTECH_INPUT_BUTTON && s.type <= MOTECH_INPUT_MOTION;
 }
 

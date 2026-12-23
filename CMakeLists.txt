@@ -100,6 +100,23 @@ if(MOTECH_BUILD_NET)
   list(APPEND MOTECH_MODULES motech_net)
 endif()
 
+# Pure leaf modules that each own one header, one source and one test. A module is registered
+# when its source file exists, so a slice adds its files and never edits this list.
+function(motech_leaf_module name)
+  string(TOUPPER ${name} upper)
+  option(MOTECH_BUILD_${upper} "Build motech_${name}" ON)
+  if(MOTECH_BUILD_${upper} AND EXISTS ${PROJECT_SOURCE_DIR}/src/${name}/${name}.c)
+    motech_library(motech_${name} src/${name}/${name}.c)
+    target_link_libraries(motech_${name} PUBLIC m)
+    list(APPEND MOTECH_MODULES motech_${name})
+    set(MOTECH_MODULES ${MOTECH_MODULES} PARENT_SCOPE)
+  endif()
+endfunction()
+
+foreach(leaf look pointer cursor touch seat prompt)
+  motech_leaf_module(${leaf})
+endforeach()
+
 # Reusable E2E conformance library for GameMod test suites. It needs every module.
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics
    AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio)

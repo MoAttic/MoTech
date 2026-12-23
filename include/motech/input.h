@@ -18,7 +18,8 @@
 typedef enum MoTechInputDevice {
     MOTECH_DEVICE_KEYBOARD = 1,
     MOTECH_DEVICE_MOUSE,
-    MOTECH_DEVICE_GAMEPAD
+    MOTECH_DEVICE_GAMEPAD,
+    MOTECH_DEVICE_TOUCH
 } MoTechInputDevice;
 
 /**
