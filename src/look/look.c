@@ -1,0 +1,79 @@
+#include "motech/look.h"
+
+#include <math.h>
+
+/**
+ * Holds an alpha inside 0 to 1.
+ * @behavior Returns 1 for an alpha that is not finite or above 1 and 0 for one below 0.
+ * @invariant Pure: the result is always inside 0 to 1.
+ */
+static double clamp_alpha(double alpha) {
+    if (!isfinite(alpha) || alpha > 1.0) {
+        return 1.0;
+    }
+    return alpha < 0.0 ? 0.0 : alpha;
+}
+
+int motech_look_add(MoTechLook *look, const MoTechLookTune *tune, double dx, double dy) {
+    if (!look || !tune || !isfinite(tune->yaw_per_count) || !isfinite(tune->pitch_per_count) ||
+        !isfinite(dx) || !isfinite(dy)) {
+        return MOTECH_ERR_INVALID;
+    }
+    const double yaw = dx * tune->yaw_per_count;
+    const double pitch = dy * tune->pitch_per_count * (tune->invert_pitch ? -1.0 : 1.0);
+    if (!isfinite(yaw) || !isfinite(pitch)) {
+        return MOTECH_ERR_INVALID;
+    }
+    look->pending.yaw += yaw;
+    look->pending.pitch += pitch;
+    return MOTECH_OK;
+}
+
+bool motech_look_take(MoTechLook *look, MoTechLookOffset *out) {
+    if (!look || !out) {
+        if (out) {
+            *out = (MoTechLookOffset){0};
+        }
+        return false;
+    }
+    *out = look->pending;
+    look->shown.yaw += look->pending.yaw;
+    look->shown.pitch += look->pending.pitch;
+    look->pending = (MoTechLookOffset){0};
+    return out->yaw != 0.0 || out->pitch != 0.0;
+}
+
+int motech_look_picture(MoTechLook *look, double alpha, MoTechLookOffset *out) {
+    if (!look || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    alpha = clamp_alpha(alpha);
+    MoTechLookOffset moved;
+    (void)motech_look_take(look, &moved);
+    look->last_alpha = alpha;
+    *out = (MoTechLookOffset){look->shown.yaw + look->carry.yaw * (1.0 - alpha),
+                              look->shown.pitch + look->carry.pitch * (1.0 - alpha)};
+    return MOTECH_OK;
+}
+
+void motech_look_tick(MoTechLook *look) {
+    if (!look) {
+        return;
+    }
+    const double keep = 1.0 - look->last_alpha;
+    const MoTechLookOffset last = {look->shown.yaw + look->carry.yaw * keep,
+                                   look->shown.pitch + look->carry.pitch * keep};
+    *look = (MoTechLook){0};
+    look->carry = last;
+}
+
+MoTechCaptureDecision motech_look_capture_decide(const MoTechCaptureInput *in) {
+    MoTechCaptureDecision decision = {0};
+    if (!in) {
+        return decision;
+    }
+    decision.capture_relative = in->has_mouse && in->focused && !in->menu_open &&
+                                !in->console_open && !in->paused && !in->touch_mode;
+    decision.show_system_cursor = in->has_mouse && !decision.capture_relative;
+    return decision;
+}
