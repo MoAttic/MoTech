@@ -38,8 +38,8 @@ bool gd_host_read_file(const char *path, char **text, size_t *len) {
 /** True when a folder name is hidden from the loader: version control or a build folder. */
 static bool gd_skip_name(const char *name, const GdVec *skip) {
     bool hidden = name[0] == '.' && strcmp(name, ".github") != 0;
-    return hidden || gd_starts_with(name, "build") ||
-           gd_starts_with(name, "cmake-build") || gd_list_has(skip, name);
+    return hidden || gd_starts_with(name, "build") || gd_starts_with(name, "cmake-build") ||
+           gd_list_has(skip, name);
 }
 
 /** Loads one regular file into the tree under its relative path. */

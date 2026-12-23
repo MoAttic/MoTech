@@ -25,6 +25,9 @@ static const char *const GD_HOST_STEM = "dev"
 static const char *const GD_DOMAIN = ".mo."
                                      "internal";
 
+/** The word that opens a numbered citation of a decision. */
+static const char *const GD_CITATION = "ruling";
+
 /** Extensions of binary files that no hygiene scan reads. */
 static const char *const GD_BINARY_EXTS[] = {".png", ".ico", ".bin"};
 
@@ -59,11 +62,11 @@ static bool gd_find_citation(GdSpan low) {
     size_t from = 0;
     while (from < low.len) {
         GdSpan rest = {.ptr = low.ptr + from, .len = low.len - from};
-        size_t at = gd_find_word(rest, "ruling");
+        size_t at = gd_find_word(rest, GD_CITATION);
         if (at == rest.len) {
             return false;
         }
-        size_t end = from + at + strlen("ruling");
+        size_t end = from + at + strlen(GD_CITATION);
         size_t gap = end;
         while (gap < low.len && gd_is_space(low.ptr[gap])) {
             gap++;
@@ -124,9 +127,29 @@ static bool gd_is_public(const GdFile *file, const GdConfig *cfg) {
            gd_list_has(gd_cfg_list(cfg, GD_KEY_HYGIENE_FILES), file->path);
 }
 
+/** True when the lower case text of a file holds any token worth a line by line scan. */
+static bool gd_may_leak(const char *lower, const GdVec *games) {
+    for (size_t i = 0; i < sizeof GD_PRIVATE_WORDS / sizeof GD_PRIVATE_WORDS[0]; i++) {
+        if (strstr(lower, GD_PRIVATE_WORDS[i]) != nullptr) {
+            return true;
+        }
+    }
+    for (size_t i = 0; i < games->count; i++) {
+        if (strstr(lower, gd_list_get(games, i)) != nullptr) {
+            return true;
+        }
+    }
+    return strstr(lower, GD_HOST_STEM) != nullptr || strstr(lower, GD_DOMAIN) != nullptr ||
+           strstr(lower, GD_CITATION) != nullptr;
+}
+
 /** Scans the lines of one public file for private tokens and game names. */
 static void gd_hygiene_file(const GdFile *file, const GdConfig *cfg, GdVec *out) {
     char *lower = gd_lower(file->text, file->len);
+    if (!gd_may_leak(lower, gd_cfg_list(cfg, GD_KEY_GAME_NAMES))) {
+        free(lower);
+        return;
+    }
     bool names_ok = gd_list_has(gd_cfg_list(cfg, GD_KEY_GAME_EXEMPT), file->path);
     size_t pos = 0;
     GdSpan line;

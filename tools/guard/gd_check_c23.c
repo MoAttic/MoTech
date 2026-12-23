@@ -75,12 +75,41 @@ typedef struct GdUnit {
     bool cpp;
 } GdUnit;
 
+/** Returns the listed name that the word between start and end calls, or null. */
+static const char *gd_called_name(GdSpan code, size_t start, size_t end, const GdVec *names) {
+    size_t at = end;
+    while (at < code.len && (code.ptr[at] == ' ' || code.ptr[at] == '\t')) {
+        at++;
+    }
+    if (at >= code.len || code.ptr[at] != '(') {
+        return nullptr;
+    }
+    GdSpan word = {.ptr = code.ptr + start, .len = end - start};
+    for (size_t n = 0; n < names->count; n++) {
+        if (gd_span_is(word, gd_list_get(names, n))) {
+            return gd_list_get(names, n);
+        }
+    }
+    return nullptr;
+}
+
 /** Returns the first name of the list that the line calls, or null. */
 static const char *gd_first_call(GdSpan code, const GdVec *names) {
-    for (size_t i = 0; i < names->count; i++) {
-        if (gd_find_call(code, gd_list_get(names, i)) < code.len) {
-            return gd_list_get(names, i);
+    size_t i = 0;
+    while (i < code.len) {
+        if (!gd_is_word(code.ptr[i])) {
+            i++;
+            continue;
         }
+        size_t end = i;
+        while (end < code.len && gd_is_word(code.ptr[end])) {
+            end++;
+        }
+        const char *hit = gd_called_name(code, i, end, names);
+        if (hit != nullptr) {
+            return hit;
+        }
+        i = end;
     }
     return nullptr;
 }

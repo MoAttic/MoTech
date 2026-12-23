@@ -15,6 +15,9 @@ static const char *const GD_ENV_VERBS[] = {"get", "secure_get", "set", "put", "u
 
 /** True when a line of code reaches the process environment. */
 static bool gd_line_reads_env(GdSpan line) {
+    if (gd_find_text(line, "env") == line.len) {
+        return false;
+    }
     for (size_t i = 0; i < sizeof GD_ENV_VERBS / sizeof GD_ENV_VERBS[0]; i++) {
         char call[GD_NAME_CAP];
         (void)snprintf(call, sizeof call, "%senv", GD_ENV_VERBS[i]);
