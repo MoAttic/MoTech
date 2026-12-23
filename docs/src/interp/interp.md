@@ -13,6 +13,7 @@ Generic previous/current interpolation primitives driven only by the engine alph
 
 - `MoTechInterpVec2`: Holds two float components x and y.
 - `MoTechInterpTransform`: Holds the position, the yaw around the vertical axis and the per axis scale.
+- `MoTechInterpPictureWindow`: Holds dt in seconds and alpha from 0 to 1.
 
 ## Functions
 
@@ -25,6 +26,8 @@ Generic previous/current interpolation primitives driven only by the engine alph
 - `motech_interp_transform`: Blends position and scale linearly and the yaw along the shortest arc.
 - `motech_interp_progress`: Writes how far value lies from start toward end, so a bar or a timeline can use it.
 - `motech_interp_progress2`: Writes the fraction of each axis like motech_interp_progress.
+- `motech_interp_cadence_due`: Writes how many authored frames at authored_hz have come due after ticks steps of fixed_hz, beyond the last_frame the caller already showed. The caller stores the total (last_frame plus the written count) as its next last_frame, so no state lives here. A fixed rate above the authored rate yields 0 or 1 per tick and a lower one yields several.
+- `motech_interp_picture_window`: Writes dt as now minus previous, both in seconds, and alpha as accumulator divided by fixed_dt.
 
 ---
 

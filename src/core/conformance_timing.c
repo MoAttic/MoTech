@@ -38,6 +38,56 @@ constexpr int CADENCE_POWER_MAX = 2;
 constexpr double MAX_TICKS_PER_FRAME = 4.0;
 constexpr double SECONDS_PER_CADENCE = 1.0;
 
+constexpr double CLOCK_EPS_SECONDS = 1e-9;
+
+/** The running state of one render cadence: counters and whether every frame so far held. */
+typedef struct CadenceRun {
+    double fixed_hz;
+    double cadence;
+    uint64_t summed;
+    uint64_t shown;
+    double clock;
+    bool alpha_ok;
+    bool interp_ok;
+    bool cadence_ok;
+    bool window_ok;
+} CadenceRun;
+
+/** Checks the picture window of one frame against the clock readings and the engine alpha. */
+static bool frame_window_ok(CadenceRun *run, double frame_dt, double alpha) {
+    double fixed_dt = 1.0 / run->fixed_hz;
+    MoTechInterpPictureWindow window = {0.0, 0.0};
+    int status = motech_interp_picture_window(run->clock, run->clock + frame_dt, alpha * fixed_dt,
+                                              fixed_dt, &window);
+    run->clock += frame_dt;
+    return status == MOTECH_OK && fabs(window.dt - frame_dt) < CLOCK_EPS_SECONDS &&
+           fabs(window.alpha - alpha) < CLOCK_EPS_SECONDS;
+}
+
+/** Advances the engine one frame of the cadence and folds the checks. False on an engine error. */
+static bool run_frame(CadenceRun *run, MoTechEngine *engine) {
+    double frame_dt = 1.0 / run->cadence;
+    int ticks = motech_engine_advance(engine, frame_dt);
+    if (ticks < 0) {
+        run->summed = UINT64_MAX;
+        return false;
+    }
+    run->summed += (uint64_t)ticks;
+    double alpha = motech_engine_alpha(engine);
+    uint64_t due = 0;
+    run->cadence_ok = run->cadence_ok && motech_interp_cadence_due(run->fixed_hz, run->cadence,
+                                                                    run->summed, run->shown,
+                                                                    &due) == MOTECH_OK;
+    run->shown += due;
+    run->window_ok = frame_window_ok(run, frame_dt, alpha) && run->window_ok;
+    float blended = -1.0f;
+    run->alpha_ok = run->alpha_ok && motech_interp_alpha_valid(alpha) && alpha < 1.0;
+    run->interp_ok = run->interp_ok &&
+                     motech_interp_scalar(0.0f, 1.0f, alpha, &blended) == MOTECH_OK &&
+                     fabs((double)blended - alpha) < 1e-6;
+    return true;
+}
+
 int motech_conformance_timing(MoTechConformance *r, MoTechEngine *engine) {
     if (!r) {
         return MOTECH_ERR_INVALID;
@@ -60,29 +110,27 @@ int motech_conformance_timing(MoTechConformance *r, MoTechEngine *engine) {
         uint64_t frames = (uint64_t)whole_frames;
         uint64_t before = motech_engine_tick_count(engine);
         double carried = motech_engine_alpha(engine) * fixed_dt;
-        uint64_t summed = 0;
-        bool alpha_ok = true;
-        bool interp_ok = true;
+        CadenceRun run = {fixed_hz, cadence, 0, 0, 0.0, true, true, true, true};
         for (uint64_t f = 0; f < frames; f++) {
-            int ticks = motech_engine_advance(engine, frame_dt);
-            if (ticks < 0) {
-                summed = UINT64_MAX;
+            if (!run_frame(&run, engine)) {
                 break;
             }
-            summed += (uint64_t)ticks;
-            double alpha = motech_engine_alpha(engine);
-            float blended = -1.0f;
-            alpha_ok = alpha_ok && motech_interp_alpha_valid(alpha) && alpha < 1.0;
-            interp_ok = interp_ok &&
-                        motech_interp_scalar(0.0f, 1.0f, alpha, &blended) == MOTECH_OK &&
-                        fabs((double)blended - alpha) < 1e-6;
         }
+        uint64_t summed = run.summed;
+        bool alpha_ok = run.alpha_ok;
+        bool interp_ok = run.interp_ok;
+        bool cadence_ok = run.cadence_ok;
+        bool window_ok = run.window_ok;
+        uint64_t shown = run.shown;
         double expected = floor((carried + (double)frames * frame_dt) / fixed_dt);
         uint64_t delta = motech_engine_tick_count(engine) - before;
         EXPECT_TIMING(r, summed == delta);
         EXPECT_TIMING(r, fabs((double)delta - expected) <= 1.0);
         EXPECT_TIMING(r, alpha_ok);
         EXPECT_TIMING(r, interp_ok);
+        EXPECT_TIMING(r, cadence_ok && window_ok);
+        /* the authored frames shown match the frames rendered, within the carried partial tick */
+        EXPECT_TIMING(r, fabs((double)shown - (double)frames) <= cadence / fixed_hz + 2.0);
         EXPECT_TIMING(r, motech_engine_fixed_dt(engine) == fixed_dt);
     }
     return r->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;

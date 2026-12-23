@@ -1,8 +1,10 @@
 #include "check.h"
 #include "motech/interp.h"
-#include "weird.h"
+#include "matrix.h"
 
 constexpr double PI = 3.14159265358979323846;
+constexpr unsigned RENDER_FRAMES = 1200;
+constexpr double CADENCE_SECONDS = 2.0;
 
 static void test_alpha(void) {
     CHECK(motech_interp_alpha_valid(0.0));
@@ -119,20 +121,21 @@ static void test_weird_rates(void) {
     for (int pair = 0; pair < 2; pair++) {
         double fixed_hz = pair == 0 ? WEIRD_HZ_LOW : WEIRD_HZ_HIGH;
         double render_hz = pair == 0 ? WEIRD_HZ_HIGH : WEIRD_HZ_LOW;
-        double span = 20000.0;
-        for (unsigned frame = 0; frame < 1200; frame++) {
+        double span = wd(WEIRD_MAX_W);
+        for (unsigned frame = 0; frame < RENDER_FRAMES; frame++) {
             double alpha = frame_alpha(fixed_hz, render_hz, frame);
             CHECK(motech_interp_alpha_valid(alpha));
             float out = 0.0f;
             CHECK_EQ(motech_interp_scalar(0.0f, (float)span, alpha, &out), MOTECH_OK);
             CHECK_REL(out, alpha * span, 2e-6);
             MoTechVec3 v = motech_vec3(0, 0, 0);
-            CHECK_EQ(motech_interp_vec3(motech_vec3(-10984.0f, 0, 419.0f),
-                                        motech_vec3(10984.0f, 1337.0f, 1999.0f), alpha, &v),
+            CHECK_EQ(motech_interp_vec3(motech_vec3(-WEIRD_MAX_H, 0, WEIRD_TALL_W),
+                                        motech_vec3(WEIRD_MAX_H, WEIRD_MID_W, WEIRD_TALL_H), alpha,
+                                        &v),
                      MOTECH_OK);
-            CHECK_REL(v.x, -10984.0 + 2.0 * 10984.0 * alpha, 1e-5);
-            CHECK_REL(v.y, 1337.0 * alpha, 2e-6);
-            CHECK_REL(v.z, 419.0 + (1999.0 - 419.0) * alpha, 2e-6);
+            CHECK_REL(v.x, -wd(WEIRD_MAX_H) + 2.0 * wd(WEIRD_MAX_H) * alpha, 1e-5);
+            CHECK_REL(v.y, wd(WEIRD_MID_W) * alpha, 2e-6);
+            CHECK_REL(v.z, wd(WEIRD_TALL_W) + wd(WEIRD_TALL_H - WEIRD_TALL_W) * alpha, 2e-6);
         }
     }
 }
@@ -142,22 +145,22 @@ static void test_weird_extremes(void) {
     for (unsigned n = 0; n < 24; n++) {
         double alpha = weird_fraction(n);
         MoTechInterpVec2 out = {0, 0};
-        CHECK_EQ(motech_interp_vec2((MoTechInterpVec2){0, 0}, (MoTechInterpVec2){20000, 10984},
-                                    alpha, &out),
+        CHECK_EQ(motech_interp_vec2((MoTechInterpVec2){0, 0},
+                                    (MoTechInterpVec2){WEIRD_MAX_W, WEIRD_MAX_H}, alpha, &out),
                  MOTECH_OK);
-        CHECK_REL(out.x, 20000.0 * alpha, 2e-6);
-        CHECK_REL(out.y, 10984.0 * alpha, 2e-6);
+        CHECK_REL(out.x, wd(WEIRD_MAX_W) * alpha, 2e-6);
+        CHECK_REL(out.y, wd(WEIRD_MAX_H) * alpha, 2e-6);
         /* progress is the exact inverse of the blend over any span */
         MoTechInterpVec2 p = {0, 0};
-        CHECK_EQ(motech_interp_progress2((MoTechInterpVec2){0, 0}, (MoTechInterpVec2){20000, 10984},
-                                         out, &p),
+        CHECK_EQ(motech_interp_progress2((MoTechInterpVec2){0, 0},
+                                         (MoTechInterpVec2){WEIRD_MAX_W, WEIRD_MAX_H}, out, &p),
                  MOTECH_OK);
         CHECK_NEAR(p.x, alpha, 1e-5);
         CHECK_NEAR(p.y, alpha, 1e-5);
     }
     /* huge angles wrap by modulo, whatever the turn count */
     for (unsigned n = 0; n < 16; n++) {
-        double turns = (double)(weird_mix(n) % 20000U) - 10000.0;
+        double turns = (double)(weird_mix(n) % (unsigned)WEIRD_MAX_W) - 0.5 * wd(WEIRD_MAX_W);
         double frac = weird_fraction(n + 50) * 2.0 - 1.0;
         float angle = (float)(turns * 2.0 * PI + frac * PI * 0.9);
         float out = 0.0f;
@@ -169,8 +172,8 @@ static void test_weird_extremes(void) {
     }
     /* the shortest arc between two far apart yaws is never longer than half a turn */
     for (unsigned n = 0; n < 16; n++) {
-        float a = (float)((weird_fraction(n) - 0.5) * 20000.0);
-        float b = (float)((weird_fraction(n + 77) - 0.5) * 20000.0);
+        float a = (float)((weird_fraction(n) - 0.5) * wd(WEIRD_MAX_W));
+        float b = (float)((weird_fraction(n + 77) - 0.5) * wd(WEIRD_MAX_W));
         float mid = 0.0f;
         float lo = 0.0f;
         float hi = 0.0f;
@@ -184,16 +187,110 @@ static void test_weird_extremes(void) {
         CHECK_NEAR(half, 0.5 * (double)whole, 2e-3);
     }
     float p = 0.0f;
-    CHECK_EQ(motech_interp_progress(-20000.0f, 20000.0f, 0.0f, &p), MOTECH_OK);
+    CHECK_EQ(motech_interp_progress(-WEIRD_MAX_W, WEIRD_MAX_W, 0.0f, &p), MOTECH_OK);
     CHECK_NEAR(p, 0.5, 1e-7);
-    CHECK_EQ(motech_interp_progress(0.0f, 10984.0f, 10984.0f, &p), MOTECH_OK);
+    CHECK_EQ(motech_interp_progress(0.0f, WEIRD_MAX_H, WEIRD_MAX_H, &p), MOTECH_OK);
     CHECK_EQ(p, 1.0f);
+}
+
+/* Over whole seconds the authored count is exact and each tick delivers a bounded share. */
+static void check_cadence(double fixed_hz, double authored_hz) {
+    uint64_t ticks = (uint64_t)(CADENCE_SECONDS * fixed_hz);
+    uint64_t last = 0;
+    double most = ceil(authored_hz / fixed_hz);
+    for (uint64_t t = 1; t <= ticks; t++) {
+        uint64_t due = 0;
+        CHECK_EQ(motech_interp_cadence_due(fixed_hz, authored_hz, t, last, &due), MOTECH_OK);
+        CHECK((double)due <= most);
+        last += due;
+        double exact = (double)t * authored_hz / fixed_hz;
+        CHECK((double)last <= exact * (1.0 + 1e-12) && exact - (double)last < 1.0 + 1e-9);
+    }
+    CHECK_EQ((double)last, CADENCE_SECONDS * authored_hz);
+}
+
+static void test_cadence(void) {
+    for (size_t f = 0; f < MATRIX_RATE_COUNT; f++) {
+        for (size_t a = 0; a < MATRIX_RATE_COUNT; a++) {
+            check_cadence((double)MATRIX_RATES[f], (double)MATRIX_RATES[a]);
+        }
+    }
+    uint64_t due = 77;
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, WEIRD_HZ_HIGH, 0, 0, &due), MOTECH_OK);
+    CHECK_EQ(due, 0U);
+    /* a refused call leaves the output untouched */
+    due = 77;
+    CHECK_EQ(motech_interp_cadence_due(0.0, WEIRD_HZ_HIGH, 1, 0, &due), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due(-WEIRD_HZ_LOW, WEIRD_HZ_HIGH, 1, 0, &due),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, 0.0, 1, 0, &due), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, -1.0, 1, 0, &due), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due((double)NAN, WEIRD_HZ_HIGH, 1, 0, &due),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, (double)INFINITY, 1, 0, &due),
+             MOTECH_ERR_INVALID);
+    /* a caller that claims more frames than are due is refused, never clamped */
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_HIGH, WEIRD_HZ_LOW, 1, 5, &due),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, WEIRD_HZ_HIGH, UINT64_MAX, 0, &due),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, WEIRD_HZ_HIGH, 1, 0, nullptr),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(due, 77U);
+}
+
+static void test_picture_window(void) {
+    for (size_t r = 0; r < MATRIX_RATE_COUNT; r++) {
+        double fixed_dt = 1.0 / (double)MATRIX_RATES[r];
+        for (unsigned n = 0; n < RENDER_FRAMES / 100; n++) {
+            double fraction = weird_fraction(n);
+            double previous = wd(WEIRD_MAX_W) * fraction;
+            double now = previous + wd(WEIRD_MID_W) * fixed_dt * weird_fraction(n + 9);
+            MoTechInterpPictureWindow w = {0.0, 0.0};
+            CHECK_EQ(motech_interp_picture_window(previous, now, fraction * fixed_dt, fixed_dt, &w),
+                     MOTECH_OK);
+            CHECK_REL(w.dt, now - previous, 1e-12);
+            CHECK_REL(w.alpha, fraction, 1e-12);
+        }
+    }
+    MoTechInterpPictureWindow keep = {7.0, 0.5};
+    CHECK_EQ(motech_interp_picture_window(2.0, 1.0, 0.0, 1.0, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_picture_window(0.0, 1.0, 2.0, 1.0, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_picture_window(0.0, 1.0, -0.5, 1.0, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_picture_window(0.0, 1.0, 0.5, 0.0, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_picture_window((double)NAN, 1.0, 0.5, 1.0, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_picture_window(0.0, (double)INFINITY, 0.5, 1.0, &keep),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_picture_window(0.0, 1.0, 0.5, 1.0, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(keep.dt, 7.0);
+    CHECK_EQ(keep.alpha, 0.5);
+}
+
+/* Every surface of the shared matrix blends corner to corner and back through progress. */
+static void test_matrix_surfaces(void) {
+    for (size_t i = 0; i < MATRIX_SIZE_COUNT; i++) {
+        MoTechInterpVec2 far = {(float)MATRIX_SIZES[i].width, (float)MATRIX_SIZES[i].height};
+        for (unsigned n = 0; n < 8; n++) {
+            double alpha = weird_fraction(n);
+            MoTechInterpVec2 mid = {0, 0};
+            MoTechInterpVec2 p = {0, 0};
+            CHECK_EQ(motech_interp_vec2((MoTechInterpVec2){0, 0}, far, alpha, &mid), MOTECH_OK);
+            CHECK_REL(mid.x, wd(far.x) * alpha, 2e-6);
+            CHECK_REL(mid.y, wd(far.y) * alpha, 2e-6);
+            CHECK_EQ(motech_interp_progress2((MoTechInterpVec2){0, 0}, far, mid, &p), MOTECH_OK);
+            CHECK_NEAR(p.x, alpha, 1e-5);
+            CHECK_NEAR(p.y, alpha, 1e-5);
+        }
+    }
 }
 
 int main(void) {
     test_begin();
     test_weird_rates();
     test_weird_extremes();
+    test_cadence();
+    test_picture_window();
+    test_matrix_surfaces();
     test_alpha();
     test_scalar();
     test_vec();

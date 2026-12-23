@@ -1,6 +1,8 @@
 #ifndef MOTECH_INTERP_H
 #define MOTECH_INTERP_H
 
+#include <stdint.h>
+
 #include "motech/status.h"
 #include "motech/vec3.h"
 
@@ -95,5 +97,38 @@ int motech_interp_progress(float start, float end, float value, float *out);
  */
 int motech_interp_progress2(MoTechInterpVec2 start, MoTechInterpVec2 end, MoTechInterpVec2 value,
                             MoTechInterpVec2 *out);
+
+/**
+ * The timing of one picture: the seconds since the last picture and the alpha inside the step.
+ * @behavior Holds dt in seconds and alpha from 0 to 1.
+ * @invariant A value is a plain copy with no hidden state.
+ */
+typedef struct MoTechInterpPictureWindow {
+    double dt;
+    double alpha;
+} MoTechInterpPictureWindow;
+
+/**
+ * Counts the authored frames that are due at a tick count.
+ * @behavior Writes how many authored frames at authored_hz have come due after ticks steps of
+ * fixed_hz, beyond the last_frame the caller already showed. The caller stores the total
+ * (last_frame plus the written count) as its next last_frame, so no state lives here. A fixed rate
+ * above the authored rate yields 0 or 1 per tick and a lower one yields several.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a null out, a rate that is not
+ * finite or not above 0, a tick count too large for a double to hold exactly, or a last_frame
+ * ahead of the frames due so far.
+ */
+int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t ticks,
+                              uint64_t last_frame, uint64_t *out);
+/**
+ * Derives the dt and the alpha of one picture from two clock readings and the step accumulator.
+ * @behavior Writes dt as now minus previous, both in seconds, and alpha as accumulator divided by
+ * fixed_dt.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a null out, a non finite
+ * input, a clock that went backwards, a fixed_dt not above 0 or an accumulator that gives an alpha
+ * outside 0 to 1.
+ */
+int motech_interp_picture_window(double previous_seconds, double now_seconds, double accumulator,
+                                 double fixed_dt, MoTechInterpPictureWindow *out);
 
 #endif

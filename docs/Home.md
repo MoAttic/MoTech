@@ -39,7 +39,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - input
   - [input](src/input/input.md): input, 18 functions, 6 types
 - interp
-  - [interp](src/interp/interp.md): interp, 9 functions, 2 types
+  - [interp](src/interp/interp.md): interp, 11 functions, 3 types
 - net
   - [net](src/net/net.md): net, 6 functions, 7 types
 - pack

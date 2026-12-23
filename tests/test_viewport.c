@@ -1,6 +1,6 @@
 #include "check.h"
 #include "motech/viewport.h"
-#include "weird.h"
+#include "matrix.h"
 
 static void check_rect(MoTechViewportRect r, double x, double y, double w, double h) {
     CHECK_NEAR(r.x, x, 1e-3);
@@ -192,19 +192,35 @@ static void test_weird_surfaces(void) {
     }
     /* the named extremes, spelled out: the aspect of the largest surface */
     float aspect = 0.0f;
-    CHECK_EQ(motech_viewport_aspect(20000.0f, 10984.0f, &aspect), MOTECH_OK);
-    CHECK_NEAR(aspect, 20000.0 / 10984.0, 1e-6);
-    CHECK_EQ(motech_viewport_aspect(419.0f, 1999.0f, &aspect), MOTECH_OK);
-    CHECK_NEAR(aspect, 419.0 / 1999.0, 1e-7);
-    CHECK_EQ(motech_viewport_aspect(1337.0f, 777.0f, &aspect), MOTECH_OK);
-    CHECK_NEAR(aspect, 1337.0 / 777.0, 1e-6);
+    CHECK_EQ(motech_viewport_aspect(WEIRD_MAX_W, WEIRD_MAX_H, &aspect), MOTECH_OK);
+    CHECK_NEAR(aspect, wd(WEIRD_MAX_W) / wd(WEIRD_MAX_H), 1e-6);
+    CHECK_EQ(motech_viewport_aspect(WEIRD_TALL_W, WEIRD_TALL_H, &aspect), MOTECH_OK);
+    CHECK_NEAR(aspect, wd(WEIRD_TALL_W) / wd(WEIRD_TALL_H), 1e-7);
+    CHECK_EQ(motech_viewport_aspect(WEIRD_MID_W, WEIRD_MID_H, &aspect), MOTECH_OK);
+    CHECK_NEAR(aspect, wd(WEIRD_MID_W) / wd(WEIRD_MID_H), 1e-6);
     /* a surface whose area exceeds 32 bits and whose sides exceed 16 bits is still plain float */
     MoTechViewportRect r = {0, 0, 0, 0};
-    CHECK_EQ(motech_viewport_resolve(20000.0f, 10984.0f, (MoTechNormRect){0, 0, 1, 1}, &r),
+    CHECK_EQ(motech_viewport_resolve(WEIRD_MAX_W, WEIRD_MAX_H, (MoTechNormRect){0, 0, 1, 1}, &r),
              MOTECH_OK);
-    CHECK_EQ(r.w, 20000.0f);
-    CHECK_EQ(r.h, 10984.0f);
-    CHECK(r.w * r.h > 2.0e8f);
+    CHECK_EQ(r.w, WEIRD_MAX_W);
+    CHECK_EQ(r.h, WEIRD_MAX_H);
+    CHECK(wd(r.w) * wd(r.h) > 2.0e8);
+}
+
+/* The shared matrix sizes pass every identity, and the fit of one onto another stays inside it. */
+static void test_matrix_surfaces(void) {
+    for (size_t i = 0; i < MATRIX_SIZE_COUNT; i++) {
+        float w = (float)MATRIX_SIZES[i].width;
+        float h = (float)MATRIX_SIZES[i].height;
+        check_weird_surface(w, h);
+        for (size_t j = 0; j < MATRIX_SIZE_COUNT; j++) {
+            float design = (float)((double)MATRIX_SIZES[j].width / (double)MATRIX_SIZES[j].height);
+            MoTechViewportRect fit = {0, 0, 0, 0};
+            CHECK_EQ(motech_viewport_fit(w, h, design, &fit), MOTECH_OK);
+            CHECK_REL((double)fit.w / (double)fit.h, design, 1e-5);
+            CHECK(wd(fit.w) <= wd(w) * (1.0 + 1e-6) && wd(fit.h) <= wd(h) * (1.0 + 1e-6));
+        }
+    }
 }
 
 int main(void) {
@@ -214,5 +230,6 @@ int main(void) {
     test_normalized();
     test_safe();
     test_weird_surfaces();
+    test_matrix_surfaces();
     return test_finish();
 }

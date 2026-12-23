@@ -5,6 +5,9 @@
 constexpr double PI = 3.14159265358979323846;
 constexpr double TAU = 2.0 * PI;
 
+/* The largest count a double holds exactly: 2 to the 53rd power. */
+constexpr uint64_t MAX_EXACT_COUNT = 1ULL << 53;
+
 static bool finite3(MoTechVec3 v) {
     return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
 }
@@ -94,6 +97,38 @@ int motech_interp_progress(float start, float end, float value, float *out) {
         return MOTECH_ERR_INVALID;
     }
     *out = (float)p;
+    return MOTECH_OK;
+}
+
+/** True when a rate is finite and above 0. */
+static bool rate_ok(double hz) {
+    return isfinite(hz) && hz > 0.0;
+}
+
+int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t ticks,
+                              uint64_t last_frame, uint64_t *out) {
+    if (!out || !rate_ok(fixed_hz) || !rate_ok(authored_hz) || ticks > MAX_EXACT_COUNT) {
+        return MOTECH_ERR_INVALID;
+    }
+    double total = floor((double)ticks * authored_hz / fixed_hz);
+    if (!(total < (double)MAX_EXACT_COUNT) || (double)last_frame > total) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = (uint64_t)total - last_frame;
+    return MOTECH_OK;
+}
+
+int motech_interp_picture_window(double previous_seconds, double now_seconds, double accumulator,
+                                 double fixed_dt, MoTechInterpPictureWindow *out) {
+    if (!out || !isfinite(previous_seconds) || !isfinite(now_seconds) || !isfinite(accumulator) ||
+        !rate_ok(fixed_dt) || now_seconds < previous_seconds) {
+        return MOTECH_ERR_INVALID;
+    }
+    double alpha = accumulator / fixed_dt;
+    if (!motech_interp_alpha_valid(alpha)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = (MoTechInterpPictureWindow){now_seconds - previous_seconds, alpha};
     return MOTECH_OK;
 }
 
