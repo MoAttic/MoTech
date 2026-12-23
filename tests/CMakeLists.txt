@@ -15,6 +15,7 @@ motech_test(test_plugin)
 motech_test(test_cvar)
 motech_test(test_console)
 motech_test(test_engine)
+motech_test(test_rng)
 
 if(TARGET motech_pack)
   set(MOTECH_TEST_LIBS motech_pack)

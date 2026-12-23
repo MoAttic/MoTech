@@ -49,7 +49,7 @@ function(motech_library name)
 endfunction()
 
 motech_library(motech_core src/core/plugin.c src/core/cvar.c src/core/console.c
-               src/core/engine.c src/core/config.c src/core/fs.c)
+               src/core/engine.c src/core/config.c src/core/fs.c src/core/rng.c)
 target_link_libraries(motech_core PUBLIC m)
 set(MOTECH_MODULES motech_core)
 
@@ -132,7 +132,7 @@ motech_leaf_module(prompt)
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics
    AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio)
   motech_library(motech_conformance src/core/conformance.c src/core/conformance_net.c
-                 src/core/conformance_timing.c)
+                 src/core/conformance_timing.c src/core/conformance_rng.c)
   target_link_libraries(motech_conformance PUBLIC ${MOTECH_MODULES})
   list(APPEND MOTECH_MODULES motech_conformance)
 endif()

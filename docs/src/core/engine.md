@@ -13,7 +13,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 
 - `MoTechLogLevel`: Orders log messages from debug to error.
 - `MoTechHost`: Offers log, cvar, command, clock, pack and plugin query services to a plugin.
-- `MoTechGameModApi`: Lets a game run inside the engine through five callbacks and two optional hooks.
+- `MoTechGameModApi`: Lets a game run inside the engine through five callbacks and three optional hooks.
 - `MoTechEngineConfig`: Sets the simulation rate, the step cap, the clock, the log sink and the config folder.
 - `MoTechEngine`: Owns the plugin registry, the cvars, the console, the config and the fixed loop.
 
@@ -37,6 +37,8 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 - `motech_engine_set_fixed_hz`: Accepts a finite rate from 1 to 1000 hertz, keeps the interpolation alpha, mirrors the rate into the cvar engine.fixed_hz and runs the optional reconfigure hook of the GameMod. Setting the cvar engine.fixed_hz has the same effect.
 - `motech_engine_fixed_hz`: Returns the current fixed rate in hertz.
 - `motech_engine_reload`: Runs the optional reload hook of the GameMod with the host table.
+- `motech_engine_reset_rng`: Runs the optional reseed hook of the GameMod with the seed of g_rngSeed.
+- `motech_engine_rng_seed`: Returns the value of the cvar g_rngSeed, or the boot entropy seed while it is 0. Boot logs the value, so setting g_rngSeed to it replays the run.
 - `motech_engine_fixed_dt`: Returns the length of one fixed tick in seconds.
 - `motech_engine_alpha`: Returns the fraction of a tick left over after the last advance.
 - `motech_engine_tick_count`: Returns the number of fixed ticks run since boot.
@@ -46,5 +48,5 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 ## Related
 
 - Module: `core`
-- Uses: [status](../../include/motech/status.md), [config](config.md), [console](console.md), [cvar](cvar.md), [fs](fs.md), [plugin](plugin.md), [input](../input/input.md), [vfs](../pack/vfs.md)
+- Uses: [status](../../include/motech/status.md), [config](config.md), [console](console.md), [cvar](cvar.md), [fs](fs.md), [plugin](plugin.md), [rng](rng.md), [input](../input/input.md), [vfs](../pack/vfs.md)
 - Used By: [conformance](conformance.md)

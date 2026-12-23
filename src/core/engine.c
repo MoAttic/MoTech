@@ -2,6 +2,7 @@
  * The default simulation rate below is the one declared rate constant of the engine. */
 #include "motech/engine.h"
 
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +17,10 @@ constexpr double EPSILON = 1e-9;
 constexpr double MIN_HZ = 1.0;
 constexpr double MAX_HZ = 1000.0;
 #define FIXED_HZ_CVAR "engine.fixed_hz"
+#define RNG_SEED_DEFAULT "0"
+#define RNG_RESET_COMMAND "rng_reset"
+constexpr unsigned SEED_WORD_BITS = 32;
+constexpr size_t SEED_LOG_BYTES = 48;
 
 struct MoTechEngine {
     MoTechEngineConfig cfg;
@@ -29,6 +34,7 @@ struct MoTechEngine {
     double last_time;
     bool have_time;
     uint64_t ticks;
+    uint64_t boot_seed; /* entropy drawn at creation, used while g_rngSeed is 0 */
     bool booted;
     bool syncing; /* the engine itself is writing the fixed_hz cvar */
     const MoTechGameModApi *mod;
@@ -40,6 +46,20 @@ static double system_clock(void *user) {
     struct timespec ts = {0, 0};
     (void)timespec_get(&ts, TIME_UTC);
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+/** No portable entropy device exists in ISO C: mix the wall clock with an address. */
+static uint64_t system_entropy(void *user) {
+    struct timespec ts = {0, 0};
+    (void)timespec_get(&ts, TIME_UTC);
+    MoTechRng mixer;
+    motech_rng_seed(&mixer,
+                    (uint64_t)ts.tv_sec ^ ((uint64_t)ts.tv_nsec << SEED_WORD_BITS) ^
+                        (uint64_t)(uintptr_t)user,
+                    0);
+    uint64_t high = motech_rng_next_u32(&mixer);
+    uint64_t low = motech_rng_next_u32(&mixer);
+    return (high << SEED_WORD_BITS) | low;
 }
 
 static void stderr_log(void *user, int level, const char *message) {
@@ -201,6 +221,75 @@ int motech_engine_reload(MoTechEngine *e) {
     return MOTECH_OK;
 }
 
+uint64_t motech_engine_rng_seed(const MoTechEngine *e) {
+    const MoTechCvar *cvar = motech_cvar_find(e->cvars, MOTECH_CVAR_G_RNGSEED);
+    uint64_t seed = 0;
+    /* The validator admits parseable seeds only, so this parse cannot fail. */
+    (void)motech_rng_parse_seed(cvar->string, &seed);
+    return seed != 0 ? seed : e->boot_seed;
+}
+
+/** Logs the seed of the run, so it can be pinned, and seeds the game from it. */
+static void start_rng(MoTechEngine *e) {
+    char text[SEED_LOG_BYTES];
+    uint64_t seed = motech_engine_rng_seed(e);
+    (void)snprintf(text, sizeof(text), "rng seed %" PRIu64, seed);
+    host_log(&e->host, MOTECH_LOG_INFO, text);
+    if (e->mod->reseed) {
+        e->mod->reseed(e->mod->self, seed);
+    }
+}
+
+int motech_engine_reset_rng(MoTechEngine *e) {
+    if (!e || !e->booted) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!e->mod->reseed) {
+        return MOTECH_ERR_UNSUPPORTED;
+    }
+    e->mod->reseed(e->mod->self, motech_engine_rng_seed(e));
+    return MOTECH_OK;
+}
+
+/** Admits only the seed texts that motech_rng_parse_seed reads. */
+static bool seed_validate(void *user, const char *value) {
+    (void)user;
+    uint64_t seed = 0;
+    return motech_rng_parse_seed(value, &seed) == MOTECH_OK;
+}
+
+/** Reseeds a booted game at once when g_rngSeed changes. */
+static void seed_changed(void *user, const MoTechCvar *cvar, const char *old_value) {
+    (void)cvar;
+    (void)old_value;
+    MoTechEngine *e = (MoTechEngine *)user;
+    if (e->booted && e->mod->reseed) {
+        e->mod->reseed(e->mod->self, motech_engine_rng_seed(e));
+    }
+}
+
+/** The console command rng_reset: prints the status name when the reset is refused. */
+static void cmd_rng_reset(MoTechConsole *con, void *user, int argc, const char *const *argv) {
+    (void)argc;
+    (void)argv;
+    int rc = motech_engine_reset_rng((MoTechEngine *)user);
+    if (rc != MOTECH_OK) {
+        motech_console_print(con, motech_status_name(rc));
+    }
+}
+
+/** Registers the seed cvar and the reset command of the deterministic RNG contract. */
+static bool register_rng_seed(MoTechEngine *e) {
+    return motech_cvar_register(e->cvars, MOTECH_CVAR_G_RNGSEED, RNG_SEED_DEFAULT,
+                                MOTECH_CVAR_ARCHIVE) != nullptr &&
+           motech_cvar_set_validator(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_validate, nullptr) ==
+               MOTECH_OK &&
+           motech_cvar_observe(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_changed, e) == MOTECH_OK &&
+           motech_console_register(e->console, RNG_RESET_COMMAND, cmd_rng_reset, e,
+                                   "rng_reset restarts the game random sequences from g_rngSeed") ==
+               MOTECH_OK;
+}
+
 /* Registers the live fixed rate cvar: a set to it retimes the loop at once. */
 static bool register_fixed_hz(MoTechEngine *e) {
     char text[32];
@@ -210,14 +299,8 @@ static bool register_fixed_hz(MoTechEngine *e) {
            motech_cvar_observe(e->cvars, FIXED_HZ_CVAR, hz_changed, e) == MOTECH_OK;
 }
 
-MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
-    MoTechEngine *e = (MoTechEngine *)calloc(1, sizeof(MoTechEngine));
-    if (!e) {
-        return nullptr;
-    }
-    if (config) {
-        e->cfg = *config;
-    }
+/** Every zero or nullptr field of the config selects its documented default. */
+static void apply_defaults(MoTechEngine *e) {
     if (!(e->cfg.fixed_hz > 0.0)) {
         e->cfg.fixed_hz = DEFAULT_HZ;
     }
@@ -233,11 +316,28 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     if (!e->cfg.fs) {
         e->cfg.fs = motech_fs_posix();
     }
+    if (!e->cfg.entropy) {
+        e->cfg.entropy = system_entropy;
+        e->cfg.entropy_user = e;
+    }
+}
+
+MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
+    MoTechEngine *e = (MoTechEngine *)calloc(1, sizeof(MoTechEngine));
+    if (!e) {
+        return nullptr;
+    }
+    if (config) {
+        e->cfg = *config;
+    }
+    apply_defaults(e);
+    uint64_t entropy = e->cfg.entropy(e->cfg.entropy_user);
+    e->boot_seed = entropy != 0 ? entropy : 1; /* 0 is reserved for "draw entropy" */
     e->fixed_dt = 1.0 / e->cfg.fixed_hz;
     e->plugins = motech_plugin_registry_create();
     e->cvars = motech_cvar_registry_create();
     e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
-    if (!e->plugins || !e->cvars || !e->console || !register_fixed_hz(e)) {
+    if (!e->plugins || !e->cvars || !e->console || !register_fixed_hz(e) || !register_rng_seed(e)) {
         motech_engine_destroy(e);
         return nullptr;
     }
@@ -383,6 +483,7 @@ int motech_engine_boot(MoTechEngine *e) {
     e->accumulator = 0.0;
     e->ticks = 0;
     e->have_time = false;
+    start_rng(e);
     return MOTECH_OK;
 }
 

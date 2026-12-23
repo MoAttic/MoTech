@@ -140,6 +140,16 @@ int motech_conformance_timing(MoTechConformance *report, MoTechEngine *engine);
 int motech_conformance_viewport(MoTechConformance *report);
 
 /**
+ * Deterministic RNG seeding on a booted engine: the known sequence of seed 0, equal sequences for
+ * equal seeds across resets, separate gameplay, cosmetic and demo streams, snapshot and restore,
+ * the cvar g_rngSeed with boot entropy at 0, refused seeds and the reset of the game. The seed is
+ * restored when the check ends.
+ * @behavior Checks that the same seed reproduces the same sequence.
+ * @invariant The value of g_rngSeed is the same before and after the check.
+ */
+int motech_conformance_rng(MoTechConformance *report, MoTechEngine *engine);
+
+/**
  * Runs everything. Physics, Renderer and Audio run when the engine holds that
  * plugin. Renderer and Audio fall back to the built in software reference, so
  * they never count as skipped. Scene always runs the software reference.

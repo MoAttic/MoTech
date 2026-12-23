@@ -6,6 +6,7 @@
 * [PluginAbi](PluginAbi)
 * [C23SafetyAndTesting](C23SafetyAndTesting)
 * [GameModConformance](GameModConformance)
+* [ParityAndPhases](ParityAndPhases)
 * [Meta](Meta)
 
 <!-- motech:modules:begin -->
@@ -21,12 +22,14 @@
     * [config](src/core/config.md)
     * [conformance](src/core/conformance.md)
     * [conformance_net](src/core/conformance_net.md)
+    * [conformance_rng](src/core/conformance_rng.md)
     * [conformance_timing](src/core/conformance_timing.md)
     * [console](src/core/console.md)
     * [cvar](src/core/cvar.md)
     * [engine](src/core/engine.md)
     * [fs](src/core/fs.md)
     * [plugin](src/core/plugin.md)
+    * [rng](src/core/rng.md)
   * cursor
     * [cursor](src/cursor/cursor.md)
   * input

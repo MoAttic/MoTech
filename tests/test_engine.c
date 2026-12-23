@@ -123,8 +123,8 @@ static MoTechEngine *make(Fake *fake, double hz, uint32_t max_steps) {
 }
 
 static MoTechGameModApi mod_api(Mod *m) {
-    MoTechGameModApi api = {m,          mod_init,  mod_shutdown, mod_tick,
-                            mod_render, mod_input, nullptr,      nullptr};
+    MoTechGameModApi api = {m,         mod_init, mod_shutdown, mod_tick, mod_render,
+                            mod_input, nullptr,  nullptr,      nullptr};
     return api;
 }
 
@@ -289,7 +289,7 @@ int main(void) {
 
     /* every GameMod callback is mandatory */
     e = make(&fake, 64.0, 0);
-    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr,
+    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr, nullptr,
                              nullptr, nullptr, nullptr, nullptr};
     CHECK_EQ(reg_mod(e, &bare), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);

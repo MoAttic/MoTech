@@ -452,7 +452,7 @@ int main(void) {
 
     /* a mod that declares a newer ABI is refused */
     e = motech_engine_create(nullptr);
-    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr,
+    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr, nullptr,
                              nullptr, nullptr, nullptr, nullptr};
     MoTechPluginInfo future = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION + 1, "future", &bare};
     CHECK_EQ(motech_engine_register_plugin(e, &future), MOTECH_ERR_VERSION);
@@ -516,8 +516,8 @@ int main(void) {
     static const char *const names[] = {"init", "shutdown", "tick", "render", "on_input"};
     for (size_t i = 0; i < 5; i++) {
         e = motech_engine_create(nullptr);
-        MoTechGameModApi api = {nullptr,     noop_init,  noop_shutdown, noop_tick,
-                                noop_render, noop_input, nullptr,       nullptr};
+        MoTechGameModApi api = {nullptr,    noop_init, noop_shutdown, noop_tick, noop_render,
+                                noop_input, nullptr,   nullptr,       nullptr};
         CHECK_EQ(motech_engine_register_plugin(
                      e, &(MoTechPluginInfo){MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "n", &api}),
                  MOTECH_OK);
@@ -545,8 +545,8 @@ int main(void) {
 
     /* the complete no-op GameMod boots, proving the checks are the only gate */
     e = motech_engine_create(nullptr);
-    MoTechGameModApi full = {nullptr,     noop_init,  noop_shutdown, noop_tick,
-                             noop_render, noop_input, nullptr,       nullptr};
+    MoTechGameModApi full = {nullptr,    noop_init, noop_shutdown, noop_tick, noop_render,
+                             noop_input, nullptr,   nullptr,       nullptr};
     CHECK_EQ(motech_engine_register_plugin(
                  e, &(MoTechPluginInfo){MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "ok", &full}),
              MOTECH_OK);

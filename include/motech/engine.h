@@ -10,6 +10,7 @@
 #include "motech/fs.h"
 #include "motech/input.h"
 #include "motech/plugin.h"
+#include "motech/rng.h"
 #include "motech/status.h"
 
 /**
@@ -55,9 +56,9 @@ struct MoTechHost {
 
 /**
  * GameMod plugin contract. init, shutdown, tick, render and on_input are all
- * mandatory: motech_engine_boot refuses a GameMod that leaves one nullptr. reload and
- * reconfigure are optional live hooks, so a game changes without a restart.
- * @behavior Lets a game run inside the engine through five callbacks and two optional hooks.
+ * mandatory: motech_engine_boot refuses a GameMod that leaves one nullptr. reload,
+ * reconfigure and reseed are optional live hooks, so a game changes without a restart.
+ * @behavior Lets a game run inside the engine through five callbacks and three optional hooks.
  * @invariant Every mandatory callback is set. A nonzero init result aborts boot. An optional
  * hook may stay nullptr and is then never called.
  */
@@ -72,6 +73,9 @@ typedef struct MoTechGameModApi {
     void (*reload)(void *self, const MoTechHost *host);
     /* Optional. Runs after the fixed rate changed, with the new rate in hertz. */
     void (*reconfigure)(void *self, double fixed_hz);
+    /* Optional. Restarts every random sequence of the game from the seed: runs after boot, on a
+     * change of g_rngSeed and on each rng reset at a scenario start. */
+    void (*reseed)(void *self, uint64_t seed);
 } MoTechGameModApi;
 
 /**
@@ -94,6 +98,10 @@ typedef struct MoTechEngineConfig {
     /* File system seam for the config files, nullptr selects the real disk. It must outlive the
      * engine. */
     const MoTechFs *fs;
+    /* Source of the boot seed used while g_rngSeed is 0, nullptr selects the system clock mixed
+     * with an address. Called once at creation. */
+    uint64_t (*entropy)(void *user);
+    void *entropy_user;
 } MoTechEngineConfig;
 
 /**
@@ -227,6 +235,22 @@ double motech_engine_fixed_hz(const MoTechEngine *engine);
  * GameMod has no reload hook, so a caller never assumes a reload that did not happen.
  */
 int motech_engine_reload(MoTechEngine *engine);
+
+/**
+ * Restarts the random sequences of the game, as a scenario start does. The console command
+ * rng_reset does the same, so a game or a demo script calls it through cmd_exec.
+ * @behavior Runs the optional reseed hook of the GameMod with the seed of g_rngSeed.
+ * @invariant Returns MOTECH_ERR_INVALID before boot and MOTECH_ERR_UNSUPPORTED when the
+ * GameMod has no reseed hook, so a caller never assumes a reset that did not happen.
+ */
+int motech_engine_reset_rng(MoTechEngine *engine);
+/**
+ * The seed of the run.
+ * @behavior Returns the value of the cvar g_rngSeed, or the boot entropy seed while it is 0.
+ * Boot logs the value, so setting g_rngSeed to it replays the run.
+ * @invariant The value is stable until the cvar changes. A boot entropy seed is never 0.
+ */
+uint64_t motech_engine_rng_seed(const MoTechEngine *engine);
 
 /**
  * The fixed step.

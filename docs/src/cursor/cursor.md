@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../core/plugin.md) | [Up](../../Home.md) | [Next](../input/input.md)
+[Prev](../core/rng.md) | [Up](../../Home.md) | [Next](../input/input.md)
 
 # cursor
 

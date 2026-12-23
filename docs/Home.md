@@ -9,6 +9,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - [PluginAbi](PluginAbi)
 - [C23SafetyAndTesting](C23SafetyAndTesting)
 - [GameModConformance](GameModConformance)
+- [ParityAndPhases](ParityAndPhases)
 - [Meta](Meta)
 
 <!-- motech:modules:begin -->
@@ -28,14 +29,16 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [audio](src/audio/audio.md): audio, 7 functions, 5 types
 - core
   - [config](src/core/config.md): core, 18 functions, 1 types
-  - [conformance](src/core/conformance.md): conformance, 15 functions, 1 types
+  - [conformance](src/core/conformance.md): conformance, 16 functions, 1 types
   - [conformance_net](src/core/conformance_net.md): conformance, 0 functions, 0 types
+  - [conformance_rng](src/core/conformance_rng.md): conformance, 0 functions, 0 types
   - [conformance_timing](src/core/conformance_timing.md): conformance, 0 functions, 0 types
   - [console](src/core/console.md): core, 27 functions, 0 types
   - [cvar](src/core/cvar.md): core, 14 functions, 5 types
-  - [engine](src/core/engine.md): core, 21 functions, 5 types
+  - [engine](src/core/engine.md): core, 23 functions, 5 types
   - [fs](src/core/fs.md): contracts, 4 functions, 2 types
   - [plugin](src/core/plugin.md): contracts, 8 functions, 3 types
+  - [rng](src/core/rng.md): core, 7 functions, 2 types
 - cursor
   - [cursor](src/cursor/cursor.md): cursor, 6 functions, 5 types
 - input

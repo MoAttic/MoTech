@@ -19,6 +19,7 @@ Each check records passes and failures in the report.
 
 - `motech_conformance_console` checks the ten console commands.
 - `motech_conformance_engine` checks boot and the GameMod callbacks.
+- `motech_conformance_rng` checks that the same seed gives the same sequence, separate streams and restore. See [ParityAndPhases](ParityAndPhases).
 - `motech_conformance_pack` checks pack layering and canonical assets.
 - `motech_conformance_input` checks action and axis mapping.
 - `motech_conformance_ui` checks 9 slice, anchors and safe zone math.

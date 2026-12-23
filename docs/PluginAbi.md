@@ -67,6 +67,8 @@ A GameMod receives a host table with six services.
 
 A GameMod MUST supply every callback.
 
+The `reload`, `reconfigure` and `reseed` hooks are optional. `reseed` restarts the random sequences of the game from the seed. ABI major 2 added it.
+
 ## External plugins
 
 - Concrete backends for Renderer, Audio, Physics, and Net live outside MoTech as separate plugins implementing the subsystem C ABI headers.

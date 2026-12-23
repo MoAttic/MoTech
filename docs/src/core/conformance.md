@@ -29,6 +29,7 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 - `motech_conformance_config`: Checks config save and load on the engine.
 - `motech_conformance_timing`: Checks that the fixed step progression does not depend on the render cadence.
 - `motech_conformance_viewport`: Checks the viewport math on surfaces built from ratios, never from fixed pixel sizes.
+- `motech_conformance_rng`: Checks that the same seed reproduces the same sequence.
 - `motech_conformance_run_all`: Runs every check in one report.
 
 ---
@@ -37,4 +38,4 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 
 - Module: `conformance`
 - Uses: [status](../../include/motech/status.md), [audio](../audio/audio.md), [config](config.md), [engine](engine.md), [fs](fs.md), [net](../net/net.md), [vfs](../pack/vfs.md), [physics](../physics/physics.md), [render](../render/render.md), [scene](../render/scene.md), [ui](../ui/ui.md)
-- Used By: [conformance_net](conformance_net.md), [conformance_timing](conformance_timing.md)
+- Used By: [conformance_net](conformance_net.md), [conformance_rng](conformance_rng.md), [conformance_timing](conformance_timing.md)

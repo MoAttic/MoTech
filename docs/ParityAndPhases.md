@@ -1,0 +1,67 @@
+[Up](Home.md)
+
+# Parity And Phases
+
+A native build refactored on MoTech has to behave like the build it replaces. This page describes how that is proven and in which order. It applies to any original console baseline, such as N64 or PS2.
+
+## Deterministic seeding
+
+The same scenario must play the same way on every run. Without that, a difference between two builds cannot be told apart from chance.
+
+- The cvar `g_rngSeed` is an unsigned 64 bit decimal number. Any other text is refused.
+- At 0, the default, the run uses a seed drawn from boot entropy. Boot logs it as `rng seed N`. Set `g_rngSeed` to N to replay that run.
+- Any other value pins a deterministic replay. Set it in the console. MoTech saves it in `config.cfg`. A game that keeps a `settings.json` forwards its value to the cvar through the host `cvar_set`.
+- Games draw from `MoTechRng` in `include/motech/rng.h`, a header for C and C++ units. It offers `next_u32`, an unbiased half open `range_u32` and `unit_f32`.
+- Gameplay, cosmetic and menu demo draws use separate named streams. Gameplay draws happen only in fixed ticks, so a display at 37, 60 or 984 Hz never perturbs them.
+- `motech_rng_seed` sets a seed. `motech_rng_snapshot` and `motech_rng_restore` carry a stream through a save or a replay.
+- The GameMod `reseed` hook restarts every stream. It runs after boot and when `g_rngSeed` changes.
+- At each scenario start the game or demo script runs `rng_reset`, or calls `motech_engine_reset_rng`.
+- `motech_conformance_rng` checks a known sequence, repeats across resets, separate streams and restore.
+
+The seed alone is not enough. A scenario also needs the same content packs, config, fixed rate and input sequence. The clock and uninitialized memory must never feed the simulation.
+
+The conformance check proves the engine contract. It cannot see inside a game. Each game proves its own repro by running one scenario twice with one seed and comparing the results.
+
+## Side by side evidence
+
+Side by side comparisons cover rendering graphics and GUI only. Every comparison pairs two builds under the same scenario.
+
+- Left is the baseline: the reference build or the original console.
+- Right is the native build with the same content and settings.
+
+Both sides use the same seed, inputs and config, as far as the baseline allows. Note every setting the baseline cannot match.
+
+- Capture: record both sides the same way, fullscreen and at matching video quality. Never record the native side in a floating window.
+- Menus: capture every menu and submenu, in every combination of choices that changes what is shown. Walk all combinations in one continuous session and never restart from scratch between menus.
+- Photos: individual PNG files, shown in a grid of two columns with each pair on one row.
+- Clips: quick demo clips of the seeded scenarios, H.264 video with AAC audio in MP4, written faststart. Check each file with `ffprobe`.
+- Never build contact sheets.
+
+A reader judges what is drawn: scene rendering, HUD, menus, text, layout and art. A difference is either a defect to fix or an intended change that is written down with its reason. Sound, controls and timing are checked outside these pairs.
+
+## Phases
+
+Each phase ends with evidence. The next phase starts when the current one holds.
+
+1. Baseline. Record menu photos and demo clips from the baseline.
+2. Determinism. Move game randomness to the seed contract. Run one scenario twice and get the same result.
+3. Contract. Move the game onto the GameMod contract and pass `motech_conformance_run_all`.
+4. Parity. Capture the native build with the same scenarios and pair it with the baseline.
+5. Cleanup. Remove original console and legacy quirks one at a time, then capture and compare again after each.
+
+## Mechanisms that enforce parity
+
+- The fixed timestep loop runs the simulation at one rate at any display refresh. `motech_conformance_timing` checks this.
+- The seed contract makes a scenario repeatable.
+- The boot contract refuses a game that misses a callback or a console command.
+- The pack integrity gate rejects content that does not match the edition catalog.
+- The conformance suite runs in CI, so a regression stops at the change that caused it.
+- `motech_guard`, run with the config of the game through `motech_enable_guardrails`, rejects bare rate, resolution and aspect numbers that tie a game to old hardware.
+
+## Look and feel
+
+Refactoring may remove the limits of the original hardware: fixed frame rates, fixed resolutions, retrace counting and storage workarounds. Timing, controls, sound, layout and art must still match the baseline. Paired evidence for graphics and GUI, with the other checks above, is what gives the confidence to change the code underneath.
+
+## Standalone decompilations
+
+A standalone decompilation keeps zero dependency on MoTech. It documents its matching parity separately, in its own repository. The phases above apply to builds that run on MoTech.

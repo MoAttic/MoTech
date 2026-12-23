@@ -462,8 +462,8 @@ static void test_engine(const char *scratch) {
     ec.fs = &fs.api;
     MoTechEngine *e = motech_engine_create(&ec);
     CHECK(e != nullptr);
-    MoTechGameModApi mod = {nullptr,     noop_init,  noop_shutdown, noop_tick,
-                            noop_render, noop_input, nullptr,       nullptr};
+    MoTechGameModApi mod = {nullptr,    noop_init, noop_shutdown, noop_tick, noop_render,
+                            noop_input, nullptr,   nullptr,       nullptr};
     MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "noop", &mod};
     CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
     CHECK(motech_engine_config(e) != nullptr);

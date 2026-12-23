@@ -42,8 +42,8 @@ static MoTechEngine *boot(Mod *mod, double hz) {
     cfg.log = quiet_log;
     MoTechEngine *e = motech_engine_create(&cfg);
     static MoTechGameModApi api;
-    api = (MoTechGameModApi){mod,        mod_init,  mod_shutdown, mod_tick,
-                             mod_render, mod_input, nullptr,      nullptr};
+    api = (MoTechGameModApi){mod,       mod_init, mod_shutdown, mod_tick, mod_render,
+                             mod_input, nullptr,  nullptr,      nullptr};
     MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "mod", &api};
     CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
