@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/ui.h"
+#include "weird.h"
 
 static void check_rect(MoTechRect r, double x, double y, double w, double h) {
     CHECK_NEAR(r.x, x, 1e-4);
@@ -172,8 +173,113 @@ static void test_transitions(void) {
     CHECK_NEAR(motech_ui_transition_value(&a), motech_ui_transition_value(&b), 1e-3);
 }
 
+static void check_rect_rel(MoTechRect r, double x, double y, double w, double h) {
+    CHECK_REL(r.x, x, 3e-5);
+    CHECK_REL(r.y, y, 3e-5);
+    CHECK_REL(r.w, w, 3e-5);
+    CHECK_REL(r.h, h, 3e-5);
+}
+
+static void check_weird_layout(float w, float h) {
+    for (unsigned n = 0; n < 3; n++) {
+        double percent = weird_fraction(n + 9) * wd(MOTECH_UI_MAX_SAFE_PERCENT);
+        double p = percent / 100.0;
+        double limit = weird_fraction(n + 31) * 3.0 + 0.2; /* a center aspect cap, 0.2 to 3.2 */
+        double dw = wd(w);
+        double dh = wd(h);
+        MoTechUiLayout l;
+        motech_ui_layout_compute(&l, w, h, (float)percent, (float)limit);
+        check_rect_rel(l.screen, 0, 0, dw, dh);
+        check_rect_rel(l.safe, dw * p, dh * p, dw * (1.0 - 2.0 * p), dh * (1.0 - 2.0 * p));
+        /* the center is never wider than the cap and stays centered inside the safe rect */
+        double safe_h = dh * (1.0 - 2.0 * p);
+        double safe_w = dw * (1.0 - 2.0 * p);
+        double want_w = safe_w > safe_h * limit ? safe_h * limit : safe_w;
+        CHECK_REL(l.center.w, want_w, 5e-5);
+        CHECK_REL(wd(l.center.x) + wd(l.center.w) * 0.5, dw * 0.5, 5e-5);
+        CHECK_REL(l.center.h, safe_h, 5e-5);
+
+        /* every anchor keeps a box of an arbitrary size inside the safe rect */
+        float bw = (float)(weird_fraction(n + 61) * wd(l.safe.w) * 0.5);
+        float bh = (float)(weird_fraction(n + 71) * wd(l.safe.h) * 0.5);
+        MoTechRect tl = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_LEFT, bw, bh, 0, 0);
+        MoTechRect br = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_RIGHT, bw, bh, 0, 0);
+        MoTechRect c = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, bw, bh, 0, 0);
+        CHECK_REL(tl.x, l.safe.x, 3e-5);
+        CHECK_REL(wd(br.x) + wd(br.w), wd(l.safe.x) + wd(l.safe.w), 3e-5);
+        CHECK_REL(wd(br.y) + wd(br.h), wd(l.safe.y) + wd(l.safe.h), 3e-5);
+        CHECK_REL(wd(c.x) + wd(c.w) * 0.5, wd(l.center.x) + wd(l.center.w) * 0.5, 3e-5);
+        CHECK_REL(wd(c.y) + wd(c.h) * 0.5, wd(l.center.y) + wd(l.center.h) * 0.5, 3e-5);
+    }
+
+    /* a nine slice of the whole surface tiles it, whatever the insets */
+    MoTechRect out[9];
+    double dw = wd(w);
+    double dh = wd(h);
+    MoTechInsets in = {(float)(weird_fraction(5) * dw * 0.3), (float)(weird_fraction(6) * dh * 0.3),
+                       (float)(weird_fraction(7) * dw * 0.3),
+                       (float)(weird_fraction(8) * dh * 0.3)};
+    motech_ui_nine_slice((MoTechRect){0, 0, w, h}, in, out);
+    double area = 0.0;
+    for (int i = 0; i < 9; i++) {
+        CHECK(out[i].w >= 0.0f && out[i].h >= 0.0f);
+        area += wd(out[i].w) * wd(out[i].h);
+    }
+    CHECK_REL(area, dw * dh, 1e-5 * 4.0);
+    CHECK_REL(out[0].w, in.left, 3e-5);
+    CHECK_REL(out[8].h, in.bottom, 3e-5);
+}
+
+static void test_weird_layout(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES + 9; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        check_weird_layout(w, h);
+    }
+    /* insets bigger than the 20000 by 10984 surface shrink together without overflow */
+    MoTechRect out[9];
+    motech_ui_nine_slice((MoTechRect){0, 0, 20000, 10984},
+                         (MoTechInsets){1.0e9f, 1.0e9f, 1.0e9f, 1.0e9f}, out);
+    check_rect_rel(out[0], 0, 0, 10000, 5492);
+    CHECK_NEAR(out[4].w, 0.0, 1e-2);
+    CHECK_NEAR(out[4].h, 0.0, 1e-2);
+}
+
+static void test_weird_timing(void) {
+    /* every refresh rate reaches the same value after the same time: 984 Hz, 37 Hz and a mix */
+    for (int pair = 0; pair < 3; pair++) {
+        double hz = pair == 0 ? WEIRD_HZ_HIGH : (pair == 1 ? WEIRD_HZ_LOW : 419.0);
+        double dt = 1.0 / hz;
+        double rounded = round(hz * 0.75);
+        uint64_t steps = (uint64_t)rounded;
+        double total = (double)steps * dt; /* 0.75 seconds, up to the rate's own rounding */
+        float ap = 0.0f;
+        float sm = 0.0f;
+        MoTechUiTransition tr;
+        motech_ui_transition_start(&tr, 0.0f, 20000.0f, 0.75f);
+        for (uint64_t s = 0; s < steps; s++) {
+            ap = motech_ui_approach(ap, 20000.0f, 10984.0f, dt);
+            sm = motech_ui_smooth(sm, 20000.0f, 6.0f, dt);
+            motech_ui_transition_advance(&tr, dt);
+        }
+        double want_ap = fmin(20000.0, 10984.0 * total);
+        double want_sm = 20000.0 * (1.0 - exp(-6.0 * total));
+        CHECK_REL(ap, want_ap, 1e-4);
+        CHECK_REL(sm, want_sm, 1e-4);
+        double x = fmin(1.0, total / 0.75);
+        CHECK_REL(motech_ui_transition_value(&tr), 20000.0 * x * x * (3.0 - 2.0 * x), 1e-3);
+        /* the transition reaches its end exactly, even if dt does not divide the duration */
+        motech_ui_transition_advance(&tr, 0.75);
+        CHECK(motech_ui_transition_done(&tr));
+        CHECK_EQ(motech_ui_transition_value(&tr), 20000.0f);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_weird_layout();
+    test_weird_timing();
     test_nine_slice();
     test_layout();
     test_transitions();

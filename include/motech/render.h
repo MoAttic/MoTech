@@ -11,6 +11,10 @@
  * @module The 2D Renderer plugin contract and the headless software reference renderer.
  */
 
+/** The largest width or height in pixels that the software renderer accepts for a frame or image.
+ */
+#define MOTECH_RENDER_MAX_DIMENSION 65536u
+
 /**
  * RGBA8, straight (not premultiplied) alpha.
  * @behavior Holds four 8 bit channels r, g, b and a.

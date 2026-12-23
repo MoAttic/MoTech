@@ -4,8 +4,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-constexpr uint32_t MAX_DIMENSION = 16384;
+constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
+constexpr size_t BYTES_PER_PIXEL = 4;
 constexpr float COORD_LIMIT = 1.0e6f;
+/*
+ * A mesh vertex must land within this many pixels (2^21) of the origin. With 8 fractional bits
+ * the span of two vertices is then at most 2^30, each product in the edge function at most 2^60
+ * and the difference of two products at most 2^61, so 64 bit math cannot overflow whatever the
+ * camera zoom is.
+ */
+constexpr float SCREEN_LIMIT = 2097152.0f;
 constexpr unsigned FIX_SHIFT = 8;
 constexpr int64_t FIX_ONE = (int64_t)(1u << FIX_SHIFT);
 
@@ -111,7 +119,11 @@ static int sr_begin_frame(void *self, uint32_t width, uint32_t height) {
         height > MAX_DIMENSION) {
         return MOTECH_ERR_INVALID;
     }
-    size_t need = (size_t)width * height * 4u;
+    uint64_t pixels = (uint64_t)width * height;
+    if (pixels > SIZE_MAX / BYTES_PER_PIXEL) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t need = (size_t)pixels * 4u;
     if (need > r->capacity) {
         uint8_t *p = (uint8_t *)realloc(r->pixels, need);
         if (!p) {
@@ -344,6 +356,28 @@ static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoin
     }
 }
 
+/**
+ * Tells whether every index is in range and every vertex lands within SCREEN_LIMIT pixels.
+ * @param r The renderer whose camera and viewport place the vertices.
+ * @param m The mesh to check.
+ * @param count The number of indices, or of vertices when the mesh has no indices.
+ */
+static bool mesh_drawable(const MoTechSoftRenderer *r, const MoTechMesh *m, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (m->indices && m->indices[i] >= m->vertex_count) {
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const MoTechVertex *v = &m->vertices[m->indices ? m->indices[i] : i];
+        if (!(fabsf(to_screen_x(r, v->x)) <= SCREEN_LIMIT) ||
+            !(fabsf(to_screen_y(r, v->y)) <= SCREEN_LIMIT)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static int sr_draw_mesh(void *self, const MoTechMesh *m) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
@@ -354,15 +388,8 @@ static int sr_draw_mesh(void *self, const MoTechMesh *m) {
         return MOTECH_ERR_INVALID;
     }
     uint32_t count = m->indices ? m->index_count : m->vertex_count;
-    if (count % 3u != 0) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (m->indices) {
-        for (uint32_t i = 0; i < count; i++) {
-            if (m->indices[i] >= m->vertex_count) {
-                return MOTECH_ERR_INVALID;
-            }
-        }
+    if (count % 3u != 0 || !mesh_drawable(r, m, count)) {
+        return MOTECH_ERR_INVALID; /* refused whole: nothing is drawn */
     }
     for (uint32_t i = 0; i < count; i += 3) {
         uint32_t i0 = m->indices ? m->indices[i] : i;

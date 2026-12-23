@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/font.h"
+#include "weird.h"
 
 static MoTechFontGlyph glyph(uint32_t cp) {
     MoTechFontGlyph g = {0};
@@ -208,8 +209,75 @@ static void test_layout(void) {
     CHECK_EQ(motech_font_layout("A", 20.0f, 0.0f, 0.0f, nullptr, 1, &n), MOTECH_ERR_INVALID);
 }
 
+/* Text sizes of every kind: every length scales by size / baked size, with no stored answers. */
+static float weird_size(unsigned i) {
+    if (i == 0) {
+        return (float)WEIRD_HZ_LOW;
+    }
+    if (i == 1) {
+        return (float)WEIRD_HZ_HIGH;
+    }
+    if (i == 2) {
+        return WEIRD_MID_W;
+    }
+    if (i == 3) {
+        return WEIRD_TALL_W;
+    }
+    if (i == 4) {
+        return WEIRD_TALL_H;
+    }
+    if (i == 5) {
+        return WEIRD_MAX_H;
+    }
+    if (i == 6) {
+        return WEIRD_MAX_W;
+    }
+    return (float)(0.5 + weird_fraction(i) * 5000.0);
+}
+
+static void test_weird_sizes(void) {
+    const char *text = "Hello, weird world 1337x777 AV To";
+    float base = 0.0f;
+    CHECK_EQ(motech_font_measure(text, 1000.0f, &base), MOTECH_OK);
+    for (unsigned i = 0; i < 12; i++) {
+        float size = weird_size(i);
+        double scale = (double)size / 1000.0;
+        float w = 0.0f;
+        CHECK_EQ(motech_font_measure(text, size, &w), MOTECH_OK);
+        CHECK_REL(w, (double)base * scale, 3e-5);
+        CHECK_REL(motech_font_ascent(size) + motech_font_descent(size), size, 3e-5);
+        CHECK_REL(motech_font_line_height(size), size, 3e-5);
+        CHECK_REL(motech_font_sdf_range(size),
+                  (double)MOTECH_FONT_SDF_SPREAD * wd(size) / (double)MOTECH_FONT_BAKE_PX, 3e-5);
+        float kern = 0.0f;
+        float kern_base = 0.0f;
+        CHECK_EQ(motech_font_kerning('A', 'V', size, &kern), MOTECH_OK);
+        CHECK_EQ(motech_font_kerning('A', 'V', 1000.0f, &kern_base), MOTECH_OK);
+        CHECK_REL(kern, (double)kern_base * scale, 3e-5);
+
+        /* a quad laid out far from the origin keeps its size and its place */
+        MoTechFontQuad q[40];
+        size_t n = 0;
+        float x = (float)(weird_fraction(i + 200) * 20000.0);
+        float y = (float)(weird_fraction(i + 300) * 10984.0);
+        CHECK_EQ(motech_font_layout(text, size, x, y, q, 40, &n), MOTECH_OK);
+        CHECK(n > 20);
+        MoTechFontGlyph first = glyph('H');
+        double px = (double)size / (double)MOTECH_FONT_BAKE_PX;
+        CHECK_REL(q[0].x0, (double)x + first.xoff * px, 5e-5);
+        CHECK_REL(q[0].y0, (double)y + first.yoff * px, 5e-5);
+        /* a float holds a position only to about one part in 8 million of its magnitude */
+        double tol = 5e-7 * ((double)x + (double)y + (double)size) + 1e-4;
+        CHECK_NEAR(wd(q[0].x1) - wd(q[0].x0), first.w * px, tol);
+        CHECK_NEAR(wd(q[0].y1) - wd(q[0].y0), first.h * px, tol);
+        /* the last quad ends inside the measured line */
+        CHECK((double)q[n - 1].x1 <= (double)x + (double)w + (double)size);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_weird_sizes();
     test_atlas_dimensions();
     test_sdf_coverage();
     test_glyph_rects_disjoint();

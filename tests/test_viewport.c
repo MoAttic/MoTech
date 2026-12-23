@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/viewport.h"
+#include "weird.h"
 
 static void check_rect(MoTechViewportRect r, double x, double y, double w, double h) {
     CHECK_NEAR(r.x, x, 1e-3);
@@ -118,11 +119,100 @@ static void test_safe(void) {
              MOTECH_ERR_INVALID);
 }
 
+/* Every identity below is derived from the surface itself, nothing is looked up. */
+static void check_weird_surface(float w, float h) {
+    float aspect = 0.0f;
+    CHECK_EQ(motech_viewport_aspect(w, h, &aspect), MOTECH_OK);
+    CHECK_REL(aspect, (double)w / (double)h, 1e-6);
+    float derived = 0.0f;
+    CHECK_EQ(motech_viewport_width_for(h, aspect, &derived), MOTECH_OK);
+    CHECK_REL(derived, w, 1e-5);
+    CHECK_EQ(motech_viewport_height_for(w, aspect, &derived), MOTECH_OK);
+    CHECK_REL(derived, h, 1e-5);
+    float unit = 0.0f;
+    CHECK_EQ(motech_viewport_unit(w, h, &unit), MOTECH_OK);
+    CHECK_EQ(unit, fminf(w, h));
+    MoTechViewportOrientation o = MOTECH_VIEWPORT_SQUARE;
+    CHECK_EQ(motech_viewport_orientation(w, h, &o), MOTECH_OK);
+    CHECK_EQ(o, w > h ? MOTECH_VIEWPORT_LANDSCAPE
+                      : (w < h ? MOTECH_VIEWPORT_PORTRAIT : MOTECH_VIEWPORT_SQUARE));
+
+    /* a fit keeps its aspect, stays inside and is centered, for a design aspect unrelated to w:h */
+    double design = (double)WEIRD_TALL_W / (double)WEIRD_MID_H;
+    MoTechViewportRect fit = {0, 0, 0, 0};
+    CHECK_EQ(motech_viewport_fit(w, h, (float)design, &fit), MOTECH_OK);
+    CHECK_REL((double)fit.w / (double)fit.h, design, 1e-5);
+    CHECK(fit.x >= 0.0f && fit.y >= 0.0f);
+    CHECK(wd(fit.x) + wd(fit.w) <= wd(w) * (1.0 + 1e-6));
+    CHECK(wd(fit.y) + wd(fit.h) <= wd(h) * (1.0 + 1e-6));
+    CHECK_REL(2.0 * wd(fit.x) + wd(fit.w), w, 1e-5);
+    CHECK_REL(2.0 * wd(fit.y) + wd(fit.h), h, 1e-5);
+    CHECK_EQ(motech_viewport_fit(w, h, aspect, &fit), MOTECH_OK);
+    CHECK_REL(fit.w, w, 1e-5);
+    CHECK_REL(fit.h, h, 1e-5);
+
+    /* a normalized rect scales by the surface and returns to itself */
+    for (unsigned n = 0; n < 4; n++) {
+        double nx = weird_fraction(n * 4) * 0.5;
+        double ny = weird_fraction(n * 4 + 1) * 0.5;
+        double nw = weird_fraction(n * 4 + 2) * 0.5;
+        double nh = weird_fraction(n * 4 + 3) * 0.5;
+        MoTechNormRect norm = {(float)nx, (float)ny, (float)nw, (float)nh};
+        MoTechViewportRect px = {0, 0, 0, 0};
+        MoTechNormRect back = {0, 0, 0, 0};
+        CHECK_EQ(motech_viewport_resolve(w, h, norm, &px), MOTECH_OK);
+        CHECK_REL(px.x, (double)norm.x * (double)w, 1e-5);
+        CHECK_REL(px.h, (double)norm.h * (double)h, 1e-5);
+        CHECK_EQ(motech_viewport_normalize(w, h, px, &back), MOTECH_OK);
+        CHECK_NEAR(back.x, norm.x, 1e-6);
+        CHECK_NEAR(back.y, norm.y, 1e-6);
+        CHECK_NEAR(back.w, norm.w, 1e-6);
+        CHECK_NEAR(back.h, norm.h, 1e-6);
+    }
+
+    /* safe insets of any permitted percent leave a centered rect of the exact remaining size */
+    for (unsigned n = 0; n < 3; n++) {
+        float percent = (float)(weird_fraction(n + 100) * (double)MOTECH_VIEWPORT_MAX_SAFE_PERCENT);
+        MoTechNormInsets ins = {0, 0, 0, 0};
+        MoTechViewportRect safe = {0, 0, 0, 0};
+        CHECK_EQ(motech_viewport_safe_insets(percent, &ins), MOTECH_OK);
+        CHECK_EQ(motech_viewport_inset(w, h, ins, &safe), MOTECH_OK);
+        CHECK_REL(safe.x, wd(percent) * 0.01 * wd(w), 1e-5);
+        CHECK_REL(2.0 * wd(safe.x) + wd(safe.w), w, 1e-5);
+        CHECK_REL(2.0 * wd(safe.y) + wd(safe.h), h, 1e-5);
+    }
+}
+
+static void test_weird_surfaces(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES + 9; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        check_weird_surface(w, h);
+    }
+    /* the named extremes, spelled out: the aspect of the largest surface */
+    float aspect = 0.0f;
+    CHECK_EQ(motech_viewport_aspect(20000.0f, 10984.0f, &aspect), MOTECH_OK);
+    CHECK_NEAR(aspect, 20000.0 / 10984.0, 1e-6);
+    CHECK_EQ(motech_viewport_aspect(419.0f, 1999.0f, &aspect), MOTECH_OK);
+    CHECK_NEAR(aspect, 419.0 / 1999.0, 1e-7);
+    CHECK_EQ(motech_viewport_aspect(1337.0f, 777.0f, &aspect), MOTECH_OK);
+    CHECK_NEAR(aspect, 1337.0 / 777.0, 1e-6);
+    /* a surface whose area exceeds 32 bits and whose sides exceed 16 bits is still plain float */
+    MoTechViewportRect r = {0, 0, 0, 0};
+    CHECK_EQ(motech_viewport_resolve(20000.0f, 10984.0f, (MoTechNormRect){0, 0, 1, 1}, &r),
+             MOTECH_OK);
+    CHECK_EQ(r.w, 20000.0f);
+    CHECK_EQ(r.h, 10984.0f);
+    CHECK(r.w * r.h > 2.0e8f);
+}
+
 int main(void) {
     test_begin();
     test_aspect();
     test_fit();
     test_normalized();
     test_safe();
+    test_weird_surfaces();
     return test_finish();
 }

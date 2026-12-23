@@ -1,6 +1,7 @@
 #include "check.h"
 #include "motech/conformance.h"
 #include "motech/render.h"
+#include "weird.h"
 
 static const MoTechRendererApi *g_api;
 static uint8_t g_buf[64 * 64 * 4];
@@ -40,7 +41,11 @@ static void test_frame_rules(void) {
     CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, sizeof(g_buf), &w, &h), MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->begin_frame(g_api->self, 0, 4), MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->begin_frame(g_api->self, 4, 0), MOTECH_ERR_INVALID);
-    CHECK_EQ(g_api->begin_frame(g_api->self, 20000, 4), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_frame(g_api->self, MOTECH_RENDER_MAX_DIMENSION + 1u, 4),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_frame(g_api->self, 4, MOTECH_RENDER_MAX_DIMENSION + 1u),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_frame(g_api->self, UINT32_MAX, UINT32_MAX), MOTECH_ERR_INVALID);
     begin(4, 4);
     CHECK_EQ(g_api->begin_frame(g_api->self, 4, 4), MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, sizeof(g_buf), &w, &h), MOTECH_ERR_INVALID);
@@ -366,6 +371,140 @@ static void test_conformance(void) {
     CHECK_EQ(motech_conformance_render(&report, nullptr), MOTECH_ERR_CONTRACT);
 }
 
+/* Frames of weird sizes, read back into a buffer that holds the largest of them. */
+constexpr size_t BIG_BYTES = (size_t)1337 * 777 * 4;
+static_assert((size_t)419 * 1999 * 4 <= BIG_BYTES, "the tall frame must fit");
+static uint8_t g_big[BIG_BYTES];
+
+static void big_finish(uint32_t w, uint32_t h) {
+    uint32_t rw = 0;
+    uint32_t rh = 0;
+    CHECK_EQ(g_api->end_frame(g_api->self), MOTECH_OK);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_big, sizeof(g_big), &rw, &rh), MOTECH_OK);
+    CHECK_EQ(rw, w);
+    CHECK_EQ(rh, h);
+}
+
+/* Pixels whose centers fall in [lo, hi) once the span is cut to a side of the given length. */
+static uint32_t centers_in(float lo, float hi, uint32_t side) {
+    float a = fmaxf(ceilf(lo - 0.5f), 0.0f);
+    float b = fminf(ceilf(hi - 0.5f), (float)side);
+    return a < b ? (uint32_t)(b - a) : 0u;
+}
+
+static uint32_t count_red(uint32_t w, uint32_t h, uint8_t red) {
+    uint32_t n = 0;
+    for (size_t i = 0; i < (size_t)w * h; i++) {
+        n += g_big[i * 4u] == red ? 1u : 0u;
+    }
+    return n;
+}
+
+static void test_weird_frames(void) {
+    /* the widest and the tallest frames hold one row or one column, and the size round trips */
+    begin(20000, 1);
+    float x0 = (float)(weird_fraction(1) * 9000.0);
+    float span = (float)(weird_fraction(2) * 9000.0 + 3000.0);
+    MoTechQuad row = solid(x0, 0, span, 1, (MoTechColor){200, 0, 0, 255});
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){100, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &row), MOTECH_OK);
+    big_finish(20000, 1);
+    CHECK_EQ(count_red(20000, 1, 200), centers_in(x0, x0 + span, 20000));
+    CHECK_EQ(count_red(20000, 1, 100), 20000u - centers_in(x0, x0 + span, 20000));
+
+    begin(1, 10984);
+    float y0 = (float)(weird_fraction(3) * 4000.0);
+    float tall = (float)(weird_fraction(4) * 4000.0 + 5000.0);
+    MoTechQuad column = solid(0, y0, 1, tall, (MoTechColor){200, 0, 0, 255});
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){100, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &column), MOTECH_OK);
+    big_finish(1, 10984);
+    CHECK_EQ(count_red(1, 10984, 200), centers_in(y0, y0 + tall, 10984));
+
+    /* a size query on a 20000 wide frame needs exactly 20000 * 2 * 4 bytes */
+    begin(20000, 2);
+    CHECK_EQ(g_api->end_frame(g_api->self), MOTECH_OK);
+    uint32_t w = 0;
+    uint32_t h = 0;
+    CHECK_EQ(g_api->readback_rgba(g_api->self, nullptr, 0, &w, &h), MOTECH_ERR_FULL);
+    CHECK_EQ(w, 20000u);
+    CHECK_EQ(h, 2u);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_big, (size_t)20000 * 2 * 4 - 1, &w, &h),
+             MOTECH_ERR_FULL);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_big, (size_t)20000 * 2 * 4, &w, &h), MOTECH_OK);
+
+    /* a 1337 by 777 frame: a quad at fractional edges covers exactly the centers inside it */
+    begin(1337, 777);
+    float qx = (float)(weird_fraction(5) * 300.0);
+    float qy = (float)(weird_fraction(6) * 200.0);
+    float qw = (float)(weird_fraction(7) * 500.0 + 400.0);
+    float qh = (float)(weird_fraction(8) * 300.0 + 300.0);
+    MoTechQuad box = solid(qx, qy, qw, qh, (MoTechColor){200, 0, 0, 255});
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){100, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &box), MOTECH_OK);
+    big_finish(1337, 777);
+    uint32_t cols = centers_in(qx, qx + qw, 1337);
+    uint32_t rows = centers_in(qy, qy + qh, 777);
+    CHECK_EQ(count_red(1337, 777, 200), cols * rows);
+    CHECK_EQ(g_big[((size_t)776 * 1337 + 1336) * 4u], 100);
+}
+
+static void test_weird_mesh(void) {
+    /* a right triangle with legs A and B inside a 419 by 1999 frame, corner at (OX, OY): centers
+     * below the diagonal are covered, centers exactly on it follow the top left rule */
+    constexpr uint32_t W = 419;
+    constexpr uint32_t H = 1999;
+    constexpr uint64_t OX = 61;
+    constexpr uint64_t OY = 1433;
+    constexpr uint64_t A = 277;
+    constexpr uint64_t B = 519;
+    static const MoTechColor white = {255, 255, 255, 255};
+    MoTechVertex tri[3] = {{(float)OX, (float)OY, white},
+                           {(float)(OX + A), (float)OY, white},
+                           {(float)OX, (float)(OY + B), white}};
+    MoTechMesh m = {tri, 3, nullptr, 0};
+    begin(W, H);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &m), MOTECH_OK);
+    big_finish(W, H);
+    uint64_t below = 0;
+    uint64_t on = 0;
+    for (uint64_t y = 0; y < B; y++) {
+        /* exact integers: (2x + 1) / (2A) + (2y + 1) / (2B) against 1, scaled by 2 A B */
+        for (uint64_t x = 0; x < A; x++) {
+            uint64_t lhs = B * (2 * x + 1) + A * (2 * y + 1);
+            below += lhs < 2ull * A * B ? 1u : 0u;
+            on += lhs == 2ull * A * B ? 1u : 0u;
+        }
+    }
+    uint32_t covered = count_red(W, H, 255);
+    CHECK(covered >= below);
+    CHECK(covered <= below + on);
+
+    /* a camera zoom of any size leaves no overflow: the vertex far off screen is refused whole */
+    MoTechCamera huge = {0, 0, 1.0e30f};
+    begin(8, 8);
+    CHECK_EQ(g_api->set_camera(g_api->self, &huge), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &m), MOTECH_ERR_INVALID);
+    MoTechCamera five = {0, 0, 5.0f};
+    MoTechVertex far_tri[3] = {
+        {-1.0e6f, -1.0e6f, white}, {1.0e6f, -1.0e6f, white}, {-1.0e6f, 1.0e6f, white}};
+    MoTechMesh far_mesh = {far_tri, 3, nullptr, 0};
+    CHECK_EQ(g_api->set_camera(g_api->self, &five), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &far_mesh), MOTECH_ERR_INVALID);
+    /* at zoom 2 the same triangle spans 4 million pixels and is drawn, covering every pixel */
+    MoTechCamera two = {-50.0f, -50.0f, 2.0f};
+    CHECK_EQ(g_api->set_camera(g_api->self, &two), MOTECH_OK);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){0, 0, 0, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &far_mesh), MOTECH_OK);
+    finish(8, 8);
+    for (uint32_t y = 0; y < 8; y++) {
+        for (uint32_t x = 0; x < 8; x++) {
+            CHECK_EQ(px(8, x, y)[0], 255);
+        }
+    }
+}
+
 static void test_live_reload(void) {
     begin(4, 4);
     CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){1, 2, 3, 255}), MOTECH_OK);
@@ -408,6 +547,8 @@ int main(void) {
     test_mesh();
     test_camera_and_viewport();
     test_determinism();
+    test_weird_frames();
+    test_weird_mesh();
     test_conformance();
     motech_soft_renderer_destroy(r);
     return test_finish();

@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/interp.h"
+#include "weird.h"
 
 constexpr double PI = 3.14159265358979323846;
 
@@ -107,8 +108,92 @@ static void test_progress(void) {
              MOTECH_ERR_INVALID);
 }
 
+/* The alpha a render frame at render_hz sees inside a fixed step of fixed_hz, by pure division. */
+static double frame_alpha(double fixed_hz, double render_hz, unsigned frame) {
+    double ticks = (double)frame * fixed_hz / render_hz;
+    return ticks - floor(ticks);
+}
+
+static void test_weird_rates(void) {
+    /* 37 Hz steps under a 984 Hz render and 984 Hz steps under a 37 Hz render */
+    for (int pair = 0; pair < 2; pair++) {
+        double fixed_hz = pair == 0 ? WEIRD_HZ_LOW : WEIRD_HZ_HIGH;
+        double render_hz = pair == 0 ? WEIRD_HZ_HIGH : WEIRD_HZ_LOW;
+        double span = 20000.0;
+        for (unsigned frame = 0; frame < 1200; frame++) {
+            double alpha = frame_alpha(fixed_hz, render_hz, frame);
+            CHECK(motech_interp_alpha_valid(alpha));
+            float out = 0.0f;
+            CHECK_EQ(motech_interp_scalar(0.0f, (float)span, alpha, &out), MOTECH_OK);
+            CHECK_REL(out, alpha * span, 2e-6);
+            MoTechVec3 v = motech_vec3(0, 0, 0);
+            CHECK_EQ(motech_interp_vec3(motech_vec3(-10984.0f, 0, 419.0f),
+                                        motech_vec3(10984.0f, 1337.0f, 1999.0f), alpha, &v),
+                     MOTECH_OK);
+            CHECK_REL(v.x, -10984.0 + 2.0 * 10984.0 * alpha, 1e-5);
+            CHECK_REL(v.y, 1337.0 * alpha, 2e-6);
+            CHECK_REL(v.z, 419.0 + (1999.0 - 419.0) * alpha, 2e-6);
+        }
+    }
+}
+
+static void test_weird_extremes(void) {
+    /* positions at the edge of a 20000 by 10984 surface blend without overflow */
+    for (unsigned n = 0; n < 24; n++) {
+        double alpha = weird_fraction(n);
+        MoTechInterpVec2 out = {0, 0};
+        CHECK_EQ(motech_interp_vec2((MoTechInterpVec2){0, 0}, (MoTechInterpVec2){20000, 10984},
+                                    alpha, &out),
+                 MOTECH_OK);
+        CHECK_REL(out.x, 20000.0 * alpha, 2e-6);
+        CHECK_REL(out.y, 10984.0 * alpha, 2e-6);
+        /* progress is the exact inverse of the blend over any span */
+        MoTechInterpVec2 p = {0, 0};
+        CHECK_EQ(motech_interp_progress2((MoTechInterpVec2){0, 0}, (MoTechInterpVec2){20000, 10984},
+                                         out, &p),
+                 MOTECH_OK);
+        CHECK_NEAR(p.x, alpha, 1e-5);
+        CHECK_NEAR(p.y, alpha, 1e-5);
+    }
+    /* huge angles wrap by modulo, whatever the turn count */
+    for (unsigned n = 0; n < 16; n++) {
+        double turns = (double)(weird_mix(n) % 20000U) - 10000.0;
+        double frac = weird_fraction(n + 50) * 2.0 - 1.0;
+        float angle = (float)(turns * 2.0 * PI + frac * PI * 0.9);
+        float out = 0.0f;
+        CHECK_EQ(motech_interp_wrap_angle(angle, &out), MOTECH_OK);
+        CHECK(out >= -(float)PI && out < (float)PI);
+        double rewrapped = (double)angle - (double)out;
+        double k = rewrapped / (2.0 * PI);
+        CHECK_NEAR(k, round(k), 1e-3);
+    }
+    /* the shortest arc between two far apart yaws is never longer than half a turn */
+    for (unsigned n = 0; n < 16; n++) {
+        float a = (float)((weird_fraction(n) - 0.5) * 20000.0);
+        float b = (float)((weird_fraction(n + 77) - 0.5) * 20000.0);
+        float mid = 0.0f;
+        float lo = 0.0f;
+        float hi = 0.0f;
+        CHECK_EQ(motech_interp_angle(a, b, 0.5, &mid), MOTECH_OK);
+        CHECK_EQ(motech_interp_angle(a, b, 0.0, &lo), MOTECH_OK);
+        CHECK_EQ(motech_interp_angle(a, b, 1.0, &hi), MOTECH_OK);
+        float half = 0.0f;
+        float whole = 0.0f;
+        CHECK_EQ(motech_interp_wrap_angle(mid - lo, &half), MOTECH_OK);
+        CHECK_EQ(motech_interp_wrap_angle(hi - lo, &whole), MOTECH_OK);
+        CHECK_NEAR(half, 0.5 * (double)whole, 2e-3);
+    }
+    float p = 0.0f;
+    CHECK_EQ(motech_interp_progress(-20000.0f, 20000.0f, 0.0f, &p), MOTECH_OK);
+    CHECK_NEAR(p, 0.5, 1e-7);
+    CHECK_EQ(motech_interp_progress(0.0f, 10984.0f, 10984.0f, &p), MOTECH_OK);
+    CHECK_EQ(p, 1.0f);
+}
+
 int main(void) {
     test_begin();
+    test_weird_rates();
+    test_weird_extremes();
     test_alpha();
     test_scalar();
     test_vec();

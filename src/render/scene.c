@@ -10,7 +10,9 @@ constexpr float MIN_ROUGHNESS = 0.04f;
 constexpr float SHADOW_BIAS = 2.0e-3f;
 constexpr float SHADOW_EPSILON = 1.0e-4f;
 constexpr float MIN_ATTENUATION_DENOM = 1.0e-4f;
-constexpr uint32_t MAX_DIMENSION = 4096;
+constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
+/* Bytes held per pixel by the three buffers: RGBA8, three float channels and one float depth. */
+constexpr size_t BYTES_PER_PIXEL = 4 + 3 * sizeof(float) + sizeof(float);
 constexpr uint32_t MAX_MESHES = 1u << 16;
 constexpr size_t MAX_TRIANGLES = (size_t)1 << 20;
 
@@ -368,7 +370,11 @@ static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
         height > MAX_DIMENSION) {
         return MOTECH_ERR_INVALID;
     }
-    size_t need = (size_t)width * height;
+    uint64_t wanted = (uint64_t)width * height;
+    if (wanted > SIZE_MAX / BYTES_PER_PIXEL) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t need = (size_t)wanted;
     if (need > s->buffer_pixels) {
         uint8_t *p = (uint8_t *)realloc(s->pixels, need * 4u);
         if (!p) {
@@ -593,8 +599,20 @@ typedef struct ScreenPoint {
     float x, y;
 } ScreenPoint;
 
-static float edge_fn(ScreenPoint a, ScreenPoint b, float px, float py) {
+/** Evaluates the edge function from a to b at the pixel center px, py in plain float math. */
+static float edge_directed(ScreenPoint a, ScreenPoint b, float px, float py) {
     return (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+}
+
+/*
+ * The edge function is always evaluated from the lower endpoint to the higher one, then negated
+ * for the other direction. Two triangles that share an edge walk it in opposite directions, so
+ * they now read exactly opposite values at every pixel: no pixel on the edge is lost to rounding
+ * or drawn twice, however far from the origin the edge lies.
+ */
+static float edge_fn(ScreenPoint a, ScreenPoint b, float px, float py) {
+    bool forward = a.x < b.x || (a.x == b.x && a.y <= b.y);
+    return forward ? edge_directed(a, b, px, py) : -edge_directed(b, a, px, py);
 }
 
 static MoTechVec3 attr3(const CamVertex *v, const float w[3], float z, bool use_normal) {

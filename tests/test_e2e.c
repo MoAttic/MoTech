@@ -3,13 +3,16 @@
 #include "motech/conformance.h"
 #include "motech/engine.h"
 #include "motech/input.h"
+#include "motech/interp.h"
 #include "motech/net.h"
 #include "motech/pack.h"
 #include "motech/physics.h"
 #include "motech/render.h"
 #include "motech/ui.h"
+#include "motech/viewport.h"
 #include "ref_net.h"
 #include "ref_physics.h"
+#include "weird.h"
 
 enum { KEY_FIRE = 42 };
 
@@ -42,6 +45,9 @@ static MemFs g_fs;
 static const char g_root[] = "/mem/e2e";
 static const char g_config_dir[] = "/mem/e2e_config";
 static const char g_scratch[] = "/mem/e2e_conformance";
+
+/* The fixed rate every engine of this test boots with. */
+static double g_fixed_hz = 64.0;
 
 static void cmd_shots(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     (void)argc;
@@ -211,7 +217,7 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
     memset(env, 0, sizeof(*env));
     MoTechEngineConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.fixed_hz = 64.0;
+    cfg.fixed_hz = g_fixed_hz;
     cfg.log = quiet_log;
     cfg.config_dir = g_config_dir;
     cfg.fs = &g_fs.api;
@@ -280,6 +286,66 @@ static void make_game_files(const char *root) {
     memfs_mid(&g_fs, root, "base/music/loop.mid");
     memfs_text(&g_fs, root, "mods/override/data/game.json", "{\"title\":\"override\"}");
     memfs_text(&g_fs, root, "mods/override/data/extra.json", "{\"extra\":true}");
+}
+
+/* A booted game at one weird fixed rate, driven by a render of another rate, with no table. */
+static void run_weird_rate(const char *root, double fixed_hz, double render_hz, double seconds) {
+    Env env;
+    g_fixed_hz = fixed_hz;
+    MoTechEngine *e = build(&env, root, nullptr, 0, 1);
+    g_fixed_hz = 64.0;
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    CHECK_NEAR(motech_engine_fixed_hz(e), fixed_hz, 1e-9);
+    double frame_count = ceil(render_hz * seconds);
+    uint64_t frames = (uint64_t)frame_count;
+    double frame_dt = 1.0 / render_hz;
+    for (uint64_t f = 0; f < frames; f++) {
+        CHECK(motech_engine_advance(e, frame_dt) >= 0);
+        CHECK(env.game.alpha >= 0.0 && env.game.alpha < 1.0);
+    }
+    double simulated = (double)frames * frame_dt;
+    CHECK_NEAR((double)env.game.ticks, floor(simulated * fixed_hz), 1.0);
+    CHECK_NEAR(env.game.tick_dt * fixed_hz, 1.0, 1e-12);
+    CHECK_EQ((uint64_t)env.game.renders, frames);
+    CHECK_EQ((uint64_t)env.game.frames_drawn, frames);
+    teardown(&env);
+}
+
+/* Layout, viewport and interpolation math at the largest and the oddest surfaces. */
+static void check_weird_math(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES + 3; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        double percent = weird_fraction(i + 40) * (double)MOTECH_UI_MAX_SAFE_PERCENT;
+        MoTechUiLayout layout;
+        motech_ui_layout_compute(&layout, w, h, (float)percent, 0.0f);
+        CHECK_REL(layout.safe.x, (double)w * percent / 100.0, 5e-5);
+        CHECK_REL(layout.safe.y, (double)h * percent / 100.0, 5e-5);
+        CHECK_REL(2.0 * wd(layout.safe.x) + wd(layout.safe.w), w, 5e-5);
+
+        MoTechViewportRect fit = {0, 0, 0, 0};
+        CHECK_EQ(motech_viewport_fit(w, h, layout.safe.w / layout.safe.h, &fit), MOTECH_OK);
+        CHECK_REL(wd(fit.w) / wd(fit.h), wd(layout.safe.w) / wd(layout.safe.h), 5e-5);
+        CHECK(wd(fit.w) <= wd(w) * (1.0 + 1e-6) && wd(fit.h) <= wd(h) * (1.0 + 1e-6));
+
+        /* the engine alpha at a weird rate drives the interpolation of an x position over w */
+        double alpha = weird_fraction(i + 80);
+        float at = 0.0f;
+        CHECK_EQ(motech_interp_scalar(0.0f, w, alpha, &at), MOTECH_OK);
+        CHECK_REL(at, alpha * (double)w, 5e-6);
+    }
+}
+
+static void test_weird(const char *root) {
+    check_weird_math();
+    run_weird_rate(root, WEIRD_HZ_HIGH, 419.0, 0.15);
+    run_weird_rate(root, WEIRD_HZ_LOW, WEIRD_HZ_HIGH, 0.15);
+    run_weird_rate(root, 419.0, WEIRD_HZ_LOW * 13.0, 0.1);
+    MoTechConformance report;
+    motech_conformance_init(&report, report_line, nullptr);
+    CHECK_EQ(motech_conformance_viewport(&report), MOTECH_OK);
+    CHECK_EQ(report.failed, 0u);
 }
 
 int main(void) {
@@ -529,6 +595,9 @@ int main(void) {
     CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
     CHECK_EQ(motech_config_bind_count(motech_engine_config(e)), 2u);
     teardown(&env);
+
+    /* weird sizes and rates: 984 Hz, 37 Hz and 20000 by 10984, 1337 by 777, 419 by 1999 */
+    test_weird(root);
     memfs_free(&g_fs);
     return test_finish();
 }

@@ -2,6 +2,7 @@
 #include "motech/conformance.h"
 #include "motech/render.h"
 #include "motech/scene.h"
+#include "weird.h"
 
 /* Everything here renders into memory: no disk, no window, small frames. */
 
@@ -295,7 +296,8 @@ static void test_frame_rules(void) {
     CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, sizeof(g_buf), &w, &h), MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->begin_scene(g_api->self, 0, 4), MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->begin_scene(g_api->self, 4, 0), MOTECH_ERR_INVALID);
-    CHECK_EQ(g_api->begin_scene(g_api->self, 5000, 4), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_scene(g_api->self, MOTECH_RENDER_MAX_DIMENSION + 1u, 4),
+             MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->begin_scene(g_api->self, 4, 4), MOTECH_OK);
     CHECK_EQ(g_api->begin_scene(g_api->self, 4, 4), MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_ERR_INVALID); /* no camera yet */
@@ -614,6 +616,75 @@ static void test_limits(void) {
     CHECK(is_rgb(8, 8, 0, 0, 0, 0));
 }
 
+/* The largest frame any weird case uses: 1337 by 777 and 419 by 1999 both fit. */
+constexpr size_t BIG_BYTES = (size_t)1337 * 777 * 4;
+static_assert((size_t)419 * 1999 * 4 <= BIG_BYTES, "the tall frame must fit");
+static uint8_t g_big[BIG_BYTES];
+
+/*
+ * A top down glow square of side 2 * fraction of the frame height, centered. Seen from distance
+ * 10 with a 90 degree view it covers pixels whose centers lie within fraction * h / 2 of the
+ * frame center, on both axes, so the covered count follows from the frame size alone.
+ */
+static void weird_scene_case(uint32_t w, uint32_t h, double fraction) {
+    constexpr float DISTANCE = 10.0f;
+    MoTechSceneMesh *square =
+        make_quad(0, 0.0f, (float)(fraction * wd(DISTANCE)), true, glow(1.0f, 0.25f, 0.0f));
+    MoTechSceneCamera cam = top_down(DISTANCE);
+    MoTechSceneEnvironment dark = {{0, 0, 0}, {0, 0, 0}};
+    uint32_t rw = 0;
+    uint32_t rh = 0;
+    CHECK_EQ(g_api->begin_scene(g_api->self, w, h), MOTECH_OK);
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &dark), MOTECH_OK);
+    put(square, motech_mat4_identity(), nullptr);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_big, sizeof(g_big), &rw, &rh), MOTECH_OK);
+    CHECK_EQ(rw, w);
+    CHECK_EQ(rh, h);
+
+    double extent = fraction * (double)h * 0.5;
+    uint64_t cols = 0;
+    for (uint32_t x = 0; x < w; x++) {
+        cols += fabs((double)x + 0.5 - (double)w * 0.5) < extent ? 1u : 0u;
+    }
+    uint64_t rows = 0;
+    for (uint32_t y = 0; y < h; y++) {
+        rows += fabs((double)y + 0.5 - (double)h * 0.5) < extent ? 1u : 0u;
+    }
+    uint64_t lit = 0;
+    for (size_t i = 0; i < (size_t)w * h; i++) {
+        lit += g_big[i * 4u] == 255 ? 1u : 0u;
+    }
+    if (lit != cols * rows) {
+        (void)fprintf(stderr, "frame %ux%u: %llu lit, %llu expected\n", w, h,
+                      (unsigned long long)lit, (unsigned long long)cols * rows);
+    }
+    CHECK_EQ(lit, cols * rows);
+    const uint8_t *mid = g_big + ((size_t)(h / 2) * w + w / 2) * 4u;
+    CHECK(abs(mid[0] - 255) <= 1);
+    CHECK(abs(mid[1] - 128) <= 1);
+    CHECK_EQ(mid[2], 0);
+    CHECK_EQ(mid[3], 255);
+}
+
+static void test_weird_sizes(void) {
+    weird_scene_case(20000, 2, 0.9);
+    weird_scene_case(2, 10984, 0.9);
+    weird_scene_case(1337, 6, 0.9);
+    weird_scene_case(6, 777, 0.9);
+    weird_scene_case(419, 1999, 0.047);
+    /* a frame too large for the buffers is refused whole, and so is a size that overflows */
+    CHECK_EQ(g_api->begin_scene(g_api->self, MOTECH_RENDER_MAX_DIMENSION + 1u, 4),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_scene(g_api->self, 4, MOTECH_RENDER_MAX_DIMENSION + 1u),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->begin_scene(g_api->self, UINT32_MAX, UINT32_MAX), MOTECH_ERR_INVALID);
+    /* the scene is still usable afterwards */
+    begin_top_down(4.0f, 0.0f, 0.0f);
+    finish();
+}
+
 static void test_determinism_and_present(void) {
     MoTechSceneMesh *floor = make_quad(0, 0.0f, 3.0f, true, motech_material_default());
     MoTechSceneGeometry geo = {floor, 1};
@@ -701,6 +772,7 @@ int main(void) {
     test_shadows();
     test_near_clip();
     test_limits();
+    test_weird_sizes();
     test_determinism_and_present();
     test_conformance();
     motech_soft_scene_destroy(scene);

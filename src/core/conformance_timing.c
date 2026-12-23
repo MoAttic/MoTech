@@ -27,8 +27,13 @@ static void record_timing(MoTechConformance *r, bool ok, const char *expr, int l
 
 #define EXPECT_TIMING(r, cond) record_timing((r), (cond), #cond, __LINE__)
 
-/* Render cadences in hertz that a fixed step must survive. */
-static const uint32_t CADENCES_HZ[] = {30, 60, 144, 240};
+/*
+ * Render cadences are derived from the engine's own fixed rate, never listed: cadence k is the
+ * fixed rate times CADENCE_SPREAD to the power k. The spread is irrational so the cadences never
+ * line up with the step, whatever the fixed rate is.
+ */
+constexpr double CADENCE_SPREAD = 1.6180339887498949;
+constexpr int CADENCE_POWER_MAX = 2;
 /* A cadence that would need more ticks per frame than this is left to the spiral guard. */
 constexpr double MAX_TICKS_PER_FRAME = 4.0;
 constexpr double SECONDS_PER_CADENCE = 1.0;
@@ -45,19 +50,20 @@ int motech_conformance_timing(MoTechConformance *r, MoTechEngine *engine) {
     double fixed_hz = motech_engine_fixed_hz(engine);
     EXPECT_TIMING(r, fixed_dt > 0.0 && fabs(fixed_dt * fixed_hz - 1.0) < 1e-9);
 
-    for (size_t i = 0; i < sizeof(CADENCES_HZ) / sizeof(CADENCES_HZ[0]); i++) {
-        double cadence = (double)CADENCES_HZ[i];
+    for (int power = -CADENCE_POWER_MAX; power <= CADENCE_POWER_MAX; power++) {
+        double cadence = fixed_hz * pow(CADENCE_SPREAD, (double)power);
         if (fixed_hz > cadence * MAX_TICKS_PER_FRAME) {
             continue;
         }
         double frame_dt = 1.0 / cadence;
-        uint32_t frames = (uint32_t)(cadence * SECONDS_PER_CADENCE);
+        double whole_frames = ceil(cadence * SECONDS_PER_CADENCE);
+        uint64_t frames = (uint64_t)whole_frames;
         uint64_t before = motech_engine_tick_count(engine);
         double carried = motech_engine_alpha(engine) * fixed_dt;
         uint64_t summed = 0;
         bool alpha_ok = true;
         bool interp_ok = true;
-        for (uint32_t f = 0; f < frames; f++) {
+        for (uint64_t f = 0; f < frames; f++) {
             int ticks = motech_engine_advance(engine, frame_dt);
             if (ticks < 0) {
                 summed = UINT64_MAX;
@@ -82,24 +88,57 @@ int motech_conformance_timing(MoTechConformance *r, MoTechEngine *engine) {
     return r->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
-typedef struct Ratio {
-    float across;
-    float down;
-} Ratio;
-
-/* Reference surface ratios: 4:3, 16:9, 21:9 and a portrait 9:16. */
-static const Ratio RATIOS[] = {{4.0f, 3.0f}, {16.0f, 9.0f}, {21.0f, 9.0f}, {9.0f, 16.0f}};
+/*
+ * Reference surfaces are generated, never listed. Surface 0 is the largest supported surface and
+ * surface 1 is its portrait turn. Every other side is mixed from the surface number, so the
+ * sizes are arbitrary and none of them is a friendly ratio.
+ */
+constexpr unsigned SURFACE_COUNT = 14;
+constexpr uint64_t SURFACE_MAX_ACROSS = 20000;
+constexpr uint64_t SURFACE_MAX_DOWN = 10984;
 constexpr float DESIGN_ACROSS = 16.0f;
 constexpr float DESIGN_DOWN = 9.0f;
-constexpr float SURFACE_UNIT = 100.0f;
-constexpr float EPS = 1e-3f;
+/* Float precision grows with the size, so a result is judged relative to its own magnitude. */
+constexpr float REL_EPS = 2e-5f;
+
+/* The splitmix64 steps: an increment, two odd multipliers and three shifts. */
+constexpr uint64_t MIX_INCREMENT = 0x9e3779b97f4a7c15ULL;
+constexpr uint64_t MIX_MULTIPLY_A = 0xbf58476d1ce4e5b9ULL;
+constexpr uint64_t MIX_MULTIPLY_B = 0x94d049bb133111ebULL;
+constexpr unsigned MIX_SHIFT_A = 30;
+constexpr unsigned MIX_SHIFT_B = 27;
+constexpr unsigned MIX_SHIFT_C = 31;
+constexpr unsigned HIGH_HALF = 32;
+constexpr unsigned FIRST_MIXED_SURFACE = 2;
+
+/** Scrambles a number into 64 well spread bits, the same way every time. */
+static uint64_t mix64(uint64_t x) {
+    x += MIX_INCREMENT;
+    x = (x ^ (x >> MIX_SHIFT_A)) * MIX_MULTIPLY_A;
+    x = (x ^ (x >> MIX_SHIFT_B)) * MIX_MULTIPLY_B;
+    return x ^ (x >> MIX_SHIFT_C);
+}
+
+/** Generates reference surface number index: the largest surface, its turn, then mixed sizes. */
+static void surface_size(unsigned index, float *w, float *h) {
+    if (index < FIRST_MIXED_SURFACE) {
+        *w = (float)(index == 0 ? SURFACE_MAX_ACROSS : SURFACE_MAX_DOWN);
+        *h = (float)(index == 0 ? SURFACE_MAX_DOWN : SURFACE_MAX_ACROSS);
+        return;
+    }
+    uint64_t m = mix64(index);
+    *w = (float)(1 + m % SURFACE_MAX_ACROSS);
+    *h = (float)(1 + (m >> HIGH_HALF) % SURFACE_MAX_DOWN);
+}
 
 static bool near_eq(float a, float b) {
-    return fabsf(a - b) <= EPS;
+    return fabsf(a - b) <= REL_EPS * fmaxf(1.0f, fabsf(b));
 }
 
 static bool rect_eq(MoTechViewportRect a, float x, float y, float w, float h) {
-    return near_eq(a.x, x) && near_eq(a.y, y) && near_eq(a.w, w) && near_eq(a.h, h);
+    float tol = REL_EPS * fmaxf(1.0f, fmaxf(w, h));
+    return fabsf(a.x - x) <= tol && fabsf(a.y - y) <= tol && fabsf(a.w - w) <= tol &&
+           fabsf(a.h - h) <= tol;
 }
 
 int motech_conformance_viewport(MoTechConformance *r) {
@@ -107,10 +146,11 @@ int motech_conformance_viewport(MoTechConformance *r) {
         return MOTECH_ERR_INVALID;
     }
     float design = DESIGN_ACROSS / DESIGN_DOWN;
-    for (size_t i = 0; i < sizeof(RATIOS) / sizeof(RATIOS[0]); i++) {
-        float w = RATIOS[i].across * SURFACE_UNIT;
-        float h = RATIOS[i].down * SURFACE_UNIT;
-        float want = RATIOS[i].across / RATIOS[i].down;
+    for (unsigned i = 0; i < SURFACE_COUNT; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        surface_size(i, &w, &h);
+        float want = (float)((double)w / (double)h);
 
         float aspect = 0.0f;
         EXPECT_TIMING(r, motech_viewport_aspect(w, h, &aspect) == MOTECH_OK);
@@ -122,7 +162,9 @@ int motech_conformance_viewport(MoTechConformance *r) {
         EXPECT_TIMING(r, near_eq(derived, h));
         MoTechViewportOrientation orient = MOTECH_VIEWPORT_SQUARE;
         EXPECT_TIMING(r, motech_viewport_orientation(w, h, &orient) == MOTECH_OK);
-        EXPECT_TIMING(r, orient == (w > h ? MOTECH_VIEWPORT_LANDSCAPE : MOTECH_VIEWPORT_PORTRAIT));
+        EXPECT_TIMING(r, orient == (w > h   ? MOTECH_VIEWPORT_LANDSCAPE
+                                    : w < h ? MOTECH_VIEWPORT_PORTRAIT
+                                            : MOTECH_VIEWPORT_SQUARE));
         float unit = 0.0f;
         EXPECT_TIMING(r, motech_viewport_unit(w, h, &unit) == MOTECH_OK);
         EXPECT_TIMING(r, near_eq(unit, w < h ? w : h));
@@ -130,10 +172,11 @@ int motech_conformance_viewport(MoTechConformance *r) {
         /* the design aspect fits inside every surface, centered, and the own aspect fills it */
         MoTechViewportRect fit = {0, 0, 0, 0};
         EXPECT_TIMING(r, motech_viewport_fit(w, h, design, &fit) == MOTECH_OK);
-        EXPECT_TIMING(r, fit.w > 0.0f && fit.h > 0.0f && fit.x >= -EPS && fit.y >= -EPS);
-        EXPECT_TIMING(r, fit.x + fit.w <= w + EPS && fit.y + fit.h <= h + EPS);
+        EXPECT_TIMING(r, fit.w > 0.0f && fit.h > 0.0f && fit.x >= 0.0f && fit.y >= 0.0f);
+        EXPECT_TIMING(r, fit.x + fit.w <= w * (1.0f + REL_EPS) &&
+                             fit.y + fit.h <= h * (1.0f + REL_EPS));
         EXPECT_TIMING(r, near_eq(fit.x * 2.0f + fit.w, w) && near_eq(fit.y * 2.0f + fit.h, h));
-        EXPECT_TIMING(r, fabsf(fit.w / fit.h - design) < 1e-4f);
+        EXPECT_TIMING(r, fabsf(fit.w / fit.h - design) <= REL_EPS * design);
         EXPECT_TIMING(r, motech_viewport_fit(w, h, aspect, &fit) == MOTECH_OK);
         EXPECT_TIMING(r, rect_eq(fit, 0, 0, w, h));
 

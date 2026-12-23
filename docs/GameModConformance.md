@@ -25,8 +25,8 @@ Each check records passes and failures in the report.
 - `motech_conformance_physics` checks a Physics plugin table.
 - `motech_conformance_net` checks a Network plugin table.
 - `motech_conformance_render` checks a Renderer plugin table.
-- `motech_conformance_timing` advances the engine at 30, 60, 144 and 240 Hz render cadences and checks that the fixed step progression and the alpha stay valid.
-- `motech_conformance_viewport` checks aspect, fit, normalized layout and safe insets on 4:3, 16:9, 21:9 and portrait surfaces.
+- `motech_conformance_timing` advances the engine at render cadences derived from its own fixed rate, by a golden ratio spread around it, so any fixed rate works (37 Hz and 984 Hz included), and checks that the fixed step progression and the alpha stay valid.
+- `motech_conformance_viewport` checks aspect, fit, normalized layout and safe insets on generated surfaces, from the largest supported one (20000 by 10984) and its portrait turn to arbitrary mixed sizes, judging every result relative to its own magnitude.
 
 ## Requirements
 
