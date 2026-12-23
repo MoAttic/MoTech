@@ -14,10 +14,11 @@ Console variables: named values with defaults, flags and change tracking.
 - `MoTechCvarFlags`: Selects whether the host saves a cvar and whether an ordinary set is refused.
 - `MoTechCvar`: Exposes the name, the string, the default, the integer and float values and the flags.
 - `MoTechCvarRegistry`: Owns every cvar and finds them by name.
+- `MoTechCvarValidateFn`: Returns true to accept the value and false to refuse it.
+- `MoTechCvarObserverFn`: Is called after the value changed, with the new cvar view and the previous string.
 
 ## Functions
 
-- `bool`: Returns true to accept the value and false to refuse it.
 - `motech_cvar_registry_create`: Returns a registry with no cvar, or nullptr on failure.
 - `motech_cvar_registry_destroy`: Frees the registry and every cvar it owns.
 - `motech_cvar_name_valid`: Returns true when the name is made of letters, digits, '_' and '.'.
@@ -30,7 +31,6 @@ Console variables: named values with defaults, flags and change tracking.
 - `motech_cvar_clear_modified`: Sets the modified field of the cvar to 0.
 - `motech_cvar_count`: Returns the number of registered cvars.
 - `motech_cvar_each`: Calls the visitor once per cvar in registration order.
-- `void`: Is called after the value changed, with the new cvar view and the previous string.
 - `motech_cvar_observe`: Makes every later change of the named cvar call the observer, so a subsystem reacts live without a restart. Set, forced set and reset all notify.
 - `motech_cvar_unobserve`: Stops the calls of the observer added with the same name, function and user.
 

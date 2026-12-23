@@ -2,7 +2,14 @@
 
 # Guardrails
 
-All rules below are enforced by `tools/guard.py --check`, CMake, and CI with zero waivers.
+All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers. The guard is pure ISO C23 with no scripting language. It builds with the same strict flags as the engine, runs under the sanitizers, passes its own rules, and every guard unit test finishes in under 100 ms.
+
+## How the Guard Runs
+
+- `tools/motech_guard.cfg` is the one tracked config. It names the folders, the language profile, the boundary marker, the baseline file, and the module graph. No command line flag selects a tree.
+- `motech_guard <config>` checks. `motech_guard --baseline <config>` prints the baseline for the current debt. `motech_guard --generate-docs <config>` rewrites the generated docs.
+- CMake exports `motech_enable_guardrails(CONFIG <file>)` from `cmake/MoTechGuardrails.cmake`. It registers the CTest entry `motech_guard`. A game repository that fetches MoTech calls it with its own tracked config.
+- The `c23` profile bans `#pragma once` and compiler extensions. The `cpp` profile drops only the `#pragma once` ban and also reads C++ sources.
 
 ## Module Dependency Graph
 
@@ -13,22 +20,43 @@ Dependencies MUST flow downward only.
 - Core (`motech_core`): contracts and input only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
 - Subsystems (`motech_pack`, `motech_ui`, `motech_render`, `motech_audio`, `motech_physics`, `motech_net`): contracts, core, and sole peer edge `motech_render -> motech_ui`.
 - Conformance (`motech_conformance`, external plugins): contracts, input, core, and subsystems downward.
+- The graph, the header and source ownership, and the CMake links are checked against the `module`, `header`, and `source` records of the config. A cycle or an unclassified file fails.
 
 ## Encapsulation and OS Isolation
 
 - Cross module `..` `#include` paths are forbidden.
 - Public headers `include/motech/<name>.h` MUST start with `#ifndef MOTECH_<NAME>_H`.
 - Non `static` functions in `src/` MUST start with `motech_`.
-- Library code in `src/` MUST NOT call `printf`, `puts`, `putchar`, or `fprintf` (sole exception: default `stderr` sink in `src/core/engine.c`).
-- Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `sys/*`, `dirent.h`, `ftw.h`, `windows.h`, `android/*`) or platform `#ifdef` checks. Sole isolated host adapter: `src/core/fs.c`.
+- Library code in `src/` MUST NOT call the stdio calls of the config, and only the `stdio_allow` file may call `fprintf`.
+- Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `sys/*`, `dirent.h`, `ftw.h`, `windows.h`, `android/*`) or platform `#ifdef` checks. The `os_allow` file `src/core/fs.c` is the sole host adapter.
 
 ## Bans and Bounds
 
-- Banned APIs: `strcpy`, `strcat`, `sprintf`, `vsprintf`, `gets`, `scanf`, `sscanf`, `atoi`, `atol`, `atoll`, `atof`, `strtok`, `rand`, `srand`, `system`, `popen`, `tmpnam`, `mktemp`, `alloca`.
+- Banned APIs are the `banned_calls` list of the config: the unbounded string copies, the unchecked number parsers, `gets`, `scanf` and `sscanf`, `strtok`, `rand` and `srand`, `system`, `popen`, `tmpnam`, `mktemp`, and `alloca`.
 - Banned escape hatches: `__attribute__`, `__extension__`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`.
 - Bounds: headers `<= 400` lines, sources `<= 1050` lines, docs `<= 150` lines and `<= 8 KiB`.
-- Public headers MUST carry `@module`; public functions MUST carry `@behavior`.
-- Timing and resolution lint: code MUST NOT hold bare rates (`30.0`, `60.0`, `1000.0 / 60`, `16.66`, `33.33`), VI retrace floor clamps, bare pixel sizes (`284`, `222`, `320`, `240`, `480`, `360`, `640`, `1920`, `1080`) or bare aspects (`1.333`, `1.777`, `2.666`). Read the step from the engine and derive sizes with `motech/viewport.h`. A file that owns such a number on purpose declares itself with the comment marker `motech:cartridge-boundary`. Test fixtures under `tests/`, `test/` or `fixtures/` and files named `test_*` are exempt. A GameMod repository runs `python3 tools/guard.py --game-root <dir>`.
-- Clean code: `tools/guard_clean.py` plugs one parse of every `src/` C file into a registry of rules. A function stays at or under 60 lines and 40 statements, cyclomatic complexity 15, nesting 4 and 5 parameters. Every function and every `struct`, `union` or `enum` definition carries a `/** */` docblock. A public function that has a docblocked prototype in `include/` counts as documented. A string literal of 4 or more characters repeats at most twice in one file. Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line that is higher than the real count fails until it is lowered. A new rule is one judge function and one `register_rule` call. `python3 tools/guard_clean.py --measure DIR` prints telemetry for any C tree.
+- Public headers MUST carry `@module`. Public functions MUST carry `@behavior`.
+- Docs: every source unit and header has a generated page under `docs/src/` or `docs/include/`. A stale, missing, or leftover page fails.
+- Public hygiene: no internal token, ruling citation, or game name in public files.
+- Timing and resolution: code MUST NOT hold bare rates (`30.0`, `60.0`, `1000.0 / 60`, `16.66`, `33.33`), VI retrace floor clamps, bare pixel sizes (`284`, `222`, `320`, `240`, `480`, `360`, `640`, `1920`, `1080`) or bare aspects (`1.333`, `1.777`, `2.666`). Read the step from the engine and derive sizes with `motech/viewport.h`. A file that owns such a number on purpose declares the `boundary_marker` comment. Test fixtures are exempt.
+
+## Clean Code Rules
+
+One parse of every file under `clean_dirs` feeds a registry of rules. A new rule is one judge function and one registry entry.
+
+- `clean.function-size`: at most 60 lines and 40 statements.
+- `clean.function-complexity`: cyclomatic complexity at most 15 and nesting at most 4.
+- `clean.cognitive-complexity`: at most 15.
+- `clean.parameters`: at most 5.
+- `clean.undocumented`: a `/** */` docblock on every function and every `struct`, `union`, or `enum` definition. A docblocked prototype in a header counts.
+- `clean.doc-signature`: the first sentence has at least 3 words, never restates the name, and every `@param` names a real parameter.
+- `clean.repeated-literal`: a string of 4 or more characters repeats at most twice per file.
+- `clean.magic-number`: a number other than 0, 1, 2, and the float forms of those lives in a named `constexpr`, file scope `const`, or `enum`.
+- `clean.env-forbidden`: the process environment is read only in the `env_allow` folders.
+- `clean.commented-code`: no disabled code in comments.
+- Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered.
+
+## Content and Runtime
+
 - Content sandboxing: pack paths MUST reject absolute paths, `..` traversal, symlinks escaping the pack root, and non-canonical extensions. Packs MUST NEVER execute native code.
 - Live reconfiguration: user-facing settings, graphics, audio, bindings, and pack changes MUST take effect live without process restarts.

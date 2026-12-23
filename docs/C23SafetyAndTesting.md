@@ -2,7 +2,7 @@
 
 # C23 Safety and Testing
 
-MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party dependencies (linking only `-lm`).
+MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party dependencies (linking only `-lm`). No scripting language is part of the build, the tests, or CI. A `.gitattributes` file marks every `.c` and `.h` file as C so no host classifies a header as another language.
 
 ## Language and Warnings
 
@@ -15,20 +15,21 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
   - `-Wwrite-strings -Wstrict-overflow=5 -Wimplicit-fallthrough`
   - `-ftrivial-auto-var-init=zero -fstrict-flex-arrays=3`
   - GCC adds `-Wformat-truncation=2 -Wlogical-op`
-- Warnings MUST be fixed in code. Warning suppressions are banned by `tools/guard.py`.
+- Warnings MUST be fixed in code. Warning suppressions are banned by `motech_guard`.
 
 ## Sanitizers and Static Analysis
 
-- `MOTECH_SANITIZE=ON` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`.
-- `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors.
-- `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, and `tests/`.
-- `python3 tools/guard.py --check` enforces the module DAG, banned C APIs, symbol prefixes, and 1:1 `docs/src/` and `docs/include/` parity.
+- `MOTECH_SANITIZE=ON` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`. The guard and its unit tests run under it like every other target.
+- `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors over `src/`, `tests/`, and `tools/`.
+- `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, `tests/`, and `tools/`.
+- `motech_guard` enforces the module DAG, banned C APIs, symbol prefixes, the clean code rules, public hygiene, and 1:1 `docs/src/` and `docs/include/` parity. See [Guardrails](Guardrails).
 
 ## Test Contract
 
-- Every module MUST have a unit test in `tests/`.
-- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` instead of disk, and finish within 100 ms.
+- Every module MUST have a unit test in `tests/`. The guard has its own unit tests in `tools/guard/tests/`.
+- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms.
 - `tests/test_e2e.c` boots a fake GameMod with `tests/ref_physics.c` and runs `motech_conformance_run_all`.
+- The CTest entry `motech_guard` runs the real guard binary against `tools/motech_guard.cfg`, beside the mocked unit tests.
 
 ## Build and Verify
 
@@ -36,5 +37,6 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_SANITIZE=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
-python3 tools/guard.py --check
 ```
+
+A game repository that fetches MoTech registers the guard on its own tracked config with `motech_enable_guardrails(CONFIG <file>)`.

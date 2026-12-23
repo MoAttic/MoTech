@@ -15,6 +15,7 @@ The canonical editable pack layout and the layered virtual file system.
 - `MoTechPackApi`: Lets a plugin answer whether a path exists, read it and release the data.
 - `MoTechDigest`: Holds the 32 bytes of one SHA-256 result.
 - `MoTechVfs`: Merges ordered layers into one view where later layers override earlier ones.
+- `MoTechVfsReloadFn`: Lets a subsystem drop what it cached from the old packs.
 
 ## Functions
 
@@ -35,7 +36,6 @@ The canonical editable pack layout and the layered virtual file system.
 - `motech_vfs_mount`: Mounts a game: the base layer and then each mod layer.
 - `motech_vfs_clear`: Empties the layer list so a new pack set can be mounted without a restart.
 - `motech_vfs_remount`: Mounts <root>/base and each mod like motech_vfs_mount into a staging list, then replaces every layer at once and runs the reload callback.
-- `void`: Lets a subsystem drop what it cached from the old packs.
 - `motech_vfs_set_reload`: Makes every later clear and remount call the function.
 - `motech_vfs_generation`: Returns how many times clear or remount changed the layers.
 - `motech_vfs_layer_count`: Returns the number of layers.

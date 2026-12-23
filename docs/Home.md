@@ -32,7 +32,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [conformance_net](src/core/conformance_net.md): conformance, 0 functions, 0 types
   - [conformance_timing](src/core/conformance_timing.md): conformance, 0 functions, 0 types
   - [console](src/core/console.md): core, 27 functions, 0 types
-  - [cvar](src/core/cvar.md): core, 16 functions, 3 types
+  - [cvar](src/core/cvar.md): core, 14 functions, 5 types
   - [engine](src/core/engine.md): core, 21 functions, 5 types
   - [fs](src/core/fs.md): contracts, 4 functions, 2 types
   - [plugin](src/core/plugin.md): contracts, 8 functions, 3 types
@@ -46,7 +46,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [catalog](src/pack/catalog.md): pack, 15 functions, 12 types
   - [manifest](src/pack/manifest.md): pack, 0 functions, 0 types
   - [validate](src/pack/validate.md): pack, 0 functions, 0 types
-  - [vfs](src/pack/vfs.md): pack, 30 functions, 4 types
+  - [vfs](src/pack/vfs.md): pack, 29 functions, 5 types
 - physics
   - [physics](src/physics/physics.md): physics, 2 functions, 7 types
 - render
