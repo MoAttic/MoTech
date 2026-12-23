@@ -1,0 +1,123 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include "gd_config.h"
+#include "gd_parse.h"
+#include "gd_paths.h"
+#include "gd_text.h"
+#include "gd_fixture.h"
+
+static void test_strip_comments(void) {
+    const char *src = "int a; // note\n/* two\nlines */ int b;\nchar *s = \"// kept\";\n";
+    char *code = gd_strip_comments(src, strlen(src));
+    CHECK(strstr(code, "note") == nullptr);
+    CHECK(strstr(code, "lines") == nullptr);
+    CHECK(strstr(code, "\"// kept\"") != nullptr);
+    CHECK_EQ(gd_count_lines(code, strlen(code)), 4);
+    free(code);
+}
+
+static void test_blank_literals_and_preprocessor(void) {
+    char text[] = "x = \"abc\"; y = 'z';\n#define A 1 \\\n  2\nint k;\n";
+    gd_blank_literals(text, strlen(text));
+    CHECK(strstr(text, "abc") == nullptr);
+    CHECK(strstr(text, "'z'") == nullptr);
+    gd_blank_preprocessor(text, strlen(text));
+    CHECK(strstr(text, "define") == nullptr);
+    CHECK(strstr(text, "int k;") != nullptr);
+}
+
+static void test_words_calls_and_numbers(void) {
+    GdSpan line = gd_span_of("x = fmaxf (a, b); y = foo_fmaxf(1);");
+    CHECK(gd_find_word(line, "fmaxf") < line.len);
+    CHECK(gd_find_call(line, "fmaxf") < line.len);
+    CHECK_EQ(gd_find_call(gd_span_of("foo_fmaxf(1)"), "fmaxf"), strlen("foo_fmaxf(1)"));
+    GdSpan code = gd_span_of("a = 3200 + 0x240 + 1.5e-3f + x1080;");
+    size_t pos = 0;
+    GdSpan token;
+    CHECK(gd_next_number(code, &pos, &token) && gd_span_is(token, "3200"));
+    CHECK(gd_next_number(code, &pos, &token) && gd_span_is(token, "0x240"));
+    CHECK(gd_next_number(code, &pos, &token) && gd_span_is(token, "1.5e-3f"));
+    CHECK(!gd_next_number(code, &pos, &token));
+}
+
+static void test_lines_and_directives(void) {
+    const char *text = "one\ntwo\nthree";
+    GdLines lines = gd_lines_build(text, strlen(text));
+    CHECK_EQ(gd_lines_of(&lines, 0), 1);
+    CHECK_EQ(gd_lines_of(&lines, 4), 2);
+    CHECK_EQ(gd_lines_of(&lines, 9), 3);
+    gd_lines_free(&lines);
+    GdSpan word;
+    GdSpan rest;
+    CHECK(gd_directive(gd_span_of("  #  include <a.h>"), &word, &rest));
+    CHECK(gd_span_is(word, "include") && gd_span_is(rest, "<a.h>"));
+    CHECK(!gd_directive(gd_span_of("int x;"), &word, &rest));
+}
+
+static void test_paths(void) {
+    char out[GD_PATH_CAP];
+    gd_normpath("a/./b/../c/d.md", out, sizeof out);
+    CHECK_STR(out, "a/c/d.md");
+    gd_relpath("src/core", "Home.md", out, sizeof out);
+    CHECK_STR(out, "../../Home.md");
+    gd_relpath("src/core", "src/core/cvar.md", out, sizeof out);
+    CHECK_STR(out, "cvar.md");
+    gd_relpath("src/core", "src/pack/vfs.md", out, sizeof out);
+    CHECK_STR(out, "../pack/vfs.md");
+    gd_stem("a/b/test_x.c", out, sizeof out);
+    CHECK_STR(out, "test_x");
+    CHECK(gd_is_fixture("tests/a.c") && gd_is_fixture("src/test_a.c") &&
+          gd_is_fixture("src/a_test.c"));
+    CHECK(gd_is_fixture("src/deep/fixtures/a.c") && !gd_is_fixture("src/game.c"));
+    GdVec skip = gd_list_make();
+    gd_list_add(&skip, "third_party");
+    CHECK(gd_is_skipped(".git/a.c", &skip) && gd_is_skipped("build-asan/a.c", &skip));
+    CHECK(gd_is_skipped("third_party/a.c", &skip) && !gd_is_skipped("src/a.c", &skip));
+    gd_list_free(&skip);
+}
+
+static void test_config_fails_fast(void) {
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    GdConfig cfg;
+    CHECK(!gd_config_parse(&cfg, "t.cfg", "profile = c23\nbogus = 1\n", &found));
+    CHECK(found.count >= 2);
+    gd_config_free(&cfg);
+    gd_vec_free(&found);
+    found = gd_vec_make(sizeof(GdFinding));
+    CHECK(!gd_config_parse(&cfg, "t.cfg", FX_CFG_BASE "profile = cpp\n", &found));
+    gd_config_free(&cfg);
+    gd_vec_free(&found);
+    found = gd_vec_make(sizeof(GdFinding));
+    CHECK(!gd_config_parse(&cfg, "t.cfg", "root = .\nprofile = rust\n", &found));
+    gd_config_free(&cfg);
+    gd_vec_free(&found);
+    found = gd_vec_make(sizeof(GdFinding));
+    CHECK(gd_config_parse(&cfg, "t.cfg", FX_CFG_BASE, &found));
+    CHECK(!gd_cfg_cpp(&cfg) && found.count == 0);
+    gd_config_free(&cfg);
+    gd_vec_free(&found);
+}
+
+static void test_config_needs_partner_keys(void) {
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    GdConfig cfg;
+    const char *text = "root = .\nprofile = c23\nboundary_marker = m\nbaseline = b\n"
+                       "clean_dirs = src\nheader_dirs = include\n";
+    CHECK(!gd_config_parse(&cfg, "t.cfg", text, &found));
+    CHECK(found.count == 1);
+    gd_config_free(&cfg);
+    gd_vec_free(&found);
+}
+
+int main(void) {
+    test_begin();
+    test_strip_comments();
+    test_blank_literals_and_preprocessor();
+    test_words_calls_and_numbers();
+    test_lines_and_directives();
+    test_paths();
+    test_config_fails_fast();
+    test_config_needs_partner_keys();
+    return test_finish();
+}

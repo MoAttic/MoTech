@@ -10,12 +10,6 @@ function(motech_test name)
   set_tests_properties(${name} PROPERTIES TIMEOUT 5 LABELS unit)
 endfunction()
 
-find_package(Python3 COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
-  add_test(NAME test_guard COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/test_guard.py)
-  set_tests_properties(test_guard PROPERTIES TIMEOUT 20 LABELS unit)
-endif()
-
 set(MOTECH_TEST_LIBS motech_core)
 motech_test(test_plugin)
 motech_test(test_cvar)

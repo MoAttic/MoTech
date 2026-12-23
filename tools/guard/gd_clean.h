@@ -1,0 +1,85 @@
+#ifndef GD_CLEAN_H
+#define GD_CLEAN_H
+
+#include "gd_base.h"
+#include "gd_config.h"
+#include "gd_parse.h"
+
+/** One parsed file plus the context every clean rule may read. */
+typedef struct GdCleanFile {
+    const GdParsed *parsed;
+    const GdVec *declared;
+    bool env_allowed;
+} GdCleanFile;
+
+/** A judge reads one parsed file and appends its violations. */
+typedef void (*GdJudgeFn)(const GdCleanFile *file, GdVec *out);
+
+/** One registered clean rule: a stable id and its judge. */
+typedef struct GdRule {
+    const char *id;
+    GdJudgeFn judge;
+} GdRule;
+
+/** One shrink only baseline line: a rule, a file and the debt that is allowed. */
+typedef struct GdBaseEntry {
+    char rule[GD_RULE_CAP];
+    char path[GD_PATH_CAP];
+    int count;
+} GdBaseEntry;
+
+/** Makes an empty rule registry. */
+GdVec gd_registry_make(void);
+
+/** Adds a rule and returns false when the id is already registered. */
+bool gd_registry_add(GdVec *registry, const char *id, GdJudgeFn judge);
+
+/** Makes the registry holding every built in clean rule. */
+GdVec gd_registry_default(void);
+
+/** Judges function size and statements. */
+void gd_judge_function_size(const GdCleanFile *file, GdVec *out);
+
+/** Judges cyclomatic complexity and nesting. */
+void gd_judge_complexity(const GdCleanFile *file, GdVec *out);
+
+/** Judges cognitive complexity. */
+void gd_judge_cognitive(const GdCleanFile *file, GdVec *out);
+
+/** Judges the parameter count. */
+void gd_judge_parameters(const GdCleanFile *file, GdVec *out);
+
+/** Judges that every function and aggregate has a docblock. */
+void gd_judge_undocumented(const GdCleanFile *file, GdVec *out);
+
+/** Judges that a docblock states intent and matches the signature. */
+void gd_judge_doc_signature(const GdCleanFile *file, GdVec *out);
+
+/** Judges repeated string literals. */
+void gd_judge_repeated_literal(const GdCleanFile *file, GdVec *out);
+
+/** Judges bare numeric literals. */
+void gd_judge_magic_number(const GdCleanFile *file, GdVec *out);
+
+/** Judges reads of the process environment. */
+void gd_judge_env(const GdCleanFile *file, GdVec *out);
+
+/** Judges comments that hold disabled code. */
+void gd_judge_commented_code(const GdCleanFile *file, GdVec *out);
+
+/** Collects the names of functions whose prototype in a header carries a docblock. */
+void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names);
+
+/** Runs every rule over every judged file and returns the number of functions judged. */
+size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *registry, GdVec *out);
+
+/** Reads the baseline file of the config into entries, reporting a malformed line. */
+bool gd_baseline_load(const GdTree *tree, const GdConfig *cfg, GdVec *entries, GdVec *out);
+
+/** Keeps the findings that exceed the baseline and reports stale baseline lines. */
+void gd_baseline_apply(const GdVec *found, const GdVec *allowed, const char *where, GdVec *out);
+
+/** Renders the baseline text that would allow exactly the given findings. */
+void gd_baseline_render(const GdVec *found, GdBuf *out);
+
+#endif

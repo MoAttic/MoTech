@@ -1,0 +1,383 @@
+#include "gd_text.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+bool gd_is_word(char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+           ch == '_';
+}
+
+bool gd_is_space(char ch) {
+    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
+}
+
+bool gd_is_digit(char ch) {
+    return ch >= '0' && ch <= '9';
+}
+
+bool gd_starts_with(const char *text, const char *prefix) {
+    return strncmp(text, prefix, strlen(prefix)) == 0;
+}
+
+bool gd_ends_with(const char *text, const char *suffix) {
+    size_t tlen = strlen(text);
+    size_t slen = strlen(suffix);
+    return tlen >= slen && memcmp(text + tlen - slen, suffix, slen) == 0;
+}
+
+GdSpan gd_span_of(const char *text) {
+    GdSpan span = {.ptr = text, .len = strlen(text)};
+    return span;
+}
+
+GdSpan gd_span_trim(GdSpan span) {
+    while (span.len > 0 && gd_is_space(span.ptr[0])) {
+        span.ptr++;
+        span.len--;
+    }
+    while (span.len > 0 && gd_is_space(span.ptr[span.len - 1])) {
+        span.len--;
+    }
+    return span;
+}
+
+bool gd_span_is(GdSpan span, const char *text) {
+    return span.len == strlen(text) && memcmp(span.ptr, text, span.len) == 0;
+}
+
+bool gd_span_starts(GdSpan span, const char *text) {
+    size_t tlen = strlen(text);
+    return span.len >= tlen && memcmp(span.ptr, text, tlen) == 0;
+}
+
+size_t gd_find_word(GdSpan span, const char *word) {
+    size_t wlen = strlen(word);
+    for (size_t i = 0; i + wlen <= span.len; i++) {
+        if (span.ptr[i] != word[0]) {
+            continue;
+        }
+        bool before = i == 0 || !gd_is_word(span.ptr[i - 1]);
+        bool after = i + wlen == span.len || !gd_is_word(span.ptr[i + wlen]);
+        if (before && after && memcmp(span.ptr + i, word, wlen) == 0) {
+            return i;
+        }
+    }
+    return span.len;
+}
+
+size_t gd_find_text(GdSpan span, const char *needle) {
+    size_t nlen = strlen(needle);
+    for (size_t i = 0; i + nlen <= span.len; i++) {
+        if (span.ptr[i] == needle[0] && memcmp(span.ptr + i, needle, nlen) == 0) {
+            return i;
+        }
+    }
+    return span.len;
+}
+
+size_t gd_find_call(GdSpan span, const char *name) {
+    size_t wlen = strlen(name);
+    size_t from = 0;
+    while (from < span.len) {
+        GdSpan rest = {.ptr = span.ptr + from, .len = span.len - from};
+        size_t at = gd_find_word(rest, name);
+        if (at == rest.len) {
+            break;
+        }
+        size_t next = from + at + wlen;
+        while (next < span.len && (span.ptr[next] == ' ' || span.ptr[next] == '\t')) {
+            next++;
+        }
+        if (next < span.len && span.ptr[next] == '(') {
+            return from + at;
+        }
+        from += at + 1;
+    }
+    return span.len;
+}
+
+bool gd_next_line(const char *text, size_t len, size_t *pos, GdSpan *line) {
+    if (*pos >= len) {
+        return false;
+    }
+    size_t start = *pos;
+    size_t end = start;
+    while (end < len && text[end] != '\n') {
+        end++;
+    }
+    line->ptr = text + start;
+    line->len = end - start;
+    *pos = end < len ? end + 1 : len;
+    return true;
+}
+
+int gd_count_lines(const char *text, size_t len) {
+    int lines = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (text[i] == '\n') {
+            lines++;
+        }
+    }
+    if (len > 0 && text[len - 1] != '\n') {
+        lines++;
+    }
+    return lines;
+}
+
+GdLines gd_lines_build(const char *text, size_t len) {
+    GdLines lines = {.starts = nullptr, .count = 1};
+    for (size_t i = 0; i < len; i++) {
+        if (text[i] == '\n') {
+            lines.count++;
+        }
+    }
+    lines.starts = gd_xalloc(lines.count * sizeof(size_t));
+    lines.starts[0] = 0;
+    size_t at = 1;
+    for (size_t i = 0; i < len; i++) {
+        if (text[i] == '\n') {
+            lines.starts[at++] = i + 1;
+        }
+    }
+    return lines;
+}
+
+int gd_lines_of(const GdLines *lines, size_t offset) {
+    size_t low = 0;
+    size_t high = lines->count;
+    while (high - low > 1) {
+        size_t mid = low + (high - low) / 2;
+        if (lines->starts[mid] <= offset) {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    return (int)low + 1;
+}
+
+void gd_lines_free(GdLines *lines) {
+    free(lines->starts);
+    lines->starts = nullptr;
+    lines->count = 0;
+}
+
+bool gd_directive(GdSpan line, GdSpan *word, GdSpan *rest) {
+    line = gd_span_trim(line);
+    if (line.len == 0 || line.ptr[0] != '#') {
+        return false;
+    }
+    line = gd_span_trim((GdSpan){.ptr = line.ptr + 1, .len = line.len - 1});
+    size_t end = 0;
+    while (end < line.len && gd_is_word(line.ptr[end])) {
+        end++;
+    }
+    *word = (GdSpan){.ptr = line.ptr, .len = end};
+    *rest = gd_span_trim((GdSpan){.ptr = line.ptr + end, .len = line.len - end});
+    return true;
+}
+
+size_t gd_quote_end(const char *text, size_t len, size_t open, bool *closed) {
+    char quote = text[open];
+    size_t i = open + 1;
+    *closed = false;
+    while (i < len && text[i] != '\n') {
+        if (text[i] == '\\' && i + 1 < len) {
+            i += 2;
+        } else if (text[i] == quote) {
+            *closed = i > open + 1 || quote == '"';
+            return i + 1;
+        } else {
+            i++;
+        }
+    }
+    return i;
+}
+
+/** Tells whether a quote character at index i opens a literal and not a digit separator. */
+static bool gd_opens_literal(const char *text, size_t i) {
+    return text[i] == '"' || (text[i] == '\'' && (i == 0 || !gd_is_word(text[i - 1])));
+}
+
+/** Offset of the byte that follows the three bytes of an opening docblock mark. */
+enum { GD_EMPTY_BLOCK = 3 };
+
+/** Measures the comment that starts at index i, or reports that none starts there. */
+static bool gd_comment_at(const char *text, size_t len, size_t i, GdComment *out) {
+    if (text[i] != '/' || i + 1 >= len) {
+        return false;
+    }
+    size_t end = i + 2;
+    if (text[i + 1] == '/') {
+        while (end < len && text[end] != '\n') {
+            end++;
+        }
+        *out = (GdComment){.begin = i, .end = end, .block = false, .doc = false};
+        return true;
+    }
+    if (text[i + 1] != '*') {
+        return false;
+    }
+    while (end + 1 < len && !(text[end] == '*' && text[end + 1] == '/')) {
+        end++;
+    }
+    end = end + 1 < len ? end + 2 : len;
+    bool doc = i + 2 < len && text[i + 2] == '*' &&
+               !(i + GD_EMPTY_BLOCK < len && text[i + GD_EMPTY_BLOCK] == '/');
+    *out = (GdComment){.begin = i, .end = end, .block = true, .doc = doc};
+    return true;
+}
+
+bool gd_next_comment(const char *text, size_t len, size_t *pos, GdComment *out) {
+    size_t i = *pos;
+    while (i < len) {
+        if (gd_opens_literal(text, i)) {
+            bool closed = false;
+            size_t end = gd_quote_end(text, len, i, &closed);
+            i = closed ? end : i + 1;
+        } else if (gd_comment_at(text, len, i, out)) {
+            *pos = out->end;
+            return true;
+        } else {
+            i++;
+        }
+    }
+    *pos = len;
+    return false;
+}
+
+char *gd_strip_comments(const char *text, size_t len) {
+    char *code = gd_xalloc(len + 1);
+    memcpy(code, text, len);
+    code[len] = '\0';
+    size_t pos = 0;
+    GdComment comment;
+    while (gd_next_comment(text, len, &pos, &comment)) {
+        for (size_t i = comment.begin; i < comment.end; i++) {
+            if (code[i] != '\n') {
+                code[i] = ' ';
+            }
+        }
+    }
+    return code;
+}
+
+void gd_blank_literals(char *code, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        if (!gd_opens_literal(code, i)) {
+            i++;
+            continue;
+        }
+        bool closed = false;
+        size_t end = gd_quote_end(code, len, i, &closed);
+        if (!closed) {
+            i++;
+            continue;
+        }
+        memset(code + i + 1, ' ', end - i - 2);
+        i = end;
+    }
+}
+
+/** True when the line ends with a backslash once trailing blanks are ignored. */
+static bool gd_line_continues(GdSpan line) {
+    GdSpan trimmed = gd_span_trim(line);
+    return trimmed.len > 0 && trimmed.ptr[trimmed.len - 1] == '\\';
+}
+
+void gd_blank_preprocessor(char *code, size_t len) {
+    size_t pos = 0;
+    GdSpan line;
+    bool continued = false;
+    while (gd_next_line(code, len, &pos, &line)) {
+        GdSpan head = gd_span_trim(line);
+        bool directive = continued || (head.len > 0 && head.ptr[0] == '#');
+        continued = directive && gd_line_continues(line);
+        if (directive) {
+            memset(code + (line.ptr - code), ' ', line.len);
+        }
+    }
+}
+
+bool gd_next_string(const char *text, size_t len, size_t *pos, GdSpan *literal) {
+    size_t i = *pos;
+    while (i < len) {
+        if (!gd_opens_literal(text, i)) {
+            i++;
+            continue;
+        }
+        bool closed = false;
+        size_t end = gd_quote_end(text, len, i, &closed);
+        size_t start = i;
+        i = closed ? end : i + 1;
+        if (closed && text[start] == '"') {
+            *literal = (GdSpan){.ptr = text + start, .len = end - start};
+            *pos = end;
+            return true;
+        }
+    }
+    *pos = len;
+    return false;
+}
+
+/** True when a sign at index i continues an exponent such as 1e-5 inside a number token. */
+static bool gd_exponent_sign(GdSpan code, size_t start, size_t i) {
+    char ch = code.ptr[i];
+    if ((ch != '+' && ch != '-') || i <= start) {
+        return false;
+    }
+    return strchr("eEpP", code.ptr[i - 1]) != nullptr;
+}
+
+bool gd_next_number(GdSpan code, size_t *pos, GdSpan *token) {
+    for (size_t i = *pos; i < code.len; i++) {
+        bool boundary = i == 0 || (!gd_is_word(code.ptr[i - 1]) && code.ptr[i - 1] != '.');
+        if (!gd_is_digit(code.ptr[i]) || !boundary) {
+            continue;
+        }
+        size_t end = i;
+        while (end < code.len && (gd_is_word(code.ptr[end]) || code.ptr[end] == '.' ||
+                                  gd_exponent_sign(code, i, end))) {
+            end++;
+        }
+        token->ptr = code.ptr + i;
+        token->len = end - i;
+        *pos = end;
+        return true;
+    }
+    *pos = code.len;
+    return false;
+}
+
+char *gd_lower(const char *text, size_t len) {
+    char *copy = gd_xalloc(len + 1);
+    for (size_t i = 0; i < len; i++) {
+        char ch = text[i];
+        copy[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch - 'A' + 'a') : ch;
+    }
+    copy[len] = '\0';
+    return copy;
+}
+
+void gd_split_words(const char *text, GdVec *words) {
+    size_t len = strlen(text);
+    size_t i = 0;
+    while (i < len) {
+        while (i < len && gd_is_space(text[i])) {
+            i++;
+        }
+        size_t start = i;
+        while (i < len && !gd_is_space(text[i])) {
+            i++;
+        }
+        if (i > start) {
+            char *word = gd_xalloc(i - start + 1);
+            memcpy(word, text + start, i - start);
+            word[i - start] = '\0';
+            gd_list_add(words, word);
+            free(word);
+        }
+    }
+}

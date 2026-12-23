@@ -1,0 +1,101 @@
+#ifndef GD_TEXT_H
+#define GD_TEXT_H
+
+#include "gd_base.h"
+
+/** One comment found in C source: its byte range and whether it is a docblock. */
+typedef struct GdComment {
+    size_t begin;
+    size_t end;
+    bool block;
+    bool doc;
+} GdComment;
+
+/** Line start offsets of one text, so an offset maps to a line number in log time. */
+typedef struct GdLines {
+    size_t *starts;
+    size_t count;
+} GdLines;
+
+/** True for a letter, a digit or an underscore. */
+bool gd_is_word(char ch);
+
+/** True for a space, tab, newline or carriage return. */
+bool gd_is_space(char ch);
+
+/** True for a decimal digit. */
+bool gd_is_digit(char ch);
+
+/** True when the string begins with the prefix. */
+bool gd_starts_with(const char *text, const char *prefix);
+
+/** True when the string ends with the suffix. */
+bool gd_ends_with(const char *text, const char *suffix);
+
+/** Makes a span over a whole NUL terminated string. */
+GdSpan gd_span_of(const char *text);
+
+/** Drops leading and trailing white space from a span. */
+GdSpan gd_span_trim(GdSpan span);
+
+/** True when the span holds exactly this text. */
+bool gd_span_is(GdSpan span, const char *text);
+
+/** True when the span starts with this text. */
+bool gd_span_starts(GdSpan span, const char *text);
+
+/** Finds a whole word in a span and returns its offset, or the span length when absent. */
+size_t gd_find_word(GdSpan span, const char *word);
+
+/** Finds a piece of text anywhere in a span and returns its offset, or the span length. */
+size_t gd_find_text(GdSpan span, const char *needle);
+
+/** Finds a call of the named function, a word then optional blanks then an open paren. */
+size_t gd_find_call(GdSpan span, const char *name);
+
+/** Reads the next line of a text into line, without its newline, and moves pos past it. */
+bool gd_next_line(const char *text, size_t len, size_t *pos, GdSpan *line);
+
+/** Counts the lines of a text the way an editor does. */
+int gd_count_lines(const char *text, size_t len);
+
+/** Builds the line index of a text. */
+GdLines gd_lines_build(const char *text, size_t len);
+
+/** Returns the one based line number of a byte offset. */
+int gd_lines_of(const GdLines *lines, size_t offset);
+
+/** Frees a line index. */
+void gd_lines_free(GdLines *lines);
+
+/** Splits a preprocessor line into its directive word and the trimmed text after it. */
+bool gd_directive(GdSpan line, GdSpan *word, GdSpan *rest);
+
+/** Finds the next comment at or after pos, skipping string and character literals. */
+bool gd_next_comment(const char *text, size_t len, size_t *pos, GdComment *out);
+
+/** Returns a copy of the text where every comment is blanked and line numbers are kept. */
+char *gd_strip_comments(const char *text, size_t len);
+
+/** Blanks the inside of string and character literals in place, keeping the length. */
+void gd_blank_literals(char *code, size_t len);
+
+/** Blanks preprocessor directives and their continuation lines in place. */
+void gd_blank_preprocessor(char *code, size_t len);
+
+/** Finds the end of a quoted literal that opens at index open and reports if it closed. */
+size_t gd_quote_end(const char *text, size_t len, size_t open, bool *closed);
+
+/** Finds the next string literal at or after pos, quotes included, skipping character literals. */
+bool gd_next_string(const char *text, size_t len, size_t *pos, GdSpan *literal);
+
+/** Finds the next number token that starts on a token boundary and moves pos past it. */
+bool gd_next_number(GdSpan code, size_t *pos, GdSpan *token);
+
+/** Returns a lower case copy of the text. */
+char *gd_lower(const char *text, size_t len);
+
+/** Splits a text on white space and appends each word to the list. */
+void gd_split_words(const char *text, GdVec *words);
+
+#endif

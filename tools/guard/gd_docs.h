@@ -1,0 +1,66 @@
+#ifndef GD_DOCS_H
+#define GD_DOCS_H
+
+#include "gd_base.h"
+#include "gd_checks.h"
+
+/** What kind of declaration a docblock documents. */
+typedef enum GdSymKind { GD_SYM_FUNCTION, GD_SYM_TYPE, GD_SYM_ENUM, GD_SYM_TYPEDEF } GdSymKind;
+
+/** One documented symbol with the text of each of its docblock sections. */
+typedef struct GdDocSym {
+    char name[GD_NAME_CAP];
+    GdSymKind kind;
+    GdBuf summary;
+    GdBuf behavior;
+    GdBuf invariant;
+    GdBuf hazard;
+    int line;
+} GdDocSym;
+
+/** One documented unit: a source file, its paired header or a header alone. */
+typedef struct GdModDoc {
+    char stem[GD_NAME_CAP];
+    char root[GD_NAME_CAP];
+    char dir[GD_NAME_CAP];
+    char doc_rel[GD_PATH_CAP];
+    char module[GD_NAME_CAP];
+    char header[GD_PATH_CAP];
+    char source[GD_PATH_CAP];
+    GdBuf desc;
+    GdVec syms;
+    GdVec includes;
+} GdModDoc;
+
+/** Reads the module description and every documented symbol of one file. */
+void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms);
+
+/** Frees the buffers of one documented symbol. */
+void gd_docsym_free(GdDocSym *sym);
+
+/** Finds every documented unit of the tree, sorted by root, folder and name. */
+GdVec gd_discover_modules(const GdCtx *ctx);
+
+/** Frees every unit of a module list. */
+void gd_modules_free(GdVec *mods);
+
+/** Renders every generated page and index block of the modules into the tree. */
+void gd_docs_render(const GdCtx *ctx, const GdVec *mods, GdTree *out);
+
+/** Renders the module index block of the home page. */
+void gd_render_home_block(const GdVec *mods, GdBuf *out);
+
+/** Renders the module index block of the sidebar. */
+void gd_render_sidebar_block(const GdVec *mods, GdBuf *out);
+
+/** True when a path is a page of a generated mirror folder under the docs folder. */
+bool gd_docs_is_mirrored(const GdCtx *ctx, const char *path);
+
+/** Rewrites every generated page on disk and removes leftovers, returning pages written or minus
+ * one. */
+int gd_generate_docs(const GdCtx *ctx, const char *root);
+
+/** Replaces the text between two markers, returning false when a marker is missing. */
+bool gd_replace_block(const char *text, const char *replacement, GdBuf *out);
+
+#endif

@@ -1,0 +1,143 @@
+#include "gd_host.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "gd_paths.h"
+#include "gd_text.h"
+
+/** Largest file the loader reads, in bytes. */
+enum { GD_MAX_FILE_BYTES = 4 * 1024 * 1024, GD_DIR_MODE = 0755, GD_CHUNK_BYTES = 4096 };
+
+bool gd_host_read_file(const char *path, char **text, size_t *len) {
+    FILE *file = fopen(path, "rb");
+    if (file == nullptr) {
+        return false;
+    }
+    GdBuf buf = {.data = nullptr, .len = 0, .cap = 0};
+    char chunk[GD_CHUNK_BYTES];
+    while (feof(file) == 0 && ferror(file) == 0) {
+        size_t got = fread(chunk, 1, sizeof chunk, file);
+        gd_buf_add(&buf, chunk, got);
+    }
+    bool ok = ferror(file) == 0;
+    (void)fclose(file);
+    if (buf.data == nullptr) {
+        gd_buf_puts(&buf, "");
+    }
+    *text = buf.data;
+    *len = buf.len;
+    return ok;
+}
+
+/** True when a folder name is hidden from the loader: version control or a build folder. */
+static bool gd_skip_name(const char *name, const GdVec *skip) {
+    bool hidden = name[0] == '.' && strcmp(name, ".github") != 0;
+    return hidden || gd_starts_with(name, "build") ||
+           gd_starts_with(name, "cmake-build") || gd_list_has(skip, name);
+}
+
+/** Loads one regular file into the tree under its relative path. */
+static void gd_load_file(const char *abs, const char *rel, size_t size, GdTree *tree) {
+    char *text = nullptr;
+    size_t len = 0;
+    if (size <= GD_MAX_FILE_BYTES && gd_host_read_file(abs, &text, &len)) {
+        gd_tree_add(tree, rel, text, len);
+    }
+    free(text);
+}
+
+/** Walks one folder and everything below it. */
+static void gd_walk(const char *abs, const char *rel, const GdVec *skip, GdTree *tree) {
+    DIR *dir = opendir(abs);
+    if (dir == nullptr) {
+        return;
+    }
+    struct dirent *entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+        const char *name = entry->d_name;
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+            continue;
+        }
+        char child_abs[GD_PATH_CAP];
+        char child_rel[GD_PATH_CAP];
+        gd_join(abs, name, child_abs, sizeof child_abs);
+        gd_join(rel, name, child_rel, sizeof child_rel);
+        struct stat info;
+        if (lstat(child_abs, &info) != 0) {
+            continue;
+        }
+        if (S_ISDIR(info.st_mode) && !gd_skip_name(name, skip)) {
+            gd_walk(child_abs, child_rel, skip, tree);
+        } else if (S_ISREG(info.st_mode)) {
+            gd_load_file(child_abs, child_rel, (size_t)info.st_size, tree);
+        }
+    }
+    (void)closedir(dir);
+}
+
+bool gd_host_load_tree(const char *root, const GdVec *skip, GdTree *tree) {
+    struct stat info;
+    if (stat(root, &info) != 0 || !S_ISDIR(info.st_mode)) {
+        return false;
+    }
+    gd_walk(root, "", skip, tree);
+    gd_tree_sort(tree);
+    return true;
+}
+
+/** Creates every folder of a path, one level at a time. */
+static bool gd_make_dirs(const char *path) {
+    char partial[GD_PATH_CAP];
+    gd_copy(partial, sizeof partial, path);
+    for (size_t i = 1; partial[i] != '\0'; i++) {
+        if (partial[i] != '/') {
+            continue;
+        }
+        partial[i] = '\0';
+        if (mkdir(partial, GD_DIR_MODE) != 0 && errno != EEXIST) {
+            return false;
+        }
+        partial[i] = '/';
+    }
+    return true;
+}
+
+bool gd_host_write_file(const char *root, const char *rel, const char *text, size_t len) {
+    char path[GD_PATH_CAP];
+    gd_join(root, rel, path, sizeof path);
+    if (!gd_make_dirs(path)) {
+        return false;
+    }
+    FILE *file = fopen(path, "wb");
+    if (file == nullptr) {
+        return false;
+    }
+    bool ok = fwrite(text, 1, len, file) == len;
+    return fclose(file) == 0 && ok;
+}
+
+bool gd_host_remove_file(const char *root, const char *rel) {
+    char path[GD_PATH_CAP];
+    gd_join(root, rel, path, sizeof path);
+    if (remove(path) != 0) {
+        return false;
+    }
+    char dir[GD_PATH_CAP];
+    gd_dirname(rel, dir, sizeof dir);
+    while (dir[0] != '\0') {
+        gd_join(root, dir, path, sizeof path);
+        if (rmdir(path) != 0) {
+            break;
+        }
+        char parent[GD_PATH_CAP];
+        gd_dirname(dir, parent, sizeof parent);
+        gd_copy(dir, sizeof dir, parent);
+    }
+    return true;
+}

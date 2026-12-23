@@ -1,0 +1,209 @@
+#include "gd_config.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "gd_text.h"
+
+/** How a key stores its values. */
+typedef enum GdMode { GD_MODE_ONE, GD_MODE_WORDS, GD_MODE_RECORD } GdMode;
+
+/** One row of the key table: the spelling, the slot, the storage mode and whether it is required.
+ */
+typedef struct GdKeyInfo {
+    const char *name;
+    GdKey key;
+    GdMode mode;
+    bool required;
+} GdKeyInfo;
+
+/** Rule id used for every problem in the config file itself. */
+static const char *const GD_CONFIG_RULE = "config.invalid";
+
+static const GdKeyInfo GD_KEYS[] = {
+    {"root", GD_KEY_ROOT, GD_MODE_ONE, true},
+    {"profile", GD_KEY_PROFILE, GD_MODE_ONE, true},
+    {"boundary_marker", GD_KEY_BOUNDARY, GD_MODE_ONE, true},
+    {"baseline", GD_KEY_BASELINE, GD_MODE_ONE, true},
+    {"header_dirs", GD_KEY_HEADER_DIRS, GD_MODE_WORDS, false},
+    {"source_dirs", GD_KEY_SOURCE_DIRS, GD_MODE_WORDS, false},
+    {"suppress_dirs", GD_KEY_SUPPRESS_DIRS, GD_MODE_WORDS, false},
+    {"clean_dirs", GD_KEY_CLEAN_DIRS, GD_MODE_WORDS, true},
+    {"hygiene_dirs", GD_KEY_HYGIENE_DIRS, GD_MODE_WORDS, false},
+    {"hygiene_files", GD_KEY_HYGIENE_FILES, GD_MODE_WORDS, false},
+    {"docs_dir", GD_KEY_DOCS_DIR, GD_MODE_ONE, false},
+    {"include_root", GD_KEY_INCLUDE_ROOT, GD_MODE_ONE, false},
+    {"include_prefix", GD_KEY_INCLUDE_PREFIX, GD_MODE_ONE, false},
+    {"symbol_prefix", GD_KEY_SYMBOL_PREFIX, GD_MODE_ONE, false},
+    {"guard_prefix", GD_KEY_GUARD_PREFIX, GD_MODE_ONE, false},
+    {"cmake_file", GD_KEY_CMAKE_FILE, GD_MODE_ONE, false},
+    {"cmake_prefix", GD_KEY_CMAKE_PREFIX, GD_MODE_ONE, false},
+    {"os_allow", GD_KEY_OS_ALLOW, GD_MODE_WORDS, false},
+    {"stdio_allow", GD_KEY_STDIO_ALLOW, GD_MODE_WORDS, false},
+    {"env_allow", GD_KEY_ENV_ALLOW, GD_MODE_WORDS, false},
+    {"skip_dirs", GD_KEY_SKIP_DIRS, GD_MODE_WORDS, false},
+    {"game_names", GD_KEY_GAME_NAMES, GD_MODE_WORDS, false},
+    {"game_exempt", GD_KEY_GAME_EXEMPT, GD_MODE_WORDS, false},
+    {"banned_calls", GD_KEY_BANNED_CALLS, GD_MODE_WORDS, false},
+    {"stdio_calls", GD_KEY_STDIO_CALLS, GD_MODE_WORDS, false},
+    {"module", GD_KEY_MODULE, GD_MODE_RECORD, false},
+    {"header", GD_KEY_HEADER, GD_MODE_RECORD, false},
+    {"source", GD_KEY_SOURCE, GD_MODE_RECORD, false},
+    {"abi_include", GD_KEY_ABI_INCLUDE, GD_MODE_RECORD, false},
+    {"doc_pair", GD_KEY_DOC_PAIR, GD_MODE_RECORD, false},
+};
+
+/** Number of rows in the key table. */
+static const size_t GD_KEY_ROWS = sizeof GD_KEYS / sizeof GD_KEYS[0];
+
+/** Finds the table row that spells this key name, or null. */
+static const GdKeyInfo *gd_key_lookup(GdSpan name) {
+    for (size_t i = 0; i < GD_KEY_ROWS; i++) {
+        if (gd_span_is(name, GD_KEYS[i].name)) {
+            return &GD_KEYS[i];
+        }
+    }
+    return nullptr;
+}
+
+/** Stores one value according to the storage mode of its key. */
+static bool gd_store(GdConfig *cfg, const GdKeyInfo *info, GdSpan value) {
+    char *text = gd_xalloc(value.len + 1);
+    memcpy(text, value.ptr, value.len);
+    text[value.len] = '\0';
+    GdVec *list = &cfg->lists[info->key];
+    bool ok = true;
+    if (info->mode == GD_MODE_WORDS) {
+        gd_split_words(text, list);
+    } else if (info->mode == GD_MODE_RECORD || (list->count == 0 && value.len > 0)) {
+        gd_list_add(list, text);
+    } else {
+        ok = false;
+    }
+    free(text);
+    return ok;
+}
+
+/** Parses one non comment line of the form key = value. */
+static bool gd_parse_line(GdConfig *cfg, GdSpan line, int number, GdVec *out) {
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = number};
+    const char *eq = memchr(line.ptr, '=', line.len);
+    if (eq == nullptr) {
+        gd_report(out, site, "expected key = value");
+        return false;
+    }
+    GdSpan name = gd_span_trim((GdSpan){.ptr = line.ptr, .len = (size_t)(eq - line.ptr)});
+    GdSpan value =
+        gd_span_trim((GdSpan){.ptr = eq + 1, .len = line.len - (size_t)(eq - line.ptr) - 1});
+    const GdKeyInfo *info = gd_key_lookup(name);
+    if (info == nullptr) {
+        gd_report(out, site, "unknown key \"%.*s\"", (int)name.len, name.ptr);
+        return false;
+    }
+    if (!gd_store(cfg, info, value)) {
+        gd_report(out, site, "key %s needs exactly one value and may appear once", info->name);
+        return false;
+    }
+    return true;
+}
+
+/** A key that only makes sense when another key is present. */
+typedef struct GdNeed {
+    GdKey when;
+    GdKey need;
+} GdNeed;
+
+static const GdNeed GD_NEEDS[] = {
+    {GD_KEY_HEADER_DIRS, GD_KEY_GUARD_PREFIX}, {GD_KEY_SOURCE_DIRS, GD_KEY_SYMBOL_PREFIX},
+    {GD_KEY_MODULE, GD_KEY_INCLUDE_ROOT},      {GD_KEY_MODULE, GD_KEY_INCLUDE_PREFIX},
+    {GD_KEY_CMAKE_FILE, GD_KEY_CMAKE_PREFIX},  {GD_KEY_DOCS_DIR, GD_KEY_INCLUDE_ROOT},
+};
+
+/** Reports every key that its partner key needs but no line set. */
+static bool gd_check_needs(const GdConfig *cfg, GdVec *out) {
+    bool ok = true;
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    for (size_t i = 0; i < sizeof GD_NEEDS / sizeof GD_NEEDS[0]; i++) {
+        if (cfg->lists[GD_NEEDS[i].when].count > 0 && cfg->lists[GD_NEEDS[i].need].count == 0) {
+            gd_report(out, site, "a config with %s also needs %s", GD_KEYS[GD_NEEDS[i].when].name,
+                      GD_KEYS[GD_NEEDS[i].need].name);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+/** Reports every required key that no line set. */
+static bool gd_check_required(const GdConfig *cfg, GdVec *out) {
+    bool ok = gd_check_needs(cfg, out);
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    for (size_t i = 0; i < GD_KEY_ROWS; i++) {
+        if (GD_KEYS[i].required && cfg->lists[GD_KEYS[i].key].count == 0) {
+            gd_report(out, site, "missing required key %s", GD_KEYS[i].name);
+            ok = false;
+        }
+    }
+    const char *profile = gd_cfg_one(cfg, GD_KEY_PROFILE);
+    if (profile != nullptr && strcmp(profile, "c23") != 0 && strcmp(profile, "cpp") != 0) {
+        gd_report(out, site, "profile must be c23 or cpp, not %s", profile);
+        ok = false;
+    }
+    return ok;
+}
+
+bool gd_config_parse(GdConfig *cfg, const char *path, const char *text, GdVec *out) {
+    memset(cfg, 0, sizeof *cfg);
+    gd_copy(cfg->path, sizeof cfg->path, path);
+    for (size_t i = 0; i < GD_KEY_COUNT; i++) {
+        cfg->lists[i] = gd_list_make();
+    }
+    bool ok = true;
+    size_t pos = 0;
+    size_t len = strlen(text);
+    GdSpan line;
+    int number = 0;
+    while (gd_next_line(text, len, &pos, &line)) {
+        number++;
+        GdSpan body = gd_span_trim(line);
+        if (body.len == 0 || body.ptr[0] == '#') {
+            continue;
+        }
+        ok = gd_parse_line(cfg, body, number, out) && ok;
+    }
+    return gd_check_required(cfg, out) && ok;
+}
+
+void gd_config_free(GdConfig *cfg) {
+    for (size_t i = 0; i < GD_KEY_COUNT; i++) {
+        gd_list_free(&cfg->lists[i]);
+    }
+}
+
+const GdVec *gd_cfg_list(const GdConfig *cfg, GdKey key) {
+    return &cfg->lists[key];
+}
+
+const char *gd_cfg_one(const GdConfig *cfg, GdKey key) {
+    const GdVec *list = &cfg->lists[key];
+    return list->count > 0 ? gd_list_get(list, 0) : nullptr;
+}
+
+bool gd_cfg_pair(const GdConfig *cfg, GdKey key, const char *first, char *out, size_t cap) {
+    const GdVec *records = &cfg->lists[key];
+    bool found = false;
+    for (size_t i = 0; i < records->count && !found; i++) {
+        GdVec words = gd_list_make();
+        gd_split_words(gd_list_get(records, i), &words);
+        if (words.count >= 2 && strcmp(gd_list_get(&words, 0), first) == 0) {
+            gd_copy(out, cap, gd_list_get(&words, 1));
+            found = true;
+        }
+        gd_list_free(&words);
+    }
+    return found;
+}
+
+bool gd_cfg_cpp(const GdConfig *cfg) {
+    const char *profile = gd_cfg_one(cfg, GD_KEY_PROFILE);
+    return profile != nullptr && strcmp(profile, "cpp") == 0;
+}

@@ -1,0 +1,316 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include "gd_docs.h"
+#include "gd_paths.h"
+#include "gd_text.h"
+
+/** Widths of the docblock delimiters. */
+enum { GD_BLOCK_OPEN = 3, GD_BLOCK_CLOSE = 2 };
+
+/** The section of a docblock that the next plain line belongs to. */
+typedef enum GdSection {
+    GD_SEC_SUMMARY,
+    GD_SEC_BEHAVIOR,
+    GD_SEC_INVARIANT,
+    GD_SEC_HAZARD,
+    GD_SEC_OTHER
+} GdSection;
+
+/** The text of one docblock split into its sections. */
+typedef struct GdBlock {
+    GdBuf summary;
+    GdBuf behavior;
+    GdBuf invariant;
+    GdBuf hazard;
+    GdBuf module;
+    bool is_module;
+} GdBlock;
+
+/** Appends a piece of text to a buffer, separated from what is there by one blank. */
+static void gd_part_add(GdBuf *buf, GdSpan text) {
+    if (text.len == 0) {
+        return;
+    }
+    if (buf->len > 0) {
+        gd_buf_puts(buf, " ");
+    }
+    gd_buf_add(buf, text.ptr, text.len);
+}
+
+/** Reduces a docblock line to its text without the leading star. */
+static GdSpan gd_block_line(GdSpan line) {
+    line = gd_span_trim(line);
+    if (line.len > 0 && line.ptr[0] == '*') {
+        line.ptr++;
+        line.len--;
+    }
+    return gd_span_trim(line);
+}
+
+/** True when the line starts with the tag, and then gives the text after it. */
+static bool gd_tag_rest(GdSpan line, const char *tag, GdSpan *rest) {
+    if (!gd_span_starts(line, tag)) {
+        return false;
+    }
+    size_t len = strlen(tag);
+    *rest = gd_span_trim((GdSpan){.ptr = line.ptr + len, .len = line.len - len});
+    return true;
+}
+
+/** Picks the buffer of a section. */
+static GdBuf *gd_section_buf(GdBlock *blk, GdSection section) {
+    switch (section) {
+    case GD_SEC_SUMMARY:
+        return &blk->summary;
+    case GD_SEC_BEHAVIOR:
+        return &blk->behavior;
+    case GD_SEC_INVARIANT:
+        return &blk->invariant;
+    case GD_SEC_HAZARD:
+        return &blk->hazard;
+    case GD_SEC_OTHER:
+        break;
+    }
+    return nullptr;
+}
+
+/** Applies one tag line of a docblock and returns the section it switches to. */
+static GdSection gd_apply_tag(GdBlock *blk, GdSpan line) {
+    static const struct {
+        const char *tag;
+        GdSection section;
+    } tags[] = {{"@behavior", GD_SEC_BEHAVIOR},
+                {"@invariant", GD_SEC_INVARIANT},
+                {"@hazard", GD_SEC_HAZARD}};
+    GdSpan rest;
+    if (gd_tag_rest(line, "@module", &rest)) {
+        blk->is_module = true;
+        gd_part_add(&blk->module, rest);
+        return GD_SEC_OTHER;
+    }
+    for (size_t i = 0; i < sizeof tags / sizeof tags[0]; i++) {
+        if (gd_tag_rest(line, tags[i].tag, &rest)) {
+            gd_part_add(gd_section_buf(blk, tags[i].section), rest);
+            return tags[i].section;
+        }
+    }
+    return GD_SEC_OTHER;
+}
+
+/** Splits the interior of one docblock into its sections. */
+static void gd_block_read(const char *text, const GdComment *comment, GdBlock *blk) {
+    size_t len = comment->end - comment->begin;
+    if (len < GD_BLOCK_OPEN + GD_BLOCK_CLOSE) {
+        return;
+    }
+    const char *body = text + comment->begin + GD_BLOCK_OPEN;
+    size_t inner = len - GD_BLOCK_OPEN - GD_BLOCK_CLOSE;
+    GdSection section = GD_SEC_SUMMARY;
+    size_t pos = 0;
+    GdSpan raw;
+    while (gd_next_line(body, inner, &pos, &raw)) {
+        GdSpan line = gd_block_line(raw);
+        if (line.len == 0) {
+            continue;
+        }
+        if (line.ptr[0] == '@') {
+            section = gd_apply_tag(blk, line);
+            continue;
+        }
+        gd_part_add(&blk->module, line);
+        GdBuf *target = gd_section_buf(blk, section);
+        if (target != nullptr) {
+            gd_part_add(target, line);
+        }
+    }
+}
+
+/** Frees the buffers of a block. */
+static void gd_block_free(GdBlock *blk) {
+    gd_buf_free(&blk->summary);
+    gd_buf_free(&blk->behavior);
+    gd_buf_free(&blk->invariant);
+    gd_buf_free(&blk->hazard);
+    gd_buf_free(&blk->module);
+}
+
+/** Collects the declaration that follows a docblock, joined by blanks. */
+static void gd_decl_after(const char *text, size_t len, size_t from, GdBuf *decl) {
+    size_t pos = from;
+    GdSpan raw;
+    while (gd_next_line(text, len, &pos, &raw)) {
+        GdSpan line = gd_span_trim(raw);
+        if (line.len == 0) {
+            if (decl->len > 0) {
+                return;
+            }
+            continue;
+        }
+        gd_part_add(decl, line);
+        if (memchr(line.ptr, ';', line.len) != nullptr ||
+            memchr(line.ptr, '{', line.len) != nullptr ||
+            memchr(line.ptr, ')', line.len) != nullptr) {
+            return;
+        }
+    }
+}
+
+/** Reads the identifier that starts at pos in the span, returning an empty span when none does. */
+static GdSpan gd_ident_at(GdSpan text, size_t pos) {
+    size_t end = pos;
+    if (pos < text.len && gd_is_digit(text.ptr[pos])) {
+        return (GdSpan){.ptr = text.ptr + pos, .len = 0};
+    }
+    while (end < text.len && gd_is_word(text.ptr[end])) {
+        end++;
+    }
+    return (GdSpan){.ptr = text.ptr + pos, .len = end - pos};
+}
+
+/** Skips blanks from pos and returns the new position. */
+static size_t gd_blanks(GdSpan text, size_t pos) {
+    while (pos < text.len && gd_is_space(text.ptr[pos])) {
+        pos++;
+    }
+    return pos;
+}
+
+/** Reads a function pointer typedef name written as an open paren, a star and the name. */
+static bool gd_pointer_typedef(GdSpan decl, GdSpan *name) {
+    for (size_t i = 0; i < decl.len; i++) {
+        if (decl.ptr[i] != '(') {
+            continue;
+        }
+        size_t at = gd_blanks(decl, i + 1);
+        if (at < decl.len && decl.ptr[at] == '*') {
+            *name = gd_ident_at(decl, gd_blanks(decl, at + 1));
+            return name->len > 0;
+        }
+    }
+    return false;
+}
+
+/** Reads the identifier after a keyword word at the start of the span, or an empty span. */
+static GdSpan gd_after_keyword(GdSpan decl, const char *keyword) {
+    GdSpan word = gd_ident_at(decl, 0);
+    if (!gd_span_is(word, keyword)) {
+        return (GdSpan){.ptr = decl.ptr, .len = 0};
+    }
+    size_t at = gd_blanks(decl, word.len);
+    return at > word.len ? gd_ident_at(decl, at) : (GdSpan){.ptr = decl.ptr, .len = 0};
+}
+
+/** Finds the first identifier that is directly followed by an open paren. */
+static GdSpan gd_first_call_name(GdSpan decl) {
+    size_t i = 0;
+    while (i < decl.len) {
+        GdSpan word = gd_ident_at(decl, i);
+        if (word.len == 0) {
+            i++;
+            continue;
+        }
+        size_t at = gd_blanks(decl, i + word.len);
+        if (at < decl.len && decl.ptr[at] == '(') {
+            return word;
+        }
+        i += word.len;
+    }
+    return (GdSpan){.ptr = decl.ptr, .len = 0};
+}
+
+/** Names the type a declaration starting with enum or struct introduces, or returns false. */
+static bool gd_tagged_symbol(GdSpan decl, GdSpan *name, GdSymKind *kind) {
+    *name = gd_after_keyword(decl, "enum");
+    *kind = GD_SYM_ENUM;
+    if (name->len == 0) {
+        *name = gd_after_keyword(decl, "struct");
+        *kind = GD_SYM_TYPE;
+    }
+    return name->len > 0;
+}
+
+/** Names the type a typedef introduces, or returns false. */
+static bool gd_typedef_symbol(GdSpan decl, GdSpan *name, GdSymKind *kind) {
+    size_t skip = gd_blanks(decl, strlen("typedef"));
+    GdSpan rest = {.ptr = decl.ptr + skip, .len = decl.len - skip};
+    if (gd_tagged_symbol(rest, name, kind)) {
+        return true;
+    }
+    *kind = GD_SYM_TYPEDEF;
+    return gd_pointer_typedef(decl, name);
+}
+
+/** Names the symbol a declaration introduces and its kind, or returns false. */
+static bool gd_decl_symbol(GdSpan decl, GdSpan *name, GdSymKind *kind) {
+    if (decl.len == 0) {
+        return false;
+    }
+    if (gd_span_starts(decl, "typedef")) {
+        return gd_typedef_symbol(decl, name, kind);
+    }
+    if (memchr(decl.ptr, '(', decl.len) == nullptr && gd_tagged_symbol(decl, name, kind)) {
+        return true;
+    }
+    *kind = GD_SYM_FUNCTION;
+    *name = decl.ptr[0] != '#' ? gd_first_call_name(decl) : (GdSpan){.ptr = decl.ptr, .len = 0};
+    return name->len > 0;
+}
+
+/** Copies one text buffer, which may be empty, into another. */
+static void gd_buf_copy(GdBuf *dst, const GdBuf *src) {
+    if (src->len > 0) {
+        gd_buf_add(dst, src->data, src->len);
+    }
+}
+
+/** Stores the symbol a docblock documents, when its declaration names one. */
+static void gd_symbol_store(GdBlock *blk, GdSpan name, GdSymKind kind, int line, GdVec *syms) {
+    GdDocSym *sym = gd_vec_push(syms);
+    size_t n = name.len < sizeof sym->name - 1 ? name.len : sizeof sym->name - 1;
+    memcpy(sym->name, name.ptr, n);
+    sym->name[n] = '\0';
+    sym->kind = kind;
+    sym->line = line;
+    gd_buf_copy(&sym->summary, &blk->summary);
+    gd_buf_copy(&sym->behavior, &blk->behavior);
+    gd_buf_copy(&sym->invariant, &blk->invariant);
+    gd_buf_copy(&sym->hazard, &blk->hazard);
+}
+
+void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms) {
+    GdLines lines = gd_lines_build(file->text, file->len);
+    size_t pos = 0;
+    GdComment comment;
+    while (gd_next_comment(file->text, file->len, &pos, &comment)) {
+        if (!comment.doc) {
+            continue;
+        }
+        GdBlock blk;
+        memset(&blk, 0, sizeof blk);
+        gd_block_read(file->text, &comment, &blk);
+        if (blk.is_module) {
+            module_desc->len = 0;
+            gd_buf_copy(module_desc, &blk.module);
+        } else {
+            GdBuf decl = {.data = nullptr, .len = 0, .cap = 0};
+            gd_decl_after(file->text, file->len, comment.end, &decl);
+            GdSpan name;
+            GdSymKind kind;
+            if (decl.len > 0 &&
+                gd_decl_symbol((GdSpan){.ptr = decl.data, .len = decl.len}, &name, &kind)) {
+                gd_symbol_store(&blk, name, kind, gd_lines_of(&lines, comment.end), syms);
+            }
+            gd_buf_free(&decl);
+        }
+        gd_block_free(&blk);
+    }
+    gd_lines_free(&lines);
+}
+
+void gd_docsym_free(GdDocSym *sym) {
+    gd_buf_free(&sym->summary);
+    gd_buf_free(&sym->behavior);
+    gd_buf_free(&sym->invariant);
+    gd_buf_free(&sym->hazard);
+}

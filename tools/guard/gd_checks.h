@@ -1,0 +1,48 @@
+#ifndef GD_CHECKS_H
+#define GD_CHECKS_H
+
+#include "gd_base.h"
+#include "gd_config.h"
+
+/** The loaded tree and the config every check reads. */
+typedef struct GdCtx {
+    const GdTree *tree;
+    const GdConfig *cfg;
+} GdCtx;
+
+/** Counts the guard reports at the end of a run. */
+typedef struct GdStats {
+    size_t files_linted;
+    size_t functions_judged;
+    size_t modules;
+    size_t headers;
+} GdStats;
+
+/** Checks the module graph, the includes and the CMake links against the declared modules. */
+void gd_check_graph(const GdCtx *ctx, GdVec *out);
+
+/** Checks the C23 bans, the OS isolation, the size bounds and the symbol rules. */
+void gd_check_c23(const GdCtx *ctx, GdVec *out);
+
+/** Checks that every public header and function carries the required docblock tags. */
+void gd_check_docblocks(const GdCtx *ctx, GdVec *out);
+
+/** Checks the docs folder rules and the one to one parity with the sources. */
+void gd_check_docs(const GdCtx *ctx, GdVec *out);
+
+/** Checks that public files hold no internal token and no game name. */
+void gd_check_hygiene(const GdCtx *ctx, GdVec *out);
+
+/** Checks for bare rates, pixel sizes and aspects and returns how many files were scanned. */
+size_t gd_check_timing(const GdCtx *ctx, GdVec *out);
+
+/** Runs every check, applies the clean code baseline and fills the statistics. */
+void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats);
+
+/** Writes the baseline text that would allow the current clean code debt. */
+void gd_baseline_text(const GdCtx *ctx, GdBuf *text);
+
+/** Builds the expected generated documentation tree, updating index files that exist. */
+void gd_docs_expected(const GdCtx *ctx, GdTree *expected, GdVec *out);
+
+#endif

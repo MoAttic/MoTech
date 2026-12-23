@@ -1,0 +1,231 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include "gd_clean.h"
+#include "gd_fixture.h"
+
+/* A docblock with enough words to pass the intent rule. */
+#define DOC "/** Does a useful thing now. */\n"
+
+/* Runs every built in rule over one source and counts the findings of a rule id. */
+static int judged(const char *code, const char *declared, bool env_allowed, const char *rule) {
+    GdParsed parsed;
+    gd_parse(&parsed, "src/a.c", code, strlen(code));
+    GdVec names = gd_list_make();
+    if (declared != nullptr) {
+        gd_list_add(&names, declared);
+    }
+    GdCleanFile file = {.parsed = &parsed, .declared = &names, .env_allowed = env_allowed};
+    GdVec registry = gd_registry_default();
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    for (size_t i = 0; i < registry.count; i++) {
+        const GdRule *item = gd_vec_at(&registry, i);
+        item->judge(&file, &found);
+    }
+    int count = rule != nullptr ? fx_count(&found, rule) : (int)found.count;
+    gd_vec_free(&found);
+    gd_vec_free(&registry);
+    gd_list_free(&names);
+    gd_parsed_free(&parsed);
+    return count;
+}
+
+static void test_clean_function_passes_every_rule(void) {
+    CHECK_EQ(judged(DOC "int f(int a) {\n    return a;\n}\n", nullptr, false, nullptr), 0);
+}
+
+static void test_undocumented(void) {
+    CHECK_EQ(judged("int f(void) {\n    return 1;\n}\n", nullptr, false, "clean.undocumented"), 1);
+    CHECK_EQ(judged("struct S {\n    int a;\n};\n", nullptr, false, "clean.undocumented"), 1);
+    CHECK_EQ(judged("enum E : int {\n    A\n};\n", nullptr, false, "clean.undocumented"), 1);
+    CHECK_EQ(judged(DOC "struct S {\n    int a;\n};\n", nullptr, false, "clean.undocumented"), 0);
+    CHECK_EQ(judged("int f(void) {\n    return 1;\n}\n", "f", false, "clean.undocumented"), 0);
+}
+
+static void test_parameters_and_size(void) {
+    CHECK_EQ(judged(DOC "void f(int a, int b, int c, int d, int e) {\n}\n", nullptr, false,
+                    "clean.parameters"),
+             0);
+    CHECK_EQ(judged(DOC "void f(int a, int b, int c, int d, int e, int g) {\n}\n", nullptr, false,
+                    "clean.parameters"),
+             1);
+    char body[1024] = "";
+    test_append(body, sizeof body, DOC "void f(int a) {\n");
+    for (int i = 0; i < 59; i++) {
+        test_append(body, sizeof body, "    a++;\n");
+    }
+    test_append(body, sizeof body, "}\n");
+    CHECK_EQ(judged(body, nullptr, false, "clean.function-size"), 1);
+}
+
+static void test_complexity_nesting_and_cognitive(void) {
+    char code[2048] = DOC "void f(int a) {\n";
+    for (int i = 0; i < 15; i++) {
+        test_append(code, sizeof code, "    if (a == 7) {\n        a++;\n    }\n");
+    }
+    test_append(code, sizeof code, "}\n");
+    CHECK_EQ(judged(code, nullptr, false, "clean.function-complexity"), 1);
+    CHECK_EQ(judged(code, nullptr, false, "clean.cognitive-complexity"), 0);
+    const char *deep = DOC "void f(int a) {\nif (a) {\nif (a) {\nif (a) {\nif (a) {\nif (a) "
+                           "{\na++;\n}\n}\n}\n}\n}\n}\n";
+    CHECK_EQ(judged(deep, nullptr, false, "clean.function-complexity"), 1);
+    CHECK_EQ(judged(deep, nullptr, false, "clean.cognitive-complexity"), 0);
+    const char *tangled = DOC "void f(int a) {\nif (a) {\nif (a) {\nif (a) {\nif (a) {\nif (a) "
+                              "{\na++;\n}\n}\n}\n}\n}\nif (a) {\na++;\n}\n}\n";
+    CHECK_EQ(judged(tangled, nullptr, false, "clean.cognitive-complexity"), 1);
+    const char *chain = DOC "int f(int a, int b) {\n    return a && b || a && b || a;\n}\n";
+    CHECK_EQ(judged(chain, nullptr, false, "clean.cognitive-complexity"), 0);
+}
+
+static void test_repeated_literals(void) {
+    const char *three =
+        DOC "void f(void) {\n    g(\"hello\");\n    g(\"hello\");\n    g(\"hello\");\n}\n";
+    CHECK_EQ(judged(three, nullptr, false, "clean.repeated-literal"), 1);
+    const char *two = DOC "void f(void) {\n    g(\"hello\");\n    g(\"hello\");\n}\n";
+    CHECK_EQ(judged(two, nullptr, false, "clean.repeated-literal"), 0);
+    const char *tiny = DOC "void f(void) {\n    g(\"abc\");\n    g(\"abc\");\n    g(\"abc\");\n}\n";
+    CHECK_EQ(judged(tiny, nullptr, false, "clean.repeated-literal"), 0);
+}
+
+static void test_comments_and_literals_do_not_count(void) {
+    const char *code =
+        DOC "void f(void) {\n    g(\"if (a) { while && ||\");\n    /* if for while */\n}\n";
+    CHECK_EQ(judged(code, nullptr, false, nullptr), 0);
+}
+
+static void test_magic_numbers(void) {
+    CHECK_EQ(judged(DOC "int f(void) {\n    return 42;\n}\n", nullptr, false, "clean.magic-number"),
+             1);
+    CHECK_EQ(judged(DOC "int f(void) {\n    return 0 + 1 + 2 + 0.5f + 1.0 + 2.0f;\n}\n", nullptr,
+                    false, "clean.magic-number"),
+             0);
+    CHECK_EQ(judged("constexpr int LIMIT_MS = 42;\n", nullptr, false, "clean.magic-number"), 0);
+    CHECK_EQ(judged("enum { A = 5, B = 0x10 };\n", nullptr, false, "clean.magic-number"), 0);
+    CHECK_EQ(
+        judged("static const int TABLE[] = {3, 4, 5};\n", nullptr, false, "clean.magic-number"), 0);
+    CHECK_EQ(judged(DOC "void f(void) {\n    char t[8];\n    (void)t;\n}\n", nullptr, false,
+                    "clean.magic-number"),
+             1);
+    CHECK_EQ(judged(DOC "void f(void) {\n    g(\"42\"); /* 42 */\n}\n", nullptr, false,
+                    "clean.magic-number"),
+             0);
+}
+
+static void test_environment_reads(void) {
+    const char *code = DOC "char *f(void) {\n    return get"
+                           "env(\"HOME\");\n}\n";
+    CHECK_EQ(judged(code, nullptr, false, "clean.env-forbidden"), 1);
+    CHECK_EQ(judged(code, nullptr, true, "clean.env-forbidden"), 0);
+    CHECK_EQ(judged(DOC "void f(void) {\n    g(\"get"
+                        "env\");\n}\n",
+                    nullptr, false, "clean.env-forbidden"),
+             0);
+}
+
+static void test_commented_code(void) {
+    CHECK_EQ(judged("// x = 1;\nint y;\n", nullptr, false, "clean.commented-code"), 1);
+    CHECK_EQ(judged("/* a_call(1); */\nint y;\n", nullptr, false, "clean.commented-code"), 1);
+    CHECK_EQ(judged("/* Plain prose about the next line. */\nint y;\n", nullptr, false,
+                    "clean.commented-code"),
+             0);
+    CHECK_EQ(judged("/** Explains it with a sample x = 1; line. */\nint y;\n", nullptr, false,
+                    "clean.commented-code"),
+             0);
+}
+
+static void test_doc_signature(void) {
+    CHECK_EQ(
+        judged("/** Too short. */\nvoid f(void) {\n}\n", nullptr, false, "clean.doc-signature"), 1);
+    CHECK_EQ(judged("/** Read the file. */\nvoid read_the_file(void) {\n}\n", nullptr, false,
+                    "clean.doc-signature"),
+             1);
+    CHECK_EQ(judged("/** Reads the file from disk. */\nvoid read_the_file(void) {\n}\n", nullptr,
+                    false, "clean.doc-signature"),
+             0);
+    const char *bad = "/**\n * Adds two numbers together.\n * @param zzz the missing one.\n */\n"
+                      "int add(int a, int b) {\n    return a + b;\n}\n";
+    CHECK_EQ(judged(bad, nullptr, false, "clean.doc-signature"), 1);
+    const char *good = "/**\n * Adds two numbers together.\n * @param a the first one.\n */\n"
+                       "int add(int a, int b) {\n    return a + b;\n}\n";
+    CHECK_EQ(judged(good, nullptr, false, "clean.doc-signature"), 0);
+    CHECK_EQ(judged("/** A struct. */\nstruct S {\n    int a;\n};\n", nullptr, false,
+                    "clean.doc-signature"),
+             1);
+}
+
+static void test_registry_rejects_duplicates(void) {
+    GdVec registry = gd_registry_default();
+    CHECK(registry.count == 10);
+    CHECK(!gd_registry_add(&registry, "clean.function-size", gd_judge_function_size));
+    CHECK(gd_registry_add(&registry, "clean.custom", gd_judge_function_size));
+    gd_vec_free(&registry);
+}
+
+static GdFinding make_finding(const char *rule, const char *path) {
+    GdFinding item = {.line = 1};
+    gd_copy(item.rule, sizeof item.rule, rule);
+    gd_copy(item.path, sizeof item.path, path);
+    return item;
+}
+
+static void test_baseline_only_shrinks(void) {
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    *(GdFinding *)gd_vec_push(&found) = make_finding("clean.magic-number", "src/a.c");
+    GdVec allowed = gd_vec_make(sizeof(GdBaseEntry));
+    GdVec out = gd_vec_make(sizeof(GdFinding));
+    gd_baseline_apply(&found, &allowed, "base.txt", &out);
+    CHECK_EQ((int)out.count, 1);
+    GdBaseEntry *entry = gd_vec_push(&allowed);
+    gd_copy(entry->rule, sizeof entry->rule, "clean.magic-number");
+    gd_copy(entry->path, sizeof entry->path, "src/a.c");
+    entry->count = 1;
+    out.count = 0;
+    gd_baseline_apply(&found, &allowed, "base.txt", &out);
+    CHECK_EQ((int)out.count, 0);
+    entry->count = 2;
+    gd_baseline_apply(&found, &allowed, "base.txt", &out);
+    CHECK_EQ((int)out.count, 1);
+    CHECK_EQ(fx_count(&out, "clean.baseline-stale"), 1);
+    GdBuf text = {.data = nullptr, .len = 0, .cap = 0};
+    gd_baseline_render(&found, &text);
+    CHECK_STR(text.data, "clean.magic-number src/a.c 1\n");
+    gd_buf_free(&text);
+    gd_vec_free(&out);
+    gd_vec_free(&allowed);
+    gd_vec_free(&found);
+}
+
+static void test_baseline_file_through_checks(void) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "src/a.c", "int f(void) {\n    return 1;\n}\n");
+    fx_add(&tree, "base.txt", "clean.undocumented src/a.c 1\n");
+    GdVec found = fx_run(FX_CFG_BASE, &tree);
+    CHECK_EQ(fx_count_prefix(&found, "clean."), 0);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+    tree = gd_tree_make();
+    fx_add(&tree, "src/a.c", "int f(void) {\n    return 1;\n}\n");
+    fx_add(&tree, "base.txt", "clean.undocumented src/a.c 3\nnot a baseline line\n");
+    found = fx_run(FX_CFG_BASE, &tree);
+    CHECK_EQ(fx_count(&found, "clean.baseline-invalid"), 1);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+}
+
+int main(void) {
+    test_begin();
+    test_clean_function_passes_every_rule();
+    test_undocumented();
+    test_parameters_and_size();
+    test_complexity_nesting_and_cognitive();
+    test_repeated_literals();
+    test_comments_and_literals_do_not_count();
+    test_magic_numbers();
+    test_environment_reads();
+    test_commented_code();
+    test_doc_signature();
+    test_registry_rejects_duplicates();
+    test_baseline_only_shrinks();
+    test_baseline_file_through_checks();
+    return test_finish();
+}

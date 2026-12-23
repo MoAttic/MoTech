@@ -1,0 +1,140 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "gd_checks.h"
+#include "gd_docs.h"
+#include "gd_host.h"
+#include "gd_paths.h"
+
+/** Exit codes of the guard binary. */
+enum { GD_EXIT_OK = 0, GD_EXIT_FINDINGS = 1, GD_EXIT_USAGE = 2 };
+
+/** The three things the binary can do with a config. */
+typedef enum GdMode { GD_RUN_CHECK, GD_RUN_BASELINE, GD_RUN_GENERATE } GdMode;
+
+/** Prints every finding to standard error, one per line. */
+static void gd_print_findings(const GdVec *found) {
+    for (size_t i = 0; i < found->count; i++) {
+        const GdFinding *item = gd_vec_at(found, i);
+        if (item->line > 0) {
+            (void)fprintf(stderr, "%s:%d: %s: %s\n", item->path, item->line, item->rule,
+                          item->message);
+        } else {
+            (void)fprintf(stderr, "%s: %s: %s\n", item->path, item->rule, item->message);
+        }
+    }
+}
+
+/** Runs the checks and prints the result line. */
+static int gd_mode_check(const GdCtx *ctx) {
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    GdStats stats = {.files_linted = 0, .functions_judged = 0, .modules = 0, .headers = 0};
+    gd_check_all(ctx, &found, &stats);
+    int code = found.count > 0 ? GD_EXIT_FINDINGS : GD_EXIT_OK;
+    if (found.count > 0) {
+        gd_print_findings(&found);
+        (void)fprintf(stderr, "guard: %zu finding(s) failed\n", found.count);
+    } else {
+        (void)printf(
+            "guard: 0 findings (%zu files linted, %zu functions judged clean, %zu modules, "
+            "%zu public headers)\n",
+            stats.files_linted, stats.functions_judged, stats.modules, stats.headers);
+    }
+    gd_vec_free(&found);
+    return code;
+}
+
+/** Prints the baseline that would allow the current clean code debt. */
+static int gd_mode_baseline(const GdCtx *ctx) {
+    GdBuf text = {.data = nullptr, .len = 0, .cap = 0};
+    gd_baseline_text(ctx, &text);
+    if (text.len > 0) {
+        (void)fputs(text.data, stdout);
+    }
+    gd_buf_free(&text);
+    return GD_EXIT_OK;
+}
+
+/** Rewrites the generated documentation on disk. */
+static int gd_mode_generate(const GdCtx *ctx, const char *root) {
+    int written = gd_generate_docs(ctx, root);
+    if (written < 0) {
+        return GD_EXIT_FINDINGS;
+    }
+    (void)printf("guard: wrote %d generated pages\n", written);
+    return GD_EXIT_OK;
+}
+
+/** Runs the chosen mode over a loaded tree. */
+static int gd_dispatch(GdMode mode, const GdCtx *ctx, const char *root) {
+    if (mode == GD_RUN_BASELINE) {
+        return gd_mode_baseline(ctx);
+    }
+    if (mode == GD_RUN_GENERATE) {
+        return gd_mode_generate(ctx, root);
+    }
+    return gd_mode_check(ctx);
+}
+
+/** Loads the config file and the tree it names, then runs the mode. */
+static int gd_run(GdMode mode, const char *config_path) {
+    char *text = nullptr;
+    size_t len = 0;
+    if (!gd_host_read_file(config_path, &text, &len)) {
+        (void)fprintf(stderr, "guard: cannot read the config %s\n", config_path);
+        return GD_EXIT_USAGE;
+    }
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    GdConfig cfg;
+    int code = GD_EXIT_USAGE;
+    if (gd_config_parse(&cfg, config_path, text, &found)) {
+        char folder[GD_PATH_CAP];
+        char root[GD_PATH_CAP];
+        gd_dirname(config_path, folder, sizeof folder);
+        gd_join(folder, gd_cfg_one(&cfg, GD_KEY_ROOT), root, sizeof root);
+        GdTree tree = gd_tree_make();
+        if (gd_host_load_tree(root, gd_cfg_list(&cfg, GD_KEY_SKIP_DIRS), &tree)) {
+            GdCtx ctx = {.tree = &tree, .cfg = &cfg};
+            code = gd_dispatch(mode, &ctx, root);
+        } else {
+            (void)fprintf(stderr, "guard: the config root %s is not a folder\n", root);
+        }
+        gd_tree_free(&tree);
+    } else {
+        gd_print_findings(&found);
+    }
+    gd_config_free(&cfg);
+    gd_vec_free(&found);
+    free(text);
+    return code;
+}
+
+/** Reads the command line into a mode and a config path, or returns false on a usage error. */
+static bool gd_parse_args(int argc, char **argv, GdMode *mode, const char **config) {
+    *mode = GD_RUN_CHECK;
+    int next = 1;
+    if (argc > next && strcmp(argv[next], "--baseline") == 0) {
+        *mode = GD_RUN_BASELINE;
+        next++;
+    } else if (argc > next && strcmp(argv[next], "--generate-docs") == 0) {
+        *mode = GD_RUN_GENERATE;
+        next++;
+    }
+    if (argc != next + 1) {
+        return false;
+    }
+    *config = argv[next];
+    return true;
+}
+
+/** Starts the guard with one config file argument and an optional mode flag. */
+int main(int argc, char **argv) {
+    GdMode mode;
+    const char *config = nullptr;
+    if (!gd_parse_args(argc, argv, &mode, &config)) {
+        (void)fputs("usage: motech_guard [--baseline | --generate-docs] <config file>\n", stderr);
+        return GD_EXIT_USAGE;
+    }
+    return gd_run(mode, config);
+}

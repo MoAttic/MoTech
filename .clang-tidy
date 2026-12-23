@@ -14,7 +14,7 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/(include|src|tests)/.*'
+HeaderFilterRegex: '.*/(include|src|tests|tools)/.*'
 FormatStyle: file
 CheckOptions:
   # A positive literal such as the 16 in "x << 16" cannot set the sign bit by itself.
