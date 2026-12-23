@@ -1,0 +1,286 @@
+#include "motech/pointer.h"
+
+#include <math.h>
+
+/** Float rounding of a fitted edge, as a fraction of the fitted size, that still counts as inside. */
+constexpr float EDGE_SLACK = 1e-5f;
+
+/** Clamps a fraction into 0 to 1. */
+static float clamp_unit(float f) {
+    if (f < 0.0f) {
+        return 0.0f;
+    }
+    return f > 1.0f ? 1.0f : f;
+}
+
+/** True for a finite value above zero. */
+static bool positive(float v) {
+    return isfinite(v) && v > 0.0f;
+}
+
+/** True when both coordinates are finite. */
+static bool point_ok(MoTechPointerPoint p) {
+    return isfinite(p.x) && isfinite(p.y);
+}
+
+/** True when the box kind is one of the named kinds. */
+static bool kind_ok(MoTechPointerBoxKind kind) {
+    return (int)kind >= (int)MOTECH_POINTER_BUTTON && (int)kind <= (int)MOTECH_POINTER_TAB;
+}
+
+/** True when the point is inside the rectangle, left and top edge in, right and bottom edge out. */
+static bool contains(MoTechViewportRect r, MoTechPointerPoint p) {
+    return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+}
+
+/** True when the box is a slider with a finite track of positive size. */
+static bool track_ok(const MoTechPointerBox *box) {
+    return box->kind == MOTECH_POINTER_SLIDER && isfinite(box->track.x) && isfinite(box->track.y) &&
+           positive(box->track.w) && positive(box->track.h);
+}
+
+/** The level fraction of a point along a track, held to 0 to 1. */
+static float level_at(MoTechViewportRect track, MoTechPointerPoint p) {
+    return clamp_unit((p.x - track.x) / track.w);
+}
+
+/** Finds the first box with an id, or returns null. */
+static const MoTechPointerBox *find_id(const MoTechPointerBox *boxes, size_t count, uint32_t id) {
+    for (size_t i = 0; i < count; i++) {
+        if (boxes[i].id == id) {
+            return &boxes[i];
+        }
+    }
+    return nullptr;
+}
+
+int motech_pointer_state_init(MoTechPointerState *state) {
+    if (!state) {
+        return MOTECH_ERR_INVALID;
+    }
+    *state = (MoTechPointerState){0};
+    return MOTECH_OK;
+}
+
+int motech_pointer_map(MoTechPointerSurface surface, MoTechPointerPoint window,
+                       MoTechPointerPoint *out) {
+    if (!out || !point_ok(window) || !positive(surface.target_w) || !positive(surface.target_h)) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechViewportRect fit = {0, 0, 0, 0};
+    if (motech_viewport_fit(surface.window_w, surface.window_h, surface.target_w / surface.target_h,
+                            &fit) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    float u = (window.x - fit.x) / fit.w;
+    float v = (window.y - fit.y) / fit.h;
+    if (u < -EDGE_SLACK || u > 1.0f + EDGE_SLACK || v < -EDGE_SLACK || v > 1.0f + EDGE_SLACK) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    out->x = clamp_unit(u) * surface.target_w;
+    out->y = clamp_unit(v) * surface.target_h;
+    return MOTECH_OK;
+}
+
+int motech_pointer_hit(const MoTechPointerBox *boxes, size_t count, MoTechPointerPoint point,
+                       size_t *out) {
+    if ((!boxes && count > 0) || !out || !point_ok(point)) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool found = false;
+    size_t best = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (!kind_ok(boxes[i].kind)) {
+            return MOTECH_ERR_INVALID;
+        }
+        if (boxes[i].focusable && contains(boxes[i].rect, point)) {
+            found = true;
+            best = i;
+        }
+    }
+    if (!found) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    *out = best;
+    return MOTECH_OK;
+}
+
+/** One step in flight: the state, the boxes, the event and the gesture being built. */
+typedef struct Step {
+    MoTechPointerState *state;
+    const MoTechPointerBox *boxes;
+    size_t count;
+    const MoTechPointerEvent *event;
+    MoTechPointerGesture gesture;
+} Step;
+
+/** Finds the box under the event point. Returns null when none, with the status in rc. */
+static const MoTechPointerBox *box_under(const Step *s, int *rc) {
+    size_t at = 0;
+    *rc = motech_pointer_hit(s->boxes, s->count, s->event->point, &at);
+    if (*rc != MOTECH_OK) {
+        return nullptr;
+    }
+    return &s->boxes[at];
+}
+
+/** A miss is a quiet no gesture, any other refusal passes through. */
+static int quiet_miss(int rc) {
+    return rc == MOTECH_ERR_NOT_FOUND ? MOTECH_OK : rc;
+}
+
+/** A press on a slider: on its track it sets the level and starts a drag. */
+static int press_slider(Step *s, const MoTechPointerBox *box) {
+    if (!track_ok(box)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (contains(box->track, s->event->point)) {
+        s->state->dragging = true;
+        s->state->press_id = box->id;
+        s->gesture = (MoTechPointerGesture){MOTECH_GESTURE_SET_LEVEL, box->id,
+                                            level_at(box->track, s->event->point), 0};
+    }
+    return MOTECH_OK;
+}
+
+/** A press: slider level, stepper or tab turn, or the start of a button press. */
+static int on_press(Step *s) {
+    s->state->pressed = false;
+    s->state->dragging = false;
+    if (s->event->button != MOTECH_POINTER_PRIMARY) {
+        return MOTECH_OK;
+    }
+    int rc = MOTECH_OK;
+    const MoTechPointerBox *box = box_under(s, &rc);
+    if (!box) {
+        return quiet_miss(rc);
+    }
+    switch (box->kind) {
+    case MOTECH_POINTER_SLIDER:
+        return press_slider(s, box);
+    case MOTECH_POINTER_STEPPER:
+    case MOTECH_POINTER_TAB: {
+        bool left = s->event->point.x < box->rect.x + box->rect.w * 0.5f;
+        s->gesture = (MoTechPointerGesture){MOTECH_GESTURE_TURN, box->id, 0.0f, left ? -1 : 1};
+        return MOTECH_OK;
+    }
+    case MOTECH_POINTER_BUTTON:
+    default:
+        s->state->pressed = true;
+        s->state->press_id = box->id;
+        return MOTECH_OK;
+    }
+}
+
+/** A move while a slider is dragged: sets the level from the point. */
+static int on_drag(Step *s) {
+    const MoTechPointerBox *box = find_id(s->boxes, s->count, s->state->press_id);
+    if (!box) {
+        s->state->dragging = false;
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (!track_ok(box)) {
+        return MOTECH_ERR_INVALID;
+    }
+    s->gesture = (MoTechPointerGesture){MOTECH_GESTURE_SET_LEVEL, box->id,
+                                        level_at(box->track, s->event->point), 0};
+    return MOTECH_OK;
+}
+
+/** A move: drags a slider or hovers the box under the pointer. */
+static int on_move(Step *s) {
+    if (s->state->dragging) {
+        return on_drag(s);
+    }
+    int rc = MOTECH_OK;
+    const MoTechPointerBox *box = box_under(s, &rc);
+    if (!box) {
+        return quiet_miss(rc);
+    }
+    s->gesture = (MoTechPointerGesture){MOTECH_GESTURE_HOVER, box->id, 0.0f, 0};
+    return MOTECH_OK;
+}
+
+/** A release: ends a drag and activates a button released on the box it was pressed on. */
+static int on_release(Step *s) {
+    if (s->event->button != MOTECH_POINTER_PRIMARY) {
+        return MOTECH_OK;
+    }
+    bool was_pressed = s->state->pressed;
+    uint32_t id = s->state->press_id;
+    s->state->pressed = false;
+    s->state->dragging = false;
+    if (!was_pressed) {
+        return MOTECH_OK;
+    }
+    int rc = MOTECH_OK;
+    const MoTechPointerBox *box = box_under(s, &rc);
+    if (!box) {
+        return quiet_miss(rc);
+    }
+    if (box->id == id) {
+        s->gesture = (MoTechPointerGesture){MOTECH_GESTURE_ACTIVATE, id, 0.0f, 0};
+    }
+    return MOTECH_OK;
+}
+
+/** A wheel: turns the box under the pointer by the sign of the wheel. */
+static int on_wheel(Step *s) {
+    int rc = MOTECH_OK;
+    const MoTechPointerBox *box = box_under(s, &rc);
+    if (!box) {
+        return quiet_miss(rc);
+    }
+    s->gesture = (MoTechPointerGesture){MOTECH_GESTURE_WHEEL_TURN, box->id, 0.0f,
+                                        s->event->wheel < 0 ? -1 : 1};
+    return MOTECH_OK;
+}
+
+/** Routes the event to the handler of its kind. */
+static int dispatch(Step *s) {
+    switch (s->event->kind) {
+    case MOTECH_POINTER_MOVE:
+        return on_move(s);
+    case MOTECH_POINTER_PRESS:
+        return on_press(s);
+    case MOTECH_POINTER_RELEASE:
+        return on_release(s);
+    case MOTECH_POINTER_WHEEL:
+        return on_wheel(s);
+    case MOTECH_POINTER_BACK:
+        s->gesture = (MoTechPointerGesture){MOTECH_GESTURE_BACK, 0, 0.0f, 0};
+        return MOTECH_OK;
+    default:
+        return MOTECH_ERR_INVALID;
+    }
+}
+
+/** True when the event has a serial, known kind and button, a finite point and a wheel when due. */
+static bool event_ok(const MoTechPointerEvent *e) {
+    bool kind = (int)e->kind >= (int)MOTECH_POINTER_MOVE && (int)e->kind <= (int)MOTECH_POINTER_BACK;
+    bool button = (int)e->button >= (int)MOTECH_POINTER_PRIMARY &&
+                  (int)e->button <= (int)MOTECH_POINTER_MIDDLE;
+    bool point = e->kind == MOTECH_POINTER_BACK || point_ok(e->point);
+    bool wheel = e->kind != MOTECH_POINTER_WHEEL || e->wheel != 0;
+    return e->serial != 0 && kind && button && point && wheel;
+}
+
+int motech_pointer_step(MoTechPointerState *state, const MoTechPointerBox *boxes, size_t count,
+                        const MoTechPointerEvent *event, MoTechPointerGesture *out) {
+    if (!state || (!boxes && count > 0) || !event || !out || !event_ok(event)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (event->serial <= state->last_serial) {
+        return MOTECH_ERR_EXISTS;
+    }
+    Step s = {state, boxes, count, event, {MOTECH_GESTURE_NONE, 0, 0.0f, 0}};
+    int rc = dispatch(&s);
+    if (rc == MOTECH_ERR_INVALID) {
+        return rc;
+    }
+    state->last_serial = event->serial;
+    if (rc == MOTECH_OK) {
+        *out = s.gesture;
+    }
+    return rc;
+}
