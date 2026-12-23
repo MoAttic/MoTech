@@ -1,0 +1,13 @@
+repository MoTech
+file .github/workflows/ci.yml
+block CiHead
+  name ci
+block Hygiene
+block Guardrails
+block ClangSanitize
+block ClangTidy
+block GccBuild
+block ClangFormat
+file .github/workflows/wiki-sync.yml
+block WikiHead
+block WikiSync

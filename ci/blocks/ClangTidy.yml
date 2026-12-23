@@ -1,0 +1,21 @@
+# ClangTidy: clang-tidy-23 on forky over every C file with warnings as errors.
+  clang-tidy:
+    name: clang-tidy bugprone analyzer cert portability
+    runs-on: ubuntu-latest
+    container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 clang-tidy-23 findutils
+      - name: Configure
+        env:
+          CC: clang-23
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: clang-tidy with warnings as errors
+        run: find src tests tools -name '*.c' | sort | xargs clang-tidy-23 -p build --quiet

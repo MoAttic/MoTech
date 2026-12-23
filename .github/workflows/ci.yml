@@ -1,22 +1,62 @@
+# ci-blocks: generator MoTech ci/render@a4de5e81480c  assembly ci/Assembly@5fa3530abdcf
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@430f55bf8727 Guardrails@ba545f3fc932 ClangSanitize@dbc4baf345b6 ClangTidy@19bd17306d64 GccBuild@1495240fffbb ClangFormat@fd8545896076
+# ci-blocks: body sha256 6cd0cde42197  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 # Pure ISO C23 with strict safety warnings, module guardrails, and sub 100 ms tests.
-# Every job runs in a Debian container, never on a bare runner image.
+# Every job runs in a pinned Debian container, never on a bare runner image.
 jobs:
+  hygiene:
+    name: Rendered workflow provenance
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Every rendered workflow carries its header and its body hash
+        run: |
+          set -eu
+          status=0
+          for file in $(git ls-files '.github/workflows/*.yml'); do
+            want=$(sed -n '3p' "$file" | sed -n 's/^# ci-blocks: body sha256 \([0-9a-f]\{12\}\)  edit ci\/Assembly or the block, never this file$/\1/p')
+            got=$(tail -n +4 "$file" | sha256sum | cut -c1-12)
+            if [ -z "$want" ]; then
+              echo "$file: no ci-blocks header, render it with sh ci/render" >&2
+              status=1
+            elif [ "$want" != "$got" ]; then
+              echo "$file: body sha256 $got differs from the header $want, edit ci/Assembly or the block and re-render" >&2
+              status=1
+            fi
+          done
+          exit $status
+      - name: Rendering again changes nothing
+        run: sh ci/render --check
   guardrails:
     name: C23 guardrails, module DAG, hygiene, docs parity, clean code
     runs-on: ubuntu-latest
-    container: debian:trixie
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
-      - name: Install toolchain
+      - name: Install git
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates gcc-14 libc6-dev
+          apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev
       - name: Configure ISO C23
         env:
           CC: gcc-14
@@ -25,17 +65,20 @@ jobs:
         run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_docs
       - name: Run the guard unit tests and the real guard through CTest
         run: ctest --test-dir build --output-on-failure --no-tests=error -R guard
-
   clang-sanitize:
     name: Clang 23 C23 with ASan UBSan LSan
     runs-on: ubuntu-latest
-    container: debian:forky
+    container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
     steps:
-      - name: Install toolchain
+      - name: Install git
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates clang-23 libclang-rt-23-dev
+          apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 libclang-rt-23-dev
       - name: Configure ISO C23 with sanitizers
         env:
           CC: clang-23
@@ -48,34 +91,40 @@ jobs:
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
           ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="motech_guard"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
-
   clang-tidy:
     name: clang-tidy bugprone analyzer cert portability
     runs-on: ubuntu-latest
-    container: debian:forky
+    container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
     steps:
-      - name: Install toolchain
+      - name: Install git
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates clang-23 clang-tidy-23 findutils
+          apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 clang-tidy-23 findutils
       - name: Configure
         env:
           CC: clang-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - name: clang-tidy with warnings as errors
         run: find src tests tools -name '*.c' | sort | xargs clang-tidy-23 -p build --quiet
-
   gcc:
     name: GCC 14 C23
     runs-on: ubuntu-latest
-    container: debian:trixie
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
-      - name: Install toolchain
+      - name: Install git
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake ninja-build git ca-certificates gcc-14 libc6-dev
+          apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev
       - name: Configure ISO C23
         env:
           CC: gcc-14
@@ -88,16 +137,19 @@ jobs:
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
           ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="motech_guard"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
-
   format:
     name: clang-format 23
     runs-on: ubuntu-latest
-    container: debian:forky
+    container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
     steps:
-      - name: Install clang-format
+      - name: Install git
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends clang-format-23 git ca-certificates findutils
+          apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install clang-format
+        run: apt-get install -y --no-install-recommends clang-format-23 findutils
       - name: clang-format --dry-run --Werror
         run: find include src tests tools -name '*.c' -o -name '*.h' | sort | xargs clang-format-23 --dry-run --Werror

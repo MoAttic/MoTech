@@ -1,0 +1,23 @@
+# Guardrails: gcc-14 on trixie builds motech_guard and its unit tests, then runs the guard through CTest.
+  guardrails:
+    name: C23 guardrails, module DAG, hygiene, docs parity, clean code
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev
+      - name: Configure ISO C23
+        env:
+          CC: gcc-14
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build motech_guard and its unit tests
+        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_docs
+      - name: Run the guard unit tests and the real guard through CTest
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R guard

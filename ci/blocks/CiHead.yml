@@ -1,0 +1,14 @@
+# CiHead: name, triggers and read only permissions of the main workflow, and the start of its jobs.
+# input: name
+name: {{name}}
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# Pure ISO C23 with strict safety warnings, module guardrails, and sub 100 ms tests.
+# Every job runs in a pinned Debian container, never on a bare runner image.
+jobs:

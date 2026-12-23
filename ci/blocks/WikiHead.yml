@@ -1,0 +1,23 @@
+# WikiHead: the wiki mirror workflow name, triggers, permissions and concurrency, and the start of its jobs.
+name: Wiki Sync
+
+# Mirrors the tracked docs/ folder to the GitHub Wiki. Nested code docs keep
+# exact casing via collision-free flat wiki slugs while preserving the nested
+# folder hierarchy in Home.md and _Sidebar.md. The mirror is plain POSIX sh and awk.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/wiki-sync.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki-sync
+  cancel-in-progress: false
+
+jobs:

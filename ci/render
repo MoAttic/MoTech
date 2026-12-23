@@ -1,0 +1,270 @@
+# ci/render: renders the workflow files named by ci/Assembly from ci/blocks.
+#
+#   sh ci/render           render every file of the assembly in place
+#   sh ci/render --check   render into a scratch folder, compare each file with the
+#                          tracked one and list stray files under the workflow folders
+#
+# POSIX sh, awk, sha256sum, cmp and mktemp only. No network, no git, no Python.
+# Every refusal prints "ci/render: <reason>" and exits 1.
+
+set -eu
+
+cd "$(dirname "$0")/.."
+
+fail() {
+  echo "ci/render: $*" >&2
+  exit 1
+}
+
+mode=render
+case $# in
+  0) ;;
+  1)
+    [ "$1" = "--check" ] || fail "unknown argument $1, the only option is --check"
+    mode=check
+    ;;
+  *) fail "at most one argument is accepted, --check" ;;
+esac
+
+[ -f ci/Assembly ] || fail "ci/Assembly is missing"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+
+hash12() {
+  sha256sum "$1" | cut -c1-12
+}
+
+# Reads ci/Assembly and prints one plan line per statement: R repo, F path, B block, I name TAB value.
+assembly_awk='
+function refuse(reason) {
+  print "ci/render: ci/Assembly line " NR ": " reason > "/dev/stderr"
+  failed = 1
+  exit 1
+}
+function trim(text) {
+  sub(/^[ \t]+/, "", text)
+  sub(/[ \t]+$/, "", text)
+  return text
+}
+function closefile() {
+  if (infile && blocks == 0) refuse("file " path " has no block")
+}
+{
+  line = $0
+  sub(/\r$/, "", line)
+  if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) next
+  if (line ~ /^[ \t]/) {
+    text = trim(line)
+    if (!inblock) refuse("input line outside a block")
+    split(text, part, /[ \t]+/)
+    name = part[1]
+    if (name !~ /^[a-z][a-z0-9_]*$/) refuse("input name " name " is not [a-z][a-z0-9_]*")
+    value = trim(substr(text, length(name) + 1))
+    if (value == "") refuse("input " name " has no value")
+    if (name in seen) refuse("input " name " is set twice in block " blockname)
+    seen[name] = 1
+    print "I " name "\t" value
+    next
+  }
+  split(line, part, / /)
+  word = part[1]
+  rest = substr(line, length(word) + 2)
+  if (word == "repository") {
+    if (repo != "" || infile) refuse("repository must be the first statement and appear once")
+    if (rest !~ /^[A-Za-z0-9]+$/) refuse("repository name " rest " is not letters and digits")
+    repo = rest
+    print "R " rest
+  } else if (word == "file") {
+    if (repo == "") refuse("file before repository")
+    closefile()
+    if (rest !~ /^\.github\/workflows\/[A-Za-z0-9._-]+\.yml$/) refuse("path " rest " is not a .yml under .github/workflows")
+    if (rest in paths) refuse("duplicate path " rest)
+    paths[rest] = 1
+    path = rest
+    infile = 1
+    blocks = 0
+    inblock = 0
+    print "F " rest
+  } else if (word == "block") {
+    if (!infile) refuse("block before file")
+    if (rest !~ /^[A-Za-z][A-Za-z0-9]*$/) refuse("block name " rest " is not [A-Za-z][A-Za-z0-9]*")
+    blocks++
+    inblock = 1
+    blockname = rest
+    delete seen
+    print "B " rest
+  } else {
+    refuse("unknown statement " line)
+  }
+}
+END {
+  if (failed) exit 1
+  if (repo == "") { print "ci/render: ci/Assembly has no repository statement" > "/dev/stderr"; exit 1 }
+  if (!infile) { print "ci/render: ci/Assembly names no file" > "/dev/stderr"; exit 1 }
+  if (blocks == 0) { print "ci/render: file " path " has no block" > "/dev/stderr"; exit 1 }
+}
+'
+
+# Renders one block. Input file first (name TAB value, after one sentinel line), then the block file.
+block_awk='
+function refuse(reason) {
+  print "ci/render: block " block ": " reason > "/dev/stderr"
+  failed = 1
+  exit 1
+}
+function trim(text) {
+  sub(/^[ \t]+/, "", text)
+  sub(/[ \t]+$/, "", text)
+  return text
+}
+function setvalue(name, value) {
+  if (index(value, "{{") > 0) refuse("input " name " holds {{")
+  val[name] = value
+}
+FILENAME == inputs {
+  if (FNR == 1) next
+  tab = index($0, "\t")
+  given[substr($0, 1, tab - 1)] = substr($0, tab + 1)
+  next
+}
+{
+  if (!bodystarted && substr($0, 1, 1) == "#") {
+    docs++
+    if ($0 ~ /^# input:/) {
+      spec = trim(substr($0, 10))
+      eq = index(spec, " = ")
+      if (eq > 0) { name = substr(spec, 1, eq - 1); dflt = trim(substr(spec, eq + 3)); hasdefault = 1 }
+      else { name = spec; dflt = ""; hasdefault = 0 }
+      if (name !~ /^[a-z][a-z0-9_]*$/) refuse("malformed input declaration " $0)
+      if (name in declared) refuse("input " name " is declared twice")
+      if (hasdefault && dflt == "") refuse("input " name " has an empty default")
+      declared[name] = 1
+      if (hasdefault) { setvalue(name, dflt); hasval[name] = 1 }
+    }
+    next
+  }
+  if (!bodystarted) {
+    if (docs == 0) refuse("no document line at the top")
+    for (name in given) {
+      if (!(name in declared)) refuse("input " name " is not declared")
+      setvalue(name, given[name])
+      hasval[name] = 1
+    }
+    for (name in declared) if (!(name in hasval)) refuse("required input " name " is missing")
+    bodystarted = 1
+  }
+  rest = $0
+  out = ""
+  while ((at = index(rest, "{{")) > 0) {
+    if (at > 1 && substr(rest, at - 1, 1) == "$") {
+      out = out substr(rest, 1, at + 1)
+      rest = substr(rest, at + 2)
+      continue
+    }
+    close_at = index(rest, "}}")
+    name = ""
+    if (close_at > at) name = substr(rest, at + 2, close_at - at - 2)
+    if (name !~ /^[a-z][a-z0-9_]*$/) refuse("stray {{ on body line " ++lines0 ": " $0)
+    if (!(name in declared)) refuse("placeholder {{" name "}} has no declared input")
+    used[name] = 1
+    out = out substr(rest, 1, at - 1) val[name]
+    rest = substr(rest, close_at + 2)
+  }
+  print out rest
+  body++
+}
+END {
+  if (failed) exit 1
+  if (docs == 0) { print "ci/render: block " block ": no document line at the top" > "/dev/stderr"; exit 1 }
+  if (body == 0) { print "ci/render: block " block ": empty body" > "/dev/stderr"; exit 1 }
+  for (name in declared) if (!(name in used)) { print "ci/render: block " block ": input " name " is declared and never used" > "/dev/stderr"; exit 1 }
+}
+'
+
+awk "$assembly_awk" ci/Assembly > "$work/plan" || exit 1
+
+if [ "$mode" = check ]; then
+  out="$work/out"
+else
+  out="."
+fi
+mkdir -p "$out"
+: > "$work/names"
+
+repo=
+cur=
+count=0
+blocks=
+
+flush() {
+  [ -n "$cur" ] || return 0
+  : > "$work/body"
+  list=
+  for entry in $blocks; do
+    n=${entry%%:*}
+    name=${entry#*:}
+    src="ci/blocks/$name.yml"
+    [ -f "$src" ] || fail "file $cur: unknown block $name, $src does not exist"
+    awk -v block="$name" -v inputs="$work/in.$n" "$block_awk" "$work/in.$n" "$src" >> "$work/body" || exit 1
+    list="$list $name@$(hash12 "$src")"
+  done
+  gen=$(hash12 ci/render)
+  asm=$(hash12 ci/Assembly)
+  bodyhash=$(hash12 "$work/body")
+  mkdir -p "$out/$(dirname "$cur")"
+  {
+    printf '# ci-blocks: generator %s ci/render@%s  assembly ci/Assembly@%s\n' "$repo" "$gen" "$asm"
+    printf '# ci-blocks: blocks%s\n' "$list"
+    printf '# ci-blocks: body sha256 %s  edit ci/Assembly or the block, never this file\n' "$bodyhash"
+    cat "$work/body"
+  } > "$out/$cur"
+  printf '%s\n' "$cur" >> "$work/names"
+  cur=
+  blocks=
+}
+
+while IFS= read -r line; do
+  kind=${line%% *}
+  rest=${line#* }
+  case $kind in
+    R) repo=$rest ;;
+    F)
+      flush
+      cur=$rest
+      ;;
+    B)
+      count=$((count + 1))
+      printf -- '-\t-\n' > "$work/in.$count"
+      blocks="$blocks $count:$rest"
+      ;;
+    I) printf '%s\n' "$rest" >> "$work/in.$count" ;;
+  esac
+done < "$work/plan"
+flush
+
+if [ "$mode" = render ]; then
+  exit 0
+fi
+
+bad=0
+while IFS= read -r path; do
+  if [ ! -f "$path" ]; then
+    echo "ci/render: $path is not tracked, render it with sh ci/render" >&2
+    bad=1
+  elif ! cmp -s "$out/$path" "$path"; then
+    echo "ci/render: $path differs from a fresh render, edit ci/Assembly or the block and render again" >&2
+    bad=1
+  fi
+done < "$work/names"
+
+for dir in .github/workflows; do
+  [ -d "$dir" ] || continue
+  find "$dir" -type f | sort > "$work/found"
+  while IFS= read -r path; do
+    path=${path#./}
+    grep -qxF "$path" "$work/names" || { echo "ci/render: $path is not named by ci/Assembly" >&2; bad=1; }
+  done < "$work/found"
+done
+
+exit "$bad"
