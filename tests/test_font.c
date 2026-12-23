@@ -16,7 +16,8 @@ static void test_atlas_dimensions(void) {
     /* the last row of the last pixel is readable and the atlas is not padded with a blank band */
     size_t last_row_ink = 0;
     for (size_t x = 0; x < MOTECH_FONT_ATLAS_W; x++) {
-        last_row_ink += px[(MOTECH_FONT_ATLAS_H - 1) * MOTECH_FONT_ATLAS_W + x] != 0 ? 1 : 0;
+        last_row_ink +=
+            px[(size_t)(MOTECH_FONT_ATLAS_H - 1) * MOTECH_FONT_ATLAS_W + x] != 0 ? 1 : 0;
     }
     size_t band_ink = 0;
     for (size_t y = MOTECH_FONT_ATLAS_H - 8; y < MOTECH_FONT_ATLAS_H; y++) {
@@ -171,7 +172,8 @@ static void test_layout(void) {
     MoTechFontGlyph b = glyph('B');
     double pen = 100.0 + (a.advance + glyph(' ').advance) * 20.0 / 1000.0;
     CHECK_NEAR(q[1].x0, pen + b.xoff, 1e-3);
-    CHECK(q[1].x0 + (float)MOTECH_FONT_SDF_SPREAD > q[0].x1 - (float)MOTECH_FONT_SDF_SPREAD); /* ink after ink */
+    CHECK(q[1].x0 + (float)MOTECH_FONT_SDF_SPREAD >
+          q[0].x1 - (float)MOTECH_FONT_SDF_SPREAD); /* ink after ink */
 
     /* double the size doubles every length and keeps the texture corners */
     MoTechFontQuad q2[8];

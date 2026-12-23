@@ -20,7 +20,8 @@ static float em_scale(float size) {
 }
 
 static float kern_units(uint32_t left, uint32_t right) {
-    uint32_t key = (left - MOTECH_FONT_FIRST) * MOTECH_FONT_GLYPH_COUNT + (right - MOTECH_FONT_FIRST);
+    uint32_t key =
+        (left - MOTECH_FONT_FIRST) * MOTECH_FONT_GLYPH_COUNT + (right - MOTECH_FONT_FIRST);
     size_t lo = 0;
     size_t hi = MOTECH_FONT_KERN_COUNT;
     while (lo < hi) {
@@ -80,7 +81,8 @@ float motech_font_sdf_range(float size) {
     return size_ok(size) ? (float)MOTECH_FONT_SDF_SPREAD * size / (float)MOTECH_FONT_BAKE_PX : 0.0f;
 }
 
-/* Walks the string once. Counts the quads and the pen advance, and writes the quads when out is set. */
+/* Walks the string once. Counts the quads and the pen advance, and writes the quads when out is
+ * set. */
 static int walk(const char *text, float size, float x, float y, MoTechFontQuad *out, size_t cap,
                 size_t *quads, float *end_x) {
     float em = em_scale(size);

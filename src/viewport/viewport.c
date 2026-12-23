@@ -77,7 +77,8 @@ static bool rect_finite(float x, float y, float w, float h) {
     return isfinite(x) && isfinite(y) && isfinite(w) && isfinite(h) && w >= 0.0f && h >= 0.0f;
 }
 
-int motech_viewport_resolve(float width, float height, MoTechNormRect norm, MoTechViewportRect *out) {
+int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
+                            MoTechViewportRect *out) {
     if (!out || !size_ok(width, height) || !rect_finite(norm.x, norm.y, norm.w, norm.h) ||
         norm.x < 0.0f || norm.y < 0.0f || norm.x + norm.w > 1.0f + SLACK ||
         norm.y + norm.h > 1.0f + SLACK) {
@@ -99,7 +100,8 @@ int motech_viewport_normalize(float width, float height, MoTechViewportRect rect
 }
 
 int motech_viewport_safe_insets(float percent, MoTechNormInsets *out) {
-    if (!out || !isfinite(percent) || percent < 0.0f || percent > MOTECH_VIEWPORT_MAX_SAFE_PERCENT) {
+    if (!out || !isfinite(percent) || percent < 0.0f ||
+        percent > MOTECH_VIEWPORT_MAX_SAFE_PERCENT) {
         return MOTECH_ERR_INVALID;
     }
     float f = percent * 0.01f;

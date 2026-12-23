@@ -20,8 +20,10 @@
  */
 constexpr uint32_t MOTECH_MOD_NONE = 0u;
 constexpr uint32_t MOTECH_MOD_ASSETS_OVERRIDE = 1u << 0; /* mods may replace files of base */
-constexpr uint32_t MOTECH_MOD_HD_TEXTURES = 1u << 1; /* an image override may exceed its design size */
-constexpr uint32_t MOTECH_MOD_HD_FONTS = 1u << 2;    /* a font grid override may exceed its design size */
+constexpr uint32_t MOTECH_MOD_HD_TEXTURES = 1u
+                                            << 1; /* an image override may exceed its design size */
+constexpr uint32_t MOTECH_MOD_HD_FONTS = 1u
+                                         << 2; /* a font grid override may exceed its design size */
 constexpr uint32_t MOTECH_MOD_LIVE_RELOAD = 1u << 3; /* the game reloads assets without a restart */
 
 /**
@@ -95,7 +97,8 @@ MoTechRuleVerdict motech_asset_rule_check(const MoTechAssetRule *rule, uint32_t 
 const char *motech_rule_verdict_name(MoTechRuleVerdict verdict);
 /**
  * Measures the scale of an override against the design size.
- * @behavior Writes pixels per design unit on each axis, so 9 slice insets scale by the same factors.
+ * @behavior Writes pixels per design unit on each axis, so 9 slice insets scale by the same
+ * factors.
  * @invariant A refused call writes nothing.
  */
 int motech_asset_rule_scale(const MoTechAssetRule *rule, uint32_t w, uint32_t h, float *sx,
@@ -119,8 +122,8 @@ typedef struct MoTechAssetExpect {
     MoTechAssetKind kind;
     MoTechAssetFormat format;
     MoTechAssetRule rule;
-    bool fatal_if_missing;   /* a bad base file blocks Continue */
-    bool allow_mod_override; /* a mod may replace the file */
+    bool fatal_if_missing;           /* a bad base file blocks Continue */
+    bool allow_mod_override;         /* a mod may replace the file */
     const MoTechDigest *base_sha256; /* optional digest of the clean extraction, nullptr skips */
 } MoTechAssetExpect;
 
@@ -188,7 +191,8 @@ constexpr size_t MOTECH_BOOT_MODS_MAX = 16;
 /**
  * One failed file.
  * @behavior Names the path, the reason, the layer that holds the bad file and the exact rule.
- * @invariant A mod layer issue is never fatal. A base issue is fatal when the file is fatal if missing.
+ * @invariant A mod layer issue is never fatal. A base issue is fatal when the file is fatal if
+ * missing.
  */
 typedef struct MoTechBootIssue {
     char path[MOTECH_BOOT_PATH_MAX];

@@ -26,7 +26,8 @@ typedef struct MoTechNormRect {
 } MoTechNormRect;
 
 /**
- * Border widths as fractions of the surface: left and right of the width, top and bottom of the height.
+ * Border widths as fractions of the surface: left and right of the width, top and bottom of the
+ * height.
  * @behavior Holds the four normalized insets.
  * @invariant A value is a plain copy with no hidden state.
  */
@@ -97,7 +98,8 @@ int motech_viewport_fit(float width, float height, float aspect, MoTechViewportR
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, a non finite or
  * negative sized rectangle, or a rectangle that leaves the 0 to 1 range.
  */
-int motech_viewport_resolve(float width, float height, MoTechNormRect norm, MoTechViewportRect *out);
+int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
+                            MoTechViewportRect *out);
 /**
  * Turns a rectangle in surface units into a normalized one.
  * @behavior Divides x and w by the width and y and h by the height.

@@ -19,13 +19,12 @@ static const struct {
 } kLayout[] = {
     {MOTECH_ASSET_IMAGE, "images", kExtPng},   {MOTECH_ASSET_TEXT, "images", kExtTxt},
     {MOTECH_ASSET_IMAGE, "textures", kExtPng}, {MOTECH_ASSET_TEXT, "textures", kExtTxt},
-    {MOTECH_ASSET_IMAGE, "fonts", kExtPng},
-    {MOTECH_ASSET_SOUND, "audio", ".wav"},     {MOTECH_ASSET_MUSIC, "music", ".mid"},
-    {MOTECH_ASSET_MUSIC, "audio", ".mid"},     {MOTECH_ASSET_DATA, kDirData, ".json"},
-    {MOTECH_ASSET_DATA, kDirLevels, ".json"},  {MOTECH_ASSET_TEXT, kDirData, kExtTxt},
-    {MOTECH_ASSET_BINARY, kDirData, ".bin"},   {MOTECH_ASSET_BINARY, kDirLevels, ".bin"},
-    {MOTECH_ASSET_TEXT, kDirData, ".cfg"},     {MOTECH_ASSET_MODEL, "models", ".glb"},
-    {MOTECH_ASSET_MODEL, kDirLevels, ".glb"},
+    {MOTECH_ASSET_IMAGE, "fonts", kExtPng},    {MOTECH_ASSET_SOUND, "audio", ".wav"},
+    {MOTECH_ASSET_MUSIC, "music", ".mid"},     {MOTECH_ASSET_MUSIC, "audio", ".mid"},
+    {MOTECH_ASSET_DATA, kDirData, ".json"},    {MOTECH_ASSET_DATA, kDirLevels, ".json"},
+    {MOTECH_ASSET_TEXT, kDirData, kExtTxt},    {MOTECH_ASSET_BINARY, kDirData, ".bin"},
+    {MOTECH_ASSET_BINARY, kDirLevels, ".bin"}, {MOTECH_ASSET_TEXT, kDirData, ".cfg"},
+    {MOTECH_ASSET_MODEL, "models", ".glb"},    {MOTECH_ASSET_MODEL, kDirLevels, ".glb"},
 };
 
 static int name_char(char c) {

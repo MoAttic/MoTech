@@ -17,8 +17,8 @@
 #define MOTECH_FONT_GLYPH_COUNT 95u
 #define MOTECH_FONT_ATLAS_W 256u
 #define MOTECH_FONT_ATLAS_H 144u
-#define MOTECH_FONT_BAKE_PX 20u       /* pixel size of one em in the atlas */
-#define MOTECH_FONT_SDF_SPREAD 3u     /* atlas pixels from the edge to the 0 and 255 ends */
+#define MOTECH_FONT_BAKE_PX 20u        /* pixel size of one em in the atlas */
+#define MOTECH_FONT_SDF_SPREAD 3u      /* atlas pixels from the edge to the 0 and 255 ends */
 #define MOTECH_FONT_UNITS_PER_EM 1000u /* unit of advance and kerning values */
 
 /**
@@ -47,7 +47,8 @@ typedef struct MoTechFontQuad {
 
 /**
  * Reads the atlas.
- * @behavior Returns the single channel 8 bit pixels, MOTECH_FONT_ATLAS_W by MOTECH_FONT_ATLAS_H, row by row.
+ * @behavior Returns the single channel 8 bit pixels, MOTECH_FONT_ATLAS_W by MOTECH_FONT_ATLAS_H,
+ * row by row.
  * @invariant 128 is the glyph edge, larger values are inside and the data is read only.
  */
 [[nodiscard]] const uint8_t *motech_font_atlas(void);
@@ -55,14 +56,16 @@ typedef struct MoTechFontQuad {
 /**
  * Looks up a glyph.
  * @behavior Copies the glyph of a printable ASCII code point into out.
- * @invariant Returns MOTECH_ERR_NOT_FOUND outside 32 through 126 and MOTECH_ERR_INVALID for a null out.
+ * @invariant Returns MOTECH_ERR_NOT_FOUND outside 32 through 126 and MOTECH_ERR_INVALID for a null
+ * out.
  */
 [[nodiscard]] int motech_font_glyph(uint32_t codepoint, MoTechFontGlyph *out);
 
 /**
  * Reads the kerning of a pair.
  * @behavior Stores the pen shift between two code points at the pixel size in out.
- * @invariant Returns MOTECH_ERR_NOT_FOUND for an unsupported code point and MOTECH_ERR_INVALID for a bad size or out.
+ * @invariant Returns MOTECH_ERR_NOT_FOUND for an unsupported code point and MOTECH_ERR_INVALID for
+ * a bad size or out.
  */
 [[nodiscard]] int motech_font_kerning(uint32_t left, uint32_t right, float size, float *out);
 
@@ -87,21 +90,25 @@ typedef struct MoTechFontQuad {
 
 /**
  * Reads the distance field range.
- * @behavior Returns the number of screen pixels from the glyph edge to the end of the field at the pixel size.
+ * @behavior Returns the number of screen pixels from the glyph edge to the end of the field at the
+ * pixel size.
  * @invariant A shader smooths the edge over this range around the value 128.
  */
 [[nodiscard]] float motech_font_sdf_range(float size);
 
 /**
  * Measures a string.
- * @behavior Stores the advance width of the NUL terminated string at the pixel size, kerning included.
- * @invariant Returns MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126 and writes nothing then.
+ * @behavior Stores the advance width of the NUL terminated string at the pixel size, kerning
+ * included.
+ * @invariant Returns MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126 and writes nothing
+ * then.
  */
 [[nodiscard]] int motech_font_measure(const char *text, float size, float *width);
 
 /**
  * Lays out a string.
- * @behavior Writes one quad per glyph with ink for the string with the pen starting at x on the baseline y.
+ * @behavior Writes one quad per glyph with ink for the string with the pen starting at x on the
+ * baseline y.
  * @invariant count always receives the quads needed. Returns MOTECH_ERR_FULL when cap is too small
  * and MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126, and writes nothing in both cases.
  */

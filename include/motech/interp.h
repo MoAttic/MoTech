@@ -5,7 +5,8 @@
 #include "motech/vec3.h"
 
 /**
- * @module Generic previous/current interpolation primitives driven only by the engine alpha in 0 to 1.
+ * @module Generic previous/current interpolation primitives driven only by the engine alpha in 0
+ * to 1.
  */
 
 /**
@@ -60,7 +61,8 @@ int motech_interp_vec2(MoTechInterpVec2 prev, MoTechInterpVec2 curr, double alph
 /**
  * Wraps an angle.
  * @behavior Writes the angle in radians wrapped into the range from minus pi up to pi.
- * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a non finite angle or a null out.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a non finite angle or a null
+ * out.
  */
 int motech_interp_wrap_angle(float radians, float *out);
 /**

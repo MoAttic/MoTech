@@ -24,7 +24,8 @@ static const char kEditionKey[] = "edition";
 /** Judges the size bounds of a rule: the minimum scale and the maximum dimension. */
 static MoTechRuleVerdict check_bounds(const MoTechAssetRule *r, uint32_t w, uint32_t h) {
     uint64_t scale = r->min_scale ? r->min_scale : 1;
-    if ((uint64_t)w < (uint64_t)r->design_w * scale || (uint64_t)h < (uint64_t)r->design_h * scale) {
+    if ((uint64_t)w < (uint64_t)r->design_w * scale ||
+        (uint64_t)h < (uint64_t)r->design_h * scale) {
         return MOTECH_VERDICT_TOO_SMALL;
     }
     if (r->max_dim != 0 && (w > r->max_dim || h > r->max_dim)) {
@@ -39,7 +40,7 @@ static MoTechRuleVerdict check_aspect(const MoTechAssetRule *r, uint32_t w, uint
     uint64_t rhs = (uint64_t)h * r->design_w;
     uint64_t diff = lhs > rhs ? lhs - rhs : rhs - lhs;
     return diff * PPM_SCALE > (uint64_t)r->aspect_tol_ppm * rhs ? MOTECH_VERDICT_BAD_ASPECT
-                                                                 : MOTECH_VERDICT_OK;
+                                                                : MOTECH_VERDICT_OK;
 }
 
 /** Judges whether the size is a whole multiple of the design size on both axes. */
@@ -137,7 +138,8 @@ static bool prefix_canonical(const char *prefix) {
     if (n < 2 || prefix[n - 1] != '/') {
         return false;
     }
-    static const char *const dirs[] = {"images/", "audio/", "music/", "data/", "levels/", "models/"};
+    static const char *const dirs[] = {"images/", "audio/",  "music/",
+                                       "data/",   "levels/", "models/"};
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
         if (strcmp(prefix, dirs[i]) == 0) {
             return true;
@@ -212,7 +214,8 @@ int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload)
 /**
  * The state of one gate: two views, the detected edition, the scan cursor and the issue list.
  * @behavior Holds everything a scan needs, so the step call keeps no global state.
- * @invariant cursor never exceeds total and only the first MOTECH_BOOT_ISSUES_MAX issues are stored.
+ * @invariant cursor never exceeds total and only the first MOTECH_BOOT_ISSUES_MAX issues are
+ * stored.
  */
 struct MoTechBootGate {
     MoTechBootConfig cfg;
@@ -281,7 +284,8 @@ static bool probe_wav(const unsigned char *d, size_t n, Probe *p) {
     if (n < WAV_HEADER_MIN) {
         return probe_fail(p, MOTECH_BOOT_CORRUPT, "wav header is short");
     }
-    if (read_le16(d + WAV_TAG_OFFSET) != WAV_TAG_PCM || read_le16(d + WAV_BITS_OFFSET) != WAV_BITS_16) {
+    if (read_le16(d + WAV_TAG_OFFSET) != WAV_TAG_PCM ||
+        read_le16(d + WAV_BITS_OFFSET) != WAV_BITS_16) {
         return probe_fail(p, MOTECH_BOOT_WRONG_FORMAT, "wav is not 16 bit pcm");
     }
     return true;
@@ -381,7 +385,8 @@ static const MoTechAssetExpect *expect_at(const MoTechEditionCatalog *ed, size_t
 }
 
 /** Mounts a fresh vfs on the root with the given mods. */
-static int mount_view(const MoTechBootConfig *c, const char *const *mods, size_t n, MoTechVfs **out) {
+static int mount_view(const MoTechBootConfig *c, const char *const *mods, size_t n,
+                      MoTechVfs **out) {
     MoTechVfs *vfs = motech_vfs_create();
     if (vfs == nullptr) {
         return MOTECH_ERR_NOMEM;
@@ -473,7 +478,8 @@ static bool probe_digest(const MoTechAssetExpect *e, const void *data, size_t si
     if (motech_pack_digest_equal(&got, e->base_sha256)) {
         return true;
     }
-    return probe_fail(p, MOTECH_BOOT_DIGEST_MISMATCH, "base file differs from the clean extraction");
+    return probe_fail(p, MOTECH_BOOT_DIGEST_MISMATCH,
+                      "base file differs from the clean extraction");
 }
 
 /** Checks the base copy of one expected file and records any issue. */
