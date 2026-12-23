@@ -1,3 +1,3 @@
-# MoTech is pure ISO C23. Tell Linguist that every header is C, never C++.
+# MoTech is pure ISO C23. Tell Linguist that every header is C.
 *.h linguist-language=C
 *.c linguist-language=C
