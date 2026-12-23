@@ -12,8 +12,8 @@ static MoTechViewportOrientation orientation_at(size_t i) {
 }
 
 static bool rect_inside_surface(MoTechViewportRect r, float w, float h) {
-    return r.x >= 0.0f && r.y >= 0.0f && r.w > 0.0f && r.h > 0.0f && r.x + r.w <= w * (1.0f + 1e-6f) &&
-           r.y + r.h <= h * (1.0f + 1e-6f);
+    return r.x >= 0.0f && r.y >= 0.0f && r.w > 0.0f && r.h > 0.0f &&
+           r.x + r.w <= w * (1.0f + 1e-6f) && r.y + r.h <= h * (1.0f + 1e-6f);
 }
 
 static bool rects_apart(MoTechViewportRect a, MoTechViewportRect b) {

@@ -26,11 +26,21 @@ static void test_defaults_and_validate(void) {
     CHECK_EQ(t.look_dead_zone, MOTECH_SEAT_FACTORY_DEAD_ZONE);
     CHECK_EQ(t.trigger_threshold, MOTECH_SEAT_FACTORY_TRIGGER);
 
-    int *fields[] = {&t.move_dead_zone,  &t.look_dead_zone,    &t.outer_dead_zone,
-                     &t.shape,           &t.curve,             &t.trigger_threshold,
-                     &t.move_sensitivity, &t.look_sensitivity, &t.look_vertical_ratio,
-                     &t.stick_invert_x,  &t.stick_invert_y,    &t.move_invert_x,
-                     &t.move_invert_y,   &t.stick_layout,      &t.vibration,
+    int *fields[] = {&t.move_dead_zone,
+                     &t.look_dead_zone,
+                     &t.outer_dead_zone,
+                     &t.shape,
+                     &t.curve,
+                     &t.trigger_threshold,
+                     &t.move_sensitivity,
+                     &t.look_sensitivity,
+                     &t.look_vertical_ratio,
+                     &t.stick_invert_x,
+                     &t.stick_invert_y,
+                     &t.move_invert_x,
+                     &t.move_invert_y,
+                     &t.stick_layout,
+                     &t.vibration,
                      &t.vibration_strength};
     for (unsigned i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
         const int saved = *fields[i];
@@ -237,7 +247,8 @@ static void test_semantic_layouts(void) {
         CHECK_EQ(seen, 0xFu);
     }
     MoTechSeatSemantic s = MOTECH_SEAT_ACTION;
-    CHECK_EQ(motech_seat_semantic(MOTECH_SEAT_SOUTH_CONFIRM, MOTECH_SEAT_FACE_SOUTH, &s), MOTECH_OK);
+    CHECK_EQ(motech_seat_semantic(MOTECH_SEAT_SOUTH_CONFIRM, MOTECH_SEAT_FACE_SOUTH, &s),
+             MOTECH_OK);
     CHECK_EQ(s, MOTECH_SEAT_CONFIRM);
     CHECK_EQ(motech_seat_semantic(MOTECH_SEAT_EAST_CONFIRM, MOTECH_SEAT_FACE_SOUTH, &s), MOTECH_OK);
     CHECK_EQ(s, MOTECH_SEAT_CANCEL);

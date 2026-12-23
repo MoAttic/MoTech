@@ -30,18 +30,21 @@ static void build_boxes(Rig *rig) {
     float tw = rig->surface.target_w;
     float th = rig->surface.target_h;
     MoTechPointerBox *b = rig->boxes;
-    b[0] = (MoTechPointerBox){ID_BUTTON, MOTECH_POINTER_BUTTON, rect_of(tw, th, 0.1, 0.1, 0.2, 0.1),
-                              {0, 0, 0, 0}, true};
+    b[0] = (MoTechPointerBox){
+        ID_BUTTON, MOTECH_POINTER_BUTTON, rect_of(tw, th, 0.1, 0.1, 0.2, 0.1), {0, 0, 0, 0}, true};
     b[1] = (MoTechPointerBox){ID_SLIDER, MOTECH_POINTER_SLIDER, rect_of(tw, th, 0.1, 0.3, 0.4, 0.1),
                               rect_of(tw, th, 0.15, 0.3, 0.3, 0.1), true};
-    b[2] = (MoTechPointerBox){ID_STEPPER, MOTECH_POINTER_STEPPER,
-                              rect_of(tw, th, 0.1, 0.5, 0.4, 0.1), {0, 0, 0, 0}, true};
-    b[3] = (MoTechPointerBox){ID_TAB, MOTECH_POINTER_TAB, rect_of(tw, th, 0.6, 0.5, 0.3, 0.1),
-                              {0, 0, 0, 0}, true};
-    b[SLOT_TOP] = (MoTechPointerBox){ID_TOP, MOTECH_POINTER_BUTTON,
-                                     rect_of(tw, th, 0.25, 0.1, 0.1, 0.1), {0, 0, 0, 0}, true};
-    b[5] = (MoTechPointerBox){ID_GLASS, MOTECH_POINTER_BUTTON, rect_of(tw, th, 0.6, 0.5, 0.3, 0.1),
-                              {0, 0, 0, 0}, false};
+    b[2] = (MoTechPointerBox){ID_STEPPER,
+                              MOTECH_POINTER_STEPPER,
+                              rect_of(tw, th, 0.1, 0.5, 0.4, 0.1),
+                              {0, 0, 0, 0},
+                              true};
+    b[3] = (MoTechPointerBox){
+        ID_TAB, MOTECH_POINTER_TAB, rect_of(tw, th, 0.6, 0.5, 0.3, 0.1), {0, 0, 0, 0}, true};
+    b[SLOT_TOP] = (MoTechPointerBox){
+        ID_TOP, MOTECH_POINTER_BUTTON, rect_of(tw, th, 0.25, 0.1, 0.1, 0.1), {0, 0, 0, 0}, true};
+    b[5] = (MoTechPointerBox){
+        ID_GLASS, MOTECH_POINTER_BUTTON, rect_of(tw, th, 0.6, 0.5, 0.3, 0.1), {0, 0, 0, 0}, false};
 }
 
 static void rig_make(Rig *rig, float w, float h, float tw, float th) {
@@ -141,7 +144,8 @@ static void check_turns(Rig *rig) {
            -1);
     expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.4, 0.55, 0), MOTECH_GESTURE_TURN, ID_STEPPER,
            1);
-    expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.65, 0.55, 0), MOTECH_GESTURE_TURN, ID_TAB, -1);
+    expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.65, 0.55, 0), MOTECH_GESTURE_TURN, ID_TAB,
+           -1);
     expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.85, 0.55, 0), MOTECH_GESTURE_TURN, ID_TAB, 1);
     /* a release after a turn activates nothing */
     expect(send(rig, MOTECH_POINTER_RELEASE, PRIMARY, 0.85, 0.55, 0), MOTECH_GESTURE_NONE, 0, 0);
@@ -154,7 +158,8 @@ static void check_turns(Rig *rig) {
 
 static void check_serials(Rig *rig) {
     MoTechPointerGesture keep = {MOTECH_GESTURE_BACK, 7, 0.25f, 1};
-    MoTechPointerEvent event = {rig->serial, MOTECH_POINTER_BACK, MOTECH_POINTER_PRIMARY, {0, 0}, 0};
+    MoTechPointerEvent event = {
+        rig->serial, MOTECH_POINTER_BACK, MOTECH_POINTER_PRIMARY, {0, 0}, 0};
     /* the last consumed serial and every older one is refused, once consumed never again */
     CHECK_EQ(motech_pointer_step(&rig->state, rig->boxes, BOX_COUNT, &event, &keep),
              MOTECH_ERR_EXISTS);
@@ -202,7 +207,8 @@ static void check_map(const Rig *rig) {
     }
     CHECK_EQ(motech_pointer_map(s, (MoTechPointerPoint){s.window_w + 10.0f, mid_y}, &out),
              MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(motech_pointer_map(s, (MoTechPointerPoint){mid_x, -10.0f}, &out), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_pointer_map(s, (MoTechPointerPoint){mid_x, -10.0f}, &out),
+             MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(out.x, keep.x);
     CHECK_EQ(out.y, keep.y);
 }
@@ -235,10 +241,10 @@ static void test_sweep(void) {
     for (size_t i = 0; i < MATRIX_SIZE_COUNT; i++) {
         float w = (float)MATRIX_SIZES[i].width;
         float h = (float)MATRIX_SIZES[i].height;
-        check_target(w, h, w, h);                          /* same aspect, no letterbox */
-        check_target(w, h, WEIRD_MID_W, WEIRD_MID_H);      /* bars on one axis or none */
-        check_target(w, h, WEIRD_TALL_W, WEIRD_TALL_H);    /* bars on the other axis */
-        check_target(w, h, WEIRD_MAX_W, WEIRD_MAX_H);      /* a target larger than the window */
+        check_target(w, h, w, h);                       /* same aspect, no letterbox */
+        check_target(w, h, WEIRD_MID_W, WEIRD_MID_H);   /* bars on one axis or none */
+        check_target(w, h, WEIRD_TALL_W, WEIRD_TALL_H); /* bars on the other axis */
+        check_target(w, h, WEIRD_MAX_W, WEIRD_MAX_H);   /* a target larger than the window */
     }
 }
 
@@ -254,11 +260,11 @@ static void test_hit(void) {
     MoTechPointerBox solo = rig.boxes[2];
     CHECK_EQ(motech_pointer_hit(&solo, 1, (MoTechPointerPoint){solo.rect.x, solo.rect.y}, &at),
              MOTECH_OK);
-    CHECK_EQ(motech_pointer_hit(&solo, 1, (MoTechPointerPoint){solo.rect.x + solo.rect.w, solo.rect.y},
-                                &at),
+    CHECK_EQ(motech_pointer_hit(&solo, 1,
+                                (MoTechPointerPoint){solo.rect.x + solo.rect.w, solo.rect.y}, &at),
              MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(motech_pointer_hit(&solo, 1, (MoTechPointerPoint){solo.rect.x, solo.rect.y + solo.rect.h},
-                                &at),
+    CHECK_EQ(motech_pointer_hit(&solo, 1,
+                                (MoTechPointerPoint){solo.rect.x, solo.rect.y + solo.rect.h}, &at),
              MOTECH_ERR_NOT_FOUND);
     at = 99;
     CHECK_EQ(motech_pointer_hit(nullptr, 0, (MoTechPointerPoint){1, 1}, &at), MOTECH_ERR_NOT_FOUND);
@@ -306,16 +312,20 @@ static void test_step_refusals(void) {
     CHECK_EQ(motech_pointer_state_init(nullptr), MOTECH_ERR_INVALID);
     MoTechPointerEvent bad = ev;
     poke(&bad.kind, 0);
-    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &bad, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &bad, &keep),
+             MOTECH_ERR_INVALID);
     bad = ev;
     bad.kind = MOTECH_POINTER_WHEEL;
-    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &bad, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &bad, &keep),
+             MOTECH_ERR_INVALID);
     bad = ev;
     poke(&bad.button, (int)MOTECH_POINTER_MIDDLE + 1);
-    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &bad, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &bad, &keep),
+             MOTECH_ERR_INVALID);
     bad = ev;
     bad.point.x = (float)NAN;
-    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &bad, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &bad, &keep),
+             MOTECH_ERR_INVALID);
     CHECK_EQ(keep.id, 5U);
     /* a refused event never consumes its serial */
     CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &ev, &keep), MOTECH_OK);

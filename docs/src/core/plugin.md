@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](fs.md) | [Up](../../Home.md) | [Next](../input/input.md)
+[Prev](fs.md) | [Up](../../Home.md) | [Next](../cursor/cursor.md)
 
 # plugin
 

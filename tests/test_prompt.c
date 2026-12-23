@@ -48,8 +48,7 @@ static void test_detect_classic_table(void) {
 static void test_detect_invalid(void) {
     MoTechPromptFamily family = MOTECH_PROMPT_CLASSIC;
     CHECK_EQ(motech_prompt_detect(-1, 0, 0, false, &family), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_prompt_detect(MOTECH_PAD_TYPE_COUNT, 0, 0, false, &family),
-             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_prompt_detect(MOTECH_PAD_TYPE_COUNT, 0, 0, false, &family), MOTECH_ERR_INVALID);
     CHECK_EQ(family, MOTECH_PROMPT_CLASSIC);
     CHECK_EQ(motech_prompt_detect(MOTECH_PAD_PS4, 0, 0, false, nullptr), MOTECH_ERR_INVALID);
 }

@@ -36,10 +36,14 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [engine](src/core/engine.md): core, 21 functions, 5 types
   - [fs](src/core/fs.md): contracts, 4 functions, 2 types
   - [plugin](src/core/plugin.md): contracts, 8 functions, 3 types
+- cursor
+  - [cursor](src/cursor/cursor.md): cursor, 6 functions, 5 types
 - input
   - [input](src/input/input.md): input, 18 functions, 6 types
 - interp
   - [interp](src/interp/interp.md): interp, 11 functions, 3 types
+- look
+  - [look](src/look/look.md): look, 5 functions, 5 types
 - net
   - [net](src/net/net.md): net, 6 functions, 7 types
 - pack
@@ -49,9 +53,17 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [vfs](src/pack/vfs.md): pack, 29 functions, 5 types
 - physics
   - [physics](src/physics/physics.md): physics, 2 functions, 7 types
+- pointer
+  - [pointer](src/pointer/pointer.md): pointer, 4 functions, 10 types
+- prompt
+  - [prompt](src/prompt/prompt.md): prompt, 6 functions, 3 types
 - render
   - [render](src/render/render.md): render, 6 functions, 10 types
   - [scene](src/render/scene.md): render, 18 functions, 16 types
+- seat
+  - [seat](src/seat/seat.md): seat, 8 functions, 8 types
+- touch
+  - [touch](src/touch/touch.md): touch, 3 functions, 7 types
 - ui
   - [font](src/ui/font.md): ui, 9 functions, 2 types
   - [font_data](src/ui/font_data.md): ui, 0 functions, 0 types

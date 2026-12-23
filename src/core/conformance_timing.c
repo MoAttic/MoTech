@@ -75,9 +75,9 @@ static bool run_frame(CadenceRun *run, MoTechEngine *engine) {
     run->summed += (uint64_t)ticks;
     double alpha = motech_engine_alpha(engine);
     uint64_t due = 0;
-    run->cadence_ok = run->cadence_ok && motech_interp_cadence_due(run->fixed_hz, run->cadence,
-                                                                    run->summed, run->shown,
-                                                                    &due) == MOTECH_OK;
+    run->cadence_ok =
+        run->cadence_ok && motech_interp_cadence_due(run->fixed_hz, run->cadence, run->summed,
+                                                     run->shown, &due) == MOTECH_OK;
     run->shown += due;
     run->window_ok = frame_window_ok(run, frame_dt, alpha) && run->window_ok;
     float blended = -1.0f;

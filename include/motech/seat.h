@@ -16,7 +16,10 @@
  * @behavior Names whether the dead zone works on the vector length or on each axis alone.
  * @invariant RADIAL is 0 and AXIAL is 1.
  */
-typedef enum MoTechSeatShape { MOTECH_SEAT_SHAPE_RADIAL = 0, MOTECH_SEAT_SHAPE_AXIAL = 1 } MoTechSeatShape;
+typedef enum MoTechSeatShape {
+    MOTECH_SEAT_SHAPE_RADIAL = 0,
+    MOTECH_SEAT_SHAPE_AXIAL = 1
+} MoTechSeatShape;
 
 /**
  * The response curve of the look stick.

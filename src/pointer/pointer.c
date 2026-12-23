@@ -2,7 +2,8 @@
 
 #include <math.h>
 
-/** Float rounding of a fitted edge, as a fraction of the fitted size, that still counts as inside. */
+/** Float rounding of a fitted edge, as a fraction of the fitted size, that still counts as inside.
+ */
 constexpr float EDGE_SLACK = 1e-5f;
 
 /** Clamps a fraction into 0 to 1. */
@@ -257,7 +258,8 @@ static int dispatch(Step *s) {
 
 /** True when the event has a serial, known kind and button, a finite point and a wheel when due. */
 static bool event_ok(const MoTechPointerEvent *e) {
-    bool kind = (int)e->kind >= (int)MOTECH_POINTER_MOVE && (int)e->kind <= (int)MOTECH_POINTER_BACK;
+    bool kind =
+        (int)e->kind >= (int)MOTECH_POINTER_MOVE && (int)e->kind <= (int)MOTECH_POINTER_BACK;
     bool button = (int)e->button >= (int)MOTECH_POINTER_PRIMARY &&
                   (int)e->button <= (int)MOTECH_POINTER_MIDDLE;
     bool point = e->kind == MOTECH_POINTER_BACK || point_ok(e->point);

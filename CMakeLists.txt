@@ -103,19 +103,30 @@ endif()
 # Pure leaf modules that each own one header, one source and one test. A module is registered
 # when its source file exists, so a slice adds its files and never edits this list.
 function(motech_leaf_module name)
+  cmake_parse_arguments(LEAF "" "" "DEPS" ${ARGN})
   string(TOUPPER ${name} upper)
   option(MOTECH_BUILD_${upper} "Build motech_${name}" ON)
   if(MOTECH_BUILD_${upper} AND EXISTS ${PROJECT_SOURCE_DIR}/src/${name}/${name}.c)
+    foreach(dep ${LEAF_DEPS})
+      if(NOT TARGET ${dep})
+        message(FATAL_ERROR "motech_${name} needs ${dep}. Enable it or set MOTECH_BUILD_${upper} to OFF.")
+      endif()
+    endforeach()
     motech_library(motech_${name} src/${name}/${name}.c)
-    target_link_libraries(motech_${name} PUBLIC m)
+    target_link_libraries(motech_${name} PUBLIC m ${LEAF_DEPS})
     list(APPEND MOTECH_MODULES motech_${name})
     set(MOTECH_MODULES ${MOTECH_MODULES} PARENT_SCOPE)
   endif()
 endfunction()
 
-foreach(leaf look pointer cursor touch seat prompt)
-  motech_leaf_module(${leaf})
-endforeach()
+# Each leaf names the modules whose headers it includes, so a consumer links it with no
+# undefined symbols. Each list is a subset of its module line in tools/motech_guard.cfg.
+motech_leaf_module(look)
+motech_leaf_module(pointer DEPS motech_viewport)
+motech_leaf_module(cursor DEPS motech_viewport motech_pack motech_render)
+motech_leaf_module(touch DEPS motech_input motech_viewport)
+motech_leaf_module(seat)
+motech_leaf_module(prompt)
 
 # Reusable E2E conformance library for GameMod test suites. It needs every module.
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics

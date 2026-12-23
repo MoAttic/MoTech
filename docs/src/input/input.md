@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../core/plugin.md) | [Up](../../Home.md) | [Next](../interp/interp.md)
+[Prev](../cursor/cursor.md) | [Up](../../Home.md) | [Next](../interp/interp.md)
 
 # input
 
@@ -45,4 +45,4 @@ Native input: the Input plugin contract and the action and axis map.
 
 - Module: `input`
 - Uses: [status](../../include/motech/status.md)
-- Used By: [config](../core/config.md), [console](../core/console.md), [engine](../core/engine.md)
+- Used By: [config](../core/config.md), [console](../core/console.md), [engine](../core/engine.md), [touch](../touch/touch.md)

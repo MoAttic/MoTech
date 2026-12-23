@@ -76,9 +76,9 @@ int motech_touch_layout(float width, float height, MoTechViewportOrientation ori
     case MOTECH_VIEWPORT_PORTRAIT:
         l.stick = rect_of(0.0f, LOWER_START * height, HALF * width, (1.0f - LOWER_START) * height);
         l.look = rect_of(0.0f, 0.0f, width, LOWER_START * height);
-        lay_buttons(
-            rect_of(HALF * width, LOWER_START * height, HALF * width, (1.0f - LOWER_START) * height),
-            l.buttons);
+        lay_buttons(rect_of(HALF * width, LOWER_START * height, HALF * width,
+                            (1.0f - LOWER_START) * height),
+                    l.buttons);
         break;
     case MOTECH_VIEWPORT_LANDSCAPE:
     case MOTECH_VIEWPORT_SQUARE:
@@ -268,8 +268,8 @@ static void emit_buttons(const MoTechTouchState *before, const MoTechTouchState 
         bool was = button_taken(before, b);
         bool now = button_taken(after, b);
         if (was != now) {
-            out->items[out->count++] = make_event(MOTECH_INPUT_BUTTON, MOTECH_TOUCH_BUTTON_0 + b,
-                                                  now ? 1.0f : 0.0f, none);
+            out->items[out->count++] =
+                make_event(MOTECH_INPUT_BUTTON, MOTECH_TOUCH_BUTTON_0 + b, now ? 1.0f : 0.0f, none);
         }
     }
 }
@@ -293,7 +293,8 @@ int motech_touch_step(MoTechTouchState *state, const MoTechTouchLayout *layout,
     memset(&events, 0, sizeof(events));
     emit_stick(state, &next, layout, &events);
     if (look.dx != 0.0f || look.dy != 0.0f) {
-        events.items[events.count++] = make_event(MOTECH_INPUT_MOTION, MOTECH_TOUCH_LOOK, 0.0f, look);
+        events.items[events.count++] =
+            make_event(MOTECH_INPUT_MOTION, MOTECH_TOUCH_LOOK, 0.0f, look);
     }
     emit_buttons(state, &next, &events);
     *out = events;

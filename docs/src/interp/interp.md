@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../input/input.md) | [Up](../../Home.md) | [Next](../net/net.md)
+[Prev](../input/input.md) | [Up](../../Home.md) | [Next](../look/look.md)
 
 # interp
 

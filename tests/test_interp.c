@@ -225,8 +225,7 @@ static void test_cadence(void) {
              MOTECH_ERR_INVALID);
     CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, 0.0, 1, 0, &due), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, -1.0, 1, 0, &due), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_interp_cadence_due((double)NAN, WEIRD_HZ_HIGH, 1, 0, &due),
-             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due((double)NAN, WEIRD_HZ_HIGH, 1, 0, &due), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, (double)INFINITY, 1, 0, &due),
              MOTECH_ERR_INVALID);
     /* a caller that claims more frames than are due is refused, never clamped */

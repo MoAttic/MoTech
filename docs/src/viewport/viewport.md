@@ -35,4 +35,4 @@ Generic normalized layout, aspect derivation and safe inset math for any surface
 
 - Module: `viewport`
 - Uses: [status](../../include/motech/status.md)
-- Used By: [conformance_timing](../core/conformance_timing.md)
+- Used By: [conformance_timing](../core/conformance_timing.md), [pointer](../pointer/pointer.md), [touch](../touch/touch.md)

@@ -162,11 +162,11 @@ int motech_cursor_quad(const MoTechCursorSet *set, MoTechCursorKind kind,
     }
     float w = (float)image->width * (float)place->scale;
     float h = (float)image->height * (float)place->scale;
-    MoTechQuad quad = {{place->x - set->hotspot_x * w, place->y - set->hotspot_y * h, w, h},
-                       {0.0f, 0.0f, 0.0f, 0.0f},
-                       image,
-                       {CHANNEL_FULL_VALUE, CHANNEL_FULL_VALUE, CHANNEL_FULL_VALUE,
-                        CHANNEL_FULL_VALUE}};
+    MoTechQuad quad = {
+        {place->x - set->hotspot_x * w, place->y - set->hotspot_y * h, w, h},
+        {0.0f, 0.0f, 0.0f, 0.0f},
+        image,
+        {CHANNEL_FULL_VALUE, CHANNEL_FULL_VALUE, CHANNEL_FULL_VALUE, CHANNEL_FULL_VALUE}};
     *out = quad;
     return MOTECH_OK;
 }

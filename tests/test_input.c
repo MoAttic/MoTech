@@ -264,16 +264,15 @@ static void test_touch_device(void) {
     int fire = motech_input_define_action(m, "fire");
     int move = motech_input_define_axis(m, "move", 0);
     CHECK(fire >= 0 && move >= 0);
-    CHECK_EQ(motech_input_bind_action(m, fire,
-                                      src(MOTECH_DEVICE_TOUCH, MOTECH_INPUT_BUTTON, 3)),
+    CHECK_EQ(motech_input_bind_action(m, fire, src(MOTECH_DEVICE_TOUCH, MOTECH_INPUT_BUTTON, 3)),
              MOTECH_OK);
-    CHECK_EQ(motech_input_bind_axis(m, move, src(MOTECH_DEVICE_TOUCH, MOTECH_INPUT_AXIS, 0), 1.0f,
-                                    0.0f),
-             MOTECH_OK);
+    CHECK_EQ(
+        motech_input_bind_axis(m, move, src(MOTECH_DEVICE_TOUCH, MOTECH_INPUT_AXIS, 0), 1.0f, 0.0f),
+        MOTECH_OK);
     /* a device past touch is still invalid */
-    CHECK_EQ(motech_input_bind_action(m, fire,
-                                      src(MOTECH_DEVICE_TOUCH + 1, MOTECH_INPUT_BUTTON, 3)),
-             MOTECH_ERR_INVALID);
+    CHECK_EQ(
+        motech_input_bind_action(m, fire, src(MOTECH_DEVICE_TOUCH + 1, MOTECH_INPUT_BUTTON, 3)),
+        MOTECH_ERR_INVALID);
     /* touch motion cannot bind an action */
     CHECK_EQ(motech_input_bind_action(m, fire, src(MOTECH_DEVICE_TOUCH, MOTECH_INPUT_MOTION, 0)),
              MOTECH_ERR_INVALID);

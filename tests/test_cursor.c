@@ -312,8 +312,7 @@ static void test_quad(void) {
     CHECK_EQ(draw(&set, MOTECH_CURSOR_HIDDEN, 0, 0, 1, &quad), MOTECH_ERR_INVALID);
     CHECK_EQ(draw(&set, MOTECH_CURSOR_NORMAL, 0, 0, 0, &quad), MOTECH_ERR_INVALID);
     CHECK_EQ(draw(&set, MOTECH_CURSOR_NORMAL, NAN, 0, 1, &quad), MOTECH_ERR_INVALID);
-    CHECK_EQ(draw(&set, MOTECH_CURSOR_NORMAL, 0, INFINITY, 1, &quad),
-             MOTECH_ERR_INVALID);
+    CHECK_EQ(draw(&set, MOTECH_CURSOR_NORMAL, 0, INFINITY, 1, &quad), MOTECH_ERR_INVALID);
     CHECK_EQ(draw(nullptr, MOTECH_CURSOR_NORMAL, 0, 0, 1, &quad), MOTECH_ERR_INVALID);
     CHECK_EQ(draw(&set, MOTECH_CURSOR_NORMAL, 0, 0, 1, nullptr), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_cursor_quad(&set, MOTECH_CURSOR_NORMAL, nullptr, &quad), MOTECH_ERR_INVALID);

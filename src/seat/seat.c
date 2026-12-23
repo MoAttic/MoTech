@@ -83,8 +83,7 @@ static float curve_apply(float m, int curve) {
         return m * sqrtf(m);
     }
     if (curve == MOTECH_SEAT_CURVE_DYNAMIC) {
-        return m <= DYNAMIC_KNEE ? m * m
-                                 : DYNAMIC_KNEE_VALUE + (m - DYNAMIC_KNEE) * DYNAMIC_SLOPE;
+        return m <= DYNAMIC_KNEE ? m * m : DYNAMIC_KNEE_VALUE + (m - DYNAMIC_KNEE) * DYNAMIC_SLOPE;
     }
     return m;
 }
@@ -164,9 +163,9 @@ MoTechSeatVec motech_seat_move(const MoTechSeatTuning *t, float x, float y) {
 }
 
 MoTechSeatVec motech_seat_look_shape(const MoTechSeatTuning *t, float x, float y) {
-    return stick(x, y,
-                 (StickShape){dead_fraction(t->look_dead_zone), outer_fraction(t), t->shape,
-                              t->curve});
+    return stick(
+        x, y,
+        (StickShape){dead_fraction(t->look_dead_zone), outer_fraction(t), t->shape, t->curve});
 }
 
 MoTechSeatVec motech_seat_look_scale(const MoTechSeatTuning *t, MoTechSeatVec v) {

@@ -27,10 +27,14 @@
     * [engine](src/core/engine.md)
     * [fs](src/core/fs.md)
     * [plugin](src/core/plugin.md)
+  * cursor
+    * [cursor](src/cursor/cursor.md)
   * input
     * [input](src/input/input.md)
   * interp
     * [interp](src/interp/interp.md)
+  * look
+    * [look](src/look/look.md)
   * net
     * [net](src/net/net.md)
   * pack
@@ -40,9 +44,17 @@
     * [vfs](src/pack/vfs.md)
   * physics
     * [physics](src/physics/physics.md)
+  * pointer
+    * [pointer](src/pointer/pointer.md)
+  * prompt
+    * [prompt](src/prompt/prompt.md)
   * render
     * [render](src/render/render.md)
     * [scene](src/render/scene.md)
+  * seat
+    * [seat](src/seat/seat.md)
+  * touch
+    * [touch](src/touch/touch.md)
   * ui
     * [font](src/ui/font.md)
     * [font_data](src/ui/font_data.md)
