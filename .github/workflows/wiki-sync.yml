@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@767d8a8c2900
-# ci-blocks: blocks WikiHead@8629ecdde286 WikiSync@8f9a3e237e59
-# ci-blocks: body sha256 147636c86591  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks WikiHead@8629ecdde286 WikiSync@ac738e2f340d
+# ci-blocks: body sha256 514e73fdcd02  edit ci/Assembly or the block, never this file
 name: Wiki Sync
 
 # Mirrors the tracked docs/ folder to the GitHub Wiki. Nested code docs keep
@@ -44,7 +44,10 @@ jobs:
           wiki="${RUNNER_TEMP}/wiki"
           docs="${GITHUB_WORKSPACE}/docs"
           rm -rf "$wiki"
-          if ! git clone --depth 1 "$wiki_url" "$wiki"; then
+          if ! git clone --depth 1 "$wiki_url" "$wiki" 2> "${RUNNER_TEMP}/clone.log"; then
+            cat "${RUNNER_TEMP}/clone.log" >&2
+            # Only a missing wiki repository is a wiki without a page. Any other failure fails the job.
+            grep -q 'not found' "${RUNNER_TEMP}/clone.log" || exit 1
             echo "::notice::The GitHub Wiki has no first page yet. Create one page in the Wiki tab of ${GITHUB_REPOSITORY}, then run this workflow again."
             exit 0
           fi
@@ -60,6 +63,11 @@ jobs:
             } else {
               n = split(slug, name, "/"); slug = name[n]
             }
+            if (slug in taken) {
+              print rel " and " taken[slug] " both become the wiki page " slug > "/dev/stderr"
+              exit 1
+            }
+            taken[slug] = rel
             printf "%s\t%s\n", rel, slug
           }' "${RUNNER_TEMP}/pages" > "${RUNNER_TEMP}/slugs"
 
@@ -139,5 +147,5 @@ jobs:
             echo "Wiki already matches docs/."
             exit 0
           fi
-          git commit -m "docs(wiki): mirror wiki from main (${GITHUB_SHA::12})"
+          git commit -m "docs(wiki): mirror wiki from main ($(printf '%.12s' "$GITHUB_SHA"))"
           git push origin HEAD
