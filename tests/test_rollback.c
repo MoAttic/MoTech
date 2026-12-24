@@ -1,0 +1,321 @@
+#include "check.h"
+#include "motech/rollback.h"
+#include "motech/shared_random.h"
+
+enum { TOY_PLAYERS = 4, TOY_HISTORY = 8, TOY_RESIM = 4, TOY_RUN = 12, TOY_TICKS_PER_SECOND = 50 };
+
+typedef struct Toy {
+    int32_t pos[TOY_PLAYERS];
+    MoTechSharedRandom shared;
+    bool move_draws;
+} Toy;
+
+static int step_world(void *self, const MoTechSimInput *input) {
+    Toy *toy = self;
+    motech_shared_random_advance(&toy->shared);
+    for (uint32_t p = 0; p < TOY_PLAYERS; p++) {
+        if ((input->participants >> p & 1u) != 0) {
+            toy->pos[p] += input->cmds[p].axes[0];
+        }
+    }
+    return MOTECH_OK;
+}
+
+static int hash_world(void *self, uint64_t *out) {
+    const Toy *toy = self;
+    uint64_t hash = toy->shared.step;
+    for (uint32_t p = 0; p < TOY_PLAYERS; p++) {
+        hash = hash * 1099511628211u + (uint32_t)toy->pos[p];
+    }
+    *out = hash;
+    return MOTECH_OK;
+}
+
+static int step_move(void *self, MoTechParticipantId participant, const MoTechMoveCmd *cmd,
+                     void *state) {
+    Toy *toy = self;
+    int32_t pos = 0;
+    (void)participant;
+    memcpy(&pos, state, sizeof(pos));
+    pos += cmd->axes[0];
+    memcpy(state, &pos, sizeof(pos));
+    if (toy->move_draws) {
+        motech_shared_random_advance(&toy->shared);
+    }
+    return MOTECH_OK;
+}
+
+static int participant_save(void *self, MoTechParticipantId participant, void *state) {
+    const Toy *toy = self;
+    memcpy(state, &toy->pos[participant], sizeof(toy->pos[0]));
+    return MOTECH_OK;
+}
+
+static int participant_load(void *self, MoTechParticipantId participant, const void *state) {
+    Toy *toy = self;
+    memcpy(&toy->pos[participant], state, sizeof(toy->pos[0]));
+    return MOTECH_OK;
+}
+
+static int world_save(void *self, void *state) {
+    const Toy *toy = self;
+    uint8_t *bytes = state;
+    memcpy(bytes, toy->pos, sizeof(toy->pos));
+    return motech_shared_random_write(&toy->shared, bytes + sizeof(toy->pos));
+}
+
+static int world_load(void *self, const void *state) {
+    Toy *toy = self;
+    const uint8_t *bytes = state;
+    memcpy(toy->pos, bytes, sizeof(toy->pos));
+    return motech_shared_random_read(&toy->shared, bytes + sizeof(toy->pos),
+                                     MOTECH_SHARED_RANDOM_BYTES);
+}
+
+static MoTechSharedRandom *shared_random(void *self) {
+    Toy *toy = self;
+    return &toy->shared;
+}
+
+static MoTechSimOps toy_ops(Toy *toy) {
+    MoTechSimOps ops = {
+        .table = MOTECH_TABLE_HEADER(MoTechSimOps),
+        .self = toy,
+        .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_HASH_WORLD |
+                        MOTECH_SIM_CAP_STEP_MOVE | MOTECH_SIM_CAP_PARTICIPANT_STATE |
+                        MOTECH_SIM_CAP_WORLD_STATE | MOTECH_SIM_CAP_SHARED_RANDOM,
+        .participant_state_bytes = sizeof(toy->pos[0]),
+        .world_state_bytes = sizeof(toy->pos) + MOTECH_SHARED_RANDOM_BYTES,
+        .step_world = step_world,
+        .hash_world = hash_world,
+        .step_move = step_move,
+        .participant_save = participant_save,
+        .participant_load = participant_load,
+        .world_save = world_save,
+        .world_load = world_load,
+        .shared_random = shared_random,
+    };
+    return ops;
+}
+
+static MoTechRollbackConfig toy_config(const MoTechSimOps *ops, uint32_t tier, uint32_t authority) {
+    MoTechRollbackConfig config = {
+        .table = MOTECH_TABLE_HEADER(MoTechRollbackConfig),
+        .tier = tier,
+        .authority = authority,
+        .tick_rate = {TOY_TICKS_PER_SECOND, MOTECH_NS_PER_SECOND},
+        .sim = ops,
+        .history_ticks = TOY_HISTORY,
+        .resim_ticks = tier == MOTECH_SIM_TIER_ROLLBACK ? TOY_RESIM : 0,
+        .blend_us = MOTECH_ROLLBACK_BLEND_USUAL_US,
+    };
+    return config;
+}
+
+static MoTechRollback *toy_ring(Toy *toy, uint32_t tier, uint32_t authority, uint64_t mask) {
+    motech_shared_random_start(&toy->shared, 1);
+    MoTechSimOps ops = toy_ops(toy);
+    MoTechRollbackConfig config = toy_config(&ops, tier, authority);
+    MoTechRollback *ring = nullptr;
+    CHECK_EQ(motech_rollback_create(&config, &ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_reset(ring, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_set_participants(ring, mask, mask), MOTECH_OK);
+    return ring;
+}
+
+static int store(MoTechRollback *ring, uint32_t participant, uint64_t tick, int move) {
+    MoTechMoveCmd cmd = {.tick = (uint32_t)tick, .axes = {(int16_t)move}};
+    return motech_rollback_store(ring, (MoTechParticipantId)participant, tick, &cmd);
+}
+
+static MoTechRollbackStats stats_of(const MoTechRollback *ring) {
+    MoTechRollbackStats stats = {.table = MOTECH_TABLE_HEADER(MoTechRollbackStats)};
+    CHECK_EQ(motech_rollback_stats(ring, &stats), MOTECH_OK);
+    return stats;
+}
+
+static void test_refusals(void) {
+    Toy toy = {0};
+    MoTechSimOps ops = toy_ops(&toy);
+    MoTechRollbackConfig config = toy_config(&ops, MOTECH_SIM_TIER_LOCKSTEP, 0);
+    MoTechRollback *ring = nullptr;
+    CHECK_EQ(motech_rollback_create(&config, &ring), MOTECH_ERR_INVALID);
+    config.authority = 1;
+    config.resim_ticks = 1;
+    CHECK_EQ(motech_rollback_create(&config, &ring), MOTECH_ERR_INVALID);
+    config.resim_ticks = 0;
+    config.history_ticks = 1;
+    CHECK_EQ(motech_rollback_create(&config, &ring), MOTECH_ERR_INVALID);
+    CHECK(ring == nullptr);
+    config.history_ticks = TOY_HISTORY;
+    CHECK_EQ(motech_rollback_create(&config, &ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_advance(ring), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_set_participants(ring, 1, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_tick(ring), 0u);
+    CHECK_EQ(motech_rollback_reset(ring, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_set_participants(ring, 1, 2), MOTECH_ERR_INVALID);
+    motech_rollback_destroy(ring);
+    motech_rollback_destroy(nullptr);
+}
+
+static void test_lockstep(void) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_LOCKSTEP, 1, 3);
+    uint64_t tick = 0;
+    CHECK_EQ(motech_rollback_confirmed_tick(ring, &tick), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(store(ring, 0, 0, 1), MOTECH_OK);
+    CHECK_EQ(motech_rollback_advance(ring), 0);
+    CHECK_EQ(store(ring, 1, 0, 2), MOTECH_OK);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(toy.pos[1], 2);
+    CHECK_EQ(motech_rollback_confirmed_tick(ring, &tick), MOTECH_OK);
+    CHECK_EQ(tick, 0u);
+    CHECK_EQ(motech_rollback_hash(ring, 0, &tick), MOTECH_OK);
+    CHECK_EQ(store(ring, 1, 0, 2), MOTECH_OK);
+    CHECK_EQ(store(ring, 1, 0, 3), MOTECH_ERR_EXISTS);
+    CHECK_EQ(store(ring, 1, 1 + TOY_HISTORY, 1), MOTECH_ERR_FULL);
+    CHECK_EQ(store(ring, 1, TOY_HISTORY, 1), MOTECH_OK);
+    CHECK_EQ(stats_of(ring).waits, 1u);
+    motech_rollback_destroy(ring);
+}
+
+static void test_predict_host(void) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_PREDICT, 1, 3);
+    CHECK_EQ(store(ring, 1, 0, 5), MOTECH_OK);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(toy.pos[1], 10);
+    CHECK_EQ(store(ring, 1, 1, 7), MOTECH_ERR_READONLY);
+    MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX];
+    uint64_t received = 0;
+    uint64_t repeated = 0;
+    CHECK_EQ(motech_rollback_commands(ring, 1, cmds, &received, &repeated), MOTECH_OK);
+    CHECK_EQ(received, 0u);
+    CHECK_EQ(repeated, 3u);
+    CHECK_EQ(cmds[1].axes[0], 5);
+    CHECK_EQ(stats_of(ring).late, 1u);
+    CHECK_EQ(stats_of(ring).repeated, 3u);
+    CHECK_EQ(motech_rollback_hash(ring, 0, &received), MOTECH_ERR_UNSUPPORTED);
+    motech_rollback_destroy(ring);
+}
+
+/* Runs a ring whose every command is on time and keeps the hash of each tick. */
+static void reference_hashes(uint64_t hashes[TOY_RUN]) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_ROLLBACK, 1, 3);
+    for (uint64_t t = 0; t < TOY_RUN; t++) {
+        CHECK_EQ(store(ring, 0, t, 1), MOTECH_OK);
+        CHECK_EQ(store(ring, 1, t, (int)t * 3 + 1), MOTECH_OK);
+        CHECK_EQ(motech_rollback_advance(ring), 1);
+        CHECK_EQ(motech_rollback_hash(ring, t, &hashes[t]), MOTECH_OK);
+    }
+    motech_rollback_destroy(ring);
+}
+
+static void test_rollback_matches(void) {
+    uint64_t expected[TOY_RUN] = {0};
+    reference_hashes(expected);
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_ROLLBACK, 1, 3);
+    for (uint64_t t = 0; t < TOY_RUN; t++) {
+        CHECK_EQ(store(ring, 0, t, 1), MOTECH_OK);
+        if (t >= 2) {
+            CHECK_EQ(store(ring, 1, t - 2, (int)(t - 2) * 3 + 1), MOTECH_OK);
+        }
+        CHECK_EQ(motech_rollback_advance(ring), 1);
+    }
+    for (uint64_t t = TOY_RUN - 5; t < TOY_RUN - 2; t++) {
+        uint64_t hash = 0;
+        CHECK_EQ(motech_rollback_hash(ring, t, &hash), MOTECH_OK);
+        CHECK_EQ(hash, expected[t]);
+    }
+    CHECK(stats_of(ring).resimulated > 0);
+    motech_rollback_destroy(ring);
+}
+
+static void test_rollback_waits(void) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_ROLLBACK, 1, 3);
+    for (uint64_t t = 0; t < TOY_RESIM; t++) {
+        CHECK_EQ(store(ring, 0, t, 1), MOTECH_OK);
+        CHECK_EQ(motech_rollback_advance(ring), 1);
+    }
+    CHECK_EQ(motech_rollback_advance(ring), 0);
+    CHECK_EQ(store(ring, 1, 0, 9), MOTECH_OK);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(toy.pos[1], 9 * (TOY_RESIM + 1));
+    CHECK_EQ(toy.shared.step, (uint64_t)TOY_RESIM + 1u);
+    CHECK_EQ(stats_of(ring).waits, 1u);
+    CHECK_EQ(stats_of(ring).resimulated, (uint64_t)TOY_RESIM);
+    motech_rollback_destroy(ring);
+}
+
+static int reconcile(MoTechRollback *ring, uint64_t tick, int32_t pos) {
+    return motech_rollback_reconcile(ring, 0, tick, &pos, sizeof(pos));
+}
+
+static void test_reconcile(void) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_PREDICT, 0, 1);
+    for (uint64_t t = 0; t < 3; t++) {
+        CHECK_EQ(store(ring, 0, t, 1), MOTECH_OK);
+        CHECK_EQ(motech_rollback_advance(ring), 1);
+    }
+    CHECK_EQ(toy.pos[0], 3);
+    CHECK_EQ(toy.shared.step, 0u);
+    CHECK_EQ(reconcile(ring, 3, 0), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_rollback_reconcile(ring, 0, 0, &toy, 1), MOTECH_ERR_FORMAT);
+    CHECK_EQ(reconcile(ring, 0, 5), 1);
+    CHECK_EQ(toy.pos[0], 7);
+    CHECK_EQ(reconcile(ring, 1, 6), 0);
+    CHECK_EQ(reconcile(ring, 0, 100), 0);
+    uint64_t confirmed = 0;
+    CHECK_EQ(motech_rollback_confirmed_tick(ring, &confirmed), MOTECH_OK);
+    CHECK_EQ(confirmed, 1u);
+    motech_rollback_destroy(ring);
+}
+
+static void test_correction_fades(void) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_PREDICT, 0, 1);
+    MoTechCorrection correction = {0};
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(motech_rollback_correction(ring, 0, 0.0f, &correction), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(reconcile(ring, 0, 4), 1);
+    CHECK_EQ(motech_rollback_correction(ring, 0, 1.0f, &correction), MOTECH_OK);
+    CHECK_NEAR(correction.weight, 0.8, 1e-5);
+    int32_t before = -1;
+    int32_t after = -1;
+    memcpy(&before, correction.before, sizeof(before));
+    memcpy(&after, correction.after, sizeof(after));
+    CHECK_EQ(before, 0);
+    CHECK_EQ(after, 4);
+    for (int i = 0; i < 5; i++) {
+        CHECK_EQ(motech_rollback_advance(ring), 1);
+    }
+    CHECK_EQ(motech_rollback_correction(ring, 0, 0.0f, &correction), MOTECH_ERR_NOT_FOUND);
+    motech_rollback_destroy(ring);
+}
+
+static void test_move_may_not_draw(void) {
+    Toy toy = {.move_draws = true};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_PREDICT, 0, 1);
+    CHECK_EQ(motech_rollback_advance(ring), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_rollback_advance(ring), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_reset(ring, 0), MOTECH_OK);
+    motech_rollback_destroy(ring);
+}
+
+int main(void) {
+    test_begin();
+    test_refusals();
+    test_lockstep();
+    test_predict_host();
+    test_rollback_matches();
+    test_rollback_waits();
+    test_reconcile();
+    test_correction_fades();
+    test_move_may_not_draw();
+    return test_finish();
+}
