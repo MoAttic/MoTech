@@ -48,7 +48,7 @@ Each check records passes and failures in the report.
 
 ## Reference
 
-- `tests/test_e2e.c` is the reference fake GameMod.
+- `tests/fake_game.h` is the reference fake GameMod and `tests/test_e2e_conformance.c` runs the full suite on it.
 - `tests/ref_physics.c` is the deterministic reference Physics plugin and `tests/ref_animation.c` the reference Animation plugin.
 - `tests/gpu_gl_check.c` runs the GPU checks on the GL driver of the machine.
 - `motech_net_loopback_api` gives the deterministic in process Network plugin.
