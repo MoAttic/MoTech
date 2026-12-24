@@ -11,16 +11,39 @@ The same scenario must play the same way on every run. Without that, a differenc
 - The cvar `g_rngSeed` is an unsigned 64 bit decimal number. Any other text is refused.
 - At 0, the default, the run uses a seed drawn from boot entropy. Boot logs it as `rng seed N`. Set `g_rngSeed` to N to replay that run.
 - Any other value pins a deterministic replay. Set it in the console. MoTech saves it in `config.cfg`. A game that keeps a `settings.json` forwards its value to the cvar through the host `cvar_set`.
-- Games draw from `MoTechRng` in `include/motech/rng.h`, a header for C and C++ units. It offers `next_u32`, an unbiased half open `range_u32` and `unit_f32`.
-- Gameplay, cosmetic and menu demo draws use separate named streams. Gameplay draws happen only in fixed ticks, so a display at 37, 60 or 984 Hz never perturbs them.
-- `motech_rng_seed` sets a seed. `motech_rng_snapshot` and `motech_rng_restore` carry a stream through a save or a replay.
-- The GameMod `reseed` hook restarts every stream. It runs after boot and when `g_rngSeed` changes.
+- The GameMod `reseed` hook is mandatory. It restarts every random sequence, Shared and Local, from the seed. It runs at boot, when `g_rngSeed` changes and on each reset.
 - At each scenario start the game or demo script runs `rng_reset`, or calls `motech_engine_reset_rng`.
-- `motech_conformance_rng` checks a known sequence, repeats across resets, separate streams and restore.
+
+### Generator
+
+`include/motech/rng.h` holds one SplitMix64 generator, `MoTechRng`, and its helpers for both layers. The caller owns the state. `motech_rng_seed` starts a sequence from the seed and a 64 bit key.
+
+The helpers cover whole number ranges, exact odds, unit, ranged, centered and triangular floats and weighted picks. A refused call writes nothing and draws nothing. Each `@vector` line in the header is a known answer that every platform MUST reproduce.
+
+### Shared
+
+Shared holds everything the simulation decides. Its record, `MoTechSharedRandom` in `include/motech/shared_random.h`, lives inside the simulation state.
+
+- `reseed` calls `motech_shared_random_start`. The simulation calls `motech_shared_random_advance` once at the top of each fixed tick.
+- Code that a predicted input command can reach MUST use `motech_shared_random_keyed`. The same seed, step, entity and tag give the same draws in any call order.
+- World code passes the current step. Predicted participant code passes the sequence number of its input command.
+- Each call site has its own tag from an enum of the game.
+- Host only code uses the one stream from `motech_shared_random_authority`. A client and a replay of predicted commands MUST NOT draw from it.
+- A save, a packet or a state hash uses `motech_shared_random_write`: 24 bytes that are equal on every platform. `motech_shared_random_read` restores them.
+
+Shared draws happen only in fixed ticks, so a display at 37, 60 or 984 Hz never perturbs them.
+
+### Local
+
+Local holds everything one screen draws, such as client, UI and renderer effects. Each module keeps its own `MoTechRng`. `reseed` seeds it with the key that `motech_rng_key` makes from a label of the module.
+
+A Local sequence is never saved with the match. Local code MUST NOT include `motech/shared_random.h`.
+
+### Proof
 
 The seed alone is not enough. A scenario also needs the same content packs, config, fixed rate and input sequence. The clock and uninitialized memory must never feed the simulation.
 
-The conformance check proves the engine contract. It cannot see inside a game. Each game proves its own repro by running one scenario twice with one seed and comparing the results.
+`motech_conformance_rng` proves the engine contract. See [GameModConformance](GameModConformance). It cannot see inside a game. Each game proves its own repro by running one scenario twice with one seed and comparing the results.
 
 ## Side by side evidence
 

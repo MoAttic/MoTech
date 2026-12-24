@@ -17,9 +17,10 @@ Dependencies MUST flow downward only.
 
 - Contracts (`status.h`, `vec3.h`, `plugin.h`, `fs.h`, `src/core/{plugin,fs}.c`): ISO C23 stdlib and contracts only.
 - Input (`motech_input`): contracts and `-lm` only.
-- Core (`motech_core`): contracts and input only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
+- Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h`, `src/core/{rng,shared_random}.c`): contracts only. A game MAY link it without the engine.
+- Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
 - Subsystems (`motech_pack`, `motech_ui`, `motech_render`, `motech_audio`, `motech_physics`, `motech_net`): contracts, core, and sole peer edge `motech_render -> motech_ui`.
-- Conformance (`motech_conformance`, external plugins): contracts, input, core, and subsystems downward.
+- Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, and subsystems downward.
 - The graph, the header and source ownership, and the CMake links are checked against the `module`, `header`, and `source` records of the config. A cycle or an unclassified file fails.
 
 ## Encapsulation and OS Isolation
@@ -33,6 +34,8 @@ Dependencies MUST flow downward only.
 ## Bans and Bounds
 
 - Banned APIs are the `banned_calls` list of the config: the unbounded string copies, the unchecked number parsers, `gets`, `scanf` and `sscanf`, `strtok`, `rand` and `srand`, `system`, `popen`, `tmpnam`, `mktemp`, and `alloca`.
+- Banned random sources, also in `banned_calls`: `random`, `srandom`, `rand_r`, `drand48`, `erand48`, `lrand48`, `nrand48`, `mrand48`, `jrand48`, `srand48`, `seed48`, `lcong48`, `arc4random`, `arc4random_buf` and `arc4random_uniform`. Draw through `motech/rng.h`.
+- Banned includes are the optional `banned_includes` list of the config, checked in header and source folders as `c23.banned-include`. MoTech bans `<random>`.
 - Banned escape hatches: `__attribute__`, `__extension__`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`.
 - Bounds: headers `<= 400` lines, sources `<= 1050` lines, docs `<= 150` lines and `<= 8 KiB`.
 - Public headers MUST carry `@module`. Public functions MUST carry `@behavior`.

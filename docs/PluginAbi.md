@@ -64,10 +64,11 @@ A GameMod receives a host table with six services.
 - `render(alpha)` runs per frame.
 - `on_input` receives input events.
 - `shutdown` runs once at exit.
+- `reseed(seed)` restarts every random sequence of the game from a nonzero seed. It runs at boot after `init` and before the first tick, when `g_rngSeed` changes and on each reset. ABI major 2 added it.
 
-A GameMod MUST supply every callback.
+A GameMod MUST supply every callback. Boot refuses a missing one with `MOTECH_ERR_CONTRACT`.
 
-The `reload`, `reconfigure` and `reseed` hooks are optional. `reseed` restarts the random sequences of the game from the seed. ABI major 2 added it.
+Only the `reload` and `reconfigure` hooks are optional.
 
 ## External plugins
 

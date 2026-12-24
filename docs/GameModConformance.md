@@ -18,8 +18,9 @@ A GameMod proves compliance from its own CTest suite. The header is `include/mot
 Each check records passes and failures in the report.
 
 - `motech_conformance_console` checks the ten console commands.
-- `motech_conformance_engine` checks boot and the GameMod callbacks.
-- `motech_conformance_rng` checks that the same seed gives the same sequence, separate streams and restore. See [ParityAndPhases](ParityAndPhases).
+- `motech_conformance_engine` checks boot and the GameMod callbacks, `reseed` included.
+- `motech_conformance_shared_random` needs no engine. It checks every known answer vector, with floats compared by bit pattern, keyed draws in any order, refused arguments and a 600 step rollback of the shared record.
+- `motech_conformance_rng` runs that check on a booted engine, then checks the seed: boot entropy at 0, refused seeds, a reset that reaches `reseed` and a refused GameMod without the hook. See [ParityAndPhases](ParityAndPhases).
 - `motech_conformance_pack` checks pack layering and canonical assets.
 - `motech_conformance_input` checks action and axis mapping.
 - `motech_conformance_ui` checks 9 slice, anchors and safe zone math.

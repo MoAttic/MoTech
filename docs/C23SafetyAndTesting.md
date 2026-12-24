@@ -17,6 +17,14 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
   - GCC adds `-Wformat-truncation=2 -Wlogical-op`
 - Warnings MUST be fixed in code. Warning suppressions are banned by `motech_guard`.
 
+## Float Determinism
+
+`motech_rng` must give the same float bits on every platform.
+
+- It compiles privately with `-ffp-contract=off`, or `/fp:precise` on MSVC, so no multiply and add are fused.
+- On 32 bit x86 it also uses `-msse2 -mfpmath=sse`.
+- Its source asserts `FLT_EVAL_METHOD == 0` and stops the build with `#error` under `__FAST_MATH__`.
+
 ## Sanitizers and Static Analysis
 
 - `MOTECH_SANITIZE=ON` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`. The guard and its unit tests run under it like every other target.
