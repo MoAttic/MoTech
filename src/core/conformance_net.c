@@ -1,8 +1,9 @@
 #include "motech/conformance.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "conformance_toy.h"
 
 constexpr uint16_t CHECK_PORT = 47800;
 constexpr uint32_t CHECK_PEERS = 4;
@@ -51,24 +52,7 @@ typedef struct LinkRun {
 /** True when the awaited state of a run has arrived. */
 typedef bool (*LinkDone)(const LinkRun *run);
 
-/** Counts one check and keeps the first failure text. */
-static void record_net(MoTechConformance *r, bool ok, const char *expr, int line) {
-    if (ok) {
-        r->passed++;
-        return;
-    }
-    r->failed++;
-    char text[192];
-    (void)snprintf(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
-    if (!r->first_failure[0]) {
-        (void)snprintf(r->first_failure, sizeof(r->first_failure), "%s", text);
-    }
-    if (r->log) {
-        r->log(r->log_user, text);
-    }
-}
-
-#define EXPECT_NET(r, cond) record_net((r), (cond), #cond, __LINE__)
+#define EXPECT_NET(r, cond) motech_toy_expect((r), (cond), #cond, __LINE__)
 
 /** A listening config that every backend accepts. */
 static MoTechNetConfig check_config(void) {
@@ -142,7 +126,7 @@ int motech_conformance_net(MoTechConformance *report, const MoTechNetApi *api) {
     api->close(api->self);
     EXPECT_NET(report, api->open(api->self, &config) == MOTECH_OK);
     api->close(api->self);
-    return report->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    return motech_toy_verdict(report);
 }
 
 /** Records one indexed message and whether its channel kept its promise. */
@@ -416,5 +400,5 @@ int motech_conformance_net_link(MoTechConformance *report, const MoTechConforman
     link->client->close(link->client->self);
     link->host->close(link->host->self);
     free(run.pattern);
-    return report->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    return motech_toy_verdict(report);
 }

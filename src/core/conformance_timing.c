@@ -4,28 +4,12 @@
 #include "motech/conformance.h"
 
 #include <math.h>
-#include <stdio.h>
 
+#include "conformance_toy.h"
 #include "motech/interp.h"
 #include "motech/viewport.h"
 
-static void record_timing(MoTechConformance *r, bool ok, const char *expr, int line) {
-    if (ok) {
-        r->passed++;
-        return;
-    }
-    r->failed++;
-    char text[sizeof(r->first_failure)];
-    (void)snprintf(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
-    if (!r->first_failure[0]) {
-        (void)snprintf(r->first_failure, sizeof(r->first_failure), "%s", text);
-    }
-    if (r->log) {
-        r->log(r->log_user, text);
-    }
-}
-
-#define EXPECT_TIMING(r, cond) record_timing((r), (cond), #cond, __LINE__)
+#define EXPECT_TIMING(r, cond) motech_toy_expect((r), (cond), #cond, __LINE__)
 
 /*
  * Render cadences are derived from the engine's own fixed rate, never listed: cadence k is the
@@ -133,7 +117,7 @@ int motech_conformance_timing(MoTechConformance *r, MoTechEngine *engine) {
         EXPECT_TIMING(r, motech_engine_fixed_dt(engine) == fixed_dt);
         EXPECT_TIMING(r, motech_tick_rate_equal(motech_engine_tick_rate(engine), rate));
     }
-    return r->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    return motech_toy_verdict(r);
 }
 
 /*
@@ -258,5 +242,5 @@ int motech_conformance_viewport(MoTechConformance *r) {
     EXPECT_TIMING(r, motech_viewport_safe_insets(MOTECH_VIEWPORT_MAX_SAFE_PERCENT + 1.0f, &ins) ==
                          MOTECH_ERR_INVALID);
     EXPECT_TIMING(r, motech_viewport_safe_insets(-1.0f, &ins) == MOTECH_ERR_INVALID);
-    return r->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    return motech_toy_verdict(r);
 }

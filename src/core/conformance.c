@@ -14,30 +14,10 @@
 #include "motech/scene.h"
 #include "motech/ui.h"
 
-static void record(MoTechConformance *r, bool ok, const char *expr, int line) {
-    char text[sizeof(r->first_failure)];
-    if (ok) {
-        r->passed++;
-        return;
-    }
-    r->failed++;
-    (void)snprintf(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
-    if (r->first_failure[0] == 0) {
-        (void)snprintf(r->first_failure, sizeof(r->first_failure), "%s", text);
-    }
-    if (r->log) {
-        r->log(r->log_user, text);
-    }
-}
-
-#define EXPECT(r, cond) record((r), (cond), #cond, __LINE__)
+#define EXPECT(r, cond) motech_toy_expect((r), (cond), #cond, __LINE__)
 
 static bool near_eq(float a, float b, float eps) {
     return fabsf(a - b) <= eps;
-}
-
-static int verdict(const MoTechConformance *r) {
-    return r->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
 void motech_conformance_init(MoTechConformance *report, MoTechConformanceLogFn log, void *user) {
@@ -63,7 +43,7 @@ int motech_conformance_console(MoTechConformance *r, MoTechEngine *engine) {
     EXPECT(r, con != nullptr);
     EXPECT(r, cvars != nullptr);
     if (!con || !cvars) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
 
     /* demanded: every built in command exists and explains itself */
@@ -148,18 +128,18 @@ int motech_conformance_console(MoTechConformance *r, MoTechEngine *engine) {
     EXPECT(r, motech_console_log_count(con) == MOTECH_CONSOLE_LOG_LINES);
     EXPECT(r, motech_console_exec(con, "clear") == MOTECH_OK);
     EXPECT(r, motech_console_log_count(con) == 0);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
     EXPECT(r, engine != nullptr);
     if (!engine) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     const MoTechHost *host = motech_engine_host(engine);
     EXPECT(r, host != nullptr);
     if (!host) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     EXPECT(r, host->table.abi_version == MOTECH_ABI_VERSION);
     EXPECT(r, host->log && host->cvar_register && host->cvar_set && host->cmd_register);
@@ -188,7 +168,7 @@ int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
     EXPECT(r, motech_engine_advance(engine, (double)NAN) == MOTECH_ERR_INVALID);
     EXPECT(r, motech_engine_tick_count(engine) == before + 2);
     EXPECT(r, motech_engine_advance(engine, step * 0.25) >= 0);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 static int write_text(const MoTechFs *fs, const char *root, const char *rel, const char *text) {
@@ -210,7 +190,7 @@ int motech_conformance_pack(MoTechConformance *r, const MoTechFs *fs, const char
     EXPECT(r, fs != nullptr);
     EXPECT(r, scratch_dir != nullptr && scratch_dir[0] == '/');
     if (!fs || !scratch_dir || scratch_dir[0] != '/') {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     EXPECT(r, fs->remove_all(fs->self, scratch_dir) == MOTECH_OK);
     EXPECT(r, motech_fs_mkdirs(fs, scratch_dir) == MOTECH_OK);
@@ -224,7 +204,7 @@ int motech_conformance_pack(MoTechConformance *r, const MoTechFs *fs, const char
     MoTechVfs *plain = motech_vfs_create();
     EXPECT(r, plain != nullptr);
     if (!plain) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     motech_vfs_set_fs(plain, fs);
     EXPECT(r, motech_vfs_mount(plain, scratch_dir, nullptr, 0) == MOTECH_OK);
@@ -235,7 +215,7 @@ int motech_conformance_pack(MoTechConformance *r, const MoTechFs *fs, const char
     MoTechVfs *vfs = motech_vfs_create();
     EXPECT(r, vfs != nullptr);
     if (!vfs) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     motech_vfs_set_fs(vfs, fs);
     const char *mods[] = {"conf_mod"};
@@ -261,14 +241,14 @@ int motech_conformance_pack(MoTechConformance *r, const MoTechFs *fs, const char
     }
     motech_vfs_destroy(vfs);
     EXPECT(r, fs->remove_all(fs->self, scratch_dir) == MOTECH_OK);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 int motech_conformance_input(MoTechConformance *r) {
     MoTechInputMap *map = motech_input_create();
     EXPECT(r, map != nullptr);
     if (!map) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     int jump = motech_input_define_action(map, "jump");
     int move = motech_input_define_axis(map, "move", 1);
@@ -315,7 +295,7 @@ int motech_conformance_input(MoTechConformance *r) {
     motech_input_handle_event(map, &tilt);
     EXPECT(r, near_eq(motech_input_axis_value(map, move), 1.0f, 1e-6f));
     motech_input_destroy(map);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 static bool rect_is(MoTechRect a, float x, float y, float w, float h) {
@@ -358,20 +338,20 @@ int motech_conformance_ui(MoTechConformance *r) {
     motech_ui_transition_advance(&t, 0.5);
     EXPECT(r, motech_ui_transition_done(&t));
     EXPECT(r, near_eq(motech_ui_transition_value(&t), 1.0f, 1e-6f));
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api) {
     EXPECT(r, api != nullptr);
     if (!api) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     EXPECT(r, api->set_gravity && api->step && api->body_create && api->body_destroy);
     EXPECT(r, api->body_state && api->body_impulse && api->raycast);
     EXPECT(r, api->ragdoll_create && api->ragdoll_destroy && api->ragdoll_bone);
     if (!(api->set_gravity && api->step && api->body_create && api->body_destroy &&
           api->body_state && api->body_impulse && api->raycast)) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     api->set_gravity(api->self, motech_vec3(0, 0, 0));
     MoTechBodyDesc desc = {MOTECH_SHAPE_SPHERE, {0.5f, 0, 0}, {0, 0, 0}, 2.0f};
@@ -399,7 +379,7 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     EXPECT(r, api->body_destroy(api->self, a) == MOTECH_OK);
     EXPECT(r, api->body_destroy(api->self, b) == MOTECH_OK);
     EXPECT(r, api->body_state(api->self, a, &sa) != MOTECH_OK);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 /* Renderer. */
@@ -472,7 +452,7 @@ int motech_conformance_render(MoTechConformance *r, const MoTechRendererApi *api
     EXPECT(r, api != nullptr);
     EXPECT(r, motech_renderer_api_complete(api));
     if (!api || !motech_renderer_api_complete(api)) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
 
     /* frame rules: state and draw calls need a frame, readback needs a finished one */
@@ -529,7 +509,7 @@ int motech_conformance_render(MoTechConformance *r, const MoTechRendererApi *api
     EXPECT(r, api->end_frame(api->self) == MOTECH_OK);
     EXPECT(r, api->readback_rgba(api->self, nullptr, 0, &w, &h) == MOTECH_ERR_FULL);
     EXPECT(r, w == 8 && h == 8);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 /* Scene. */
@@ -601,7 +581,7 @@ int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
     EXPECT(r, api != nullptr);
     EXPECT(r, motech_scene_api_complete(api));
     if (!api || !motech_scene_api_complete(api)) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
 
     /* the evaluator: every light type, attenuation and cones */
@@ -733,7 +713,7 @@ int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
     uint32_t w = 0, h = 0;
     EXPECT(r, api->readback_rgba(api->self, nullptr, 0, &w, &h) == MOTECH_ERR_FULL);
     EXPECT(r, w == 8 && h == 8);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 /* Audio. */
@@ -766,7 +746,7 @@ int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
     EXPECT(r, api != nullptr);
     EXPECT(r, motech_audio_api_complete(api));
     if (!api || !motech_audio_api_complete(api)) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
     static int16_t tone[2048];
     for (size_t i = 0; i < 2048; i++) {
@@ -857,7 +837,7 @@ int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
             set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, mus_saved);
         }
     }
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 /* Config persistence. */
@@ -877,7 +857,7 @@ int motech_conformance_config(MoTechConformance *r, MoTechEngine *engine) {
     MoTechCvarRegistry *cvars = engine ? motech_engine_cvars(engine) : nullptr;
     EXPECT(r, cfg != nullptr && con != nullptr && cvars != nullptr);
     if (!cfg || !con || !cvars) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
 
     /* the commands are there and explain themselves */
@@ -894,7 +874,7 @@ int motech_conformance_config(MoTechConformance *r, MoTechEngine *engine) {
     char *before = nullptr;
     EXPECT(r, motech_config_render(cfg, &before) == MOTECH_OK);
     if (!before) {
-        return verdict(r);
+        return motech_toy_verdict(r);
     }
 
     /* archived cvars and binds reach the text, plain cvars do not */
@@ -953,7 +933,7 @@ int motech_conformance_config(MoTechConformance *r, MoTechEngine *engine) {
     EXPECT(r, motech_config_load_text(cfg, before) == MOTECH_OK);
     EXPECT(r, motech_config_binding(cfg, "f5") == nullptr);
     free(before);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }
 
 int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
@@ -1020,5 +1000,5 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
     (void)motech_conformance_timing(r, engine);
     (void)motech_conformance_viewport(r);
     motech_netplay_run_all(r, engine);
-    return verdict(r);
+    return motech_toy_verdict(r);
 }

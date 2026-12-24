@@ -24,7 +24,6 @@ clean.function-size src/render/scene.c 1
 clean.magic-number src/audio/audio.c 31
 clean.magic-number src/core/config.c 41
 clean.magic-number src/core/conformance.c 411
-clean.magic-number src/core/conformance_net.c 1
 clean.magic-number src/core/conformance_timing.c 10
 clean.magic-number src/core/console.c 12
 clean.magic-number src/core/cvar.c 3
@@ -47,8 +46,8 @@ clean.repeated-literal src/core/conformance.c 4
 clean.repeated-literal src/pack/vfs.c 1
 clean.undocumented src/audio/audio.c 11
 clean.undocumented src/core/config.c 20
-clean.undocumented src/core/conformance.c 18
-clean.undocumented src/core/conformance_timing.c 3
+clean.undocumented src/core/conformance.c 16
+clean.undocumented src/core/conformance_timing.c 2
 clean.undocumented src/core/console.c 16
 clean.undocumented src/core/cvar.c 9
 clean.undocumented src/core/engine.c 20

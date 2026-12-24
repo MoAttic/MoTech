@@ -2,31 +2,14 @@
 
 #include <float.h>
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "conformance_toy.h"
 #include "motech/rng.h"
 #include "motech/shared_random.h"
 
-/** Counts one check and keeps the first failure text. */
-static void record_rng(MoTechConformance *r, bool ok, const char *expr, int line) {
-    if (ok) {
-        r->passed++;
-        return;
-    }
-    r->failed++;
-    char text[sizeof(r->first_failure)];
-    (void)snprintf(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
-    if (!r->first_failure[0]) {
-        (void)snprintf(r->first_failure, sizeof(r->first_failure), "%s", text);
-    }
-    if (r->log) {
-        r->log(r->log_user, text);
-    }
-}
-
-#define EXPECT_RNG(r, cond) record_rng((r), (cond), #cond, __LINE__)
+#define EXPECT_RNG(r, cond) motech_toy_expect((r), (cond), #cond, __LINE__)
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
 constexpr uint64_t VECTOR_SEED = 0x1234567890ABCDEFu;
@@ -552,7 +535,7 @@ int motech_conformance_shared_random(MoTechConformance *r) {
     check_authority(r);
     check_refused_record(r);
     check_rollback(r);
-    return r->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    return motech_toy_verdict(r);
 }
 
 /** Accepts the hook of the probe GameMod, which boot must never reach. */
@@ -672,5 +655,5 @@ int motech_conformance_rng(MoTechConformance *r, MoTechEngine *engine) {
         check_engine_seed(r, engine);
         check_missing_hook(r);
     }
-    return r->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    return motech_toy_verdict(r);
 }
