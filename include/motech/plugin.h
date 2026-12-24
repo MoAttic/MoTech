@@ -10,13 +10,9 @@
  * @module The versioned plugin ABI and the registry that holds one plugin per kind.
  */
 
-/*
- * ABI version: a major change breaks the layout of a table, a minor change keeps every layout.
- * Minor 1 made the GameMod hook reseed mandatory. Boot refuses a GameMod without it, whatever
- * minor it was built for.
- */
+/* ABI version: major breaks compatibility, minor only adds. */
 #define MOTECH_ABI_MAJOR 2u
-#define MOTECH_ABI_MINOR 1u
+#define MOTECH_ABI_MINOR 0u
 #define MOTECH_ABI_VERSION ((MOTECH_ABI_MAJOR << 16) | MOTECH_ABI_MINOR)
 #define MOTECH_ABI_VERSION_MAJOR(v) ((uint32_t)(v) >> 16)
 #define MOTECH_ABI_VERSION_MINOR(v) ((uint32_t)(v) & 0xffffu)
