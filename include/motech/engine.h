@@ -55,10 +55,10 @@ struct MoTechHost {
 };
 
 /**
- * GameMod plugin contract. init, shutdown, tick, render and on_input are all
- * mandatory: motech_engine_boot refuses a GameMod that leaves one nullptr. reload,
- * reconfigure and reseed are optional live hooks, so a game changes without a restart.
- * @behavior Lets a game run inside the engine through five callbacks and three optional hooks.
+ * GameMod plugin contract. init, shutdown, tick, render, on_input and reseed are all
+ * mandatory: motech_engine_boot refuses a GameMod that leaves one nullptr. reload and
+ * reconfigure are optional live hooks, so a game changes without a restart.
+ * @behavior Lets a game run inside the engine through six callbacks and two optional hooks.
  * @invariant Every mandatory callback is set. A nonzero init result aborts boot. An optional
  * hook may stay nullptr and is then never called.
  */
@@ -73,8 +73,9 @@ typedef struct MoTechGameModApi {
     void (*reload)(void *self, const MoTechHost *host);
     /* Optional. Runs after the fixed rate changed, with the new rate in hertz. */
     void (*reconfigure)(void *self, double fixed_hz);
-    /* Optional. Restarts every random sequence of the game from the seed: runs after boot, on a
-     * change of g_rngSeed and on each rng reset at a scenario start. */
+    /* Mandatory. Restarts every random sequence of the game from the seed, Shared and Local. Runs
+     * once at boot after init and before the first tick, on a change of g_rngSeed and on each rng
+     * reset at a scenario start. The seed is never 0. */
     void (*reseed)(void *self, uint64_t seed);
 } MoTechGameModApi;
 
@@ -172,10 +173,11 @@ int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *
  * Validates the contract, then runs init of the registered GameMod. Refuses with
  * MOTECH_ERR_CONSOLE when the demanded console or one of its built in commands
  * is missing, MOTECH_ERR_CONTRACT when a core subsystem, a host service or a
- * GameMod callback is missing, MOTECH_ERR_NOT_FOUND without a GameMod and
+ * GameMod callback such as reseed is missing, MOTECH_ERR_NOT_FOUND without a GameMod and
  * MOTECH_ERR_VERSION on an incompatible ABI. Nothing runs when it refuses.
- * @behavior Boots the engine and the GameMod, or refuses with a status and a message.
- * @invariant A refused boot runs no GameMod callback.
+ * @behavior Boots the engine and the GameMod, logs the seed of the run and reseeds the GameMod
+ * from it, or refuses with a status and a message.
+ * @invariant A refused boot runs no GameMod callback. The message names the missing callback.
  */
 [[nodiscard]] int motech_engine_boot(MoTechEngine *engine);
 /**
@@ -239,9 +241,9 @@ int motech_engine_reload(MoTechEngine *engine);
 /**
  * Restarts the random sequences of the game, as a scenario start does. The console command
  * rng_reset does the same, so a game or a demo script calls it through cmd_exec.
- * @behavior Runs the optional reseed hook of the GameMod with the seed of g_rngSeed.
- * @invariant Returns MOTECH_ERR_INVALID before boot and MOTECH_ERR_UNSUPPORTED when the
- * GameMod has no reseed hook, so a caller never assumes a reset that did not happen.
+ * @behavior Runs the reseed hook of the GameMod with the seed of the run.
+ * @invariant Returns MOTECH_ERR_INVALID before boot. A booted GameMod always has the hook, so no
+ * other refusal exists.
  */
 int motech_engine_reset_rng(MoTechEngine *engine);
 /**

@@ -49,6 +49,7 @@ void motech_conformance_init(MoTechConformance *report, MoTechConformanceLogFn l
 int motech_conformance_console(MoTechConformance *report, MoTechEngine *engine);
 /**
  * Booted GameMod with every callback, complete host table, deterministic fixed timestep ticks.
+ * The mandatory callbacks include reseed.
  * @behavior Checks the boot and the GameMod contract of the engine.
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
  */
@@ -140,12 +141,22 @@ int motech_conformance_timing(MoTechConformance *report, MoTechEngine *engine);
 int motech_conformance_viewport(MoTechConformance *report);
 
 /**
- * Deterministic RNG seeding on a booted engine: the known sequence of seed 0, equal sequences for
- * equal seeds across resets, separate gameplay, cosmetic and demo streams, snapshot and restore,
- * the cvar g_rngSeed with boot entropy at 0, refused seeds and the reset of the game. The seed is
- * restored when the check ends.
- * @behavior Checks that the same seed reproduces the same sequence.
- * @invariant The value of g_rngSeed is the same before and after the check.
+ * The random number contract without an engine: every known answer vector of motech/rng.h and
+ * motech/shared_random.h, with floats compared by bit pattern, keyed draws in any order, refused
+ * arguments that write and draw nothing, and a rollback that saves the record, runs 600 steps,
+ * loads it and draws the same numbers again.
+ * @behavior Checks the generator, the distribution helpers and the shared record.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_shared_random(MoTechConformance *report);
+/**
+ * The whole random number contract on a booted engine. Runs motech_conformance_shared_random, then
+ * the seed of the engine: the cvar g_rngSeed with boot entropy at 0, refused seeds, a reset that
+ * reaches the reseed hook of the game, and a second engine that refuses a GameMod without the hook
+ * with MOTECH_ERR_CONTRACT. The game is reseeded from the original seed when the check ends.
+ * @behavior Checks that the same seed reproduces the same draws and that no game ignores the seed.
+ * @invariant The value of g_rngSeed is the same before and after the check. A null engine counts as
+ * a failure.
  */
 int motech_conformance_rng(MoTechConformance *report, MoTechEngine *engine);
 
