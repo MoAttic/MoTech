@@ -1,34 +1,38 @@
-# WindowsBuild: MinGW-w64 GCC from MSYS2 builds the file system, random and netplay tests and runs them natively on Windows.
+# WindowsBuild: a pinned MinGW-w64 GCC 14 builds the file system, random and netplay tests and runs them natively on Windows.
   windows:
-    name: MinGW-w64 GCC Windows
+    name: GCC 14 MinGW-w64 Windows
     runs-on: windows-latest
     defaults:
       run:
-        shell: msys2 {0}
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
-      - name: Configure ISO C23 for Windows
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DMOTECH_BUILD_GUARD=OFF
-      - name: Build the tests, the determinism proof and the netplay soak
+        env:
+          RELEASE: 14.2.0posix-12.0.0-ucrt-r3
+          ARCHIVE: winlibs-x86_64-posix-seh-gcc-14.2.0-mingw-w64ucrt-12.0.0-r3.zip
+          SHA256: 88868d745b807f083a117ff69348d8bc021ad7389aa503379dbed1866efcaeb9
         run: |
-          gcc --version
-          set -o pipefail
-          cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng determinism_proof netplay_soak -- -k 0 2>&1 | tee build.log
-      - name: Show the errors of the build on the page of the run
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o toolchain.zip "https://github.com/brechtsanders/winlibs_mingw/releases/download/$RELEASE/$ARCHIVE"
+          echo "$SHA256 *toolchain.zip" | sha256sum --check
+          7z x -y -otoolchain toolchain.zip > /dev/null
+          cygpath -w "$PWD/toolchain/mingw64/bin" >> "$GITHUB_PATH"
+      - name: Configure ISO C23 for Windows
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/gcc.exe")" -DMOTECH_BUILD_GUARD=OFF 2>&1 | tee windows.log
+      - name: Build the tests, the determinism proof and the netplay soak
+        run: cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng determinism_proof netplay_soak -- -k 0 2>&1 | tee -a windows.log
+      - name: Run the file system test on NTFS and the random tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(fs|rng|shared_random|conformance_rng)$' 2>&1 | tee -a windows.log
+      - name: Determinism proof on one thread and on many, with the hash of every other platform
+        run: ctest --test-dir build --verbose --no-tests=error -R '^determinism_proof$' 2>&1 | tee -a windows.log
+      - name: Netplay soak, one line with its state hash per run
+        run: build/tests/netplay_soak 2>&1 | tr -d '\r' | tee soak.log
+      - name: Show the hashes on the page of the run
+        run: |
+          echo "::notice::$(grep -o 'determinism: .*' windows.log | tr -d '\r'), soak lines $(sha256sum < soak.log | cut -c1-64)"
+      - name: Show the errors on the page of the run
         if: failure()
         run: |
-          gcc --version | head -1 > errors.log
-          grep -E 'error:|undefined reference' build.log | sort -u | head -60 >> errors.log || true
+          cat windows.log soak.log 2> /dev/null | grep -E 'error|Error|undefined reference|CHECK failed|cannot|no symbolic link|budget|differs|FAILED|Failed|Timeout' | sort -u | head -60 > errors.log || true
           awk 'BEGIN { printf "::error::" } { sub(/\r$/, ""); gsub(/%/, "%25"); printf "%s%%0A", $0 } END { print "" }' errors.log
-      - name: Run the file system test on NTFS and the random tests
-        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(fs|rng|shared_random|conformance_rng)$'
-      - name: Determinism proof on one thread and on many, with the hash of every other platform
-        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^determinism_proof$'
-      - name: Netplay soak, one line with its state hash per run
-        run: build/tests/netplay_soak
