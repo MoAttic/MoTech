@@ -9,9 +9,7 @@
 
 constexpr int MAX_ARGS = 32;
 constexpr int MAX_EXEC_DEPTH = 8;
-
-static const char *const builtin_names[] = {"help",   "cvarlist", "cmdlist", "set",     "get",
-                                            "toggle", "echo",     "exec",    "history", "clear"};
+constexpr size_t REFUSAL_BYTES = 512;
 
 typedef struct Command {
     char *name;
@@ -240,7 +238,24 @@ size_t motech_console_command_count(const MoTechConsole *c) {
     return c ? c->count : 0;
 }
 
-static int run_statement(MoTechConsole *c, int argc, char **argv) {
+/** The words of one statement. A word past MAX_ARGS only sets `overflow`. */
+typedef struct Statement {
+    int argc;
+    bool overflow;
+    char *argv[MAX_ARGS];
+} Statement;
+
+/** Runs one statement: a command, or a cvar to print or set. */
+static int run_statement(MoTechConsole *c, Statement *words) {
+    char **argv = words->argv;
+    int argc = words->argc;
+    if (words->overflow) {
+        char refusal[REFUSAL_BYTES];
+        (void)snprintf(refusal, sizeof(refusal), "\"%s\" takes at most %d words, quote the text",
+                       argv[0], MAX_ARGS);
+        motech_console_print(c, refusal);
+        return MOTECH_ERR_INVALID;
+    }
     Command *cmd = find_command(c, argv[0]);
     if (cmd) {
         cmd->fn(c, cmd->user, argc, (const char *const *)argv);
@@ -268,6 +283,75 @@ static int run_statement(MoTechConsole *c, int argc, char **argv) {
     return MOTECH_ERR_NOT_FOUND;
 }
 
+/** Adds a word, or notes that there is no room for it. */
+static void add_word(Statement *out, char *word) {
+    if (out->argc < MAX_ARGS) {
+        out->argv[out->argc++] = word;
+    } else {
+        out->overflow = true;
+    }
+}
+
+/** Tells whether the text starts a comment. */
+static bool is_comment(const char *p) {
+    return p[0] == '/' && p[1] == '/';
+}
+
+/** Moves to the end of the line. */
+static char *skip_line(char *p) {
+    while (*p && *p != '\n') {
+        p++;
+    }
+    return p;
+}
+
+/** Cuts the word that ends at the next quote and returns the text behind it. */
+static char *cut_quoted(char *p, Statement *out) {
+    add_word(out, p);
+    while (*p && *p != '"') {
+        p++;
+    }
+    if (*p) {
+        *p++ = 0;
+    }
+    return p;
+}
+
+/** Cuts a bare word and returns the text behind it. Sets `end` when the statement ends there. */
+static char *cut_bare(char *p, Statement *out, bool *end) {
+    add_word(out, p);
+    while (*p && !isspace((unsigned char)*p) && *p != ';' && !is_comment(p)) {
+        p++;
+    }
+    if (*p == 0) {
+        return p;
+    }
+    bool comment = *p == '/';
+    *end = *p == '\n' || *p == ';';
+    *p++ = 0;
+    return comment ? skip_line(p) : p;
+}
+
+/** Splits the next statement into words in place and returns the text behind it. */
+static char *read_statement(char *p, Statement *out) {
+    bool end = false;
+    out->argc = 0;
+    out->overflow = false;
+    while (!end && *p) {
+        if (*p == ';' || *p == '\n') {
+            p++;
+            end = true;
+        } else if (isspace((unsigned char)*p)) {
+            p++;
+        } else if (is_comment(p)) {
+            p = skip_line(p);
+        } else {
+            p = *p == '"' ? cut_quoted(p + 1, out) : cut_bare(p, out, &end);
+        }
+    }
+    return p;
+}
+
 int motech_console_exec(MoTechConsole *c, const char *line) {
     if (!c || !line) {
         return MOTECH_ERR_INVALID;
@@ -277,65 +361,12 @@ int motech_console_exec(MoTechConsole *c, const char *line) {
         return MOTECH_ERR_NOMEM;
     }
     int first_error = MOTECH_OK;
-    char *argv[MAX_ARGS];
     char *p = buf;
     while (*p) {
-        int argc = 0;
-        int end = 0;
-        while (!end && *p) {
-            if (*p == ' ' || *p == '\t' || *p == '\r') {
-                p++;
-            } else if (*p == ';' || *p == '\n') {
-                p++;
-                end = 1;
-            } else if (p[0] == '/' && p[1] == '/') {
-                while (*p && *p != '\n') {
-                    p++;
-                }
-            } else {
-                char *tok;
-                if (*p == '"') {
-                    tok = ++p;
-                    while (*p && *p != '"') {
-                        p++;
-                    }
-                    if (*p) {
-                        *p++ = 0;
-                    }
-                } else {
-                    tok = p;
-                    while (*p && !isspace((unsigned char)*p) && *p != ';' &&
-                           !(p[0] == '/' && p[1] == '/')) {
-                        p++;
-                    }
-                    if (*p && (isspace((unsigned char)*p))) {
-                        if (*p == '\n') {
-                            end = 1;
-                        }
-                        *p++ = 0;
-                    } else if (*p == ';') {
-                        *p++ = 0;
-                        end = 1;
-                    } else if (*p) {
-                        /* comment start: terminate the token and skip the comment */
-                        *p = 0;
-                        p++;
-                        while (*p && *p != '\n') {
-                            p++;
-                        }
-                    }
-                }
-                if (argc < MAX_ARGS) {
-                    argv[argc++] = tok;
-                }
-            }
-        }
-        if (argc > 0) {
-            int rc = run_statement(c, argc, argv);
-            if (rc != MOTECH_OK && first_error == MOTECH_OK) {
-                first_error = rc;
-            }
-        }
+        Statement words;
+        p = read_statement(p, &words);
+        int rc = words.argc > 0 ? run_statement(c, &words) : MOTECH_OK;
+        first_error = first_error == MOTECH_OK ? rc : first_error;
     }
     free(buf);
     return first_error;
@@ -462,28 +493,31 @@ static void cmd_clear(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe_u
     motech_console_log_clear(con);
 }
 
+/** The commands that every console has, in the order cmdlist prints them. */
+static const struct {
+    const char *name;
+    MoTechCmdFn fn;
+    const char *help;
+} builtins[] = {
+    {"help", cmd_help, "help [command] shows a command or lists them all"},
+    {"cvarlist", cmd_cvarlist, "cvarlist lists every cvar"},
+    {"cmdlist", cmd_cmdlist, "cmdlist lists every command"},
+    {"set", cmd_set, "set <name> <value> creates or sets a cvar"},
+    {"get", cmd_get, "get <name> prints a cvar value"},
+    {"toggle", cmd_toggle, "toggle <name> flips a cvar between 0 and 1"},
+    {"echo", cmd_echo, "echo <text> prints text"},
+    {"exec", cmd_exec, "exec <path> runs a script from the pack"},
+    {"history", cmd_history, "history lists submitted lines"},
+    {"clear", cmd_clear, "clear empties the log"},
+};
+
+static constexpr size_t BUILTINS = sizeof(builtins) / sizeof(builtins[0]);
+
+/** Registers every built in command. */
 static int register_builtins(MoTechConsole *c) {
-    static const struct {
-        const char *name;
-        MoTechCmdFn fn;
-        const char *help;
-    } table[] = {
-        {"help", cmd_help, "help [command] shows a command or lists them all"},
-        {"cvarlist", cmd_cvarlist, "cvarlist lists every cvar"},
-        {"cmdlist", cmd_cmdlist, "cmdlist lists every command"},
-        {"set", cmd_set, "set <name> <value> creates or sets a cvar"},
-        {"get", cmd_get, "get <name> prints a cvar value"},
-        {"toggle", cmd_toggle, "toggle <name> flips a cvar between 0 and 1"},
-        {"echo", cmd_echo, "echo <text> prints text"},
-        {"exec", cmd_exec, "exec <path> runs a script from the pack"},
-        {"history", cmd_history, "history lists submitted lines"},
-        {"clear", cmd_clear, "clear empties the log"},
-    };
-    static_assert(sizeof(table) / sizeof(table[0]) ==
-                      sizeof(builtin_names) / sizeof(builtin_names[0]),
-                  "builtin table and name list must agree");
-    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
-        int rc = motech_console_register(c, table[i].name, table[i].fn, nullptr, table[i].help);
+    for (size_t i = 0; i < BUILTINS; i++) {
+        int rc =
+            motech_console_register(c, builtins[i].name, builtins[i].fn, nullptr, builtins[i].help);
         if (rc != MOTECH_OK) {
             return rc;
         }
@@ -495,8 +529,8 @@ bool motech_console_is_complete(const MoTechConsole *c) {
     if (!c) {
         return false;
     }
-    for (size_t i = 0; i < sizeof(builtin_names) / sizeof(builtin_names[0]); i++) {
-        if (!motech_console_has_command(c, builtin_names[i])) {
+    for (size_t i = 0; i < BUILTINS; i++) {
+        if (!motech_console_has_command(c, builtins[i].name)) {
             return false;
         }
     }

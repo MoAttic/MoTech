@@ -100,6 +100,25 @@ int main(void) {
     CHECK_EQ(motech_console_exec(con, "rec a;rec b"), MOTECH_OK);
     CHECK_EQ(cap.calls, 2);
 
+    /* 32 words run, one more refuses the statement and the next one still runs */
+    char many[128] = "rec";
+    for (int i = 1; i < 32; i++) {
+        test_append(many, sizeof(many), " w");
+    }
+    CHECK_EQ(motech_console_exec(con, many), MOTECH_OK);
+    CHECK_EQ(cap.argc, 32);
+    test_append(many, sizeof(many), " w; rec after");
+    cap.calls = 0;
+    cap.text[0] = 0;
+    CHECK_EQ(motech_console_exec(con, many), MOTECH_ERR_INVALID);
+    CHECK_EQ(cap.calls, 1);
+    CHECK_STR(cap.args[1], "after");
+    CHECK(strstr(cap.text, "at most 32 words") != nullptr);
+    CHECK_EQ(motech_console_exec(con, "\vrec a\f\"open"), MOTECH_OK);
+    CHECK_EQ(cap.argc, 3);
+    CHECK_STR(cap.args[0], "rec");
+    CHECK_STR(cap.args[2], "open");
+
     /* echo and set */
     cap.text[0] = 0;
     CHECK_EQ(motech_console_exec(con, "echo hello   \"big world\""), MOTECH_OK);
@@ -183,6 +202,18 @@ int main(void) {
     CHECK(motech_console_handle_input(con, &tick));
     motech_console_toggle(con);
     CHECK(!motech_console_is_open(con));
+
+    /* another toggle key takes over, and the old one is a plain key again */
+    MoTechInputSource pad = {MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_BUTTON, 6};
+    MoTechInputEvent pad_down = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_GAMEPAD, 6, 1, 0, 0};
+    motech_console_set_toggle_source(con, pad);
+    CHECK(!motech_console_handle_input(con, &tog));
+    CHECK(!motech_console_is_open(con));
+    CHECK(motech_console_handle_input(con, &pad_down));
+    CHECK(motech_console_is_open(con));
+    CHECK(motech_console_handle_input(con, &pad_down));
+    CHECK(!motech_console_is_open(con));
+    motech_console_set_toggle_source(nullptr, pad);
 
     /* line editor and history */
     motech_console_input_text(con, "echo hi");

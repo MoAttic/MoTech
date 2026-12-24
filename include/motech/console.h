@@ -29,7 +29,8 @@ constexpr uint32_t MOTECH_CONSOLE_TOGGLE_CODE = 0x60;
  * Command dispatcher over a cvar registry. A line holds statements separated by
  * ';' or newlines. Tokens split on whitespace, double quotes group a token and
  * "//" starts a comment. A statement names a command, or a cvar: the name alone
- * prints it and "name value" sets it. Names ignore case.
+ * prints it and "name value" sets it. Names ignore case. A statement of more than
+ * 32 words is refused with MOTECH_ERR_INVALID and does not run.
  *
  * Built in commands, always present: help, cvarlist, cmdlist, set, get, toggle,
  * echo, exec, history and clear.

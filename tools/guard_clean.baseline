@@ -1,7 +1,6 @@
 clean.cognitive-complexity src/audio/audio.c 2
 clean.cognitive-complexity src/core/config.c 1
 clean.cognitive-complexity src/core/conformance.c 1
-clean.cognitive-complexity src/core/console.c 1
 clean.cognitive-complexity src/core/fs.c 1
 clean.cognitive-complexity src/input/input.c 1
 clean.cognitive-complexity src/pack/validate.c 4
@@ -13,7 +12,6 @@ clean.function-complexity src/audio/audio.c 3
 clean.function-complexity src/core/config.c 1
 clean.function-complexity src/core/conformance.c 3
 clean.function-complexity src/core/conformance_timing.c 1
-clean.function-complexity src/core/console.c 2
 clean.function-complexity src/input/input.c 1
 clean.function-complexity src/pack/validate.c 2
 clean.function-complexity src/render/render.c 2
@@ -21,7 +19,6 @@ clean.function-complexity src/render/scene.c 3
 clean.function-size src/audio/audio.c 1
 clean.function-size src/core/conformance.c 9
 clean.function-size src/core/conformance_timing.c 1
-clean.function-size src/core/console.c 1
 clean.function-size src/render/render.c 1
 clean.function-size src/render/scene.c 1
 clean.magic-number src/audio/audio.c 31
@@ -52,7 +49,7 @@ clean.undocumented src/audio/audio.c 11
 clean.undocumented src/core/config.c 20
 clean.undocumented src/core/conformance.c 18
 clean.undocumented src/core/conformance_timing.c 3
-clean.undocumented src/core/console.c 18
+clean.undocumented src/core/console.c 16
 clean.undocumented src/core/cvar.c 9
 clean.undocumented src/core/engine.c 20
 clean.undocumented src/core/fs.c 7
