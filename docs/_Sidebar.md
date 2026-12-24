@@ -4,6 +4,7 @@
 * [Architecture](Architecture)
 * [Guardrails](Guardrails)
 * [PluginAbi](PluginAbi)
+* [Netplay](Netplay)
 * [C23SafetyAndTesting](C23SafetyAndTesting)
 * [GameModConformance](GameModConformance)
 * [ParityAndPhases](ParityAndPhases)

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "conformance_toy.h"
 #include "motech/audio.h"
 #include "motech/config.h"
 #include "motech/fs.h"
@@ -160,10 +161,10 @@ int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
     if (!host) {
         return verdict(r);
     }
-    EXPECT(r, host->abi_version == MOTECH_ABI_VERSION);
+    EXPECT(r, host->table.abi_version == MOTECH_ABI_VERSION);
     EXPECT(r, host->log && host->cvar_register && host->cvar_set && host->cmd_register);
     EXPECT(r, host->cmd_exec && host->clock && host->pack_exists && host->pack_read);
-    EXPECT(r, host->pack_free && host->query_plugin);
+    EXPECT(r, host->pack_free && host->query_plugin && host->tick_rate);
 
     const MoTechPluginInfo *info = host->query_plugin(host, MOTECH_PLUGIN_GAMEMOD);
     EXPECT(r, info != nullptr);
@@ -1018,5 +1019,6 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
     (void)motech_conformance_config(r, engine);
     (void)motech_conformance_timing(r, engine);
     (void)motech_conformance_viewport(r);
+    motech_netplay_run_all(r, engine);
     return verdict(r);
 }

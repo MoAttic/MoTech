@@ -21,6 +21,8 @@
         run: cmake --build build
       - name: Unit tests, guardrails and E2E conformance
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
+      - name: Netplay soak, one line with its state hash per run
+        run: build/tests/netplay_soak
       - name: Every unit test finishes in 100 ms
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml

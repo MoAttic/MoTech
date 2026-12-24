@@ -19,3 +19,7 @@
         run: cmake --build build --target test_rng test_shared_random test_conformance_rng
       - name: Run the random tests
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(rng|shared_random|conformance_rng)$'
+      - name: Build the netplay soak
+        run: cmake --build build --target netplay_soak
+      - name: Netplay soak, one line with its state hash per run
+        run: build/tests/netplay_soak

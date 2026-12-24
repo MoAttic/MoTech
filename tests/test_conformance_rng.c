@@ -56,15 +56,21 @@ static void print_failure(void *user, const char *line) {
 static void check_booted(const char *pinned) {
     Game game;
     memset(&game, 0, sizeof(game));
-    const MoTechGameModApi api = {.self = &game,
+    const MoTechGameModApi api = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                                  .self = &game,
                                   .init = game_init,
                                   .shutdown = game_shutdown,
                                   .tick = game_tick,
                                   .render = game_render,
                                   .on_input = game_input,
                                   .reseed = game_reseed};
-    const MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "game", &api};
-    const MoTechEngineConfig config = {.log = quiet_log};
+    const MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                                   .kind = MOTECH_PLUGIN_GAMEMOD,
+                                   .api_size = (uint32_t)sizeof(api),
+                                   .name = "game",
+                                   .api = &api};
+    const MoTechEngineConfig config = {.table = MOTECH_TABLE_HEADER(MoTechEngineConfig),
+                                       .log = quiet_log};
     MoTechEngine *engine = motech_engine_create(&config);
     CHECK(engine != nullptr);
     CHECK_EQ(motech_engine_register_plugin(engine, &info), MOTECH_OK);

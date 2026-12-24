@@ -60,20 +60,30 @@ function(motech_library name)
   target_link_libraries(${name} PRIVATE motech_flags)
 endfunction()
 
-# The generator and the shared record draw the same bits on every processor: no fused multiply
-# add.
-motech_library(motech_rng src/core/rng.c src/core/shared_random.c)
-target_link_libraries(motech_rng PUBLIC m)
+# Code whose float results must be equal bits on every processor: no fused multiply add.
 if(MSVC)
-  target_compile_options(motech_rng PRIVATE /fp:precise)
+  set(MOTECH_EXACT_FLOATS /fp:precise)
 else()
-  target_compile_options(motech_rng PRIVATE -ffp-contract=off)
+  set(MOTECH_EXACT_FLOATS -ffp-contract=off)
 endif()
 
-motech_library(motech_core src/core/plugin.c src/core/cvar.c src/core/console.c
-               src/core/engine.c src/core/config.c src/core/fs.c)
-target_link_libraries(motech_core PUBLIC m motech_rng)
-set(MOTECH_MODULES motech_rng motech_core)
+# The generator and the shared record draw the same bits on every processor.
+motech_library(motech_rng src/core/rng.c src/core/shared_random.c)
+target_link_libraries(motech_rng PUBLIC m)
+target_compile_options(motech_rng PRIVATE ${MOTECH_EXACT_FLOATS})
+
+# The plugin ABI, the table prefix and the tick rate, which every module may use.
+motech_library(motech_contracts src/core/plugin.c)
+
+motech_library(motech_core src/core/cvar.c src/core/console.c src/core/engine.c
+               src/core/config.c src/core/fs.c)
+target_link_libraries(motech_core PUBLIC m motech_rng motech_contracts)
+set(MOTECH_MODULES motech_rng motech_contracts motech_core)
+
+motech_library(motech_participant src/participant/participant.c src/participant/move_cmd.c
+               src/participant/replay.c)
+target_link_libraries(motech_participant PUBLIC motech_contracts)
+list(APPEND MOTECH_MODULES motech_participant)
 
 if(MOTECH_BUILD_PACK)
   motech_library(motech_pack src/pack/validate.c src/pack/vfs.c src/pack/manifest.c
@@ -117,9 +127,28 @@ if(MOTECH_BUILD_PHYSICS)
   list(APPEND MOTECH_MODULES motech_physics)
 endif()
 if(MOTECH_BUILD_NET)
-  motech_library(motech_net src/net/net.c)
-  target_link_libraries(motech_net PUBLIC motech_core)
+  motech_library(motech_net src/net/net.c src/net/loopback.c src/net/cookie.c)
+  target_link_libraries(motech_net PUBLIC motech_core motech_rng)
   list(APPEND MOTECH_MODULES motech_net)
+endif()
+
+# The netplay layers above the transport. The replication digest needs the pack digest.
+if(TARGET motech_pack)
+  motech_library(motech_sim src/sim/sim_ops.c src/sim/replication.c)
+  target_link_libraries(motech_sim PUBLIC motech_contracts motech_participant motech_pack)
+  target_compile_options(motech_sim PRIVATE ${MOTECH_EXACT_FLOATS})
+  motech_library(motech_rollback src/rollback/rollback.c src/rollback/lag.c)
+  target_link_libraries(motech_rollback PUBLIC motech_core motech_rng motech_participant motech_sim)
+  target_compile_options(motech_rollback PRIVATE ${MOTECH_EXACT_FLOATS})
+  list(APPEND MOTECH_MODULES motech_sim motech_rollback)
+endif()
+if(TARGET motech_sim AND TARGET motech_net)
+  motech_library(motech_session
+                 src/session/session.c src/session/session_play.c src/session/handshake.c
+                 src/session/clock.c src/session/commands.c src/session/snapshot.c
+                 src/session/snapshot_receive.c src/session/world_log.c)
+  target_link_libraries(motech_session PUBLIC m motech_core motech_pack motech_net motech_participant motech_sim)
+  list(APPEND MOTECH_MODULES motech_session)
 endif()
 
 # Pure leaf modules that each own one header, one source and one test. A module is registered
@@ -154,7 +183,13 @@ motech_leaf_module(prompt)
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics
    AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio)
   motech_library(motech_conformance src/core/conformance.c src/core/conformance_net.c
-                 src/core/conformance_timing.c src/core/conformance_rng.c)
+                 src/core/conformance_timing.c src/core/conformance_rng.c
+                 src/core/conformance_toy.c src/core/conformance_tick_rate.c
+                 src/core/conformance_participant.c src/core/conformance_sim.c
+                 src/core/conformance_rollback.c src/core/conformance_session.c
+                 src/core/conformance_netplay.c)
+  set_source_files_properties(src/core/conformance_toy.c PROPERTIES
+                              COMPILE_OPTIONS ${MOTECH_EXACT_FLOATS})
   target_link_libraries(motech_conformance PUBLIC ${MOTECH_MODULES})
   list(APPEND MOTECH_MODULES motech_conformance)
 endif()

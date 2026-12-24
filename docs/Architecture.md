@@ -6,10 +6,11 @@ Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 
 ## Targets
 
-- Contracts: `status.h`, `vec3.h`, `plugin.h`, `fs.h`.
-- Core: `motech_core` (links `motech_rng`), `motech_input`.
+- Contracts: `status.h`, `vec3.h`, `plugin.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI and the tick rate.
+- Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_net`.
+- Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
 - Conformance: `motech_conformance`. Umbrella target: `motech`.
 
 ## Boot Contract

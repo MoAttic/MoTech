@@ -6,71 +6,66 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 2.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
-- The registry MUST refuse a different major version with `MOTECH_ERR_VERSION`.
+
+## Table prefix
+
+Every table and config record that may grow starts with `MoTechTableHeader table`.
+
+- `struct_size` is the size of the whole table at the build of its owner.
+- `abi_version` is the ABI version it was built for.
+- Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 2.0 member)`, never `sizeof`.
+- A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
+- A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
+
+## Tick rate
+
+A simulation rate is `MoTechTickRate`: `ticks` fixed steps in every `period_ns` nanoseconds. Both are integers, so 60000 ticks in 1001 seconds carries no rounding. A valid rate is from 1 to 1000 ticks per second.
+
+The engine takes the rate in `MoTechEngineConfig.tick_rate`, changes it with `motech_engine_set_tick_rate` and mirrors it into the cvar `engine.tick_rate` as `ticks/period_ns`.
 
 ## Kinds
 
-`MoTechPluginKind` names the plugin kinds.
-
-- Pack
-- Renderer
-- Ui
-- Input
-- Audio
-- Net
-- Physics
-- GameMod
-
-Kinds without a defined function table are opaque to the registry.
+`MoTechPluginKind` names the plugin kinds: Pack, Renderer, Ui, Input, Audio, Net, Physics and GameMod. Kinds without a defined function table are opaque to the registry.
 
 ## Plugin info
 
-`MoTechPluginInfo` holds four fields.
+`MoTechPluginInfo` holds the prefix and four fields.
 
 - `kind` is a `MoTechPluginKind` value.
-- `abi_version` is the version the plugin was built for.
+- `api_size` is the size of the function table at the build of the plugin and is never 0.
 - `name` is a stable plugin name.
-- `api` points to the kind specific function table.
-
-The function table MUST outlive its registration.
+- `api` points to the kind specific function table. It MUST outlive its registration.
 
 ## Registry
 
 - The registry holds at most one plugin per kind.
-- `motech_plugin_register` returns `MOTECH_ERR_EXISTS` when the kind is taken.
-- `motech_plugin_unregister` removes a kind.
-- `motech_plugin_find` looks a kind up.
-- `motech_plugin_count` counts registered plugins.
+- `motech_plugin_register` returns `MOTECH_ERR_EXISTS` when the kind is taken and `MOTECH_ERR_INVALID` on an `api_size` of 0.
+- `motech_plugin_unregister` removes a kind, `motech_plugin_find` looks one up and `motech_plugin_count` counts them.
 
 ## GameMod host table
 
-A GameMod receives a host table with six services.
-
-- `log`
-- `cvar`
-- `cmd`
-- `clock`
-- `pack`
-- `query_plugin`
+A GameMod receives a host table with `log`, `cvar_register`, `cvar_set`, `cmd_register`, `cmd_exec`, `clock`, the pack services, `query_plugin` and `tick_rate`.
 
 ## GameMod callbacks
+
+`MoTechGameModApi` starts with the prefix.
 
 - `init` runs once after boot.
 - `tick(fixed_dt)` runs per fixed step.
 - `render(alpha)` runs per frame.
 - `on_input` receives input events.
 - `shutdown` runs once at exit.
-- `reseed(seed)` restarts every random sequence of the game from a nonzero seed. It runs at boot after `init` and before the first tick, when `g_rngSeed` changes and on each reset. ABI major 2 added it.
+- `reseed(seed)` restarts every random sequence of the game from a nonzero seed. It runs at boot after `init` and before the first tick, when `g_rngSeed` changes and on each reset.
 
-A GameMod MUST supply every callback. Boot refuses a missing one with `MOTECH_ERR_CONTRACT`.
-
-Only the `reload` and `reconfigure` hooks are optional.
+A GameMod MUST supply each of those six. Boot refuses a missing one with `MOTECH_ERR_CONTRACT`. Only `reload` and `reconfigure(rate)` are optional.
 
 ## External plugins
 
 - Concrete backends for Renderer, Audio, Physics, and Net live outside MoTech as separate plugins implementing the subsystem C ABI headers.
 - A plugin MAY be absent. A game MUST query `motech_plugin_find` before using an optional plugin.
+- A Net backend outside the process MUST encrypt. See [Netplay](Netplay).

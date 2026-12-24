@@ -10,11 +10,24 @@
 #include "motech/render.h"
 #include "motech/ui.h"
 #include "motech/viewport.h"
-#include "ref_net.h"
 #include "ref_physics.h"
 #include "weird.h"
 
 enum { KEY_FIRE = 42 };
+
+/* The registry record of a plugin whose table is `size` bytes. */
+static MoTechPluginInfo plugin(uint32_t kind, const char *name, const void *api, size_t size) {
+    return (MoTechPluginInfo){.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                              .kind = kind,
+                              .api_size = (uint32_t)size,
+                              .name = name,
+                              .api = api};
+}
+
+/* A rate of whole ticks per second. */
+static MoTechTickRate per_second(double hz) {
+    return (MoTechTickRate){(uint64_t)hz, MOTECH_NS_PER_SECOND};
+}
 
 /* A fake game mod: reads its config from the pack, owns a ragdoll, reacts to input. */
 typedef struct Game {
@@ -197,7 +210,7 @@ typedef struct Env {
     MoTechEngine *engine;
     MoTechVfs *vfs;
     RefWorld *world;
-    RefNet *net_ref;
+    MoTechNetLoopback *network;
     Game game;
     Feed feed;
     MoTechPackApi pack;
@@ -223,7 +236,8 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
     memset(env, 0, sizeof(*env));
     MoTechEngineConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.fixed_hz = g_fixed_hz;
+    cfg.table = (MoTechTableHeader)MOTECH_TABLE_HEADER(MoTechEngineConfig);
+    cfg.tick_rate = per_second(g_fixed_hz);
     cfg.log = quiet_log;
     cfg.config_dir = g_config_dir;
     cfg.fs = &g_fs.api;
@@ -233,37 +247,40 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
     CHECK_EQ(motech_vfs_mount(env->vfs, root, mods, mod_count), MOTECH_OK);
 
     motech_vfs_pack_api(env->vfs, &env->pack);
-    MoTechPluginInfo pack_info = {MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, "vfs", &env->pack};
+    MoTechPluginInfo pack_info = plugin(MOTECH_PLUGIN_PACK, "vfs", &env->pack, sizeof(env->pack));
     CHECK_EQ(motech_engine_register_plugin(env->engine, &pack_info), MOTECH_OK);
 
     if (with_physics) {
         env->world = ref_physics_create();
         ref_physics_api(env->world, &env->physics);
-        MoTechPluginInfo p = {MOTECH_PLUGIN_PHYSICS, MOTECH_ABI_VERSION, "reference",
-                              &env->physics};
+        MoTechPluginInfo p =
+            plugin(MOTECH_PLUGIN_PHYSICS, "reference", &env->physics, sizeof(env->physics));
         CHECK_EQ(motech_engine_register_plugin(env->engine, &p), MOTECH_OK);
     }
-    env->net_ref = ref_net_create();
-    ref_net_api(env->net_ref, &env->net);
-    MoTechPluginInfo n = {MOTECH_PLUGIN_NET, MOTECH_ABI_VERSION, "loopback", &env->net};
+    MoTechNetLoopbackConfig link = {.table = MOTECH_TABLE_HEADER(MoTechNetLoopbackConfig),
+                                    .endpoint_count = 1};
+    CHECK_EQ(motech_net_loopback_create(&link, &env->network), MOTECH_OK);
+    CHECK_EQ(motech_net_loopback_api(env->network, 0, &env->net), MOTECH_OK);
+    MoTechPluginInfo n = plugin(MOTECH_PLUGIN_NET, "loopback", &env->net, sizeof(env->net));
     CHECK_EQ(motech_engine_register_plugin(env->engine, &n), MOTECH_OK);
 
     /* the software reference renderer and mixer, as ordinary plugins */
     env->gfx = motech_soft_renderer_create();
     env->mixer = motech_soft_mixer_create(48000, motech_engine_cvars(env->engine));
     CHECK(env->gfx != nullptr && env->mixer != nullptr);
-    env->gfx_info = (MoTechPluginInfo){MOTECH_PLUGIN_RENDERER, MOTECH_ABI_VERSION, "soft-render",
-                                       motech_soft_renderer_api(env->gfx)};
-    env->audio_info = (MoTechPluginInfo){MOTECH_PLUGIN_AUDIO, MOTECH_ABI_VERSION, "soft-mixer",
-                                         motech_soft_mixer_api(env->mixer)};
+    env->gfx_info = plugin(MOTECH_PLUGIN_RENDERER, "soft-render",
+                           motech_soft_renderer_api(env->gfx), sizeof(MoTechRendererApi));
+    env->audio_info = plugin(MOTECH_PLUGIN_AUDIO, "soft-mixer", motech_soft_mixer_api(env->mixer),
+                             sizeof(MoTechAudioApi));
     CHECK_EQ(motech_engine_register_plugin(env->engine, &env->gfx_info), MOTECH_OK);
     CHECK_EQ(motech_engine_register_plugin(env->engine, &env->audio_info), MOTECH_OK);
 
     env->input.self = &env->feed;
     env->input.poll = feed_poll;
-    MoTechPluginInfo in = {MOTECH_PLUGIN_INPUT, MOTECH_ABI_VERSION, "scripted", &env->input};
+    MoTechPluginInfo in = plugin(MOTECH_PLUGIN_INPUT, "scripted", &env->input, sizeof(env->input));
     CHECK_EQ(motech_engine_register_plugin(env->engine, &in), MOTECH_OK);
 
+    env->mod.table = (MoTechTableHeader)MOTECH_TABLE_HEADER(MoTechGameModApi);
     env->mod.self = &env->game;
     env->mod.init = game_init;
     env->mod.shutdown = game_shutdown;
@@ -271,7 +288,7 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
     env->mod.render = game_render;
     env->mod.on_input = game_input;
     env->mod.reseed = game_reseed;
-    MoTechPluginInfo gm = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "fake-game", &env->mod};
+    MoTechPluginInfo gm = plugin(MOTECH_PLUGIN_GAMEMOD, "fake-game", &env->mod, sizeof(env->mod));
     CHECK_EQ(motech_engine_register_plugin(env->engine, &gm), MOTECH_OK);
     return env->engine;
 }
@@ -281,7 +298,7 @@ static void teardown(Env *env) {
     motech_soft_mixer_destroy(env->mixer);
     motech_soft_renderer_destroy(env->gfx);
     motech_vfs_destroy(env->vfs);
-    ref_net_destroy(env->net_ref);
+    motech_net_loopback_destroy(env->network);
     ref_physics_destroy(env->world);
 }
 
@@ -302,7 +319,7 @@ static void run_weird_rate(const char *root, double fixed_hz, double render_hz, 
     MoTechEngine *e = build(&env, root, nullptr, 0, 1);
     g_fixed_hz = 64.0;
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
-    CHECK_NEAR(motech_engine_fixed_hz(e), fixed_hz, 1e-9);
+    CHECK_NEAR(motech_tick_rate_hz(motech_engine_tick_rate(e)), fixed_hz, 1e-9);
     double frame_count = ceil(render_hz * seconds);
     uint64_t frames = (uint64_t)frame_count;
     double frame_dt = 1.0 / render_hz;
@@ -459,9 +476,9 @@ int main(void) {
 
     /* a mod that declares a newer ABI is refused */
     e = motech_engine_create(nullptr);
-    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr, nullptr,
-                             nullptr, nullptr, nullptr, nullptr};
-    MoTechPluginInfo future = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION + 1, "future", &bare};
+    MoTechGameModApi bare = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi)};
+    MoTechPluginInfo future = plugin(MOTECH_PLUGIN_GAMEMOD, "future", &bare, sizeof(bare));
+    future.table.abi_version = MOTECH_ABI_VERSION + 1;
     CHECK_EQ(motech_engine_register_plugin(e, &future), MOTECH_ERR_VERSION);
     motech_engine_destroy(e);
 
@@ -523,15 +540,15 @@ int main(void) {
     static const char *const names[] = {"init", "shutdown", "tick", "render", "on_input", "reseed"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         e = motech_engine_create(nullptr);
-        MoTechGameModApi api = {.init = noop_init,
+        MoTechGameModApi api = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                                .init = noop_init,
                                 .shutdown = noop_shutdown,
                                 .tick = noop_tick,
                                 .render = noop_render,
                                 .on_input = noop_input,
                                 .reseed = noop_reseed};
-        CHECK_EQ(motech_engine_register_plugin(
-                     e, &(MoTechPluginInfo){MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "n", &api}),
-                 MOTECH_OK);
+        MoTechPluginInfo info = plugin(MOTECH_PLUGIN_GAMEMOD, "n", &api, sizeof(api));
+        CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
         switch (i) {
         case 0:
             api.init = nullptr;
@@ -559,23 +576,23 @@ int main(void) {
 
     /* the complete no-op GameMod boots, proving the checks are the only gate */
     e = motech_engine_create(nullptr);
-    MoTechGameModApi full = {.init = noop_init,
+    MoTechGameModApi full = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                             .init = noop_init,
                              .shutdown = noop_shutdown,
                              .tick = noop_tick,
                              .render = noop_render,
                              .on_input = noop_input,
                              .reseed = noop_reseed};
-    CHECK_EQ(motech_engine_register_plugin(
-                 e, &(MoTechPluginInfo){MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "ok", &full}),
-             MOTECH_OK);
+    MoTechPluginInfo ok_info = plugin(MOTECH_PLUGIN_GAMEMOD, "ok", &full, sizeof(full));
+    CHECK_EQ(motech_engine_register_plugin(e, &ok_info), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
     CHECK_STR(motech_engine_contract_error(e), "");
     motech_engine_destroy(e);
 
     /* an ABI mismatch never reaches boot: another major or a newer minor is refused */
     e = motech_engine_create(nullptr);
-    MoTechPluginInfo major = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION + (1u << 16), "major",
-                              &full};
+    MoTechPluginInfo major = plugin(MOTECH_PLUGIN_GAMEMOD, "major", &full, sizeof(full));
+    major.table.abi_version = MOTECH_ABI_VERSION + (1u << 16);
     CHECK_EQ(motech_engine_register_plugin(e, &major), MOTECH_ERR_VERSION);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_NOT_FOUND);
     motech_engine_destroy(e);

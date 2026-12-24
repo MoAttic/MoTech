@@ -281,7 +281,7 @@ static const char *const GD_FAMILY_IDS[] = {"magic.hz", "magic.resolution", "mag
 /** The timing rules in the order they are tried. */
 static const GdTimingRule GD_TIMING_RULES[] = {
     {GD_FAMILY_HZ, gd_match_rate,
-     "bare tick rate, read the rate from the engine (motech_engine_fixed_hz)"},
+     "bare tick rate, read the rate from the engine (motech_engine_tick_rate)"},
     {GD_FAMILY_HZ, gd_match_frame_ratio,
      "bare 1000/60 frame time, read the step from the engine (motech_engine_fixed_dt)"},
     {GD_FAMILY_HZ, gd_match_frame_time,

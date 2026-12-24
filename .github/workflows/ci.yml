@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@a4de5e81480c  assembly ci/Assembly@767d8a8c2900
-# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@430f55bf8727 Guardrails@ba545f3fc932 ClangSanitize@dbc4baf345b6 ClangTidy@19bd17306d64 GccBuild@1495240fffbb GccX86@f0aade9ed364 GccArm64@60961779424d ClangFormat@fd8545896076
-# ci-blocks: body sha256 f712d9a3f79b  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@430f55bf8727 Guardrails@ba545f3fc932 ClangSanitize@dbc4baf345b6 ClangTidy@19bd17306d64 GccBuild@02029e3e35f1 GccX86@7a01f5057c2c GccArm64@14ba114b47eb ClangFormat@fd8545896076
+# ci-blocks: body sha256 854d71e09b4e  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -133,6 +133,8 @@ jobs:
         run: cmake --build build
       - name: Unit tests, guardrails and E2E conformance
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
+      - name: Netplay soak, one line with its state hash per run
+        run: build/tests/netplay_soak
       - name: Every unit test finishes in 100 ms
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
@@ -157,6 +159,10 @@ jobs:
         run: cmake --build build --target test_rng test_shared_random test_conformance_rng
       - name: Run the random tests
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(rng|shared_random|conformance_rng)$'
+      - name: Build the netplay soak
+        run: cmake --build build --target netplay_soak
+      - name: Netplay soak, one line with its state hash per run
+        run: build/tests/netplay_soak
   gcc-arm64:
     name: GCC 14 arm64
     runs-on: ubuntu-latest
@@ -180,6 +186,10 @@ jobs:
         run: cmake --build build --target test_rng test_shared_random test_conformance_rng
       - name: Run the random tests
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(rng|shared_random|conformance_rng)$'
+      - name: Build the netplay soak
+        run: cmake --build build --target netplay_soak
+      - name: Netplay soak, its state hashes match the x86 64 bit ones
+        run: qemu-aarch64 -L /usr/aarch64-linux-gnu build/tests/netplay_soak
   format:
     name: clang-format 23
     runs-on: ubuntu-latest

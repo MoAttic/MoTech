@@ -20,7 +20,8 @@ Dependencies MUST flow downward only.
 - Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h`, `src/core/{rng,shared_random}.c`): contracts only. A game MAY link it without the engine.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
 - Subsystems (`motech_pack`, `motech_ui`, `motech_render`, `motech_audio`, `motech_physics`, `motech_net`): contracts, core, and sole peer edge `motech_render -> motech_ui`.
-- Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, and subsystems downward.
+- Netplay: `participant` uses contracts. `sim` uses contracts, participant and pack. `rollback` uses contracts, rng, core, participant and sim. `session` uses contracts, core, pack, net, participant and sim. `net` also uses rng for the loopback faults.
+- Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, subsystems and netplay downward.
 - The graph, the header and source ownership, and the CMake links are checked against the `module`, `header`, and `source` records of the config. A cycle or an unclassified file fails.
 
 ## Encapsulation and OS Isolation

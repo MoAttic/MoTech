@@ -1,0 +1,127 @@
+#include "conformance_toy.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+/** Sizes of the values the checks use. */
+enum {
+    NTSC_TICKS = 60000,
+    NTSC_SECONDS = 1001,
+    PAL_TICKS = 50,
+    FAST_TICKS = 1000,
+    DOUBLE_TICKS = 128,
+    BASE_TICKS = 64,
+    RATE_TEXT_BYTES = 48,
+    DRIFT_SHIFT_STEP = 10,
+    DRIFT_SHIFT_MAX = 40,
+    ABI_MAJOR_SHIFT = 16
+};
+
+static const MoTechTickRate BASE_RATE = {BASE_TICKS, MOTECH_NS_PER_SECOND};
+static const MoTechTickRate DOUBLED_RATE = {DOUBLE_TICKS, 2 * MOTECH_NS_PER_SECOND};
+static const MoTechTickRate NTSC_RATE = {NTSC_TICKS, NTSC_SECONDS * MOTECH_NS_PER_SECOND};
+static const MoTechTickRate PAL_RATE = {PAL_TICKS, MOTECH_NS_PER_SECOND};
+static const MoTechTickRate FAST_RATE = {FAST_TICKS, MOTECH_NS_PER_SECOND};
+
+static const MoTechTickRate BAD_RATES[] = {
+    {0, MOTECH_NS_PER_SECOND},
+    {1, 0},
+    {FAST_TICKS + 1, MOTECH_NS_PER_SECOND},
+    {1, 2 * MOTECH_NS_PER_SECOND},
+    {MOTECH_TICK_RATE_MAX_TICKS + 1, MOTECH_TICK_RATE_MAX_PERIOD_NS},
+    {FAST_TICKS, MOTECH_TICK_RATE_MAX_PERIOD_NS + 1},
+};
+
+/** Bounds and equality across factors. */
+static void check_bounds(MoTechConformance *r) {
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_valid(BASE_RATE));
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_valid(NTSC_RATE));
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_valid(FAST_RATE));
+    for (size_t i = 0; i < sizeof(BAD_RATES) / sizeof(BAD_RATES[0]); i++) {
+        MOTECH_TOY_EXPECT(r, !motech_tick_rate_valid(BAD_RATES[i]));
+        MOTECH_TOY_EXPECT(r, !motech_tick_rate_equal(BAD_RATES[i], BAD_RATES[i]));
+    }
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_equal(BASE_RATE, DOUBLED_RATE));
+    MOTECH_TOY_EXPECT(r, !motech_tick_rate_equal(BASE_RATE, PAL_RATE));
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_hz(FAST_RATE) == (double)FAST_TICKS);
+}
+
+/** The start of one tick is exact, rounded up, and looks up the same tick. */
+static void check_tick_time(MoTechConformance *r, MoTechTickRate rate, uint64_t tick) {
+    uint64_t rest = tick % rate.ticks * rate.period_ns;
+    uint64_t want =
+        tick / rate.ticks * rate.period_ns + rest / rate.ticks + (rest % rate.ticks != 0 ? 1u : 0u);
+    uint64_t at = motech_tick_rate_time_ns(rate, tick);
+    MOTECH_TOY_EXPECT(r, at == want);
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_tick_at(rate, at) == tick);
+    MOTECH_TOY_EXPECT(r, tick == 0 || motech_tick_rate_tick_at(rate, at - 1) == tick - 1);
+}
+
+/** Tick times up to 2^40 ticks carry no drift. */
+static void check_drift(MoTechConformance *r) {
+    for (uint32_t shift = 0; shift <= DRIFT_SHIFT_MAX; shift += DRIFT_SHIFT_STEP) {
+        uint64_t tick = UINT64_C(1) << shift;
+        check_tick_time(r, NTSC_RATE, tick);
+        check_tick_time(r, NTSC_RATE, tick - 1);
+        check_tick_time(r, FAST_RATE, tick + 1);
+    }
+}
+
+/** The size prefix refuses a missing, a foreign and a short table. */
+static void check_prefix(MoTechConformance *r) {
+    MoTechTableHeader table = {sizeof(MoTechTableHeader), MOTECH_ABI_VERSION};
+    MOTECH_TOY_EXPECT(r, motech_table_check(&table, sizeof(table)) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, motech_table_check(&table, sizeof(table) + 1) == MOTECH_ERR_CONTRACT);
+    MOTECH_TOY_EXPECT(r, motech_table_check(nullptr, sizeof(table)) == MOTECH_ERR_INVALID);
+    table.abi_version = (MOTECH_ABI_MAJOR + 1) << ABI_MAJOR_SHIFT;
+    MOTECH_TOY_EXPECT(r, motech_table_check(&table, sizeof(table)) == MOTECH_ERR_VERSION);
+}
+
+/** True when the engine, its cvar and its host table all report the rate. */
+static bool engine_reports(MoTechEngine *engine, MoTechTickRate rate) {
+    char want[RATE_TEXT_BYTES];
+    (void)snprintf(want, sizeof(want), "%" PRIu64 "/%" PRIu64, rate.ticks, rate.period_ns);
+    const MoTechCvar *cvar =
+        motech_cvar_find(motech_engine_cvars(engine), MOTECH_CVAR_ENGINE_TICK_RATE);
+    const MoTechHost *host = motech_engine_host(engine);
+    MoTechTickRate now = motech_engine_tick_rate(engine);
+    MoTechTickRate seen = host->tick_rate(host);
+    double step = (double)rate.period_ns / (double)rate.ticks / (double)MOTECH_NS_PER_SECOND;
+    double off = motech_engine_fixed_dt(engine) - step;
+    return cvar != nullptr && strcmp(cvar->string, want) == 0 && now.ticks == rate.ticks &&
+           now.period_ns == rate.period_ns && seen.ticks == rate.ticks &&
+           seen.period_ns == rate.period_ns && off == 0.0;
+}
+
+/** Changes the rate of a live engine by call and by cvar, then puts it back. */
+static void check_engine(MoTechConformance *r, MoTechEngine *engine) {
+    MoTechTickRate before = motech_engine_tick_rate(engine);
+    MoTechCvarRegistry *cvars = motech_engine_cvars(engine);
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_valid(before));
+    MOTECH_TOY_EXPECT(r, motech_engine_set_tick_rate(engine, NTSC_RATE) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, engine_reports(engine, NTSC_RATE));
+    MOTECH_TOY_EXPECT(r, motech_engine_set_tick_rate(engine, BAD_RATES[0]) == MOTECH_ERR_INVALID);
+    MOTECH_TOY_EXPECT(r, engine_reports(engine, NTSC_RATE));
+    MOTECH_TOY_EXPECT(r, motech_cvar_set(cvars, MOTECH_CVAR_ENGINE_TICK_RATE, "50/1000000000") ==
+                             MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, engine_reports(engine, PAL_RATE));
+    MOTECH_TOY_EXPECT(r, motech_cvar_set(cvars, MOTECH_CVAR_ENGINE_TICK_RATE, "50") != MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, engine_reports(engine, PAL_RATE));
+    MOTECH_TOY_EXPECT(r, motech_engine_set_tick_rate(engine, before) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, engine_reports(engine, before));
+}
+
+int motech_conformance_tick_rate(MoTechConformance *report, MoTechEngine *engine) {
+    if (!report) {
+        return MOTECH_ERR_INVALID;
+    }
+    check_bounds(report);
+    check_drift(report);
+    check_prefix(report);
+    MOTECH_TOY_EXPECT(report, engine != nullptr);
+    if (engine) {
+        check_engine(report, engine);
+    }
+    return motech_toy_verdict(report);
+}

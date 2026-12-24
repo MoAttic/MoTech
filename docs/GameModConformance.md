@@ -25,7 +25,8 @@ Each check records passes and failures in the report.
 - `motech_conformance_input` checks action and axis mapping.
 - `motech_conformance_ui` checks 9 slice, anchors and safe zone math.
 - `motech_conformance_physics` checks a Physics plugin table.
-- `motech_conformance_net` checks a Network plugin table.
+- `motech_conformance_net` checks a Network plugin table and `motech_conformance_net_link` checks a backend on two endpoints.
+- `motech_conformance_tick_rate`, `participant`, `rollback`, `session` and `netplay` check the netplay layers. `motech_conformance_sim` checks the callbacks of a title. See [Netplay](Netplay).
 - `motech_conformance_render` checks a Renderer plugin table.
 - `motech_conformance_timing` advances the engine at render cadences derived from its own fixed rate, by a golden ratio spread around it, so any fixed rate works (37 Hz and 984 Hz included), and checks that the fixed step progression and the alpha stay valid.
 - `motech_conformance_viewport` checks aspect, fit, normalized layout and safe insets on generated surfaces, from the largest supported one (20000 by 10984) and its portrait turn to arbitrary mixed sizes, judging every result relative to its own magnitude.
@@ -47,4 +48,4 @@ Each check records passes and failures in the report.
 
 - `tests/test_e2e.c` is the reference fake GameMod.
 - `tests/ref_physics.c` is the deterministic reference Physics plugin.
-- `tests/ref_net.c` is the deterministic in-memory loopback Network plugin.
+- `motech_net_loopback_api` gives the deterministic in process Network plugin.

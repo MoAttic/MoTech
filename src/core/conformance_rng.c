@@ -587,6 +587,7 @@ static void quiet_log(void *user, int level, const char *message) {
 }
 
 static const MoTechGameModApi HOOKLESS_MOD = {
+    .table = MOTECH_TABLE_HEADER(MoTechGameModApi),
     .init = probe_init,
     .shutdown = probe_shutdown,
     .tick = probe_step,
@@ -596,14 +597,18 @@ static const MoTechGameModApi HOOKLESS_MOD = {
 
 /** A second engine refuses a GameMod whose only missing callback is reseed. */
 static void check_missing_hook(MoTechConformance *r) {
-    const MoTechEngineConfig config = {.log = quiet_log};
+    const MoTechEngineConfig config = {.table = MOTECH_TABLE_HEADER(MoTechEngineConfig),
+                                       .log = quiet_log};
     MoTechEngine *probe = motech_engine_create(&config);
     EXPECT_RNG(r, probe != nullptr);
     if (!probe) {
         return;
     }
-    const MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "hookless",
-                                   &HOOKLESS_MOD};
+    const MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                                   .kind = MOTECH_PLUGIN_GAMEMOD,
+                                   .api_size = (uint32_t)sizeof(HOOKLESS_MOD),
+                                   .name = "hookless",
+                                   .api = &HOOKLESS_MOD};
     EXPECT_RNG(r, motech_engine_register_plugin(probe, &info) == MOTECH_OK);
     EXPECT_RNG(r, motech_engine_boot(probe) == MOTECH_ERR_CONTRACT);
     EXPECT_RNG(r, strstr(motech_engine_contract_error(probe), "reseed") != nullptr);
