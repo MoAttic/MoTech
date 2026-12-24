@@ -141,6 +141,11 @@ static int source_ok(MoTechInputSource s) {
            s.type >= MOTECH_INPUT_BUTTON && s.type <= MOTECH_INPUT_MOTION;
 }
 
+/** Tells whether an axis can bind the source with this scale and dead zone. */
+static bool axis_args_ok(MoTechInputSource source, float scale, float dead_zone) {
+    return source_ok(source) && isfinite(scale) && dead_zone >= 0.0f;
+}
+
 static int same_source(MoTechInputSource a, MoTechInputSource b) {
     return a.device == b.device && a.type == b.type && a.code == b.code;
 }
@@ -188,7 +193,7 @@ int motech_input_rebind_action(MoTechInputMap *map, int id, MoTechInputSource so
 int motech_input_bind_axis(MoTechInputMap *map, int id, MoTechInputSource source, float scale,
                            float dead_zone) {
     Axis *a = axis_at(map, id);
-    if (!a || !source_ok(source) || !isfinite(scale) || !(dead_zone >= 0.0f)) {
+    if (!a || !axis_args_ok(source, scale, dead_zone)) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < a->binding_count; i++) {
@@ -218,7 +223,7 @@ int motech_input_clear_axis(MoTechInputMap *map, int id) {
 
 int motech_input_rebind_axis(MoTechInputMap *map, int id, MoTechInputSource source, float scale,
                              float dead_zone) {
-    if (!axis_at(map, id)) {
+    if (!axis_at(map, id) || !axis_args_ok(source, scale, dead_zone)) {
         return MOTECH_ERR_INVALID;
     }
     motech_input_clear_axis(map, id);

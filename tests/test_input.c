@@ -250,6 +250,16 @@ static void test_axes(void) {
     e = button(MOTECH_DEVICE_KEYBOARD, KEY_SPACE, 1);
     motech_input_handle_event(m, &e);
     CHECK_NEAR(motech_input_axis_value(m, move), 1.0, 1e-6); /* 2.0 clamped */
+    /* a refused rebind keeps the binding */
+    CHECK_EQ(motech_input_rebind_axis(m, move, src(0, MOTECH_INPUT_AXIS, 1), 1.0f, 0),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_input_rebind_axis(m, move, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, 1),
+                                      (float)NAN, 0),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_input_rebind_axis(m, move, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, 1),
+                                      1.0f, -1.0f),
+             MOTECH_ERR_INVALID);
+    CHECK_NEAR(motech_input_axis_value(m, move), 1.0, 1e-6);
     CHECK_EQ(motech_input_clear_axis(m, move), MOTECH_OK);
     CHECK_NEAR(motech_input_axis_value(m, move), 0.0, 1e-6);
     CHECK_EQ(motech_input_clear_axis(m, 31), MOTECH_ERR_INVALID);

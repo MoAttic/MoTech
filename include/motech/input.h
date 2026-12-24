@@ -158,7 +158,7 @@ int motech_input_bind_axis(MoTechInputMap *map, int axis, MoTechInputSource sour
 /**
  * Replaces the bindings of an axis with one source.
  * @behavior Drops all bindings of the axis, then binds the single source.
- * @invariant The axis has exactly one binding afterwards.
+ * @invariant The axis has exactly one binding afterwards. A refused call keeps the old ones.
  */
 int motech_input_rebind_axis(MoTechInputMap *map, int axis, MoTechInputSource source, float scale,
                              float dead_zone);
