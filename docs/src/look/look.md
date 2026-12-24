@@ -3,7 +3,7 @@
 
 # look
 
-Late latched mouse look and the relative capture decision, with no device, window or renderer facts in it.
+Late latched mouse look and the relative capture decision, with no device, window or renderer facts in it. Nothing here locks, so a caller with several threads MUST guard the latch.
 
 - Module: `look`
 - Header: `include/motech/look.h`
@@ -13,7 +13,7 @@ Late latched mouse look and the relative capture decision, with no device, windo
 
 - `MoTechLookTune`: Holds the yaw and pitch radians per count and a flag that flips the pitch sign.
 - `MoTechLookOffset`: Holds a yaw and a pitch offset.
-- `MoTechLook`: Holds the pending offset that no picture has shown, the shown offset that pictures have, the carry the last picture showed above the pose of the tick, and the alpha of the latest picture.
+- `MoTechLook`: Holds the pending offset that no picture has shown and the shown offset that pictures have. It also holds the carry the last picture showed above the pose of the tick, and the alpha of the latest picture.
 - `MoTechCaptureInput`: Holds whether a mouse exists, whether the window has focus, and whether a menu, the console, a pause or touch mode is up.
 - `MoTechCaptureDecision`: Says whether to capture the mouse in relative mode and whether to show the system cursor.
 
@@ -30,5 +30,6 @@ Late latched mouse look and the relative capture decision, with no device, windo
 ## Related
 
 - Module: `look`
-- Uses: [status](../../include/motech/status.md)
+- Uses:
+  - [status](../../include/motech/status.md)
 - Used By: none

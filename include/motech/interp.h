@@ -7,8 +7,8 @@
 #include "motech/vec3.h"
 
 /**
- * @module Generic previous/current interpolation primitives driven only by the engine alpha in 0
- * to 1.
+ * @module Generic previous/current interpolation primitives driven only by the engine alpha in 0 to
+ * 1. An interpolated pose MUST NOT go back into a simulation.
  */
 
 /**

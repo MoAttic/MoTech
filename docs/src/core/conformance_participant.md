@@ -3,7 +3,7 @@
 
 # conformance_participant
 
-Implementation unit `src/core/conformance_participant.c`.
+Checks the bytes of the move command, the participant set and its controllers. A refused read MUST write nothing.
 
 - Module: `conformance`
 - Source: `src/core/conformance_participant.c`

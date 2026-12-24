@@ -4,6 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/**
+ * @module The in process network with seeded faults on a virtual clock. Equal configs and equal
+ * calls MUST give equal deliveries.
+ */
+
 /*
  * The link: every datagram goes into one queue ordered by its due time on a virtual clock. The
  * network owns both ends, so a reliable message, a join or a disconnect draws the faults and

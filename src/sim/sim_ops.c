@@ -1,5 +1,10 @@
 #include "motech/sim.h"
 
+/**
+ * @module The checks of the simulation and the lag compensation tables. A capability bit and its
+ * callbacks MUST agree.
+ */
+
 /** The capability rows that bind a bit to its callbacks. */
 enum { SIM_SLOT_ROWS = 6 };
 

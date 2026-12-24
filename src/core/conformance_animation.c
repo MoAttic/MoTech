@@ -5,6 +5,11 @@
 
 #include "conformance_toy.h"
 
+/**
+ * @module Checks an Animation plugin table on a small skeleton: samples, blends, model matrices and
+ * both solvers. A sample MUST NOT depend on the samples before it.
+ */
+
 /** The joints: a leg of three below the root, and an arm that is listed after it. */
 enum Joint : uint32_t { ROOT, THIGH, SHIN, FOOT, ARM, JOINTS };
 constexpr size_t WRONG_COUNT = 4;

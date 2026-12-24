@@ -10,13 +10,9 @@
 /**
  * @module Participants, the 32 byte move command and the controllers that fill it. A peer is one
  * network connection, a seat is one local human on a peer and a participant is one combatant. Every
- * controller, human or bot, fills the same command, so the simulation cannot tell them apart. The
- * header builds as C23 and as C++17.
+ * controller, human or bot, fills the same command, so the simulation cannot tell them apart. A
+ * reader MUST refuse a command with an unknown flag bit.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef uint8_t MoTechParticipantId; /* 0 to MOTECH_PARTICIPANT_MAX - 1 */
 
@@ -50,9 +46,9 @@ typedef enum MoTechMoveFlags : uint32_t { MOTECH_MOVE_SHOT = 1 } MoTechMoveFlags
 /**
  * The input of one participant for one tick.
  * @behavior Holds generic buttons, axes and aim angles. Each title defines its own button bits,
- * axis use, impulse values and title bytes. A shot between two ticks stores in shot_fraction how
- * many 1/256 steps of the sampling interval of this tick had passed when the trigger went down. yaw
- * and pitch then hold the aim of that same instant.
+ * axis use, impulse values and title bytes. A shot between two ticks sets shot_fraction. It counts
+ * the 1/256 steps of the sampling interval of this tick that had passed when the trigger went down.
+ * yaw and pitch then hold the aim of that same instant.
  * @invariant The record is 32 bytes with no padding. tick is the low 32 bits of the tick the
  * command drives. yaw and pitch count 1/2^32 turns. shot_fraction serves aim and rewind only: it
  * never moves a participant, never orders two commands and is 0 without MOTECH_MOVE_SHOT. seat is
@@ -103,8 +99,8 @@ void motech_move_cmd_repeat(const MoTechMoveCmd *last, uint64_t tick, MoTechMove
 [[nodiscard]] uint64_t motech_tick_expand(uint64_t reference, uint32_t wire);
 /**
  * The time a shooter was viewing when a command fired.
- * @behavior Takes the view time at the end of the sampling interval of `newest_tick`, moves it back
- * by the ticks between the command and `newest_tick`, then back by the part of the interval that
+ * @behavior Takes the view time at the end of the sampling interval of `newest_tick`. It moves that
+ * back by the ticks between the command and `newest_tick`, then by the part of the interval that
  * followed the shot.
  * @invariant Returns MOTECH_ERR_INVALID on a null argument, on a command without MOTECH_MOVE_SHOT
  * and on a command newer than `newest_tick`. The result is clamped at tick 0.
@@ -126,7 +122,7 @@ typedef enum MoTechControllerKind {
 
 /**
  * The source of the commands of one participant.
- * @behavior fill writes the command of a participant for a tick and returns MOTECH_OK, or returns
+ * @behavior fill writes the command of a participant for a tick and returns MOTECH_OK. It returns
  * MOTECH_ERR_NOT_FOUND when it has none, and the caller then repeats the last command.
  * @invariant fill runs at most once per participant and tick, on the machine that owns the
  * controller, and never during a resimulation. It runs outside the world step, so a bot takes its
@@ -218,7 +214,7 @@ motech_participants_find(const MoTechParticipants *participants, MoTechParticipa
 /**
  * Collects the commands of one tick.
  * @behavior Applies the swaps due at `tick`, then calls fill of each controller once in rising id
- * order and writes cmds[id] with the tick set and the seat cleared. A controller without a command
+ * order. It writes cmds[id] with the tick set and the seat cleared. A controller without a command
  * gives the repeat of the last one and sets its bit in `repeated`.
  * @invariant `cmds` holds MOTECH_PARTICIPANT_MAX entries and an entry of a free id is zeroed. Ticks
  * must rise from call to call, or the call returns MOTECH_ERR_INVALID and runs no controller. Any
@@ -246,9 +242,5 @@ typedef struct MoTechReplayTrack {
  * disagrees with its place gives MOTECH_ERR_FORMAT. A null argument returns MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_replay_controller(const MoTechReplayTrack *track, MoTechController *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

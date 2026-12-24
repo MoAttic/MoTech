@@ -10,7 +10,7 @@
 
 /**
  * @module The boot asset catalog, the per edition integrity gate and the resolution independent
- * modpack override rules.
+ * modpack override rules. A declaration MUST outlive every gate built from it.
  */
 
 /**
@@ -51,8 +51,8 @@ typedef enum MoTechRuleKind {
 
 /**
  * The geometry rule of one asset, stated in design units so any resolution can satisfy it.
- * @behavior Accepts a pixel size that keeps the design aspect ratio, stays between min_scale
- * times the design size and max_dim, and for a grid divides evenly into its cells.
+ * @behavior Accepts a pixel size that keeps the design aspect ratio and stays between min_scale
+ * times the design size and max_dim. A grid also divides evenly into its cells.
  * @invariant A zero min_scale means 1, a zero max_dim means no upper cap, and a zero
  * aspect_tol_ppm means the aspect must match exactly.
  */
@@ -145,7 +145,7 @@ typedef struct MoTechEditionCatalog {
 
 /**
  * How a game declares modpack support in code.
- * @behavior Lists the capabilities, the folders a mod may touch, the recognized editions and an
+ * @behavior Lists the capabilities, the folders open to a mod, the recognized editions and an
  * optional re-extraction callback.
  * @invariant The declaration is read only and outlives every gate built from it.
  */
@@ -160,8 +160,8 @@ typedef struct MoTechModpackDecl {
 
 /**
  * Validates a declaration.
- * @behavior Returns MOTECH_OK for a sound declaration and MOTECH_ERR_CONTRACT for a live reload
- * flag without a reload hook, a non canonical prefix, an invalid path or an invalid rule.
+ * @behavior Returns MOTECH_OK for a sound declaration. Returns MOTECH_ERR_CONTRACT for a live
+ * reload flag without a reload hook, a non canonical prefix, an invalid path or an invalid rule.
  * @invariant Nothing is read from disk and a refusal names no silent default.
  */
 int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload);

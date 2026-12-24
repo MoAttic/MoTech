@@ -8,7 +8,8 @@
 #include "motech/status.h"
 
 /**
- * @module The Audio plugin contract, the deterministic software mixer and the WAV loader.
+ * @module The Audio plugin contract, the deterministic software mixer and the WAV loader. Borrowed
+ * samples MUST outlive every voice that plays them.
  */
 
 /* Archived cvars every Audio plugin honors. Both run from 0 to 1. */

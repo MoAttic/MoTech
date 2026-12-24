@@ -8,12 +8,9 @@
 
 /**
  * @module The versioned plugin ABI, the size prefix of every growable table, the exact tick rate
- * and the registry that holds one plugin per kind. The header builds as C23 and as C++17.
+ * and the registry that holds one plugin per kind. A reader MUST check the prefix of a table before
+ * any other member.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* ABI version: major breaks compatibility, minor only adds. */
 #define MOTECH_ABI_MAJOR 3u
@@ -75,8 +72,8 @@ typedef struct MoTechTickRate {
 [[nodiscard]] bool motech_tick_rate_valid(MoTechTickRate rate);
 /**
  * Compares two tick rates by value.
- * @behavior Returns true when both rates are valid and give the same number of ticks per second,
- * so 60 in 1 second equals 120 in 2 seconds.
+ * @behavior Returns true when both rates are valid and give the same number of ticks per second. So
+ * 60 in 1 second equals 120 in 2 seconds.
  * @invariant The comparison is exact and uses integers only.
  */
 [[nodiscard]] bool motech_tick_rate_equal(MoTechTickRate a, MoTechTickRate b);
@@ -196,9 +193,5 @@ const MoTechPluginInfo *motech_plugin_find(const MoTechPluginRegistry *registry,
  * @invariant The count never exceeds MOTECH_PLUGIN_KIND_COUNT.
  */
 size_t motech_plugin_count(const MoTechPluginRegistry *registry);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

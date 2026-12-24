@@ -11,12 +11,9 @@
 /**
  * @module The Animation plugin contract: skeletons, clips, layered blending, model matrices and
  * inverse kinematics over plain pose arrays. A game samples at the time of a tick for the match and
- * at the time of the picture for the eye. The header builds as C23 and as C++17.
+ * at the time of the picture for the eye. A pose array MUST hold one entry for each joint of its
+ * skeleton.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef uint32_t MoTechSkeletonId; /* 0 is invalid */
 typedef uint32_t MoTechClipId;     /* 0 is invalid */
@@ -118,8 +115,8 @@ typedef struct MoTechBlendLayer {
 
 /**
  * Bends two bones so that the end joint reaches a target.
- * @behavior Names the start, middle and end joint, the target and the pole in model space, the
- * axis that the middle joint bends around in its own space, and the weight.
+ * @behavior Names the start, middle and end joint, the target and the pole in model space, and the
+ * weight. The axis is the one that the middle joint bends around in its own space.
  * @invariant Start is an ancestor of middle and middle one of end. The axis has unit length. A
  * positive turn around it opens the angle between the bones. soften is above 0 and at most 1.
  */
@@ -136,8 +133,8 @@ typedef struct MoTechTwoBoneIk {
 
 /**
  * Turns one joint so that an axis of it points at a target.
- * @behavior Names the joint, the target and the pole in model space, and the forward axis, the up
- * axis and the start point of the aim in the space of the joint.
+ * @behavior Names the joint, and the target and the pole in model space. The forward axis, the up
+ * axis and the start point of the aim are in the space of the joint.
  * @invariant forward and up have unit length.
  */
 typedef struct MoTechAimIk {
@@ -152,8 +149,8 @@ typedef struct MoTechAimIk {
 
 /**
  * What a plugin offers.
- * @behavior EQUAL_BITS gives equal bits on every processor for sample, blend and model_matrices, so
- * a pose may start a ragdoll of the saved match. IK adds the two solvers.
+ * @behavior `EQUAL_BITS` gives equal bits on every processor for sample, blend and model_matrices,
+ * so a pose can start a ragdoll of the saved match. `IK` adds the two solvers.
  * @invariant The slots of a missing IK bit are nullptr. The solvers never promise equal bits.
  */
 typedef enum MoTechAnimationCaps : uint32_t {
@@ -166,7 +163,7 @@ typedef enum MoTechAnimationCaps : uint32_t {
  * @behavior sample writes the local pose of a clip at a time from 0 to its length. blend writes the
  * weighted mix of layers over the rest pose. model_matrices writes one column major 4x4 matrix for
  * each joint. two_bone_ik and aim_ik correct a local pose in place and return 1 when the target was
- * reached and 0 when it was out of reach or the weight is below 1.
+ * reached. They return 0 when it was out of reach or the weight is below 1.
  * @invariant Every pose array holds joint_count entries, and a wrong count returns
  * MOTECH_ERR_INVALID. An unknown id returns MOTECH_ERR_NOT_FOUND. A failed call writes nothing.
  * The result never depends on earlier calls. A skeleton with clips refuses its destruction with
@@ -226,9 +223,5 @@ typedef struct MoTechAnimationApi {
  * @invariant The pose is not changed. A null pose gives false.
  */
 [[nodiscard]] bool motech_transforms_valid(const MoTechTransform *pose, size_t joint_count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

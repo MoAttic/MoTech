@@ -9,7 +9,8 @@
 
 /**
  * @module Pointer: maps window coordinates into a letterboxed target, finds the box under the
- * pointer and turns a stream of pointer events into UI gestures.
+ * pointer and turns a stream of pointer events into UI gestures. The serial of an event MUST be
+ * greater than the last one.
  */
 
 /**
@@ -47,7 +48,7 @@ typedef enum MoTechPointerBoxKind {
 /**
  * One box a pointer can hit, in target coordinates.
  * @behavior Holds the id, the kind, the box rectangle, whether it takes focus and, for a slider,
- * the track rectangle. A slider must have a track with a positive size, other kinds ignore it.
+ * the track rectangle. A slider MUST have a track with a positive size, other kinds ignore it.
  * @invariant Boxes are ordered from back to front, so a later box is deeper than an earlier one.
  */
 typedef struct MoTechPointerBox {
@@ -84,8 +85,8 @@ typedef enum MoTechPointerButton {
 
 /**
  * One pointer event.
- * @behavior Holds the serial, the kind, the button for a press or release, the point already
- * mapped into target coordinates, and for a wheel the signed number of wheel steps.
+ * @behavior Holds the serial, the kind, the button for a press or release and the point already
+ * mapped into target coordinates. A wheel event also holds the signed number of wheel steps.
  * @invariant The serial of a stream starts at 1 and only grows. A wheel event has a nonzero wheel.
  */
 typedef struct MoTechPointerEvent {
@@ -113,8 +114,8 @@ typedef enum MoTechPointerGestureKind {
 
 /**
  * One gesture.
- * @behavior Holds the kind, the id of the box it targets, the level fraction of a set level and
- * the direction of a turn or wheel turn.
+ * @behavior Holds the kind, the id of the box it targets and the level fraction of a set level. It
+ * also holds the direction of a turn or wheel turn.
  * @invariant A fraction lies in 0 to 1 and a turn is minus one or one. Unused fields are 0.
  */
 typedef struct MoTechPointerGesture {
@@ -139,7 +140,7 @@ typedef struct MoTechPointerState {
 
 /**
  * Starts a pointer stream.
- * @behavior Clears the state so the next serial may be any value from 1.
+ * @behavior Clears the state so the next serial can be any value from 1.
  * @invariant Returns MOTECH_ERR_INVALID for a null state and writes nothing.
  */
 int motech_pointer_state_init(MoTechPointerState *state);
@@ -147,9 +148,8 @@ int motech_pointer_state_init(MoTechPointerState *state);
 /**
  * Maps a window point into target coordinates.
  * @behavior Fits the target aspect inside the window with motech_viewport_fit and writes the point
- * as a position in the target, so the fitted rectangle origin maps to 0 and its far edge to the
- * target size.
- * A point within float rounding of the fitted edge counts as on it and is clamped to it.
+ * as a position in the target. The fitted rectangle origin maps to 0 and its far edge to the target
+ * size. A point within float rounding of the fitted edge counts as on it and is clamped to it.
  * @invariant Returns MOTECH_ERR_INVALID for a bad surface, a non finite point or a null out, and
  * MOTECH_ERR_NOT_FOUND for a point in the letterbox bars. Out is unchanged on any failure.
  */

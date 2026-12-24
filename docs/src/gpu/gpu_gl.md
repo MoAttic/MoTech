@@ -3,7 +3,7 @@
 
 # gpu_gl
 
-Implementation unit `src/gpu/gpu_gl.c`.
+The OpenGL backend of the GPU device. The context MUST be current on the calling thread for every call.
 
 - Module: `gpu`
 - Source: `src/gpu/gpu_gl.c`

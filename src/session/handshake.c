@@ -6,6 +6,11 @@
 
 #include "session_state.h"
 
+/**
+ * @module The join of a peer: its checks, its participants and the match digest. Two sides with
+ * different match digests MUST NOT play.
+ */
+
 /** The widths of the wire integers. */
 enum { BYTE_BITS = 8, U8_BYTES = 1, U16_BYTES = 2, U32_BYTES = 4, U64_BYTES = 8 };
 

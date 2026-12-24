@@ -4,6 +4,11 @@
 
 #include "motech/pack.h"
 
+/**
+ * @module The rules for pack names, paths, sizes and file contents. A content check MUST NOT read
+ * past the given size.
+ */
+
 #define MAX_PATH_LEN 255
 #define MAX_JSON_DEPTH 64
 

@@ -3,7 +3,7 @@
 
 # conformance_toy
 
-Implementation unit `src/core/conformance_toy.c`.
+The toy world that the netplay checks step: integer movement, one hitscan weapon and one projectile. Equal seeds and commands MUST give equal worlds on every platform.
 
 - Module: `conformance`
 - Source: `src/core/conformance_toy.c`

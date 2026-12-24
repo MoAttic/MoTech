@@ -3,7 +3,7 @@
 
 # interp
 
-Generic previous/current interpolation primitives driven only by the engine alpha in 0 to 1.
+Generic previous/current interpolation primitives driven only by the engine alpha in 0 to 1. An interpolated pose MUST NOT go back into a simulation.
 
 - Module: `interp`
 - Header: `include/motech/interp.h`
@@ -36,5 +36,8 @@ Generic previous/current interpolation primitives driven only by the engine alph
 ## Related
 
 - Module: `interp`
-- Uses: [status](../../include/motech/status.md), [vec3](../../include/motech/vec3.md)
-- Used By: [conformance_timing](../core/conformance_timing.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [vec3](../../include/motech/vec3.md)
+- Used By:
+  - [conformance_timing](../core/conformance_timing.md)

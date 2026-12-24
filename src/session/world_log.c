@@ -3,6 +3,11 @@
 
 #include "internal.h"
 
+/**
+ * @module The numbered log of world changes and the baseline for a late joiner. A client MUST apply
+ * each entry once and in order.
+ */
+
 /** Sizes of the two log payloads. Each head ends where the data starts. */
 enum {
     WORD_BYTES = 4,

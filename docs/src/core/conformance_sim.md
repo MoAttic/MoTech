@@ -3,7 +3,7 @@
 
 # conformance_sim
 
-Implementation unit `src/core/conformance_sim.c`.
+Runs the simulation of a title twice from one saved state and compares every tick. The move step MUST NOT move the shared random record.
 
 - Module: `conformance`
 - Source: `src/core/conformance_sim.c`

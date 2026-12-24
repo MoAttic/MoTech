@@ -4,7 +4,8 @@
 #include "motech/status.h"
 
 /**
- * @module UI math: 9 slice, safe zone, anchors and refresh rate independent transitions.
+ * @module UI math: 9 slice, safe zone, anchors and refresh rate independent transitions. A caller
+ * MUST advance a transition by elapsed time, never by a frame count.
  */
 
 /**

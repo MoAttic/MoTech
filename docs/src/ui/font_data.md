@@ -3,7 +3,7 @@
 
 # font_data
 
-Implementation unit `src/ui/font_data.c`.
+The baked tables of the built in font: the atlas, the glyph metrics and the kerning pairs. The kerning keys MUST rise, because the lookup is a binary search.
 
 - Module: `ui`
 - Source: `src/ui/font_data.c`

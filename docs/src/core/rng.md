@@ -3,7 +3,7 @@
 
 # rng
 
-Deterministic random numbers: one generator, its keys and the distribution helpers that every layer shares. The simulation draws through motech/shared_random.h. A client or UI module keeps a MoTechRng of its own and never saves it with the match. The header builds as C23 and as C++17.
+Deterministic random numbers: one generator, its keys and the distribution helpers that every layer shares. The simulation MUST draw through motech/shared_random.h. A client or UI module keeps a MoTechRng of its own and never saves it with the match.
 
 - Module: `rng`
 - Header: `include/motech/rng.h`
@@ -32,5 +32,10 @@ Deterministic random numbers: one generator, its keys and the distribution helpe
 ## Related
 
 - Module: `rng`
-- Uses: [status](../../include/motech/status.md)
-- Used By: [conformance_rng](conformance_rng.md), [engine](engine.md), [shared_random](shared_random.md), [loopback](../net/loopback.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+- Used By:
+  - [conformance_rng](conformance_rng.md)
+  - [engine](engine.md)
+  - [shared_random](shared_random.md)
+  - [loopback](../net/loopback.md)

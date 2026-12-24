@@ -10,15 +10,11 @@
 #include "motech/status.h"
 
 /**
- * @module Layer 3 of netplay: one preallocated tick ring that steps a title through its simulation
- * callbacks in the Lockstep, Predict or Rollback tier, and the pose ring for lag compensation. It
- * knows no session and no transport. The caller moves commands, host states and hashes between this
- * layer and the session. The header builds as C23 and as C++17.
+ * @module Layer 3 of netplay: one preallocated tick ring and the pose ring for lag compensation.
+ * The tick ring steps a title through its simulation callbacks in the Lockstep, Predict or Rollback
+ * tier. It knows no session and no transport. The caller moves commands, host states and hashes
+ * between this layer and the session. The caller MUST reset a ring before any other call.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 #define MOTECH_ROLLBACK_HISTORY_MAX_TICKS 256u
 #define MOTECH_ROLLBACK_RESIM_MAX_TICKS 16u
@@ -95,8 +91,8 @@ void motech_rollback_destroy(MoTechRollback *rollback);
                                                    uint64_t local);
 /**
  * Stores the command of one participant for the tick it names.
- * @behavior Clears the seat of the stored copy. In ROLLBACK a command that differs from the guess
- * of a stepped tick marks that tick for resimulation at the next advance. A host in PREDICT never
+ * @behavior Clears the seat of the stored copy. In `ROLLBACK` a command that differs from the guess
+ * of a stepped tick marks that tick for resimulation at the next advance. A host in `PREDICT` never
  * steps a past tick again, so a late command is refused there.
  * @invariant Returns MOTECH_OK for a new command and for an equal repeat, MOTECH_ERR_EXISTS for a
  * different command in a filled place, MOTECH_ERR_READONLY for a tick that can no longer change,
@@ -107,11 +103,11 @@ void motech_rollback_destroy(MoTechRollback *rollback);
                                         uint64_t tick, const MoTechMoveCmd *cmd);
 /**
  * Runs the next tick.
- * @behavior Returns 1 after a step and 0 when the tick must wait. LOCKSTEP waits until every live
- * participant has a command. A PREDICT host and ROLLBACK repeat the last command of a participant
- * that has none, and ROLLBACK first resimulates from the oldest marked tick and waits when the
- * oldest unconfirmed tick is resim_ticks old. A PREDICT client runs step_move for each local
- * participant and never runs step_world. A PREDICT host captures the poses after its step.
+ * @behavior Returns 1 after a step and 0 when the tick waits. `LOCKSTEP` waits until every live
+ * participant has a command. A `PREDICT` host and `ROLLBACK` repeat the last command of a
+ * participant that has none. `ROLLBACK` first resimulates from the oldest marked tick. It waits
+ * when the oldest unconfirmed tick is resim_ticks old. A `PREDICT` client runs step_move for each
+ * local participant and never runs step_world. A `PREDICT` host captures the poses after its step.
  * @invariant No controller runs in here. A callback failure is returned as is and ends the ring
  * until the next reset. A step_move that moved the shared random record returns
  * MOTECH_ERR_CONTRACT.
@@ -153,8 +149,8 @@ void motech_rollback_destroy(MoTechRollback *rollback);
 
 /**
  * The visible remainder of a correction.
- * @behavior Gives the predicted state before the last correction, the state after it at the same
- * tick, and the weight of the old one, which falls from 1 to 0 over blend_us.
+ * @behavior Gives the predicted state before the last correction and the state after it at the same
+ * tick. The weight of the old one falls from 1 to 0 over blend_us.
  * @invariant The views stay valid until the next call that takes the ring. A title that finds the
  * two states too far apart ignores the weight and draws the new one.
  */
@@ -185,8 +181,8 @@ typedef struct MoTechCorrection {
 
 /**
  * Moves the targets of a shot to where the shooter saw them, on a PREDICT host.
- * @behavior Limits `view` to the lag cap and to the pose ring, writes the time it used and shifts
- * every live participant other than the shooter to that time.
+ * @behavior Limits `view` to the lag cap and to the pose ring and writes the time it used. It
+ * shifts every live participant other than the shooter to that time.
  * @invariant Runs only inside step_world. A second rewind before motech_rollback_restore returns
  * MOTECH_ERR_EXISTS. A ring without lag compensation returns MOTECH_ERR_UNSUPPORTED. A view in the
  * future is limited to the present. The world, pickups and projectiles stay at the present.
@@ -224,9 +220,5 @@ typedef struct MoTechRollbackStats {
  * @invariant A null argument returns MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_rollback_stats(const MoTechRollback *rollback, MoTechRollbackStats *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

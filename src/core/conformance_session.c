@@ -3,6 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/**
+ * @module Checks the session over the loopback network: joins, commands, snapshots, the world log
+ * and refusals. A malformed payload MUST end its peer.
+ */
+
 /** The values of the toy match and of the session checks. */
 enum {
     HOST_PORT = 47801,

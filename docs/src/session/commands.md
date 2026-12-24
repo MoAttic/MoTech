@@ -3,7 +3,7 @@
 
 # commands
 
-Implementation unit `src/session/commands.c`.
+The wire form of command bundles and sets, and the store of recent commands. A decoder MUST refuse a short payload, trailing bytes and any value outside its range.
 
 - Module: `session`
 - Source: `src/session/commands.c`

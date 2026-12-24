@@ -15,12 +15,8 @@
 
 /**
  * @module The engine core: host services for plugins, GameMod contract, boot and the fixed loop.
- * The loop runs at an exact rate of two integers. The header builds as C23 and as C++17.
+ * The loop runs at an exact rate of two integers. A GameMod MUST set every mandatory callback.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /**
  * Log severity.
@@ -191,8 +187,8 @@ int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *
  * GameMod callback such as reseed is missing, MOTECH_ERR_NOT_FOUND without a GameMod and
  * MOTECH_ERR_VERSION on an incompatible ABI. A saved config that cannot be read and a failed
  * init refuse with their own status.
- * @behavior Boots the engine and the GameMod, logs the seed of the run and reseeds the GameMod
- * from it, or refuses with a status and a message.
+ * @behavior Boots the engine and the GameMod, logs the seed of the run and reseeds the GameMod from
+ * it. A refusal gives a status and a message.
  * @invariant A refused boot runs no GameMod callback but init. The message names the missing
  * callback, the config or the failed init.
  */
@@ -293,9 +289,5 @@ double motech_engine_alpha(const MoTechEngine *engine);
  * @invariant The count never decreases.
  */
 uint64_t motech_engine_tick_count(const MoTechEngine *engine);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

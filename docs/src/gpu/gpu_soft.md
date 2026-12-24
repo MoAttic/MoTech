@@ -3,7 +3,7 @@
 
 # gpu_soft
 
-Implementation unit `src/gpu/gpu_soft.c`.
+The software backend of the GPU device. One machine MUST give the same pixels every run.
 
 - Module: `gpu`
 - Source: `src/gpu/gpu_soft.c`

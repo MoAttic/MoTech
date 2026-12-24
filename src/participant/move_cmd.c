@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+/**
+ * @module The canonical 32 byte form of a move command, its repeat and the view time of a shot.
+ * Equal commands MUST give equal bytes on every platform.
+ */
+
 /** Byte offsets of the canonical form: the members in declaration order. */
 enum {
     AT_TICK = 0,

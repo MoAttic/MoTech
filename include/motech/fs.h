@@ -6,7 +6,7 @@
 #include "motech/status.h"
 
 /**
- * @module The file system seam. Every disk access of the engine goes through one table.
+ * @module The file system seam. Every disk access of the engine MUST go through one table.
  */
 
 /**

@@ -3,7 +3,7 @@
 
 # vfs
 
-The canonical editable pack layout and the layered virtual file system.
+The canonical editable pack layout and the layered virtual file system. An asset path MUST pass motech_pack_validate_path.
 
 - Module: `pack`
 - Header: `include/motech/pack.h`
@@ -26,7 +26,7 @@ The canonical editable pack layout and the layered virtual file system.
 - `motech_pack_classify`: Returns the asset kind of the path from its folder and extension.
 - `motech_pack_validate_data`: Returns MOTECH_OK for a valid asset and MOTECH_ERR_FORMAT on failure.
 - `motech_pack_validate_path`: Returns MOTECH_OK for a canonical path and an error status otherwise.
-- `motech_pack_max_bytes`: Returns the largest size in bytes that a file of the kind may have.
+- `motech_pack_max_bytes`: Returns the largest size in bytes that a file of the kind can have.
 - `motech_pack_sha256`: Writes the SHA-256 digest of the bytes.
 - `motech_pack_digest_hex`: Writes 64 lowercase hex digits and a NUL byte, so `out` holds 65 bytes.
 - `motech_pack_digest_equal`: Returns true when all 32 bytes match, in time that does not depend on the bytes.
@@ -55,5 +55,15 @@ The canonical editable pack layout and the layered virtual file system.
 ## Related
 
 - Module: `pack`
-- Uses: [status](../../include/motech/status.md), [fs](../core/fs.md)
-- Used By: [conformance](../core/conformance.md), [engine](../core/engine.md), [cursor](../cursor/cursor.md), [catalog](catalog.md), [manifest](manifest.md), [validate](validate.md), [handshake](../session/handshake.md), [replication](../sim/replication.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [fs](../core/fs.md)
+- Used By:
+  - [conformance](../core/conformance.md)
+  - [engine](../core/engine.md)
+  - [cursor](../cursor/cursor.md)
+  - [catalog](catalog.md)
+  - [manifest](manifest.md)
+  - [validate](validate.md)
+  - [handshake](../session/handshake.md)
+  - [replication](../sim/replication.md)

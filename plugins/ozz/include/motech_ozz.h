@@ -8,10 +8,6 @@
  * matrices with equal bits on every processor, and it solves two bone and aim targets.
  */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /**
  * The plugin.
  * @behavior Holds the table, the skeletons and the clips.
@@ -37,9 +33,5 @@ void motech_ozz_destroy(MoTechOzz *plugin);
  * @invariant The table lives as long as the plugin.
  */
 [[nodiscard]] const MoTechAnimationApi *motech_ozz_api(const MoTechOzz *plugin);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,7 +4,8 @@
 #include <math.h>
 
 /**
- * @module The 3D vector type and its float math, shared by physics and the scene renderer.
+ * @module The 3D vector type and its float math, shared by physics and the scene renderer. The
+ * rotation of a pose MUST have unit length.
  */
 
 /**

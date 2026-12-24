@@ -8,7 +8,8 @@
 #include "motech/status.h"
 
 /**
- * @module The canonical editable pack layout and the layered virtual file system.
+ * @module The canonical editable pack layout and the layered virtual file system. An asset path
+ * MUST pass motech_pack_validate_path.
  */
 
 /*
@@ -93,7 +94,7 @@ int motech_pack_validate_data(MoTechAssetKind kind, const void *data, size_t siz
 int motech_pack_validate_path(const char *path);
 /**
  * The byte cap of one asset of a kind.
- * @behavior Returns the largest size in bytes that a file of the kind may have.
+ * @behavior Returns the largest size in bytes that a file of the kind can have.
  * @invariant The cap of MOTECH_ASSET_UNKNOWN is 0, and every other cap is at most 64 MiB.
  */
 size_t motech_pack_max_bytes(MoTechAssetKind kind);

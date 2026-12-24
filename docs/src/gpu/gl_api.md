@@ -3,7 +3,7 @@
 
 # gl_api
 
-Implementation unit `src/gpu/gl_api.c`.
+Loads the GL functions of a context through the loader of the host. The host MUST supply every function but those of the timer.
 
 - Module: `gpu`
 - Source: `src/gpu/gl_api.c`

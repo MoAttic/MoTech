@@ -4,7 +4,8 @@
 #include "motech/status.h"
 
 /**
- * @module Generic normalized layout, aspect derivation and safe inset math for any surface size.
+ * @module Generic normalized layout, aspect derivation and safe inset math for any surface size. A
+ * surface size MUST be finite and positive.
  */
 
 /**
@@ -57,7 +58,7 @@ typedef enum MoTechViewportOrientation {
 int motech_viewport_aspect(float width, float height, float *out);
 /**
  * Orientation of a surface.
- * @behavior Writes landscape, portrait or square from the size.
+ * @behavior Writes whether the size is wide, tall or square.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a size that is not finite
  * and positive, or a null out.
  */

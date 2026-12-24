@@ -3,7 +3,7 @@
 
 # engine
 
-The engine core: host services for plugins, GameMod contract, boot and the fixed loop. The loop runs at an exact rate of two integers. The header builds as C23 and as C++17.
+The engine core: host services for plugins, GameMod contract, boot and the fixed loop. The loop runs at an exact rate of two integers. A GameMod MUST set every mandatory callback.
 
 - Module: `core`
 - Header: `include/motech/engine.h`
@@ -28,7 +28,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 - `motech_engine_config`: Returns the config that saves and loads archived cvars and binds.
 - `motech_engine_fs`: Returns the table used for every disk access of the engine.
 - `motech_engine_register_plugin`: Stores the plugin in the registry of the engine.
-- `motech_engine_boot`: Boots the engine and the GameMod, logs the seed of the run and reseeds the GameMod from it, or refuses with a status and a message.
+- `motech_engine_boot`: Boots the engine and the GameMod, logs the seed of the run and reseeds the GameMod from it. A refusal gives a status and a message.
 - `motech_engine_contract_error`: Returns the message of the last refusal, or "" when none happened.
 - `motech_engine_shutdown`: Runs shutdown of the GameMod once.
 - `motech_engine_advance`: Runs the fixed ticks and one render for the elapsed time.
@@ -48,5 +48,15 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 ## Related
 
 - Module: `core`
-- Uses: [status](../../include/motech/status.md), [config](config.md), [console](console.md), [cvar](cvar.md), [fs](fs.md), [plugin](plugin.md), [rng](rng.md), [input](../input/input.md), [vfs](../pack/vfs.md)
-- Used By: [conformance](conformance.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [config](config.md)
+  - [console](console.md)
+  - [cvar](cvar.md)
+  - [fs](fs.md)
+  - [plugin](plugin.md)
+  - [rng](rng.md)
+  - [input](../input/input.md)
+  - [vfs](../pack/vfs.md)
+- Used By:
+  - [conformance](conformance.md)

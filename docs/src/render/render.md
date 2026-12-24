@@ -3,7 +3,7 @@
 
 # render
 
-The 2D Renderer plugin contract and the headless software reference renderer.
+The 2D Renderer plugin contract and the headless software reference renderer. Draw calls MUST stay between begin_frame and end_frame.
 
 - Module: `render`
 - Header: `include/motech/render.h`
@@ -36,5 +36,11 @@ The 2D Renderer plugin contract and the headless software reference renderer.
 ## Related
 
 - Module: `render`
-- Uses: [status](../../include/motech/status.md), [ui](../ui/ui.md)
-- Used By: [conformance](../core/conformance.md), [cursor](../cursor/cursor.md), [material](material.md), [scene](scene.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [ui](../ui/ui.md)
+- Used By:
+  - [conformance](../core/conformance.md)
+  - [cursor](../cursor/cursor.md)
+  - [material](material.md)
+  - [scene](scene.md)

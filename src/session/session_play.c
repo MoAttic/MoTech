@@ -3,6 +3,11 @@
 
 #include "session_state.h"
 
+/**
+ * @module The running match: commands, snapshots, pacing and view times. A Lockstep host MUST hold
+ * every command of a tick before it sends them.
+ */
+
 /* A command this far past the next tick is refused, so no peer can push out stored ones. */
 static constexpr uint64_t COMMAND_AHEAD_MAX = 128;
 static constexpr int64_t MARGIN_TICKS_MAX = 127;

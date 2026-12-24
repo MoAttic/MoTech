@@ -3,7 +3,7 @@
 
 # conformance_net
 
-Implementation unit `src/core/conformance_net.c`.
+Checks a Network plugin table alone and over a link of two endpoints. A reliable message MUST arrive once and in order.
 
 - Module: `conformance`
 - Source: `src/core/conformance_net.c`
@@ -13,5 +13,6 @@ Implementation unit `src/core/conformance_net.c`.
 ## Related
 
 - Module: `conformance`
-- Uses: [conformance](conformance.md)
+- Uses:
+  - [conformance](conformance.md)
 - Used By: none

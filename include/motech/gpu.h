@@ -10,15 +10,10 @@
 
 /**
  * @module The GPU device contract: recorded lists of textured, blended and depth tested triangles,
- * render targets, and a show that places one target on the output with an overlay. A software and
- * an OpenGL backend implement it. Every call belongs to one thread, and the module starts no thread
- * and holds no lock. A title that records on another thread owns the queue between the two. The
- * header builds as C23 and as C++17.
+ * render targets and shows. A show places one target on the output with an overlay. A software and
+ * an OpenGL backend implement it. Every call MUST come from one thread, and the module starts no
+ * thread and holds no lock. A title that records on another thread owns the queue between the two.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* The name no target and no texture has. */
 #define MOTECH_GPU_NO_NAME 0u
@@ -172,8 +167,8 @@ typedef struct MoTechGpuOverlayQuad {
 /**
  * Overlay quads with one texture.
  * @behavior Draws source over with straight alpha. Key 0 has no texture. With field_spread above 0
- * the alpha of a texel is a distance, 128 of 255 is the edge of the glyph, and the run draws the
- * quad color with an edge that is one output pixel wide at any size.
+ * the alpha of a texel is a distance, and 128 of 255 is the edge of the glyph. The run then draws
+ * the quad color with an edge that is one output pixel wide at any size.
  * @invariant The texture of a key is uploaded once and kept. `texels` may be nullptr only for a key
  * the device holds. New pixels need a new key. A field is always sampled bilinear and its rgb is
  * not read. field_spread is finite and not negative, and it is 0 for key 0.
@@ -227,8 +222,8 @@ typedef struct MoTechGpuLimits {
 /**
  * The GPU plugin contract. Every callback is mandatory.
  * @behavior replay runs a list. show puts a target on the output. limits gives the largest sides.
- * gpu_time gives the GPU time of the last finished show with the lists before it, or
- * MOTECH_ERR_NOT_FOUND while none has finished, or MOTECH_ERR_UNSUPPORTED without a timer. forget
+ * gpu_time gives the GPU time of the last finished show with the lists before it. It returns
+ * MOTECH_ERR_NOT_FOUND while none has finished and MOTECH_ERR_UNSUPPORTED without a timer. forget
  * drops every object without a GPU call, because the context is gone. error describes the last
  * failure and names the command.
  * @invariant replay stops at the first failure and returns its status. The commands before it stay
@@ -337,9 +332,5 @@ void motech_gpu_gl_destroy(MoTechGpuGl *gl);
  * @behavior Returns the table that drives the device, valid until the device is destroyed.
  */
 [[nodiscard]] const MoTechGpuApi *motech_gpu_gl_api(const MoTechGpuGl *gl);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

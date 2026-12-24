@@ -3,6 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/**
+ * @module Runs the simulation of a title twice from one saved state and compares every tick. The
+ * move step MUST NOT move the shared random record.
+ */
+
 /** The state of one two pass comparison of a title. */
 typedef struct SimRun {
     MoTechConformance *report;

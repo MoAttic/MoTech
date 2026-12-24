@@ -3,6 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/**
+ * @module Plays a whole toy match over the loopback network and compares every machine with the
+ * host. The settings MUST describe a match that the toy world can play.
+ */
+
 /** The bounds and paces of a netplay run. */
 enum {
     SEAT_NODE = 1, /* the seats of the host: they submit commands and own no world */

@@ -11,7 +11,8 @@
 #include "motech/status.h"
 
 /**
- * @module Quake 3 style config persistence: archived cvars and key binds as a console script.
+ * @module Quake 3 style config persistence: archived cvars and key binds as a console script. The
+ * console and the registry MUST outlive the config.
  */
 
 /**
@@ -138,8 +139,8 @@ bool motech_config_handle_input(MoTechConfig *config, const MoTechInputEvent *ev
 int motech_config_render(const MoTechConfig *config, char **text);
 /**
  * Renders and stores it through the writer.
- * @behavior Saves the config text under the path, which must pass motech_config_path_valid and
- * end in ".cfg". The default writer also refuses a path that crosses a symbolic link.
+ * @behavior Saves the config text under the path, which MUST pass motech_config_path_valid and end
+ * in ".cfg". The default writer also refuses a path that crosses a symbolic link.
  * @invariant A path that fails these rules is refused with MOTECH_ERR_INVALID and no file is
  * written.
  */

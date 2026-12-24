@@ -3,7 +3,7 @@
 
 # viewport
 
-Generic normalized layout, aspect derivation and safe inset math for any surface size.
+Generic normalized layout, aspect derivation and safe inset math for any surface size. A surface size MUST be finite and positive.
 
 - Module: `viewport`
 - Header: `include/motech/viewport.h`
@@ -19,7 +19,7 @@ Generic normalized layout, aspect derivation and safe inset math for any surface
 ## Functions
 
 - `motech_viewport_aspect`: Writes width divided by height.
-- `motech_viewport_orientation`: Writes landscape, portrait or square from the size.
+- `motech_viewport_orientation`: Writes whether the size is wide, tall or square.
 - `motech_viewport_width_for`: Writes height times aspect.
 - `motech_viewport_height_for`: Writes width divided by aspect.
 - `motech_viewport_unit`: Writes the smaller of width and height.
@@ -34,5 +34,9 @@ Generic normalized layout, aspect derivation and safe inset math for any surface
 ## Related
 
 - Module: `viewport`
-- Uses: [status](../../include/motech/status.md)
-- Used By: [conformance_timing](../core/conformance_timing.md), [pointer](../pointer/pointer.md), [touch](../touch/touch.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+- Used By:
+  - [conformance_timing](../core/conformance_timing.md)
+  - [pointer](../pointer/pointer.md)
+  - [touch](../touch/touch.md)

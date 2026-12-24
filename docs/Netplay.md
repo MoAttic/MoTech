@@ -17,15 +17,15 @@ A peer is one connection, a seat is one local human on a peer and a participant 
 
 A match runs one tier. A title supplies only the callbacks of the tiers it supports.
 
-- LOCKSTEP waits for every command. Every machine steps the same world.
-- PREDICT runs local participants ahead with `step_move` and corrects them from host snapshots. Only this tier takes late joins, snapshots and the world log.
-- ROLLBACK guesses missing commands and resimulates when a guess was wrong.
+- `LOCKSTEP` waits for every command. Every machine steps the same world.
+- `PREDICT` runs local participants ahead with `step_move` and corrects them from host snapshots. Only this tier takes late joins, snapshots and the world log.
+- `ROLLBACK` guesses missing commands and resimulates when a guess was wrong.
 
-LOCKSTEP and ROLLBACK need bit equal results on every platform. `motech_sim`, `motech_rollback` and the toy world build without fused multiply add.
+A step of `LOCKSTEP` or `ROLLBACK` MUST give bit equal results on every platform. `motech_sim`, `motech_rollback` and the toy world build without fused multiply add.
 
 ## A title
 
-1. Fill `MoTechSimOps`, and `MoTechReplicationOps` for PREDICT. Run `motech_conformance_sim` on them in your CI.
+1. Fill `MoTechSimOps`, and `MoTechReplicationOps` for `PREDICT`. Run `motech_conformance_sim` on them in your CI.
 2. Open a transport, create a session, join or host.
 3. Create a tick ring with the same tier and rate.
 4. Each frame pump the session. Each tick fill commands, store, advance and flush or publish.

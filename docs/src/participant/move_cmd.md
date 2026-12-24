@@ -3,7 +3,7 @@
 
 # move_cmd
 
-Implementation unit `src/participant/move_cmd.c`.
+The canonical 32 byte form of a move command, its repeat and the view time of a shot. Equal commands MUST give equal bytes on every platform.
 
 - Module: `participant`
 - Source: `src/participant/move_cmd.c`
@@ -13,5 +13,6 @@ Implementation unit `src/participant/move_cmd.c`.
 ## Related
 
 - Module: `participant`
-- Uses: [participant](participant.md)
+- Uses:
+  - [participant](participant.md)
 - Used By: none

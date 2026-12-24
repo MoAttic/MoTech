@@ -3,7 +3,7 @@
 
 # validate
 
-Implementation unit `src/pack/validate.c`.
+The rules for pack names, paths, sizes and file contents. A content check MUST NOT read past the given size.
 
 - Module: `pack`
 - Source: `src/pack/validate.c`
@@ -13,5 +13,6 @@ Implementation unit `src/pack/validate.c`.
 ## Related
 
 - Module: `pack`
-- Uses: [vfs](vfs.md)
+- Uses:
+  - [vfs](vfs.md)
 - Used By: none

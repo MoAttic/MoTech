@@ -8,7 +8,8 @@
 #include "motech/ui.h"
 
 /**
- * @module The 2D Renderer plugin contract and the headless software reference renderer.
+ * @module The 2D Renderer plugin contract and the headless software reference renderer. Draw calls
+ * MUST stay between begin_frame and end_frame.
  */
 
 /** The largest width or height in pixels that the software renderer accepts for a frame or image.

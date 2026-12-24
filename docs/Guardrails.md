@@ -2,7 +2,7 @@
 
 # Guardrails
 
-All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers. The guard is pure ISO C23 with no scripting language. It builds with the same strict flags as the engine, runs under the sanitizers, passes its own rules, and every guard unit test finishes in under 100 ms.
+All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers. The guard is pure ISO C23 with no scripting language. It builds with the same strict flags as the engine, runs under the sanitizers and passes its own rules. Every guard unit test finishes in under 100 ms.
 
 ## How the Guard Runs
 
@@ -31,7 +31,7 @@ Dependencies MUST flow downward only.
 - Cross module `..` `#include` paths are forbidden.
 - Public headers `include/motech/<name>.h` MUST start with `#ifndef MOTECH_<NAME>_H`.
 - Non `static` functions in `src/` MUST start with `motech_`.
-- Library code in `src/` MUST NOT call the stdio calls of the config, and only the `stdio_allow` file may call `fprintf`.
+- Library code in `src/` MUST NOT call the stdio calls of the config, and only the `stdio_allow` file MAY call `fprintf`.
 - Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `sys/*`, `dirent.h`, `ftw.h`, `windows.h`, `android/*`) or platform `#ifdef` checks. The `os_allow` file `src/core/fs.c` is the sole host adapter.
 
 ## Plugins
@@ -73,5 +73,5 @@ One parse of every file under `clean_dirs` feeds a registry of rules. A new rule
 
 ## Content and Runtime
 
-- Content sandboxing: pack paths MUST reject absolute paths, `..` traversal, symlinks escaping the pack root, and non-canonical extensions. Packs MUST NEVER execute native code.
+- Content sandboxing: pack paths MUST reject absolute paths, `..` traversal, symlinks escaping the pack root, and non-canonical extensions. Packs MUST NOT execute native code.
 - Live reconfiguration: user-facing settings, graphics, audio, bindings, and pack changes MUST take effect live without process restarts.

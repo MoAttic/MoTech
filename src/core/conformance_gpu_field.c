@@ -4,6 +4,11 @@
 #include "conformance_gpu.h"
 #include "conformance_toy.h"
 
+/**
+ * @module Checks overlay runs that draw a distance field, against a formula and against the
+ * software device. A device MUST refuse a spread that is negative or not finite.
+ */
+
 /* The checks of overlay runs whose texture is a distance field: a ramp against the formula, plain
  * runs of the same texture, the refusals, and glyphs against the software device. */
 

@@ -3,7 +3,7 @@
 
 # ui
 
-UI math: 9 slice, safe zone, anchors and refresh rate independent transitions.
+UI math: 9 slice, safe zone, anchors and refresh rate independent transitions. A caller MUST advance a transition by elapsed time, never by a frame count.
 
 - Module: `ui`
 - Header: `include/motech/ui.h`
@@ -35,5 +35,8 @@ UI math: 9 slice, safe zone, anchors and refresh rate independent transitions.
 ## Related
 
 - Module: `ui`
-- Uses: [status](../../include/motech/status.md)
-- Used By: [conformance](../core/conformance.md), [render](../render/render.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+- Used By:
+  - [conformance](../core/conformance.md)
+  - [render](../render/render.md)

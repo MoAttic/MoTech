@@ -3,7 +3,7 @@
 
 # font
 
-Built in default font: a prebaked single channel signed distance field atlas of Metropolis SemiBold for printable ASCII 32 through 126, with proportional metrics, kerning, measure and quad layout. The atlas is static read only data and needs no font file at run time.
+Built in default font: a prebaked single channel signed distance field atlas of Metropolis SemiBold for printable ASCII 32 through 126. It has proportional metrics, kerning, measure and quad layout. The atlas is static read only data and needs no font file at run time. Text MUST stay inside that range, or the call returns MOTECH_ERR_NOT_FOUND.
 
 - Module: `ui`
 - Header: `include/motech/font.h`
@@ -11,7 +11,7 @@ Built in default font: a prebaked single channel signed distance field atlas of 
 
 ## Types
 
-- `MoTechFontGlyph`: Holds the atlas rectangle x, y, w, h in pixels, the offset xoff, yoff of the rectangle from the pen on the baseline in baked pixels (y grows down) and the advance in em units of MOTECH_FONT_UNITS_PER_EM.
+- `MoTechFontGlyph`: Holds the atlas rectangle x, y, w, h in pixels and the advance in em units of MOTECH_FONT_UNITS_PER_EM. The offset xoff, yoff places the rectangle from the pen on the baseline in baked pixels (y grows down).
 - `MoTechFontQuad`: Holds the screen corners x0, y0, x1, y1 and the atlas texture corners u0, v0, u1, v1.
 
 ## Functions
@@ -31,5 +31,6 @@ Built in default font: a prebaked single channel signed distance field atlas of 
 ## Related
 
 - Module: `ui`
-- Uses: [status](../../include/motech/status.md)
+- Uses:
+  - [status](../../include/motech/status.md)
 - Used By: none

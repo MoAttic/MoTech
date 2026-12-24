@@ -19,11 +19,8 @@
 
 /**
  * @module Reusable E2E conformance and clean code checks that a GameMod links into its CTest suite.
+ * A GameMod MUST NOT skip a failing check.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef void (*MoTechConformanceLogFn)(void *user, const char *line);
 
@@ -245,8 +242,8 @@ int motech_conformance_tick_rate(MoTechConformance *report, MoTechEngine *engine
 
 /**
  * Two endpoints of one backend, ready to open.
- * @behavior Gives the host and client tables with their configs, the address the client joins and a
- * callback that lets time pass, which waits for a socket backend and moves the clock of a loopback.
+ * @behavior Gives the host and client tables with their configs and the address the client joins. A
+ * callback lets time pass. It waits for a socket backend and moves the clock of a loopback.
  * @invariant wrong_config differs from client_config by its passphrase only. It is nullptr for a
  * backend without encryption.
  */
@@ -328,9 +325,5 @@ typedef struct MoTechConformanceSoak {
  * @invariant Equal settings give equal results. No system clock and no socket is used.
  */
 int motech_conformance_netplay(MoTechConformance *report, const MoTechConformanceSoak *soak);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

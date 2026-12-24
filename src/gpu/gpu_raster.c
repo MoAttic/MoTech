@@ -3,6 +3,11 @@
 
 #include "internal.h"
 
+/**
+ * @module The triangle rasterizer of the software GPU device. Two triangles that share an edge MUST
+ * NOT cover the same pixel along it.
+ */
+
 /*
  * The triangle rasterizer of the software device. Positions and edges are doubles, so pixels far
  * from the origin keep their place. Colors and texture math are floats, as in the shaders.

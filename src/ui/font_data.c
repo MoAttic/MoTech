@@ -3,6 +3,11 @@
  * Metropolis SemiBold outlines (Public Domain, Unlicense) and is not a tuned constant. */
 #include "font_data.h"
 
+/**
+ * @module The baked tables of the built in font: the atlas, the glyph metrics and the kerning
+ * pairs. The kerning keys MUST rise, because the lookup is a binary search.
+ */
+
 /* clang-format off */
 const unsigned char motech_font_atlas_data[MOTECH_FONT_ATLAS_W * MOTECH_FONT_ATLAS_H] = {
     0,0,0,0,0,0,5,8,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,13,18,7,0,0,0,0,0,0,0,0,15,16,2,0,0,0,0,0,0,0,0,0,0,

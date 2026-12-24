@@ -8,8 +8,9 @@
 
 /**
  * @module Built in default font: a prebaked single channel signed distance field atlas of
- * Metropolis SemiBold for printable ASCII 32 through 126, with proportional metrics, kerning,
+ * Metropolis SemiBold for printable ASCII 32 through 126. It has proportional metrics, kerning,
  * measure and quad layout. The atlas is static read only data and needs no font file at run time.
+ * Text MUST stay inside that range, or the call returns MOTECH_ERR_NOT_FOUND.
  */
 
 #define MOTECH_FONT_FIRST 32u
@@ -23,9 +24,9 @@
 
 /**
  * One glyph of the atlas.
- * @behavior Holds the atlas rectangle x, y, w, h in pixels, the offset xoff, yoff of the
- * rectangle from the pen on the baseline in baked pixels (y grows down) and the advance in
- * em units of MOTECH_FONT_UNITS_PER_EM.
+ * @behavior Holds the atlas rectangle x, y, w, h in pixels and the advance in em units of
+ * MOTECH_FONT_UNITS_PER_EM. The offset xoff, yoff places the rectangle from the pen on the baseline
+ * in baked pixels (y grows down).
  * @invariant A glyph without ink, such as the space, has w and h of 0.
  */
 typedef struct MoTechFontGlyph {

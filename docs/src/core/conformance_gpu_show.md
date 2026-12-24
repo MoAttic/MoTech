@@ -3,7 +3,7 @@
 
 # conformance_gpu_show
 
-Implementation unit `src/core/conformance_gpu_show.c`.
+Checks the shows, overlays and captures of a GPU device and compares its picture with the software device. A repeated show MUST give the same pixels.
 
 - Module: `conformance`
 - Source: `src/core/conformance_gpu_show.c`

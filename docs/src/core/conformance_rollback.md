@@ -3,7 +3,7 @@
 
 # conformance_rollback
 
-Implementation unit `src/core/conformance_rollback.c`.
+Checks the tick ring in every tier and the rewind of lag compensation. Late commands MUST end in the same hashes as commands that came on time.
 
 - Module: `conformance`
 - Source: `src/core/conformance_rollback.c`

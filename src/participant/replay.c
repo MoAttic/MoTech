@@ -1,5 +1,10 @@
 #include "motech/participant.h"
 
+/**
+ * @module A controller that feeds a recorded command track by tick. A tick outside the track MUST
+ * give MOTECH_ERR_NOT_FOUND.
+ */
+
 /** Feeds the recorded command of a tick. self is the MoTechReplayTrack, which is only read. */
 static int replay_fill(void *self, MoTechParticipantId participant, uint64_t tick,
                        MoTechMoveCmd *out) {

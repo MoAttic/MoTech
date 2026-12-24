@@ -3,7 +3,7 @@
 
 # gpu_raster
 
-Implementation unit `src/gpu/gpu_raster.c`.
+The triangle rasterizer of the software GPU device. Two triangles that share an edge MUST NOT cover the same pixel along it.
 
 - Module: `gpu`
 - Source: `src/gpu/gpu_raster.c`

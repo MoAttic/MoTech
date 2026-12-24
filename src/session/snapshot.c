@@ -4,6 +4,11 @@
 #include "internal.h"
 #include "snapshot_bits.h"
 
+/**
+ * @module The host side of snapshots: field codes, deltas against a received baseline and
+ * priorities. The entity ids of a tick MUST rise.
+ */
+
 /** One snapshot as its peer rebuilds it. The words of an entity are its field codes. */
 typedef struct SentSnapshot {
     uint32_t sequence; /* 0 for none */

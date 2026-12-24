@@ -3,7 +3,7 @@
 
 # physics
 
-The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, driven ragdolls and a saved state for rollback. A game steps a world once in each fixed tick, after its own logic, and draws between the last two poses. The header builds as C23 and as C++17.
+The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, driven ragdolls and a saved state for rollback. A game steps a world once in each fixed tick, after its own logic, and draws between the last two poses. A title MUST set every field of a body and of the world config, because none has a default.
 
 - Module: `physics`
 - Header: `include/motech/physics.h`
@@ -12,21 +12,21 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 ## Types
 
 - `MoTechShape`: Names the shapes a body can take.
-- `MoTechMotion`: FIXED never moves, MOVED follows body_move and pushes others, and FREE obeys forces.
+- `MoTechMotion`: `FIXED` never moves, `MOVED` follows body_move and pushes others, and `FREE` obeys forces.
 - `MoTechBodyDesc`: Holds the shape, the motion, the start state, the surface and the collision bits.
 - `MoTechBodyState`: Reports the pose, the velocity, the spin and whether the body sleeps.
 - `MoTechRay`: Starts at the origin and reaches max_distance along a unit direction.
 - `MoTechRayHit`: Names the body hit, its ragdoll and joint, the level surface, the distance, the point and the outward normal.
-- `MoTechOverlap`: Names the deepest FIXED or MOVED body, the depth and the unit way out.
+- `MoTechOverlap`: Names the deepest `FIXED` or `MOVED` body, the depth and the unit way out.
 - `MoTechLevelMesh`: Lists the corners, three indices and one surface number for each triangle.
-- `MoTechJointKind`: BALL swings in a cone and twists. HINGE turns around one axis.
+- `MoTechJointKind`: `BALL` swings in a cone and twists. `HINGE` turns around one axis.
 - `MoTechRagdollJoint`: Names a bone, its parent, its body and the joint that ties it to the parent. The frames give the joint in the space of each body. Their x axis is the twist or hinge axis.
 - `MoTechRagdollDesc`: Holds the joints of the skeleton and their count.
 - `MoTechRagdollDrive`: Gives each bone its wanted rotation in the space of its parent and a strength from 0 to 1 that scales the torque. A strength of 0 leaves the joint limp.
 - `MoTechPhysicsConfig`: Sets the gravity, the exact rate, the limits of bodies, speeds and state size, and when a body falls asleep.
 - `MoTechPhysicsCaps`: SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor. POSE_DRIVE pulls ragdolls towards a pose. LEVEL_MESH simulates level meshes.
 - `MoTechPhysicsWorld`: Holds bodies, ragdolls and meshes that never touch those of another world.
-- `MoTechPhysicsApi`: step runs one tick of the configured rate. body_move brings a MOVED body to a pose during the next step. body_impulse pushes at a world point, or at the center for a null point. raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of every bone. state_save writes the bodies, the joints, the contacts and what it takes to build them again. state_restore removes what did not exist then and brings back what did, under the same ids.
+- `MoTechPhysicsApi`: step runs one tick of the configured rate. body_move brings a `MOVED` body to a pose during the next step. body_impulse pushes at a world point, or at the center for a null point. raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of every bone. state_save writes the bodies, the joints, the contacts and what it takes to build them again. state_restore removes what did not exist then and brings back what did, under the same ids.
 - `MoTechRagdollEntry`: Gives the world pose of every bone one tick apart, and the exact rate.
 
 ## Functions
@@ -45,5 +45,9 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 ## Related
 
 - Module: `physics`
-- Uses: [status](../../include/motech/status.md), [vec3](../../include/motech/vec3.md), [plugin](../core/plugin.md)
-- Used By: [conformance](../core/conformance.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [vec3](../../include/motech/vec3.md)
+  - [plugin](../core/plugin.md)
+- Used By:
+  - [conformance](../core/conformance.md)

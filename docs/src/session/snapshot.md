@@ -3,7 +3,7 @@
 
 # snapshot
 
-Implementation unit `src/session/snapshot.c`.
+The host side of snapshots: field codes, deltas against a received baseline and priorities. The entity ids of a tick MUST rise.
 
 - Module: `session`
 - Source: `src/session/snapshot.c`

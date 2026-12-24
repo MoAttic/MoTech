@@ -5,6 +5,11 @@
 #include "gl_api.h"
 #include "internal.h"
 
+/**
+ * @module The OpenGL backend of the GPU device. The context MUST be current on the calling thread
+ * for every call.
+ */
+
 /*
  * The OpenGL device: one source for OpenGL ES 3.0 and OpenGL 3.3 core. The core checked every
  * argument, so a failure here is one of the driver and gives MOTECH_ERR_IO.

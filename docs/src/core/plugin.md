@@ -3,7 +3,7 @@
 
 # plugin
 
-The versioned plugin ABI, the size prefix of every growable table, the exact tick rate and the registry that holds one plugin per kind. The header builds as C23 and as C++17.
+The versioned plugin ABI, the size prefix of every growable table, the exact tick rate and the registry that holds one plugin per kind. A reader MUST check the prefix of a table before any other member.
 
 - Module: `contracts`
 - Header: `include/motech/plugin.h`
@@ -21,7 +21,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
 
 - `motech_table_check`: Returns MOTECH_OK when the table was built for a compatible ABI and holds at least `required` bytes. The required size is the size of the table in ABI 3.0.
 - `motech_tick_rate_valid`: Returns true when both integers and the rate they give are in range.
-- `motech_tick_rate_equal`: Returns true when both rates are valid and give the same number of ticks per second, so 60 in 1 second equals 120 in 2 seconds.
+- `motech_tick_rate_equal`: Returns true when both rates are valid and give the same number of ticks per second. So 60 in 1 second equals 120 in 2 seconds.
 - `motech_tick_rate_time_ns`: Returns the nanoseconds from tick 0 to the start of `tick`, rounded up.
 - `motech_tick_rate_tick_at`: Returns the last tick whose start time is at or before `time_ns`.
 - `motech_tick_rate_hz`: Returns the ticks per second.
@@ -39,5 +39,15 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
 ## Related
 
 - Module: `contracts`
-- Uses: [status](../../include/motech/status.md)
-- Used By: [sim](../../include/motech/sim.md), [animation](../animation/animation.md), [engine](engine.md), [gpu](../gpu/gpu.md), [net](../net/net.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [rollback](../rollback/rollback.md), [session](../session/session.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+- Used By:
+  - [sim](../../include/motech/sim.md)
+  - [animation](../animation/animation.md)
+  - [engine](engine.md)
+  - [gpu](../gpu/gpu.md)
+  - [net](../net/net.md)
+  - [participant](../participant/participant.md)
+  - [physics](../physics/physics.md)
+  - [rollback](../rollback/rollback.md)
+  - [session](../session/session.md)

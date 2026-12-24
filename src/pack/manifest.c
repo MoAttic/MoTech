@@ -4,6 +4,11 @@
 
 #include "motech/pack.h"
 
+/**
+ * @module The SHA-256 digest and the content manifest of the visible files. The digest MUST NOT
+ * depend on the names or the order of the layers.
+ */
+
 /* SHA-256 as in FIPS 180-4, with a streaming context for the manifest. */
 
 typedef struct Sha {

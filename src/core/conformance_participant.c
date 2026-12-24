@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+/**
+ * @module Checks the bytes of the move command, the participant set and its controllers. A refused
+ * read MUST write nothing.
+ */
+
 /** The values of the participant checks. */
 enum {
     FULL_SET = MOTECH_PARTICIPANT_MAX,

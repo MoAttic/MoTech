@@ -3,7 +3,7 @@
 
 # conformance_gpu
 
-Implementation unit `src/core/conformance_gpu.c`.
+Checks a GPU device against formulas that are worked out apart from it: blends, compares, fog, wraps, copies and refusals. A refused pass MUST leave every pixel unchanged.
 
 - Module: `conformance`
 - Source: `src/core/conformance_gpu.c`

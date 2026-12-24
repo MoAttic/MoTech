@@ -63,33 +63,29 @@ A model or texture can be right in one detail mode and wrong in another. Sweep b
 
 - Weapons: capture every weapon in every detail mode, held in view and at the same tick of its idle and firing animation.
 - Assets: capture every character, prop, pickup and arena surface that has more than one detail level or texture variation.
-- Select the mode explicitly on both sides. Distance or load must never choose it during a sweep.
+- Select the mode explicitly on both sides. Distance or load MUST NOT choose it during a sweep.
 - Name each still by asset, mode and tick offset. The harness counts the stills against assets times modes and fails on a gap.
 
 ## Size and rate matrix
 
 These cases run on the native build only. The frozen baseline is never judged on size or aspect.
 
-| Case | Proves |
-| --- | --- |
-| 984 Hz | Many renders per tick, with no extra ticks and a valid alpha |
-| 37 Hz | Fewer renders than ticks, with no simulation time lost inside the step cap |
-| 20000x10984 | The largest supported surface, with no overflow |
-| 1337x777 | An odd landscape size with no friendly ratio |
-| 419x1999 | A narrow portrait size, with the layout inside the safe zone |
+- 984 Hz proves many renders per tick, with no extra ticks and a valid alpha.
+- 37 Hz proves fewer renders than ticks, with no simulation time lost inside the step cap.
+- 20000x10984 proves the largest supported surface, with no overflow.
+- 1337x777 proves an odd wide size with no friendly ratio.
+- 419x1999 proves a narrow portrait size, with the layout inside the safe zone.
 
 Run each rate as a display refresh against the fixed rate of the game. `motech_conformance_timing` and `motech_conformance_viewport` prove the engine math on derived rates and sizes. Each port adds the five named cases for its own bridge, HUD and menus. `motech_guard` rejects bare rate and resolution numbers in the code. See [GameModConformance](GameModConformance).
 
 ## PS2 field pacing budgets
 
-A PS2 game steps on display fields. Use the exact rate: 60000 ticks in 1001 seconds for NTSC (59.94 Hz) and 50 ticks a second for PAL.
+A PS2 game steps on display fields. Use the exact rate: 60000 ticks in 1001 seconds for 59.94 Hz video and 50 ticks a second for 50 Hz video.
 
-| Budget | NTSC | PAL |
-| --- | --- | --- |
-| Field period | 16.68 ms | 20.00 ms |
-| Field interval p99, at most 1.2 periods | 20.02 ms | 24.00 ms |
-| GPU time p99 | under 4 ms | under 4 ms |
-| Catch up bursts | 0 | 0 |
+- The field period is 16.68 ms at 59.94 Hz and 20.00 ms at 50 Hz.
+- The p99 of the field interval is at most 1.2 periods. That is 20.02 ms at 59.94 Hz and 24.00 ms at 50 Hz.
+- The p99 of the GPU time is under 4 ms at both rates.
+- No catch up burst happens at either rate.
 
 - Measure over 1800 consecutive fields, with the frame times taken from the harness.
 - A burst is two or more fields stepped before one present. One burst fails the run.

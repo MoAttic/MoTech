@@ -3,7 +3,7 @@
 
 # cursor
 
-The custom mouse cursor: two pack images, a hotspot, the draw choice and the quad.
+The custom mouse cursor: two pack images, a hotspot, the draw choice and the quad. A decoder MUST supply both of its callbacks.
 
 - Module: `cursor`
 - Header: `include/motech/cursor.h`
@@ -15,7 +15,7 @@ The custom mouse cursor: two pack images, a hotspot, the draw choice and the qua
 - `MoTechCursorDecoder`: Turns the bytes of one pack file into a MoTechImage through `decode`, and frees the pixels of an image that `decode` made through `release`.
 - `MoTechCursorHotspot`: Holds the pointer tip as fractions of the image width and height.
 - `MoTechCursorPlace`: Holds the pointer position in surface units and the integer scale of the image.
-- `MoTechCursorSet`: Holds the normal and the hover image, the hotspot as fractions of the image size, the pack generation the images came from and the decoder that owns their pixels.
+- `MoTechCursorSet`: Holds the normal and the hover image, the hotspot as fractions of the image size and the pack generation the images came from. It also holds the decoder that owns their pixels.
 
 ## Functions
 
@@ -31,5 +31,8 @@ The custom mouse cursor: two pack images, a hotspot, the draw choice and the qua
 ## Related
 
 - Module: `cursor`
-- Uses: [status](../../include/motech/status.md), [vfs](../pack/vfs.md), [render](../render/render.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [vfs](../pack/vfs.md)
+  - [render](../render/render.md)
 - Used By: none

@@ -2,11 +2,11 @@
 
 # Parity And Phases
 
-A native build refactored on MoTech has to behave like the build it replaces. This page describes how that is proven and in which order. It applies to any original console baseline, such as N64 or PS2. The capture rules in full are in [ParityCapture](ParityCapture).
+A native build refactored on MoTech MUST behave like the build it replaces. This page describes how that is proven and in which order. It applies to any original console baseline, such as N64 or PS2. The capture rules in full are in [ParityCapture](ParityCapture).
 
 ## Deterministic seeding
 
-The same scenario must play the same way on every run. Without that, a difference between two builds cannot be told apart from chance.
+The same scenario MUST play the same way on every run. Without that, a difference between two builds cannot be told apart from chance.
 
 - The cvar `g_rngSeed` is an unsigned 64 bit decimal number. Any other text is refused.
 - At 0, the default, the run uses a seed drawn from boot entropy. Boot logs it as `rng seed N`. Set `g_rngSeed` to N to replay that run.
@@ -41,7 +41,7 @@ A Local sequence is never saved with the match. Local code MUST NOT include `mot
 
 ### Proof
 
-The seed alone is not enough. A scenario also needs the same content packs, config, save fixture, fixed rate and input sequence. The clock and uninitialized memory must never feed the simulation.
+The seed alone is not enough. A scenario also needs the same content packs, config, save fixture, fixed rate and input sequence. The clock and uninitialized memory MUST NOT feed the simulation.
 
 `motech_conformance_rng` proves the engine contract. See [GameModConformance](GameModConformance). It cannot see inside a game. Each game proves its own repro by running one scenario twice with one seed and comparing the results.
 
@@ -87,7 +87,7 @@ Each phase ends with evidence. The next phase starts when the current one holds.
 
 ## Look and feel
 
-Refactoring may remove the limits of the original hardware: fixed frame rates, fixed resolutions, retrace counting and storage workarounds. Timing, controls, sound, layout and art must still match the baseline. Paired evidence for graphics and GUI, with the other checks above, is what gives the confidence to change the code underneath.
+Refactoring MAY remove the limits of the original hardware: fixed frame rates, fixed resolutions, retrace counting and storage workarounds. Timing, controls, sound, layout and art MUST still match the baseline. Paired evidence for graphics and GUI, with the other checks above, is what gives the confidence to change the code underneath.
 
 ## Standalone decompilations
 

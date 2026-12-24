@@ -3,7 +3,7 @@
 
 # snapshot_receive
 
-Implementation unit `src/session/snapshot_receive.c`.
+The client side of snapshots: decoding, history and the entities at a view time. A snapshot with an unknown baseline MUST NOT be acknowledged.
 
 - Module: `session`
 - Source: `src/session/snapshot_receive.c`

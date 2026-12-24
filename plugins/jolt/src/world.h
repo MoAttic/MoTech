@@ -14,7 +14,9 @@
 
 #include <vector>
 
+extern "C" {
 #include "motech_jolt.h"
+}
 
 /*
  * Private seams of the plugin. A world keeps what it takes to build each body and joint again next

@@ -9,6 +9,11 @@
 #include "motech/rng.h"
 #include "motech/shared_random.h"
 
+/**
+ * @module Checks the random numbers against known answer vectors, and the seed contract of the
+ * engine. A float MUST match its vector bit for bit.
+ */
+
 #define EXPECT_RNG(r, cond) motech_toy_expect((r), (cond), #cond, __LINE__)
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 

@@ -2,7 +2,8 @@
 #define MOTECH_STATUS_H
 
 /**
- * @module Status codes shared by every fallible MoTech call.
+ * @module Status codes shared by every fallible MoTech call, which a caller MUST check before it
+ * reads an output.
  */
 
 /**

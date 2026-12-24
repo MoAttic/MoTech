@@ -4,6 +4,11 @@
 #include "motech/pack.h"
 #include "motech/sim.h"
 
+/**
+ * @module The checks of a replication schema and its digest. Equal schemas MUST give equal digests
+ * on every platform.
+ */
+
 /** Sizes of the canonical schema form and of one field value. */
 enum {
     FIELD_VALUE_BYTES = 4,

@@ -3,7 +3,7 @@
 
 # replay
 
-Implementation unit `src/participant/replay.c`.
+A controller that feeds a recorded command track by tick. A tick outside the track MUST give MOTECH_ERR_NOT_FOUND.
 
 - Module: `participant`
 - Source: `src/participant/replay.c`
@@ -13,5 +13,6 @@ Implementation unit `src/participant/replay.c`.
 ## Related
 
 - Module: `participant`
-- Uses: [participant](participant.md)
+- Uses:
+  - [participant](participant.md)
 - Used By: none

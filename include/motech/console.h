@@ -8,7 +8,8 @@
 #include "motech/status.h"
 
 /**
- * @module The command console: dispatcher, log ring, history, line editor and input capture.
+ * @module The command console: dispatcher, log ring, history, line editor and input capture. The
+ * index of a log or history line MUST be below its count.
  */
 
 typedef struct MoTechConsole MoTechConsole;

@@ -8,10 +8,6 @@
  * contract: saved state, equal bits on every processor, driven ragdolls and level meshes.
  */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /**
  * The plugin.
  * @behavior Holds the table and one share of the engine setup.
@@ -37,9 +33,5 @@ void motech_jolt_destroy(MoTechJolt *plugin);
  * @invariant The table lives as long as the plugin.
  */
 [[nodiscard]] const MoTechPhysicsApi *motech_jolt_api(const MoTechJolt *plugin);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -8,10 +8,6 @@
  * proves the passphrase with CPace and seals every packet of a peer with ChaCha20-Poly1305.
  */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /**
  * One UDP transport.
  * @behavior Holds the sockets, the peers and the keys of one endpoint.
@@ -37,9 +33,5 @@ void motech_netudp_destroy(MoTechNetUdp *transport);
  * @invariant A null argument returns MOTECH_ERR_INVALID. The table works as long as the transport.
  */
 [[nodiscard]] int motech_netudp_api(MoTechNetUdp *transport, MoTechNetApi *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

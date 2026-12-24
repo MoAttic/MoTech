@@ -5,6 +5,11 @@
 
 #include "conformance_toy.h"
 
+/**
+ * @module Checks a Network plugin table alone and over a link of two endpoints. A reliable message
+ * MUST arrive once and in order.
+ */
+
 constexpr uint16_t CHECK_PORT = 47800;
 constexpr uint32_t CHECK_PEERS = 4;
 constexpr MoTechNetPeerId UNKNOWN_PEER = UINT32_MAX;

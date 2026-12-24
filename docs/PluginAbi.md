@@ -13,7 +13,7 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Table prefix
 
-Every table and config record that may grow starts with `MoTechTableHeader table`.
+Every table and config record that can grow starts with `MoTechTableHeader table`.
 
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.

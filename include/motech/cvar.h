@@ -7,7 +7,8 @@
 #include "motech/status.h"
 
 /**
- * @module Console variables: named values with defaults, flags and change tracking.
+ * @module Console variables: named values with defaults, flags and change tracking. A validator
+ * MUST NOT change the registry.
  */
 
 /**

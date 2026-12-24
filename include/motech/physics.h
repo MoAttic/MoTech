@@ -11,12 +11,9 @@
 /**
  * @module The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, driven
  * ragdolls and a saved state for rollback. A game steps a world once in each fixed tick, after its
- * own logic, and draws between the last two poses. The header builds as C23 and as C++17.
+ * own logic, and draws between the last two poses. A title MUST set every field of a body and of
+ * the world config, because none has a default.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef uint32_t MoTechBodyId;    /* 0 is invalid */
 typedef uint32_t MoTechRagdollId; /* 0 is invalid */
@@ -42,7 +39,8 @@ typedef enum MoTechShape {
 
 /**
  * How a body moves.
- * @behavior FIXED never moves, MOVED follows body_move and pushes others, and FREE obeys forces.
+ * @behavior `FIXED` never moves, `MOVED` follows body_move and pushes others, and `FREE` obeys
+ * forces.
  * @invariant 0 is not a motion, so a forgotten field is refused.
  */
 typedef enum MoTechMotion {
@@ -122,7 +120,7 @@ typedef struct MoTechRayHit {
 
 /**
  * How far a shape sits inside the level.
- * @behavior Names the deepest FIXED or MOVED body, the depth and the unit way out.
+ * @behavior Names the deepest `FIXED` or `MOVED` body, the depth and the unit way out.
  * @invariant Moving the shape by depth along the way out frees it from that body.
  */
 typedef struct MoTechOverlap {
@@ -146,7 +144,7 @@ typedef struct MoTechLevelMesh {
 
 /**
  * The kind of a joint.
- * @behavior BALL swings in a cone and twists. HINGE turns around one axis.
+ * @behavior `BALL` swings in a cone and twists. `HINGE` turns around one axis.
  * @invariant 0 is not a kind. The root of a ragdoll has no joint and ignores the kind.
  */
 typedef enum MoTechJointKind { MOTECH_JOINT_BALL = 1, MOTECH_JOINT_HINGE } MoTechJointKind;
@@ -242,7 +240,7 @@ typedef struct MoTechPhysicsWorld MoTechPhysicsWorld;
 
 /**
  * The Physics plugin table.
- * @behavior step runs one tick of the configured rate. body_move brings a MOVED body to a pose
+ * @behavior step runs one tick of the configured rate. body_move brings a `MOVED` body to a pose
  * during the next step. body_impulse pushes at a world point, or at the center for a null point.
  * raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of
  * every bone. state_save writes the bodies, the joints, the contacts and what it takes to build
@@ -366,9 +364,5 @@ typedef struct MoTechRagdollEntry {
 [[nodiscard]] int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
                                              const MoTechRay *ray, float magnitude,
                                              MoTechRayHit *hit);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

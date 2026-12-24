@@ -9,14 +9,10 @@
 
 /**
  * @module Layer 1 of netplay: the Network plugin contract. It moves bytes between addresses and
- * knows nothing about ticks, seats or games. Backends plug in behind one table: the loopback
- * backend below for tests and for the seats of a listen host, and external backends for sockets.
- * The header builds as C23 and as C++17.
+ * knows nothing about ticks, seats or games. Backends plug in behind one table. The loopback
+ * backend below serves tests and the seats of a listen host, and external backends serve sockets. A
+ * backend that leaves the process MUST encrypt every packet of a peer.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef uint32_t MoTechNetPeerId; /* 0 is invalid */
 
@@ -45,9 +41,9 @@ typedef enum MoTechNetRole {
 
 /**
  * The delivery promise of a send.
- * @behavior UNRELIABLE delivers a datagram at most once in any order. SEQUENCED delivers a datagram
- * at most once and drops one that is older than the newest delivered. RELIABLE delivers every
- * message once and in order.
+ * @behavior `UNRELIABLE` delivers a datagram at most once in any order. `SEQUENCED` delivers a
+ * datagram at most once and drops one that is older than the newest delivered. `RELIABLE` delivers
+ * every message once and in order.
  * @invariant A loss on one channel never delays another. A backend refuses unknown values with
  * MOTECH_ERR_INVALID.
  */
@@ -74,7 +70,8 @@ typedef enum MoTechNetFamily {
 /**
  * One network address.
  * @behavior Holds the family, the port in host order, the IPv6 scope and the address bytes in
- * network order. IPv4 uses the first 4 bytes and LOOPBACK uses the first byte as an endpoint index.
+ * network order. IPv4 uses the first 4 bytes and `LOOPBACK` uses the first byte as an endpoint
+ * index.
  * @invariant The record is 24 bytes with no padding. Unused bytes, the unused scope and reserved
  * are 0, so two equal addresses have equal bytes.
  */
@@ -89,7 +86,7 @@ typedef struct MoTechNetAddress {
 /**
  * Reads a numeric address.
  * @behavior Accepts IPv4 or IPv6 text with an optional port, such as "192.0.2.1:27960" or
- * "[2001:db8::1]:27960", and a numeric scope after a percent sign. Without a port it uses
+ * "[2001:db8::1]:27960". A numeric scope follows a percent sign. Without a port it uses
  * `default_port`.
  * @invariant A name or any other text returns MOTECH_ERR_FORMAT and writes nothing.
  */
@@ -111,7 +108,8 @@ typedef struct MoTechNetAddress {
 
 /**
  * The option bits of a config.
- * @behavior IPV4 and IPV6 open one socket each. OPEN_MATCH lets anyone join without a passphrase.
+ * @behavior `IPV4` and `IPV6` open one socket each. `OPEN_MATCH` lets anyone join without a
+ * passphrase.
  * @invariant An open with neither family is refused by a socket backend. OPEN_MATCH and a
  * passphrase exclude each other. Packets stay encrypted in both cases.
  */
@@ -125,7 +123,7 @@ typedef enum MoTechNetOptions : uint32_t {
  * The settings of an open transport.
  * @behavior Sets the role, the options, the local port, the peer limit and the passphrase. A socket
  * backend runs the CPace password exchange with the passphrase and derives one key pair per peer
- * from it. With OPEN_MATCH it runs the same exchange with an empty passphrase.
+ * from it. With `OPEN_MATCH` it runs the same exchange with an empty passphrase.
  * @invariant max_peers is at least 1. Port 0 lets a client take any free port and is refused for a
  * host. A socket backend refuses a passphrase outside the length bounds and refuses a config with
  * neither a passphrase nor OPEN_MATCH. The passphrase is not logged and is not read after open.
@@ -142,8 +140,9 @@ typedef struct MoTechNetConfig {
 
 /**
  * The kinds of poll event.
- * @behavior CONNECT names a peer that proved the passphrase, DISCONNECT ends a peer, PACKET carries
- * a payload of a peer and UNCONNECTED carries a datagram of an address without a peer.
+ * @behavior `CONNECT` names a peer that proved the passphrase and `DISCONNECT` ends a peer.
+ * `PACKET` carries a payload of a peer. `UNCONNECTED` carries a datagram of an address without a
+ * peer.
  * @invariant No PACKET arrives before the CONNECT or after the DISCONNECT of its peer.
  */
 typedef enum MoTechNetEventKind {
@@ -155,8 +154,8 @@ typedef enum MoTechNetEventKind {
 
 /**
  * Why a peer ended.
- * @behavior REMOTE means the other side disconnected and gave the code of the event. PASSPHRASE
- * means the password exchange failed. LIMITED means the host refuses more attempts for now.
+ * @behavior `REMOTE` means the other side disconnected and gave the code of the event. `PASSPHRASE`
+ * means the password exchange failed. `LIMITED` means the host refuses more attempts for now.
  * @invariant NONE is 0 and appears only on events other than DISCONNECT.
  */
 typedef enum MoTechNetReason {
@@ -172,8 +171,9 @@ typedef enum MoTechNetReason {
 
 /**
  * One received event.
- * @behavior Carries the kind, the peer, the channel, the end reason with the code of the remote
- * side, the arrival time on the clock of the transport, the source address and a payload view.
+ * @behavior Carries the kind, the peer, the channel and the end reason with the code of the remote
+ * side. It also carries the arrival time on the clock of the transport, the source address and a
+ * payload view.
  * @invariant The caller zeroes the record before poll. data stays valid until the next poll or
  * close. A payload arrives decrypted and authenticated, except for UNCONNECTED.
  */
@@ -227,8 +227,8 @@ typedef struct MoTechNetPeerStats {
 
 /**
  * What a backend offers.
- * @behavior ENCRYPTED seals every packet of a peer, DISCOVERY accepts the LAN target, IN_PROCESS
- * never leaves the process.
+ * @behavior `ENCRYPTED` seals every packet of a peer, `DISCOVERY` accepts the LAN target,
+ * `IN_PROCESS` never leaves the process.
  * @invariant A backend that is not IN_PROCESS must be ENCRYPTED. motech_net_api_check enforces it.
  */
 typedef enum MoTechNetCaps : uint32_t {
@@ -240,7 +240,7 @@ typedef enum MoTechNetCaps : uint32_t {
 /**
  * The Network plugin table.
  * @behavior open and close bound every other call. connect starts a join and writes the new peer
- * id, and CONNECT or DISCONNECT then reports its outcome. disconnect hands `code` to the remote
+ * id, and `CONNECT` or `DISCONNECT` then reports its outcome. disconnect hands `code` to the remote
  * side. send queues one payload. send_unconnected sends one plain datagram, which carries discovery
  * only. poll writes one event and returns 1, or returns 0 when none waits. clock_ns is the
  * monotonic clock of every receive time. local_address reports the bound address of a family.
@@ -350,7 +350,7 @@ typedef struct MoTechNetLoopback MoTechNetLoopback;
 void motech_net_loopback_destroy(MoTechNetLoopback *network);
 /**
  * The transport table of one endpoint.
- * @behavior Writes a table with the capabilities IN_PROCESS and DISCOVERY.
+ * @behavior Writes a table with the capabilities `IN_PROCESS` and `DISCOVERY`.
  * @invariant An endpoint out of range or a null argument returns MOTECH_ERR_INVALID. The endpoint
  * refuses a passphrase, because it runs no password exchange.
  */
@@ -362,9 +362,5 @@ void motech_net_loopback_destroy(MoTechNetLoopback *network);
  * @invariant The clock moves only through this call.
  */
 void motech_net_loopback_advance(MoTechNetLoopback *network, uint64_t elapsed_ns);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

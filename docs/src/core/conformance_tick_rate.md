@@ -3,7 +3,7 @@
 
 # conformance_tick_rate
 
-Implementation unit `src/core/conformance_tick_rate.c`.
+Checks the exact tick rate: its bounds, tick times without drift, the size prefix and a live change. The engine, its cvar and its host table MUST report the same rate.
 
 - Module: `conformance`
 - Source: `src/core/conformance_tick_rate.c`

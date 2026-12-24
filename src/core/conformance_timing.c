@@ -9,6 +9,11 @@
 #include "motech/interp.h"
 #include "motech/viewport.h"
 
+/**
+ * @module Checks the fixed loop at derived render cadences and the viewport math at generated
+ * sizes. The engine alpha MUST stay from 0 to 1.
+ */
+
 #define EXPECT_TIMING(r, cond) motech_toy_expect((r), (cond), #cond, __LINE__)
 
 /*

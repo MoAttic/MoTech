@@ -7,8 +7,9 @@
 
 /**
  * @module Per seat gamepad tuning: dead zones, response curves, vertical ratio, invert, trigger
- * threshold with hysteresis, vibration level and the semantic face button layout. Pure math with
- * no device calls. Each seat owns one MoTechSeatTuning, so seats never share state.
+ * threshold with hysteresis, vibration level and the semantic face button layout. Pure math with no
+ * device calls. Each seat owns one MoTechSeatTuning, so seats never share state. A tuning MUST pass
+ * motech_seat_validate before it is used.
  */
 
 /**
@@ -65,12 +66,12 @@ enum {
 
 /**
  * The tuning of one seat. Every field is an integer in its range.
- * @behavior Holds the rows of the gamepad settings: move dead zone 0 to 50 percent, look dead
- * zone 0 to 50 percent, outer dead zone 0 to 20 percent, shape (MoTechSeatShape), curve
- * (MoTechSeatCurve), trigger threshold 5 to 95 percent, move and look sensitivity 1 to 32 where 16
- * is 1.0x, look vertical ratio 25 to 200 percent, stick invert x and y on the look stick, move
- * invert x and y, stick layout (MoTechSeatStickLayout), vibration switch 0 or 1 and vibration
- * strength 0 to 100 percent. It has no mouse field.
+ * @behavior Holds the rows of the gamepad settings. The move and the look dead zone are 0 to 50
+ * percent and the outer one is 0 to 20 percent. The trigger threshold is 5 to 95 percent. The move
+ * and the look sensitivity are 1 to 32, where 16 is 1.0x. The look vertical ratio is 25 to 200
+ * percent. The look stick and the move stick each invert x and y. The vibration switch is 0 or 1
+ * and its strength is 0 to 100 percent. MoTechSeatShape, MoTechSeatCurve and MoTechSeatStickLayout
+ * name the other choices. It has no mouse field.
  * @invariant A value is a plain copy. motech_seat_validate tells whether it is in range.
  */
 typedef struct MoTechSeatTuning {
@@ -138,8 +139,9 @@ typedef enum MoTechSeatSemantic {
 
 /**
  * The factory tuning.
- * @behavior Returns dead zones 24, 24 and 0 percent, radial shape, linear curve, trigger 50
- * percent, sensitivities 16, vertical ratio 100, no invert, default sticks, vibration on at 100.
+ * @behavior Returns dead zones 24, 24 and 0 percent, radial shape, linear curve and trigger 50
+ * percent. Sensitivities are 16, the vertical ratio is 100 and nothing is inverted. The sticks are
+ * default and vibration is on at 100.
  * @invariant The result passes motech_seat_validate.
  */
 [[nodiscard]] MoTechSeatTuning motech_seat_defaults(void);

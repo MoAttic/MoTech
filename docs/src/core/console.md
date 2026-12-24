@@ -3,7 +3,7 @@
 
 # console
 
-The command console: dispatcher, log ring, history, line editor and input capture.
+The command console: dispatcher, log ring, history, line editor and input capture. The index of a log or history line MUST be below its count.
 
 - Module: `core`
 - Header: `include/motech/console.h`
@@ -44,5 +44,10 @@ The command console: dispatcher, log ring, history, line editor and input captur
 ## Related
 
 - Module: `core`
-- Uses: [status](../../include/motech/status.md), [cvar](cvar.md), [input](../input/input.md)
-- Used By: [config](config.md), [engine](engine.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [cvar](cvar.md)
+  - [input](../input/input.md)
+- Used By:
+  - [config](config.md)
+  - [engine](engine.md)

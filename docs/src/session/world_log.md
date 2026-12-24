@@ -3,7 +3,7 @@
 
 # world_log
 
-Implementation unit `src/session/world_log.c`.
+The numbered log of world changes and the baseline for a late joiner. A client MUST apply each entry once and in order.
 
 - Module: `session`
 - Source: `src/session/world_log.c`

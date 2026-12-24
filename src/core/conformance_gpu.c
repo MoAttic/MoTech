@@ -7,6 +7,11 @@
 
 #include "conformance_toy.h"
 
+/**
+ * @module Checks a GPU device against formulas that are worked out apart from it: blends, compares,
+ * fog, wraps, copies and refusals. A refused pass MUST leave every pixel unchanged.
+ */
+
 constexpr int32_t SIDE = MOTECH_BENCH_SIDE;
 constexpr uint32_t CHANNEL_MAX = 0xffu;
 constexpr float CHANNEL_MAX_F = 255.0f;

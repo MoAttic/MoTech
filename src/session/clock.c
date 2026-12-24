@@ -1,5 +1,9 @@
 #include "internal.h"
 
+/**
+ * @module The steered clock of a client. Its time MUST NOT fall.
+ */
+
 /* The wanted lead of commands in 1/256 ticks, and the error that gives the full correction. */
 static constexpr int32_t STEER_LEAD_MIN = (int32_t)MOTECH_TICK_FRACTIONS;
 static constexpr int32_t STEER_LEAD_MAX = 2 * (int32_t)MOTECH_TICK_FRACTIONS;

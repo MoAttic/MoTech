@@ -3,7 +3,7 @@
 
 # manifest
 
-Implementation unit `src/pack/manifest.c`.
+The SHA-256 digest and the content manifest of the visible files. The digest MUST NOT depend on the names or the order of the layers.
 
 - Module: `pack`
 - Source: `src/pack/manifest.c`
@@ -13,5 +13,6 @@ Implementation unit `src/pack/manifest.c`.
 ## Related
 
 - Module: `pack`
-- Uses: [vfs](vfs.md)
+- Uses:
+  - [vfs](vfs.md)
 - Used By: none

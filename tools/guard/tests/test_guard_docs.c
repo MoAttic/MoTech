@@ -26,6 +26,7 @@ static GdTree project(const char *header) {
     fx_add(&tree, "src/core/a.c",
            "#include \"motech/a.h\"\n\n/**\n * @module Source side.\n */\n"
            "int motech_add(int a, int b) {\n    return a + b;\n}\n");
+    fx_add(&tree, "src/core/b.c", "#include \"motech/a.h\"\n\n/**\n * @module A user.\n */\n");
     fx_add(&tree, "docs/Home.md", MARKED_INDEX);
     fx_add(&tree, "docs/_Sidebar.md", MARKED_INDEX);
     fx_add(&tree, "base.txt", "");
@@ -87,6 +88,7 @@ static void test_generated_pages_match(void) {
     CHECK(strstr(page->text, "- `motech_add`: Returns the sum of both values.") != nullptr);
     CHECK(strstr(page->text, "## Types") != nullptr && strstr(page->text, "`MoTechCb`") != nullptr);
     CHECK(strstr(page->text, "[Up](../../Home.md)") != nullptr);
+    CHECK(strstr(page->text, "- Uses: none\n- Used By:\n  - [b](b.md)\n") != nullptr);
     const GdFile *hazards = gd_tree_find(&tree, "docs/PointerHazards.md");
     CHECK(hazards != nullptr && strstr(hazards->text, "The caller owns nothing.") != nullptr);
     const GdFile *home = gd_tree_find(&tree, "docs/Home.md");

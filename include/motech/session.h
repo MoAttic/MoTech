@@ -14,12 +14,8 @@
  * @module Layer 2 of netplay: one match over a set of peers. It owns the handshake, the participant
  * map, the steered clock, the command bundles, one delta snapshot per peer and the world log. A
  * listen host joins its own seats through the loopback transport, so it runs no special path. The
- * header builds as C23 and as C++17.
+ * transports MUST outlive the session.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 #define MOTECH_SESSION_PEERS_MAX 16u
 #define MOTECH_SESSION_TRANSPORTS_MAX 4u
@@ -81,9 +77,9 @@ typedef struct MoTechSessionConfig {
 
 /**
  * Why a join was refused or a peer left.
- * @behavior Gives the menu one cause to show. TRANSPORT points to the MoTechNetReason in the detail
- * of the event. STARTED refuses a late join in LOCKSTEP and ROLLBACK, whose worlds no peer can
- * send. Such a match starts with the first flush of the host.
+ * @behavior Gives the menu one cause to show. `TRANSPORT` points to the MoTechNetReason in the
+ * detail of the event. `STARTED` refuses a late join in `LOCKSTEP` and `ROLLBACK`, whose worlds no
+ * peer can send. Such a match starts with the first flush of the host.
  * @invariant The numbers are wire values and never change.
  */
 typedef enum MoTechSessionReason {
@@ -103,9 +99,9 @@ typedef enum MoTechSessionReason {
 
 /**
  * The kinds of session event.
- * @behavior HOST_FOUND answers a LAN query with a MoTechHostInfo. JOINED starts the match on a
- * client and REFUSED ends its join. PEER_JOINED and PEER_LEFT name a peer. PARTICIPANT reports a
- * changed record at a tick. HASH carries the state hash of a peer for a tick.
+ * @behavior `HOST_FOUND` answers a LAN query with a MoTechHostInfo. `JOINED` starts the match on a
+ * client and `REFUSED` ends its join. `PEER_JOINED` and `PEER_LEFT` name a peer. `PARTICIPANT`
+ * reports a changed record at a tick. `HASH` carries the state hash of a peer for a tick.
  * @invariant JOINED comes after the participant map and the log baseline arrived in full.
  */
 typedef enum MoTechSessionEventKind {
@@ -163,20 +159,21 @@ typedef struct MoTechSession MoTechSession;
 [[nodiscard]] int motech_session_create(const MoTechSessionConfig *config, MoTechSession **out);
 /**
  * Destroys a session.
- * @behavior Tells every peer CLOSED or QUIT and frees the session. A null session is ignored.
+ * @behavior Tells every peer `CLOSED` or `QUIT` and frees the session. A null session is ignored.
  * @invariant The transports stay open and stay with their owner.
  */
 void motech_session_destroy(MoTechSession *session);
 /**
  * Asks the local links for hosts.
- * @behavior Sends one LAN query on every transport with DISCOVERY. Answers arrive as HOST_FOUND.
+ * @behavior Sends one LAN query on every transport with `DISCOVERY`. Answers arrive as
+ * `HOST_FOUND`.
  * @invariant Returns MOTECH_ERR_UNSUPPORTED when no transport can discover, or on a host.
  */
 [[nodiscard]] int motech_session_query_lan(MoTechSession *session, uint16_t port);
 /**
  * Joins a host.
- * @behavior Connects through one transport and runs the handshake. JOINED or REFUSED reports the
- * end.
+ * @behavior Connects through one transport and runs the handshake. `JOINED` or `REFUSED` reports
+ * the end.
  * @invariant Returns MOTECH_ERR_EXISTS while a join or a match runs and MOTECH_ERR_INVALID on a
  * host.
  */
@@ -244,8 +241,8 @@ typedef struct MoTechMatchInfo {
                                          uint64_t tick);
 /**
  * The steered clock, in the shape of the clock callback of the engine config.
- * @behavior Returns seconds that run up to 2 percent faster or slower than the base clock, so the
- * commands of a client reach the host one to two ticks early. On a host it is the base clock.
+ * @behavior Returns seconds that run up to 2 percent faster or slower than the base clock. The
+ * commands of a client then reach the host one to two ticks early. On a host it is the base clock.
  * @invariant The result never falls. `session` is a MoTechSession and must not be null. The length
  * of a tick never changes.
  */
@@ -253,17 +250,17 @@ typedef struct MoTechMatchInfo {
 
 /**
  * Queues the command of a local seat.
- * @behavior Takes the command of the tick it names with the time at which the seat viewed remote
- * participants at the end of the sampling interval of that tick.
+ * @behavior Takes the command of the tick it names and a view time. The seat saw remote
+ * participants at that time, at the end of the sampling interval of the tick.
  * @invariant Ticks of a seat rise by one. A seat that did not join returns MOTECH_ERR_NOT_FOUND.
  */
 [[nodiscard]] int motech_session_submit(MoTechSession *session, uint32_t seat, uint64_t tick,
                                         const MoTechMoveCmd *cmd, const MoTechTickTime *view);
 /**
  * Sends what is due for a tick.
- * @behavior A PREDICT client sends one datagram with the last 2 to 8 commands of every seat, the
- * more the higher the loss. In LOCKSTEP and ROLLBACK a client sends its commands of the tick and
- * the host sends those of all participants, both on the reliable channel, since none may stay lost.
+ * @behavior A `PREDICT` client sends one datagram with the last 2 to 8 commands of every seat, the
+ * more the higher the loss. In `LOCKSTEP` and `ROLLBACK` a client sends its commands of the tick
+ * and the host sends those of all participants. Both use the reliable channel, so none stays lost.
  * @invariant The caller runs it once per tick after its submits. A LOCKSTEP host that lacks a
  * command of the tick returns MOTECH_ERR_NOT_FOUND, sends nothing and is asked again later.
  */
@@ -300,7 +297,7 @@ typedef struct MoTechMatchInfo {
 [[nodiscard]] int motech_session_controller(MoTechSession *session, MoTechController *out);
 /**
  * Sends the state hash of a tick, in LOCKSTEP and ROLLBACK.
- * @behavior Sends the hash to every peer, which receives it as a HASH event.
+ * @behavior Sends the hash to every peer, which receives it as a `HASH` event.
  * @invariant PREDICT returns MOTECH_ERR_UNSUPPORTED.
  */
 [[nodiscard]] int motech_session_send_hash(MoTechSession *session, uint64_t tick, uint64_t hash);
@@ -368,9 +365,5 @@ typedef struct MoTechEntityView {
  */
 [[nodiscard]] int motech_session_peer_stats(const MoTechSession *session, uint32_t peer,
                                             MoTechNetPeerStats *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,6 +4,10 @@
 
 #include "internal.h"
 
+/**
+ * @module The software backend of the GPU device. One machine MUST give the same pixels every run.
+ */
+
 /* The software device. Its core holds the surfaces, so the device adds only the output size. */
 
 constexpr uint32_t BLACK = 0xff000000u;

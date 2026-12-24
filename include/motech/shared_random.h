@@ -10,7 +10,7 @@
 /**
  * @module The Shared layer of the random numbers: everything the simulation decides. One record
  * lives inside the simulation state and travels with every snapshot. Client, UI and renderer code
- * never includes this header. The header builds as C23 and as C++17.
+ * MUST NOT include this header.
  */
 
 /*
@@ -27,10 +27,6 @@
  *
  * The pointer and vector rules of motech/rng.h hold here too.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* The size of the canonical byte form, in bytes. */
 #define MOTECH_SHARED_RANDOM_BYTES 24u
@@ -71,7 +67,7 @@ void motech_shared_random_advance(MoTechSharedRandom *shared);
 /**
  * Returns a generator for one key. World code passes the current step of the record. Predicted
  * participant code passes the sequence number of its input command.
- * @behavior Seeds a generator with the match seed and the step, then seeds the result with the
+ * @behavior Seeds a generator with the match seed and the step. It then seeds the result with the
  * state of that generator and the key (entity << 32) | tag.
  * @invariant The record must not be null and is not changed. Equal seed, step, entity and tag give
  * equal generators, whatever was drawn before.
@@ -118,9 +114,5 @@ void motech_shared_random_advance(MoTechSharedRandom *shared);
  */
 [[nodiscard]] int motech_shared_random_read(MoTechSharedRandom *shared, const uint8_t *bytes,
                                             size_t size);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

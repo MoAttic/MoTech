@@ -3,7 +3,7 @@
 
 # gl_shader
 
-Implementation unit `src/gpu/gl_shader.c`.
+The shader sources of the GL device and the code that builds its three programs. A program MUST build for OpenGL ES 3.0 and for OpenGL 3.3 core.
 
 - Module: `gpu`
 - Source: `src/gpu/gl_shader.c`

@@ -1,5 +1,10 @@
 #include "internal.h"
 
+/**
+ * @module The rewind of lag compensation over the pose ring. A step MUST restore its rewind before
+ * it ends.
+ */
+
 /** Nanoseconds in one microsecond. */
 constexpr uint64_t NS_PER_US = 1000;
 

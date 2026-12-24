@@ -3,7 +3,7 @@
 
 # animation
 
-The Animation plugin contract: skeletons, clips, layered blending, model matrices and inverse kinematics over plain pose arrays. A game samples at the time of a tick for the match and at the time of the picture for the eye. The header builds as C23 and as C++17.
+The Animation plugin contract: skeletons, clips, layered blending, model matrices and inverse kinematics over plain pose arrays. A game samples at the time of a tick for the match and at the time of the picture for the eye. A pose array MUST hold one entry for each joint of its skeleton.
 
 - Module: `animation`
 - Header: `include/motech/animation.h`
@@ -19,10 +19,10 @@ The Animation plugin contract: skeletons, clips, layered blending, model matrice
 - `MoTechClipTrack`: Holds the position, rotation and scale keys. A list without keys keeps the rest value.
 - `MoTechClipDesc`: Holds the skeleton, the length in seconds and one track for each joint.
 - `MoTechBlendLayer`: Gives a pose, its weight and an optional weight for each joint. An additive layer adds its difference from the rest pose on top of the blended layers.
-- `MoTechTwoBoneIk`: Names the start, middle and end joint, the target and the pole in model space, the axis that the middle joint bends around in its own space, and the weight.
-- `MoTechAimIk`: Names the joint, the target and the pole in model space, and the forward axis, the up axis and the start point of the aim in the space of the joint.
-- `MoTechAnimationCaps`: EQUAL_BITS gives equal bits on every processor for sample, blend and model_matrices, so a pose may start a ragdoll of the saved match. IK adds the two solvers.
-- `MoTechAnimationApi`: sample writes the local pose of a clip at a time from 0 to its length. blend writes the weighted mix of layers over the rest pose. model_matrices writes one column major 4x4 matrix for each joint. two_bone_ik and aim_ik correct a local pose in place and return 1 when the target was reached and 0 when it was out of reach or the weight is below 1.
+- `MoTechTwoBoneIk`: Names the start, middle and end joint, the target and the pole in model space, and the weight. The axis is the one that the middle joint bends around in its own space.
+- `MoTechAimIk`: Names the joint, and the target and the pole in model space. The forward axis, the up axis and the start point of the aim are in the space of the joint.
+- `MoTechAnimationCaps`: `EQUAL_BITS` gives equal bits on every processor for sample, blend and model_matrices, so a pose can start a ragdoll of the saved match. `IK` adds the two solvers.
+- `MoTechAnimationApi`: sample writes the local pose of a clip at a time from 0 to its length. blend writes the weighted mix of layers over the rest pose. model_matrices writes one column major 4x4 matrix for each joint. two_bone_ik and aim_ik correct a local pose in place and return 1 when the target was reached. They return 0 when it was out of reach or the weight is below 1.
 
 ## Functions
 
@@ -37,5 +37,9 @@ The Animation plugin contract: skeletons, clips, layered blending, model matrice
 ## Related
 
 - Module: `animation`
-- Uses: [status](../../include/motech/status.md), [vec3](../../include/motech/vec3.md), [plugin](../core/plugin.md)
-- Used By: [conformance](../core/conformance.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [vec3](../../include/motech/vec3.md)
+  - [plugin](../core/plugin.md)
+- Used By:
+  - [conformance](../core/conformance.md)

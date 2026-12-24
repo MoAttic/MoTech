@@ -3,7 +3,7 @@
 
 # conformance_session
 
-Implementation unit `src/core/conformance_session.c`.
+Checks the session over the loopback network: joins, commands, snapshots, the world log and refusals. A malformed payload MUST end its peer.
 
 - Module: `conformance`
 - Source: `src/core/conformance_session.c`

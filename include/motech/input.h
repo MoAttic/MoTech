@@ -7,7 +7,8 @@
 #include "motech/status.h"
 
 /**
- * @module Native input: the Input plugin contract and the action and axis map.
+ * @module Native input: the Input plugin contract and the action and axis map. A backend MUST
+ * report motion as raw device deltas.
  */
 
 /**

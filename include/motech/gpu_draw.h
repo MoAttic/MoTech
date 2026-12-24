@@ -5,12 +5,9 @@
 
 /**
  * @module What one GPU draw is made of: the vertex, the blend, the sampler and the pipeline. A
- * title includes motech/gpu.h, which includes this header. The header builds as C23 and as C++17.
+ * title includes motech/gpu.h, which includes this header. Every vertex field MUST be finite and w
+ * MUST be above 0.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* The corners of one triangle. */
 #define MOTECH_GPU_TRIANGLE_VERTICES 3u
@@ -27,7 +24,7 @@ typedef struct MoTechGpuRect {
 
 /**
  * How the weighted fragment and the weighted pixel combine.
- * @behavior ADD sums both, SUBTRACT is fragment minus pixel and REVERSE_SUBTRACT pixel minus
+ * @behavior `ADD` sums both, `SUBTRACT` is fragment minus pixel and `REVERSE_SUBTRACT` pixel minus
  * fragment.
  */
 typedef enum MoTechGpuBlendEquation : uint32_t {
@@ -91,8 +88,8 @@ typedef enum MoTechGpuWrap : uint32_t {
 
 /**
  * The space of the vertex positions.
- * @behavior TARGET takes x and y in target pixels and z as the depth. CLIP takes x, y, z and w with
- * +y up, z 0 at the near plane and w at the far plane, and stores 1 - z / w as the depth.
+ * @behavior `TARGET` takes x and y in target pixels and z as the depth. `CLIP` takes x, y, z and w
+ * with +y up, z 0 at the near plane and w at the far plane. It stores 1 - z / w as the depth.
  * @invariant In both spaces a nearer pixel has the larger depth and the stored depth is from 0 to
  * 1. A fragment outside that range is dropped, with or without a depth test.
  */
@@ -141,10 +138,10 @@ typedef struct MoTechGpuSampler {
 /**
  * Everything one run of triangles is drawn with.
  * @behavior The order is texture, fog, alpha test, forced alpha, depth test, blend, mask. `one` is
- * the stored value that counts as 1 in vertex colors and texel alpha: 1 for a usual title and
+ * the stored value that counts as 1 in vertex colors and texel alpha. It is 1 for a usual title and
  * 128 / 255 for a PS2 title. Without a texture rgb is V * one and alpha is V. With one, texel rgb
- * is the stored value, texel alpha is the stored value / one, and the V.a term of the highlights is
- * V.a * one. Fog mixes from fog_color at 0 to the fragment at 1.
+ * is the stored value and texel alpha is the stored value / one. The V.a term of the highlights is
+ * then V.a * one. Fog mixes from fog_color at 0 to the fragment at 1.
  * @invariant A depth write with the test off stores every fragment that passes the alpha test. A
  * scissor with a side of 0 is the whole target, and one that reaches past the target is clipped. No
  * color space conversion happens anywhere. The sampler is read only when textured is set.
@@ -170,7 +167,7 @@ typedef struct MoTechGpuPipeline {
 
 /**
  * One corner of a triangle.
- * @behavior Attributes are interpolated with perspective from w. In TARGET space w is 1.
+ * @behavior Attributes are interpolated with perspective from w. In `TARGET` space w is 1.
  * @invariant Every field is finite and w is above 0, or the list returns MOTECH_ERR_INVALID. The
  * title clips at the near plane before it records.
  */
@@ -193,9 +190,5 @@ typedef struct MoTechGpuDraw {
     uint32_t first_vertex;
     uint32_t vertex_count;
 } MoTechGpuDraw;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,6 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 
+/**
+ * @module The toy world that the netplay checks step: integer movement, one hitscan weapon and one
+ * projectile. Equal seeds and commands MUST give equal worlds on every platform.
+ */
+
 /** The rules of the toy world. */
 enum {
     TOY_ARENA = 4096,

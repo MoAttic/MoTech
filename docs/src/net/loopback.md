@@ -3,7 +3,7 @@
 
 # loopback
 
-Implementation unit `src/net/loopback.c`.
+The in process network with seeded faults on a virtual clock. Equal configs and equal calls MUST give equal deliveries.
 
 - Module: `net`
 - Source: `src/net/loopback.c`
@@ -13,5 +13,7 @@ Implementation unit `src/net/loopback.c`.
 ## Related
 
 - Module: `net`
-- Uses: [rng](../core/rng.md), [net](net.md)
+- Uses:
+  - [rng](../core/rng.md)
+  - [net](net.md)
 - Used By: none

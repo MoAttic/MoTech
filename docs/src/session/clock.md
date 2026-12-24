@@ -3,7 +3,7 @@
 
 # clock
 
-Implementation unit `src/session/clock.c`.
+The steered clock of a client. Its time MUST NOT fall.
 
 - Module: `session`
 - Source: `src/session/clock.c`

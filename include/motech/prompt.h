@@ -4,8 +4,9 @@
 #include "motech/status.h"
 
 /**
- * @module Controller prompt families: classifies a pad into a family and names the label and the
- * cap of every prompt glyph and physical button from one table.
+ * @module Controller prompt families: classifies a pad into a family. One table names the label and
+ * the cap of every prompt glyph and physical button. A menu MUST take a label and its cap from the
+ * same family.
  */
 
 /**
@@ -71,9 +72,9 @@ constexpr int MOTECH_PROMPT_GENERIC_BUTTONS = 16;
 /**
  * Classifies a pad into a prompt family.
  * @behavior A pad on the classic table is classic whatever its type. Otherwise PlayStation types
- * are playstation, Xbox types are xbox, Nintendo types are nintendo, a standard pad is xbox, or
- * nintendo when its east face button is labelled A, and an unknown pad is nintendo with that
- * label and generic without it.
+ * are playstation, Xbox types are xbox and Nintendo types are nintendo. A standard pad is xbox, or
+ * nintendo when its east face button is labelled A. An unknown pad is nintendo with that label and
+ * generic without it.
  * @invariant Writes out and returns MOTECH_OK, or returns MOTECH_ERR_INVALID and leaves out
  * unchanged for a pad type outside MoTechPadType or a null out.
  */
@@ -87,7 +88,7 @@ int motech_prompt_detect(int pad_type, unsigned vendor, unsigned product, bool e
 const char *motech_prompt_family_name(MoTechPromptFamily family);
 /**
  * Semantic label of a glyph.
- * @behavior Returns the text a menu shows for the glyph in the family, such as "CROSS" or "BTN 1".
+ * @behavior Returns the text a menu shows for the glyph in the family, such as `CROSS` or `BTN 1`.
  * @invariant Reads the same table as motech_prompt_cap, so a label and a cap name one cap.
  * Returns nullptr for a family or glyph out of range.
  */

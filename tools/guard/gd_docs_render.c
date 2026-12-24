@@ -100,29 +100,29 @@ static bool *gd_uses_matrix(const GdCtx *ctx, const GdVec *mods) {
     return uses;
 }
 
-/** Writes the links of the units that a flag column selects, or the word none. */
+/** Lists the links of the units that a flag column selects, or writes the word none. */
 static void gd_render_links(const GdVec *mods, size_t index, const bool *flags, size_t stride,
                             GdBuf *out) {
     const GdModDoc *here = gd_mod_at(mods, index);
-    bool first = true;
+    bool any = false;
     for (size_t j = 0; j < mods->count; j++) {
         if (flags[j * stride]) {
             const GdModDoc *there = gd_mod_at(mods, j);
-            gd_buf_puts(out, first ? "" : ", ");
+            gd_buf_puts(out, "\n  - ");
             gd_link(out, here->doc_rel, there->doc_rel, there->stem);
-            first = false;
+            any = true;
         }
     }
-    gd_buf_puts(out, first ? "none" : "");
+    gd_buf_puts(out, any ? "" : " none");
 }
 
 /** Builds a column view of the matrix: row i of the uses side, or column i of the used by side. */
 static void gd_render_related(const GdVec *mods, size_t index, const bool *uses, GdBuf *out) {
     size_t count = mods->count;
     const GdModDoc *mod = gd_mod_at(mods, index);
-    gd_buf_addf(out, "\n---\n\n## Related\n\n- Module: `%s`\n- Uses: ", mod->module);
+    gd_buf_addf(out, "\n---\n\n## Related\n\n- Module: `%s`\n- Uses:", mod->module);
     gd_render_links(mods, index, uses + index * count, 1, out);
-    gd_buf_puts(out, "\n- Used By: ");
+    gd_buf_puts(out, "\n- Used By:");
     gd_render_links(mods, index, uses + index, count, out);
     gd_buf_puts(out, "\n");
 }
@@ -147,7 +147,8 @@ static void gd_render_page(const GdVec *mods, size_t index, const bool *uses, Gd
 /** Renders the page that lists every pointer hazard tag of the public contracts. */
 static void gd_render_hazards(const GdVec *mods, GdBuf *out) {
     gd_buf_addf(out, "%s\n[Up](Home.md)\n\n# Pointer Hazards\n\n", GD_GENERATED_MARKER);
-    gd_buf_puts(out, "Every `@hazard` tag declared in public engine contracts.\n\n");
+    gd_buf_puts(out, "Every `@hazard` tag declared in public engine contracts. "
+                     "A caller MUST follow the hazard of each symbol it uses.\n\n");
     bool any = false;
     for (size_t i = 0; i < mods->count; i++) {
         const GdModDoc *mod = gd_mod_at(mods, i);

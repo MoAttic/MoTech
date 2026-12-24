@@ -4,6 +4,11 @@
 
 #include "internal.h"
 
+/**
+ * @module The wire form of command bundles and sets, and the store of recent commands. A decoder
+ * MUST refuse a short payload, trailing bytes and any value outside its range.
+ */
+
 /** The widths of the wire integers and the depth of the command store. */
 enum {
     BYTE_BITS = 8,

@@ -3,7 +3,7 @@
 
 # replication
 
-Implementation unit `src/sim/replication.c`.
+The checks of a replication schema and its digest. Equal schemas MUST give equal digests on every platform.
 
 - Module: `sim`
 - Source: `src/sim/replication.c`
@@ -13,5 +13,7 @@ Implementation unit `src/sim/replication.c`.
 ## Related
 
 - Module: `sim`
-- Uses: [sim](../../include/motech/sim.md), [vfs](../pack/vfs.md)
+- Uses:
+  - [sim](../../include/motech/sim.md)
+  - [vfs](../pack/vfs.md)
 - Used By: none

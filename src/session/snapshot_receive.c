@@ -5,6 +5,11 @@
 #include "snapshot_bits.h"
 
 /**
+ * @module The client side of snapshots: decoding, history and the entities at a view time. A
+ * snapshot with an unknown baseline MUST NOT be acknowledged.
+ */
+
+/**
  * One decoded snapshot. The words of an entity are its field codes, which later deltas build on,
  * followed by its state record, which the title reads.
  */

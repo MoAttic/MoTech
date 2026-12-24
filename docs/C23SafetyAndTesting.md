@@ -7,6 +7,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 ## Language and Warnings
 
 - `CMAKE_C_STANDARD` is `23` and `CMAKE_C_EXTENSIONS` is `OFF`.
+- Every header is pure C23 and holds no C++ guard. C++ code MUST include the headers inside an `extern "C"` block, after its standard headers.
 - Every target links `motech_flags` with `-Werror`:
   - `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`
   - `-Wnull-dereference -Wformat=2 -Wvla -Wstrict-prototypes -Wmissing-prototypes`
@@ -19,15 +20,15 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 
 ## Float Determinism
 
-`motech_rng` must give the same float bits on every platform.
+`motech_rng` MUST give the same float bits on every platform.
 
-- It compiles privately with `-ffp-contract=off`, or `/fp:precise` on MSVC, so no multiply and add are fused.
+- It compiles privately with `-ffp-contract=off`, or `/fp:precise` with the Microsoft compiler, so no multiply and add are fused.
 - On 32 bit x86 every target uses `-msse2 -mfpmath=sse` through `motech_flags`. The x87 extended registers would change float results, and GCC refuses inexact `constexpr` float constants under them.
 - Its source asserts `FLT_EVAL_METHOD == 0` and stops the build with `#error` under `__FAST_MATH__`.
 
 ## Sanitizers and Static Analysis
 
-- `MOTECH_SANITIZE=ON` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`. The guard and its unit tests run under it like every other target.
+- The `sanitize` preset of `CMakePresets.json` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`. The guard and its unit tests run under it like every other target.
 - `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors over `src/`, `tests/`, and `tools/`.
 - `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, `tests/`, and `tools/`.
 - `motech_guard` enforces the module DAG, banned C APIs, symbol prefixes, the clean code rules, public hygiene, and 1:1 `docs/src/` and `docs/include/` parity. See [Guardrails](Guardrails).
@@ -35,16 +36,16 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 ## Test Contract
 
 - Every module MUST have a unit test in `tests/`. The guard has its own unit tests in `tools/guard/tests/`.
-- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms.
+- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms. CTest stops a unit test after `0.1` seconds.
 - `tests/fake_game.h` holds a fake GameMod on `tests/ref_physics.c`. `tests/test_e2e.c` plays it, `tests/test_e2e_conformance.c` runs `motech_conformance_run_all` on it and `tests/test_e2e_rates.c` runs it at odd rates.
 - The CTest entry `motech_guard` runs the real guard binary against `tools/motech_guard.cfg`, beside the mocked unit tests.
 
 ## Build and Verify
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_SANITIZE=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
+cmake --preset sanitize
+cmake --build --preset sanitize
+ctest --preset sanitize
 ```
 
 A game repository that fetches MoTech registers the guard on its own tracked config with `motech_enable_guardrails(CONFIG <file>)`.

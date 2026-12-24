@@ -7,7 +7,7 @@
 
 /**
  * @module Late latched mouse look and the relative capture decision, with no device, window or
- * renderer facts in it.
+ * renderer facts in it. Nothing here locks, so a caller with several threads MUST guard the latch.
  */
 
 /**
@@ -34,9 +34,9 @@ typedef struct MoTechLookOffset {
 
 /**
  * The mouse since the last game tick read it.
- * @behavior Holds the pending offset that no picture has shown, the shown offset that pictures
- * have, the carry the last picture showed above the pose of the tick, and the alpha of the
- * latest picture.
+ * @behavior Holds the pending offset that no picture has shown and the shown offset that pictures
+ * have. It also holds the carry the last picture showed above the pose of the tick, and the alpha
+ * of the latest picture.
  * @invariant A zeroed value is a valid empty latch. The caller owns the threading and nothing here
  * locks.
  */

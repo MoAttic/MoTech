@@ -4,6 +4,11 @@
 #include "conformance_gpu.h"
 #include "conformance_toy.h"
 
+/**
+ * @module Checks the shows, overlays and captures of a GPU device and compares its picture with the
+ * software device. A repeated show MUST give the same pixels.
+ */
+
 /* The checks of shows, of sizes and rates, and the pixel bar against the software device. */
 
 constexpr int32_t SIDE = MOTECH_BENCH_SIDE;

@@ -3,7 +3,7 @@
 
 # conformance_physics
 
-Implementation unit `src/core/conformance_physics.c`.
+Checks a Physics plugin table with flight, level, ragdoll, drive and rollback scenarios. A plugin with a saved state MUST replay a death to the same hash.
 
 - Module: `conformance`
 - Source: `src/core/conformance_physics.c`
@@ -13,5 +13,6 @@ Implementation unit `src/core/conformance_physics.c`.
 ## Related
 
 - Module: `conformance`
-- Uses: [conformance](conformance.md)
+- Uses:
+  - [conformance](conformance.md)
 - Used By: none

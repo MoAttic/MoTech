@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+/**
+ * @module Checks the tick ring in every tier and the rewind of lag compensation. Late commands MUST
+ * end in the same hashes as commands that came on time.
+ */
+
 /** The values of the ring checks. */
 enum {
     RATE_TICKS = 64,

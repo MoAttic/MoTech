@@ -3,7 +3,7 @@
 
 # conformance_netplay
 
-Implementation unit `src/core/conformance_netplay.c`.
+Plays a whole toy match over the loopback network and compares every machine with the host. The settings MUST describe a match that the toy world can play.
 
 - Module: `conformance`
 - Source: `src/core/conformance_netplay.c`

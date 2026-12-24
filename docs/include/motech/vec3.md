@@ -3,7 +3,7 @@
 
 # vec3
 
-The 3D vector type and its float math, shared by physics and the scene renderer.
+The 3D vector type and its float math, shared by physics and the scene renderer. The rotation of a pose MUST have unit length.
 
 - Module: `contracts`
 - Header: `include/motech/vec3.h`
@@ -38,4 +38,9 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
 
 - Module: `contracts`
 - Uses: none
-- Used By: [animation](../../src/animation/animation.md), [interp](../../src/interp/interp.md), [physics](../../src/physics/physics.md), [material](../../src/render/material.md), [scene](../../src/render/scene.md)
+- Used By:
+  - [animation](../../src/animation/animation.md)
+  - [interp](../../src/interp/interp.md)
+  - [physics](../../src/physics/physics.md)
+  - [material](../../src/render/material.md)
+  - [scene](../../src/render/scene.md)

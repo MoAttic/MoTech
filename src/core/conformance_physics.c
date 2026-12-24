@@ -6,6 +6,11 @@
 
 #include "conformance_toy.h"
 
+/**
+ * @module Checks a Physics plugin table with flight, level, ragdoll, drive and rollback scenarios.
+ * A plugin with a saved state MUST replay a death to the same hash.
+ */
+
 constexpr uint64_t RATE = 64; /* steps per second, a power of two keeps the sums exact */
 constexpr size_t STATE_BYTES = 1048576;
 constexpr float MASS = 2.0f;

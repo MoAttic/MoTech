@@ -3,7 +3,7 @@
 
 # cookie
 
-Implementation unit `src/net/cookie.c`.
+The address cookie of a join: a keyed SipHash over the address and a time epoch. The time to compare two cookies MUST NOT depend on their bytes.
 
 - Module: `net`
 - Source: `src/net/cookie.c`

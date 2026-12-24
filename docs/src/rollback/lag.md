@@ -3,7 +3,7 @@
 
 # lag
 
-Implementation unit `src/rollback/lag.c`.
+The rewind of lag compensation over the pose ring. A step MUST restore its rewind before it ends.
 
 - Module: `rollback`
 - Source: `src/rollback/lag.c`

@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include <string.h>
 
+/**
+ * @module Checks the exact tick rate: its bounds, tick times without drift, the size prefix and a
+ * live change. The engine, its cvar and its host table MUST report the same rate.
+ */
+
 /** Sizes of the values the checks use. */
 enum {
     NTSC_TICKS = 60000,

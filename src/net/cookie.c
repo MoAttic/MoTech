@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+/**
+ * @module The address cookie of a join: a keyed SipHash over the address and a time epoch. The time
+ * to compare two cookies MUST NOT depend on their bytes.
+ */
+
 /** The canonical message: family, reserved, port, scope, address bytes and the epoch. */
 enum {
     COOKIE_PORT_AT = 2,

@@ -3,7 +3,7 @@
 
 # cvar
 
-Console variables: named values with defaults, flags and change tracking.
+Console variables: named values with defaults, flags and change tracking. A validator MUST NOT change the registry.
 
 - Module: `core`
 - Header: `include/motech/cvar.h`
@@ -39,5 +39,10 @@ Console variables: named values with defaults, flags and change tracking.
 ## Related
 
 - Module: `core`
-- Uses: [status](../../include/motech/status.md)
-- Used By: [audio](../audio/audio.md), [config](config.md), [console](console.md), [engine](engine.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+- Used By:
+  - [audio](../audio/audio.md)
+  - [config](config.md)
+  - [console](console.md)
+  - [engine](engine.md)

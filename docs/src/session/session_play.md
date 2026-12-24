@@ -3,7 +3,7 @@
 
 # session_play
 
-Implementation unit `src/session/session_play.c`.
+The running match: commands, snapshots, pacing and view times. A Lockstep host MUST hold every command of a tick before it sends them.
 
 - Module: `session`
 - Source: `src/session/session_play.c`

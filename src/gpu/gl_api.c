@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+/**
+ * @module Loads the GL functions of a context through the loader of the host. The host MUST supply
+ * every function but those of the timer.
+ */
+
 /* Loads the GL functions into their typed members by name and offset. */
 
 /** The longest function name with its suffix and its end. */

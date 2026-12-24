@@ -3,7 +3,7 @@
 
 # sim_ops
 
-Implementation unit `src/sim/sim_ops.c`.
+The checks of the simulation and the lag compensation tables. A capability bit and its callbacks MUST agree.
 
 - Module: `sim`
 - Source: `src/sim/sim_ops.c`
@@ -13,5 +13,6 @@ Implementation unit `src/sim/sim_ops.c`.
 ## Related
 
 - Module: `sim`
-- Uses: [sim](../../include/motech/sim.md)
+- Uses:
+  - [sim](../../include/motech/sim.md)
 - Used By: none

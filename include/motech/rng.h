@@ -7,9 +7,8 @@
 
 /**
  * @module Deterministic random numbers: one generator, its keys and the distribution helpers that
- * every layer shares. The simulation draws through motech/shared_random.h. A client or UI module
- * keeps a MoTechRng of its own and never saves it with the match. The header builds as C23 and
- * as C++17.
+ * every layer shares. The simulation MUST draw through motech/shared_random.h. A client or UI
+ * module keeps a MoTechRng of its own and never saves it with the match.
  */
 
 /*
@@ -26,10 +25,6 @@
  * must reproduce. "Fresh" means a generator that motech_rng_seed just started with the seed
  * 0x1234567890ABCDEF and the key 0. Floats are given by their bit patterns.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* The cvar that pins the seed of a run: decimal, 0 draws boot entropy. */
 #define MOTECH_CVAR_G_RNGSEED "g_rngSeed"
@@ -157,9 +152,5 @@ void motech_rng_seed(MoTechRng *rng, uint64_t seed, uint64_t key);
  * @invariant A refused text returns MOTECH_ERR_INVALID and leaves the seed unchanged.
  */
 [[nodiscard]] int motech_rng_parse_seed(const char *text, uint64_t *seed);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

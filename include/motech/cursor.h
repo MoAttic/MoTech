@@ -9,7 +9,8 @@
 #include "motech/status.h"
 
 /**
- * @module The custom mouse cursor: two pack images, a hotspot, the draw choice and the quad.
+ * @module The custom mouse cursor: two pack images, a hotspot, the draw choice and the quad. A
+ * decoder MUST supply both of its callbacks.
  */
 
 /** The pack path of the normal cursor image. */
@@ -64,8 +65,8 @@ typedef struct MoTechCursorPlace {
 
 /**
  * The loaded cursor pair.
- * @behavior Holds the normal and the hover image, the hotspot as fractions of the image size, the
- * pack generation the images came from and the decoder that owns their pixels.
+ * @behavior Holds the normal and the hover image, the hotspot as fractions of the image size and
+ * the pack generation the images came from. It also holds the decoder that owns their pixels.
  * @invariant A zero initialized set is empty. A loaded set holds two valid images and hotspot
  * fractions in 0 to 1.
  */

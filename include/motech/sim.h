@@ -11,12 +11,8 @@
 /**
  * @module What a title hands to netplay: the simulation callbacks by sync tier, the lag
  * compensation callbacks and the replication schema. A title supplies only the callbacks of the
- * tiers it supports. The header builds as C23 and as C++17.
+ * tiers it supports. A callback MUST NOT render, play sound or read a clock.
  */
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* The Shared random layer of a simulation, defined in motech/shared_random.h. */
 typedef struct MoTechSharedRandom MoTechSharedRandom;
@@ -27,8 +23,8 @@ typedef struct MoTechSharedRandom MoTechSharedRandom;
 
 /**
  * The sync tiers.
- * @behavior LOCKSTEP waits for every command and steps the same world on every machine. PREDICT
- * runs local participants ahead and corrects them from host snapshots. ROLLBACK guesses missing
+ * @behavior `LOCKSTEP` waits for every command and steps the same world on every machine. `PREDICT`
+ * runs local participants ahead and corrects them from host snapshots. `ROLLBACK` guesses missing
  * commands and steps the whole world again when a guess was wrong.
  * @invariant A match runs one tier. LOCKSTEP and ROLLBACK need bit equal results on every platform.
  */
@@ -69,9 +65,9 @@ typedef struct MoTechSimInput {
 /**
  * The simulation callbacks of a title. Each returns MOTECH_OK or a negative status that ends the
  * match.
- * @behavior step_world runs one whole tick, moves the shared random record one step at its top and
- * runs the same move code as step_move for each participant. hash_world digests the state that must
- * match between machines. step_move is the shared move step: it applies one command to one
+ * @behavior step_world runs one whole tick and moves the shared random record one step at its top.
+ * It runs the same move code as step_move for each participant. hash_world digests the state that
+ * is equal on every machine. step_move is the shared move step: it applies one command to one
  * participant state and reads the world only for collision. participant_save and participant_load
  * copy one participant out of and into the world. world_save and world_load copy everything that
  * step_world reads or writes. shared_random returns the record that lives inside the world.
@@ -143,9 +139,9 @@ typedef struct MoTechLagOps {
 
 /**
  * How a snapshot carries one field.
- * @behavior UINT and SINT send the low bits of a 32 bit integer. FLOAT sends the 32 bits of a
- * float. RANGE sends a float from min to max in equal steps. TURN sends the high bits of a 32 bit
- * angle.
+ * @behavior `UINT` and `SINT` send the low bits of a 32 bit integer. `FLOAT` sends the 32 bits of a
+ * float. `RANGE` sends a float from min to max in equal steps. `TURN` sends the high bits of a 32
+ * bit angle.
  * @invariant bits is from 1 to 32, and is 32 for FLOAT. A UINT, a SINT or a RANGE value outside
  * what its bits hold is an error of the title and is refused, never clamped.
  */
@@ -235,9 +231,5 @@ typedef struct MoTechReplicationOps {
  * motech_replication_ops_check and `out` must not be null.
  */
 void motech_replication_digest(const MoTechReplicationOps *ops, uint8_t out[32]);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

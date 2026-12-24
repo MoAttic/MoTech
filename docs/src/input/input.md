@@ -3,7 +3,7 @@
 
 # input
 
-Native input: the Input plugin contract and the action and axis map.
+Native input: the Input plugin contract and the action and axis map. A backend MUST report motion as raw device deltas.
 
 - Module: `input`
 - Header: `include/motech/input.h`
@@ -44,5 +44,10 @@ Native input: the Input plugin contract and the action and axis map.
 ## Related
 
 - Module: `input`
-- Uses: [status](../../include/motech/status.md)
-- Used By: [config](../core/config.md), [console](../core/console.md), [engine](../core/engine.md), [touch](../touch/touch.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+- Used By:
+  - [config](../core/config.md)
+  - [console](../core/console.md)
+  - [engine](../core/engine.md)
+  - [touch](../touch/touch.md)

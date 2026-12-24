@@ -3,7 +3,7 @@
 
 # audio
 
-The Audio plugin contract, the deterministic software mixer and the WAV loader.
+The Audio plugin contract, the deterministic software mixer and the WAV loader. Borrowed samples MUST outlive every voice that plays them.
 
 - Module: `audio`
 - Header: `include/motech/audio.h`
@@ -32,5 +32,8 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader.
 ## Related
 
 - Module: `audio`
-- Uses: [status](../../include/motech/status.md), [cvar](../core/cvar.md)
-- Used By: [conformance](../core/conformance.md)
+- Uses:
+  - [status](../../include/motech/status.md)
+  - [cvar](../core/cvar.md)
+- Used By:
+  - [conformance](../core/conformance.md)

@@ -21,6 +21,7 @@
  * Conventions: right handed world, +Y up, the camera looks along its forward
  * vector. Counter clockwise triangles face the viewer. Matrices are column
  * major. Angles are radians. Colors are linear RGB, intensity is a multiplier.
+ * The transform of an instance MUST be rigid or uniformly scaled.
  */
 
 /**

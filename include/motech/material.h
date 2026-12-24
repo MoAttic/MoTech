@@ -8,7 +8,8 @@
 
 /**
  * @module The surface of a scene mesh: a metallic roughness material with an optional texture, what
- * its opacity does and its ray tracing flags. motech/scene.h includes this header.
+ * its opacity does and its ray tracing flags. motech/scene.h includes this header. The image of a
+ * texture MUST outlive end_scene.
  */
 
 /**
@@ -29,7 +30,7 @@ typedef enum MoTechSurfaceFlags : uint32_t {
 
 /**
  * How a scene texture is sampled outside 0 to 1.
- * @behavior REPEAT tiles the image and CLAMP continues its edge.
+ * @behavior `REPEAT` tiles the image and `CLAMP` continues its edge.
  */
 typedef enum MoTechSceneWrap : uint32_t {
     MOTECH_SCENE_WRAP_REPEAT = 0,
@@ -38,7 +39,7 @@ typedef enum MoTechSceneWrap : uint32_t {
 
 /**
  * How the texel values are stored.
- * @behavior SRGB is decoded to linear before filtering and lighting. Alpha is always linear.
+ * @behavior `SRGB` is decoded to linear before filtering and lighting. Alpha is always linear.
  */
 typedef enum MoTechSceneColorSpace : uint32_t {
     MOTECH_SCENE_LINEAR = 0,

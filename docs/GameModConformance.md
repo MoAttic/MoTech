@@ -19,8 +19,8 @@ Each check records passes and failures in the report.
 
 - `motech_conformance_console` checks the ten console commands.
 - `motech_conformance_engine` checks boot and the GameMod callbacks, `reseed` included.
-- `motech_conformance_shared_random` needs no engine. It checks every known answer vector, with floats compared by bit pattern, keyed draws in any order, refused arguments and a 600 step rollback of the shared record.
-- `motech_conformance_rng` runs that check on a booted engine, then checks the seed: boot entropy at 0, refused seeds, a reset that reaches `reseed` and a refused GameMod without the hook. See [ParityAndPhases](ParityAndPhases).
+- `motech_conformance_shared_random` needs no engine. It checks every known answer vector, with floats compared by bit pattern. It also checks keyed draws in any order, refused arguments and a 600 step rollback of the shared record.
+- `motech_conformance_rng` runs that check on a booted engine, then checks the seed. That covers boot entropy at 0, refused seeds, a reset that reaches `reseed` and a refused GameMod without the hook. See [ParityAndPhases](ParityAndPhases).
 - `motech_conformance_pack` checks pack layering and canonical assets.
 - `motech_conformance_input` checks action and axis mapping.
 - `motech_conformance_ui` checks 9 slice, anchors and safe zone math.
@@ -30,8 +30,8 @@ Each check records passes and failures in the report.
 - `motech_conformance_net` checks a Network plugin table and `motech_conformance_net_link` checks a backend on two endpoints.
 - `motech_conformance_tick_rate`, `participant`, `rollback`, `session` and `netplay` check the netplay layers. `motech_conformance_sim` checks the callbacks of a title. See [Netplay](Netplay).
 - `motech_conformance_render` checks a Renderer plugin table.
-- `motech_conformance_timing` advances the engine at render cadences derived from its own fixed rate, by a golden ratio spread around it, so any fixed rate works (37 Hz and 984 Hz included), and checks that the fixed step progression and the alpha stay valid.
-- `motech_conformance_viewport` checks aspect, fit, normalized layout and safe insets on generated surfaces, from the largest supported one (20000 by 10984) and its portrait turn to arbitrary mixed sizes, judging every result relative to its own magnitude.
+- `motech_conformance_timing` advances the engine at render cadences derived from its own fixed rate. A golden ratio spreads them around it, so any fixed rate works, 37 Hz and 984 Hz included. The fixed step progression and the alpha stay valid at each of them.
+- `motech_conformance_viewport` checks aspect, fit, normalized layout and safe insets on generated surfaces. They run from the largest supported one (20000 by 10984) and its portrait turn to arbitrary mixed sizes. Every result is judged relative to its own magnitude.
 
 ## Requirements
 

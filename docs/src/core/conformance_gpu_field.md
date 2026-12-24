@@ -3,7 +3,7 @@
 
 # conformance_gpu_field
 
-Implementation unit `src/core/conformance_gpu_field.c`.
+Checks overlay runs that draw a distance field, against a formula and against the software device. A device MUST refuse a spread that is negative or not finite.
 
 - Module: `conformance`
 - Source: `src/core/conformance_gpu_field.c`

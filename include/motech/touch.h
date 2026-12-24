@@ -10,7 +10,8 @@
 
 /**
  * @module Touch controls: a stick zone, a look zone and four buttons derived from any surface size
- * and orientation, and a step that turns the finger set into input events.
+ * and orientation. A step turns the finger set into input events. A state MUST pass through
+ * motech_touch_state_init before the first step.
  */
 
 #define MOTECH_TOUCH_BUTTONS 4
@@ -20,8 +21,8 @@
 
 /**
  * Event codes on MOTECH_DEVICE_TOUCH.
- * @behavior MOVE_X and MOVE_Y are axis codes, LOOK is a motion code and BUTTON_0 to BUTTON_3 are
- * button codes. The look event carries both deltas in dx and dy.
+ * @behavior `MOVE_X` and `MOVE_Y` are axis codes, `LOOK` is a motion code and BUTTON_0 to BUTTON_3
+ * are button codes. The look event carries both deltas in dx and dy.
  * @invariant Every code is nonzero and unique.
  */
 enum {
@@ -103,10 +104,10 @@ int motech_touch_state_init(MoTechTouchState *state);
 
 /**
  * Derives the touch layout of a surface.
- * @behavior Writes the stick zone, the look zone and four buttons. In landscape the stick zone is
- * the left half and the buttons form a two by two grid in the lower right. In portrait the stick
- * zone is the lower left and the buttons sit in the lower right. A square surface uses the
- * landscape layout.
+ * @behavior Writes the stick zone, the look zone and four buttons. On a wide surface the stick zone
+ * is the left half and the buttons form a two by two grid in the lower right. On a tall one the
+ * stick zone is the lower left and the buttons sit in the lower right. A square surface uses the
+ * wide layout.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a size that is not finite and
  * positive, an orientation that is not a MoTechViewportOrientation, or a null out. Every rectangle
  * fits inside the surface.
@@ -137,10 +138,10 @@ typedef struct MoTechTouchEvents {
 /**
  * Turns the finger set into input events on MOTECH_DEVICE_TOUCH.
  * @behavior Takes every finger that is down this step. A finger missing from the set, or with down
- * false, has lifted. The first new finger inside the stick zone owns the stick until it lifts and
- * writes MOVE_X and MOVE_Y axis events every step in -1 to 1 (up on screen is positive y), and
+ * false, has lifted. The first new finger inside the stick zone owns the stick until it lifts. It
+ * writes `MOVE_X` and `MOVE_Y` every step in -1 to 1, where up on screen is positive y. It writes
  * zero on both when it lifts. Every other new finger outside the buttons owns look and writes one
- * LOOK motion event per step with the summed raw deltas in surface units. A finger inside a free
+ * `LOOK` motion event per step with the summed raw deltas in surface units. A finger inside a free
  * button presses it, writes value 1, and writes value 0 when it lifts. A look finger that slides
  * into a free button becomes that button finger. A stick finger never changes owner.
  * @invariant Writes at most MOTECH_TOUCH_MAX_EVENTS events. Returns MOTECH_ERR_INVALID for a null

@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+/**
+ * @module The shader sources of the GL device and the code that builds its three programs. A
+ * program MUST build for OpenGL ES 3.0 and for OpenGL 3.3 core.
+ */
+
 /* The shaders of the GL device. They follow the software device step by step. */
 
 /** The precisions, which a desktop context accepts and ignores. */
