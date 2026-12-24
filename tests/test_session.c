@@ -1,0 +1,390 @@
+#include "motech/session.h"
+
+#include "check.h"
+
+/* Endpoint 0 hosts, the others join. Every link is the in process network with no faults. */
+enum { CLIENTS = 2, ENDPOINTS = CLIENTS + 1, ROUNDS = 30, EVENTS = 64, HOST_PORT = 1 };
+
+/** One side of the match with the events it reported. */
+typedef struct Side {
+    MoTechNetApi api;
+    const MoTechNetApi *transports[1];
+    MoTechSession *session;
+    MoTechSessionEvent events[EVENTS];
+    size_t count;
+} Side;
+
+static double g_now;
+static MoTechNetLoopback *g_network;
+static Side g_sides[ENDPOINTS];
+
+static double now_seconds(void *user) {
+    (void)user;
+    return g_now;
+}
+
+static int step_world(void *self, const MoTechSimInput *input) {
+    (void)self;
+    (void)input;
+    return MOTECH_OK;
+}
+
+static int hash_world(void *self, uint64_t *out) {
+    (void)self;
+    *out = 0;
+    return MOTECH_OK;
+}
+
+static int step_move(void *self, MoTechParticipantId participant, const MoTechMoveCmd *cmd,
+                     void *state) {
+    (void)self;
+    (void)participant;
+    (void)cmd;
+    (void)state;
+    return MOTECH_OK;
+}
+
+static int participant_save(void *self, MoTechParticipantId participant, void *state) {
+    (void)self;
+    memset(state, participant + 1, sizeof(uint32_t));
+    return MOTECH_OK;
+}
+
+static int participant_load(void *self, MoTechParticipantId participant, const void *state) {
+    (void)self;
+    (void)participant;
+    (void)state;
+    return MOTECH_OK;
+}
+
+static MoTechSharedRandom *shared_random(void *self) {
+    (void)self;
+    return nullptr;
+}
+
+static const MoTechSimOps PREDICT_SIM = {
+    .table = MOTECH_TABLE_HEADER(MoTechSimOps),
+    .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_STEP_MOVE |
+                    MOTECH_SIM_CAP_PARTICIPANT_STATE | MOTECH_SIM_CAP_SHARED_RANDOM,
+    .participant_state_bytes = sizeof(uint32_t),
+    .step_world = step_world,
+    .step_move = step_move,
+    .participant_save = participant_save,
+    .participant_load = participant_load,
+    .shared_random = shared_random,
+};
+
+static const MoTechSimOps LOCKSTEP_SIM = {
+    .table = MOTECH_TABLE_HEADER(MoTechSimOps),
+    .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_HASH_WORLD,
+    .step_world = step_world,
+    .hash_world = hash_world,
+};
+
+static int gather(void *self, MoTechEntityRef *out, uint32_t capacity) {
+    (void)self;
+    (void)out;
+    (void)capacity;
+    return 0;
+}
+
+static int read_entity(void *self, const MoTechEntityRef *entity, void *state) {
+    (void)self;
+    (void)entity;
+    (void)state;
+    return MOTECH_OK;
+}
+
+static uint8_t priority(void *self, const MoTechEntityRef *entity, MoTechParticipantId viewer) {
+    (void)self;
+    (void)entity;
+    (void)viewer;
+    return 1;
+}
+
+static int log_apply(void *self, uint32_t kind, const void *data, size_t size) {
+    (void)self;
+    (void)kind;
+    (void)data;
+    (void)size;
+    return MOTECH_OK;
+}
+
+static int baseline_save(void *self, void *data, size_t capacity, size_t *size) {
+    (void)self;
+    (void)data;
+    (void)capacity;
+    *size = 0;
+    return MOTECH_OK;
+}
+
+static int baseline_load(void *self, const void *data, size_t size) {
+    (void)self;
+    (void)data;
+    (void)size;
+    return MOTECH_OK;
+}
+
+static const MoTechFieldDef FIELDS[] = {{0, MOTECH_FIELD_UINT, 32, 0.0f, 0.0f}};
+static const MoTechEntityClass CLASSES[] = {{FIELDS, 1, sizeof(uint32_t), 0}};
+static const MoTechReplicationOps REPLICATION = {
+    .table = MOTECH_TABLE_HEADER(MoTechReplicationOps),
+    .classes = CLASSES,
+    .class_count = 1,
+    .gather = gather,
+    .read = read_entity,
+    .priority = priority,
+    .log_apply = log_apply,
+    .baseline_save = baseline_save,
+    .baseline_load = baseline_load,
+};
+
+/* A valid config of one side. Endpoint 0 is the host, every other one a client with one seat. */
+static MoTechSessionConfig config_of(uint32_t endpoint, uint32_t tier) {
+    bool predict = tier == MOTECH_SIM_TIER_PREDICT;
+    bool host = endpoint == 0;
+    MoTechSessionConfig config = {
+        .table = MOTECH_TABLE_HEADER(MoTechSessionConfig),
+        .role = host ? MOTECH_NET_HOST : MOTECH_NET_CLIENT,
+        .transport_count = 1,
+        .transports = g_sides[endpoint].transports,
+        .sim = predict ? &PREDICT_SIM : &LOCKSTEP_SIM,
+        .replication = predict ? &REPLICATION : nullptr,
+        .clock = now_seconds,
+        .name = host ? "host" : "guest",
+        .rules = {.tick_rate = {60, MOTECH_NS_PER_SECOND}, .tier = tier},
+    };
+    if (host) {
+        config.match_seed = 99;
+        config.max_peers = CLIENTS;
+        config.max_participants = 4;
+        config.snapshot_ticks = predict ? 1 : 0;
+        config.bytes_per_second = MOTECH_SESSION_USUAL_BYTES_PER_SECOND;
+    } else {
+        config.seat_mask = 1;
+    }
+    return config;
+}
+
+static void network_up(void) {
+    MoTechNetLoopbackConfig link = {.table = MOTECH_TABLE_HEADER(MoTechNetLoopbackConfig),
+                                    .seed = 1,
+                                    .endpoint_count = ENDPOINTS};
+    g_now = 1.0;
+    CHECK_EQ(motech_net_loopback_create(&link, &g_network), MOTECH_OK);
+    for (uint32_t i = 0; i < ENDPOINTS; i++) {
+        g_sides[i] = (Side){0};
+        CHECK_EQ(motech_net_loopback_api(g_network, i, &g_sides[i].api), MOTECH_OK);
+        g_sides[i].transports[0] = &g_sides[i].api;
+        MoTechNetConfig open = {.table = MOTECH_TABLE_HEADER(MoTechNetConfig),
+                                .role = i == 0 ? MOTECH_NET_HOST : MOTECH_NET_CLIENT,
+                                .max_peers = i == 0 ? CLIENTS : 1,
+                                .port = i == 0 ? HOST_PORT : 0};
+        CHECK_EQ(g_sides[i].api.open(g_sides[i].api.self, &open), MOTECH_OK);
+    }
+}
+
+static void network_down(void) {
+    for (uint32_t i = 0; i < ENDPOINTS; i++) {
+        motech_session_destroy(g_sides[i].session);
+        g_sides[i].session = nullptr;
+    }
+    motech_net_loopback_destroy(g_network);
+}
+
+static void start(uint32_t endpoint, const MoTechSessionConfig *config) {
+    CHECK_EQ(motech_session_create(config, &g_sides[endpoint].session), MOTECH_OK);
+}
+
+static void run(void) {
+    for (int round = 0; round < ROUNDS; round++) {
+        g_now += 0.001;
+        motech_net_loopback_advance(g_network, 1000000);
+        for (uint32_t i = 0; i < ENDPOINTS; i++) {
+            Side *side = &g_sides[i];
+            if (side->session == nullptr) {
+                continue;
+            }
+            CHECK_EQ(motech_session_pump(side->session), MOTECH_OK);
+            while (side->count < EVENTS &&
+                   motech_session_poll(side->session, &side->events[side->count]) == 1) {
+                side->count++;
+            }
+        }
+    }
+}
+
+static const MoTechSessionEvent *find_event(uint32_t endpoint, uint32_t kind) {
+    for (size_t i = 0; i < g_sides[endpoint].count; i++) {
+        if (g_sides[endpoint].events[i].kind == kind) {
+            return &g_sides[endpoint].events[i];
+        }
+    }
+    return nullptr;
+}
+
+static void join(uint32_t endpoint) {
+    MoTechNetAddress address;
+    CHECK_EQ(
+        g_sides[0].api.local_address(g_sides[0].api.self, MOTECH_NET_FAMILY_LOOPBACK, &address),
+        MOTECH_OK);
+    CHECK_EQ(motech_session_join(g_sides[endpoint].session, 0, &address), MOTECH_OK);
+    run();
+}
+
+/* A host and one joined client of a tier. */
+static void match_up(uint32_t tier) {
+    network_up();
+    for (uint32_t i = 0; i < 2; i++) {
+        MoTechSessionConfig config = config_of(i, tier);
+        start(i, &config);
+    }
+    join(1);
+}
+
+static void configs_are_checked(void) {
+    network_up();
+    MoTechSession *session = nullptr;
+    MoTechSessionConfig config = config_of(0, MOTECH_SIM_TIER_PREDICT);
+    config.seat_mask = 1;
+    CHECK_EQ(motech_session_create(&config, &session), MOTECH_ERR_INVALID);
+    config = config_of(0, MOTECH_SIM_TIER_PREDICT);
+    config.replication = nullptr;
+    CHECK_EQ(motech_session_create(&config, &session), MOTECH_ERR_INVALID);
+    config = config_of(1, MOTECH_SIM_TIER_LOCKSTEP);
+    config.max_peers = 1;
+    CHECK_EQ(motech_session_create(&config, &session), MOTECH_ERR_INVALID);
+    CHECK(session == nullptr);
+    network_down();
+}
+
+static void predict_join_and_snapshot(void) {
+    match_up(MOTECH_SIM_TIER_PREDICT);
+    CHECK(find_event(1, MOTECH_SESSION_EVENT_JOINED) != nullptr);
+    CHECK(find_event(0, MOTECH_SESSION_EVENT_PEER_JOINED) != nullptr);
+    MoTechMatchInfo info = {.table = MOTECH_TABLE_HEADER(MoTechMatchInfo)};
+    CHECK_EQ(motech_session_match(g_sides[1].session, &info), MOTECH_OK);
+    CHECK_EQ(info.peer, 1u);
+    CHECK_EQ(info.match_seed, 99u);
+    CHECK_EQ(info.seat_participants[0], 0);
+    CHECK_EQ(info.seat_participants[1], MOTECH_PARTICIPANT_NONE);
+    CHECK_EQ(motech_session_publish(g_sides[0].session, 5), MOTECH_OK);
+    run();
+    uint64_t tick = 0;
+    uint32_t state = 0;
+    CHECK_EQ(motech_session_owner_state(g_sides[1].session, 0, &tick, &state), MOTECH_OK);
+    CHECK_EQ(tick, 5u);
+    MoTechTickTime view = {0};
+    CHECK_EQ(motech_session_view_time(g_sides[1].session, 0.0, &view), MOTECH_OK);
+    CHECK(view.tick < 5);
+    network_down();
+}
+
+static void expect_refusal(const MoTechSessionConfig *guest, uint32_t reason) {
+    start(1, guest);
+    join(1);
+    const MoTechSessionEvent *refused = find_event(1, MOTECH_SESSION_EVENT_REFUSED);
+    CHECK(refused != nullptr && refused->reason == reason);
+    CHECK(find_event(0, MOTECH_SESSION_EVENT_PARTICIPANT) == nullptr);
+}
+
+static void refusals_name_their_cause(void) {
+    for (uint32_t reason = MOTECH_SESSION_REASON_PACKS; reason <= MOTECH_SESSION_REASON_FULL;
+         reason++) {
+        network_up();
+        MoTechSessionConfig host = config_of(0, MOTECH_SIM_TIER_LOCKSTEP);
+        MoTechSessionConfig guest = config_of(1, MOTECH_SIM_TIER_LOCKSTEP);
+        host.max_participants = 1;
+        guest.rules.pack_digest[0] = reason == MOTECH_SESSION_REASON_PACKS ? 1 : 0;
+        guest.rules.title_digest[0] = reason == MOTECH_SESSION_REASON_RULES ? 1 : 0;
+        guest.seat_mask = reason == MOTECH_SESSION_REASON_FULL ? 3 : 1;
+        start(0, &host);
+        expect_refusal(&guest, reason);
+        network_down();
+    }
+}
+
+static void late_lockstep_join_is_refused(void) {
+    network_up();
+    MoTechSessionConfig host = config_of(0, MOTECH_SIM_TIER_LOCKSTEP);
+    MoTechSessionConfig guest = config_of(1, MOTECH_SIM_TIER_LOCKSTEP);
+    start(0, &host);
+    CHECK_EQ(motech_session_flush(g_sides[0].session, 0), MOTECH_OK);
+    expect_refusal(&guest, MOTECH_SESSION_REASON_STARTED);
+    network_down();
+}
+
+/* A participant that a bot took over stays when its former peer leaves. */
+static void leaving_frees_ids_but_not_bots(void) {
+    network_up();
+    MoTechSessionConfig host = config_of(0, MOTECH_SIM_TIER_LOCKSTEP);
+    MoTechSessionConfig guest = config_of(1, MOTECH_SIM_TIER_LOCKSTEP);
+    guest.seat_mask = 3;
+    start(0, &host);
+    start(1, &guest);
+    join(1);
+    MoTechParticipant bot = {0, MOTECH_CONTROLLER_BOT_AI, 0, 0};
+    CHECK_EQ(motech_session_assign(g_sides[0].session, &bot, 0), MOTECH_OK);
+    CHECK_EQ(motech_session_drop(g_sides[1].session, 0, MOTECH_SESSION_REASON_QUIT), MOTECH_OK);
+    run();
+    const MoTechSessionEvent *left = find_event(0, MOTECH_SESSION_EVENT_PEER_LEFT);
+    CHECK(left != nullptr && left->reason == MOTECH_SESSION_REASON_QUIT);
+    CHECK_EQ(motech_session_release(g_sides[0].session, 1, 0), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_session_release(g_sides[0].session, 0, 0), MOTECH_OK);
+    network_down();
+}
+
+static void lockstep_commands_round_trip(void) {
+    match_up(MOTECH_SIM_TIER_LOCKSTEP);
+    MoTechSession *host = g_sides[0].session;
+    MoTechSession *guest = g_sides[1].session;
+    CHECK_EQ(motech_session_flush(host, 0), MOTECH_ERR_NOT_FOUND);
+    MoTechMoveCmd cmd = {.buttons = 5};
+    MoTechTickTime view = {0};
+    CHECK_EQ(motech_session_submit(guest, 1, 0, &cmd, &view), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_session_submit(guest, 0, 0, &cmd, &view), MOTECH_OK);
+    CHECK_EQ(motech_session_submit(guest, 0, 2, &cmd, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_flush(guest, 0), MOTECH_OK);
+    run();
+    CHECK_EQ(motech_session_flush(host, 0), MOTECH_OK);
+    CHECK_EQ(motech_session_provide(host, 0, 0, &cmd), MOTECH_ERR_INVALID);
+    run();
+    MoTechController remote;
+    MoTechMoveCmd got = {0};
+    CHECK_EQ(motech_session_controller(guest, &remote), MOTECH_OK);
+    CHECK_EQ(remote.fill(remote.self, 0, 0, &got), MOTECH_OK);
+    CHECK_EQ(got.buttons, 5u);
+    CHECK_EQ(motech_session_send_hash(guest, 0, 77), MOTECH_OK);
+    run();
+    const MoTechSessionEvent *hash = find_event(0, MOTECH_SESSION_EVENT_HASH);
+    CHECK(hash != nullptr && hash->hash == 77 && hash->peer == 1);
+    network_down();
+}
+
+static void query_finds_the_host(void) {
+    network_up();
+    for (uint32_t i = 0; i < 2; i++) {
+        MoTechSessionConfig config = config_of(i, MOTECH_SIM_TIER_LOCKSTEP);
+        start(i, &config);
+    }
+    CHECK_EQ(motech_session_query_lan(g_sides[0].session, HOST_PORT), MOTECH_ERR_UNSUPPORTED);
+    CHECK_EQ(motech_session_query_lan(g_sides[1].session, HOST_PORT), MOTECH_OK);
+    run();
+    const MoTechSessionEvent *found = find_event(1, MOTECH_SESSION_EVENT_HOST_FOUND);
+    CHECK(found != nullptr && found->host.same_rules == 1);
+    CHECK(found != nullptr && found->host.max_participants == 4);
+    CHECK(found != nullptr && strcmp(found->host.name, "host") == 0);
+    network_down();
+}
+
+int main(void) {
+    test_begin();
+    configs_are_checked();
+    predict_join_and_snapshot();
+    refusals_name_their_cause();
+    late_lockstep_join_is_refused();
+    leaving_frees_ids_but_not_bots();
+    lockstep_commands_round_trip();
+    query_finds_the_host();
+    return test_finish();
+}
