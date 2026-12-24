@@ -171,6 +171,7 @@ int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
     EXPECT(r, mod != nullptr);
     if (mod) {
         EXPECT(r, mod->init && mod->shutdown && mod->tick && mod->render && mod->on_input);
+        EXPECT(r, mod->reseed != nullptr);
     }
 
     /* deterministic fixed timestep: two steps of time give exactly two ticks */

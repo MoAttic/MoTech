@@ -171,6 +171,10 @@ static int feed_poll(void *self, MoTechInputEvent *out) {
     return 1;
 }
 
+/* The fake game draws no random numbers, so a seed changes nothing in it. */
+static void game_reseed(void *, uint64_t) {
+}
+
 static int noop_init(void *, const MoTechHost *) {
     return MOTECH_OK;
 }
@@ -181,6 +185,8 @@ static void noop_tick(void *, double) {
 static void noop_render(void *, double) {
 }
 static void noop_input(void *, const MoTechInputEvent *) {
+}
+static void noop_reseed(void *, uint64_t) {
 }
 
 static void report_line(void *, const char *line) {
@@ -264,6 +270,7 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
     env->mod.tick = game_tick;
     env->mod.render = game_render;
     env->mod.on_input = game_input;
+    env->mod.reseed = game_reseed;
     MoTechPluginInfo gm = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "fake-game", &env->mod};
     CHECK_EQ(motech_engine_register_plugin(env->engine, &gm), MOTECH_OK);
     return env->engine;
@@ -513,11 +520,16 @@ int main(void) {
     teardown(&env);
 
     /* boot refuses a GameMod that leaves any callback out */
-    static const char *const names[] = {"init", "shutdown", "tick", "render", "on_input"};
-    for (size_t i = 0; i < 5; i++) {
+    static const char *const names[] = {"init",   "shutdown", "tick",
+                                        "render", "on_input", "reseed"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         e = motech_engine_create(nullptr);
-        MoTechGameModApi api = {nullptr,    noop_init, noop_shutdown, noop_tick, noop_render,
-                                noop_input, nullptr,   nullptr,       nullptr};
+        MoTechGameModApi api = {.init = noop_init,
+                                .shutdown = noop_shutdown,
+                                .tick = noop_tick,
+                                .render = noop_render,
+                                .on_input = noop_input,
+                                .reseed = noop_reseed};
         CHECK_EQ(motech_engine_register_plugin(
                      e, &(MoTechPluginInfo){MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "n", &api}),
                  MOTECH_OK);
@@ -534,8 +546,11 @@ int main(void) {
         case 3:
             api.render = nullptr;
             break;
-        default:
+        case 4:
             api.on_input = nullptr;
+            break;
+        default:
+            api.reseed = nullptr;
             break;
         }
         CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);
@@ -545,8 +560,12 @@ int main(void) {
 
     /* the complete no-op GameMod boots, proving the checks are the only gate */
     e = motech_engine_create(nullptr);
-    MoTechGameModApi full = {nullptr,    noop_init, noop_shutdown, noop_tick, noop_render,
-                             noop_input, nullptr,   nullptr,       nullptr};
+    MoTechGameModApi full = {.init = noop_init,
+                             .shutdown = noop_shutdown,
+                             .tick = noop_tick,
+                             .render = noop_render,
+                             .on_input = noop_input,
+                             .reseed = noop_reseed};
     CHECK_EQ(motech_engine_register_plugin(
                  e, &(MoTechPluginInfo){MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "ok", &full}),
              MOTECH_OK);

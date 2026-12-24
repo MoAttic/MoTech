@@ -447,6 +447,8 @@ static void noop_render(void *, double) {
 }
 static void noop_input(void *, const MoTechInputEvent *) {
 }
+static void noop_reseed(void *, uint64_t) {
+}
 static void quiet(void *, int, const char *) {
 }
 
@@ -462,8 +464,12 @@ static void test_engine(const char *scratch) {
     ec.fs = &fs.api;
     MoTechEngine *e = motech_engine_create(&ec);
     CHECK(e != nullptr);
-    MoTechGameModApi mod = {nullptr,    noop_init, noop_shutdown, noop_tick, noop_render,
-                            noop_input, nullptr,   nullptr,       nullptr};
+    MoTechGameModApi mod = {.init = noop_init,
+                            .shutdown = noop_shutdown,
+                            .tick = noop_tick,
+                            .render = noop_render,
+                            .on_input = noop_input,
+                            .reseed = noop_reseed};
     MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "noop", &mod};
     CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
     CHECK(motech_engine_config(e) != nullptr);

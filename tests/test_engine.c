@@ -16,6 +16,10 @@ typedef struct Mod {
     int reloads;
     int reconfigs;
     double last_hz;
+    int reseeds;
+    uint64_t last_seed;
+    int inits_at_reseed;
+    int ticks_at_reseed;
 } Mod;
 
 static void mod_reload(void *self, const MoTechHost *host) {
@@ -52,6 +56,14 @@ static void mod_input(void *self, const MoTechInputEvent *ev) {
     Mod *m = (Mod *)self;
     m->inputs++;
     m->last_code = ev->code;
+}
+/* Records the seed and how far the GameMod had come when it arrived. */
+static void mod_reseed(void *self, uint64_t seed) {
+    Mod *m = (Mod *)self;
+    m->reseeds++;
+    m->last_seed = seed;
+    m->inits_at_reseed = m->inits;
+    m->ticks_at_reseed = m->ticks;
 }
 
 typedef struct Feed {
@@ -123,8 +135,13 @@ static MoTechEngine *make(Fake *fake, double hz, uint32_t max_steps) {
 }
 
 static MoTechGameModApi mod_api(Mod *m) {
-    MoTechGameModApi api = {m,         mod_init, mod_shutdown, mod_tick, mod_render,
-                            mod_input, nullptr,  nullptr,      nullptr};
+    MoTechGameModApi api = {.self = m,
+                            .init = mod_init,
+                            .shutdown = mod_shutdown,
+                            .tick = mod_tick,
+                            .render = mod_render,
+                            .on_input = mod_input,
+                            .reseed = mod_reseed};
     return api;
 }
 
@@ -226,9 +243,15 @@ int main(void) {
     CHECK_EQ(reg_mod(e, &api), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_IO);
     CHECK_EQ(mod.inits, 1);
+    CHECK_EQ(mod.reseeds, 0);                                    /* a failed init seeds nothing */
     CHECK_EQ(motech_engine_advance(e, 0.1), MOTECH_ERR_INVALID); /* not booted */
     mod.fail_init = 0;
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    /* boot seeds the GameMod once, after init and before any tick */
+    CHECK_EQ(mod.reseeds, 1);
+    CHECK_EQ(mod.inits_at_reseed, 2);
+    CHECK_EQ(mod.ticks_at_reseed, 0);
+    CHECK(mod.last_seed != 0);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_EXISTS);
     CHECK(mod.host == motech_engine_host(e));
     CHECK_EQ(mod.host->abi_version, (uint32_t)MOTECH_ABI_VERSION);
@@ -249,6 +272,7 @@ int main(void) {
     CHECK_NEAR(mod.last_alpha, 0.0, 1e-9);
     CHECK_EQ(motech_engine_tick_count(e), 4u);
     CHECK_EQ(motech_engine_advance(e, 0.0), 0);
+    CHECK_EQ(mod.reseeds, 1); /* ticks never reseed */
 
     /* alpha stays below one */
     for (int i = 0; i < 100; i++) {

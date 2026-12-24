@@ -29,6 +29,11 @@ static void mod_input(void *self, const MoTechInputEvent *ev) {
     (void)ev;
 }
 
+static void mod_reseed(void *self, uint64_t seed) {
+    (void)self;
+    (void)seed;
+}
+
 static void quiet_log(void *user, int level, const char *message) {
     (void)user;
     (void)level;
@@ -42,8 +47,13 @@ static MoTechEngine *boot(Mod *mod, double hz) {
     cfg.log = quiet_log;
     MoTechEngine *e = motech_engine_create(&cfg);
     static MoTechGameModApi api;
-    api = (MoTechGameModApi){mod,       mod_init, mod_shutdown, mod_tick, mod_render,
-                             mod_input, nullptr,  nullptr,      nullptr};
+    api = (MoTechGameModApi){.self = mod,
+                             .init = mod_init,
+                             .shutdown = mod_shutdown,
+                             .tick = mod_tick,
+                             .render = mod_render,
+                             .on_input = mod_input,
+                             .reseed = mod_reseed};
     MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "mod", &api};
     CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);

@@ -235,17 +235,12 @@ static void start_rng(MoTechEngine *e) {
     uint64_t seed = motech_engine_rng_seed(e);
     (void)snprintf(text, sizeof(text), "rng seed %" PRIu64, seed);
     host_log(&e->host, MOTECH_LOG_INFO, text);
-    if (e->mod->reseed) {
-        e->mod->reseed(e->mod->self, seed);
-    }
+    e->mod->reseed(e->mod->self, seed);
 }
 
 int motech_engine_reset_rng(MoTechEngine *e) {
     if (!e || !e->booted) {
         return MOTECH_ERR_INVALID;
-    }
-    if (!e->mod->reseed) {
-        return MOTECH_ERR_UNSUPPORTED;
     }
     e->mod->reseed(e->mod->self, motech_engine_rng_seed(e));
     return MOTECH_OK;
@@ -263,7 +258,7 @@ static void seed_changed(void *user, const MoTechCvar *cvar, const char *old_val
     (void)cvar;
     (void)old_value;
     MoTechEngine *e = (MoTechEngine *)user;
-    if (e->booted && e->mod->reseed) {
+    if (e->booted) {
         e->mod->reseed(e->mod->self, motech_engine_rng_seed(e));
     }
 }
@@ -465,6 +460,9 @@ int motech_engine_boot(MoTechEngine *e) {
     }
     if (!mod->on_input) {
         return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback on_input is missing");
+    }
+    if (!mod->reseed) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback reseed is missing");
     }
     if (e->cfg.config_dir) {
         /* Saved cvars and binds apply before the GameMod registers its own. */
