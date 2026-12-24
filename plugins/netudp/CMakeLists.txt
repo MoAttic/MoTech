@@ -4,7 +4,7 @@
 #
 # It fetches nothing. Its one library lies in the vendor folder.
 cmake_minimum_required(VERSION 3.25)
-project(MoTechNetUdp VERSION 3.0.0 LANGUAGES C)
+project(MoTechNetUdp VERSION 4.0.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ endif()
 # A game that already builds the engine has its targets.
 if(NOT TARGET motech_net)
   if(NOT MOTECH_SOURCE_DIR)
-    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 3.0.")
+    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 4.0.")
   endif()
   set(MOTECH_BUILD_TESTS OFF)
   set(MOTECH_BUILD_GUARD OFF)

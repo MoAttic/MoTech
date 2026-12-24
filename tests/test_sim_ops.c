@@ -7,12 +7,6 @@ static int step_world(void *self, const MoTechSimInput *input) {
     return MOTECH_OK;
 }
 
-static int hash_world(void *self, uint64_t *out) {
-    (void)self;
-    *out = 0;
-    return MOTECH_OK;
-}
-
 static int step_move(void *self, MoTechParticipantId participant, const MoTechMoveCmd *cmd,
                      void *state) {
     (void)self;
@@ -36,17 +30,21 @@ static int participant_load(void *self, MoTechParticipantId participant, const v
     return MOTECH_OK;
 }
 
-static int world_save(void *self, void *state) {
-    (void)self;
-    (void)state;
+static int world_save(void *, void *, size_t, size_t *size) {
+    *size = 0;
     return MOTECH_OK;
 }
 
-static int world_load(void *self, const void *state) {
-    (void)self;
-    (void)state;
+static int world_restore(void *, const void *, size_t) {
     return MOTECH_OK;
 }
+
+static int world_hash(void *, uint64_t *out) {
+    *out = 0;
+    return MOTECH_OK;
+}
+
+static MoTechStatePart g_part;
 
 static MoTechSharedRandom *shared_random(void *self) {
     (void)self;
@@ -54,20 +52,22 @@ static MoTechSharedRandom *shared_random(void *self) {
 }
 
 static MoTechSimOps full_ops(void) {
+    g_part = (MoTechStatePart){.name = "world",
+                               .max_bytes = 16,
+                               .save = world_save,
+                               .restore = world_restore,
+                               .hash = world_hash};
     MoTechSimOps ops = {
         .table = MOTECH_TABLE_HEADER(MoTechSimOps),
-        .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_HASH_WORLD |
-                        MOTECH_SIM_CAP_STEP_MOVE | MOTECH_SIM_CAP_PARTICIPANT_STATE |
-                        MOTECH_SIM_CAP_WORLD_STATE | MOTECH_SIM_CAP_SHARED_RANDOM,
+        .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_STEP_MOVE |
+                        MOTECH_SIM_CAP_PARTICIPANT_STATE | MOTECH_SIM_CAP_WORLD_STATE |
+                        MOTECH_SIM_CAP_SHARED_RANDOM,
         .participant_state_bytes = 4,
-        .world_state_bytes = 16,
+        .state = {.parts = &g_part, .count = 1},
         .step_world = step_world,
-        .hash_world = hash_world,
         .step_move = step_move,
         .participant_save = participant_save,
         .participant_load = participant_load,
-        .world_save = world_save,
-        .world_load = world_load,
         .shared_random = shared_random,
     };
     return ops;
@@ -80,15 +80,15 @@ static void test_tiers(void) {
     CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_ROLLBACK), MOTECH_OK);
     CHECK_EQ(motech_sim_ops_check(&ops, 0), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_sim_ops_check(nullptr, MOTECH_SIM_TIER_LOCKSTEP), MOTECH_ERR_INVALID);
-    ops.capabilities &= ~(uint32_t)MOTECH_SIM_CAP_HASH_WORLD;
-    ops.hash_world = nullptr;
+    ops.capabilities &= ~(uint32_t)MOTECH_SIM_CAP_WORLD_STATE;
+    ops.state = (MoTechStateSet){0};
     CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_LOCKSTEP), MOTECH_ERR_UNSUPPORTED);
     CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_PREDICT), MOTECH_OK);
 }
 
 static void test_disagreement(void) {
     MoTechSimOps ops = full_ops();
-    ops.world_load = nullptr;
+    g_part.restore = nullptr;
     CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_PREDICT), MOTECH_ERR_CONTRACT);
     ops = full_ops();
     ops.capabilities &= ~(uint32_t)MOTECH_SIM_CAP_WORLD_STATE;
@@ -97,7 +97,7 @@ static void test_disagreement(void) {
     ops.participant_state_bytes = MOTECH_SIM_PARTICIPANT_STATE_MAX_BYTES + 1;
     CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_PREDICT), MOTECH_ERR_CONTRACT);
     ops = full_ops();
-    ops.world_state_bytes = 0;
+    ops.state.count = 0;
     CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_ROLLBACK), MOTECH_ERR_CONTRACT);
 }
 

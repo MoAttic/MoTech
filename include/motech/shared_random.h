@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/rng.h"
+#include "motech/state.h"
 #include "motech/status.h"
 
 /**
@@ -114,5 +115,11 @@ void motech_shared_random_advance(MoTechSharedRandom *shared);
  */
 [[nodiscard]] int motech_shared_random_read(MoTechSharedRandom *shared, const uint8_t *bytes,
                                             size_t size);
+/**
+ * Makes the part "random" of the tick state.
+ * @behavior Fills a part that saves, restores and hashes the canonical bytes of the record.
+ * @invariant The record outlives the part. A null argument returns MOTECH_ERR_INVALID.
+ */
+[[nodiscard]] int motech_shared_random_state_part(MoTechSharedRandom *shared, MoTechStatePart *out);
 
 #endif

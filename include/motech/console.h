@@ -80,6 +80,25 @@ void motech_console_log(MoTechConsole *console, const char *text);
 int motech_console_register(MoTechConsole *console, const char *name, MoTechCmdFn fn, void *user,
                             const char *help);
 /**
+ * Marks a command as one that changes the simulation.
+ * @behavior Makes every later run of the command ask the deferral first.
+ * @invariant Returns MOTECH_ERR_NOT_FOUND for an unknown name. The mark never goes away.
+ */
+int motech_console_mark_simulation(MoTechConsole *console, const char *name);
+/**
+ * Decides when a simulation command runs.
+ * @behavior Returns 1 to run the statement now, MOTECH_OK when it kept the statement for the next
+ * tick and a negative status to refuse it.
+ * @invariant The text is one whole statement that the console reads back as the same words.
+ */
+typedef int (*MoTechConsoleDeferFn)(void *user, const char *text);
+/**
+ * Sends every simulation command to a callback. A null function ends that.
+ * @behavior Hands the statement of a marked command to the callback before it runs.
+ * @invariant Other commands run at once. The engine owns the deferral of its console.
+ */
+void motech_console_set_deferral(MoTechConsole *console, MoTechConsoleDeferFn fn, void *user);
+/**
  * Removes a command.
  * @behavior Drops the command of the name.
  * @invariant Other commands are not touched.

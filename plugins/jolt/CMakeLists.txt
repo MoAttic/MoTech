@@ -4,7 +4,7 @@
 #
 # Set FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS to a local copy of the pinned engine to build offline.
 cmake_minimum_required(VERSION 3.25)
-project(MoTechJolt VERSION 3.0.0 LANGUAGES C CXX)
+project(MoTechJolt VERSION 4.0.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -25,7 +25,7 @@ endif()
 # A game that already builds the engine has its targets.
 if(NOT TARGET motech_physics)
   if(NOT MOTECH_SOURCE_DIR)
-    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 3.0.")
+    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 4.0.")
   endif()
   set(MOTECH_BUILD_TESTS OFF)
   set(MOTECH_BUILD_GUARD OFF)

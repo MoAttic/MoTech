@@ -7,6 +7,7 @@
 
 #include "conformance_toy.h"
 #include "motech/audio.h"
+#include "motech/conformance_proof.h"
 #include "motech/config.h"
 #include "motech/fs.h"
 #include "motech/pack.h"
@@ -145,6 +146,7 @@ int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
     EXPECT(r, host->log && host->cvar_register && host->cvar_set && host->cmd_register);
     EXPECT(r, host->cmd_exec && host->clock && host->pack_exists && host->pack_read);
     EXPECT(r, host->pack_free && host->query_plugin && host->tick_rate);
+    EXPECT(r, host->cmd_register_simulation && host->tick && host->emit);
 
     const MoTechPluginInfo *info = host->query_plugin(host, MOTECH_PLUGIN_GAMEMOD);
     EXPECT(r, info != nullptr);
@@ -152,7 +154,7 @@ int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
     EXPECT(r, mod != nullptr);
     if (mod) {
         EXPECT(r, mod->init && mod->shutdown && mod->tick && mod->render && mod->on_input);
-        EXPECT(r, mod->reseed != nullptr);
+        EXPECT(r, mod->reseed && mod->state && mod->on_event);
     }
 
     /* deterministic fixed timestep: two steps of time give exactly two ticks */
@@ -900,6 +902,7 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
                                const char *scratch_dir) {
     (void)motech_conformance_console(r, engine);
     (void)motech_conformance_engine(r, engine);
+    (void)motech_conformance_determinism(r, engine);
     (void)motech_conformance_rng(r, engine);
     (void)motech_conformance_pack(r, engine ? motech_engine_fs(engine) : motech_fs_posix(),
                                   scratch_dir);

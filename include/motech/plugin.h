@@ -13,7 +13,7 @@
  */
 
 /* ABI version: major breaks compatibility, minor only adds. */
-#define MOTECH_ABI_MAJOR 3u
+#define MOTECH_ABI_MAJOR 4u
 #define MOTECH_ABI_MINOR 0u
 #define MOTECH_ABI_VERSION ((MOTECH_ABI_MAJOR << 16) | MOTECH_ABI_MINOR)
 #define MOTECH_ABI_VERSION_MAJOR(v) ((uint32_t)(v) >> 16)
@@ -42,7 +42,7 @@ typedef struct MoTechTableHeader {
 /**
  * Checks the size prefix of a table before any other member is read.
  * @behavior Returns MOTECH_OK when the table was built for a compatible ABI and holds at least
- * `required` bytes. The required size is the size of the table in ABI 3.0.
+ * `required` bytes. The required size is the size of the table in ABI 4.0.
  * @invariant A null table returns MOTECH_ERR_INVALID, an incompatible ABI returns
  * MOTECH_ERR_VERSION and a short table returns MOTECH_ERR_CONTRACT. Nothing past the prefix is
  * read.

@@ -71,3 +71,42 @@ int motech_shared_random_read(MoTechSharedRandom *shared, const uint8_t *bytes, 
     shared->authority.state = get_word(bytes + AUTHORITY_OFFSET);
     return MOTECH_OK;
 }
+
+/* ---- the part of the tick state ---- */
+
+/** Saves the canonical bytes of the record. */
+static int save_record(void *self, void *bytes, size_t capacity, size_t *size) {
+    if (capacity < MOTECH_SHARED_RANDOM_BYTES) {
+        return MOTECH_ERR_FULL;
+    }
+    *size = MOTECH_SHARED_RANDOM_BYTES;
+    return motech_shared_random_write(self, bytes);
+}
+
+/** Restores the record from its canonical bytes. */
+static int restore_record(void *self, const void *bytes, size_t size) {
+    return motech_shared_random_read(self, bytes, size);
+}
+
+/** Digests the canonical bytes of the record. */
+static int hash_record(void *self, uint64_t *out) {
+    uint8_t bytes[MOTECH_SHARED_RANDOM_BYTES];
+    int rc = motech_shared_random_write(self, bytes);
+    if (rc == MOTECH_OK) {
+        *out = motech_state_mix(MOTECH_STATE_HASH_START, bytes, sizeof(bytes));
+    }
+    return rc;
+}
+
+int motech_shared_random_state_part(MoTechSharedRandom *shared, MoTechStatePart *out) {
+    if (!shared || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = (MoTechStatePart){.name = "random",
+                             .self = shared,
+                             .max_bytes = MOTECH_SHARED_RANDOM_BYTES,
+                             .save = save_record,
+                             .restore = restore_record,
+                             .hash = hash_record};
+    return MOTECH_OK;
+}

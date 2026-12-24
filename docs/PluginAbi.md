@@ -6,7 +6,7 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 3.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 4.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
@@ -18,7 +18,7 @@ Every table and config record that can grow starts with `MoTechTableHeader table
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.
 - Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
-- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 3.0 member)`, never `sizeof`.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 4.0 member)`, never `sizeof`.
 - A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
 - A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
 
@@ -26,7 +26,7 @@ Every table and config record that can grow starts with `MoTechTableHeader table
 
 A simulation rate is `MoTechTickRate`: `ticks` fixed steps in every `period_ns` nanoseconds. Both are integers, so 60000 ticks in 1001 seconds carries no rounding. A valid rate is from 1 to 1000 ticks per second.
 
-The engine takes the rate in `MoTechEngineConfig.tick_rate`, changes it with `motech_engine_set_tick_rate` and mirrors it into the cvar `engine.tick_rate` as `ticks/period_ns`.
+The engine takes the rate in `MoTechEngineConfig.tick_rate`, changes it with `motech_engine_set_tick_rate` at the top of the next tick and mirrors it into the cvar `engine.tick_rate` as `ticks/period_ns`.
 
 ## Kinds
 
@@ -49,7 +49,11 @@ The engine takes the rate in `MoTechEngineConfig.tick_rate`, changes it with `mo
 
 ## GameMod host table
 
-A GameMod receives a host table with `log`, `cvar_register`, `cvar_set`, `cmd_register`, `cmd_exec`, `clock`, the pack services, `query_plugin` and `tick_rate`.
+A GameMod receives a host table with `log`, `cvar_register`, `cvar_set`, `cmd_register`, `cmd_exec`, `clock`, the pack services, `query_plugin`, `tick_rate`, `cmd_register_simulation`, `tick` and `emit`.
+
+- A command that changes the simulation MUST be registered with `cmd_register_simulation`. A cvar that a tick reads MUST carry `MOTECH_CVAR_SIMULATION`. Both then enter as tick inputs.
+- `clock` serves the picture only. A tick that calls it fails.
+- `emit` sends a tick event out of a tick. The tick, the kind, the entity and the serial name it.
 
 ## GameMod callbacks
 
@@ -58,11 +62,14 @@ A GameMod receives a host table with `log`, `cvar_register`, `cvar_set`, `cmd_re
 - `init` runs once after boot.
 - `tick(fixed_dt)` runs per fixed step.
 - `render(alpha)` runs per frame.
-- `on_input` receives input events.
+- `on_input` receives input events at the top of a tick.
 - `shutdown` runs once at exit.
 - `reseed(seed)` restarts every random sequence of the game from a nonzero seed. It runs at boot after `init` and before the first tick, when `g_rngSeed` changes and on each reset.
 
-A GameMod MUST supply each of those six. Boot refuses a missing one with `MOTECH_ERR_CONTRACT`. Only `reload` and `reconfigure(rate)` are optional.
+- `state(out)` lists the parts of the tick state. `motech_shared_random_state_part`, `motech_input_state_part`, `motech_animation_state_part` and `motech_physics_state_part` make the usual ones.
+- `on_event(event)` gets each new tick event once, after its tick, to play a sound or show a prompt.
+
+A GameMod MUST supply each of those eight. Boot refuses a missing one with `MOTECH_ERR_CONTRACT`. Only `reload`, `reconfigure(rate)` and `on_view_input(event)` are optional. The last one gets every event at once, also while paused, for menus and the own view angle.
 
 ## External plugins
 

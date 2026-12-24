@@ -139,3 +139,90 @@ int motech_blend_validate(const MoTechBlendLayer *layers, size_t layer_count, si
     }
     return MOTECH_OK;
 }
+
+/* ---- the part of the tick state ---- */
+
+constexpr size_t WORD = sizeof(uint32_t);
+static_assert(sizeof(MoTechClipCursor) % sizeof(uint32_t) == 0 &&
+              sizeof(float) == sizeof(uint32_t));
+static_assert(sizeof(MoTechTransform) % sizeof(uint32_t) == 0);
+
+/** The words of all cursors, which come before those of the pose. */
+static size_t cursor_words(const MoTechAnimationState *state) {
+    return state->cursor_count * (sizeof(MoTechClipCursor) / WORD);
+}
+
+/** The words of the whole part. */
+static size_t state_words(const MoTechAnimationState *state) {
+    return cursor_words(state) + state->joint_count * (sizeof(MoTechTransform) / WORD);
+}
+
+/** The place of a word in the arrays of the game. */
+static uint8_t *word_place(const MoTechAnimationState *state, size_t index) {
+    void *cursors = state->cursors;
+    void *pose = state->pose;
+    const size_t first = cursor_words(state);
+    return index < first ? (uint8_t *)cursors + index * WORD
+                         : (uint8_t *)pose + (index - first) * WORD;
+}
+
+/** Saves every word with its lowest byte first. */
+static int save_animation(void *self, void *bytes, size_t capacity, size_t *size) {
+    const MoTechAnimationState *state = self;
+    const size_t words = state_words(state);
+    if (words * WORD > capacity) {
+        return MOTECH_ERR_FULL;
+    }
+    uint8_t *out = bytes;
+    for (size_t i = 0; i < words; i++) {
+        uint32_t word = 0;
+        memcpy(&word, word_place(state, i), WORD);
+        motech_state_put_u32(out + i * WORD, word);
+    }
+    *size = words * WORD;
+    return MOTECH_OK;
+}
+
+/** Restores every word. */
+static int restore_animation(void *self, const void *bytes, size_t size) {
+    const MoTechAnimationState *state = self;
+    const size_t words = state_words(state);
+    if (words * WORD != size) {
+        return MOTECH_ERR_FORMAT;
+    }
+    const uint8_t *in = bytes;
+    for (size_t i = 0; i < words; i++) {
+        const uint32_t word = motech_state_get_u32(in + i * WORD);
+        memcpy(word_place(state, i), &word, WORD);
+    }
+    return MOTECH_OK;
+}
+
+/** Digests every word in its saved form. */
+static int hash_animation(void *self, uint64_t *out) {
+    const MoTechAnimationState *state = self;
+    uint64_t hash = MOTECH_STATE_HASH_START;
+    for (size_t i = 0; i < state_words(state); i++) {
+        uint32_t word = 0;
+        uint8_t text[sizeof(word)];
+        memcpy(&word, word_place(state, i), WORD);
+        motech_state_put_u32(text, word);
+        hash = motech_state_mix(hash, text, sizeof(text));
+    }
+    *out = hash;
+    return MOTECH_OK;
+}
+
+int motech_animation_state_part(MoTechAnimationState *state, MoTechStatePart *out) {
+    if (!state || !out || (state->cursor_count > 0 && !state->cursors) ||
+        (state->joint_count > 0 && !state->pose) || state_words(state) == 0) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = (MoTechStatePart){.name = "animation",
+                             .self = state,
+                             .max_bytes = state_words(state) * WORD,
+                             .save = save_animation,
+                             .restore = restore_animation,
+                             .hash = hash_animation};
+    return MOTECH_OK;
+}

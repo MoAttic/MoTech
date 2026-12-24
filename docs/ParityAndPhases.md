@@ -9,9 +9,9 @@ A native build refactored on MoTech MUST behave like the build it replaces. This
 The same scenario MUST play the same way on every run. Without that, a difference between two builds cannot be told apart from chance.
 
 - The cvar `g_rngSeed` is an unsigned 64 bit decimal number. Any other text is refused.
-- At 0, the default, the run uses a seed drawn from boot entropy. Boot logs it as `rng seed N`. Set `g_rngSeed` to N to replay that run.
+- At 0, the default, the run uses a seed drawn once from boot entropy. Boot logs it as `rng seed N`, `engine.boot_seed` shows it and the saved state holds it. Set `g_rngSeed` to N to replay that run.
 - Any other value pins a deterministic replay. Set it in the console. MoTech saves it in `config.cfg`. A game that keeps a `settings.json` forwards its value to the cvar through the host `cvar_set`.
-- The GameMod `reseed` hook is mandatory. It restarts every random sequence, Shared and Local, from the seed. It runs at boot, when `g_rngSeed` changes and on each reset.
+- The GameMod `reseed` hook is mandatory. It restarts every random sequence, Shared and Local, from the seed. It runs at boot, when `g_rngSeed` changes and on each reset. A change and a reset are tick inputs, so they apply at the top of the next tick.
 - At each scenario start the game or demo script runs `rng_reset`, or calls `motech_engine_reset_rng`.
 
 ### Generator
@@ -43,7 +43,7 @@ A Local sequence is never saved with the match. Local code MUST NOT include `mot
 
 The seed alone is not enough. A scenario also needs the same content packs, config, save fixture, fixed rate and input sequence. The clock and uninitialized memory MUST NOT feed the simulation.
 
-`motech_conformance_rng` proves the engine contract. See [GameModConformance](GameModConformance). It cannot see inside a game. Each game proves its own repro by running one scenario twice with one seed and comparing the results.
+`motech_conformance_rng` proves the engine contract. See [GameModConformance](GameModConformance). It cannot see inside a game. Each game proves its own repro with `motech_conformance_proof`.
 
 ## Side by side evidence
 

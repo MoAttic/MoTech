@@ -25,7 +25,8 @@ typedef struct MoTechRollbackSlot {
     uint64_t repeated; /* stand ins of the step */
     uint64_t saved;    /* participants with a predicted state */
     uint64_t hash;
-    bool dirty; /* a guess of this stepped tick was wrong */
+    size_t world_bytes; /* the size of the world saved before the tick */
+    bool dirty;         /* a guess of this stepped tick was wrong */
     MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX];
 } MoTechRollbackSlot;
 

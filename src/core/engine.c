@@ -2,6 +2,7 @@
  * The default simulation rate below is the one declared rate constant of the engine. */
 #include "motech/engine.h"
 
+#include <float.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
@@ -9,6 +10,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "engine_internal.h"
 #include "motech/pack.h"
 
 /* The default rate: DEFAULT_TICKS fixed steps in every second. */
@@ -25,25 +27,6 @@ constexpr size_t RATE_TEXT_BYTES = 48;
 constexpr unsigned SEED_WORD_BITS = 32;
 constexpr size_t SEED_LOG_BYTES = 48;
 
-struct MoTechEngine {
-    MoTechEngineConfig cfg;
-    MoTechHost host;
-    MoTechPluginRegistry *plugins;
-    MoTechCvarRegistry *cvars;
-    MoTechConsole *console;
-    MoTechConfig *config;
-    uint64_t elapsed_ns;   /* simulated time since the tick origin */
-    double sub_ns;         /* the part of a nanosecond not yet in elapsed_ns */
-    uint64_t origin_steps; /* ticks consumed since the tick origin */
-    double last_time;
-    bool have_time;
-    uint64_t ticks;
-    uint64_t boot_seed; /* entropy drawn at creation, used while g_rngSeed is 0 */
-    bool booted;
-    const MoTechGameModApi *mod;
-    char error[160];
-};
-
 /** Reads the monotonic clock, which a change of the wall clock never moves. */
 static double system_clock(void *user) {
     (void)user;
@@ -54,15 +37,18 @@ static double system_clock(void *user) {
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
-/** No portable entropy device exists in ISO C: mix the wall clock with an address. */
-static uint64_t system_entropy(void *user) {
+/** Folds the time of one clock into 64 bits. */
+static uint64_t clock_bits(clockid_t clock) {
     struct timespec ts = {0, 0};
-    (void)clock_gettime(CLOCK_REALTIME, &ts);
+    (void)clock_gettime(clock, &ts);
+    return (uint64_t)ts.tv_sec ^ ((uint64_t)ts.tv_nsec << SEED_WORD_BITS);
+}
+
+/** No portable entropy device exists in ISO C: mix the wall clock with the time since start. */
+static uint64_t system_entropy(void *user) {
+    (void)user;
     MoTechRng mixer;
-    motech_rng_seed(&mixer,
-                    (uint64_t)ts.tv_sec ^ ((uint64_t)ts.tv_nsec << SEED_WORD_BITS) ^
-                        (uint64_t)(uintptr_t)user,
-                    0);
+    motech_rng_seed(&mixer, clock_bits(CLOCK_REALTIME), clock_bits(CLOCK_MONOTONIC));
     uint64_t high = motech_rng_next_u32(&mixer);
     uint64_t low = motech_rng_next_u32(&mixer);
     return (high << SEED_WORD_BITS) | low;
@@ -102,13 +88,31 @@ static int host_cmd_register(const MoTechHost *host, const char *name, MoTechCmd
     return motech_console_register(self_of(host)->console, name, fn, user, help);
 }
 
+/** Registers a command that only runs inside a tick. */
+static int host_cmd_register_simulation(const MoTechHost *host, const char *name, MoTechCmdFn fn,
+                                        void *user, const char *help) {
+    MoTechConsole *console = self_of(host)->console;
+    int rc = motech_console_register(console, name, fn, user, help);
+    return rc == MOTECH_OK ? motech_console_mark_simulation(console, name) : rc;
+}
+
 static int host_cmd_exec(const MoTechHost *host, const char *line) {
     return motech_console_exec(self_of(host)->console, line);
 }
 
+/** Reads the clock for the picture. Inside a tick it fails the tick and gives no time. */
 static double host_clock(const MoTechHost *host) {
     MoTechEngine *e = self_of(host);
+    if (e->in_tick) {
+        e->fault = MOTECH_ERR_CONTRACT;
+        return (double)NAN;
+    }
     return e->cfg.clock(e->cfg.clock_user);
+}
+
+/** The number of the running tick, or of the next one. */
+static uint64_t host_tick(const MoTechHost *host) {
+    return self_of(host)->ticks;
 }
 
 static const MoTechPackApi *pack_api(const MoTechHost *host) {
@@ -283,9 +287,20 @@ static void start_rng(MoTechEngine *e) {
     e->mod->reseed(e->mod->self, seed);
 }
 
+int motech_engine_show_boot_seed(MoTechEngine *e, uint64_t seed) {
+    char text[SEED_LOG_BYTES];
+    (void)snprintf(text, sizeof(text), "%" PRIu64, seed);
+    e->boot_seed = seed;
+    return motech_cvar_set_force(e->cvars, MOTECH_CVAR_ENGINE_BOOT_SEED, text);
+}
+
 int motech_engine_reset_rng(MoTechEngine *e) {
     if (!e || !e->booted) {
         return MOTECH_ERR_INVALID;
+    }
+    int rc = motech_tick_defer_command(e, RNG_RESET_COMMAND);
+    if (rc != 1) {
+        return rc;
     }
     e->mod->reseed(e->mod->self, motech_engine_rng_seed(e));
     return MOTECH_OK;
@@ -298,13 +313,13 @@ static bool seed_validate(void *user, const char *value) {
     return motech_rng_parse_seed(value, &seed) == MOTECH_OK;
 }
 
-/** Reseeds a booted game at once when g_rngSeed changes. */
+/** Reseeds a booted game when g_rngSeed changes. A restore brings the numbers back itself. */
 static void seed_changed(void *user, const MoTechCvar *cvar, const char *old_value) {
     (void)cvar;
     (void)old_value;
     MoTechEngine *e = (MoTechEngine *)user;
-    if (e->booted) {
-        e->mod->reseed(e->mod->self, motech_engine_rng_seed(e));
+    if (e->booted && !e->restoring) {
+        start_rng(e);
     }
 }
 
@@ -321,20 +336,24 @@ static void cmd_rng_reset(MoTechConsole *con, void *user, int argc, const char *
 /** Registers the seed cvar and the reset command of the deterministic RNG contract. */
 static bool register_rng_seed(MoTechEngine *e) {
     return motech_cvar_register(e->cvars, MOTECH_CVAR_G_RNGSEED, RNG_SEED_DEFAULT,
-                                MOTECH_CVAR_ARCHIVE) != nullptr &&
+                                MOTECH_CVAR_ARCHIVE | MOTECH_CVAR_SIMULATION) != nullptr &&
+           motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_BOOT_SEED, RNG_SEED_DEFAULT,
+                                MOTECH_CVAR_READONLY) != nullptr &&
            motech_cvar_set_validator(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_validate, nullptr) ==
                MOTECH_OK &&
            motech_cvar_observe(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_changed, e) == MOTECH_OK &&
            motech_console_register(e->console, RNG_RESET_COMMAND, cmd_rng_reset, e,
                                    "rng_reset restarts the game random sequences from g_rngSeed") ==
-               MOTECH_OK;
+               MOTECH_OK &&
+           motech_console_mark_simulation(e->console, RNG_RESET_COMMAND) == MOTECH_OK;
 }
 
 /** Registers the live tick rate cvar: a set to it retimes the loop at once. */
 static bool register_tick_rate(MoTechEngine *e) {
     char text[RATE_TEXT_BYTES];
     format_rate(e->cfg.tick_rate, text);
-    return motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text, 0) != nullptr &&
+    return motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text,
+                                MOTECH_CVAR_SIMULATION) != nullptr &&
            motech_cvar_set_validator(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, rate_validate,
                                      nullptr) == MOTECH_OK &&
            motech_cvar_observe(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, retime_loop, e) == MOTECH_OK;
@@ -374,7 +393,6 @@ static void apply_defaults(MoTechEngine *e) {
     }
     if (!e->cfg.entropy) {
         e->cfg.entropy = system_entropy;
-        e->cfg.entropy_user = e;
     }
 }
 
@@ -393,6 +411,15 @@ static void wire_host(MoTechEngine *e) {
     e->host.pack_free = host_pack_free;
     e->host.query_plugin = host_query_plugin;
     e->host.tick_rate = host_tick_rate;
+    e->host.cmd_register_simulation = host_cmd_register_simulation;
+    e->host.tick = host_tick;
+    e->host.emit = motech_tick_emit;
+}
+
+/** Sends every change to the simulation through the inputs of the next tick. */
+static void wire_deferral(MoTechEngine *e) {
+    motech_cvar_set_deferral(e->cvars, motech_tick_defer_cvar, e);
+    motech_console_set_deferral(e->console, motech_tick_defer_command, e);
 }
 
 MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
@@ -407,13 +434,17 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
         e->cfg = *config;
     }
     apply_defaults(e);
-    uint64_t entropy = e->cfg.entropy(e->cfg.entropy_user);
-    e->boot_seed = entropy != 0 ? entropy : 1; /* 0 is reserved for "draw entropy" */
     e->plugins = motech_plugin_registry_create();
     e->cvars = motech_cvar_registry_create();
     e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
     if (!e->plugins || !e->cvars || !e->console || !register_tick_rate(e) ||
-        !register_rng_seed(e)) {
+        !register_rng_seed(e) || !motech_tick_register_commands(e)) {
+        motech_engine_destroy(e);
+        return nullptr;
+    }
+    /* the one draw from outside, where 0 is reserved for "draw entropy" */
+    uint64_t entropy = e->cfg.entropy(e->cfg.entropy_user);
+    if (motech_engine_show_boot_seed(e, entropy != 0 ? entropy : 1) != MOTECH_OK) {
         motech_engine_destroy(e);
         return nullptr;
     }
@@ -426,6 +457,7 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     }
     motech_config_set_fs(e->config, e->cfg.fs);
     wire_host(e);
+    wire_deferral(e);
     return e;
 }
 
@@ -475,12 +507,17 @@ static int refuse(MoTechEngine *e, int status, const char *what) {
     return status;
 }
 
+/** True when the services that belong to a tick are wired. */
+static bool tick_services_complete(const MoTechHost *h) {
+    return h->tick_rate && h->cmd_register_simulation && h->tick && h->emit;
+}
+
 /* Every host service a plugin may call must be wired. */
 static bool host_complete(const MoTechHost *h) {
     return h->table.abi_version == MOTECH_ABI_VERSION && h->table.struct_size == sizeof(*h) &&
            h->engine && h->log && h->cvar_register && h->cvar_set && h->cmd_register &&
            h->cmd_exec && h->clock && h->pack_exists && h->pack_read && h->pack_free &&
-           h->query_plugin && h->tick_rate;
+           h->query_plugin && tick_services_complete(h);
 }
 
 /** Refuses a boot when a part of the engine itself is missing. */
@@ -503,6 +540,17 @@ static int check_core(MoTechEngine *e) {
     return MOTECH_OK;
 }
 
+/** Names the first callback of the tick state that a GameMod leaves out, or nullptr. */
+static const char *missing_state_callback(const MoTechGameModApi *mod) {
+    if (!mod->reseed) {
+        return "GameMod callback reseed is missing";
+    }
+    if (!mod->state) {
+        return "GameMod callback state is missing";
+    }
+    return mod->on_event ? nullptr : "GameMod callback on_event is missing";
+}
+
 /** Names the first mandatory callback a GameMod leaves out, or nullptr. */
 static const char *missing_callback(const MoTechGameModApi *mod) {
     if (!mod->init) {
@@ -520,12 +568,12 @@ static const char *missing_callback(const MoTechGameModApi *mod) {
     if (!mod->on_input) {
         return "GameMod callback on_input is missing";
     }
-    return mod->reseed ? nullptr : "GameMod callback reseed is missing";
+    return missing_state_callback(mod);
 }
 
 /** Checks the sizes of the GameMod table before any callback of it is read. */
 static int check_gamemod(MoTechEngine *e, const MoTechPluginInfo *info) {
-    size_t required = MOTECH_TABLE_BYTES_THROUGH(MoTechGameModApi, reseed);
+    size_t required = MOTECH_TABLE_BYTES_THROUGH(MoTechGameModApi, on_event);
     if (info->api_size < required) {
         return refuse(e, MOTECH_ERR_CONTRACT, "GameMod api_size is short");
     }
@@ -562,6 +610,30 @@ static int load_saved_config(MoTechEngine *e) {
     return MOTECH_OK;
 }
 
+/** Starts the loop of a GameMod whose init passed, or refuses its state parts. */
+static int start_game(MoTechEngine *e, const MoTechGameModApi *mod) {
+    e->mod = mod;
+    MoTechStateSet set;
+    int rc = motech_tick_collect_state(e, &set);
+    if (rc != MOTECH_OK) {
+        mod->shutdown(mod->self);
+        e->mod = nullptr;
+        return refuse(e, rc, "the state parts of the GameMod are bad");
+    }
+    e->booted = true;
+    e->paused = false;
+    e->elapsed_ns = 0;
+    e->sub_ns = 0.0;
+    e->origin_steps = 0;
+    e->ticks = 0;
+    e->have_time = false;
+    e->queued = 0;
+    e->pending = 0;
+    motech_engine_forget_events(e);
+    start_rng(e);
+    return MOTECH_OK;
+}
+
 int motech_engine_boot(MoTechEngine *e) {
     if (!e) {
         return MOTECH_ERR_INVALID;
@@ -591,15 +663,7 @@ int motech_engine_boot(MoTechEngine *e) {
     if (rc != MOTECH_OK) {
         return refuse(e, rc, "GameMod init failed");
     }
-    e->mod = mod;
-    e->booted = true;
-    e->elapsed_ns = 0;
-    e->sub_ns = 0.0;
-    e->origin_steps = 0;
-    e->ticks = 0;
-    e->have_time = false;
-    start_rng(e);
-    return MOTECH_OK;
+    return start_game(e, mod);
 }
 
 const char *motech_engine_contract_error(const MoTechEngine *e) {
@@ -623,7 +687,8 @@ static void hold_time(MoTechEngine *e, double dt) {
     e->sub_ns = held - whole;
 }
 
-/** Runs the ticks that are due. Past the step cap the surplus time is dropped. */
+/** Runs the ticks that are due. Past the step cap the surplus time is dropped. A tick that fails
+ * ends the run with its status. */
 static int run_due_ticks(MoTechEngine *e) {
     uint32_t steps = 0;
     while (e->elapsed_ns + SLACK_NS >= tick_start(e, e->origin_steps + 1)) {
@@ -634,22 +699,27 @@ static int run_due_ticks(MoTechEngine *e) {
         }
         /* consumed before the callback, so a rate change inside it keeps the right alpha */
         e->origin_steps++;
-        e->mod->tick(e->mod->self, motech_engine_fixed_dt(e));
-        e->ticks++;
+        int rc = motech_tick_run_queued(e);
+        if (rc != MOTECH_OK) {
+            return rc;
+        }
         steps++;
     }
     return (int)steps;
 }
 
 int motech_engine_advance(MoTechEngine *e, double dt) {
-    if (!e || !e->booted) {
+    if (!e || !e->booted || e->in_tick || !(dt >= 0.0) || dt > DBL_MAX) {
         return MOTECH_ERR_INVALID;
     }
-    if (!(dt >= 0.0) || isinf(dt)) {
-        return MOTECH_ERR_INVALID;
+    int steps = 0;
+    if (!e->paused) {
+        hold_time(e, dt);
+        steps = run_due_ticks(e);
     }
-    hold_time(e, dt);
-    int steps = run_due_ticks(e);
+    if (steps < 0) {
+        return steps;
+    }
     e->mod->render(e->mod->self, motech_engine_alpha(e));
     return steps;
 }
@@ -665,6 +735,14 @@ int motech_engine_frame(MoTechEngine *e) {
     return motech_engine_advance(e, dt < 0.0 ? 0.0 : dt);
 }
 
+/** Hands an event to the picture now and to the simulation in the next tick. */
+static void pass_event(MoTechEngine *e, const MoTechInputEvent *event) {
+    if (e->mod->on_view_input) {
+        e->mod->on_view_input(e->mod->self, event);
+    }
+    (void)motech_tick_queue_event(e, event); /* the caller left room for one input */
+}
+
 int motech_engine_pump_input(MoTechEngine *e) {
     if (!e || !e->booted) {
         return MOTECH_ERR_INVALID;
@@ -676,10 +754,10 @@ int motech_engine_pump_input(MoTechEngine *e) {
     const MoTechInputApi *api = (const MoTechInputApi *)info->api;
     MoTechInputEvent event;
     int count = 0;
-    while (api->poll && api->poll(api->self, &event) == 1) {
+    while (api->poll && e->queued < MOTECH_TICK_INPUTS_MAX && api->poll(api->self, &event) == 1) {
         if (!motech_console_handle_input(e->console, &event) &&
             !motech_config_handle_input(e->config, &event)) {
-            e->mod->on_input(e->mod->self, &event);
+            pass_event(e, &event);
         }
         count++;
     }

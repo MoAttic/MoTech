@@ -13,12 +13,15 @@
 
 /**
  * Cvar behavior flags.
- * @behavior Selects whether the host saves a cvar and whether an ordinary set is refused.
+ * @behavior Selects whether the host saves a cvar, whether an ordinary set is refused and whether
+ * the simulation reads the value.
  * @invariant Each flag is one distinct bit, so flags combine with bitwise or.
  */
 typedef enum MoTechCvarFlags : uint32_t {
-    MOTECH_CVAR_ARCHIVE = 1u << 0, /* meant to be saved by the host */
-    MOTECH_CVAR_READONLY = 1u << 1 /* ordinary set is refused */
+    MOTECH_CVAR_ARCHIVE = 1u << 0,  /* meant to be saved by the host */
+    MOTECH_CVAR_READONLY = 1u << 1, /* ordinary set is refused */
+    /* A tick reads the value, so a change is a tick input and the value is tick state. */
+    MOTECH_CVAR_SIMULATION = 1u << 2
 } MoTechCvarFlags;
 
 /**
@@ -118,6 +121,21 @@ int motech_cvar_reset(MoTechCvarRegistry *registry, const char *name);
  * @invariant The value is not changed.
  */
 void motech_cvar_clear_modified(MoTechCvarRegistry *registry, const char *name);
+
+/**
+ * Decides when a change to a simulation cvar applies.
+ * @behavior Returns 1 to apply the change now, MOTECH_OK when it kept the change for the next tick
+ * and a negative status to refuse it.
+ * @invariant The callback runs after the flags and the validator let the value pass.
+ */
+typedef int (*MoTechCvarDeferFn)(void *user, const char *name, const char *value);
+/**
+ * Sends every change of a MOTECH_CVAR_SIMULATION cvar to a callback. A null function ends that.
+ * @behavior Makes every set, forced set and reset of such a cvar ask the callback first.
+ * @invariant A change that was kept leaves the value as it is until the owner of the callback sets
+ * it. The engine owns the deferral of its registry.
+ */
+void motech_cvar_set_deferral(MoTechCvarRegistry *registry, MoTechCvarDeferFn fn, void *user);
 
 /**
  * Counts cvars.

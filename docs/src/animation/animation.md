@@ -3,7 +3,7 @@
 
 # animation
 
-The Animation plugin contract: skeletons, clips, layered blending, model matrices and inverse kinematics over plain pose arrays. A game samples at the time of a tick for the match and at the time of the picture for the eye. A pose array MUST hold one entry for each joint of its skeleton.
+The Animation plugin contract: skeletons, clips, layered blending, model matrices and inverse kinematics over plain pose arrays. A game samples at the time of a tick for the match and at the time of the picture for the eye. A pose array MUST hold one entry for each joint of its skeleton. The cursors and the pose of a match are a part of its tick state.
 
 - Module: `animation`
 - Header: `include/motech/animation.h`
@@ -23,6 +23,8 @@ The Animation plugin contract: skeletons, clips, layered blending, model matrice
 - `MoTechAimIk`: Names the joint, and the target and the pole in model space. The forward axis, the up axis and the start point of the aim are in the space of the joint.
 - `MoTechAnimationCaps`: `EQUAL_BITS` gives equal bits on every processor for sample, blend and model_matrices, so a pose can start a ragdoll of the saved match. `IK` adds the two solvers.
 - `MoTechAnimationApi`: sample writes the local pose of a clip at a time from 0 to its length. blend writes the weighted mix of layers over the rest pose. model_matrices writes one column major 4x4 matrix for each joint. two_bone_ik and aim_ik correct a local pose in place and return 1 when the target was reached. They return 0 when it was out of reach or the weight is below 1.
+- `MoTechClipCursor`: Names the clip, its time, its weight and whether it is an additive layer.
+- `MoTechAnimationState`: Views the cursors and the pose that the last tick sampled from them.
 
 ## Functions
 
@@ -31,6 +33,7 @@ The Animation plugin contract: skeletons, clips, layered blending, model matrice
 - `motech_clip_validate`: Checks the length, the track count and that the keys of each track rise in time.
 - `motech_blend_validate`: Checks the layer count, every pose pointer and every weight.
 - `motech_transforms_valid`: Returns true when every place is finite and every rotation has unit length.
+- `motech_animation_state_part`: Fills a part that saves, restores and hashes every cursor and every joint.
 
 ---
 
@@ -41,5 +44,7 @@ The Animation plugin contract: skeletons, clips, layered blending, model matrice
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [plugin](../core/plugin.md)
+  - [state](../core/state.md)
 - Used By:
   - [conformance](../core/conformance.md)
+  - [conformance_proof](../core/conformance_proof.md)

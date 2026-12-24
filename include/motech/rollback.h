@@ -37,7 +37,7 @@
  * @invariant history_ticks is from 2 to its maximum. resim_ticks is from 1 to its maximum and below
  * history_ticks for ROLLBACK and is 0 for every other tier. lag_ticks and lag_cap_us are both 0
  * exactly when `lag` is nullptr, and `lag` is nullptr unless the tier is PREDICT with authority.
- * The tables are copied and their `self` outlives the ring.
+ * The tables are copied. Their `self` and their state parts outlive the ring.
  */
 typedef struct MoTechRollbackConfig {
     MoTechTableHeader table;
@@ -172,7 +172,7 @@ typedef struct MoTechCorrection {
                                              MoTechCorrection *out);
 /**
  * The state hash of a tick, in LOCKSTEP and ROLLBACK.
- * @behavior Writes the hash_world result after a stepped and confirmed tick.
+ * @behavior Writes the total of motech_state_hash after a stepped and confirmed tick.
  * @invariant A tick that is not confirmed or left the ring returns MOTECH_ERR_NOT_FOUND. PREDICT
  * returns MOTECH_ERR_UNSUPPORTED.
  */

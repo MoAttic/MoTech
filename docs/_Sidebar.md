@@ -35,6 +35,8 @@
     * [conformance_netplay](src/core/conformance_netplay.md)
     * [conformance_participant](src/core/conformance_participant.md)
     * [conformance_physics](src/core/conformance_physics.md)
+    * [conformance_proof](src/core/conformance_proof.md)
+    * [conformance_proof_game](src/core/conformance_proof_game.md)
     * [conformance_rng](src/core/conformance_rng.md)
     * [conformance_rollback](src/core/conformance_rollback.md)
     * [conformance_session](src/core/conformance_session.md)
@@ -49,6 +51,8 @@
     * [plugin](src/core/plugin.md)
     * [rng](src/core/rng.md)
     * [shared_random](src/core/shared_random.md)
+    * [state](src/core/state.md)
+    * [tick](src/core/tick.md)
   * cursor
     * [cursor](src/cursor/cursor.md)
   * gpu
@@ -79,6 +83,7 @@
     * [replay](src/participant/replay.md)
   * physics
     * [physics](src/physics/physics.md)
+    * [physics_state](src/physics/physics_state.md)
   * pointer
     * [pointer](src/pointer/pointer.md)
   * prompt

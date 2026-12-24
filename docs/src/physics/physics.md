@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../participant/replay.md) | [Up](../../Home.md) | [Next](../pointer/pointer.md)
+[Prev](../participant/replay.md) | [Up](../../Home.md) | [Next](physics_state.md)
 
 # physics
 
@@ -15,6 +15,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 - `MoTechMotion`: `FIXED` never moves, `MOVED` follows body_move and pushes others, and `FREE` obeys forces.
 - `MoTechBodyDesc`: Holds the shape, the motion, the start state, the surface and the collision bits.
 - `MoTechBodyState`: Reports the pose, the velocity, the spin and whether the body sleeps.
+- `MoTechBodyMatter`: Holds the mass and the surface values of a body, with the meaning of MoTechBodyDesc.
 - `MoTechRay`: Starts at the origin and reaches max_distance along a unit direction.
 - `MoTechRayHit`: Names the body hit, its ragdoll and joint, the level surface, the distance, the point and the outward normal.
 - `MoTechOverlap`: Names the deepest `FIXED` or `MOVED` body, the depth and the unit way out.
@@ -26,7 +27,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 - `MoTechPhysicsConfig`: Sets the gravity, the exact rate, the limits of bodies, speeds and state size, and when a body falls asleep.
 - `MoTechPhysicsCaps`: SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor. POSE_DRIVE pulls ragdolls towards a pose. LEVEL_MESH simulates level meshes.
 - `MoTechPhysicsWorld`: Holds bodies, ragdolls and meshes that never touch those of another world.
-- `MoTechPhysicsApi`: step runs one tick of the configured rate. body_move brings a `MOVED` body to a pose during the next step. body_impulse pushes at a world point, or at the center for a null point. raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of every bone. state_save writes the bodies, the joints, the contacts and what it takes to build them again. state_restore removes what did not exist then and brings back what did, under the same ids.
+- `MoTechPhysicsApi`: step runs one tick of the configured rate. body_move brings a `MOVED` body to a pose during the next step. body_impulse pushes at a world point, or at the center for a null point. raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of every bone. state_save writes the bodies with their mask and matter, the joints, the drives, the contacts and what it takes to build them again. state_restore removes what did not exist then and brings back what did, under the same ids. state_hash digests all of it but the contacts.
 - `MoTechRagdollEntry`: Gives the world pose of every bone one tick apart, and the exact rate.
 
 ## Functions
@@ -51,3 +52,5 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
   - [plugin](../core/plugin.md)
 - Used By:
   - [conformance](../core/conformance.md)
+  - [conformance_proof](../core/conformance_proof.md)
+  - [physics_state](physics_state.md)

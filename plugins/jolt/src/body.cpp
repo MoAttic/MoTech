@@ -131,6 +131,31 @@ int body_set_mask(MoTechPhysicsWorld *world, MoTechBodyId id, uint16_t mask) {
     return MOTECH_OK;
 }
 
+int body_set_matter(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyMatter *matter) {
+    BodySlot *slot = find_slot(world->bodies, id);
+    if (slot == nullptr) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (matter == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechBodyDesc next = slot->desc;
+    next.mass = matter->mass;
+    next.friction = matter->friction;
+    next.bounce = matter->bounce;
+    next.damping = matter->damping;
+    next.spin_damping = matter->spin_damping;
+    if (motech_body_validate(&next) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (slot->ragdoll != 0 && next.mass != slot->desc.mass) {
+        return MOTECH_ERR_READONLY;
+    }
+    slot->desc = next;
+    apply_matter(*world, index_of(id));
+    return MOTECH_OK;
+}
+
 int body_move(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechPose *pose) {
     BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr) {
@@ -310,6 +335,27 @@ bool build_body(MoTechPhysicsWorld &world, uint32_t index, bool awake) {
     return true;
 }
 
+void apply_matter(MoTechPhysicsWorld &world, uint32_t index) {
+    const BodySlot &slot = world.bodies[index];
+    JPH::Body *body = world.system.GetBodyLockInterfaceNoLock().TryGetBody(
+        engine_id(index, slot.generation));
+    if (body == nullptr) {
+        return;
+    }
+    body->SetFriction(slot.desc.friction);
+    body->SetRestitution(slot.desc.bounce);
+    if (slot.desc.motion != MOTECH_MOTION_FREE) {
+        return;
+    }
+    JPH::MotionProperties *motion = body->GetMotionProperties();
+    motion->SetLinearDamping(slot.desc.damping);
+    motion->SetAngularDamping(slot.desc.spin_damping);
+    if (slot.ragdoll == 0) {
+        const JPH::BodyCreationSettings fresh = body_settings(world, slot.desc, body->GetShape());
+        motion->SetMassProperties(motion->GetAllowedDOFs(), fresh.GetMassProperties());
+    }
+}
+
 void drop_body(MoTechPhysicsWorld &world, uint32_t index) {
     const BodySlot &slot = world.bodies[index];
     const JPH::BodyID id = engine_id(index, slot.generation);
@@ -338,6 +384,7 @@ void fill_body_calls(MoTechPhysicsApi &api) {
     api.body_state = body_state;
     api.body_set_state = body_set_state;
     api.body_set_mask = body_set_mask;
+    api.body_set_matter = body_set_matter;
     api.body_move = body_move;
     api.body_impulse = body_impulse;
     api.mesh_create = mesh_create;

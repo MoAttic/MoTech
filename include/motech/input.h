@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/state.h"
 #include "motech/status.h"
 
 /**
@@ -207,5 +208,12 @@ bool motech_input_action_released(const MoTechInputMap *map, int action);
  * @invariant The value is within -1..1 when the axis clamps to the unit.
  */
 float motech_input_axis_value(const MoTechInputMap *map, int axis);
+/**
+ * Makes the part "input" of the tick state from a map that a tick reads.
+ * @behavior Fills a part that saves, restores and hashes every value and every binding.
+ * @invariant The map outlives the part and has all its actions and axes. A restore into a map with
+ * another number of them returns MOTECH_ERR_FORMAT. A null argument returns MOTECH_ERR_INVALID.
+ */
+[[nodiscard]] int motech_input_state_part(MoTechInputMap *map, MoTechStatePart *out);
 
 #endif

@@ -67,16 +67,16 @@ else()
   set(MOTECH_EXACT_FLOATS -ffp-contract=off)
 endif()
 
+# The plugin ABI, the table prefix, the tick rate and the tick state, which every module may use.
+motech_library(motech_contracts src/core/plugin.c src/core/state.c)
+
 # The generator and the shared record draw the same bits on every processor.
 motech_library(motech_rng src/core/rng.c src/core/shared_random.c)
-target_link_libraries(motech_rng PUBLIC m)
+target_link_libraries(motech_rng PUBLIC m motech_contracts)
 target_compile_options(motech_rng PRIVATE ${MOTECH_EXACT_FLOATS})
 
-# The plugin ABI, the table prefix and the tick rate, which every module may use.
-motech_library(motech_contracts src/core/plugin.c)
-
 motech_library(motech_core src/core/cvar.c src/core/console.c src/core/engine.c
-               src/core/config.c src/core/fs.c)
+               src/core/tick.c src/core/config.c src/core/fs.c)
 target_link_libraries(motech_core PUBLIC m motech_rng motech_contracts)
 set(MOTECH_MODULES motech_rng motech_contracts motech_core)
 
@@ -132,11 +132,11 @@ if(MOTECH_BUILD_AUDIO)
 endif()
 if(MOTECH_BUILD_INPUT)
   motech_library(motech_input src/input/input.c)
-  target_link_libraries(motech_input PUBLIC m)
+  target_link_libraries(motech_input PUBLIC m motech_contracts)
   list(APPEND MOTECH_MODULES motech_input)
 endif()
 if(MOTECH_BUILD_PHYSICS)
-  motech_library(motech_physics src/physics/physics.c)
+  motech_library(motech_physics src/physics/physics.c src/physics/physics_state.c)
   target_link_libraries(motech_physics PUBLIC motech_core)
   target_compile_options(motech_physics PRIVATE ${MOTECH_EXACT_FLOATS})
   list(APPEND MOTECH_MODULES motech_physics)
@@ -210,8 +210,9 @@ if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET mo
                  src/core/conformance_participant.c src/core/conformance_sim.c
                  src/core/conformance_rollback.c src/core/conformance_session.c
                  src/core/conformance_netplay.c src/core/conformance_gpu.c
-                 src/core/conformance_gpu_show.c src/core/conformance_gpu_field.c)
-  set_source_files_properties(src/core/conformance_toy.c PROPERTIES
+                 src/core/conformance_gpu_show.c src/core/conformance_gpu_field.c
+                 src/core/conformance_proof.c src/core/conformance_proof_game.c)
+  set_source_files_properties(src/core/conformance_toy.c src/core/conformance_proof_game.c PROPERTIES
                               COMPILE_OPTIONS ${MOTECH_EXACT_FLOATS})
   target_link_libraries(motech_conformance PUBLIC ${MOTECH_MODULES})
   list(APPEND MOTECH_MODULES motech_conformance)

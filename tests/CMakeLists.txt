@@ -16,6 +16,9 @@ function(motech_seam_test name)
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endfunction()
 
+set(MOTECH_TEST_LIBS motech_contracts)
+motech_test(test_state)
+
 set(MOTECH_TEST_LIBS motech_participant)
 motech_test(test_participant)
 
@@ -45,6 +48,7 @@ motech_test(test_plugin)
 motech_test(test_cvar)
 motech_test(test_console)
 motech_test(test_engine)
+motech_test(test_tick)
 motech_test(test_rng)
 
 set(MOTECH_TEST_LIBS motech_rng)
@@ -119,8 +123,17 @@ if(TARGET motech_conformance)
   motech_test(test_e2e_conformance ref_physics.c ref_animation.c)
   motech_test(test_e2e_rates ref_physics.c ref_animation.c)
   motech_test(test_conformance_plugins ref_physics.c ref_animation.c)
+  motech_test(test_conformance_proof ref_physics.c ref_animation.c)
   motech_test(test_conformance_gpu)
   motech_test(test_conformance_gpu_sizes)
+
+  # The full determinism proof runs some thousand ticks in six passes, so it is no unit test and has
+  # a bound of its own. It is plain ISO C23 and runs on every platform.
+  add_executable(determinism_proof determinism_proof.c ref_physics.c ref_animation.c)
+  target_compile_options(determinism_proof PRIVATE ${MOTECH_EXACT_FLOATS})
+  target_link_libraries(determinism_proof PRIVATE motech_flags motech)
+  add_test(NAME determinism_proof COMMAND determinism_proof)
+  set_tests_properties(determinism_proof PROPERTIES TIMEOUT 60 LABELS proof)
 
   # The soak plays whole matches, so it is no unit test and CI runs it on its own.
   add_executable(netplay_soak netplay_soak.c)

@@ -29,7 +29,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 ### src
 
 - animation
-  - [animation](src/animation/animation.md): animation, 5 functions, 12 types
+  - [animation](src/animation/animation.md): animation, 6 functions, 14 types
 - audio
   - [audio](src/audio/audio.md): audio, 7 functions, 5 types
 - core
@@ -43,6 +43,8 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [conformance_netplay](src/core/conformance_netplay.md): conformance, 0 functions, 0 types
   - [conformance_participant](src/core/conformance_participant.md): conformance, 0 functions, 0 types
   - [conformance_physics](src/core/conformance_physics.md): conformance, 0 functions, 0 types
+  - [conformance_proof](src/core/conformance_proof.md): conformance, 3 functions, 3 types
+  - [conformance_proof_game](src/core/conformance_proof_game.md): conformance, 0 functions, 0 types
   - [conformance_rng](src/core/conformance_rng.md): conformance, 0 functions, 0 types
   - [conformance_rollback](src/core/conformance_rollback.md): conformance, 0 functions, 0 types
   - [conformance_session](src/core/conformance_session.md): conformance, 0 functions, 0 types
@@ -50,13 +52,15 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [conformance_tick_rate](src/core/conformance_tick_rate.md): conformance, 0 functions, 0 types
   - [conformance_timing](src/core/conformance_timing.md): conformance, 0 functions, 0 types
   - [conformance_toy](src/core/conformance_toy.md): conformance, 0 functions, 0 types
-  - [console](src/core/console.md): core, 27 functions, 0 types
-  - [cvar](src/core/cvar.md): core, 14 functions, 5 types
+  - [console](src/core/console.md): core, 29 functions, 1 types
+  - [cvar](src/core/cvar.md): core, 15 functions, 6 types
   - [engine](src/core/engine.md): core, 23 functions, 5 types
   - [fs](src/core/fs.md): contracts, 4 functions, 2 types
   - [plugin](src/core/plugin.md): contracts, 14 functions, 5 types
   - [rng](src/core/rng.md): rng, 11 functions, 1 types
-  - [shared_random](src/core/shared_random.md): rng, 6 functions, 1 types
+  - [shared_random](src/core/shared_random.md): rng, 7 functions, 1 types
+  - [state](src/core/state.md): contracts, 11 functions, 3 types
+  - [tick](src/core/tick.md): core, 7 functions, 4 types
 - cursor
   - [cursor](src/cursor/cursor.md): cursor, 6 functions, 5 types
 - gpu
@@ -67,7 +71,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [gpu_raster](src/gpu/gpu_raster.md): gpu, 0 functions, 0 types
   - [gpu_soft](src/gpu/gpu_soft.md): gpu, 0 functions, 0 types
 - input
-  - [input](src/input/input.md): input, 18 functions, 6 types
+  - [input](src/input/input.md): input, 19 functions, 6 types
 - interp
   - [interp](src/interp/interp.md): interp, 13 functions, 3 types
 - look
@@ -86,7 +90,8 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [participant](src/participant/participant.md): participant, 14 functions, 8 types
   - [replay](src/participant/replay.md): participant, 0 functions, 0 types
 - physics
-  - [physics](src/physics/physics.md): physics, 8 functions, 17 types
+  - [physics](src/physics/physics.md): physics, 8 functions, 18 types
+  - [physics_state](src/physics/physics_state.md): physics, 1 functions, 1 types
 - pointer
   - [pointer](src/pointer/pointer.md): pointer, 4 functions, 10 types
 - prompt

@@ -3,7 +3,7 @@
 
 # conformance_sim
 
-Runs the simulation of a title twice from one saved state and compares every tick. The move step MUST NOT move the shared random record.
+Runs the simulation of a title twice from one saved state and compares every tick. A failure names the first tick and the state part that differ. The move step MUST NOT move the shared random record.
 
 - Module: `conformance`
 - Source: `src/core/conformance_sim.c`

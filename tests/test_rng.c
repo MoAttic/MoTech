@@ -4,6 +4,7 @@
 #include "motech/engine.h"
 #include "motech/rng.h"
 #include "motech/shared_random.h"
+#include "stateless.h"
 
 #define RECORDED 60
 #define COUNT_OF(array) (sizeof(array) / sizeof((array)[0]))
@@ -85,7 +86,9 @@ static MoTechGameModApi api_of(Game *game) {
                             .tick = game_tick,
                             .render = game_render,
                             .on_input = game_input,
-                            .reseed = game_reseed};
+                            .reseed = game_reseed,
+                            .state = no_state,
+                            .on_event = no_event};
     return api;
 }
 
@@ -372,18 +375,23 @@ static void test_engine_seed(void) {
     uint32_t local_draw = motech_rng_next_u32(&game.local);
     CHECK(shared_draw != local_draw);
     CHECK_EQ(motech_console_exec(con, "rng_reset"), MOTECH_OK);
+    CHECK_EQ(game.reseeds, 1); /* the reset is an input of the next tick */
+    settle(e);
     CHECK_EQ(game.reseeds, 2);
-    CHECK_EQ(motech_rng_next_u32(motech_shared_random_authority(&game.shared)), shared_draw);
+    CHECK_EQ(game.drawn[0], shared_draw); /* and that tick drew first */
     CHECK_EQ(motech_rng_next_u32(&game.local), local_draw);
 
-    /* a live change applies at once, a refused one changes nothing, 0 returns to entropy */
+    /* a live change applies in the next tick, a refused one changes nothing, 0 returns to entropy
+     */
     CHECK_EQ(motech_console_exec(con, "set g_rngSeed 42"), MOTECH_OK);
+    settle(e);
     CHECK_EQ(game.reseeds, 3);
     CHECK_EQ(game.seed, 42u);
     CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_G_RNGSEED, "-3"), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_engine_rng_seed(e), 42u);
     CHECK_EQ(game.reseeds, 3);
     CHECK_EQ(motech_console_exec(con, "set g_rngSeed 0"), MOTECH_OK);
+    settle(e);
     CHECK_EQ(game.seed, 777u);
     motech_engine_destroy(e);
 

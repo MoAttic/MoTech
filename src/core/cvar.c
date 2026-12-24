@@ -28,6 +28,8 @@ struct MoTechCvarRegistry {
     size_t observer_count;
     size_t observer_cap;
     int notifying; /* depth of running notifications */
+    MoTechCvarDeferFn defer;
+    void *defer_user;
 };
 
 static void parse_numbers(Entry *e) {
@@ -203,7 +205,20 @@ int motech_cvar_set_force(MoTechCvarRegistry *r, const char *name, const char *v
     if (e->validate && !e->validate(e->validate_user, value)) {
         return MOTECH_ERR_INVALID;
     }
+    if ((e->pub.flags & MOTECH_CVAR_SIMULATION) != 0 && r->defer) {
+        int rc = r->defer(r->defer_user, e->name, value);
+        if (rc != 1) {
+            return rc;
+        }
+    }
     return assign(r, e, value);
+}
+
+void motech_cvar_set_deferral(MoTechCvarRegistry *r, MoTechCvarDeferFn fn, void *user) {
+    if (r) {
+        r->defer = fn;
+        r->defer_user = user;
+    }
 }
 
 int motech_cvar_set_validator(MoTechCvarRegistry *r, const char *name, MoTechCvarValidateFn fn,

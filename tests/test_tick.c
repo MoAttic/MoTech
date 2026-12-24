@@ -1,0 +1,436 @@
+#include "check.h"
+#include "motech/engine.h"
+#include "motech/shared_random.h"
+
+/* Tick inputs, the recorder, pause and step, events, the clock guard and the engine state. */
+
+enum { LOG_TICKS = 64, INPUTS_KEPT = 64, SOUND = 7 };
+
+/* A small game: a counter that keys, a command and a cvar move, and one random draw per tick. */
+typedef struct Game {
+    MoTechSharedRandom shared;
+    uint32_t place;
+    const MoTechHost *host;
+    const MoTechCvar *speed;
+    int ticks;
+    int views;
+    int sounds;
+    uint64_t last_sound;
+    bool reads_clock;
+    bool sends;
+    int emitted;
+    MoTechStatePart parts[2];
+    int bad_state;
+} Game;
+
+/* The inputs of every tick that the engine ran by itself. */
+typedef struct Tape {
+    MoTechTickInput inputs[INPUTS_KEPT];
+    size_t counts[LOG_TICKS];
+    size_t total;
+} Tape;
+
+static void cmd_jump(MoTechConsole *, void *user, int argc, const char *const *argv) {
+    Game *g = user;
+    g->place += argc > 1 ? (uint32_t)strlen(argv[1]) : 1000;
+}
+
+static int game_init(void *self, const MoTechHost *host) {
+    Game *g = self;
+    g->host = host;
+    g->speed = host->cvar_register(host, "g_speed", "1", MOTECH_CVAR_SIMULATION);
+    return host->cmd_register_simulation(host, "jump", cmd_jump, g, "moves the counter");
+}
+static void game_shutdown(void *) {
+}
+static void game_tick(void *self, double) {
+    Game *g = self;
+    motech_shared_random_advance(&g->shared);
+    g->place = g->place * 31u + (uint32_t)g->speed->integer +
+               motech_rng_next_u32(motech_shared_random_authority(&g->shared)) % 5u;
+    g->ticks++;
+    if (g->reads_clock) {
+        CHECK(isnan(g->host->clock(g->host)));
+    }
+    if (g->sends) {
+        const MoTechTickEvent sound = {.tick = g->host->tick(g->host), .kind = SOUND};
+        g->emitted = g->host->emit(g->host, &sound);
+        CHECK_EQ(g->host->emit(g->host, &sound), MOTECH_OK); /* the same event is no new one */
+    }
+}
+static void game_render(void *, double) {
+}
+static void game_input(void *self, const MoTechInputEvent *event) {
+    ((Game *)self)->place += event->type == MOTECH_INPUT_MOTION ? (uint32_t)event->dx : event->code;
+}
+static void game_view(void *self, const MoTechInputEvent *) {
+    ((Game *)self)->views++;
+}
+static void game_reseed(void *self, uint64_t seed) {
+    motech_shared_random_start(&((Game *)self)->shared, seed);
+}
+static void game_event(void *self, const MoTechTickEvent *event) {
+    Game *g = self;
+    CHECK_EQ(event->kind, (uint32_t)SOUND);
+    g->sounds++;
+    g->last_sound = event->tick;
+    CHECK_EQ(g->host->emit(g->host, event), MOTECH_ERR_INVALID); /* no tick runs now */
+}
+
+static int place_save(void *self, void *bytes, size_t capacity, size_t *size) {
+    CHECK(capacity >= sizeof(uint32_t));
+    motech_state_put_u32(bytes, *(const uint32_t *)self);
+    *size = sizeof(uint32_t);
+    return MOTECH_OK;
+}
+static int place_restore(void *self, const void *bytes, size_t size) {
+    *(uint32_t *)self = motech_state_get_u32(bytes);
+    return size == sizeof(uint32_t) ? MOTECH_OK : MOTECH_ERR_FORMAT;
+}
+static int place_hash(void *self, uint64_t *out) {
+    *out = *(const uint32_t *)self;
+    return MOTECH_OK;
+}
+static int game_state(void *self, MoTechStateSet *out) {
+    Game *g = self;
+    CHECK_EQ(motech_shared_random_state_part(&g->shared, &g->parts[0]), MOTECH_OK);
+    g->parts[1] = (MoTechStatePart){.name = g->bad_state ? "engine" : "place",
+                                    .self = &g->place,
+                                    .max_bytes = sizeof(uint32_t),
+                                    .save = place_save,
+                                    .restore = place_restore,
+                                    .hash = place_hash};
+    *out = (MoTechStateSet){.parts = g->parts, .count = 2};
+    return MOTECH_OK;
+}
+
+typedef struct Feed {
+    MoTechInputEvent events[512];
+    int count;
+    int next;
+} Feed;
+
+static int feed_poll(void *self, MoTechInputEvent *out) {
+    Feed *f = self;
+    if (f->next >= f->count) {
+        return 0;
+    }
+    *out = f->events[f->next++];
+    return 1;
+}
+
+static uint64_t fixed_entropy(void *user) {
+    return *(const uint64_t *)user;
+}
+static void last_line(void *user, int, const char *text) {
+    (void)snprintf(user, 128, "%s", text);
+}
+
+typedef struct Rig {
+    Game game;
+    MoTechGameModApi mod;
+    Feed feed;
+    MoTechInputApi input;
+    MoTechEngine *engine;
+    char log[128];
+} Rig;
+
+static void rig_open(Rig *r, uint64_t entropy, int expected) {
+    memset(r, 0, sizeof(*r));
+    r->game.bad_state = expected != MOTECH_OK;
+    const MoTechEngineConfig config = {.table = MOTECH_TABLE_HEADER(MoTechEngineConfig),
+                                       .tick_rate = {64, MOTECH_NS_PER_SECOND},
+                                       .log = last_line,
+                                       .log_user = r->log,
+                                       .entropy = fixed_entropy,
+                                       .entropy_user = &entropy};
+    r->engine = motech_engine_create(&config);
+    CHECK(r->engine != nullptr);
+    r->mod = (MoTechGameModApi){.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                                .self = &r->game,
+                                .init = game_init,
+                                .shutdown = game_shutdown,
+                                .tick = game_tick,
+                                .render = game_render,
+                                .on_input = game_input,
+                                .reseed = game_reseed,
+                                .on_view_input = game_view,
+                                .state = game_state,
+                                .on_event = game_event};
+    r->input = (MoTechInputApi){&r->feed, feed_poll};
+    const MoTechPluginInfo infos[] = {{.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                                       .kind = MOTECH_PLUGIN_GAMEMOD,
+                                       .api_size = sizeof(r->mod),
+                                       .name = "game",
+                                       .api = &r->mod},
+                                      {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                                       .kind = MOTECH_PLUGIN_INPUT,
+                                       .api_size = sizeof(r->input),
+                                       .name = "feed",
+                                       .api = &r->input}};
+    for (size_t i = 0; i < 2; i++) {
+        CHECK_EQ(motech_engine_register_plugin(r->engine, &infos[i]), MOTECH_OK);
+    }
+    CHECK_EQ(motech_engine_boot(r->engine), expected);
+}
+
+static uint64_t hash_of(MoTechEngine *engine) {
+    MoTechStateSet set;
+    MoTechStateHash hash = {0};
+    CHECK_EQ(motech_engine_state(engine, &set), MOTECH_OK);
+    CHECK_EQ(motech_state_hash(&set, &hash), MOTECH_OK);
+    return hash.total;
+}
+
+static size_t save_to(MoTechEngine *engine, uint8_t *block, size_t room) {
+    MoTechStateSet set;
+    size_t size = 0;
+    CHECK_EQ(motech_engine_state(engine, &set), MOTECH_OK);
+    CHECK_EQ(motech_state_save(&set, block, room, &size), MOTECH_OK);
+    return size;
+}
+
+static int restore_from(MoTechEngine *engine, const uint8_t *block, size_t size) {
+    MoTechStateSet set;
+    CHECK_EQ(motech_engine_state(engine, &set), MOTECH_OK);
+    return motech_state_restore(&set, block, size);
+}
+
+static void tape_tick(void *user, uint64_t tick, const MoTechTickInput *inputs, size_t count) {
+    Tape *tape = user;
+    const bool fits = tick < LOG_TICKS && tape->total + count <= INPUTS_KEPT;
+    CHECK(fits);
+    if (!fits) {
+        return;
+    }
+    memcpy(&tape->inputs[tape->total], inputs, count * sizeof(*inputs));
+    tape->counts[tick] = count;
+    tape->total += count;
+}
+
+static MoTechInputEvent key(uint32_t code, float value) {
+    return (MoTechInputEvent){MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, code, value, 0, 0};
+}
+
+static uint8_t g_block[32768];
+static constexpr double STEP = 1.0 / 64.0;
+
+/* Keys, commands and cvars wait for the tick, and a replay of the tape gives the same state. */
+static void test_inputs_and_replay(void) {
+    static Rig live;
+    static Rig again;
+    static Tape tape;
+    rig_open(&live, 5, MOTECH_OK);
+    motech_engine_set_recorder(live.engine, tape_tick, &tape);
+    MoTechConsole *con = motech_engine_console(live.engine);
+    const uint64_t start = hash_of(live.engine);
+
+    live.feed.events[0] = key(3, 1);
+    live.feed.count = 1;
+    CHECK_EQ(motech_engine_pump_input(live.engine), 1);
+    CHECK_EQ(motech_console_exec(con, "jump \"two words\"; g_speed 4"), MOTECH_OK);
+    CHECK_EQ(motech_console_exec(con, "g_speed"), MOTECH_OK);
+    CHECK_EQ(live.game.views, 1); /* the picture saw the key at once */
+    CHECK_EQ(live.game.speed->integer, 1);
+    CHECK_EQ(hash_of(live.engine), start); /* the simulation saw nothing yet */
+    CHECK_EQ(motech_engine_advance(live.engine, STEP), 1);
+    CHECK_EQ(live.game.speed->integer, 4);
+    CHECK_EQ(tape.counts[0], 3u);
+    CHECK_EQ(motech_engine_reset_rng(live.engine), MOTECH_OK);
+    CHECK_EQ(motech_console_exec(con, "toggle g_speed; jump"), MOTECH_OK);
+    CHECK_EQ(motech_engine_advance(live.engine, STEP * 4.0), 4);
+    CHECK_EQ(tape.counts[1], 3u);
+    CHECK_EQ(tape.counts[2], 0u);
+
+    /* a statement that is too long for a tick input is refused, never cut */
+    char line[400] = "jump ";
+    memset(line + 5, 'x', 300);
+    CHECK_EQ(motech_console_exec(con, line), MOTECH_ERR_FULL);
+
+    rig_open(&again, 5, MOTECH_OK);
+    size_t at = 0;
+    for (size_t tick = 0; tick < motech_engine_tick_count(live.engine); tick++) {
+        CHECK_EQ(motech_engine_run_tick(again.engine, &tape.inputs[at], tape.counts[tick]),
+                 MOTECH_OK);
+        at += tape.counts[tick];
+    }
+    CHECK_EQ(hash_of(again.engine), hash_of(live.engine));
+    CHECK_EQ(again.game.place, live.game.place);
+
+    /* malformed inputs are refused before anything runs */
+    MoTechTickInput bad = {.kind = 0};
+    CHECK_EQ(motech_engine_run_tick(again.engine, &bad, 1), MOTECH_ERR_INVALID);
+    bad = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_CVAR, .text = "g_speed"};
+    CHECK_EQ(motech_engine_run_tick(again.engine, &bad, 1), MOTECH_ERR_INVALID);
+    memset(bad.text, 'x', sizeof(bad.text));
+    bad.kind = MOTECH_TICK_INPUT_COMMAND;
+    CHECK_EQ(motech_engine_run_tick(again.engine, &bad, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_run_tick(again.engine, nullptr, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(hash_of(again.engine), hash_of(live.engine));
+    motech_engine_destroy(live.engine);
+    motech_engine_destroy(again.engine);
+}
+
+/* No tick runs while paused, and a step runs exactly one. */
+static void test_pause(void) {
+    static Rig r;
+    rig_open(&r, 5, MOTECH_OK);
+    CHECK_EQ(motech_engine_advance(r.engine, STEP * 1.5), 1);
+    MoTechConsole *con = motech_engine_console(r.engine);
+    CHECK_EQ(motech_console_exec(con, "pause"), MOTECH_OK);
+    CHECK(motech_engine_paused(r.engine));
+    CHECK_EQ(motech_engine_advance(r.engine, 100.0), 0);
+    CHECK_EQ(r.game.ticks, 1);
+    CHECK_NEAR(motech_engine_alpha(r.engine), 0.5, 1e-9);
+    CHECK_EQ(motech_console_exec(con, "step"), MOTECH_OK);
+    CHECK_EQ(motech_engine_step(r.engine), MOTECH_OK);
+    CHECK_EQ(r.game.ticks, 3);
+    CHECK_EQ(motech_engine_tick_count(r.engine), 3u);
+    CHECK_NEAR(motech_engine_alpha(r.engine), 0.5, 1e-9);
+    CHECK_EQ(motech_engine_advance(r.engine, STEP), 0);
+
+    /* while paused the menus see every event, and only the last value of a key waits */
+    const uint32_t place = r.game.place;
+    for (int i = 0; i < 400; i++) {
+        r.feed.events[i] = key(9, i % 2 == 0 ? 1.0f : 0.0f);
+    }
+    r.feed.events[400] =
+        (MoTechInputEvent){MOTECH_INPUT_MOTION, MOTECH_DEVICE_MOUSE, 0, 0, 5.0f, 0};
+    r.feed.count = 401;
+    CHECK_EQ(motech_engine_pump_input(r.engine), 401);
+    CHECK_EQ(r.game.views, 401);
+    CHECK_EQ(r.game.place, place);
+    CHECK_EQ(motech_console_exec(con, "pause 0"), MOTECH_OK);
+    CHECK_EQ(motech_engine_advance(r.engine, STEP * 0.5), 1); /* no time was kept */
+    motech_engine_destroy(r.engine);
+    CHECK_EQ(motech_engine_step(nullptr), MOTECH_ERR_INVALID);
+    CHECK(!motech_engine_paused(nullptr));
+}
+
+/* A fast mouse becomes one motion, and a full tick leaves the rest in the plugin. */
+static void test_queue(void) {
+    static Rig r;
+    rig_open(&r, 5, MOTECH_OK);
+    for (int i = 0; i < 500; i++) {
+        r.feed.events[i] =
+            (MoTechInputEvent){MOTECH_INPUT_MOTION, MOTECH_DEVICE_MOUSE, 0, 0, 1.0f, 0};
+    }
+    r.feed.count = 500;
+    CHECK_EQ(motech_engine_pump_input(r.engine), 500);
+    for (uint32_t i = 0; i < 500; i++) {
+        r.feed.events[i] = key(1000 + i, 1);
+    }
+    r.feed.next = 0;
+    CHECK_EQ(motech_engine_pump_input(r.engine), (int)MOTECH_TICK_INPUTS_MAX - 1);
+    CHECK_EQ(motech_console_exec(motech_engine_console(r.engine), "jump"), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_engine_advance(r.engine, STEP), 1);
+    CHECK_EQ(motech_engine_pump_input(r.engine), 500 - ((int)MOTECH_TICK_INPUTS_MAX - 1));
+    motech_engine_destroy(r.engine);
+}
+
+/* A rollback runs a tick again and nobody hears its sound twice. */
+static void test_events(void) {
+    static Rig r;
+    rig_open(&r, 5, MOTECH_OK);
+    r.game.sends = true;
+    const size_t size = save_to(r.engine, g_block, sizeof(g_block));
+    for (int i = 0; i < 8; i++) {
+        CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_OK);
+    }
+    CHECK_EQ(r.game.sounds, 8);
+    CHECK_EQ(r.game.last_sound, 7u);
+    CHECK_EQ(restore_from(r.engine, g_block, size), MOTECH_OK);
+    for (int i = 0; i < 9; i++) {
+        CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_OK);
+    }
+    CHECK_EQ(r.game.emitted, MOTECH_OK);
+    CHECK_EQ(r.game.sounds, 9); /* only the tick that is new */
+    CHECK_EQ(r.game.last_sound, 8u);
+
+    /* a savestate that plays on is heard again */
+    CHECK_EQ(restore_from(r.engine, g_block, size), MOTECH_OK);
+    motech_engine_forget_events(r.engine);
+    CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_OK);
+    CHECK_EQ(r.game.sounds, 10);
+    CHECK_EQ(r.game.last_sound, 0u);
+    motech_engine_destroy(r.engine);
+}
+
+/* A tick that reads the host clock fails and is named. */
+static void test_clock(void) {
+    static Rig r;
+    rig_open(&r, 5, MOTECH_OK);
+    const MoTechHost *host = motech_engine_host(r.engine);
+    CHECK(!isnan(host->clock(host)));
+    CHECK_EQ(motech_engine_advance(r.engine, STEP), 1);
+    r.game.reads_clock = true;
+    CHECK_EQ(motech_engine_advance(r.engine, STEP), MOTECH_ERR_CONTRACT);
+    CHECK_STR(motech_engine_contract_error(r.engine),
+              "contract violated: tick 1: a tick read the host clock");
+    CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_ERR_CONTRACT);
+    r.game.reads_clock = false;
+    CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_OK);
+    motech_engine_destroy(r.engine);
+}
+
+/* The boot seed is shown, logged and saved, and another engine takes it over with the state. */
+static void test_state(void) {
+    static Rig first;
+    static Rig second;
+    rig_open(&first, 777, MOTECH_OK);
+    rig_open(&second, 888, MOTECH_OK);
+    CHECK_STR(first.log, "rng seed 777");
+    MoTechCvarRegistry *cvars = motech_engine_cvars(first.engine);
+    CHECK_STR(motech_cvar_find(cvars, MOTECH_CVAR_ENGINE_BOOT_SEED)->string, "777");
+    CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_ENGINE_BOOT_SEED, "1"), MOTECH_ERR_READONLY);
+    CHECK(hash_of(first.engine) != hash_of(second.engine));
+    CHECK_EQ(motech_cvar_set(cvars, "g_speed", "6"), MOTECH_OK);
+    CHECK_EQ(motech_engine_advance(first.engine, STEP * 3.0), 3);
+
+    const size_t size = save_to(first.engine, g_block, sizeof(g_block));
+    CHECK_EQ(restore_from(second.engine, g_block, size), MOTECH_OK);
+    CHECK_EQ(motech_engine_rng_seed(second.engine), 777u);
+    CHECK_EQ(motech_engine_tick_count(second.engine), 3u);
+    CHECK_EQ(second.game.speed->integer, 6);
+    CHECK_EQ(hash_of(first.engine), hash_of(second.engine));
+    CHECK_EQ(motech_engine_run_tick(first.engine, nullptr, 0), MOTECH_OK);
+    CHECK_EQ(motech_engine_run_tick(second.engine, nullptr, 0), MOTECH_OK);
+    CHECK_EQ(hash_of(first.engine), hash_of(second.engine));
+
+    /* the seed that the log shows replays the run */
+    static Rig pinned;
+    rig_open(&pinned, 1, MOTECH_OK);
+    motech_engine_destroy(second.engine);
+    rig_open(&second, 777, MOTECH_OK);
+    const MoTechTickInput pin = {.kind = MOTECH_TICK_INPUT_CVAR, .text = "g_rngSeed 777"};
+    CHECK_EQ(motech_engine_run_tick(pinned.engine, &pin, 1), MOTECH_OK);
+    CHECK_EQ(motech_engine_run_tick(second.engine, nullptr, 0), MOTECH_OK);
+    CHECK_EQ(hash_of(pinned.engine), hash_of(second.engine));
+
+    /* an engine with another list of simulation cvars refuses the state */
+    CHECK(motech_cvar_register(motech_engine_cvars(pinned.engine), "g_more", "1",
+                               MOTECH_CVAR_SIMULATION) != nullptr);
+    CHECK_EQ(restore_from(pinned.engine, g_block, size), MOTECH_ERR_FORMAT);
+    motech_engine_destroy(first.engine);
+    motech_engine_destroy(second.engine);
+    motech_engine_destroy(pinned.engine);
+
+    /* a part that takes a name twice never boots */
+    static Rig bad;
+    rig_open(&bad, 1, MOTECH_ERR_CONTRACT);
+    MoTechStateSet set;
+    CHECK_EQ(motech_engine_state(bad.engine, &set), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_run_tick(bad.engine, nullptr, 0), MOTECH_ERR_INVALID);
+    motech_engine_destroy(bad.engine);
+}
+
+int main(void) {
+    test_begin();
+    test_inputs_and_replay();
+    test_pause();
+    test_queue();
+    test_events();
+    test_clock();
+    test_state();
+    return test_finish();
+}

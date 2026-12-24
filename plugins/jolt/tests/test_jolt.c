@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "motech/conformance.h"
+#include "motech/conformance_proof.h"
 #include "motech_jolt.h"
 
 /*
@@ -13,7 +14,10 @@
  * processor, so an x86 run and an arm64 run compare against one number.
  */
 
-constexpr uint64_t PILE_HASH = 0x42f94b4effdd6866;
+constexpr uint64_t PILE_HASH = 0x9d46ad5fcc02f96c;
+constexpr uint64_t PROOF_HASH = 0x0377a561483c4e15;
+constexpr uint32_t THREADS = 4;
+constexpr uint32_t PROOF_BACK = 8;
 constexpr int RATE = 60;
 constexpr int PEOPLE = 10;
 constexpr size_t BONES = 11;
@@ -263,12 +267,13 @@ static float gap_of(const MoTechRagdollJoint joints[BONES], const MoTechPose pos
     return worst;
 }
 
-static MoTechPhysicsWorld *open_world(void) {
+static MoTechPhysicsWorld *open_world(uint32_t threads) {
     MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
                                   .tick_rate = {RATE, MOTECH_NS_PER_SECOND},
                                   .gravity = {0, -9.81f, 0},
                                   .max_bodies = 256,
                                   .max_ragdolls = PEOPLE + 2,
+                                  .threads = threads,
                                   .max_speed = MAX_SPEED,
                                   .max_spin = 25,
                                   .max_kick = 15,
@@ -356,8 +361,8 @@ static bool all_rest(MoTechPhysicsWorld *world, const MoTechRagdollId *people) {
 }
 
 /* Ten people fall on one place. They come to rest, whole and above the floor. */
-static void test_pile(void) {
-    MoTechPhysicsWorld *world = open_world();
+static void test_pile(uint32_t threads) {
+    MoTechPhysicsWorld *world = open_world(threads);
     add_level(world);
     static MoTechRagdollJoint joints[PEOPLE][BONES];
     MoTechRagdollId people[PEOPLE];
@@ -379,9 +384,9 @@ static void test_pile(void) {
     size_t size = 0;
     CHECK(state && g_api->state_save(world, state, STATE_BYTES, &size) == MOTECH_OK);
     free(state);
-    (void)printf("pile: rest after %.2f s, largest gap %.3f m, saved %zu bytes, hash %016" PRIx64
-                 "\n",
-                 (double)rested / RATE, (double)gap, size, hash_of(world));
+    (void)printf("pile: %u threads, rest after %.2f s, largest gap %.3f m, saved %zu bytes, "
+                 "hash %016" PRIx64 "\n",
+                 threads, (double)rested / RATE, (double)gap, size, hash_of(world));
     CHECK(rested >= 0);
     CHECK(gap < 0.2f);
     CHECK(hash_of(world) == PILE_HASH);
@@ -416,12 +421,12 @@ static void play_tick(MoTechPhysicsWorld *world, int tick) {
 }
 
 /* Every eighth tick goes back eight ticks and plays them again, as a late command does. The match
- * ends with the bits of a match that never went back. */
-static void test_rollback(void) {
+ * ends with the bits of a match that never went back, and that one ran on a single thread. */
+static void test_rollback(uint32_t threads) {
     constexpr int TICKS = 160;
     constexpr int BACK = 8;
-    MoTechPhysicsWorld *straight = open_world();
-    MoTechPhysicsWorld *jumpy = open_world();
+    MoTechPhysicsWorld *straight = open_world(1);
+    MoTechPhysicsWorld *jumpy = open_world(threads);
     add_level(straight);
     add_level(jumpy);
     static uint64_t want[TICKS];
@@ -431,7 +436,7 @@ static void test_rollback(void) {
     }
     uint8_t *state = malloc(STATE_BYTES);
     size_t size = 0;
-    int wrong = 0;
+    int first_wrong = -1;
     for (int start = 0; state && start < TICKS; start += BACK) {
         CHECK(g_api->state_save(jumpy, state, STATE_BYTES, &size) == MOTECH_OK);
         /* a wrong guess: nobody dies, and a crate stands in the way */
@@ -452,14 +457,19 @@ static void test_rollback(void) {
         CHECK(g_api->state_restore(jumpy, state, size) == MOTECH_OK);
         for (int tick = start; tick < start + BACK; tick++) {
             play_tick(jumpy, tick);
-            wrong += hash_of(jumpy) != want[tick] ? 1 : 0;
+            if (hash_of(jumpy) != want[tick] && first_wrong < 0) {
+                first_wrong = tick;
+            }
         }
     }
-    CHECK(wrong == 0);
+    if (first_wrong >= 0) {
+        (void)fprintf(stderr, "rollback on %u threads: tick %d differs first\n", threads, first_wrong);
+    }
+    CHECK(first_wrong < 0);
 
     /* another machine takes the state into an empty match */
     CHECK(state && g_api->state_save(straight, state, STATE_BYTES, &size) == MOTECH_OK);
-    MoTechPhysicsWorld *joined = open_world();
+    MoTechPhysicsWorld *joined = open_world(threads);
     CHECK(g_api->state_restore(joined, state, size) == MOTECH_ERR_FORMAT); /* no level yet */
     add_level(joined);
     CHECK(g_api->state_restore(joined, state, size) == MOTECH_OK);
@@ -484,6 +494,19 @@ static void print_line(void *user, const char *line) {
     (void)fprintf(stderr, "%s\n", line);
 }
 
+/* A GameMod on this plugin gives equal bits twice, after rollbacks and on many threads. */
+static void test_proof(void) {
+    const MoTechReferenceProof proof = {
+        .physics = g_api, .ticks = MOTECH_PROOF_TICKS_USUAL, .back = PROOF_BACK, .threads = THREADS};
+    MoTechConformance report;
+    MoTechProofResult result;
+    motech_conformance_init(&report, print_line, nullptr);
+    CHECK(motech_conformance_reference_proof(&report, &proof, &result) == MOTECH_OK);
+    (void)printf("proof: %u ticks, %u failed, hash %016" PRIx64 "\n", proof.ticks, report.failed,
+                 result.hash);
+    CHECK(result.hash == PROOF_HASH);
+}
+
 int main(void) {
     MoTechJolt *plugin = nullptr;
     MoTechJolt *second = nullptr;
@@ -500,8 +523,11 @@ int main(void) {
     motech_conformance_init(&report, print_line, nullptr);
     CHECK(motech_conformance_physics(&report, g_api) == MOTECH_OK);
     (void)printf("conformance: %u passed, %u failed\n", report.passed, report.failed);
-    test_pile();
-    test_rollback();
+    test_pile(1);
+    test_pile(THREADS);
+    test_rollback(1);
+    test_rollback(THREADS);
+    test_proof();
     motech_jolt_destroy(plugin);
     (void)printf("test_jolt: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

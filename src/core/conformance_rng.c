@@ -567,6 +567,19 @@ static void probe_input(void *self, const MoTechInputEvent *event) {
     (void)event;
 }
 
+/** Stands in for the state hook of the probe GameMod, which holds none. */
+static int probe_state(void *self, MoTechStateSet *out) {
+    (void)self;
+    *out = (MoTechStateSet){0};
+    return MOTECH_OK;
+}
+
+/** Stands in for the event hook of the probe GameMod. */
+static void probe_event(void *self, const MoTechTickEvent *event) {
+    (void)self;
+    (void)event;
+}
+
 /** Drops the log lines of the probe engine, whose refusal is expected. */
 static void quiet_log(void *user, int level, const char *message) {
     (void)user;
@@ -581,6 +594,8 @@ static const MoTechGameModApi HOOKLESS_MOD = {
     .tick = probe_step,
     .render = probe_step,
     .on_input = probe_input,
+    .state = probe_state,
+    .on_event = probe_event,
 };
 
 /** A second engine refuses a GameMod whose only missing callback is reseed. */
@@ -607,6 +622,7 @@ static void check_missing_hook(MoTechConformance *r) {
 static void check_seed_cvar(MoTechConformance *r, MoTechEngine *engine) {
     MoTechCvarRegistry *cvars = motech_engine_cvars(engine);
     EXPECT_RNG(r, motech_cvar_set(cvars, MOTECH_CVAR_G_RNGSEED, VECTOR_SEED_TEXT) == MOTECH_OK);
+    motech_toy_settle(r, engine);
     EXPECT_RNG(r, motech_engine_rng_seed(engine) == VECTOR_SEED);
     for (size_t i = 0; i < COUNT_OF(BAD_SEEDS); i++) {
         EXPECT_RNG(r, motech_cvar_set(cvars, MOTECH_CVAR_G_RNGSEED, BAD_SEEDS[i]) ==
@@ -614,6 +630,7 @@ static void check_seed_cvar(MoTechConformance *r, MoTechEngine *engine) {
     }
     EXPECT_RNG(r, motech_engine_rng_seed(engine) == VECTOR_SEED);
     EXPECT_RNG(r, motech_cvar_set(cvars, MOTECH_CVAR_G_RNGSEED, "0") == MOTECH_OK);
+    motech_toy_settle(r, engine);
     const uint64_t entropy = motech_engine_rng_seed(engine);
     EXPECT_RNG(r, entropy != 0 && motech_engine_rng_seed(engine) == entropy);
 }
@@ -647,6 +664,7 @@ static void check_engine_seed(MoTechConformance *r, MoTechEngine *engine) {
     check_reset(r, engine);
     EXPECT_RNG(r, motech_cvar_set(cvars, MOTECH_CVAR_G_RNGSEED, saved) == MOTECH_OK);
     EXPECT_RNG(r, motech_engine_reset_rng(engine) == MOTECH_OK);
+    motech_toy_settle(r, engine);
     free(saved);
 }
 

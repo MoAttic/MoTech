@@ -6,6 +6,7 @@
 constexpr float PI = 3.14159265358979323846f;
 constexpr float UNIT_TOLERANCE = 1.0e-3f;
 constexpr uint32_t BODIES_MAX = 32768;
+constexpr uint32_t THREADS_MAX = 64;
 constexpr uint32_t INDICES_PER_TRIANGLE = 3;
 constexpr uint32_t KNOWN_CAPS = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
                                 MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH;
@@ -32,11 +33,12 @@ static bool unit4(MoTechQuat q) {
 
 /** True when every slot that no capability guards is set. */
 static bool slots_set(const MoTechPhysicsApi *api) {
-    const bool set[] = {
-        api->world_create,   api->world_destroy,   api->step,           api->body_create,
-        api->body_destroy,   api->body_state,      api->body_set_state, api->body_set_mask,
-        api->body_move,      api->body_impulse,    api->raycast,        api->overlap,
-        api->ragdoll_create, api->ragdoll_destroy, api->ragdoll_bone,   api->ragdoll_pose};
+    const bool set[] = {api->world_create,   api->world_destroy,   api->step,
+                        api->body_create,    api->body_destroy,    api->body_state,
+                        api->body_set_state, api->body_set_mask,   api->body_move,
+                        api->body_impulse,   api->raycast,         api->overlap,
+                        api->ragdoll_create, api->ragdoll_destroy, api->ragdoll_bone,
+                        api->ragdoll_pose,   api->body_set_matter};
     bool all = true;
     for (size_t i = 0; i < sizeof(set) / sizeof(set[0]); i++) {
         all = all && set[i];
@@ -75,6 +77,13 @@ int motech_physics_api_check(const MoTechPhysicsApi *api) {
     return slots_set(api) && caps_match(api) && !equal_only ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
+/** True when the bodies, the ragdolls and the threads of a world are in range. */
+static bool counts_ok(const MoTechPhysicsConfig *config) {
+    return config->max_bodies >= 1 && config->max_bodies <= BODIES_MAX &&
+           config->max_ragdolls <= config->max_bodies && config->threads >= 1 &&
+           config->threads <= THREADS_MAX;
+}
+
 int motech_physics_config_check(const MoTechPhysicsConfig *config) {
     if (!config) {
         return MOTECH_ERR_INVALID;
@@ -84,12 +93,10 @@ int motech_physics_config_check(const MoTechPhysicsConfig *config) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool counts = config->max_bodies >= 1 && config->max_bodies <= BODIES_MAX &&
-                  config->max_ragdolls <= config->max_bodies;
     bool limits = positive(config->max_speed) && positive(config->max_spin) &&
                   positive(config->max_kick) && config->max_speed >= MOTECH_RAGDOLL_ENTRY_SPEED;
     bool rest = positive(config->rest_speed) && positive(config->rest_seconds);
-    return counts && limits && rest && finite3(config->gravity) &&
+    return counts_ok(config) && limits && rest && finite3(config->gravity) &&
                    motech_tick_rate_valid(config->tick_rate)
                ? MOTECH_OK
                : MOTECH_ERR_INVALID;

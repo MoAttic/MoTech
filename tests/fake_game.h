@@ -10,6 +10,7 @@
 #include "motech/net.h"
 #include "motech/pack.h"
 #include "motech/physics.h"
+#include "motech/physics_state.h"
 #include "motech/render.h"
 #include "motech/ui.h"
 #include "motech/viewport.h"
@@ -18,7 +19,8 @@
 
 /* The reference fake GameMod and the engine around it, shared by the end to end tests. */
 
-enum { KEY_FIRE = 42, FULL_SIDE = 64, SMALL_SIDE = 16 };
+enum { KEY_FIRE = 42, FULL_SIDE = 64, SMALL_SIDE = 16, EVENT_SHOT = 1 };
+static constexpr size_t GAME_STATE_BYTES = 65536;
 
 /* The registry record of a plugin whose table is `size` bytes. */
 static inline MoTechPluginInfo plugin(uint32_t kind, const char *name, const void *api,
@@ -35,8 +37,12 @@ static inline MoTechTickRate per_second(double hz) {
     return (MoTechTickRate){(uint64_t)hz, MOTECH_NS_PER_SECOND};
 }
 
-/* A fake game mod: reads its config from the pack, owns a ragdoll, reacts to input. */
+/* A fake game mod: reads its config from the pack, owns a ragdoll, reacts to input. The tick state
+ * is the shot count, the input map and the world. Every other member only watches. */
 typedef struct Game {
+    const MoTechHost *host;
+    MoTechPhysicsState world_state;
+    MoTechStatePart parts[3];
     const MoTechPhysicsApi *physics;
     MoTechPhysicsWorld *world;
     MoTechInputMap *map;
@@ -80,11 +86,13 @@ static inline int game_make_ragdoll(Game *g, MoTechTickRate rate) {
                                   .tick_rate = rate,
                                   .max_bodies = 16,
                                   .max_ragdolls = 1,
+                                  .threads = 1,
                                   .max_speed = 25,
                                   .max_spin = 25,
                                   .max_kick = 15,
                                   .rest_speed = 0.05f,
-                                  .rest_seconds = 0.5f};
+                                  .rest_seconds = 0.5f,
+                                  .state_bytes = GAME_STATE_BYTES};
     int rc = g->physics->world_create(g->physics->self, &config, &g->world);
     if (rc != MOTECH_OK) {
         return rc;
@@ -120,6 +128,7 @@ static inline int game_make_ragdoll(Game *g, MoTechTickRate rate) {
 
 static inline int game_init(void *self, const MoTechHost *host) {
     Game *g = (Game *)self;
+    g->host = host;
     host->cvar_register(host, "g_gravity", "0", MOTECH_CVAR_ARCHIVE);
     host->cmd_register(host, "shots", cmd_shots, g, "prints the shot count");
 
@@ -166,6 +175,7 @@ static inline void game_shutdown(void *self) {
 static inline void game_tick(void *self, double dt) {
     Game *g = (Game *)self;
     CHECK_EQ(g->physics->step(g->world), MOTECH_OK);
+    motech_input_begin_frame(g->map); /* a press counts for the tick that it entered */
     g->tick_dt = dt;
     g->ticks++;
 }
@@ -174,7 +184,6 @@ static inline void game_render(void *self, double alpha) {
     Game *g = (Game *)self;
     g->renders++;
     g->alpha = alpha;
-    motech_input_begin_frame(g->map);
 
     /* draw a small HUD through the Renderer plugin and keep the frame hash */
     const MoTechRendererApi *r = g->renderer;
@@ -204,12 +213,57 @@ static inline void game_input(void *self, const MoTechInputEvent *ev) {
     g->inputs_seen++;
     motech_input_handle_event(g->map, ev);
     if (ev->value != 0.0f && motech_input_action_pressed(g->map, g->fire)) {
-        MoTechPlayDesc shot = {&g_shot_pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
-        (void)g->audio->play_pcm(g->audio->self, &shot);
+        const MoTechTickEvent shot = {.tick = g->host->tick(g->host), .kind = EVENT_SHOT};
+        CHECK_EQ(g->host->emit(g->host, &shot), MOTECH_OK);
         MoTechRay ray = {{-10, 2, 0}, {1, 0, 0}, 50, 1};
         int rc = motech_physics_hit_impulse(g->physics, g->world, &ray, 10, nullptr);
         g->shots += rc == 1 ? 1 : 0;
     }
+}
+
+/* The sound of a shot follows the tick. */
+static inline void game_event(void *self, const MoTechTickEvent *event) {
+    Game *g = (Game *)self;
+    if (event->kind == EVENT_SHOT) {
+        MoTechPlayDesc shot = {&g_shot_pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
+        (void)g->audio->play_pcm(g->audio->self, &shot);
+    }
+}
+
+static inline int shots_save(void *self, void *bytes, size_t capacity, size_t *size) {
+    *size = sizeof(uint32_t);
+    if (capacity < sizeof(uint32_t)) {
+        return MOTECH_ERR_FULL;
+    }
+    motech_state_put_u32(bytes, (uint32_t)((const Game *)self)->shots);
+    return MOTECH_OK;
+}
+
+static inline int shots_restore(void *self, const void *bytes, size_t size) {
+    if (size != sizeof(uint32_t)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    ((Game *)self)->shots = (int)motech_state_get_u32(bytes);
+    return MOTECH_OK;
+}
+
+static inline int shots_hash(void *self, uint64_t *out) {
+    *out = (uint64_t)((const Game *)self)->shots;
+    return MOTECH_OK;
+}
+
+static inline int game_state(void *self, MoTechStateSet *out) {
+    Game *g = (Game *)self;
+    g->parts[0] = (MoTechStatePart){.name = "game",
+                                    .self = g,
+                                    .max_bytes = sizeof(uint32_t),
+                                    .save = shots_save,
+                                    .restore = shots_restore,
+                                    .hash = shots_hash};
+    g->world_state = (MoTechPhysicsState){g->physics, g->world, GAME_STATE_BYTES};
+    int rc = motech_input_state_part(g->map, &g->parts[1]);
+    *out = (MoTechStateSet){.parts = g->parts, .count = 3};
+    return rc == MOTECH_OK ? motech_physics_state_part(&g->world_state, &g->parts[2]) : rc;
 }
 
 typedef struct Feed {
@@ -331,6 +385,8 @@ static inline MoTechEngine *build(Env *env, const Setup *setup) {
     env->mod.render = game_render;
     env->mod.on_input = game_input;
     env->mod.reseed = game_reseed;
+    env->mod.state = game_state;
+    env->mod.on_event = game_event;
     MoTechPluginInfo gm = plugin(MOTECH_PLUGIN_GAMEMOD, "fake-game", &env->mod, sizeof(env->mod));
     CHECK_EQ(motech_engine_register_plugin(env->engine, &gm), MOTECH_OK);
     return env->engine;

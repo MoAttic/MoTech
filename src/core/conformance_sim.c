@@ -1,11 +1,13 @@
 #include "conformance_toy.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /**
- * @module Runs the simulation of a title twice from one saved state and compares every tick. The
- * move step MUST NOT move the shared random record.
+ * @module Runs the simulation of a title twice from one saved state and compares every tick. A
+ * failure names the first tick and the state part that differ. The move step MUST NOT move the
+ * shared random record.
  */
 
 /** The state of one two pass comparison of a title. */
@@ -14,11 +16,12 @@ typedef struct SimRun {
     const MoTechSimOps *ops;
     const MoTechMoveCmd *cmds;
     uint32_t ticks;
-    uint64_t live;   /* participants with a command that is not all zero */
-    size_t record;   /* bytes of the trace of one tick */
-    uint8_t *trace;  /* the first pass */
-    uint8_t *again;  /* the second pass */
-    uint8_t *start;  /* the saved world, or nullptr without world save */
+    uint64_t live;  /* participants with a command that is not all zero */
+    size_t record;  /* bytes of the trace of one tick */
+    uint8_t *trace; /* the first pass */
+    uint8_t *again; /* the second pass */
+    uint8_t *start; /* the saved world, or nullptr without world state */
+    size_t start_bytes;
     uint8_t *states; /* the saved participant states, or nullptr */
 } SimRun;
 
@@ -65,12 +68,10 @@ static int copy_states(const SimRun *run, uint8_t *states, bool load) {
 static int write_trace(const SimRun *run, uint8_t *out) {
     const MoTechSimOps *ops = run->ops;
     memset(out, 0, run->record);
-    uint64_t hash = 0;
-    if (has(ops, MOTECH_SIM_CAP_HASH_WORLD)) {
-        int rc = ops->hash_world(ops->self, &hash);
-        if (rc != MOTECH_OK) {
-            return rc;
-        }
+    MoTechStateHash hash;
+    int hashed = motech_state_hash(&ops->state, &hash);
+    if (hashed != MOTECH_OK) {
+        return hashed;
     }
     memcpy(out, &hash, sizeof(hash));
     out += sizeof(hash);
@@ -156,6 +157,29 @@ static void check_moves(const SimRun *run) {
     MOTECH_TOY_EXPECT(r, !shared || record_is(ops, before));
 }
 
+/** Compares both passes and names the first tick and the part that differ. */
+static void compare_passes(const SimRun *run) {
+    enum { REASON_BYTES = 96 };
+    for (uint32_t tick = 0; tick < run->ticks; tick++) {
+        const size_t at = (size_t)tick * run->record;
+        if (memcmp(run->trace + at, run->again + at, run->record) == 0) {
+            continue;
+        }
+        MoTechStateHash first;
+        MoTechStateHash second;
+        memcpy(&first, run->trace + at, sizeof(first));
+        memcpy(&second, run->again + at, sizeof(second));
+        const uint32_t part = motech_state_diverged(&first, &second);
+        const char *name =
+            part < run->ops->state.count ? run->ops->state.parts[part].name : "participant state";
+        char reason[REASON_BYTES];
+        (void)snprintf(reason, sizeof(reason), "tick %u differs first, in %s", tick, name);
+        motech_toy_expect(run->report, false, reason, __LINE__);
+        return;
+    }
+    MOTECH_TOY_EXPECT(run->report, run->ticks > 0);
+}
+
 /** Runs the world twice from the saved state and compares every tick. */
 static void check_world(const SimRun *run) {
     const MoTechSimOps *ops = run->ops;
@@ -164,17 +188,19 @@ static void check_world(const SimRun *run) {
         return;
     }
     MOTECH_TOY_EXPECT(r, run_pass(run, run->trace) == MOTECH_OK);
-    MOTECH_TOY_EXPECT(r, ops->world_load(ops->self, run->start) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r,
+                      motech_state_restore(&ops->state, run->start, run->start_bytes) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, run_pass(run, run->again) == MOTECH_OK);
-    MOTECH_TOY_EXPECT(r, memcmp(run->trace, run->again, (size_t)run->ticks * run->record) == 0);
-    MOTECH_TOY_EXPECT(r, ops->world_load(ops->self, run->start) == MOTECH_OK);
+    compare_passes(run);
+    MOTECH_TOY_EXPECT(r,
+                      motech_state_restore(&ops->state, run->start, run->start_bytes) == MOTECH_OK);
 }
 
 /** Allocates the buffers of the run and saves the state it starts from. */
 static int prepare(SimRun *run) {
     const MoTechSimOps *ops = run->ops;
     size_t state_bytes = (size_t)MOTECH_PARTICIPANT_MAX * ops->participant_state_bytes;
-    run->record = sizeof(uint64_t) + MOTECH_SHARED_RANDOM_BYTES + state_bytes;
+    run->record = sizeof(MoTechStateHash) + MOTECH_SHARED_RANDOM_BYTES + state_bytes;
     run->trace = malloc((size_t)run->ticks * run->record);
     run->again = malloc((size_t)run->ticks * run->record);
     if (!run->trace || !run->again) {
@@ -188,8 +214,10 @@ static int prepare(SimRun *run) {
         }
     }
     if (has(ops, MOTECH_SIM_CAP_WORLD_STATE)) {
-        run->start = malloc((size_t)ops->world_state_bytes);
-        return run->start ? ops->world_save(ops->self, run->start) : MOTECH_ERR_NOMEM;
+        const size_t room = motech_state_bytes(&ops->state);
+        run->start = malloc(room);
+        return run->start ? motech_state_save(&ops->state, run->start, room, &run->start_bytes)
+                          : MOTECH_ERR_NOMEM;
     }
     return MOTECH_OK;
 }

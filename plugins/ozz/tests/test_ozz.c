@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "motech/conformance.h"
+#include "motech/conformance_proof.h"
 #include "motech_ozz.h"
 
 /*
@@ -11,6 +12,7 @@
  */
 
 constexpr uint64_t WALK_HASH = 0x3eed610b26f52d7f;
+constexpr uint64_t PROOF_HASH = 0x9e9a04e1789a2af8;
 constexpr size_t JOINTS = 23;
 constexpr uint32_t KEYS = 9;
 constexpr uint32_t PICTURES = 500;
@@ -101,6 +103,20 @@ static void print_line(void *user, const char *line) {
     (void)fprintf(stderr, "%s\n", line);
 }
 
+/* A GameMod that samples and blends gives equal bits twice and after rollbacks, so the cursor that
+ * the library keeps for each clip never changes a result. */
+static void test_proof(const MoTechAnimationApi *api) {
+    const MoTechReferenceProof proof = {
+        .animation = api, .ticks = MOTECH_PROOF_TICKS_USUAL, .back = 8, .threads = 2};
+    MoTechConformance report;
+    MoTechProofResult result;
+    motech_conformance_init(&report, print_line, nullptr);
+    CHECK(motech_conformance_reference_proof(&report, &proof, &result) == MOTECH_OK);
+    (void)printf("proof: %u ticks, %u failed, hash %016" PRIx64 "\n", proof.ticks, report.failed,
+                 result.hash);
+    CHECK(result.hash == PROOF_HASH);
+}
+
 int main(void) {
     MoTechOzz *plugin = nullptr;
     CHECK(motech_ozz_create(nullptr) == MOTECH_ERR_INVALID);
@@ -115,6 +131,7 @@ int main(void) {
     CHECK(motech_conformance_animation(&report, api) == MOTECH_OK);
     (void)printf("conformance: %u passed, %u failed\n", report.passed, report.failed);
     test_equal_bits(api);
+    test_proof(api);
     motech_ozz_destroy(plugin);
     (void)printf("test_ozz: %d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;

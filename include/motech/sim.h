@@ -6,6 +6,7 @@
 
 #include "motech/participant.h"
 #include "motech/plugin.h"
+#include "motech/state.h"
 #include "motech/status.h"
 
 /**
@@ -18,7 +19,6 @@
 typedef struct MoTechSharedRandom MoTechSharedRandom;
 
 #define MOTECH_SIM_PARTICIPANT_STATE_MAX_BYTES 128u
-#define MOTECH_SIM_WORLD_STATE_MAX_BYTES 67108864u
 #define MOTECH_SIM_POSE_MAX_BYTES 256u
 
 /**
@@ -36,18 +36,17 @@ typedef enum MoTechSimTier {
 
 /**
  * The capability bits of a simulation.
- * @behavior Each bit declares that the callbacks of the same name are set.
- * @invariant LOCKSTEP needs STEP_WORLD and HASH_WORLD. PREDICT needs STEP_WORLD, STEP_MOVE,
- * PARTICIPANT_STATE and SHARED_RANDOM. ROLLBACK needs STEP_WORLD, HASH_WORLD, WORLD_STATE and
- * SHARED_RANDOM.
+ * @behavior Each bit declares that the callbacks of the same name are set. WORLD_STATE declares the
+ * state set.
+ * @invariant LOCKSTEP needs STEP_WORLD and WORLD_STATE. PREDICT needs STEP_WORLD, STEP_MOVE,
+ * PARTICIPANT_STATE and SHARED_RANDOM. ROLLBACK needs STEP_WORLD, WORLD_STATE and SHARED_RANDOM.
  */
 typedef enum MoTechSimCaps : uint32_t {
     MOTECH_SIM_CAP_STEP_WORLD = 1,
-    MOTECH_SIM_CAP_HASH_WORLD = 2,
-    MOTECH_SIM_CAP_STEP_MOVE = 4,
-    MOTECH_SIM_CAP_PARTICIPANT_STATE = 8,
-    MOTECH_SIM_CAP_WORLD_STATE = 16,
-    MOTECH_SIM_CAP_SHARED_RANDOM = 32
+    MOTECH_SIM_CAP_STEP_MOVE = 2,
+    MOTECH_SIM_CAP_PARTICIPANT_STATE = 4,
+    MOTECH_SIM_CAP_WORLD_STATE = 8,
+    MOTECH_SIM_CAP_SHARED_RANDOM = 16
 } MoTechSimCaps;
 
 /**
@@ -66,14 +65,14 @@ typedef struct MoTechSimInput {
  * The simulation callbacks of a title. Each returns MOTECH_OK or a negative status that ends the
  * match.
  * @behavior step_world runs one whole tick and moves the shared random record one step at its top.
- * It runs the same move code as step_move for each participant. hash_world digests the state that
- * is equal on every machine. step_move is the shared move step: it applies one command to one
- * participant state and reads the world only for collision. participant_save and participant_load
- * copy one participant out of and into the world. world_save and world_load copy everything that
- * step_world reads or writes. shared_random returns the record that lives inside the world.
+ * It runs the same move code as step_move for each participant. step_move is the shared move step:
+ * it applies one command to one participant state and reads the world only for collision.
+ * participant_save and participant_load copy one participant out of and into the world. `state` is
+ * the same kind of set that a GameMod gives the engine: its parts save, restore and hash everything
+ * that step_world reads or writes. shared_random returns the record that lives inside the world.
  * @invariant No callback receives the controller kind of a participant. No callback renders, plays
- * sound or reads a clock. Participant states and world states are canonical bytes, little endian
- * and without padding, and world_save includes the 24 byte form of the shared random record.
+ * sound or reads a clock. Participant states are canonical bytes, little endian and without
+ * padding. The parts include the shared random record and outlive every ring made from this table.
  * step_move passes cmd->tick as the step of its keyed draws and never moves the shared random
  * record. A slot whose capability bit is clear is nullptr.
  */
@@ -82,15 +81,12 @@ typedef struct MoTechSimOps {
     void *self;
     uint32_t capabilities;            /* MoTechSimCaps bits */
     uint32_t participant_state_bytes; /* 1 to the maximum, 0 without the capability */
-    uint64_t world_state_bytes;       /* 1 to the maximum, 0 without the capability */
+    MoTechStateSet state;             /* at least one part, none without the capability */
     int (*step_world)(void *self, const MoTechSimInput *input);
-    int (*hash_world)(void *self, uint64_t *out);
     int (*step_move)(void *self, MoTechParticipantId participant, const MoTechMoveCmd *cmd,
                      void *state);
     int (*participant_save)(void *self, MoTechParticipantId participant, void *state);
     int (*participant_load)(void *self, MoTechParticipantId participant, const void *state);
-    int (*world_save)(void *self, void *state);
-    int (*world_load)(void *self, const void *state);
     MoTechSharedRandom *(*shared_random)(void *self);
 } MoTechSimOps;
 
@@ -99,7 +95,7 @@ typedef struct MoTechSimOps {
  * @behavior Returns MOTECH_OK when the table can run the tier.
  * @invariant Returns the refusals of motech_table_check, MOTECH_ERR_INVALID on an unknown tier,
  * MOTECH_ERR_UNSUPPORTED on a missing capability of the tier and MOTECH_ERR_CONTRACT when a bit,
- * its slots and its state size disagree. No callback runs.
+ * its slots, its state size and its state set disagree. No callback runs.
  */
 [[nodiscard]] int motech_sim_ops_check(const MoTechSimOps *ops, uint32_t tier);
 

@@ -35,6 +35,21 @@ static int hash_world(void *self, uint64_t *out) {
     return MOTECH_OK;
 }
 
+static int save_world(void *, void *, size_t, size_t *size) {
+    *size = 0;
+    return MOTECH_OK;
+}
+
+static int restore_world(void *, const void *, size_t) {
+    return MOTECH_OK;
+}
+
+static const MoTechStatePart WORLD_PART = {.name = "world",
+                                           .max_bytes = 1,
+                                           .save = save_world,
+                                           .restore = restore_world,
+                                           .hash = hash_world};
+
 static int step_move(void *self, MoTechParticipantId participant, const MoTechMoveCmd *cmd,
                      void *state) {
     (void)self;
@@ -76,9 +91,9 @@ static const MoTechSimOps PREDICT_SIM = {
 
 static const MoTechSimOps LOCKSTEP_SIM = {
     .table = MOTECH_TABLE_HEADER(MoTechSimOps),
-    .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_HASH_WORLD,
+    .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_WORLD_STATE,
+    .state = {.parts = &WORLD_PART, .count = 1},
     .step_world = step_world,
-    .hash_world = hash_world,
 };
 
 static int gather(void *self, MoTechEntityRef *out, uint32_t capacity) {

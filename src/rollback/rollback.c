@@ -84,7 +84,7 @@ static int config_check(const MoTechRollbackConfig *config) {
 static RingLayout ring_layout(const MoTechRollbackConfig *config) {
     RingLayout at = {0};
     at.state_stride = aligned(config->sim->participant_state_bytes);
-    at.world_stride = aligned((size_t)config->sim->world_state_bytes);
+    at.world_stride = aligned(motech_state_bytes(&config->sim->state));
     at.pose_stride = config->lag != nullptr ? aligned(config->lag->pose_bytes) : 0;
     size_t pose_depth = config->lag != nullptr ? config->lag_ticks + 1u : 0;
     size_t states = MOTECH_PARTICIPANT_MAX * at.state_stride;
@@ -399,6 +399,22 @@ static int run_world(MoTechRollback *rollback, const MoTechRollbackSlot *slot) {
     return undo != MOTECH_OK ? undo : MOTECH_ERR_CONTRACT;
 }
 
+/** Saves the world before a tick, so a wrong guess can go back to it. */
+static int save_world(MoTechRollback *rollback, MoTechRollbackSlot *slot) {
+    return motech_state_save(&rollback->sim.state, world_at(rollback, slot->tick),
+                             rollback->world_stride, &slot->world_bytes);
+}
+
+/** Records the digest of the world after a tick. */
+static int hash_world(const MoTechRollback *rollback, MoTechRollbackSlot *slot) {
+    MoTechStateHash digest;
+    int rc = motech_state_hash(&rollback->sim.state, &digest);
+    if (rc == MOTECH_OK) {
+        slot->hash = digest.total;
+    }
+    return rc;
+}
+
 /** Steps the whole world, then records its hash or its poses. */
 static int world_tick(MoTechRollback *rollback, MoTechRollbackSlot *slot) {
     int rc = run_world(rollback, slot);
@@ -406,7 +422,7 @@ static int world_tick(MoTechRollback *rollback, MoTechRollbackSlot *slot) {
         return rc;
     }
     if (rollback->tier != MOTECH_SIM_TIER_PREDICT) {
-        return rollback->sim.hash_world(rollback->sim.self, &slot->hash);
+        return hash_world(rollback, slot);
     }
     return rollback->has_lag ? motech_lag_capture(rollback, slot) : MOTECH_OK;
 }
@@ -415,7 +431,7 @@ static int world_tick(MoTechRollback *rollback, MoTechRollbackSlot *slot) {
 static int resimulate_tick(MoTechRollback *rollback, uint64_t tick, bool first) {
     MoTechRollbackSlot *slot = slot_at(rollback, tick);
     if (!first) {
-        int rc = rollback->sim.world_save(rollback->sim.self, world_at(rollback, tick));
+        int rc = save_world(rollback, slot);
         if (rc != MOTECH_OK) {
             return rc;
         }
@@ -437,7 +453,8 @@ static int resimulate(MoTechRollback *rollback) {
     if (from == rollback->next) {
         return MOTECH_OK;
     }
-    int rc = rollback->sim.world_load(rollback->sim.self, world_at(rollback, from));
+    int rc = motech_state_restore(&rollback->sim.state, world_at(rollback, from),
+                                  slot_at(rollback, from)->world_bytes);
     for (uint64_t tick = from; rc == MOTECH_OK && tick < rollback->next; tick++) {
         rc = resimulate_tick(rollback, tick, tick == from);
     }
@@ -453,7 +470,7 @@ static int resimulate(MoTechRollback *rollback) {
 static int step_tick(MoTechRollback *rollback, MoTechRollbackSlot *slot) {
     slot->active = rollback->active;
     if (rollback->tier == MOTECH_SIM_TIER_ROLLBACK) {
-        int rc = rollback->sim.world_save(rollback->sim.self, world_at(rollback, slot->tick));
+        int rc = save_world(rollback, slot);
         if (rc != MOTECH_OK) {
             return rc;
         }

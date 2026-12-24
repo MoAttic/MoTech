@@ -1,6 +1,7 @@
 #include "check.h"
 #include "motech/conformance.h"
 #include "motech/engine.h"
+#include "stateless.h"
 #include "weird.h"
 
 typedef struct Mod {
@@ -65,7 +66,9 @@ static MoTechEngine *boot(Mod *mod, MoTechTickRate rate) {
                              .tick = mod_tick,
                              .render = mod_render,
                              .on_input = mod_input,
-                             .reseed = mod_reseed};
+                             .reseed = mod_reseed,
+                             .state = no_state,
+                             .on_event = no_event};
     MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
                              .kind = MOTECH_PLUGIN_GAMEMOD,
                              .api_size = sizeof(api),
@@ -157,6 +160,7 @@ static void test_weird_rates(void) {
     /* retiming to 984 Hz keeps the interpolation alpha and the product dt * hz equal to 1 */
     double alpha_before = motech_engine_alpha(e);
     CHECK_EQ(motech_engine_set_tick_rate(e, rate_of(WEIRD_HZ_HIGH)), MOTECH_OK);
+    settle(e);
     CHECK_NEAR(engine_hz(e), WEIRD_HZ_HIGH, 1e-9);
     CHECK_NEAR(motech_engine_fixed_dt(e) * WEIRD_HZ_HIGH, 1.0, 1e-12);
     CHECK_NEAR(motech_engine_alpha(e), alpha_before, 1e-9);
@@ -167,6 +171,7 @@ static void test_weird_rates(void) {
     CHECK(widest > 0 && widest <= 8);
     CHECK((double)ticks <= ceil(WEIRD_HZ_LOW * 2.0) * 8.0);
     CHECK_EQ(motech_engine_set_tick_rate(e, rate_of(WEIRD_HZ_LOW)), MOTECH_OK);
+    settle(e);
     CHECK_NEAR(motech_engine_fixed_dt(e) * WEIRD_HZ_LOW, 1.0, 1e-12);
     /* the same rate with a render equal to it makes one step each frame, never two or none */
     widest = 0;

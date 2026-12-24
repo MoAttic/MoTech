@@ -2,6 +2,7 @@
 #include "motech/config.h"
 #include "motech/conformance.h"
 #include "motech/engine.h"
+#include "stateless.h"
 
 static const char SCRATCH[] = "/mem/config";
 
@@ -476,7 +477,9 @@ static void test_engine(const char *scratch) {
                             .tick = noop_tick,
                             .render = noop_render,
                             .on_input = noop_input,
-                            .reseed = noop_reseed};
+                            .reseed = noop_reseed,
+                            .state = no_state,
+                            .on_event = no_event};
     MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
                              .kind = MOTECH_PLUGIN_GAMEMOD,
                              .api_size = sizeof(mod),
@@ -576,7 +579,9 @@ static int boot_over(MemFs *fs, const char *scratch, LogTail *tail, int *inits) 
                             .tick = noop_tick,
                             .render = noop_render,
                             .on_input = noop_input,
-                            .reseed = noop_reseed};
+                            .reseed = noop_reseed,
+                            .state = no_state,
+                            .on_event = no_event};
     MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
                              .kind = MOTECH_PLUGIN_GAMEMOD,
                              .api_size = sizeof(mod),

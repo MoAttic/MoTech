@@ -19,12 +19,13 @@ Each check records passes and failures in the report.
 
 - `motech_conformance_console` checks the ten console commands.
 - `motech_conformance_engine` checks boot and the GameMod callbacks, `reseed` included.
+- `motech_conformance_determinism` runs ticks of the booted engine twice from one saved state. It also checks that a render and a pause change nothing. The full proof is below.
 - `motech_conformance_shared_random` needs no engine. It checks every known answer vector, with floats compared by bit pattern. It also checks keyed draws in any order, refused arguments and a 600 step rollback of the shared record.
 - `motech_conformance_rng` runs that check on a booted engine, then checks the seed. That covers boot entropy at 0, refused seeds, a reset that reaches `reseed` and a refused GameMod without the hook. See [ParityAndPhases](ParityAndPhases).
 - `motech_conformance_pack` checks pack layering and canonical assets.
 - `motech_conformance_input` checks action and axis mapping.
 - `motech_conformance_ui` checks 9 slice, anchors and safe zone math.
-- `motech_conformance_physics` checks a Physics plugin table. With a saved state it rolls back across a death.
+- `motech_conformance_physics` checks a Physics plugin table. With a saved state it rolls back across a death and a changed mass.
 - `motech_conformance_animation` checks an Animation plugin table.
 - `motech_conformance_gpu` checks a GPU device table and compares its picture with the software device. `motech_conformance_gpu_size` captures the corners and the center of an output of any size and `motech_conformance_gpu_rate` runs one second of lists and shows at two rates.
 - `motech_conformance_net` checks a Network plugin table and `motech_conformance_net_link` checks a backend on two endpoints.
@@ -32,6 +33,21 @@ Each check records passes and failures in the report.
 - `motech_conformance_render` checks a Renderer plugin table.
 - `motech_conformance_timing` advances the engine at render cadences derived from its own fixed rate. A golden ratio spreads them around it, so any fixed rate works, 37 Hz and 984 Hz included. The fixed step progression and the alpha stay valid at each of them.
 - `motech_conformance_viewport` checks aspect, fit, normalized layout and safe insets on generated surfaces. They run from the largest supported one (20000 by 10984) and its portrait turn to arbitrary mixed sizes. Every result is judged relative to its own magnitude.
+
+## Determinism proof
+
+`motech_conformance_proof` in `motech/conformance_proof.h` is a test of its own. The game gives it a callback that creates its engine, one that destroys it and one that scripts the inputs of a tick. The proof pins the seed, boots and compares the hash of every part after every tick in six passes.
+
+1. The first run records the hashes.
+2. A second run on a fresh engine gives them again.
+3. Every few ticks a wrong guess runs, the state goes back and the true ticks run twice.
+4. A fresh engine takes the state from the middle of the first run and plays on.
+5. A run on many physics threads gives the hashes of one thread.
+6. The rollbacks give them on many threads too.
+
+A failure names the pass, the first tick and the part that differ. `MoTechProofResult` holds the same facts and the last hash. Compare that hash between Linux, Windows and Arm.
+
+`tests/determinism_proof.c` runs `MOTECH_PROOF_TICKS_USUAL` ticks on the reference plugins. `motech_conformance_reference_proof` runs a built in GameMod over any Physics or Animation plugin, and the default plugins use it in their own tests.
 
 ## Requirements
 
@@ -41,10 +57,10 @@ Each check records passes and failures in the report.
 
 ## Rules
 
-- A GameMod MUST run the full conformance suite in CI.
+- A GameMod MUST run the full conformance suite and the determinism proof in CI on every platform it ships on.
 - A GameMod MUST NOT skip a failing check.
 - A GameMod MUST NOT patch the engine to pass a check.
-- A conformance check MUST be deterministic and finish in 100 ms.
+- A conformance check MUST be deterministic and finish in 100 ms. The determinism proof is no unit test and has a bound of its own.
 
 ## Reference
 

@@ -325,3 +325,144 @@ float motech_input_axis_value(const MoTechInputMap *map, int id) {
     }
     return sum;
 }
+
+/* ---- the part of the tick state ---- */
+
+/** What a walk over the words of a map does with them. */
+typedef enum WalkMode { WALK_COUNT, WALK_SAVE, WALK_RESTORE, WALK_HASH } WalkMode;
+
+/** A walk over every word that a later tick reads, always in the same order. */
+typedef struct Walk {
+    WalkMode mode;
+    uint8_t *out;
+    const uint8_t *in;
+    size_t bytes;
+    uint64_t hash;
+    bool bad;
+} Walk;
+
+/** Handles one 4 byte value of the map. */
+static void walk_word(Walk *w, void *value) {
+    uint32_t word = 0;
+    uint8_t text[sizeof(word)];
+    memcpy(&word, value, sizeof(word));
+    if (w->mode == WALK_SAVE) {
+        motech_state_put_u32(w->out + w->bytes, word);
+    } else if (w->mode == WALK_RESTORE) {
+        word = motech_state_get_u32(w->in + w->bytes);
+        memcpy(value, &word, sizeof(word));
+    } else if (w->mode == WALK_HASH) {
+        motech_state_put_u32(text, word);
+        w->hash = motech_state_mix(w->hash, text, sizeof(text));
+    }
+    w->bytes += sizeof(word);
+}
+
+/** Handles a binding count and refuses one that has no room. */
+static void walk_count(Walk *w, size_t *count) {
+    uint32_t word = (uint32_t)*count;
+    walk_word(w, &word);
+    w->bad = w->bad || word > MOTECH_INPUT_MAX_BINDINGS;
+    *count = w->bad ? 0 : word;
+}
+
+/** Handles the three words that name a source. */
+static void walk_source(Walk *w, MoTechInputSource *source) {
+    walk_word(w, &source->device);
+    walk_word(w, &source->type);
+    walk_word(w, &source->code);
+}
+
+/** Handles one action. A place without a binding counts as zero. */
+static void walk_action(Walk *w, Action *a) {
+    walk_count(w, &a->binding_count);
+    walk_word(w, &a->down);
+    walk_word(w, &a->pressed);
+    walk_word(w, &a->released);
+    for (size_t i = 0; i < MOTECH_INPUT_MAX_BINDINGS; i++) {
+        ActionBinding *b = &a->bindings[i];
+        if (i >= a->binding_count) {
+            *b = (ActionBinding){0};
+        }
+        walk_source(w, &b->source);
+        walk_word(w, &b->value);
+    }
+}
+
+/** Handles one axis. A place without a binding counts as zero. */
+static void walk_axis(Walk *w, Axis *a) {
+    walk_count(w, &a->binding_count);
+    for (size_t i = 0; i < MOTECH_INPUT_MAX_BINDINGS; i++) {
+        AxisBinding *b = &a->bindings[i];
+        if (i >= a->binding_count) {
+            *b = (AxisBinding){0};
+        }
+        walk_source(w, &b->source);
+        walk_word(w, &b->scale);
+        walk_word(w, &b->dead_zone);
+        walk_word(w, &b->value);
+    }
+}
+
+/** Handles every action and axis that is defined. */
+static void walk_map(Walk *w, MoTechInputMap *map) {
+    for (int i = 0; i < MOTECH_INPUT_MAX_ACTIONS; i++) {
+        if (map->actions[i].used) {
+            walk_action(w, &map->actions[i]);
+        }
+    }
+    for (int i = 0; i < MOTECH_INPUT_MAX_AXES; i++) {
+        if (map->axes[i].used) {
+            walk_axis(w, &map->axes[i]);
+        }
+    }
+}
+
+/** The bytes that a map saves, which its defined actions and axes alone decide. */
+static size_t map_bytes(MoTechInputMap *map) {
+    Walk w = {.mode = WALK_COUNT};
+    walk_map(&w, map);
+    return w.bytes;
+}
+
+/** Saves the values and the bindings of a map. */
+static int save_map(void *self, void *bytes, size_t capacity, size_t *size) {
+    if (map_bytes(self) > capacity) {
+        return MOTECH_ERR_FULL;
+    }
+    Walk w = {.mode = WALK_SAVE, .out = bytes};
+    walk_map(&w, self);
+    *size = w.bytes;
+    return MOTECH_OK;
+}
+
+/** Restores the values and the bindings of a map. */
+static int restore_map(void *self, const void *bytes, size_t size) {
+    if (map_bytes(self) != size) {
+        return MOTECH_ERR_FORMAT;
+    }
+    Walk w = {.mode = WALK_RESTORE, .in = bytes};
+    walk_map(&w, self);
+    return w.bad ? MOTECH_ERR_FORMAT : MOTECH_OK;
+}
+
+/** Digests the values and the bindings of a map. */
+static int hash_map(void *self, uint64_t *out) {
+    Walk w = {.mode = WALK_HASH, .hash = MOTECH_STATE_HASH_START};
+    walk_map(&w, self);
+    *out = w.hash;
+    return MOTECH_OK;
+}
+
+int motech_input_state_part(MoTechInputMap *map, MoTechStatePart *out) {
+    if (!map || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = (MoTechStatePart){.name = "input",
+                             .self = map,
+                             .max_bytes = sizeof(*map),
+                             .save = save_map,
+                             .restore = restore_map,
+                             .hash = hash_map};
+    return MOTECH_OK;
+}

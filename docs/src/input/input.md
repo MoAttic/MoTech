@@ -38,6 +38,7 @@ Native input: the Input plugin contract and the action and axis map. A backend M
 - `motech_input_action_pressed`: Returns true when the action went down this frame.
 - `motech_input_action_released`: Returns true when the action went up this frame.
 - `motech_input_axis_value`: Returns the sum of the contributions of the bound sources.
+- `motech_input_state_part`: Fills a part that saves, restores and hashes every value and every binding.
 
 ---
 
@@ -46,8 +47,10 @@ Native input: the Input plugin contract and the action and axis map. A backend M
 - Module: `input`
 - Uses:
   - [status](../../include/motech/status.md)
+  - [state](../core/state.md)
 - Used By:
   - [config](../core/config.md)
   - [console](../core/console.md)
   - [engine](../core/engine.md)
+  - [tick](../core/tick.md)
   - [touch](../touch/touch.md)

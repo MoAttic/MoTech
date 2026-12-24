@@ -1,6 +1,7 @@
 #include "check.h"
 #include "motech/conformance.h"
 #include "motech/shared_random.h"
+#include "stateless.h"
 
 /** The state of the small GameMod: its shared record and the reseed calls it saw. */
 typedef struct Game {
@@ -63,7 +64,9 @@ static void check_booted(const char *pinned) {
                                   .tick = game_tick,
                                   .render = game_render,
                                   .on_input = game_input,
-                                  .reseed = game_reseed};
+                                  .reseed = game_reseed,
+                                  .state = no_state,
+                                  .on_event = no_event};
     const MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
                                    .kind = MOTECH_PLUGIN_GAMEMOD,
                                    .api_size = (uint32_t)sizeof(api),
@@ -77,6 +80,7 @@ static void check_booted(const char *pinned) {
     CHECK_EQ(motech_engine_boot(engine), MOTECH_OK);
     MoTechCvarRegistry *cvars = motech_engine_cvars(engine);
     CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_G_RNGSEED, pinned), MOTECH_OK);
+    settle(engine);
     const uint64_t original = motech_engine_rng_seed(engine);
     const int reseeds = game.reseeds;
 

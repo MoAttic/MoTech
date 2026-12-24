@@ -4,9 +4,33 @@
 
 Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 
+## First Rule: Deterministic Everything
+
+One tick is a pure step from the prior state, the tick inputs and the seed to the next state. No clock, thread order, pointer value or file order MAY reach the simulation.
+
+- State: everything a tick reads or writes belongs to a named part of one state set. The functions of `motech/state.h` save, restore and hash that set for the engine, the GameMod and the rollback ring alike. Rewind and savestate use the same functions.
+- Inputs: keys, simulation commands and `MOTECH_CVAR_SIMULATION` cvars enter at the top of a tick and nowhere else. `motech_engine_set_recorder` sees them, so a replay holds them all.
+- Seed: the boot seed is drawn once from outside, with no pointer value in it. Boot logs it, the cvar `engine.boot_seed` shows it and the saved state holds it.
+- Pause: `motech_engine_set_paused` stops every tick of the whole engine. `motech_engine_step` runs one tick and stops.
+- Picture: `render` blends two ticks and never changes state. Only the picture reads the clock. A tick that reads the host clock fails with `MOTECH_ERR_CONTRACT`.
+- Sound and prompts: they follow the state through tick events and never live in it. The engine delivers an event once, so a rollback never plays a sound twice.
+- Proof: every GameMod MUST pass `motech_conformance_proof`. See [GameModConformance](GameModConformance).
+
+| Part of the engine | State | Tick input | Follows the state |
+| --- | --- | --- | --- |
+| Engine | tick count, boot seed, simulation cvars | | pause, step, alpha |
+| Audio | | | voices, started by tick events |
+| Animation | clip cursors and the sampled pose | | poses for the picture |
+| Physics | bodies, ragdolls, joints, drives, mask, matter | | |
+| Input, look, cursor, touch, seat | the input map of a tick | every event | menus, own view angle, prompts |
+| Console and cvars | simulation cvars | simulation commands and cvars | every other command and cvar |
+| Rollback | the same state set | the move commands | corrections that fade |
+
+Level meshes, clips and skeletons are content. They never change after creation and are not saved.
+
 ## Targets
 
-- Contracts: `status.h`, `vec3.h`, `plugin.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI and the tick rate.
+- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI, the tick rate and the tick state.
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
@@ -22,9 +46,10 @@ Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 ## Console, Config, and Loop
 
 - Mandatory commands: `help`, `cvarlist`, `cmdlist`, `set`, `get`, `toggle`, `echo`, `exec`, `history`, `clear`.
+- The engine adds `pause`, `step` and `rng_reset`.
 - `writeconfig`, `bind`, `unbind`, `unbindall`, `seta`, and `exec` persist archived cvars and key binds.
 - Fixed timestep loop: `tick(fixed_dt)`, `render(alpha)`. Every due tick runs before the picture.
-- Order inside a tick: commands, game logic and animation, one physics step, reading the bodies back, then the save for rollback. A push of this tick then moves the body in this tick.
+- Order inside a tick: the tick inputs in the order they arrived, game logic and animation, one physics step, reading the bodies back, then the save for rollback. A push of this tick then moves the body in this tick.
 - The picture blends the last two ticks with `motech_interp_pose`, so its rate has no limit and never changes a match. The world is drawn one tick late, and the own view angle is not. A body that appears or teleports is not blended.
 - No restarts: settings, graphics, audio, bindings, and content pack changes MUST apply live without restarting the process.
 

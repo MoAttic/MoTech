@@ -16,6 +16,7 @@ typedef struct Command {
     char *help;
     MoTechCmdFn fn;
     void *user;
+    bool simulation; /* changes the simulation, so the deferral decides when it runs */
 } Command;
 
 struct MoTechConsole {
@@ -27,6 +28,8 @@ struct MoTechConsole {
     void *out_user;
     MoTechConsoleReadFn reader;
     void *reader_user;
+    MoTechConsoleDeferFn defer;
+    void *defer_user;
     char *log[MOTECH_CONSOLE_LOG_LINES];
     size_t log_head; /* index of the oldest line */
     size_t log_count;
@@ -208,8 +211,25 @@ int motech_console_register(MoTechConsole *c, const char *name, MoTechCmdFn fn, 
     }
     cmd->fn = fn;
     cmd->user = user;
+    cmd->simulation = false;
     c->count++;
     return MOTECH_OK;
+}
+
+int motech_console_mark_simulation(MoTechConsole *c, const char *name) {
+    Command *cmd = find_command(c, name);
+    if (!cmd) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    cmd->simulation = true;
+    return MOTECH_OK;
+}
+
+void motech_console_set_deferral(MoTechConsole *c, MoTechConsoleDeferFn fn, void *user) {
+    if (c) {
+        c->defer = fn;
+        c->defer_user = user;
+    }
 }
 
 int motech_console_unregister(MoTechConsole *c, const char *name) {
@@ -245,6 +265,36 @@ typedef struct Statement {
     char *argv[MAX_ARGS];
 } Statement;
 
+/** Asks the deferral about a simulation command. Returns 1 when the command runs now. */
+static int ask_deferral(const MoTechConsole *c, const Statement *words) {
+    char text[MOTECH_CONSOLE_LINE_MAX];
+    size_t used = 0;
+    for (int i = 0; i < words->argc; i++) {
+        /* only a bare word holds a quote, and a bare word reads back without quotes around it */
+        const char *quote = strchr(words->argv[i], '"') != nullptr ? "" : "\"";
+        int n = snprintf(text + used, sizeof(text) - used, "%s%s%s%s", i > 0 ? " " : "", quote,
+                         words->argv[i], quote);
+        if (n < 0 || (size_t)n >= sizeof(text) - used) {
+            return MOTECH_ERR_FULL;
+        }
+        used += (size_t)n;
+    }
+    return c->defer(c->defer_user, text);
+}
+
+/** Runs a command, or hands it to the deferral when it changes the simulation. */
+static int run_command(MoTechConsole *c, const Command *cmd, const Statement *words) {
+    int rc = cmd->simulation && c->defer ? ask_deferral(c, words) : 1;
+    if (rc == 1) {
+        cmd->fn(c, cmd->user, words->argc, (const char *const *)words->argv);
+        return MOTECH_OK;
+    }
+    if (rc != MOTECH_OK) {
+        motech_console_print(c, motech_status_name(rc));
+    }
+    return rc;
+}
+
 /** Runs one statement: a command, or a cvar to print or set. */
 static int run_statement(MoTechConsole *c, Statement *words) {
     char **argv = words->argv;
@@ -258,8 +308,7 @@ static int run_statement(MoTechConsole *c, Statement *words) {
     }
     Command *cmd = find_command(c, argv[0]);
     if (cmd) {
-        cmd->fn(c, cmd->user, argc, (const char *const *)argv);
-        return MOTECH_OK;
+        return run_command(c, cmd, words);
     }
     const MoTechCvar *cv = motech_cvar_find(c->cvars, argv[0]);
     char text[512];

@@ -1,4 +1,5 @@
 #include "fake_game.h"
+#include "stateless.h"
 
 static const char *const g_mods[] = {"override"};
 static const Setup g_base = {.fixed_hz = 64.0, .side = FULL_SIDE, .physics = true};
@@ -29,7 +30,9 @@ static MoTechGameModApi noop_mod(void) {
                               .tick = noop_tick,
                               .render = noop_render,
                               .on_input = noop_input,
-                              .reseed = noop_reseed};
+                              .reseed = noop_reseed,
+                              .state = no_state,
+                              .on_event = no_event};
 }
 
 static void test_play(void) {
@@ -59,12 +62,13 @@ static void test_play(void) {
     MoTechBodyState head0, head1, hips1;
     CHECK_EQ(g->physics->body_state(g->world, g->head, &head0), MOTECH_OK);
     CHECK_EQ(motech_engine_pump_input(e), 2);
+    CHECK_EQ(g->shots, 0); /* the key waits for the next tick */
+    CHECK_EQ(g->physics->body_state(g->world, g->head, &head1), MOTECH_OK);
+    CHECK_NEAR(head1.velocity.x, head0.velocity.x, 1e-9);
+    CHECK_EQ(motech_engine_advance(e, STEP), 1);
     CHECK_EQ(g->shots, 1);
     CHECK_EQ(g->physics->body_state(g->world, g->head, &head1), MOTECH_OK);
-    CHECK_NEAR(head1.velocity.x, 2.0, 1e-5);              /* impulse 10 over mass 5 */
-    CHECK_NEAR(head1.position.x, head0.position.x, 1e-9); /* moves on the next tick */
-    CHECK_EQ(motech_engine_advance(e, STEP), 1);
-    CHECK_EQ(g->physics->body_state(g->world, g->head, &head1), MOTECH_OK);
+    CHECK_NEAR(head1.velocity.x, 2.0, 1e-5); /* impulse 10 over mass 5 */
     CHECK_EQ(g->physics->body_state(g->world, g->hips, &hips1), MOTECH_OK);
     CHECK_NEAR(head1.position.x, 2.0 * STEP, 1e-6);
     CHECK_NEAR(hips1.velocity.x, 0.0, 1e-9);
@@ -171,7 +175,8 @@ static void test_refused_console(void) {
 
 static void test_callbacks(void) {
     /* boot refuses a GameMod that leaves any callback out */
-    static const char *const names[] = {"init", "shutdown", "tick", "render", "on_input", "reseed"};
+    static const char *const names[] = {"init",     "shutdown", "tick",  "render",
+                                        "on_input", "reseed",   "state", "on_event"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         MoTechEngine *e = motech_engine_create(nullptr);
         MoTechGameModApi api = noop_mod();
@@ -193,8 +198,14 @@ static void test_callbacks(void) {
         case 4:
             api.on_input = nullptr;
             break;
-        default:
+        case 5:
             api.reseed = nullptr;
+            break;
+        case 6:
+            api.state = nullptr;
+            break;
+        default:
+            api.on_event = nullptr;
             break;
         }
         CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);
@@ -229,6 +240,7 @@ static void test_saved_config(void) {
     env.feed = (Feed){{f7_down, f7_up, fire_down}, 3, 0};
     CHECK_EQ(motech_engine_pump_input(e), 3);
     CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
+    CHECK_EQ(motech_engine_advance(e, STEP), 1);
     CHECK_EQ(env.game.inputs_seen, 1); /* the bound key never reached the GameMod */
     CHECK_EQ(env.game.shots, 1);       /* the unbound fire key did */
     CHECK_EQ(motech_console_exec(cmd, "writeconfig"), MOTECH_OK);

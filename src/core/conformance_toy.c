@@ -54,8 +54,6 @@ static constexpr uint32_t U32_BITS = 32;
 static constexpr uint32_t BYTE_BITS = 8;
 static constexpr uint32_t TOY_QUARTER_SHIFT = 30;
 static constexpr uint32_t TOY_RECOIL_SHIFT = 8;
-static constexpr uint64_t FNV_OFFSET = 0xCBF29CE484222325u;
-static constexpr uint64_t FNV_PRIME = 0x100000001B3u;
 
 static const int32_t TOY_DIR_X[TOY_DIRECTIONS] = {1, 0, -1, 0};
 static const int32_t TOY_DIR_Y[TOY_DIRECTIONS] = {0, 1, 0, -1};
@@ -78,6 +76,12 @@ void motech_toy_expect(MoTechConformance *report, bool ok, const char *expr, int
 
 int motech_toy_verdict(const MoTechConformance *report) {
     return report->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+}
+
+void motech_toy_settle(MoTechConformance *report, MoTechEngine *engine) {
+    const bool paused = motech_engine_paused(engine);
+    MOTECH_TOY_EXPECT(report, motech_engine_step(engine) == MOTECH_OK);
+    motech_engine_set_paused(engine, paused);
 }
 
 /** Appends a little endian word and moves the cursor. */
@@ -121,7 +125,8 @@ void motech_toy_reset(MoTechToy *toy, uint64_t seed) {
                        .view = toy->view,
                        .view_user = toy->view_user,
                        .probe = toy->probe,
-                       .probe_user = toy->probe_user};
+                       .probe_user = toy->probe_user,
+                       .part = toy->part};
     *toy = fresh;
     motech_shared_random_start(&toy->shared, seed);
     for (uint32_t id = 0; id < MOTECH_TOY_PARTICIPANTS; id++) {
@@ -381,9 +386,13 @@ static void read_shot(MoTechToyShot *shot, const uint8_t **at) {
 }
 
 /** Copies everything a step reads or writes. */
-static int toy_world_save(void *self, void *state) {
+static int toy_world_save(void *self, void *state, size_t capacity, size_t *size) {
     const MoTechToy *toy = self;
     uint8_t *out = state;
+    if (capacity < WORLD_BYTES) {
+        return MOTECH_ERR_FULL;
+    }
+    *size = WORLD_BYTES;
     int rc = motech_shared_random_write(&toy->shared, out);
     if (rc != MOTECH_OK) {
         return rc;
@@ -402,9 +411,12 @@ static int toy_world_save(void *self, void *state) {
 }
 
 /** Loads a saved world. */
-static int toy_world_load(void *self, const void *state) {
+static int toy_world_load(void *self, const void *state, size_t size) {
     MoTechToy *toy = self;
     const uint8_t *in = state;
+    if (size != WORLD_BYTES) {
+        return MOTECH_ERR_FORMAT;
+    }
     int rc = motech_shared_random_read(&toy->shared, in, MOTECH_SHARED_RANDOM_BYTES);
     if (rc != MOTECH_OK) {
         return rc;
@@ -427,16 +439,12 @@ static int toy_world_load(void *self, const void *state) {
 /** Digests the saved form of the world. */
 static int toy_hash_world(void *self, uint64_t *out) {
     uint8_t bytes[WORLD_BYTES];
-    int rc = toy_world_save(self, bytes);
-    if (rc != MOTECH_OK) {
-        return rc;
+    size_t size = 0;
+    int rc = toy_world_save(self, bytes, sizeof(bytes), &size);
+    if (rc == MOTECH_OK) {
+        *out = motech_state_mix(MOTECH_STATE_HASH_START, bytes, size);
     }
-    uint64_t hash = FNV_OFFSET;
-    for (size_t i = 0; i < sizeof(bytes); i++) {
-        hash = (hash ^ bytes[i]) * FNV_PRIME;
-    }
-    *out = hash;
-    return MOTECH_OK;
+    return rc;
 }
 
 /** The record inside the world. */
@@ -445,21 +453,24 @@ static MoTechSharedRandom *toy_shared_random(void *self) {
 }
 
 MoTechSimOps motech_toy_sim_ops(MoTechToy *toy) {
+    toy->part = (MoTechStatePart){.name = "toy",
+                                  .self = toy,
+                                  .max_bytes = WORLD_BYTES,
+                                  .save = toy_world_save,
+                                  .restore = toy_world_load,
+                                  .hash = toy_hash_world};
     return (MoTechSimOps){
         .table = MOTECH_TABLE_HEADER(MoTechSimOps),
         .self = toy,
-        .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_HASH_WORLD |
-                        MOTECH_SIM_CAP_STEP_MOVE | MOTECH_SIM_CAP_PARTICIPANT_STATE |
-                        MOTECH_SIM_CAP_WORLD_STATE | MOTECH_SIM_CAP_SHARED_RANDOM,
+        .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_STEP_MOVE |
+                        MOTECH_SIM_CAP_PARTICIPANT_STATE | MOTECH_SIM_CAP_WORLD_STATE |
+                        MOTECH_SIM_CAP_SHARED_RANDOM,
         .participant_state_bytes = PLAYER_BYTES,
-        .world_state_bytes = WORLD_BYTES,
+        .state = {.parts = &toy->part, .count = 1},
         .step_world = toy_step_world,
-        .hash_world = toy_hash_world,
         .step_move = toy_step_move,
         .participant_save = toy_participant_save,
         .participant_load = toy_participant_load,
-        .world_save = toy_world_save,
-        .world_load = toy_world_load,
         .shared_random = toy_shared_random,
     };
 }

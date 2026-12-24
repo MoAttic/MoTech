@@ -4,6 +4,7 @@
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
@@ -12,9 +13,11 @@
 #include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include <memory>
 #include <vector>
 
 extern "C" {
+#include "motech/state.h"
 #include "motech_jolt.h"
 }
 
@@ -41,7 +44,7 @@ struct BodySlot {
     bool used = false;
     bool moving = false; /* body_move was called since the last step */
     uint32_t generation = 0;
-    MoTechBodyDesc desc = {}; /* as created, only the mask follows body_set_mask */
+    MoTechBodyDesc desc = {}; /* as created, but for the mask and the matter */
     MoTechRagdollId ragdoll = 0;
     int32_t joint = -1;
 };
@@ -101,7 +104,7 @@ struct MoTechPhysicsWorld {
     JPH::ObjectVsBroadPhaseLayerFilter broad;
     JPH::ObjectLayerPairFilterMask pairs;
     JPH::TempAllocatorImplWithMallocFallback scratch;
-    JPH::JobSystemSingleThreaded jobs;
+    std::unique_ptr<JPH::JobSystem> jobs;
     JPH::PhysicsSystem system;
     JPH::Ref<JPH::GroupFilterTable> own_bones; /* bones of one ragdoll never touch */
     std::vector<motech_jolt::BodySlot> bodies;
@@ -160,6 +163,9 @@ JPH::Body *add_body(MoTechPhysicsWorld &world, uint32_t index,
                     const JPH::BodyCreationSettings &settings, bool awake);
 /** Creates a body that stands alone in its slot. The slot already holds its description. */
 bool build_body(MoTechPhysicsWorld &world, uint32_t index, bool awake);
+/** Gives a live body the friction, bounce, dampings and mass of its slot, as its creation would.
+ * The engine balances the mass of a bone, so that one stays. */
+void apply_matter(MoTechPhysicsWorld &world, uint32_t index);
 /** Takes a body out of the engine and leaves its slot alone. */
 void drop_body(MoTechPhysicsWorld &world, uint32_t index);
 /** Frees a slot, so its id is never valid again. */

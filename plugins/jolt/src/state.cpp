@@ -9,11 +9,9 @@ namespace motech_jolt {
 
 namespace {
 
-constexpr uint32_t MAGIC = 0x334a544du; /* "MTJ3" */
+constexpr uint32_t MAGIC = 0x344a544du; /* "MTJ4" */
 constexpr uint32_t JOINT_BITS = 8;
 constexpr uint32_t JOINT_MASK = (1u << JOINT_BITS) - 1u;
-constexpr uint64_t HASH_START = 14695981039346656037ull;
-constexpr uint64_t HASH_PRIME = 1099511628211ull;
 
 /*
  * A saved state is the header, one record per body slot, one per ragdoll slot, the engine order of
@@ -114,6 +112,24 @@ class Reader final : public JPH::StateRecorder {
     bool failed = false;
 };
 
+/** Digests what the engine would write. */
+class Hasher final : public JPH::StateRecorder {
+  public:
+    void WriteBytes(const void *data, size_t count) override {
+        hash = motech_state_mix(hash, data, count);
+    }
+    void ReadBytes(void *, size_t) override {
+    }
+    bool IsEOF() const override {
+        return false;
+    }
+    bool IsFailed() const override {
+        return false;
+    }
+
+    uint64_t hash = MOTECH_STATE_HASH_START;
+};
+
 /** A ragdoll of a state, before it goes into its slot. */
 struct SavedRagdoll {
     RagdollRecord record = {};
@@ -161,7 +177,7 @@ BodyRecord record_of(const BodySlot &slot) {
     return r;
 }
 
-template <class T> void write_all(Writer &w, const std::vector<T> &values) {
+template <class T> void write_all(JPH::StateRecorder &w, const std::vector<T> &values) {
     if (!values.empty()) {
         w.WriteBytes(values.data(), values.size() * sizeof(T));
     }
@@ -176,6 +192,15 @@ template <class T> void read_all(Reader &r, std::vector<T> &values, size_t count
     if (count > 0) {
         r.ReadBytes(values.data(), count * sizeof(T));
     }
+}
+
+/** Writes a ragdoll slot with its bodies, its joints and the strength of each drive. */
+void write_ragdoll(JPH::StateRecorder &w, const RagdollSlot &slot) {
+    w.Write(RagdollRecord{slot.used ? 1u : 0u, slot.generation,
+                          static_cast<uint32_t>(slot.joints.size()), slot.drive});
+    write_all(w, slot.bodies);
+    write_all(w, slot.joints);
+    write_all(w, slot.strengths);
 }
 
 int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *size) {
@@ -196,12 +221,7 @@ int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *
         w.Write(record_of(world->bodies[i]));
     }
     for (uint32_t i = 0; i < header.ragdoll_slots; i++) {
-        const RagdollSlot &slot = world->ragdolls[i];
-        w.Write(RagdollRecord{slot.used ? 1u : 0u, slot.generation,
-                              static_cast<uint32_t>(slot.joints.size()), slot.drive});
-        write_all(w, slot.bodies);
-        write_all(w, slot.joints);
-        write_all(w, slot.strengths);
+        write_ragdoll(w, world->ragdolls[i]);
     }
     write_all(w, order);
     world->system.SaveState(w);
@@ -285,10 +305,25 @@ template <class T> std::vector<uint32_t> words_of(const T *records, size_t count
     return words;
 }
 
+/** Copies the matter that body_set_matter may change. */
+void copy_matter(MoTechBodyDesc &to, const MoTechBodyDesc &from) {
+    to.mass = from.mass;
+    to.friction = from.friction;
+    to.bounce = from.bounce;
+    to.damping = from.damping;
+    to.spin_damping = from.spin_damping;
+}
+
 /** True when a slot holds the very body of the state. An equal id alone does not prove it, since
- * the match may have taken another way after the save. Only the mask may differ. */
+ * the match may have taken another way after the save. Only the mask and the matter may differ,
+ * and a bone never changes its mass. */
 bool same_body(const BodySlot &slot, const BodyRecord &r) {
     BodyRecord mine = record_of(slot);
+    const float mass = mine.desc.mass;
+    copy_matter(mine.desc, r.desc);
+    if (slot.ragdoll != 0) {
+        mine.desc.mass = mass;
+    }
     mine.desc.mask = r.desc.mask;
     mine.moving = r.moving;
     return mine.used == 1 && words_of(&mine, 1) == words_of(&r, 1);
@@ -349,11 +384,18 @@ bool bring_bodies(MoTechPhysicsWorld &world, const Saved &saved) {
         slot.ragdoll = r.ragdoll;
         slot.joint = r.joint;
         const bool masked = slot.desc.mask != r.desc.mask;
+        MoTechBodyDesc before = slot.desc;
+        before.mask = r.desc.mask;
+        const bool changed = words_of(&before, 1) != words_of(&r.desc, 1);
         slot.desc = r.desc;
         if (missing && r.ragdoll == 0) {
             ok = build_body(world, i, false) && ok;
-        } else if (!missing && masked) {
+        }
+        if (!missing && masked) {
             world.bodies_api().SetObjectLayer(engine_id(i, slot.generation), layer_of(slot.desc));
+        }
+        if (!missing && changed) {
+            apply_matter(world, i); /* the engine saves none of it */
         }
     }
     return ok;
@@ -424,40 +466,44 @@ int state_restore(MoTechPhysicsWorld *world, const void *state, size_t size) {
     return MOTECH_OK;
 }
 
-/** Mixes the bytes of a value into a hash. */
-template <class T> uint64_t mix(uint64_t hash, const T &value) {
-    uint8_t bytes[sizeof(T)];
-    std::memcpy(bytes, &value, sizeof(T));
-    for (uint8_t byte : bytes) {
-        hash = (hash ^ byte) * HASH_PRIME;
+/** Digests the live state of a body next to its record. */
+void hash_body(Hasher &h, MoTechPhysicsWorld &world, uint32_t index) {
+    const BodySlot &slot = world.bodies[index];
+    h.Write(record_of(slot));
+    if (!slot.used) {
+        return;
     }
-    return hash;
+    const JPH::BodyID id = engine_id(index, slot.generation);
+    JPH::RVec3 position;
+    JPH::Quat rotation;
+    JPH::Vec3 velocity;
+    JPH::Vec3 spin;
+    world.bodies_api().GetPositionAndRotation(id, position, rotation);
+    world.bodies_api().GetLinearAndAngularVelocity(id, velocity, spin);
+    const MoTechBodyState now = {from_jolt(JPH::Vec3(position)), from_jolt(rotation),
+                                 from_jolt(velocity), from_jolt(spin),
+                                 world.bodies_api().IsActive(id) ? 0u : 1u};
+    static_assert(sizeof(now) == 14 * sizeof(float));
+    h.Write(now);
 }
 
 int state_hash(MoTechPhysicsWorld *world, uint64_t *out) {
     if (out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    uint64_t hash = HASH_START;
-    for (uint32_t i = 0; i < world->bodies.size(); i++) {
-        const BodySlot &slot = world->bodies[i];
-        if (!slot.used) {
-            continue;
-        }
-        const JPH::BodyID id = engine_id(i, slot.generation);
-        JPH::RVec3 position;
-        JPH::Quat rotation;
-        JPH::Vec3 velocity;
-        JPH::Vec3 spin;
-        world->bodies_api().GetPositionAndRotation(id, position, rotation);
-        world->bodies_api().GetLinearAndAngularVelocity(id, velocity, spin);
-        const MoTechBodyState now = {from_jolt(JPH::Vec3(position)), from_jolt(rotation),
-                                     from_jolt(velocity), from_jolt(spin),
-                                     world->bodies_api().IsActive(id) ? 0u : 1u};
-        static_assert(sizeof(now) == 14 * sizeof(float));
-        hash = mix(mix(hash, make_id(i, slot.generation)), now);
+    Hasher h;
+    for (uint32_t i = 0; i < slots_seen(world->bodies); i++) {
+        hash_body(h, *world, i);
     }
-    *out = hash;
+    for (uint32_t i = 0; i < slots_seen(world->ragdolls); i++) {
+        write_ragdoll(h, world->ragdolls[i]);
+    }
+    /* the solver order of the joints, and the impulses, motors and targets of each */
+    for (const JPH::Ref<JPH::Constraint> &joint : world->system.GetConstraints()) {
+        h.Write(static_cast<uint32_t>(joint->GetUserData()));
+        joint->SaveState(h);
+    }
+    *out = h.hash;
     return MOTECH_OK;
 }
 

@@ -82,8 +82,9 @@ int motech_conformance_input(MoTechConformance *report);
 int motech_conformance_ui(MoTechConformance *report);
 /**
  * Physics plugin hook: complete table, refused settings and bodies, impulse, raycast, overlap,
- * ragdolls and equal steps. With SAVE_STATE it also rolls back across a death and a removed body,
- * with LEVEL_MESH it drops a body on a floor and with POSE_DRIVE it pulls a joint to a pose.
+ * ragdolls and equal steps. With SAVE_STATE it also rolls back across a death, a removed body and
+ * a changed mass, with LEVEL_MESH it drops a body on a floor and with POSE_DRIVE it pulls a joint
+ * to a pose.
  * @behavior Checks a Physics plugin table in worlds of its own.
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
  */
@@ -223,7 +224,8 @@ int motech_conformance_shared_random(MoTechConformance *report);
 int motech_conformance_rng(MoTechConformance *report, MoTechEngine *engine);
 
 /**
- * Runs everything. Physics, Animation, Renderer and Audio run when the engine holds that
+ * Runs everything, the short determinism proof included. The full proof is a test of its own, see
+ * motech/conformance_proof.h. Physics, Animation, Renderer and Audio run when the engine holds that
  * plugin. Renderer and Audio fall back to the built in software reference, so
  * they never count as skipped. Scene always runs the software reference.
  * @behavior Runs every check in one report.

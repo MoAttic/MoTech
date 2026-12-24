@@ -90,6 +90,19 @@ typedef struct MoTechBodyState {
 } MoTechBodyState;
 
 /**
+ * What a live body is made of.
+ * @behavior Holds the mass and the surface values of a body, with the meaning of MoTechBodyDesc.
+ * @invariant The mass is above 0 exactly for a FREE body. A bone keeps the mass of its creation.
+ */
+typedef struct MoTechBodyMatter {
+    float mass;
+    float friction;
+    float bounce;
+    float damping;
+    float spin_damping;
+} MoTechBodyMatter;
+
+/**
  * A ray.
  * @behavior Starts at the origin and reaches max_distance along a unit direction.
  * @invariant Only bodies whose group has a bit in the mask are hit.
@@ -210,6 +223,7 @@ typedef struct MoTechPhysicsConfig {
     MoTechVec3 gravity;
     uint32_t max_bodies; /* 1 to 32768, the bones of ragdolls included */
     uint32_t max_ragdolls;
+    uint32_t threads; /* 1 to 64, the caller of step included. The result never depends on it */
     float max_speed;
     float max_spin;
     float max_kick;
@@ -243,9 +257,9 @@ typedef struct MoTechPhysicsWorld MoTechPhysicsWorld;
  * @behavior step runs one tick of the configured rate. body_move brings a `MOVED` body to a pose
  * during the next step. body_impulse pushes at a world point, or at the center for a null point.
  * raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of
- * every bone. state_save writes the bodies, the joints, the contacts and what it takes to build
- * them again. state_restore removes what did not exist then and brings back what did, under the
- * same ids.
+ * every bone. state_save writes the bodies with their mask and matter, the joints, the drives, the
+ * contacts and what it takes to build them again. state_restore removes what did not exist then and
+ * brings back what did, under the same ids. state_hash digests all of it but the contacts.
  * @invariant Every call that fails returns a negative status and changes nothing, except a step
  * that ran out of contacts and returns MOTECH_ERR_FULL. An unknown id gives
  * MOTECH_ERR_NOT_FOUND, a full world or a state above its limit MOTECH_ERR_FULL. An overlap never
@@ -266,6 +280,8 @@ typedef struct MoTechPhysicsApi {
     int (*body_set_state)(MoTechPhysicsWorld *world, MoTechBodyId body,
                           const MoTechBodyState *state);
     int (*body_set_mask)(MoTechPhysicsWorld *world, MoTechBodyId body, uint16_t mask);
+    int (*body_set_matter)(MoTechPhysicsWorld *world, MoTechBodyId body,
+                           const MoTechBodyMatter *matter);
     int (*body_move)(MoTechPhysicsWorld *world, MoTechBodyId body, const MoTechPose *pose);
     int (*body_impulse)(MoTechPhysicsWorld *world, MoTechBodyId body, MoTechVec3 impulse,
                         const MoTechVec3 *point);

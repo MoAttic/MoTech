@@ -81,8 +81,40 @@ static void test_table(void) {
     CHECK_EQ(motech_animation_api_check(&api), MOTECH_ERR_VERSION);
 }
 
+/* The cursors and the pose come back, and a state of another size is refused. */
+static void test_state_part(void) {
+    MoTechClipCursor cursors[2] = {{1, 0.25f, 0.5f, 0}, {2, 0.75f, 0.5f, 1}};
+    MoTechTransform pose[2] = {{{1, 2, 3}, {0, 0, 0, 1}, {1, 1, 1}},
+                               {{4, 5, 6}, {0, 0, 0, 1}, {1, 1, 1}}};
+    MoTechAnimationState state = {cursors, pose, 2, 2};
+    MoTechStatePart part;
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_OK);
+    uint8_t bytes[256];
+    size_t size = 0;
+    uint64_t before = 0;
+    uint64_t after = 0;
+    CHECK_EQ(part.save(part.self, bytes, sizeof(bytes), &size), MOTECH_OK);
+    CHECK_EQ(size, part.max_bytes);
+    CHECK_EQ(part.hash(part.self, &before), MOTECH_OK);
+    cursors[1].seconds = 0.5f;
+    pose[1].position.y = 0.0f;
+    CHECK_EQ(part.hash(part.self, &after), MOTECH_OK);
+    CHECK(after != before);
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_OK);
+    CHECK(cursors[1].seconds == 0.75f && pose[1].position.y == 5.0f);
+    CHECK_EQ(part.hash(part.self, &after), MOTECH_OK);
+    CHECK_EQ(after, before);
+    CHECK_EQ(part.restore(part.self, bytes, size - 1), MOTECH_ERR_FORMAT);
+    CHECK_EQ(part.save(part.self, bytes, size - 1, &size), MOTECH_ERR_FULL);
+    state = (MoTechAnimationState){nullptr, pose, 1, 1};
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_ERR_INVALID);
+    state = (MoTechAnimationState){0};
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
+    test_state_part();
     test_skeleton();
     test_clip();
     test_blend();

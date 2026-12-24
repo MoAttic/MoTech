@@ -11,10 +11,11 @@ Console variables: named values with defaults, flags and change tracking. A vali
 
 ## Types
 
-- `MoTechCvarFlags`: Selects whether the host saves a cvar and whether an ordinary set is refused.
+- `MoTechCvarFlags`: Selects whether the host saves a cvar, whether an ordinary set is refused and whether the simulation reads the value.
 - `MoTechCvar`: Exposes the name, the string, the default, the integer and float values and the flags.
 - `MoTechCvarRegistry`: Owns every cvar and finds them by name.
 - `MoTechCvarValidateFn`: Returns true to accept the value and false to refuse it.
+- `MoTechCvarDeferFn`: Returns 1 to apply the change now, MOTECH_OK when it kept the change for the next tick and a negative status to refuse it.
 - `MoTechCvarObserverFn`: Is called after the value changed, with the new cvar view and the previous string.
 
 ## Functions
@@ -29,6 +30,7 @@ Console variables: named values with defaults, flags and change tracking. A vali
 - `motech_cvar_set_force`: Stores the value and marks the cvar modified. The validator still applies.
 - `motech_cvar_reset`: Restores the default value of the cvar. The validator still applies.
 - `motech_cvar_clear_modified`: Sets the modified field of the cvar to 0.
+- `motech_cvar_set_deferral`: Makes every set, forced set and reset of such a cvar ask the callback first.
 - `motech_cvar_count`: Returns the number of registered cvars.
 - `motech_cvar_each`: Calls the visitor once per cvar in registration order.
 - `motech_cvar_observe`: Makes every later change of the named cvar call the observer, so a subsystem reacts live without a restart. Set, forced set and reset all notify.

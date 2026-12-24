@@ -21,6 +21,8 @@ A match runs one tier. A title supplies only the callbacks of the tiers it suppo
 - `PREDICT` runs local participants ahead with `step_move` and corrects them from host snapshots. Only this tier takes late joins, snapshots and the world log.
 - `ROLLBACK` guesses missing commands and resimulates when a guess was wrong.
 
+`LOCKSTEP` and `ROLLBACK` take the state of the world from `MoTechSimOps.state`. It is the same kind of set that a GameMod gives the engine, so one list of parts serves both. A sound of a resimulated tick goes through `emit` with the tick of the step and is heard once.
+
 A step of `LOCKSTEP` or `ROLLBACK` MUST give bit equal results on every platform. `motech_sim`, `motech_rollback` and the toy world build without fused multiply add.
 
 ## A title

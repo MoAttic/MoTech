@@ -42,6 +42,15 @@ void stop_engine() {
     JPH::Factory::sInstance = nullptr;
 }
 
+/** One thread runs every job on the caller. More threads share the jobs, with the same result. */
+std::unique_ptr<JPH::JobSystem> make_jobs(uint32_t threads) {
+    if (threads == 1) {
+        return std::make_unique<JPH::JobSystemSingleThreaded>(JPH::cMaxPhysicsJobs);
+    }
+    return std::make_unique<JPH::JobSystemThreadPool>(
+        JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, static_cast<int>(threads) - 1);
+}
+
 int world_create(void *, const MoTechPhysicsConfig *config, MoTechPhysicsWorld **out) {
     int rc = motech_physics_config_check(config);
     if (rc != MOTECH_OK || out == nullptr) {
@@ -77,7 +86,7 @@ void world_destroy(MoTechPhysicsWorld *world) {
 
 int step(MoTechPhysicsWorld *world) {
     JPH::EPhysicsUpdateError error =
-        world->system.Update(world->dt, 1, &world->scratch, &world->jobs);
+        world->system.Update(world->dt, 1, &world->scratch, world->jobs.get());
     /* a moved body stands still again until the next body_move */
     for (uint32_t i = 0; i < world->bodies.size(); i++) {
         BodySlot &slot = world->bodies[i];
@@ -94,7 +103,7 @@ int step(MoTechPhysicsWorld *world) {
 
 MoTechPhysicsWorld::MoTechPhysicsWorld(const MoTechPhysicsConfig &settings)
     : config(settings), dt(static_cast<float>(1.0 / motech_tick_rate_hz(settings.tick_rate))),
-      scratch(SCRATCH_BYTES), jobs(JPH::cMaxPhysicsJobs), bodies(settings.max_bodies),
+      scratch(SCRATCH_BYTES), jobs(make_jobs(settings.threads)), bodies(settings.max_bodies),
       ragdolls(settings.max_ragdolls) {
     const JPH::uint count = settings.max_bodies;
     system.Init(count, 0, PAIRS_FLOOR + PAIRS_PER_BODY * count,

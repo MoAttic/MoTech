@@ -301,8 +301,54 @@ static void test_touch_device(void) {
     motech_input_destroy(m);
 }
 
+/* A restore brings back held keys, edges and bindings, and refuses a map of another shape. */
+static void test_state_part(void) {
+    MoTechInputMap *m = motech_input_create();
+    int fire = motech_input_define_action(m, "fire");
+    int move = motech_input_define_axis(m, "move", 0);
+    const MoTechInputSource old_key = src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, 5);
+    CHECK_EQ(motech_input_bind_action(m, fire, old_key), MOTECH_OK);
+    CHECK_EQ(motech_input_bind_axis(m, move, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, 0), 2.0f,
+                                    0.0f),
+             MOTECH_OK);
+    MoTechInputEvent e = button(MOTECH_DEVICE_KEYBOARD, 5, 1);
+    motech_input_handle_event(m, &e);
+    e = analog(MOTECH_DEVICE_GAMEPAD, 0, 0.25f);
+    motech_input_handle_event(m, &e);
+
+    MoTechStatePart part;
+    CHECK_EQ(motech_input_state_part(m, &part), MOTECH_OK);
+    static uint8_t bytes[65536];
+    size_t size = 0;
+    uint64_t before = 0;
+    uint64_t after = 0;
+    CHECK_EQ(part.save(part.self, bytes, sizeof(bytes), &size), MOTECH_OK);
+    CHECK(size > 0 && size <= part.max_bytes);
+    CHECK_EQ(part.hash(part.self, &before), MOTECH_OK);
+    motech_input_begin_frame(m);
+    CHECK_EQ(
+        motech_input_rebind_action(m, fire, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, 6)),
+        MOTECH_OK);
+    CHECK(!motech_input_action_down(m, fire));
+    CHECK_EQ(part.hash(part.self, &after), MOTECH_OK);
+    CHECK(after != before);
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_OK);
+    CHECK_EQ(part.hash(part.self, &after), MOTECH_OK);
+    CHECK_EQ(after, before);
+    CHECK(motech_input_action_down(m, fire) && motech_input_action_pressed(m, fire));
+    CHECK_NEAR(motech_input_axis_value(m, move), 0.5, 1e-6);
+    CHECK_EQ(motech_input_bind_action(m, fire, old_key), MOTECH_ERR_EXISTS);
+
+    CHECK_EQ(part.save(part.self, bytes, size - 1, &size), MOTECH_ERR_FULL);
+    CHECK(motech_input_define_action(m, "more") >= 0);
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_input_state_part(nullptr, &part), MOTECH_ERR_INVALID);
+    motech_input_destroy(m);
+}
+
 int main(void) {
     test_begin();
+    test_state_part();
     test_actions();
     test_axes();
     test_touch_device();

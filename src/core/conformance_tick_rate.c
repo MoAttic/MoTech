@@ -100,21 +100,26 @@ static bool engine_reports(MoTechEngine *engine, MoTechTickRate rate) {
            seen.period_ns == rate.period_ns && off == 0.0;
 }
 
-/** Changes the rate of a live engine by call and by cvar, then puts it back. */
+/** Changes the rate of a live engine by call and by cvar, then puts it back. Each change waits for
+ * the next tick. */
 static void check_engine(MoTechConformance *r, MoTechEngine *engine) {
     MoTechTickRate before = motech_engine_tick_rate(engine);
     MoTechCvarRegistry *cvars = motech_engine_cvars(engine);
     MOTECH_TOY_EXPECT(r, motech_tick_rate_valid(before));
     MOTECH_TOY_EXPECT(r, motech_engine_set_tick_rate(engine, NTSC_RATE) == MOTECH_OK);
+    motech_toy_settle(r, engine);
     MOTECH_TOY_EXPECT(r, engine_reports(engine, NTSC_RATE));
     MOTECH_TOY_EXPECT(r, motech_engine_set_tick_rate(engine, BAD_RATES[0]) == MOTECH_ERR_INVALID);
     MOTECH_TOY_EXPECT(r, engine_reports(engine, NTSC_RATE));
     MOTECH_TOY_EXPECT(r, motech_cvar_set(cvars, MOTECH_CVAR_ENGINE_TICK_RATE, "50/1000000000") ==
                              MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, engine_reports(engine, NTSC_RATE));
+    motech_toy_settle(r, engine);
     MOTECH_TOY_EXPECT(r, engine_reports(engine, PAL_RATE));
     MOTECH_TOY_EXPECT(r, motech_cvar_set(cvars, MOTECH_CVAR_ENGINE_TICK_RATE, "50") != MOTECH_OK);
     MOTECH_TOY_EXPECT(r, engine_reports(engine, PAL_RATE));
     MOTECH_TOY_EXPECT(r, motech_engine_set_tick_rate(engine, before) == MOTECH_OK);
+    motech_toy_settle(r, engine);
     MOTECH_TOY_EXPECT(r, engine_reports(engine, before));
 }
 

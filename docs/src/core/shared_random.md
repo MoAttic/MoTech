@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](rng.md) | [Up](../../Home.md) | [Next](../cursor/cursor.md)
+[Prev](rng.md) | [Up](../../Home.md) | [Next](state.md)
 
 # shared_random
 
@@ -21,6 +21,7 @@ The Shared layer of the random numbers: everything the simulation decides. One r
 - `motech_shared_random_authority`: Returns a pointer to the authority stream inside the record, so every draw from it lands in the next snapshot.
 - `motech_shared_random_write`: Writes MOTECH_SHARED_RANDOM_BYTES bytes: the seed, the step and the authority state, each as 8 bytes with the lowest byte first.
 - `motech_shared_random_read`: Restores the seed, the step and the authority stream, so every later draw repeats those that followed the write.
+- `motech_shared_random_state_part`: Fills a part that saves, restores and hashes the canonical bytes of the record.
 
 ---
 
@@ -30,6 +31,8 @@ The Shared layer of the random numbers: everything the simulation decides. One r
 - Uses:
   - [status](../../include/motech/status.md)
   - [rng](rng.md)
+  - [state](state.md)
 - Used By:
+  - [conformance_proof_game](conformance_proof_game.md)
   - [conformance_rng](conformance_rng.md)
   - [rollback](../rollback/rollback.md)

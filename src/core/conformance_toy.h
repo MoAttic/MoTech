@@ -63,6 +63,7 @@ typedef struct MoTechToy {
     void *probe_user;
     bool rogue_move; /* makes step_move draw from the authority stream */
     int fault;       /* the first refusal of a restore */
+    MoTechStatePart part;
 } MoTechToy;
 
 /** Spawns a fresh world from a seed. The seams stay. */
@@ -82,6 +83,9 @@ void motech_toy_command(uint64_t seed, MoTechParticipantId id, uint64_t tick, Mo
 void motech_toy_expect(MoTechConformance *report, bool ok, const char *expr, int line);
 /** MOTECH_OK for a report without a failure, else MOTECH_ERR_CONTRACT. */
 int motech_toy_verdict(const MoTechConformance *report);
+
+/** Runs one tick, so the changes that wait for it apply. The pause stays as it was. */
+void motech_toy_settle(MoTechConformance *report, MoTechEngine *engine);
 
 #define MOTECH_TOY_EXPECT(report, cond) motech_toy_expect((report), (cond), #cond, __LINE__)
 

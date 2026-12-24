@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../core/shared_random.md) | [Up](../../Home.md) | [Next](../gpu/gl_api.md)
+[Prev](../core/tick.md) | [Up](../../Home.md) | [Next](../gpu/gl_api.md)
 
 # cursor
 

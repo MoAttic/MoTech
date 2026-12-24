@@ -9,6 +9,10 @@ The command console: dispatcher, log ring, history, line editor and input captur
 - Header: `include/motech/console.h`
 - Source: `src/core/console.c`
 
+## Types
+
+- `MoTechConsoleDeferFn`: Returns 1 to run the statement now, MOTECH_OK when it kept the statement for the next tick and a negative status to refuse it.
+
 ## Functions
 
 - `motech_console_create`: Returns a console over the cvar registry that runs command lines, or nullptr on failure.
@@ -18,6 +22,8 @@ The command console: dispatcher, log ring, history, line editor and input captur
 - `motech_console_print`: Records the line and forwards it to the sink.
 - `motech_console_log`: Records the line without calling the sink.
 - `motech_console_register`: Adds the command with its callback and help text.
+- `motech_console_mark_simulation`: Makes every later run of the command ask the deferral first.
+- `motech_console_set_deferral`: Hands the statement of a marked command to the callback before it runs.
 - `motech_console_unregister`: Drops the command of the name.
 - `motech_console_has_command`: Returns true when the command is registered.
 - `motech_console_help`: Returns the help text of the command.

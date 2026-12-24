@@ -69,6 +69,7 @@ static MoTechPhysicsConfig bench_config(const MoTechPhysicsApi *api, float gravi
                                  .gravity = {0, gravity, 0},
                                  .max_bodies = BODIES,
                                  .max_ragdolls = RAGDOLLS,
+                                 .threads = 1,
                                  .max_speed = SPEED_LIMIT,
                                  .max_spin = SPEED_LIMIT,
                                  .max_kick = MAX_KICK,
@@ -333,6 +334,35 @@ static void check_rollback(const Bench *b, uint8_t *before, uint8_t *after) {
     EXPECT_PHYSICS(b->report, api->state_hash(b->world, &hash) == MOTECH_OK && hash == end);
 }
 
+/** Changes the mass of a ball, and a restore brings the old mass back. */
+static void check_matter(const Bench *b, uint8_t *before) {
+    const MoTechPhysicsApi *api = b->api;
+    const MoTechBodyDesc desc = ball(MOTECH_MOTION_FREE, motech_vec3(0, FAR_AWAY, 0), RADIUS);
+    MoTechBodyId id = 0;
+    EXPECT_PHYSICS(b->report, api->body_create(b->world, &desc, &id) == MOTECH_OK);
+    size_t size = 0;
+    uint64_t start = 0;
+    uint64_t hash = 0;
+    EXPECT_PHYSICS(b->report, api->state_save(b->world, before, STATE_BYTES, &size) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, api->state_hash(b->world, &start) == MOTECH_OK);
+    MoTechBodyMatter matter = {.mass = 0.0f, .friction = 1.0f, .bounce = 1.0f};
+    EXPECT_PHYSICS(b->report, api->body_set_matter(b->world, id, &matter) == MOTECH_ERR_INVALID);
+    matter.mass = 2.0f * MASS;
+    EXPECT_PHYSICS(b->report, api->body_set_matter(b->world, 0, &matter) == MOTECH_ERR_NOT_FOUND);
+    EXPECT_PHYSICS(b->report, api->body_set_matter(b->world, id, &matter) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, api->state_hash(b->world, &hash) == MOTECH_OK && hash != start);
+    const MoTechVec3 push = motech_vec3(PUSH, 0, 0);
+    MoTechBodyState state = {0};
+    EXPECT_PHYSICS(b->report, api->body_impulse(b->world, id, push, nullptr) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, api->body_state(b->world, id, &state) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, near(state.velocity.x, PUSH / matter.mass, CLOSE));
+    EXPECT_PHYSICS(b->report, api->state_restore(b->world, before, size) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, api->state_hash(b->world, &hash) == MOTECH_OK && hash == start);
+    EXPECT_PHYSICS(b->report, api->body_impulse(b->world, id, push, nullptr) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, api->body_state(b->world, id, &state) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, near(state.velocity.x, PUSH / MASS, CLOSE));
+}
+
 /** Drops a ball on a floor of two triangles and reads the surface back. */
 static void check_mesh(const Bench *b) {
     const MoTechPhysicsApi *api = b->api;
@@ -427,6 +457,10 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
         EXPECT_PHYSICS(r, states != nullptr);
         if (states && bench_open(&b, GRAVITY)) {
             check_rollback(&b, states, states + STATE_BYTES);
+            api->world_destroy(b.world);
+        }
+        if (states && bench_open(&b, 0.0f)) {
+            check_matter(&b, states);
             api->world_destroy(b.world);
         }
         free(states);

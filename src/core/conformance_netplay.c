@@ -583,8 +583,9 @@ static void check_agreement(Netplay *p, MoTechNetplayResult *result) {
     }
     MoTechToyNode *host = &p->match->node[0];
     if (predict) {
-        MOTECH_TOY_EXPECT(p->report,
-                          host->sim.hash_world(host->sim.self, &result->hash) == MOTECH_OK);
+        MoTechStateHash digest = {0};
+        MOTECH_TOY_EXPECT(p->report, motech_state_hash(&host->sim.state, &digest) == MOTECH_OK);
+        result->hash = digest.total;
     } else {
         result->hash = p->hashes[p->soak->ticks - 1];
     }

@@ -29,7 +29,7 @@ Layer 3 of netplay: one preallocated tick ring and the pose ring for lag compens
 - `motech_rollback_commands`: Writes one command per participant id, the mask of received commands and the mask of repeats that stand in for missing ones.
 - `motech_rollback_reconcile`: Compares the host state after `tick` with the stored prediction byte by byte. On a difference it takes the host state, runs step_move for the later stored commands and loads the result into the world. Returns 1 after a correction and 0 when the prediction was right.
 - `motech_rollback_correction`: Writes the correction of a local participant for the picture, `alpha` of a step after the last tick.
-- `motech_rollback_hash`: Writes the hash_world result after a stepped and confirmed tick.
+- `motech_rollback_hash`: Writes the total of motech_state_hash after a stepped and confirmed tick.
 - `motech_rollback_rewind`: Limits `view` to the lag cap and to the pose ring and writes the time it used. It shifts every live participant other than the shooter to that time.
 - `motech_rollback_restore`: Runs restore for each participant that the last rewind shifted.
 - `motech_rollback_stats`: Writes the counters of the ring.

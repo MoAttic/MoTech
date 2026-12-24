@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "motech/state.h"
+
 #define MAX_BODIES 64
 #define MAX_RAGDOLLS 4
 #define GENERATION_SHIFT 16
@@ -184,6 +186,28 @@ static int ref_body_set_mask(MoTechPhysicsWorld *w, MoTechBodyId id, uint16_t ma
         return MOTECH_ERR_NOT_FOUND;
     }
     b->desc.mask = mask;
+    return MOTECH_OK;
+}
+
+static int ref_body_set_matter(MoTechPhysicsWorld *w, MoTechBodyId id,
+                               const MoTechBodyMatter *matter) {
+    Body *b = body_at(w, id);
+    if (!b || !matter) {
+        return b ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
+    }
+    MoTechBodyDesc next = b->desc;
+    next.mass = matter->mass;
+    next.friction = matter->friction;
+    next.bounce = matter->bounce;
+    next.damping = matter->damping;
+    next.spin_damping = matter->spin_damping;
+    if (motech_body_validate(&next) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (b->ragdoll != 0 && next.mass != b->desc.mass) {
+        return MOTECH_ERR_READONLY;
+    }
+    b->desc = next;
     return MOTECH_OK;
 }
 
@@ -372,29 +396,25 @@ static int ref_state_restore(MoTechPhysicsWorld *w, const void *state, size_t si
     return MOTECH_OK;
 }
 
-static uint64_t hash_float(uint64_t h, float value) {
-    uint32_t bits;
-    memcpy(&bits, &value, sizeof(bits));
-    return (h ^ bits) * 1099511628211ull;
-}
+static_assert(sizeof(Body) == 5 * sizeof(uint32_t) + sizeof(MoTechBodyDesc) + sizeof(MoTechVec3),
+              "a body has no padding, so its bytes are its value");
 
 static int ref_state_hash(MoTechPhysicsWorld *w, uint64_t *out) {
     if (!out) {
         return MOTECH_ERR_INVALID;
     }
-    uint64_t h = 1469598103934665603ull;
+    uint64_t h = MOTECH_STATE_HASH_START;
     for (uint32_t i = 0; i < MAX_BODIES; i++) {
         const Body *b = &w->state.bodies[i];
-        if (!b->used) {
-            continue;
+        h = motech_state_mix(h, b->used ? (const void *)b : (const void *)&b->generation,
+                             b->used ? sizeof(*b) : sizeof(b->generation));
+    }
+    for (uint32_t i = 0; i < MAX_RAGDOLLS; i++) {
+        const Ragdoll *r = &w->state.ragdolls[i];
+        h = motech_state_mix(h, &r->generation, sizeof(r->generation));
+        if (r->used) {
+            h = motech_state_mix(h, r->bodies, r->joint_count * sizeof(r->bodies[0]));
         }
-        h = (h ^ make_id(i, b->generation)) * 1099511628211ull;
-        h = hash_float(h, b->desc.position.x);
-        h = hash_float(h, b->desc.position.y);
-        h = hash_float(h, b->desc.position.z);
-        h = hash_float(h, b->desc.velocity.x);
-        h = hash_float(h, b->desc.velocity.y);
-        h = hash_float(h, b->desc.velocity.z);
     }
     *out = h;
     return MOTECH_OK;
@@ -412,6 +432,7 @@ const MoTechPhysicsApi *ref_physics_api(void) {
         .body_state = ref_body_state,
         .body_set_state = ref_body_set_state,
         .body_set_mask = ref_body_set_mask,
+        .body_set_matter = ref_body_set_matter,
         .body_move = ref_body_move,
         .body_impulse = ref_body_impulse,
         .raycast = ref_raycast,

@@ -1,6 +1,7 @@
 #include "check.h"
 #include "motech/engine.h"
 #include "motech/pack.h"
+#include "stateless.h"
 
 typedef struct Mod {
     int inits;
@@ -150,7 +151,9 @@ static MoTechGameModApi mod_api(Mod *m) {
                             .tick = mod_tick,
                             .render = mod_render,
                             .on_input = mod_input,
-                            .reseed = mod_reseed};
+                            .reseed = mod_reseed,
+                            .state = no_state,
+                            .on_event = no_event};
     return api;
 }
 
@@ -234,6 +237,8 @@ static void test_live_reconfigure(void) {
     CHECK_EQ(motech_engine_advance(e, 0.5 / 64.0), 0);
     CHECK_NEAR(motech_engine_alpha(e), 0.5, 1e-9);
     CHECK_EQ(motech_engine_set_tick_rate(e, per_second(30)), MOTECH_OK);
+    CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(64))); /* it waits */
+    settle(e);
     CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(30)));
     CHECK_NEAR(motech_engine_fixed_dt(e), 1.0 / 30.0, 1e-12);
     CHECK_NEAR(motech_engine_alpha(e), 0.5, 1e-9);
@@ -246,6 +251,7 @@ static void test_live_reconfigure(void) {
     /* a set of the cvar retimes the loop the same way */
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "set engine.tick_rate 120/1000000000"),
              MOTECH_OK);
+    settle(e);
     CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(120)));
     CHECK_EQ(mod.reconfigs, 2);
     CHECK(motech_tick_rate_equal(mod.last_rate, per_second(120)));
@@ -274,6 +280,7 @@ static void test_live_reconfigure(void) {
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
     CHECK_EQ(motech_engine_reload(e), MOTECH_ERR_UNSUPPORTED);
     CHECK_EQ(motech_engine_set_tick_rate(e, per_second(90)), MOTECH_OK);
+    settle(e);
     CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(90)));
     motech_engine_destroy(e);
 
@@ -452,6 +459,8 @@ int main(void) {
     CHECK_EQ(motech_engine_register_plugin(e, &iinfo), MOTECH_OK);
     mod.inputs = 0;
     CHECK_EQ(motech_engine_pump_input(e), 3);
+    CHECK_EQ(mod.inputs, 0);
+    settle(e);
     CHECK_EQ(mod.inputs, 3);
     CHECK_EQ(mod.last_code, 12u);
     CHECK_EQ(motech_engine_pump_input(e), 0);

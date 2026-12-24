@@ -1,4 +1,5 @@
 #include "fake_game.h"
+#include "stateless.h"
 
 /* The full conformance suite on the booted fake game with a mod layer. It renders hundreds of
  * frames, so the game draws the small one. test_e2e checks the pixels of the full one. */
@@ -35,10 +36,12 @@ int main(void) {
     int shots = env.game.shots;
     env.feed = (Feed){{toggle, fire}, 2, 0};
     CHECK_EQ(motech_engine_pump_input(e), 2);
+    settle(e);
     CHECK(motech_console_is_open(con));
     CHECK_EQ(env.game.shots, shots);
     env.feed = (Feed){{toggle, fire}, 2, 0};
     CHECK_EQ(motech_engine_pump_input(e), 2);
+    settle(e);
     CHECK(!motech_console_is_open(con));
     CHECK_EQ(env.game.shots, shots + 1);
 

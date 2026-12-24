@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/plugin.h"
+#include "motech/state.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
 
@@ -12,7 +13,7 @@
  * @module The Animation plugin contract: skeletons, clips, layered blending, model matrices and
  * inverse kinematics over plain pose arrays. A game samples at the time of a tick for the match and
  * at the time of the picture for the eye. A pose array MUST hold one entry for each joint of its
- * skeleton.
+ * skeleton. The cursors and the pose of a match are a part of its tick state.
  */
 
 typedef uint32_t MoTechSkeletonId; /* 0 is invalid */
@@ -223,5 +224,40 @@ typedef struct MoTechAnimationApi {
  * @invariant The pose is not changed. A null pose gives false.
  */
 [[nodiscard]] bool motech_transforms_valid(const MoTechTransform *pose, size_t joint_count);
+
+/**
+ * Where one clip plays.
+ * @behavior Names the clip, its time, its weight and whether it is an additive layer.
+ * @invariant It is plain data without padding. The time comes from ticks, never from a clock. The
+ * clip is the number that the game gives it in its own content. A MoTechClipId depends on what the
+ * plugin loaded before, so it never enters the state.
+ */
+typedef struct MoTechClipCursor {
+    uint32_t clip;
+    float seconds;
+    float weight;
+    uint32_t additive;
+} MoTechClipCursor;
+
+/**
+ * The animation that a tick decides.
+ * @behavior Views the cursors and the pose that the last tick sampled from them.
+ * @invariant The arrays belong to the game and outlive the part. A plugin keeps no state of its own
+ * that changes a result, so these arrays are all that a rollback needs.
+ */
+typedef struct MoTechAnimationState {
+    MoTechClipCursor *cursors;
+    MoTechTransform *pose;
+    uint32_t cursor_count;
+    uint32_t joint_count;
+} MoTechAnimationState;
+
+/**
+ * Makes the part "animation" of the tick state.
+ * @behavior Fills a part that saves, restores and hashes every cursor and every joint.
+ * @invariant Returns MOTECH_ERR_INVALID on a null argument, a null array with a count or two counts
+ * of 0. A saved form of another size returns MOTECH_ERR_FORMAT.
+ */
+[[nodiscard]] int motech_animation_state_part(MoTechAnimationState *state, MoTechStatePart *out);
 
 #endif

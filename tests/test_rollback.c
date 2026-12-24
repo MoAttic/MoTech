@@ -8,6 +8,7 @@ typedef struct Toy {
     int32_t pos[TOY_PLAYERS];
     MoTechSharedRandom shared;
     bool move_draws;
+    MoTechStatePart part;
 } Toy;
 
 static int step_world(void *self, const MoTechSimInput *input) {
@@ -57,16 +58,21 @@ static int participant_load(void *self, MoTechParticipantId participant, const v
     return MOTECH_OK;
 }
 
-static int world_save(void *self, void *state) {
+static constexpr size_t TOY_BYTES = TOY_PLAYERS * sizeof(int32_t) + MOTECH_SHARED_RANDOM_BYTES;
+
+static int world_save(void *self, void *state, size_t capacity, size_t *size) {
     const Toy *toy = self;
     uint8_t *bytes = state;
+    CHECK(capacity >= TOY_BYTES);
+    *size = TOY_BYTES;
     memcpy(bytes, toy->pos, sizeof(toy->pos));
     return motech_shared_random_write(&toy->shared, bytes + sizeof(toy->pos));
 }
 
-static int world_load(void *self, const void *state) {
+static int world_restore(void *self, const void *state, size_t size) {
     Toy *toy = self;
     const uint8_t *bytes = state;
+    CHECK_EQ(size, TOY_BYTES);
     memcpy(toy->pos, bytes, sizeof(toy->pos));
     return motech_shared_random_read(&toy->shared, bytes + sizeof(toy->pos),
                                      MOTECH_SHARED_RANDOM_BYTES);
@@ -78,21 +84,24 @@ static MoTechSharedRandom *shared_random(void *self) {
 }
 
 static MoTechSimOps toy_ops(Toy *toy) {
+    toy->part = (MoTechStatePart){.name = "toy",
+                                  .self = toy,
+                                  .max_bytes = TOY_BYTES,
+                                  .save = world_save,
+                                  .restore = world_restore,
+                                  .hash = hash_world};
     MoTechSimOps ops = {
         .table = MOTECH_TABLE_HEADER(MoTechSimOps),
         .self = toy,
-        .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_HASH_WORLD |
-                        MOTECH_SIM_CAP_STEP_MOVE | MOTECH_SIM_CAP_PARTICIPANT_STATE |
-                        MOTECH_SIM_CAP_WORLD_STATE | MOTECH_SIM_CAP_SHARED_RANDOM,
+        .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_STEP_MOVE |
+                        MOTECH_SIM_CAP_PARTICIPANT_STATE | MOTECH_SIM_CAP_WORLD_STATE |
+                        MOTECH_SIM_CAP_SHARED_RANDOM,
         .participant_state_bytes = sizeof(toy->pos[0]),
-        .world_state_bytes = sizeof(toy->pos) + MOTECH_SHARED_RANDOM_BYTES,
+        .state = {.parts = &toy->part, .count = 1},
         .step_world = step_world,
-        .hash_world = hash_world,
         .step_move = step_move,
         .participant_save = participant_save,
         .participant_load = participant_load,
-        .world_save = world_save,
-        .world_load = world_load,
         .shared_random = shared_random,
     };
     return ops;

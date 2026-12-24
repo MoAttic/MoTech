@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/physics.h"
+#include "motech/physics_state.h"
 #include "ref_physics.h"
 
 static MoTechBodyDesc sphere(float x, float y, float z, float radius, float mass) {
@@ -19,6 +20,7 @@ static MoTechPhysicsConfig config(void) {
                                  .gravity = {0, -10, 0},
                                  .max_bodies = 32,
                                  .max_ragdolls = 2,
+                                 .threads = 1,
                                  .max_speed = 100,
                                  .max_spin = 25,
                                  .max_kick = 15,
@@ -262,6 +264,37 @@ static void test_table(void) {
     c = config();
     c.max_bodies = 0;
     CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
+    c = config();
+    c.threads = 0; /* no field has a default */
+    CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
+    c.threads = 65;
+    CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
+}
+
+static void test_state_part(void) {
+    MoTechPhysicsApi api = *ref_physics_api();
+    MoTechPhysicsConfig c = config();
+    MoTechPhysicsWorld *w = nullptr;
+    CHECK_EQ(api.world_create(api.self, &c, &w), MOTECH_OK);
+    MoTechPhysicsState state = {&api, w, c.state_bytes};
+    MoTechStatePart part;
+    CHECK_EQ(motech_physics_state_part(&state, &part), MOTECH_OK);
+    const MoTechStateSet set = {.parts = &part, .count = 1};
+    CHECK_EQ(motech_state_check(&set), MOTECH_OK);
+    MoTechStateHash first;
+    MoTechStateHash second;
+    CHECK_EQ(motech_state_hash(&set, &first), MOTECH_OK);
+    MoTechBodyDesc d = sphere(0, 10, 0, 1, 2);
+    MoTechBodyId id = 0;
+    CHECK_EQ(api.body_create(w, &d, &id), MOTECH_OK);
+    CHECK_EQ(motech_state_hash(&set, &second), MOTECH_OK);
+    CHECK(first.total != second.total);
+    state.state_bytes = 0;
+    CHECK_EQ(motech_physics_state_part(&state, &part), MOTECH_ERR_INVALID);
+    state.state_bytes = c.state_bytes;
+    api.capabilities = 0;
+    CHECK_EQ(motech_physics_state_part(&state, &part), MOTECH_ERR_UNSUPPORTED);
+    api.world_destroy(w);
 }
 
 static void test_world(void) {
@@ -318,6 +351,7 @@ int main(void) {
     test_drive_validate();
     test_enter();
     test_table();
+    test_state_part();
     test_world();
     return test_finish();
 }
