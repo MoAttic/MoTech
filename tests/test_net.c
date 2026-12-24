@@ -1,8 +1,6 @@
 #include "check.h"
 #include "motech/conformance.h"
 #include "motech/net.h"
-#include "motech/pack.h"
-#include "ref_net.h"
 
 static void test_sequence_order(void) {
     CHECK(!motech_net_sequence_newer(0, 0));
@@ -14,133 +12,157 @@ static void test_sequence_order(void) {
     CHECK(!motech_net_sequence_newer(65530, 10));
 }
 
-static void test_loopback_and_broadcast(void) {
-    RefNet *net = ref_net_create();
-    CHECK(net != nullptr);
-    MoTechNetApi api;
-    ref_net_api(net, &api);
-    CHECK(motech_net_api_valid(&api));
+static void test_digest_equal(void) {
+    uint8_t a[32] = {1, 2, 3};
+    uint8_t b[32] = {1, 2, 3};
+    CHECK(motech_net_digest_equal(a, b));
+    b[31] = 1;
+    CHECK(!motech_net_digest_equal(a, b));
+    CHECK(!motech_net_digest_equal(nullptr, b));
+    CHECK(!motech_net_digest_equal(a, nullptr));
+}
+
+/* Parses `text`, formats it and expects `canonical`, which reads back to the same record. */
+static void check_round_trip(const char *text, const char *canonical) {
+    MoTechNetAddress first;
+    MoTechNetAddress second;
+    char out[64];
+    CHECK_EQ(motech_net_address_parse(text, 5000, &first), MOTECH_OK);
+    CHECK_EQ(motech_net_address_format(&first, out, sizeof(out)), MOTECH_OK);
+    CHECK_STR(out, canonical);
+    CHECK_EQ(motech_net_address_parse(out, 1, &second), MOTECH_OK);
+    CHECK(motech_net_address_equal(&first, &second));
+}
+
+static void test_address_text(void) {
+    check_round_trip("192.0.2.1:27960", "192.0.2.1:27960");
+    check_round_trip("0.0.0.0", "0.0.0.0:5000");
+    check_round_trip("255.255.255.255:0", "255.255.255.255:0");
+    check_round_trip("[2001:db8::1]:27960", "[2001:db8::1]:27960");
+    check_round_trip("2001:DB8:0:0:0:0:0:1", "[2001:db8::1]:5000");
+    check_round_trip("::", "[::]:5000");
+    check_round_trip("::1", "[::1]:5000");
+    check_round_trip("1::", "[1::]:5000");
+    check_round_trip("fe80::1%3", "[fe80::1%3]:5000");
+    check_round_trip("[fe80::1%4294967295]:65535", "[fe80::1%4294967295]:65535");
+    check_round_trip("1:0:0:2:0:0:0:3", "[1:0:0:2::3]:5000");
+    check_round_trip("1:0:2:3:4:5:6:7", "[1:0:2:3:4:5:6:7]:5000");
+    check_round_trip("::ffff:192.0.2.1", "[::ffff:c000:201]:5000");
+}
+
+static void test_address_records(void) {
+    MoTechNetAddress v4;
+    CHECK_EQ(motech_net_address_parse("192.0.2.1:80", 1, &v4), MOTECH_OK);
+    CHECK_EQ(v4.family, MOTECH_NET_FAMILY_IPV4);
+    CHECK_EQ(v4.port, 80);
+    CHECK_EQ(v4.bytes[0], 192);
+    CHECK_EQ(v4.bytes[3], 1);
+    MoTechNetAddress other = v4;
+    CHECK(motech_net_address_equal(&v4, &other));
+    other.port = 81;
+    CHECK(!motech_net_address_equal(&v4, &other));
+    CHECK(!motech_net_address_equal(&v4, nullptr));
+}
+
+static void test_address_refusals(void) {
+    static const char *const bad[] = {
+        "",
+        "localhost",
+        "example.org:80",
+        "1.2.3",
+        "1.2.3.4.5",
+        "256.0.0.1",
+        "01.2.3.4",
+        "1.2.3.4:",
+        "1.2.3.4:65536",
+        "1.2.3.4 ",
+        "1.2.3.4%1",
+        "[1.2.3.4]:80",
+        "[::1",
+        "[::1]80",
+        ":1",
+        "1:2:3",
+        "1::2::3",
+        "12345::",
+        "::%",
+        "1:2:3:4:5:6:7:8:9",
+        "1:2:3:4:5:6:7::8",
+        "::1:",
+        "1:2:3:4:5:6:7:1.2.3.4",
+    };
+    MoTechNetAddress out = {.port = 7};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK_EQ(motech_net_address_parse(bad[i], 1, &out), MOTECH_ERR_FORMAT);
+    }
+    CHECK_EQ(out.port, 7);
+    CHECK_EQ(motech_net_address_parse(nullptr, 1, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_net_address_parse("::1", 1, nullptr), MOTECH_ERR_INVALID);
+}
+
+static void test_format_refusals(void) {
+    MoTechNetAddress v4;
+    CHECK_EQ(motech_net_address_parse("10.0.0.1:2", 1, &v4), MOTECH_OK);
+    char text[11] = "unchanged";
+    CHECK_EQ(motech_net_address_format(&v4, text, 10), MOTECH_ERR_FULL);
+    CHECK_STR(text, "unchanged");
+    CHECK_EQ(motech_net_address_format(&v4, text, sizeof(text)), MOTECH_OK);
+    CHECK_STR(text, "10.0.0.1:2");
+    MoTechNetAddress loop = {.family = MOTECH_NET_FAMILY_LOOPBACK};
+    CHECK_EQ(motech_net_address_format(&loop, text, sizeof(text)), MOTECH_ERR_INVALID);
+    v4.scope = 1;
+    CHECK_EQ(motech_net_address_format(&v4, text, sizeof(text)), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_net_address_format(nullptr, text, sizeof(text)), MOTECH_ERR_INVALID);
+}
+
+static void test_api_check(MoTechNetApi api) {
+    CHECK_EQ(motech_net_api_check(&api), MOTECH_OK);
+    CHECK_EQ(motech_net_api_check(nullptr), MOTECH_ERR_INVALID);
 
     MoTechNetApi broken = api;
-    broken.poll = nullptr;
-    CHECK(!motech_net_api_valid(&broken));
-    CHECK(!motech_net_api_valid(nullptr));
-
-    MoTechNetConfig bad = {MOTECH_NET_NONE, 0, 4, nullptr};
-    CHECK_EQ(api.open(api.self, &bad), MOTECH_ERR_INVALID);
-    CHECK_EQ(api.local_peer(api.self), 0u);
-
-    MoTechNetConfig cfg = {MOTECH_NET_LOOPBACK, 27960, 4, nullptr};
-    CHECK_EQ(api.open(api.self, &cfg), MOTECH_OK);
-    CHECK_EQ(api.local_peer(api.self), 1u);
-
-    MoTechNetPeerId p1 = api.connect(api.self, "127.0.0.1", 27960);
-    MoTechNetPeerId p2 = api.connect(api.self, "127.0.0.1", 27961);
-    CHECK(p1 != 0 && p2 != 0 && p1 != p2);
-
-    MoTechNetEvent ev;
-    CHECK_EQ(api.poll(api.self, &ev), 1);
-    CHECK_EQ(ev.kind, MOTECH_NET_EVENT_CONNECT);
-    CHECK_EQ(ev.peer, p1);
-    CHECK_EQ(api.poll(api.self, &ev), 1);
-    CHECK_EQ(ev.kind, MOTECH_NET_EVENT_CONNECT);
-    CHECK_EQ(ev.peer, p2);
-
-    const char msg[] = "snap42";
-    MoTechNetPeerId targets[] = {p1, p2};
-    CHECK_EQ(motech_net_broadcast(&api, targets, 2, MOTECH_NET_SNAPSHOT, 42, msg, sizeof(msg)),
-             MOTECH_OK);
-    CHECK_EQ(motech_net_broadcast(&api, targets, 2, MOTECH_NET_SNAPSHOT, 42, msg,
-                                  MOTECH_NET_MAX_PACKET_BYTES + 1),
-             MOTECH_ERR_INVALID);
-
-    CHECK_EQ(api.poll(api.self, &ev), 1);
-    CHECK_EQ(ev.kind, MOTECH_NET_EVENT_PACKET);
-    CHECK_EQ(ev.peer, p1);
-    CHECK_EQ(ev.channel, MOTECH_NET_SNAPSHOT);
-    CHECK_EQ(ev.tick, 42u);
-    CHECK_EQ(ev.size, sizeof(msg));
-    CHECK_STR((const char *)ev.data, "snap42");
-
-    CHECK_EQ(api.poll(api.self, &ev), 1);
-    CHECK_EQ(ev.peer, p2);
-
-    MoTechNetStats st;
-    CHECK_EQ(api.stats(api.self, &st), MOTECH_OK);
-    CHECK_EQ(st.peer_count, 2u);
-    CHECK_EQ(st.bytes_sent, sizeof(msg) * 2u);
-    CHECK_EQ(st.bytes_received, sizeof(msg) * 2u);
-
-    CHECK_EQ(api.disconnect(api.self, p1), MOTECH_OK);
-    CHECK_EQ(api.disconnect(api.self, p1), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(api.poll(api.self, &ev), 1);
-    CHECK_EQ(ev.kind, MOTECH_NET_EVENT_DISCONNECT);
-    CHECK_EQ(ev.peer, p1);
-
-    api.close(api.self);
-    CHECK_EQ(api.local_peer(api.self), 0u);
-    ref_net_destroy(net);
+    broken.clock_ns = nullptr;
+    CHECK_EQ(motech_net_api_check(&broken), MOTECH_ERR_CONTRACT);
+    broken = api;
+    broken.table.struct_size = (uint32_t)MOTECH_TABLE_BYTES_THROUGH(MoTechNetApi, poll);
+    CHECK_EQ(motech_net_api_check(&broken), MOTECH_ERR_CONTRACT);
+    broken = api;
+    broken.table.abi_version = 0;
+    CHECK_EQ(motech_net_api_check(&broken), MOTECH_ERR_VERSION);
+    broken = api;
+    broken.capabilities = MOTECH_NET_CAP_DISCOVERY;
+    CHECK_EQ(motech_net_api_check(&broken), MOTECH_ERR_CONTRACT);
+    broken.capabilities = MOTECH_NET_CAP_ENCRYPTED;
+    CHECK_EQ(motech_net_api_check(&broken), MOTECH_OK);
+    broken.capabilities = MOTECH_NET_CAP_IN_PROCESS | 8u;
+    CHECK_EQ(motech_net_api_check(&broken), MOTECH_ERR_CONTRACT);
 }
 
-static void test_manifest_hook(void) {
-    RefNet *net = ref_net_create();
+static void test_transport_table(void) {
+    MoTechNetLoopbackConfig config = {
+        .table = MOTECH_TABLE_HEADER(MoTechNetLoopbackConfig),
+        .endpoint_count = 1,
+    };
+    MoTechNetLoopback *network = nullptr;
+    CHECK_EQ(motech_net_loopback_create(&config, &network), MOTECH_OK);
     MoTechNetApi api;
-    ref_net_api(net, &api);
-    MoTechNetConfig cfg = {MOTECH_NET_LOOPBACK, 27960, 4, nullptr};
-    CHECK_EQ(api.open(api.self, &cfg), MOTECH_OK);
-    MoTechNetPeerId good = api.connect(api.self, "127.0.0.1", 27960);
-    MoTechNetPeerId evil = api.connect(api.self, "127.0.0.1", 27961);
-    CHECK(good != 0 && evil != 0);
-
-    MoTechDigest mine;
-    MoTechDigest theirs;
-    motech_pack_sha256("pack one", 8, &mine);
-    motech_pack_sha256("pack two", 8, &theirs);
-    CHECK_EQ(MOTECH_NET_MANIFEST_BYTES, sizeof(mine.bytes));
-
-    CHECK_EQ(motech_net_manifest_verify(mine.bytes, mine.bytes, sizeof(mine.bytes)), MOTECH_OK);
-    CHECK_EQ(motech_net_manifest_verify(mine.bytes, theirs.bytes, sizeof(theirs.bytes)),
-             MOTECH_ERR_VERSION);
-    CHECK_EQ(motech_net_manifest_verify(mine.bytes, mine.bytes, 31), MOTECH_ERR_FORMAT);
-    CHECK_EQ(motech_net_manifest_verify(mine.bytes, mine.bytes, 33), MOTECH_ERR_FORMAT);
-    CHECK_EQ(motech_net_manifest_verify(nullptr, mine.bytes, 32), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_net_manifest_verify(mine.bytes, nullptr, 32), MOTECH_ERR_INVALID);
-
-    /* a peer with the same content stays, a peer with other content is disconnected */
-    CHECK_EQ(motech_net_manifest_accept(&api, good, mine.bytes, mine.bytes, 32), MOTECH_OK);
-    CHECK_EQ(motech_net_manifest_accept(&api, evil, mine.bytes, theirs.bytes, 32),
-             MOTECH_ERR_VERSION);
-    CHECK_EQ(api.disconnect(api.self, evil), MOTECH_ERR_NOT_FOUND); /* already gone */
-    CHECK_EQ(api.disconnect(api.self, good), MOTECH_OK);
-    CHECK_EQ(motech_net_manifest_accept(&api, 0, mine.bytes, mine.bytes, 32), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_net_manifest_accept(nullptr, good, mine.bytes, mine.bytes, 32),
-             MOTECH_ERR_INVALID);
-
-    /* announce goes out on the reliable channel */
-    MoTechNetPeerId peers[] = {api.connect(api.self, "127.0.0.1", 27962)};
-    CHECK_EQ(motech_net_manifest_announce(&api, peers, 1, 7, mine.bytes), MOTECH_OK);
-    CHECK_EQ(motech_net_manifest_announce(&api, peers, 1, 7, nullptr), MOTECH_ERR_INVALID);
-    api.close(api.self);
-    ref_net_destroy(net);
-}
-
-static void test_conformance_net(void) {
-    RefNet *net = ref_net_create();
-    MoTechNetApi api;
-    ref_net_api(net, &api);
-    MoTechConformance rep;
-    motech_conformance_init(&rep, nullptr, nullptr);
-    CHECK_EQ(motech_conformance_net(&rep, &api), MOTECH_OK);
-    CHECK_EQ(rep.failed, 0u);
-    CHECK(rep.passed > 0u);
-    ref_net_destroy(net);
+    CHECK_EQ(motech_net_loopback_api(network, 0, &api), MOTECH_OK);
+    test_api_check(api);
+    MoTechConformance report;
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_net(&report, &api), MOTECH_OK);
+    CHECK_EQ(report.failed, 0u);
+    CHECK(report.passed > 0u);
+    CHECK_EQ(motech_conformance_net(nullptr, &api), MOTECH_ERR_INVALID);
+    motech_net_loopback_destroy(network);
 }
 
 int main(void) {
     test_begin();
     test_sequence_order();
-    test_loopback_and_broadcast();
-    test_manifest_hook();
-    test_conformance_net();
+    test_digest_equal();
+    test_address_text();
+    test_address_records();
+    test_address_refusals();
+    test_format_refusals();
+    test_transport_table();
     return test_finish();
 }
