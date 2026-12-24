@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/material.h"
 #include "motech/render.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
@@ -73,48 +74,6 @@ typedef struct MoTechMat4 {
  * @invariant The translation of the matrix is ignored and the result is not normalized.
  */
 [[nodiscard]] MoTechVec3 motech_mat4_direction(const MoTechMat4 *m, MoTechVec3 d);
-
-/**
- * Raytracing surface flags. A zero flag word is a surface that nothing sees through.
- * @behavior Selects shadow, side and ray tracing behavior of a surface.
- * @invariant Each flag is one distinct bit.
- */
-typedef enum MoTechSurfaceFlags : uint32_t {
-    MOTECH_SURFACE_CAST_SHADOW = 1u << 0,    /* occludes shadowed lights */
-    MOTECH_SURFACE_RECEIVE_SHADOW = 1u << 1, /* shadowed lights may darken it */
-    MOTECH_SURFACE_DOUBLE_SIDED = 1u << 2,   /* back faces are drawn and lit */
-    MOTECH_SURFACE_RT_REFLECT = 1u << 3,     /* a ray tracing backend traces reflections */
-    MOTECH_SURFACE_RT_REFRACT = 1u << 4,     /* a ray tracing backend traces refraction */
-    MOTECH_SURFACE_RT_EXCLUDE = 1u << 5, /* left out of the ray tracing acceleration structure */
-    MOTECH_SURFACE_DEFAULT = MOTECH_SURFACE_CAST_SHADOW | MOTECH_SURFACE_RECEIVE_SHADOW
-} MoTechSurfaceFlags;
-
-/**
- * Metallic roughness PBR material.
- * @behavior Describes the color, metal, roughness, emission, opacity and flags of a surface.
- * @invariant Roughness is clamped to 0.04 on evaluation.
- */
-typedef struct MoTechMaterial {
-    MoTechVec3 base_color; /* linear, 0 to 1 */
-    float metallic;        /* 0 dielectric, 1 metal */
-    float roughness;       /* 0 mirror, 1 fully rough, clamped to 0.04 on evaluation */
-    MoTechVec3 emissive;   /* radiance the surface emits, linear, may exceed 1 */
-    float opacity;         /* 1 opaque, 0 invisible */
-    uint32_t flags;        /* MoTechSurfaceFlags */
-} MoTechMaterial;
-
-/**
- * The default material.
- * @behavior Returns a white dielectric, roughness 0.5, opaque, MOTECH_SURFACE_DEFAULT.
- * @invariant The result passes motech_material_valid.
- */
-[[nodiscard]] MoTechMaterial motech_material_default(void);
-/**
- * Checks a material.
- * @behavior Returns true when every field is finite and inside its range.
- * @invariant The material is not changed.
- */
-[[nodiscard]] bool motech_material_valid(const MoTechMaterial *material);
 
 /**
  * The type of a light.
@@ -243,12 +202,16 @@ typedef struct MoTechSceneEnvironment {
 
 /**
  * A scene vertex.
- * @behavior Holds a position and a normal.
- * @invariant The normal has unit length.
+ * @behavior Holds a position, a normal, a texture coordinate and a color.
+ * @invariant The normal has unit length. u and v are finite, 0 and 0 is the top left of the image
+ * and 1 and 1 the bottom right. Color is finite, no channel is negative and alpha is at most 1.
+ * Coordinates and color are interpolated with perspective.
  */
 typedef struct MoTechSceneVertex {
     MoTechVec3 position;
     MoTechVec3 normal; /* unit length, from the converted map */
+    float u, v;
+    float color[4]; /* linear rgb and alpha, all 1 for no tint */
 } MoTechSceneVertex;
 
 /**

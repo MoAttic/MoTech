@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@0b9cadd14ea9
-# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@3a8b6af6f1ea GccX86@1a004f34815d GccArm64@58f68e1ed7ab Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
-# ci-blocks: body sha256 b16699d97708  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@007f0f26b1f4 GccX86@1a004f34815d GccArm64@58f68e1ed7ab Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
+# ci-blocks: body sha256 54f4eb5f2cbd  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -124,7 +124,7 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev libegl1 libgl1-mesa-dri
       - name: Configure ISO C23
         env:
           CC: gcc-14
@@ -135,6 +135,8 @@ jobs:
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
       - name: Netplay soak, one line with its state hash per run
         run: build/tests/netplay_soak
+      - name: The GL device on the Mesa software driver, OpenGL ES 3.0 and OpenGL 3.3 core
+        run: build/tests/gpu_gl_check
       - name: Every unit test finishes in 100 ms
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml

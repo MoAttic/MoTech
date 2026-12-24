@@ -40,4 +40,4 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
 
 - Module: `contracts`
 - Uses: [status](../../include/motech/status.md)
-- Used By: [sim](../../include/motech/sim.md), [animation](../animation/animation.md), [engine](engine.md), [net](../net/net.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [rollback](../rollback/rollback.md), [session](../session/session.md)
+- Used By: [sim](../../include/motech/sim.md), [animation](../animation/animation.md), [engine](engine.md), [gpu](../gpu/gpu.md), [net](../net/net.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [rollback](../rollback/rollback.md), [session](../session/session.md)

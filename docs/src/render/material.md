@@ -1,0 +1,32 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](../prompt/prompt.md) | [Up](../../Home.md) | [Next](render.md)
+
+# material
+
+The surface of a scene mesh: a metallic roughness material with an optional texture, what its opacity does and its ray tracing flags. motech/scene.h includes this header.
+
+- Module: `render`
+- Header: `include/motech/material.h`
+- Source: `src/render/material.c`
+
+## Types
+
+- `MoTechSurfaceFlags`: Selects shadow, side, light and ray tracing behavior of a surface.
+- `MoTechSceneWrap`: REPEAT tiles the image and CLAMP continues its edge.
+- `MoTechSceneColorSpace`: SRGB is decoded to linear before filtering and lighting. Alpha is always linear.
+- `MoTechSceneAlpha`: Selects whether the opacity is ignored, cuts pixels out or blends them.
+- `MoTechSceneTexture`: Borrows an image and says how to sample it.
+- `MoTechMaterial`: The surface color is base_color times the texel times the vertex color, and the opacity is opacity times the texel alpha times the vertex alpha.
+
+## Functions
+
+- `motech_material_default`: Returns a white opaque dielectric without a texture, roughness 0.5, with MOTECH_SURFACE_DEFAULT.
+- `motech_material_valid`: Returns true when every field is finite and inside its range, and the texture, if any, has an image, an id and known modes.
+
+---
+
+## Related
+
+- Module: `render`
+- Uses: [vec3](../../include/motech/vec3.md), [render](render.md)
+- Used By: [scene](scene.md)

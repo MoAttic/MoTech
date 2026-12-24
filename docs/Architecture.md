@@ -10,6 +10,7 @@ Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
+- GPU: `motech_gpu` holds the device contract with a software and an OpenGL backend. It includes no GL header and links no GL library.
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
 - Conformance: `motech_conformance`. Umbrella target: `motech`.
 

@@ -12,6 +12,8 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 ## Types
 
 - `MoTechConformance`: Counts passed, failed and skipped checks and keeps the first failure text.
+- `MoTechConformanceGpu`: Gives the table of the device and a callback that sets the output size of the next shows.
+- `MoTechConformanceGpuSize`: Holds the output and the target that is stretched over it.
 - `MoTechConformanceLink`: Gives the host and client tables with their configs, the address the client joins and a callback that lets time pass, which waits for a socket backend and moves the clock of a loopback.
 - `MoTechConformanceSoak`: Sets the tier, the rate, the length, the peers, the seats per peer, the bots and the link faults.
 
@@ -25,6 +27,9 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 - `motech_conformance_ui`: Checks the UI math.
 - `motech_conformance_physics`: Checks a Physics plugin table in worlds of its own.
 - `motech_conformance_animation`: Checks an Animation plugin table.
+- `motech_conformance_gpu`: Checks a GPU device table.
+- `motech_conformance_gpu_size`: Checks one pair of sizes.
+- `motech_conformance_gpu_rate`: Checks `shows` shows over `lists` lists, which are at most 254.
 - `motech_conformance_net`: Checks a Network plugin table.
 - `motech_conformance_render`: Checks a Renderer plugin table.
 - `motech_conformance_scene`: Checks a Scene plugin table.
@@ -48,5 +53,5 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 ## Related
 
 - Module: `conformance`
-- Uses: [sim](../../include/motech/sim.md), [status](../../include/motech/status.md), [animation](../animation/animation.md), [audio](../audio/audio.md), [config](config.md), [engine](engine.md), [fs](fs.md), [net](../net/net.md), [vfs](../pack/vfs.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [render](../render/render.md), [scene](../render/scene.md), [rollback](../rollback/rollback.md), [session](../session/session.md), [ui](../ui/ui.md)
+- Uses: [sim](../../include/motech/sim.md), [status](../../include/motech/status.md), [animation](../animation/animation.md), [audio](../audio/audio.md), [config](config.md), [engine](engine.md), [fs](fs.md), [gpu](../gpu/gpu.md), [net](../net/net.md), [vfs](../pack/vfs.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [render](../render/render.md), [scene](../render/scene.md), [rollback](../rollback/rollback.md), [session](../session/session.md), [ui](../ui/ui.md)
 - Used By: [conformance_animation](conformance_animation.md), [conformance_net](conformance_net.md), [conformance_physics](conformance_physics.md), [conformance_rng](conformance_rng.md), [conformance_timing](conformance_timing.md)

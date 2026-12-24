@@ -21,6 +21,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 ### include
 
 - motech
+  - [gpu_draw](include/motech/gpu_draw.md): gpu, 0 functions, 12 types
   - [sim](include/motech/sim.md): sim, 4 functions, 10 types
   - [status](include/motech/status.md): contracts, 1 functions, 1 types
   - [vec3](include/motech/vec3.md): contracts, 15 functions, 3 types
@@ -33,8 +34,10 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [audio](src/audio/audio.md): audio, 7 functions, 5 types
 - core
   - [config](src/core/config.md): core, 18 functions, 1 types
-  - [conformance](src/core/conformance.md): conformance, 25 functions, 3 types
+  - [conformance](src/core/conformance.md): conformance, 28 functions, 5 types
   - [conformance_animation](src/core/conformance_animation.md): conformance, 0 functions, 0 types
+  - [conformance_gpu](src/core/conformance_gpu.md): conformance, 0 functions, 0 types
+  - [conformance_gpu_show](src/core/conformance_gpu_show.md): conformance, 0 functions, 0 types
   - [conformance_net](src/core/conformance_net.md): conformance, 0 functions, 0 types
   - [conformance_netplay](src/core/conformance_netplay.md): conformance, 0 functions, 0 types
   - [conformance_participant](src/core/conformance_participant.md): conformance, 0 functions, 0 types
@@ -55,6 +58,13 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [shared_random](src/core/shared_random.md): rng, 6 functions, 1 types
 - cursor
   - [cursor](src/cursor/cursor.md): cursor, 6 functions, 5 types
+- gpu
+  - [gl_api](src/gpu/gl_api.md): gpu, 0 functions, 0 types
+  - [gl_shader](src/gpu/gl_shader.md): gpu, 0 functions, 0 types
+  - [gpu](src/gpu/gpu.md): gpu, 8 functions, 18 types
+  - [gpu_gl](src/gpu/gpu_gl.md): gpu, 0 functions, 0 types
+  - [gpu_raster](src/gpu/gpu_raster.md): gpu, 0 functions, 0 types
+  - [gpu_soft](src/gpu/gpu_soft.md): gpu, 0 functions, 0 types
 - input
   - [input](src/input/input.md): input, 18 functions, 6 types
 - interp
@@ -81,8 +91,9 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - prompt
   - [prompt](src/prompt/prompt.md): prompt, 6 functions, 3 types
 - render
+  - [material](src/render/material.md): render, 2 functions, 6 types
   - [render](src/render/render.md): render, 6 functions, 10 types
-  - [scene](src/render/scene.md): render, 18 functions, 16 types
+  - [scene](src/render/scene.md): render, 16 functions, 14 types
 - rollback
   - [lag](src/rollback/lag.md): rollback, 0 functions, 0 types
   - [rollback](src/rollback/rollback.md): rollback, 15 functions, 4 types

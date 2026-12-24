@@ -1,4 +1,4 @@
-# GccBuild: gcc-14 on trixie builds with hardened warnings and runs every test under the 100 ms bound.
+# GccBuild: gcc-14 on trixie builds with hardened warnings, runs every test under the 100 ms bound and the GL device on Mesa.
 # requires: base gcc
   gcc:
     name: GCC 14 C23
@@ -13,7 +13,7 @@
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev libegl1 libgl1-mesa-dri
       - name: Configure ISO C23
         env:
           CC: gcc-14
@@ -24,6 +24,8 @@
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
       - name: Netplay soak, one line with its state hash per run
         run: build/tests/netplay_soak
+      - name: The GL device on the Mesa software driver, OpenGL ES 3.0 and OpenGL 3.3 core
+        run: build/tests/gpu_gl_check
       - name: Every unit test finishes in 100 ms
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml

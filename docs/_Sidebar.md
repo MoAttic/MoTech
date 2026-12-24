@@ -15,6 +15,7 @@
 * [PointerHazards](PointerHazards.md)
 * include
   * motech
+    * [gpu_draw](include/motech/gpu_draw.md)
     * [sim](include/motech/sim.md)
     * [status](include/motech/status.md)
     * [vec3](include/motech/vec3.md)
@@ -27,6 +28,8 @@
     * [config](src/core/config.md)
     * [conformance](src/core/conformance.md)
     * [conformance_animation](src/core/conformance_animation.md)
+    * [conformance_gpu](src/core/conformance_gpu.md)
+    * [conformance_gpu_show](src/core/conformance_gpu_show.md)
     * [conformance_net](src/core/conformance_net.md)
     * [conformance_netplay](src/core/conformance_netplay.md)
     * [conformance_participant](src/core/conformance_participant.md)
@@ -47,6 +50,13 @@
     * [shared_random](src/core/shared_random.md)
   * cursor
     * [cursor](src/cursor/cursor.md)
+  * gpu
+    * [gl_api](src/gpu/gl_api.md)
+    * [gl_shader](src/gpu/gl_shader.md)
+    * [gpu](src/gpu/gpu.md)
+    * [gpu_gl](src/gpu/gpu_gl.md)
+    * [gpu_raster](src/gpu/gpu_raster.md)
+    * [gpu_soft](src/gpu/gpu_soft.md)
   * input
     * [input](src/input/input.md)
   * interp
@@ -73,6 +83,7 @@
   * prompt
     * [prompt](src/prompt/prompt.md)
   * render
+    * [material](src/render/material.md)
     * [render](src/render/render.md)
     * [scene](src/render/scene.md)
   * rollback

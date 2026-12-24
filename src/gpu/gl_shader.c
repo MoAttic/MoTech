@@ -1,0 +1,255 @@
+#include "gl_api.h"
+
+#include <string.h>
+
+/* The shaders of the GL device. They follow the software device step by step. */
+
+/** The precisions, which a desktop context accepts and ignores. */
+static const char *const PRECISION = "precision highp float;\n"
+                                     "precision highp int;\n"
+                                     "precision highp sampler2D;\n";
+
+/** The uniform block of a draw, which both of its shaders read. */
+static const char *const DRAW_BLOCK =
+    "layout(std140) uniform Draw {\n"
+    "    vec4 frame;     // target width, target height, clip space, source scale\n"
+    "    vec4 scale;     // one, alpha reference, lod bias, uv scale\n"
+    "    vec4 fog;       // color, on\n"
+    "    ivec4 tests;    // alpha test, its compare, forced alpha, textured\n"
+    "    ivec4 mode;     // function, alpha from texture, linear, last level\n"
+    "    ivec4 wrap;     // u, v\n"
+    "    ivec4 region;   // min u, max u, min v, max v\n"
+    "};\n";
+
+/** Places a vertex. Row 0 of a target is its top, and a nearer pixel has the larger depth. */
+static const char *const DRAW_VERTEX =
+    "layout(location = 0) in vec4 a_place;\n"
+    "layout(location = 1) in vec3 a_stq;\n"
+    "layout(location = 2) in vec4 a_color;\n"
+    "layout(location = 3) in float a_fog;\n"
+    "out vec3 v_stq;\n"
+    "out vec4 v_color;\n"
+    "out float v_fog;\n"
+    "void main() { v_stq = a_stq;\n"
+    "    v_color = a_color;\n"
+    "    v_fog = a_fog;\n"
+    "    if (frame.z > 0.5) {\n"
+    "        gl_Position = vec4(a_place.x, -a_place.y, a_place.w - 2.0 * a_place.z, a_place.w);\n"
+    "    } else {\n"
+    "        gl_Position = vec4(a_place.xy / frame.xy * 2.0 - 1.0, a_place.z * 2.0 - 1.0, 1.0); }\n"
+    "}\n";
+
+/** Samples the texture with the wraps, the filter and the level of the sampler. */
+static const char *const DRAW_SAMPLE =
+    "uniform sampler2D tex;\n"
+    "in vec3 v_stq;\n"
+    "in vec4 v_color;\n"
+    "in float v_fog;\n"
+    "out vec4 o_color;\n"
+    "const float LIMIT = 16777216.0;\n"
+    "int wrap_index(int i, int n, int kind, ivec2 ends, int level) {\n"
+    "    if (kind == 0) {\n"
+    "        int rest = i - n * (i / n);\n"
+    "        return rest < 0 ? rest + n : rest; }\n"
+    "    if (kind == 1) { return clamp(i, 0, n - 1); }\n"
+    "    int low = ends.x >> level;\n"
+    "    int high = ends.y >> level;\n"
+    "    if (kind == 3) { return clamp((i & low) | high, 0, n - 1); }\n"
+    "    low = int(min(float(low) * scale.w, LIMIT));\n"
+    "    high = int(min((float(high) + 1.0) * scale.w, LIMIT)) - 1;\n"
+    "    return clamp(i, clamp(low, 0, n - 1), clamp(high, 0, n - 1));\n"
+    "}\n"
+    "vec4 texel(int x, int y, ivec2 size, int level) {\n"
+    "    return texelFetch(tex, ivec2(wrap_index(x, size.x, wrap.x, region.xy, level),\n"
+    "                                 wrap_index(y, size.y, wrap.y, region.zw, level)), level);\n"
+    "}\n"
+    "int pick_level(vec2 uv) {\n"
+    "    vec2 at = uv * vec2(textureSize(tex, 0));\n"
+    "    vec2 right = dFdx(at);\n"
+    "    vec2 below = dFdy(at);\n"
+    "    float spread = max(1e-8, max(dot(right, right), dot(below, below)));\n"
+    "    float level = floor(0.5 * log2(spread) + scale.z + 0.5);\n"
+    "    return int(clamp(level, 0.0, float(mode.w)));\n"
+    "}\n"
+    "vec4 sample_texture(vec2 uv) {\n"
+    "    int level = pick_level(uv);\n"
+    "    ivec2 size = textureSize(tex, level);\n"
+    "    vec2 at = clamp(uv * vec2(size), -LIMIT, LIMIT);\n"
+    "    if (mode.z == 0) {\n"
+    "        ivec2 one = ivec2(floor(at));\n"
+    "        return texel(one.x, one.y, size, level); }\n"
+    "    at -= 0.5;\n"
+    "    ivec2 p = ivec2(floor(at));\n"
+    "    vec2 part = at - vec2(p);\n"
+    "    vec4 top = mix(texel(p.x, p.y, size, level), texel(p.x + 1, p.y, size, level), part.x);\n"
+    "    vec4 low = mix(texel(p.x, p.y + 1, size, level), texel(p.x + 1, p.y + 1, size, level),\n"
+    "                   part.x);\n"
+    "    return mix(top, low, part.y);\n"
+    "}\n";
+
+/** Runs the texture function, the fog and the alpha test. */
+static const char *const DRAW_FRAGMENT =
+    "bool passes(float a) {\n"
+    "    if (tests.y == 1) { return true; }\n"
+    "    if (tests.y == 2) { return a < scale.y; }\n"
+    "    if (tests.y == 3) { return a <= scale.y; }\n"
+    "    if (tests.y == 4) { return a == scale.y; }\n"
+    "    if (tests.y == 5) { return a >= scale.y; }\n"
+    "    if (tests.y == 6) { return a > scale.y; }\n"
+    "    return tests.y == 7 && a != scale.y;\n"
+    "}\n"
+    "vec4 textured() {\n"
+    "    vec4 t = sample_texture(v_stq.xy / (abs(v_stq.z) > 1e-12 ? v_stq.z : 1.0));\n"
+    "    float a = t.a / scale.x;\n"
+    "    vec4 c = vec4(t.rgb * v_color.rgb, a);\n"
+    "    if (mode.x == 0) { c.a = a * v_color.a; }\n"
+    "    if (mode.x == 1) { c.rgb = t.rgb; }\n"
+    "    if (mode.x == 2) { c.a = a + v_color.a; }\n"
+    "    if (mode.x > 1) { c.rgb += v_color.a * scale.x; }\n"
+    "    if (mode.y == 0) { c.a = v_color.a; }\n"
+    "    return c;\n"
+    "}\n"
+    "void main() { vec4 c = tests.w != 0 ? textured() : vec4(v_color.rgb * scale.x, v_color.a);\n"
+    "    if (fog.w > 0.5) { c.rgb = mix(fog.rgb, c.rgb, clamp(v_fog, 0.0, 1.0)); }\n"
+    "    if (tests.x != 0 && !passes(c.a)) { discard; }\n"
+    "    o_color = vec4(clamp(c.rgb * frame.w, 0.0, 1.0),\n"
+    "                   tests.z != 0 ? 1.0 : clamp(c.a, 0.0, 1.0));\n"
+    "}\n";
+
+/** Covers the viewport with one strip. The scissor picks the pixels. */
+static const char *const SHOW_VERTEX =
+    "void main() { gl_Position = vec4(float(gl_VertexID % 2) * 2.0 - 1.0,\n"
+    "                       float(gl_VertexID / 2) * 2.0 - 1.0, 0.0, 1.0);\n"
+    "}\n";
+
+/** Samples a block of two textures that are woven by row. Both show programs use it. */
+static const char *const PICTURE =
+    "out vec4 o_color;\n"
+    "const float TIE = 1.0 / 256.0;\n"
+    "vec4 pixel(sampler2D even, sampler2D odd, ivec2 at, ivec4 box) {\n"
+    "    ivec2 p = clamp(at, box.xy, box.xy + box.zw - 1);\n"
+    "    return p.y % 2 == 0 ? texelFetch(even, p, 0) : texelFetch(odd, p, 0);\n"
+    "}\n"
+    "vec4 picture(sampler2D even, sampler2D odd, vec2 at, ivec4 box, bool smoothed) {\n"
+    "    if (!smoothed) { return pixel(even, odd, ivec2(floor(at + TIE)), box); }\n"
+    "    at -= 0.5;\n"
+    "    ivec2 p = ivec2(floor(at));\n"
+    "    vec2 part = at - vec2(p);\n"
+    "    vec4 top = mix(pixel(even, odd, p, box), pixel(even, odd, p + ivec2(1, 0), box), "
+    "part.x);\n"
+    "    vec4 low = mix(pixel(even, odd, p + ivec2(0, 1), box),\n"
+    "                   pixel(even, odd, p + ivec2(1, 1), box), part.x);\n"
+    "    return mix(top, low, part.y);\n"
+    "}\n";
+
+/** Shows a block of the target, or of two targets, stretched over dest. */
+static const char *const SHOW_FRAGMENT =
+    "uniform sampler2D even;\n"
+    "uniform sampler2D odd;\n"
+    "uniform ivec4 u_source;\n"
+    "uniform ivec4 u_dest;\n"
+    "uniform vec4 u_look;    // brightness, linear, output height\n"
+    "void main() { ivec2 p = ivec2(int(gl_FragCoord.x), int(u_look.z) - 1 - int(gl_FragCoord.y));\n"
+    "    vec2 at = vec2(p - u_dest.xy) + 0.5;\n"
+    "    at = vec2(u_source.xy) + at * vec2(u_source.zw) / vec2(u_dest.zw);\n"
+    "    vec4 c = picture(even, odd, at, u_source, u_look.y > 0.5);\n"
+    "    o_color = vec4(c.rgb * u_look.x, 1.0);\n"
+    "}\n";
+
+/** Places an overlay corner that is given in output pixels from the top left. */
+static const char *const OVERLAY_VERTEX =
+    "layout(location = 0) in vec2 a_at;\n"
+    "layout(location = 1) in vec2 a_uv;\n"
+    "layout(location = 2) in vec4 a_tint;\n"
+    "uniform vec4 u_output;\n"
+    "out vec2 v_uv;\n"
+    "out vec4 v_tint;\n"
+    "void main() { v_uv = a_uv;\n"
+    "    v_tint = a_tint;\n"
+    "    gl_Position = vec4(a_at.x / u_output.x * 2.0 - 1.0, 1.0 - a_at.y / u_output.y * 2.0,\n"
+    "                       0.0, 1.0);\n"
+    "}\n";
+
+/** Draws the texel of an overlay quad times its color. */
+static const char *const OVERLAY_FRAGMENT =
+    "uniform sampler2D atlas;\n"
+    "uniform ivec4 u_kind;   // textured, linear\n"
+    "in vec2 v_uv;\n"
+    "in vec4 v_tint;\n"
+    "void main() { vec4 c = vec4(1.0);\n"
+    "    if (u_kind.x != 0) {\n"
+    "        ivec2 size = textureSize(atlas, 0);\n"
+    "        vec2 at = clamp(v_uv, 0.0, 1.0) * vec2(size);\n"
+    "        c = picture(atlas, atlas, at, ivec4(0, 0, size), u_kind.y != 0);\n"
+    "    }\n"
+    "    o_color = c * v_tint;\n"
+    "}\n";
+
+/** The most parts one shader is put together from, with its version line. */
+enum { PARTS = 5 };
+
+/** The parts of the two shaders of a program after the version line and the precisions. */
+typedef struct Source {
+    const char *vertex[PARTS - 2];
+    const char *fragment[PARTS - 2];
+} Source;
+
+/** Compiles one shader, or returns 0 and writes the log. */
+static uint32_t compile(const MoTechGlFns *fns, uint32_t kind, const char *const parts[PARTS],
+                        char *log, size_t log_bytes) {
+    uint32_t shader = fns->create_shader(kind);
+    int32_t good = 0;
+    fns->shader_source(shader, PARTS, parts, nullptr);
+    fns->compile_shader(shader);
+    fns->get_shader_iv(shader, GLV_COMPILE_STATUS, &good);
+    if (!good) {
+        fns->get_shader_info_log(shader, (int32_t)log_bytes, nullptr, log);
+        fns->delete_shader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+/** Links two shaders, or returns 0 and writes the log. */
+static uint32_t link(const MoTechGlFns *fns, uint32_t vertex, uint32_t fragment, char *log,
+                     size_t log_bytes) {
+    uint32_t program = fns->create_program();
+    int32_t good = 0;
+    fns->attach_shader(program, vertex);
+    fns->attach_shader(program, fragment);
+    fns->link_program(program);
+    fns->get_program_iv(program, GLV_LINK_STATUS, &good);
+    if (!good) {
+        fns->get_program_info_log(program, (int32_t)log_bytes, nullptr, log);
+        fns->delete_program(program);
+        return 0;
+    }
+    return program;
+}
+
+uint32_t motech_gl_build(const MoTechGlFns *fns, uint32_t profile, MoTechGlProgram program,
+                         char *log, size_t log_bytes) {
+    const Source sources[MOTECH_GL_PROGRAMS] = {
+        [MOTECH_GL_PROGRAM_DRAW] = {{DRAW_BLOCK, DRAW_VERTEX, ""},
+                                    {DRAW_BLOCK, DRAW_SAMPLE, DRAW_FRAGMENT}},
+        [MOTECH_GL_PROGRAM_SHOW] = {{SHOW_VERTEX, "", ""}, {PICTURE, SHOW_FRAGMENT, ""}},
+        [MOTECH_GL_PROGRAM_OVERLAY] = {{OVERLAY_VERTEX, "", ""}, {PICTURE, OVERLAY_FRAGMENT, ""}}};
+    const Source *s = &sources[program];
+    const char *version = profile == MOTECH_GL_ES_30 ? "#version 300 es\n" : "#version 330 core\n";
+    const char *const vertex_parts[PARTS] = {version, PRECISION, s->vertex[0], s->vertex[1],
+                                             s->vertex[2]};
+    const char *const fragment_parts[PARTS] = {version, PRECISION, s->fragment[0], s->fragment[1],
+                                               s->fragment[2]};
+    uint32_t vertex = compile(fns, GLV_VERTEX_SHADER, vertex_parts, log, log_bytes);
+    if (vertex == 0) {
+        return 0;
+    }
+    uint32_t built = 0;
+    uint32_t fragment = compile(fns, GLV_FRAGMENT_SHADER, fragment_parts, log, log_bytes);
+    if (fragment != 0) {
+        built = link(fns, vertex, fragment, log, log_bytes);
+        fns->delete_shader(fragment);
+    }
+    fns->delete_shader(vertex);
+    return built;
+}

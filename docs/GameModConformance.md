@@ -26,6 +26,7 @@ Each check records passes and failures in the report.
 - `motech_conformance_ui` checks 9 slice, anchors and safe zone math.
 - `motech_conformance_physics` checks a Physics plugin table. With a saved state it rolls back across a death.
 - `motech_conformance_animation` checks an Animation plugin table.
+- `motech_conformance_gpu` checks a GPU device table and compares its picture with the software device. `motech_conformance_gpu_size` captures the corners and the center of an output of any size and `motech_conformance_gpu_rate` runs one second of lists and shows at two rates.
 - `motech_conformance_net` checks a Network plugin table and `motech_conformance_net_link` checks a backend on two endpoints.
 - `motech_conformance_tick_rate`, `participant`, `rollback`, `session` and `netplay` check the netplay layers. `motech_conformance_sim` checks the callbacks of a title. See [Netplay](Netplay).
 - `motech_conformance_render` checks a Renderer plugin table.
@@ -49,4 +50,5 @@ Each check records passes and failures in the report.
 
 - `tests/test_e2e.c` is the reference fake GameMod.
 - `tests/ref_physics.c` is the deterministic reference Physics plugin and `tests/ref_animation.c` the reference Animation plugin.
+- `tests/gpu_gl_check.c` runs the GPU checks on the GL driver of the machine.
 - `motech_net_loopback_api` gives the deterministic in process Network plugin.

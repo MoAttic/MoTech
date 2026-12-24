@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-Prev | [Up](../../Home.md) | [Next](status.md)
+[Prev](gpu_draw.md) | [Up](../../Home.md) | [Next](status.md)
 
 # sim
 

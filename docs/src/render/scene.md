@@ -12,8 +12,6 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 ## Types
 
 - `MoTechMat4`: Holds 16 floats of a 4x4 matrix.
-- `MoTechSurfaceFlags`: Selects shadow, side and ray tracing behavior of a surface.
-- `MoTechMaterial`: Describes the color, metal, roughness, emission, opacity and flags of a surface.
 - `MoTechLightType`: Names the kind of light source.
 - `MoTechLightFlags`: Selects shadow casting, ray traced shadows and the disabled state.
 - `MoTechAttenuation`: Describes how a light fades with distance.
@@ -21,7 +19,7 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 - `MoTechLightSample`: Holds the unit direction to the light, the distance and the radiance.
 - `MoTechSceneCamera`: Describes the eye by position, forward, up, field of view and clip planes.
 - `MoTechSceneEnvironment`: Holds the ambient light and the background color.
-- `MoTechSceneVertex`: Holds a position and a normal.
+- `MoTechSceneVertex`: Holds a position, a normal, a texture coordinate and a color.
 - `MoTechSceneMesh`: Describes a mesh of triangles with one material.
 - `MoTechSceneGeometry`: Holds the static meshes of a scene.
 - `MoTechSceneInstance`: Places a mesh in the world with a transform and an optional material.
@@ -37,8 +35,6 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 - `motech_mat4_mul`: Returns the product of a and b.
 - `motech_mat4_point`: Returns the point moved by the matrix.
 - `motech_mat4_direction`: Returns the direction turned by the matrix.
-- `motech_material_default`: Returns a white dielectric, roughness 0.5, opaque, MOTECH_SURFACE_DEFAULT.
-- `motech_material_valid`: Returns true when every field is finite and inside its range.
 - `motech_attenuation_inverse_square`: Returns an attenuation with the inverse square law.
 - `motech_light_valid`: Returns true when the descriptor is finite, in range and its vectors fit its type.
 - `motech_light_sample`: Fills the sample for the point or returns false when the light does not reach it.
@@ -54,5 +50,5 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 ## Related
 
 - Module: `render`
-- Uses: [status](../../include/motech/status.md), [vec3](../../include/motech/vec3.md), [render](render.md)
+- Uses: [status](../../include/motech/status.md), [vec3](../../include/motech/vec3.md), [material](material.md), [render](render.md)
 - Used By: [conformance](../core/conformance.md)

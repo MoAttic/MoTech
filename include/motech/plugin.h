@@ -116,14 +116,16 @@ typedef enum MoTechPluginKind {
     MOTECH_PLUGIN_PHYSICS,
     MOTECH_PLUGIN_ANIMATION,
     MOTECH_PLUGIN_GAMEMOD,
+    MOTECH_PLUGIN_GPU,
     MOTECH_PLUGIN_KIND_COUNT
 } MoTechPluginKind;
 
 /**
  * Describes one plugin. `api` points to the kind specific function table
- * (MoTechPackApi, MoTechInputApi, MoTechPhysicsApi, MoTechAnimationApi, MoTechGameModApi). Tables
- * for kinds without a defined layout yet are opaque to the registry. The size of that table travels
- * in `api_size`, so a table without a prefix of its own can still grow in a minor version.
+ * (MoTechPackApi, MoTechInputApi, MoTechPhysicsApi, MoTechAnimationApi, MoTechGameModApi,
+ * MoTechGpuApi). Tables for kinds without a defined layout yet are opaque to the registry. The size
+ * of that table travels in `api_size`, so a table without a prefix of its own can still grow in a
+ * minor version.
  * @behavior Carries the kind, the ABI version it was built for, a stable name and its table.
  * @invariant The table outlives the registration of the plugin. api_size is the sizeof of the
  * table at the build of the plugin and is never 0.

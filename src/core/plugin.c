@@ -136,6 +136,8 @@ const char *motech_plugin_kind_name(uint32_t kind) {
         return "animation";
     case MOTECH_PLUGIN_GAMEMOD:
         return "gamemod";
+    case MOTECH_PLUGIN_GPU:
+        return "gpu";
     default:
         return "unknown";
     }

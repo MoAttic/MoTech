@@ -20,10 +20,10 @@ static const uint32_t g_down[6] = {0, 2, 1, 0, 3, 2};
 static MoTechSceneMesh *make_quad(size_t slot, float y, float half, bool up, MoTechMaterial mat) {
     float ny = up ? 1.0f : -1.0f;
     MoTechSceneVertex *v = g_verts[slot];
-    v[0] = (MoTechSceneVertex){{-half, y, -half}, {0, ny, 0}};
-    v[1] = (MoTechSceneVertex){{-half, y, half}, {0, ny, 0}};
-    v[2] = (MoTechSceneVertex){{half, y, half}, {0, ny, 0}};
-    v[3] = (MoTechSceneVertex){{half, y, -half}, {0, ny, 0}};
+    v[0] = (MoTechSceneVertex){{-half, y, -half}, {0, ny, 0}, 0, 0, {1, 1, 1, 1}};
+    v[1] = (MoTechSceneVertex){{-half, y, half}, {0, ny, 0}, 0, 1, {1, 1, 1, 1}};
+    v[2] = (MoTechSceneVertex){{half, y, half}, {0, ny, 0}, 1, 1, {1, 1, 1, 1}};
+    v[3] = (MoTechSceneVertex){{half, y, -half}, {0, ny, 0}, 1, 0, {1, 1, 1, 1}};
     g_meshes[slot] = (MoTechSceneMesh){v, up ? g_up : g_down, 4, 6, mat};
     return &g_meshes[slot];
 }
@@ -506,6 +506,7 @@ static void test_instances_move(void) {
 static void test_translucent(void) {
     MoTechMaterial glass = glow(1, 1, 1);
     glass.opacity = 0.5f;
+    glass.alpha_mode = MOTECH_SCENE_ALPHA_BLEND;
     MoTechSceneMesh *pane = make_quad(0, 1.0f, 2.0f, true, glass);
     /* off center, so the quad's diagonal does not run through the pixel centers */
     MoTechMat4 id = motech_mat4_translation(motech_vec3(0.1f, 0.0f, 0.3f));
@@ -532,6 +533,7 @@ static int shade_green(float blocker_opacity, uint32_t blocker_flags, uint32_t l
     MoTechSceneMesh *floor = make_quad(0, 0.0f, 4.0f, true, fm);
     MoTechMaterial bm = motech_material_default();
     bm.opacity = blocker_opacity;
+    bm.alpha_mode = MOTECH_SCENE_ALPHA_BLEND;
     bm.flags = blocker_flags;
     MoTechSceneMesh *blocker = make_quad(1, 2.0f, 0.8f, true, bm);
     MoTechSceneGeometry geo = {floor, 1};
@@ -774,6 +776,230 @@ static void test_conformance(void) {
     CHECK_EQ(motech_conformance_scene(&report, nullptr), MOTECH_ERR_CONTRACT);
 }
 
+/* 2 by 2 texels: red and green over blue and a clear white. */
+static const uint8_t g_texels[] = {255, 0, 0,   255, 0,   255, 0,   255,
+                                   0,   0, 255, 255, 255, 255, 255, 0};
+static const MoTechImage g_image = {2, 2, g_texels};
+
+static MoTechSceneTexture nearest(void) {
+    return (MoTechSceneTexture){.image = &g_image,
+                                .id = 1,
+                                .wrap_u = MOTECH_SCENE_WRAP_CLAMP,
+                                .wrap_v = MOTECH_SCENE_WRAP_CLAMP};
+}
+
+static MoTechMaterial unlit(const MoTechSceneTexture *texture) {
+    MoTechMaterial m = motech_material_default();
+    m.flags = MOTECH_SURFACE_UNLIT;
+    m.texture = texture;
+    return m;
+}
+
+/* Draws one quad that fills the view from above, so u runs right and v runs down. */
+static void draw_full(const MoTechMaterial *m, float background) {
+    MoTechSceneMesh *quad = make_quad(0, 0.0f, 4.0f, true, *m);
+    begin_top_down(4.0f, 0.0f, background);
+    put(quad, motech_mat4_identity(), nullptr);
+    finish();
+}
+
+static void test_texture_rules(void) {
+    MoTechSceneTexture t = nearest();
+    MoTechMaterial m = unlit(&t);
+    CHECK(motech_material_valid(&m));
+    t.id = 0;
+    CHECK(!motech_material_valid(&m));
+    t = nearest();
+    t.image = nullptr;
+    CHECK(!motech_material_valid(&m));
+    MoTechImage empty = {0, 2, g_texels};
+    t.image = &empty;
+    CHECK(!motech_material_valid(&m));
+    t = nearest();
+    t.wrap_v = MOTECH_SCENE_WRAP_CLAMP + 1;
+    CHECK(!motech_material_valid(&m));
+    t = nearest();
+    t.color_space = MOTECH_SCENE_SRGB + 1;
+    CHECK(!motech_material_valid(&m));
+    t = nearest();
+    t.reserved = 1;
+    CHECK(!motech_material_valid(&m));
+    /* a cutoff belongs to the mask only */
+    m = unlit(nullptr);
+    m.alpha_cutoff = 0.5f;
+    CHECK(!motech_material_valid(&m));
+    m.alpha_mode = MOTECH_SCENE_ALPHA_MASK;
+    CHECK(motech_material_valid(&m));
+    m.alpha_cutoff = NAN;
+    CHECK(!motech_material_valid(&m));
+    m = unlit(nullptr);
+    m.alpha_mode = MOTECH_SCENE_ALPHA_BLEND + 1;
+    CHECK(!motech_material_valid(&m));
+    /* vertices with a coordinate or a color out of range are refused */
+    MoTechSceneGeometry geo = {make_quad(0, 0.0f, 1.0f, true, motech_material_default()), 1};
+    g_verts[0][1].u = NAN;
+    CHECK_EQ(g_api->set_geometry(g_api->self, &geo), MOTECH_ERR_INVALID);
+    g_verts[0][1].u = 0.0f;
+    g_verts[0][1].color[3] = 1.5f;
+    CHECK_EQ(g_api->set_geometry(g_api->self, &geo), MOTECH_ERR_INVALID);
+    g_verts[0][1].color[3] = 1.0f;
+    g_verts[0][1].color[0] = -1.0f;
+    CHECK_EQ(g_api->set_geometry(g_api->self, &geo), MOTECH_ERR_INVALID);
+}
+
+static void test_texture_sampling(void) {
+    /* 0 and 0 is the top left of the image, and an unlit surface needs no light */
+    MoTechSceneTexture t = nearest();
+    MoTechMaterial m = unlit(&t);
+    draw_full(&m, 0.0f);
+    CHECK(is_rgb(1, 1, 255, 0, 0, 0));
+    CHECK(is_rgb(14, 1, 0, 255, 0, 0));
+    CHECK(is_rgb(1, 14, 0, 0, 255, 0));
+    CHECK(is_rgb(14, 14, 255, 255, 255, 0)); /* an opaque surface ignores the texel alpha */
+
+    /* repeat shows the image twice across, clamp continues its edge */
+    MoTechSceneMesh *quad = make_quad(0, 0.0f, 4.0f, true, m);
+    g_verts[0][2].u = 2.0f;
+    g_verts[0][3].u = 2.0f;
+    for (uint32_t wrap = 0; wrap < 2; wrap++) {
+        t.wrap_u = wrap;
+        begin_top_down(4.0f, 0.0f, 0.0f);
+        put(quad, motech_mat4_identity(), &m);
+        finish();
+        CHECK(is_rgb(1, 1, 255, 0, 0, 0));
+        CHECK(is_rgb(5, 1, 0, 255, 0, 0));
+        CHECK(wrap == MOTECH_SCENE_WRAP_REPEAT ? is_rgb(9, 1, 255, 0, 0, 0)
+                                               : is_rgb(9, 1, 0, 255, 0, 0));
+    }
+
+    /* linear mixes red and green at the middle, and the output takes the square root */
+    t = nearest();
+    t.linear = 1;
+    draw_full(&m, 0.0f);
+    CHECK(px(8, 1)[0] > 150 && px(8, 1)[0] < 200);
+    CHECK(px(8, 1)[1] > 170 && px(8, 1)[1] < 210);
+
+    /* an sRGB byte is decoded: 128 is 0.216 linear and 118 after the output curve */
+    static const uint8_t gray[] = {128, 128, 128, 255};
+    static const MoTechImage gray_image = {1, 1, gray};
+    t = nearest();
+    t.image = &gray_image;
+    draw_full(&m, 0.0f);
+    CHECK(is_rgb(8, 8, 181, 181, 181, 1));
+    t.color_space = MOTECH_SCENE_SRGB;
+    draw_full(&m, 0.0f);
+    CHECK(is_rgb(8, 8, 118, 118, 118, 1));
+}
+
+static void test_vertex_color(void) {
+    /* the tint runs from black at the left to the base color at the right */
+    MoTechMaterial m = unlit(nullptr);
+    m.base_color = (MoTechVec3){1.0f, 0.25f, 0.0f};
+    MoTechSceneMesh *quad = make_quad(0, 0.0f, 4.0f, true, m);
+    for (size_t i = 0; i < 2; i++) {
+        g_verts[0][i].color[0] = 0.0f;
+        g_verts[0][i].color[1] = 0.0f;
+        g_verts[0][i].color[2] = 0.0f;
+    }
+    begin_top_down(4.0f, 0.0f, 0.0f);
+    put(quad, motech_mat4_identity(), nullptr);
+    finish();
+    for (uint32_t x = 0; x < SIZE; x++) {
+        double linear = ((double)x + 0.5) / (double)SIZE;
+        CHECK(is_rgb(x, 5, (int)(sqrt(linear) * 255.0 + 0.5),
+                     (int)(sqrt(linear * 0.25) * 255.0 + 0.5), 0, 1));
+    }
+    /* a lit surface multiplies its light by the tint too */
+    quad = make_quad(0, 0.0f, 4.0f, true, motech_material_default());
+    for (size_t i = 0; i < 4; i++) {
+        g_verts[0][i].color[1] = 0.25f;
+    }
+    begin_top_down(4.0f, 1.0f, 0.0f);
+    put(quad, motech_mat4_identity(), nullptr);
+    finish();
+    CHECK(is_rgb(8, 5, 255, 128, 255, 1));
+}
+
+/* Coordinates follow the perspective: half the way to the horizon is not half the picture. */
+static void test_perspective_coordinates(void) {
+    MoTechSceneTexture t = nearest();
+    MoTechMaterial m = unlit(&t);
+    MoTechSceneMesh *floor = make_quad(0, 0.0f, 8.0f, true, m);
+    MoTechSceneCamera cam = {{0, 1, 8}, {0, 0, -1}, {0, 1, 0}, 1.5707964f, 0.1f, 100.0f};
+    MoTechSceneEnvironment dark = {{0, 0, 0}, {0, 0, 0}};
+    CHECK_EQ(g_api->begin_scene(g_api->self, SIZE, SIZE), MOTECH_OK);
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &dark), MOTECH_OK);
+    put(floor, motech_mat4_identity(), nullptr);
+    finish();
+    /* v is a half 8 units ahead, which is one pixel under the horizon */
+    CHECK(is_rgb(7, 8, 255, 0, 0, 0));
+    CHECK(is_rgb(7, 9, 0, 0, 255, 0));
+    CHECK(is_rgb(7, 15, 0, 0, 255, 0));
+}
+
+static void test_alpha_modes(void) {
+    MoTechSceneTexture t = nearest();
+    MoTechMaterial m = unlit(&t);
+    m.alpha_mode = MOTECH_SCENE_ALPHA_MASK;
+    m.alpha_cutoff = 0.5f;
+    draw_full(&m, 0.25f);
+    CHECK(is_rgb(1, 1, 255, 0, 0, 0));
+    CHECK(is_rgb(14, 14, 128, 128, 128, 1)); /* the clear texel is cut out */
+
+    /* a blended quad that is submitted first still lies over the opaque one behind it */
+    MoTechMaterial glass = unlit(nullptr);
+    glass.alpha_mode = MOTECH_SCENE_ALPHA_BLEND;
+    glass.opacity = 0.5f;
+    MoTechMaterial red = unlit(nullptr);
+    red.base_color = (MoTechVec3){1.0f, 0.0f, 0.0f};
+    MoTechMat4 aside = motech_mat4_translation(motech_vec3(0.1f, 0.0f, 0.3f));
+    MoTechSceneMesh *pane = make_quad(0, 1.0f, 2.0f, true, glass);
+    MoTechSceneMesh *back = make_quad(1, 0.0f, 4.0f, true, red);
+    begin_top_down(4.0f, 0.0f, 0.0f);
+    put(pane, aside, nullptr);
+    put(back, aside, nullptr);
+    finish();
+    CHECK(is_rgb(8, 8, 255, 180, 180, 1));
+    /* the vertex alpha takes part, and an opaque material ignores it */
+    for (size_t i = 0; i < 4; i++) {
+        g_verts[0][i].color[3] = 0.0f;
+    }
+    begin_top_down(4.0f, 0.0f, 0.0f);
+    put(pane, aside, nullptr);
+    put(back, aside, nullptr);
+    finish();
+    CHECK(is_rgb(8, 8, 255, 0, 0, 0));
+    begin_top_down(4.0f, 0.0f, 0.0f);
+    MoTechMaterial solid = unlit(nullptr);
+    put(pane, aside, &solid);
+    finish();
+    CHECK(is_rgb(8, 8, 255, 255, 255, 0));
+}
+
+/* The cut out part of a masked blocker casts no shadow. */
+static void test_masked_shadow(void) {
+    static const uint8_t halves[] = {255, 255, 255, 255, 255, 255, 255, 0};
+    static const MoTechImage image = {2, 1, halves};
+    MoTechSceneTexture t = nearest();
+    t.image = &image;
+    MoTechMaterial mask = motech_material_default();
+    mask.texture = &t;
+    mask.alpha_mode = MOTECH_SCENE_ALPHA_MASK;
+    mask.alpha_cutoff = 0.5f;
+    MoTechSceneMesh *floor = make_quad(0, 0.0f, 4.0f, true, motech_material_default());
+    MoTechSceneMesh *blocker = make_quad(1, 5.0f, 2.0f, true, mask); /* above the camera */
+    MoTechLight sun = sun_light(0, -1, 0, 3.0f);
+    sun.flags = MOTECH_LIGHT_CAST_SHADOW;
+    begin_top_down(4.0f, 0.0f, 0.0f);
+    CHECK_EQ(g_api->submit_light(g_api->self, &sun), MOTECH_OK);
+    put(floor, motech_mat4_identity(), nullptr);
+    put(blocker, motech_mat4_identity(), nullptr);
+    finish();
+    CHECK(is_rgb(5, 9, 0, 0, 0, 0));
+    CHECK(px(10, 9)[1] > 100);
+}
+
 int main(void) {
     test_begin();
     MoTechSoftScene *scene = motech_soft_scene_create();
@@ -796,6 +1022,12 @@ int main(void) {
     test_triangle_limit();
     test_weird_sizes();
     test_determinism_and_present();
+    test_texture_rules();
+    test_texture_sampling();
+    test_vertex_color();
+    test_perspective_coordinates();
+    test_alpha_modes();
+    test_masked_shadow();
     test_conformance();
     motech_soft_scene_destroy(scene);
     return test_finish();

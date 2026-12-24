@@ -474,20 +474,21 @@ int motech_conformance_render(MoTechConformance *r, const MoTechRendererApi *api
 /* Scene. */
 
 /* A floor from -4 to 4 at y = 0, seen from above at height 6 with a 90 degree field of view. */
-static const MoTechSceneVertex scene_floor[4] = {{{-4, 0, -4}, {0, 1, 0}},
-                                                 {{-4, 0, 4}, {0, 1, 0}},
-                                                 {{4, 0, 4}, {0, 1, 0}},
-                                                 {{4, 0, -4}, {0, 1, 0}}};
+static const MoTechSceneVertex scene_floor[4] = {{{-4, 0, -4}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+                                                 {{-4, 0, 4}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+                                                 {{4, 0, 4}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+                                                 {{4, 0, -4}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}}};
 /* A thin shadow caster at y = 2 over the middle. */
-static const MoTechSceneVertex scene_blocker[4] = {{{-0.5f, 2, -1}, {0, 1, 0}},
-                                                   {{-0.5f, 2, 1}, {0, 1, 0}},
-                                                   {{0.5f, 2, 1}, {0, 1, 0}},
-                                                   {{0.5f, 2, -1}, {0, 1, 0}}};
+static const MoTechSceneVertex scene_blocker[4] = {{{-0.5f, 2, -1}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+                                                   {{-0.5f, 2, 1}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+                                                   {{0.5f, 2, 1}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+                                                   {{0.5f, 2, -1}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}}};
 /* An emissive patch over the upper left corner of the floor. */
-static const MoTechSceneVertex scene_patch[4] = {{{-3.5f, 0.5f, -3.5f}, {0, 1, 0}},
-                                                 {{-3.5f, 0.5f, -2.5f}, {0, 1, 0}},
-                                                 {{-2.5f, 0.5f, -2.5f}, {0, 1, 0}},
-                                                 {{-2.5f, 0.5f, -3.5f}, {0, 1, 0}}};
+static const MoTechSceneVertex scene_patch[4] = {
+    {{-3.5f, 0.5f, -3.5f}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+    {{-3.5f, 0.5f, -2.5f}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+    {{-2.5f, 0.5f, -2.5f}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
+    {{-2.5f, 0.5f, -3.5f}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}}};
 static const uint32_t scene_quad[6] = {0, 1, 2, 0, 2, 3};
 
 typedef struct SceneCase {

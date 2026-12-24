@@ -6,6 +6,7 @@
 #include "motech/animation.h"
 #include "motech/audio.h"
 #include "motech/engine.h"
+#include "motech/gpu.h"
 #include "motech/net.h"
 #include "motech/participant.h"
 #include "motech/physics.h"
@@ -98,6 +99,49 @@ int motech_conformance_physics(MoTechConformance *report, const MoTechPhysicsApi
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
  */
 int motech_conformance_animation(MoTechConformance *report, const MoTechAnimationApi *api);
+
+/**
+ * A GPU device under test.
+ * @behavior Gives the table of the device and a callback that sets the output size of the next
+ * shows.
+ * @invariant The device holds no surface when a check starts and none of the check when it ends.
+ */
+typedef struct MoTechConformanceGpu {
+    const MoTechGpuApi *api;
+    int (*set_output)(void *user, int32_t width, int32_t height);
+    void *user;
+} MoTechConformanceGpu;
+/**
+ * The sizes of one GPU size check.
+ * @behavior Holds the output and the target that is stretched over it.
+ */
+typedef struct MoTechConformanceGpuSize {
+    int32_t output_width, output_height;
+    int32_t target_width, target_height;
+} MoTechConformanceGpuSize;
+/**
+ * GPU plugin hook: every blend, compare, wrap and texture function, depth in clip space, levels,
+ * fog, masks, scissors, surfaces, refusals, shows with woven fields and an overlay, and a picture
+ * that stays within 8 of 255 of the software device in all but half a percent of its pixels.
+ * @behavior Checks a GPU device table.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_gpu(MoTechConformance *report, const MoTechConformanceGpu *stage);
+/**
+ * Shows one target on an output of a size and captures the four corners and the center.
+ * @behavior Checks one pair of sizes.
+ * @invariant A device whose output_side is too small passes only when it returns MOTECH_ERR_FULL.
+ */
+int motech_conformance_gpu_size(MoTechConformance *report, const MoTechConformanceGpu *stage,
+                                const MoTechConformanceGpuSize *size);
+/**
+ * One second of lists and shows at two rates. Every list runs once and in order, a show has the
+ * newest list and a repeated show gives equal pixels.
+ * @behavior Checks `shows` shows over `lists` lists, which are at most 254.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_gpu_rate(MoTechConformance *report, const MoTechConformanceGpu *stage,
+                                uint32_t shows, uint32_t lists);
 /**
  * Network plugin hook on one endpoint: complete table, open and close, local address, clock, stats
  * and refused invalid input. The link checks need two endpoints and live in

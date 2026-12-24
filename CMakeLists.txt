@@ -16,6 +16,7 @@ option(MOTECH_BUILD_ANIMATION "Build motech_animation" ON)
 option(MOTECH_BUILD_NET "Build motech_net" ON)
 option(MOTECH_BUILD_RENDER "Build motech_render" ON)
 option(MOTECH_BUILD_AUDIO "Build motech_audio" ON)
+option(MOTECH_BUILD_GPU "Build motech_gpu" ON)
 option(MOTECH_BUILD_GUARD "Build the motech_guard guardrail binary" ON)
 option(MOTECH_BUILD_TESTS "Build the tests" ON)
 option(MOTECH_SANITIZE "Build with AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer" OFF)
@@ -108,9 +109,23 @@ if(MOTECH_BUILD_UI)
   list(APPEND MOTECH_MODULES motech_ui)
 endif()
 if(MOTECH_BUILD_RENDER AND MOTECH_BUILD_UI)
-  motech_library(motech_render src/render/render.c src/render/scene.c)
+  motech_library(motech_render src/render/render.c src/render/scene.c src/render/material.c)
   target_link_libraries(motech_render PUBLIC motech_ui)
   list(APPEND MOTECH_MODULES motech_render)
+endif()
+if(MOTECH_BUILD_GPU)
+  motech_library(motech_gpu src/gpu/gpu.c src/gpu/gpu_raster.c src/gpu/gpu_soft.c
+                 src/gpu/gpu_gl.c src/gpu/gl_api.c src/gpu/gl_shader.c)
+  target_link_libraries(motech_gpu PUBLIC m motech_contracts)
+  target_compile_options(motech_gpu PRIVATE ${MOTECH_EXACT_FLOATS})
+  # A GL driver on 32 bit Windows exports stdcall functions. Every other target has one convention.
+  if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(MOTECH_GL_CALL __stdcall)
+  else()
+    set(MOTECH_GL_CALL)
+  endif()
+  target_compile_definitions(motech_gpu PRIVATE MOTECH_GL_CALL=${MOTECH_GL_CALL})
+  list(APPEND MOTECH_MODULES motech_gpu)
 endif()
 if(MOTECH_BUILD_AUDIO)
   motech_library(motech_audio src/audio/audio.c)
@@ -188,14 +203,16 @@ motech_leaf_module(prompt)
 
 # Reusable E2E conformance library for GameMod test suites. It needs every module.
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics
-   AND TARGET motech_animation AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio)
+   AND TARGET motech_animation AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio
+   AND TARGET motech_gpu)
   motech_library(motech_conformance src/core/conformance.c src/core/conformance_net.c
                  src/core/conformance_physics.c src/core/conformance_animation.c
                  src/core/conformance_timing.c src/core/conformance_rng.c
                  src/core/conformance_toy.c src/core/conformance_tick_rate.c
                  src/core/conformance_participant.c src/core/conformance_sim.c
                  src/core/conformance_rollback.c src/core/conformance_session.c
-                 src/core/conformance_netplay.c)
+                 src/core/conformance_netplay.c src/core/conformance_gpu.c
+                 src/core/conformance_gpu_show.c)
   set_source_files_properties(src/core/conformance_toy.c PROPERTIES
                               COMPILE_OPTIONS ${MOTECH_EXACT_FLOATS})
   target_link_libraries(motech_conformance PUBLIC ${MOTECH_MODULES})

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../prompt/prompt.md) | [Up](../../Home.md) | [Next](scene.md)
+[Prev](material.md) | [Up](../../Home.md) | [Next](scene.md)
 
 # render
 
@@ -37,4 +37,4 @@ The 2D Renderer plugin contract and the headless software reference renderer.
 
 - Module: `render`
 - Uses: [status](../../include/motech/status.md), [ui](../ui/ui.md)
-- Used By: [conformance](../core/conformance.md), [cursor](../cursor/cursor.md), [scene](scene.md)
+- Used By: [conformance](../core/conformance.md), [cursor](../cursor/cursor.md), [material](material.md), [scene](scene.md)

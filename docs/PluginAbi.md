@@ -30,7 +30,7 @@ The engine takes the rate in `MoTechEngineConfig.tick_rate`, changes it with `mo
 
 ## Kinds
 
-`MoTechPluginKind` names the plugin kinds: Pack, Renderer, Ui, Input, Audio, Net, Physics, Animation and GameMod. Kinds without a defined function table are opaque to the registry.
+`MoTechPluginKind` names the plugin kinds: Pack, Renderer, Ui, Input, Audio, Net, Physics, Animation, GameMod and Gpu. Kinds without a defined function table are opaque to the registry.
 
 ## Plugin info
 

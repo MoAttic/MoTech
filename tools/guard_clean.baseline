@@ -19,7 +19,6 @@ clean.function-size src/audio/audio.c 1
 clean.function-size src/core/conformance.c 9
 clean.function-size src/core/conformance_timing.c 1
 clean.function-size src/render/render.c 1
-clean.function-size src/render/scene.c 1
 clean.magic-number src/audio/audio.c 31
 clean.magic-number src/core/config.c 41
 clean.magic-number src/core/conformance.c 398
@@ -34,10 +33,10 @@ clean.magic-number src/pack/manifest.c 66
 clean.magic-number src/pack/validate.c 45
 clean.magic-number src/pack/vfs.c 2
 clean.magic-number src/render/render.c 30
-clean.magic-number src/render/scene.c 87
+clean.magic-number src/render/scene.c 75
 clean.magic-number src/ui/ui.c 8
 clean.magic-number src/viewport/viewport.c 1
-clean.parameters src/render/scene.c 2
+clean.parameters src/render/scene.c 1
 clean.parameters src/ui/font.c 2
 clean.parameters src/ui/ui.c 1
 clean.repeated-literal src/core/conformance.c 4
@@ -58,7 +57,7 @@ clean.undocumented src/pack/manifest.c 8
 clean.undocumented src/pack/validate.c 17
 clean.undocumented src/pack/vfs.c 19
 clean.undocumented src/render/render.c 27
-clean.undocumented src/render/scene.c 33
+clean.undocumented src/render/scene.c 31
 clean.undocumented src/ui/font.c 5
 clean.undocumented src/ui/font_data.h 1
 clean.undocumented src/ui/ui.c 2

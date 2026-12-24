@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../cursor/cursor.md) | [Up](../../Home.md) | [Next](../interp/interp.md)
+[Prev](../gpu/gpu_soft.md) | [Up](../../Home.md) | [Next](../interp/interp.md)
 
 # input
 

@@ -27,11 +27,13 @@ clang-tidy apt ninja-build
 clang-tidy llvm clang
 clang-tidy llvm clang-tidy
 
-# Every test with GCC.
+# Every test with GCC, and the GL device on the software driver of Mesa.
 gcc apt cmake
 gcc apt ninja-build
 gcc apt gcc-14
 gcc apt libc6-dev
+gcc apt libegl1
+gcc apt libgl1-mesa-dri
 
 # The random tests and the soak for 32 bit x86.
 gcc-x86 apt cmake

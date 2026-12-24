@@ -81,6 +81,11 @@ if(TARGET motech_animation)
   set(MOTECH_TEST_LIBS motech_animation)
   motech_test(test_animation)
 endif()
+if(TARGET motech_gpu)
+  set(MOTECH_TEST_LIBS motech_gpu)
+  motech_test(test_gpu)
+  motech_test(test_gpu_gl)
+endif()
 set(MOTECH_TEST_LIBS m)
 motech_test(test_matrix)
 
@@ -112,9 +117,18 @@ if(TARGET motech_conformance)
   motech_test(test_conformance_rng)
   motech_test(test_e2e ref_physics.c ref_animation.c)
   motech_test(test_conformance_plugins ref_physics.c ref_animation.c)
+  motech_test(test_conformance_gpu)
+  motech_test(test_conformance_gpu_sizes)
 
   # The soak plays whole matches, so it is no unit test and CI runs it on its own.
   add_executable(netplay_soak netplay_soak.c)
   target_include_directories(netplay_soak PRIVATE ${PROJECT_SOURCE_DIR}/src)
   target_link_libraries(netplay_soak PRIVATE motech_flags motech)
+
+  # The GL device on the real driver of the machine, through EGL without a window. It needs a
+  # driver, so it is no unit test either and CI runs it where it installs one.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(gpu_gl_check gpu_gl_check.c)
+    target_link_libraries(gpu_gl_check PRIVATE motech_flags motech ${CMAKE_DL_LIBS})
+  endif()
 endif()
