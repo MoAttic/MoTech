@@ -1,0 +1,140 @@
+#include "world.h"
+
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+
+namespace motech_jolt {
+
+namespace {
+
+/** Accepts bodies whose group has a bit in the mask of the ray. */
+class RayLayers final : public JPH::ObjectLayerFilter {
+  public:
+    explicit RayLayers(uint32_t bits) : mask(bits) {
+    }
+    bool ShouldCollide(JPH::ObjectLayer layer) const override {
+        return (JPH::ObjectLayerPairFilterMask::sGetGroup(layer) & mask) != 0;
+    }
+
+  private:
+    uint32_t mask;
+};
+
+/** Accepts bodies that would touch the probed shape. */
+class ProbeLayers final : public JPH::ObjectLayerFilter {
+  public:
+    explicit ProbeLayers(JPH::ObjectLayer probe) : mine(probe) {
+    }
+    bool ShouldCollide(JPH::ObjectLayer layer) const override {
+        return pairs.ShouldCollide(mine, layer);
+    }
+
+  private:
+    JPH::ObjectLayer mine;
+    JPH::ObjectLayerPairFilterMask pairs;
+};
+
+/** Accepts the level: bodies that do not obey forces. */
+class LevelOnly final : public JPH::BodyFilter {
+  public:
+    bool ShouldCollideLocked(const JPH::Body &body) const override {
+        return !body.IsDynamic();
+    }
+};
+
+/** Orders hits by distance and then by names, since the engine reports them in any order. */
+bool ray_before(const JPH::RayCastResult &a, const JPH::RayCastResult &b) {
+    if (a.mFraction != b.mFraction) {
+        return a.mFraction < b.mFraction;
+    }
+    if (a.mBodyID != b.mBodyID) {
+        return a.mBodyID < b.mBodyID;
+    }
+    return a.mSubShapeID2.GetValue() < b.mSubShapeID2.GetValue();
+}
+
+/** Orders overlaps by depth and then by names. */
+bool deeper(const JPH::CollideShapeResult &a, const JPH::CollideShapeResult &b) {
+    if (a.mPenetrationDepth != b.mPenetrationDepth) {
+        return a.mPenetrationDepth > b.mPenetrationDepth;
+    }
+    if (a.mBodyID2 != b.mBodyID2) {
+        return a.mBodyID2 < b.mBodyID2;
+    }
+    return a.mSubShapeID2.GetValue() < b.mSubShapeID2.GetValue();
+}
+
+int raycast(MoTechPhysicsWorld *world, const MoTechRay *ray, MoTechRayHit *hit) {
+    if (ray == nullptr || hit == nullptr || !(ray->max_distance > 0.0f) ||
+        !std::isfinite(ray->max_distance) || !to_jolt(ray->direction).IsNormalized(1.0e-3f) ||
+        to_jolt(ray->origin).IsNaN()) {
+        return MOTECH_ERR_INVALID;
+    }
+    const JPH::RRayCast cast(JPH::RVec3(to_jolt(ray->origin)),
+                             to_jolt(ray->direction) * ray->max_distance);
+    JPH::AllHitCollisionCollector<JPH::CastRayCollector> hits;
+    world->system.GetNarrowPhaseQueryNoLock().CastRay(cast, JPH::RayCastSettings(), hits, {},
+                                                      RayLayers(ray->mask));
+    if (!hits.HadHit()) {
+        return 0;
+    }
+    const JPH::RayCastResult best =
+        *std::min_element(hits.mHits.begin(), hits.mHits.end(), ray_before);
+    const uint32_t index = best.mBodyID.GetIndex();
+    const BodySlot &slot = world->bodies[index];
+    const JPH::RVec3 point = cast.GetPointOnRay(best.mFraction);
+    const JPH::Body *body = world->system.GetBodyLockInterfaceNoLock().TryGetBody(best.mBodyID);
+    if (body == nullptr) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    *hit = {make_id(index, slot.generation),
+            slot.ragdoll,
+            slot.joint,
+            0,
+            best.mFraction * ray->max_distance,
+            from_jolt(JPH::Vec3(point)),
+            from_jolt(body->GetWorldSpaceSurfaceNormal(best.mSubShapeID2, point))};
+    if (slot.desc.shape == MOTECH_SHAPE_MESH) {
+        const auto *mesh = static_cast<const JPH::MeshShape *>(body->GetShape());
+        hit->surface = mesh->GetTriangleUserData(best.mSubShapeID2);
+    }
+    return 1;
+}
+
+int overlap(MoTechPhysicsWorld *world, const MoTechBodyDesc *shape, MoTechOverlap *out) {
+    if (motech_body_validate(shape) != MOTECH_OK || out == nullptr ||
+        shape->shape == MOTECH_SHAPE_MESH) {
+        return MOTECH_ERR_INVALID;
+    }
+    const JPH::ShapeRefC probe = make_shape(*world, *shape);
+    const JPH::RMat44 place = JPH::RMat44::sRotationTranslation(
+        to_jolt(shape->rotation), JPH::RVec3(to_jolt(shape->position)));
+    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
+    world->system.GetNarrowPhaseQueryNoLock().CollideShape(
+        probe, JPH::Vec3::sOne(), place, JPH::CollideShapeSettings(), place.GetTranslation(), hits,
+        {}, ProbeLayers(layer_of(*shape)), LevelOnly());
+    if (!hits.HadHit()) {
+        return 0;
+    }
+    const JPH::CollideShapeResult worst =
+        *std::min_element(hits.mHits.begin(), hits.mHits.end(), deeper);
+    if (!(worst.mPenetrationDepth > 0.0f)) {
+        return 0;
+    }
+    const uint32_t index = worst.mBodyID2.GetIndex();
+    *out = {make_id(index, world->bodies[index].generation), worst.mPenetrationDepth,
+            motech_vec3_normalize(from_jolt(-worst.mPenetrationAxis))};
+    return 1;
+}
+
+} // namespace
+
+void fill_query_calls(MoTechPhysicsApi &api) {
+    api.raycast = raycast;
+    api.overlap = overlap;
+}
+
+} // namespace motech_jolt

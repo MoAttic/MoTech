@@ -1,0 +1,36 @@
+# Jolt Physics plugin
+
+The default Physics plugin of MoTech. It runs [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7.0 behind `motech/physics.h` and offers every capability of the contract.
+
+## Use
+
+```c
+MoTechJolt *jolt = nullptr;
+int rc = motech_jolt_create(&jolt);
+const MoTechPhysicsApi *api = motech_jolt_api(jolt);
+```
+
+Register the table under `MOTECH_PLUGIN_PHYSICS`. A game never includes this header anywhere else.
+
+## Build
+
+```sh
+cmake -S plugins/jolt -B build-jolt -DMOTECH_SOURCE_DIR=/path/to/motech
+cmake --build build-jolt
+ctest --test-dir build-jolt --output-on-failure
+```
+
+It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. To build offline, set `FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS` to a local copy.
+
+## Rollback
+
+A saved state holds the engine state and the description of every body and joint. A restore removes what did not exist at that tick and builds again what did, under the same ids and in the same order. A game may go back to a tick before a death, and another machine may take the state into an empty match with the same level meshes.
+
+Meshes are content and are not saved. `mesh_destroy` refuses a mesh that a live body uses. A state that needs a missing mesh is refused before the world changes.
+
+## Limits
+
+- Friction of two bodies is the root of their product, and bounce is the larger of both.
+- The engine evens out the masses of a ragdoll, so a push on a bone may differ slightly from impulse over mass.
+- The engine runs on the calling thread. Create and destroy plugins on one thread.
+- Equal bits need the same build of this plugin on every machine of a match.

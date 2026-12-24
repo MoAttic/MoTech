@@ -1,0 +1,472 @@
+#include "world.h"
+
+#include <Jolt/Physics/StateRecorder.h>
+
+#include <algorithm>
+#include <cstring>
+
+namespace motech_jolt {
+
+namespace {
+
+constexpr uint32_t MAGIC = 0x334a544du; /* "MTJ3" */
+constexpr uint32_t JOINT_BITS = 8;
+constexpr uint32_t JOINT_MASK = (1u << JOINT_BITS) - 1u;
+constexpr uint64_t HASH_START = 14695981039346656037ull;
+constexpr uint64_t HASH_PRIME = 1099511628211ull;
+
+/*
+ * A saved state is the header, one record per body slot, one per ragdoll slot, the engine order of
+ * the joints, and then the state of the engine itself.
+ */
+
+/** The first bytes of a state. */
+struct Header {
+    uint32_t magic;
+    uint32_t abi_version;
+    uint32_t body_slots;
+    uint32_t ragdoll_slots;
+    uint32_t joint_count;
+    uint32_t reserved;
+    uint64_t total;
+};
+
+/** What a state keeps of one body slot. A free slot keeps its generation for the next id. */
+struct BodyRecord {
+    uint32_t used;
+    uint32_t generation;
+    uint32_t moving;
+    MoTechRagdollId ragdoll;
+    int32_t joint;
+    MoTechBodyDesc desc;
+};
+
+/** What a state keeps of one ragdoll slot, followed by its joints when it is used. */
+struct RagdollRecord {
+    uint32_t used;
+    uint32_t generation;
+    uint32_t joint_count;
+    DriveRecord drive;
+};
+
+/** Every record is made of 4 byte words, or its unset padding would reach the saved bytes. */
+static_assert(sizeof(BodyRecord) == 20 + sizeof(MoTechBodyDesc));
+static_assert(sizeof(MoTechBodyDesc) == 104);
+static_assert(sizeof(JointRecord) == MOTECH_RAGDOLL_BONE_BYTES + 8 + 2 * sizeof(MoTechPose) + 16);
+
+/** Writes into memory of the caller and remembers when it ran out. */
+class Writer final : public JPH::StateRecorder {
+  public:
+    Writer(void *memory, size_t bytes) : out(static_cast<uint8_t *>(memory)), room(bytes) {
+    }
+    void WriteBytes(const void *data, size_t count) override {
+        if (count > room - used) {
+            failed = true;
+            return;
+        }
+        std::memcpy(out + used, data, count);
+        used += count;
+    }
+    void ReadBytes(void *, size_t) override {
+        failed = true;
+    }
+    bool IsEOF() const override {
+        return false;
+    }
+    bool IsFailed() const override {
+        return failed;
+    }
+
+    uint8_t *out;
+    size_t room;
+    size_t used = 0;
+    bool failed = false;
+};
+
+/** Reads from memory of the caller and never past its end. */
+class Reader final : public JPH::StateRecorder {
+  public:
+    Reader(const void *memory, size_t bytes)
+        : in(static_cast<const uint8_t *>(memory)), size(bytes) {
+    }
+    void ReadBytes(void *data, size_t count) override {
+        if (count > size - at) {
+            failed = true;
+            std::memset(data, 0, count);
+            return;
+        }
+        std::memcpy(data, in + at, count);
+        at += count;
+    }
+    void WriteBytes(const void *, size_t) override {
+        failed = true;
+    }
+    bool IsEOF() const override {
+        return failed;
+    }
+    bool IsFailed() const override {
+        return failed;
+    }
+
+    const uint8_t *in;
+    size_t size;
+    size_t at = 0;
+    bool failed = false;
+};
+
+/** A ragdoll of a state, before it goes into its slot. */
+struct SavedRagdoll {
+    RagdollRecord record = {};
+    std::vector<MoTechBodyId> bodies;
+    std::vector<JointRecord> joints;
+    std::vector<float> strengths;
+};
+
+/** Everything of a state but the part of the engine. */
+struct Saved {
+    std::vector<BodyRecord> bodies;
+    std::vector<SavedRagdoll> ragdolls;
+    std::vector<uint32_t> order;
+};
+
+/** One past the last slot that was ever used. The slots after it are as new. */
+template <class Slot> uint32_t slots_seen(const std::vector<Slot> &slots) {
+    size_t count = slots.size();
+    while (count > 0 && !slots[count - 1].used && slots[count - 1].generation == 0) {
+        count--;
+    }
+    return static_cast<uint32_t>(count);
+}
+
+/** The joints in the order of the engine, which decides the order of its solver. */
+std::vector<uint32_t> joint_order(const MoTechPhysicsWorld &world) {
+    std::vector<uint32_t> order;
+    for (const JPH::Ref<JPH::Constraint> &joint : world.system.GetConstraints()) {
+        order.push_back(static_cast<uint32_t>(joint->GetUserData()));
+    }
+    return order;
+}
+
+BodyRecord record_of(const BodySlot &slot) {
+    BodyRecord r;
+    std::memset(&r, 0, sizeof(r));
+    r.used = slot.used ? 1 : 0;
+    r.generation = slot.generation;
+    if (slot.used) {
+        r.moving = slot.moving ? 1 : 0;
+        r.ragdoll = slot.ragdoll;
+        r.joint = slot.joint;
+        r.desc = slot.desc;
+    }
+    return r;
+}
+
+template <class T> void write_all(Writer &w, const std::vector<T> &values) {
+    if (!values.empty()) {
+        w.WriteBytes(values.data(), values.size() * sizeof(T));
+    }
+}
+
+template <class T> void read_all(Reader &r, std::vector<T> &values, size_t count) {
+    if (count > r.size / sizeof(T)) {
+        r.failed = true;
+        return;
+    }
+    values.resize(count);
+    if (count > 0) {
+        r.ReadBytes(values.data(), count * sizeof(T));
+    }
+}
+
+int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *size) {
+    if (state == nullptr || size == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    Writer w(state, std::min(capacity, world->config.state_bytes));
+    const std::vector<uint32_t> order = joint_order(*world);
+    Header header = {MAGIC,
+                     MOTECH_ABI_VERSION,
+                     slots_seen(world->bodies),
+                     slots_seen(world->ragdolls),
+                     static_cast<uint32_t>(order.size()),
+                     0,
+                     0};
+    w.Write(header);
+    for (uint32_t i = 0; i < header.body_slots; i++) {
+        w.Write(record_of(world->bodies[i]));
+    }
+    for (uint32_t i = 0; i < header.ragdoll_slots; i++) {
+        const RagdollSlot &slot = world->ragdolls[i];
+        w.Write(RagdollRecord{slot.used ? 1u : 0u, slot.generation,
+                              static_cast<uint32_t>(slot.joints.size()), slot.drive});
+        write_all(w, slot.bodies);
+        write_all(w, slot.joints);
+        write_all(w, slot.strengths);
+    }
+    write_all(w, order);
+    world->system.SaveState(w);
+    if (w.failed) {
+        return MOTECH_ERR_FULL;
+    }
+    header.total = w.used;
+    std::memcpy(state, &header, sizeof(header));
+    *size = w.used;
+    return MOTECH_OK;
+}
+
+/** True when a body of a state names things that exist in the state and in the world. */
+bool body_fits(MoTechPhysicsWorld &world, const BodyRecord &r, size_t ragdolls) {
+    if (r.used == 0) {
+        return true;
+    }
+    return motech_body_validate(&r.desc) == MOTECH_OK &&
+           (r.desc.mesh == 0 || find_mesh(world, r.desc.mesh) != nullptr) &&
+           (r.ragdoll == 0 || index_of(r.ragdoll) < ragdolls);
+}
+
+/** True when a ragdoll of a state owns bodies of the state. */
+bool ragdoll_fits(const Saved &saved, uint32_t index) {
+    const SavedRagdoll &doll = saved.ragdolls[index];
+    const MoTechRagdollId id = make_id(index, doll.record.generation);
+    for (size_t i = 0; i < doll.bodies.size(); i++) {
+        const uint32_t place = index_of(doll.bodies[i]);
+        if (place >= saved.bodies.size() || saved.bodies[place].used == 0 ||
+            saved.bodies[place].ragdoll != id ||
+            saved.bodies[place].joint != static_cast<int32_t>(i) ||
+            doll.joints[i].parent >= static_cast<int32_t>(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Reads the records of a state and checks them before the world changes. */
+int read_saved(MoTechPhysicsWorld &world, Reader &r, Saved &out) {
+    Header header = {};
+    r.Read(header);
+    if (r.failed || header.magic != MAGIC || header.total != r.size) {
+        return MOTECH_ERR_FORMAT;
+    }
+    if (header.abi_version != MOTECH_ABI_VERSION) {
+        return MOTECH_ERR_VERSION;
+    }
+    if (header.body_slots > world.bodies.size() || header.ragdoll_slots > world.ragdolls.size()) {
+        return MOTECH_ERR_FULL;
+    }
+    read_all(r, out.bodies, header.body_slots);
+    out.ragdolls.resize(header.ragdoll_slots);
+    for (SavedRagdoll &doll : out.ragdolls) {
+        r.Read(doll.record);
+        if (r.failed || doll.record.joint_count > MOTECH_RAGDOLL_MAX_JOINTS) {
+            return MOTECH_ERR_FORMAT;
+        }
+        read_all(r, doll.bodies, doll.record.joint_count);
+        read_all(r, doll.joints, doll.record.joint_count);
+        read_all(r, doll.strengths, doll.record.joint_count);
+    }
+    read_all(r, out.order, header.joint_count);
+    bool fits = !r.failed;
+    for (size_t i = 0; fits && i < out.bodies.size(); i++) {
+        fits = body_fits(world, out.bodies[i], out.ragdolls.size());
+    }
+    for (uint32_t i = 0; fits && i < out.ragdolls.size(); i++) {
+        fits = ragdoll_fits(out, i);
+    }
+    return fits ? MOTECH_OK : MOTECH_ERR_FORMAT;
+}
+
+/** The words of a list of records, since a record with floats has more than one form of a value. */
+template <class T> std::vector<uint32_t> words_of(const T *records, size_t count) {
+    static_assert(sizeof(T) % sizeof(uint32_t) == 0);
+    std::vector<uint32_t> words(count * sizeof(T) / sizeof(uint32_t));
+    if (!words.empty()) {
+        std::memcpy(words.data(), records, count * sizeof(T));
+    }
+    return words;
+}
+
+/** True when a slot holds the very body of the state. An equal id alone does not prove it, since
+ * the match may have taken another way after the save. Only the mask may differ. */
+bool same_body(const BodySlot &slot, const BodyRecord &r) {
+    BodyRecord mine = record_of(slot);
+    mine.desc.mask = r.desc.mask;
+    mine.moving = r.moving;
+    return mine.used == 1 && words_of(&mine, 1) == words_of(&r, 1);
+}
+
+/** True when a slot holds the very ragdoll of the state, with all its bodies. */
+bool same_ragdoll(const MoTechPhysicsWorld &world, uint32_t index, const Saved &saved) {
+    if (index >= saved.ragdolls.size() || saved.ragdolls[index].record.used == 0) {
+        return false;
+    }
+    const RagdollSlot &slot = world.ragdolls[index];
+    const SavedRagdoll &doll = saved.ragdolls[index];
+    if (slot.generation != doll.record.generation || slot.bodies != doll.bodies ||
+        words_of(slot.joints.data(), slot.joints.size()) !=
+            words_of(doll.joints.data(), doll.joints.size())) {
+        return false;
+    }
+    return std::all_of(doll.bodies.begin(), doll.bodies.end(), [&](MoTechBodyId id) {
+        return same_body(world.bodies[index_of(id)], saved.bodies[index_of(id)]);
+    });
+}
+
+/** Takes every ragdoll and body out of the world that the state does not hold. */
+void remove_others(MoTechPhysicsWorld &world, const Saved &saved) {
+    for (uint32_t i = 0; i < world.ragdolls.size(); i++) {
+        RagdollSlot &slot = world.ragdolls[i];
+        if (slot.used && !same_ragdoll(world, i, saved)) {
+            drop_ragdoll(world, i);
+            for (MoTechBodyId id : slot.bodies) {
+                world.bodies[index_of(id)] = BodySlot{};
+            }
+            slot = RagdollSlot{};
+        }
+    }
+    for (uint32_t i = 0; i < world.bodies.size(); i++) {
+        BodySlot &slot = world.bodies[i];
+        const bool kept = i < saved.bodies.size() && same_body(slot, saved.bodies[i]);
+        if (slot.used && slot.ragdoll == 0 && !kept) {
+            drop_body(world, i);
+            slot = BodySlot{};
+        }
+    }
+}
+
+/** Fills every body slot from the state and builds the bodies that are missing. */
+bool bring_bodies(MoTechPhysicsWorld &world, const Saved &saved) {
+    bool ok = true;
+    for (uint32_t i = 0; i < world.bodies.size(); i++) {
+        BodySlot &slot = world.bodies[i];
+        const BodyRecord r = i < saved.bodies.size() ? saved.bodies[i] : BodyRecord{};
+        const bool missing = r.used != 0 && !slot.used;
+        slot.generation = r.generation;
+        slot.used = r.used != 0;
+        if (!slot.used) {
+            continue;
+        }
+        slot.moving = r.moving != 0;
+        slot.ragdoll = r.ragdoll;
+        slot.joint = r.joint;
+        const bool masked = slot.desc.mask != r.desc.mask;
+        slot.desc = r.desc;
+        if (missing && r.ragdoll == 0) {
+            ok = build_body(world, i, false) && ok;
+        } else if (!missing && masked) {
+            world.bodies_api().SetObjectLayer(engine_id(i, slot.generation), layer_of(slot.desc));
+        }
+    }
+    return ok;
+}
+
+/** Fills every ragdoll slot from the state and builds the ragdolls that are missing. */
+bool bring_ragdolls(MoTechPhysicsWorld &world, const Saved &saved) {
+    bool ok = true;
+    for (uint32_t i = 0; i < world.ragdolls.size(); i++) {
+        RagdollSlot &slot = world.ragdolls[i];
+        if (i >= saved.ragdolls.size() || saved.ragdolls[i].record.used == 0) {
+            slot.generation = i < saved.ragdolls.size() ? saved.ragdolls[i].record.generation : 0;
+            continue;
+        }
+        const SavedRagdoll &doll = saved.ragdolls[i];
+        const bool missing = !slot.used;
+        slot.used = true;
+        slot.generation = doll.record.generation;
+        slot.drive = doll.record.drive;
+        slot.bodies = doll.bodies;
+        slot.joints = doll.joints;
+        slot.strengths = doll.strengths;
+        ok = (!missing || build_ragdoll(world, i, false)) && ok;
+        apply_drive(slot);
+    }
+    return ok;
+}
+
+/** Puts the joints of the engine into the order of the state. */
+bool order_joints(MoTechPhysicsWorld &world, const std::vector<uint32_t> &order) {
+    if (joint_order(world) == order) {
+        return true;
+    }
+    std::vector<JPH::Constraint *> joints;
+    for (uint32_t name : order) {
+        const uint32_t doll = name >> JOINT_BITS;
+        const uint32_t joint = name & JOINT_MASK;
+        if (doll >= world.ragdolls.size() || joint >= world.ragdolls[doll].constraints.size() ||
+            world.ragdolls[doll].constraints[joint] == nullptr) {
+            return false;
+        }
+        joints.push_back(world.ragdolls[doll].constraints[joint]);
+    }
+    if (joints.size() != world.system.GetConstraints().size()) {
+        return false;
+    }
+    const int count = static_cast<int>(joints.size());
+    world.system.RemoveConstraints(joints.data(), count);
+    world.system.AddConstraints(joints.data(), count);
+    return true;
+}
+
+int state_restore(MoTechPhysicsWorld *world, const void *state, size_t size) {
+    if (state == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    Reader r(state, size);
+    Saved saved;
+    int rc = read_saved(*world, r, saved);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    remove_others(*world, saved);
+    if (!bring_bodies(*world, saved) || !bring_ragdolls(*world, saved) ||
+        !order_joints(*world, saved.order) || !world->system.RestoreState(r) || r.failed) {
+        return MOTECH_ERR_FORMAT;
+    }
+    return MOTECH_OK;
+}
+
+/** Mixes the bytes of a value into a hash. */
+template <class T> uint64_t mix(uint64_t hash, const T &value) {
+    uint8_t bytes[sizeof(T)];
+    std::memcpy(bytes, &value, sizeof(T));
+    for (uint8_t byte : bytes) {
+        hash = (hash ^ byte) * HASH_PRIME;
+    }
+    return hash;
+}
+
+int state_hash(MoTechPhysicsWorld *world, uint64_t *out) {
+    if (out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    uint64_t hash = HASH_START;
+    for (uint32_t i = 0; i < world->bodies.size(); i++) {
+        const BodySlot &slot = world->bodies[i];
+        if (!slot.used) {
+            continue;
+        }
+        const JPH::BodyID id = engine_id(i, slot.generation);
+        JPH::RVec3 position;
+        JPH::Quat rotation;
+        JPH::Vec3 velocity;
+        JPH::Vec3 spin;
+        world->bodies_api().GetPositionAndRotation(id, position, rotation);
+        world->bodies_api().GetLinearAndAngularVelocity(id, velocity, spin);
+        const MoTechBodyState now = {from_jolt(JPH::Vec3(position)), from_jolt(rotation),
+                                     from_jolt(velocity), from_jolt(spin),
+                                     world->bodies_api().IsActive(id) ? 0u : 1u};
+        static_assert(sizeof(now) == 14 * sizeof(float));
+        hash = mix(mix(hash, make_id(i, slot.generation)), now);
+    }
+    *out = hash;
+    return MOTECH_OK;
+}
+
+} // namespace
+
+void fill_state_calls(MoTechPhysicsApi &api) {
+    api.state_save = state_save;
+    api.state_restore = state_restore;
+    api.state_hash = state_hash;
+}
+
+} // namespace motech_jolt

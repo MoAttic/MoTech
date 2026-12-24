@@ -1,0 +1,149 @@
+#include "world.h"
+
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/Memory.h>
+#include <Jolt/RegisterTypes.h>
+
+#include <new>
+
+/** The plugin: its table. */
+struct MoTechJolt {
+    MoTechPhysicsApi api;
+};
+
+namespace {
+
+using namespace motech_jolt;
+
+constexpr JPH::uint SCRATCH_BYTES = 4 * 1024 * 1024;
+constexpr JPH::uint PAIRS_FLOOR = 2048;
+constexpr JPH::uint PAIRS_PER_BODY = 16;
+constexpr JPH::uint CONTACTS_FLOOR = 1024;
+constexpr JPH::uint CONTACTS_PER_BODY = 8;
+
+/** The plugins that share the engine setup of the process. */
+int g_plugins = 0;
+
+void start_engine() {
+    if (g_plugins++ > 0) {
+        return;
+    }
+    JPH::RegisterDefaultAllocator();
+    JPH::Factory::sInstance = new JPH::Factory;
+    JPH::RegisterTypes();
+}
+
+void stop_engine() {
+    if (--g_plugins > 0) {
+        return;
+    }
+    JPH::UnregisterTypes();
+    delete JPH::Factory::sInstance;
+    JPH::Factory::sInstance = nullptr;
+}
+
+int world_create(void *, const MoTechPhysicsConfig *config, MoTechPhysicsWorld **out) {
+    int rc = motech_physics_config_check(config);
+    if (rc != MOTECH_OK || out == nullptr) {
+        return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
+    }
+    if (config->state_bytes == 0) {
+        return MOTECH_ERR_INVALID; /* the plugin saves states, so the limit is mandatory */
+    }
+    auto *world = new (std::nothrow) MoTechPhysicsWorld(*config);
+    if (world == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    *out = world;
+    return MOTECH_OK;
+}
+
+void world_destroy(MoTechPhysicsWorld *world) {
+    if (world == nullptr) {
+        return;
+    }
+    for (uint32_t i = 0; i < world->ragdolls.size(); i++) {
+        if (world->ragdolls[i].used) {
+            drop_ragdoll(*world, i);
+        }
+    }
+    for (uint32_t i = 0; i < world->bodies.size(); i++) {
+        if (world->bodies[i].used && world->bodies[i].ragdoll == 0) {
+            drop_body(*world, i);
+        }
+    }
+    delete world;
+}
+
+int step(MoTechPhysicsWorld *world) {
+    JPH::EPhysicsUpdateError error =
+        world->system.Update(world->dt, 1, &world->scratch, &world->jobs);
+    /* a moved body stands still again until the next body_move */
+    for (uint32_t i = 0; i < world->bodies.size(); i++) {
+        BodySlot &slot = world->bodies[i];
+        if (slot.used && slot.moving) {
+            slot.moving = false;
+            world->bodies_api().SetLinearAndAngularVelocity(engine_id(i, slot.generation),
+                                                            JPH::Vec3::sZero(), JPH::Vec3::sZero());
+        }
+    }
+    return error == JPH::EPhysicsUpdateError::None ? MOTECH_OK : MOTECH_ERR_FULL;
+}
+
+} // namespace
+
+MoTechPhysicsWorld::MoTechPhysicsWorld(const MoTechPhysicsConfig &settings)
+    : config(settings), dt(static_cast<float>(1.0 / motech_tick_rate_hz(settings.tick_rate))),
+      scratch(SCRATCH_BYTES), jobs(JPH::cMaxPhysicsJobs), bodies(settings.max_bodies),
+      ragdolls(settings.max_ragdolls) {
+    const JPH::uint count = settings.max_bodies;
+    system.Init(count, 0, PAIRS_FLOOR + PAIRS_PER_BODY * count,
+                CONTACTS_FLOOR + CONTACTS_PER_BODY * count, layers, broad, pairs);
+    system.SetGravity(to_jolt(settings.gravity));
+    JPH::PhysicsSettings physics = system.GetPhysicsSettings();
+    physics.mPointVelocitySleepThreshold = settings.rest_speed;
+    physics.mTimeBeforeSleep = settings.rest_seconds;
+    system.SetPhysicsSettings(physics);
+    own_bones = new JPH::GroupFilterTable(MOTECH_RAGDOLL_MAX_JOINTS);
+    for (JPH::CollisionGroup::SubGroupID a = 1; a < MOTECH_RAGDOLL_MAX_JOINTS; a++) {
+        for (JPH::CollisionGroup::SubGroupID b = 0; b < a; b++) {
+            own_bones->DisableCollision(a, b);
+        }
+    }
+}
+
+int motech_jolt_create(MoTechJolt **out) {
+    if (out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    auto *plugin = new (std::nothrow) MoTechJolt{};
+    if (plugin == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    start_engine();
+    MoTechPhysicsApi &api = plugin->api;
+    api.table = MOTECH_TABLE_HEADER(MoTechPhysicsApi);
+    api.self = plugin;
+    api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
+                       MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH;
+    api.world_create = world_create;
+    api.world_destroy = world_destroy;
+    api.step = step;
+    fill_body_calls(api);
+    fill_ragdoll_calls(api);
+    fill_query_calls(api);
+    fill_state_calls(api);
+    *out = plugin;
+    return MOTECH_OK;
+}
+
+void motech_jolt_destroy(MoTechJolt *plugin) {
+    if (plugin != nullptr) {
+        stop_engine();
+        delete plugin;
+    }
+}
+
+const MoTechPhysicsApi *motech_jolt_api(const MoTechJolt *plugin) {
+    return plugin != nullptr ? &plugin->api : nullptr;
+}

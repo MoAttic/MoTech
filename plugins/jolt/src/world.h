@@ -1,0 +1,191 @@
+#ifndef MOTECH_JOLT_WORLD_H
+#define MOTECH_JOLT_WORLD_H
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
+#include <Jolt/Physics/Collision/ObjectLayerPairFilterMask.h>
+#include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+
+#include <vector>
+
+#include "motech_jolt.h"
+
+/*
+ * Private seams of the plugin. A world keeps what it takes to build each body and joint again next
+ * to the engine, because the engine saves only what a step changes.
+ */
+
+namespace motech_jolt {
+
+/** All bodies share one broad phase layer, since groups and masks decide who touches whom. */
+class OneLayer final : public JPH::BroadPhaseLayerInterface {
+  public:
+    JPH::uint GetNumBroadPhaseLayers() const override {
+        return 1;
+    }
+    JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer) const override {
+        return JPH::BroadPhaseLayer(0);
+    }
+};
+
+/** One place for a body. An id names the place and its generation. */
+struct BodySlot {
+    bool used = false;
+    bool moving = false; /* body_move was called since the last step */
+    uint32_t generation = 0;
+    MoTechBodyDesc desc = {}; /* as created, only the mask follows body_set_mask */
+    MoTechRagdollId ragdoll = 0;
+    int32_t joint = -1;
+};
+
+/** What it takes to build one joint again. It holds no padding, so its bytes are its value. */
+struct JointRecord {
+    char bone[MOTECH_RAGDOLL_BONE_BYTES];
+    int32_t parent;
+    uint32_t kind;
+    MoTechPose parent_frame;
+    MoTechPose child_frame;
+    float swing;
+    float twist_min;
+    float twist_max;
+    float friction_torque;
+};
+
+/** The motors of a ragdoll. The engine saves their targets but not their strength. */
+struct DriveRecord {
+    uint32_t on;
+    float hertz;
+    float damping_ratio;
+    float max_torque;
+};
+
+/** One place for a ragdoll. */
+struct RagdollSlot {
+    bool used = false;
+    uint32_t generation = 0;
+    DriveRecord drive = {};
+    std::vector<MoTechBodyId> bodies;
+    std::vector<JointRecord> joints;
+    std::vector<float> strengths;
+    std::vector<JPH::Ref<JPH::TwoBodyConstraint>> constraints; /* the root has none */
+};
+
+/** One place for a level mesh. */
+struct MeshSlot {
+    uint32_t generation = 0;
+    uint32_t users = 0;
+    JPH::ShapeRefC shape;
+};
+
+} // namespace motech_jolt
+
+/** One world: the engine, the slots and the exact step. */
+struct MoTechPhysicsWorld {
+    explicit MoTechPhysicsWorld(const MoTechPhysicsConfig &settings);
+
+    JPH::BodyInterface &bodies_api() {
+        return system.GetBodyInterfaceNoLock();
+    }
+
+    MoTechPhysicsConfig config;
+    float dt;
+    motech_jolt::OneLayer layers;
+    JPH::ObjectVsBroadPhaseLayerFilter broad;
+    JPH::ObjectLayerPairFilterMask pairs;
+    JPH::TempAllocatorImplWithMallocFallback scratch;
+    JPH::JobSystemSingleThreaded jobs;
+    JPH::PhysicsSystem system;
+    JPH::Ref<JPH::GroupFilterTable> own_bones; /* bones of one ragdoll never touch */
+    std::vector<motech_jolt::BodySlot> bodies;
+    std::vector<motech_jolt::RagdollSlot> ragdolls;
+    std::vector<motech_jolt::MeshSlot> meshes;
+};
+
+namespace motech_jolt {
+
+inline JPH::Vec3 to_jolt(MoTechVec3 v) {
+    return JPH::Vec3(v.x, v.y, v.z);
+}
+inline JPH::Quat to_jolt(MoTechQuat q) {
+    return JPH::Quat(q.x, q.y, q.z, q.w);
+}
+inline MoTechVec3 from_jolt(JPH::Vec3Arg v) {
+    return motech_vec3(v.GetX(), v.GetY(), v.GetZ());
+}
+inline MoTechQuat from_jolt(JPH::QuatArg q) {
+    return motech_quat(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+}
+
+/** The id of a slot: the index above 0 in the low 16 bits and the generation above them. */
+constexpr uint32_t ID_INDEX_BITS = 16;
+constexpr uint32_t ID_INDEX_MASK = (1u << ID_INDEX_BITS) - 1u;
+
+inline uint32_t make_id(uint32_t index, uint32_t generation) {
+    return (generation << ID_INDEX_BITS) | (index + 1u);
+}
+inline uint32_t index_of(uint32_t id) {
+    return (id & ID_INDEX_MASK) - 1u;
+}
+
+/** Finds a live slot by id, or returns null. */
+template <class Slot> Slot *find_slot(std::vector<Slot> &slots, uint32_t id) {
+    uint32_t index = index_of(id);
+    if (id == 0 || index >= slots.size() || !slots[index].used) {
+        return nullptr;
+    }
+    return make_id(index, slots[index].generation) == id ? &slots[index] : nullptr;
+}
+
+/* ---- body.cpp ---- */
+
+/** The engine id of a slot. */
+JPH::BodyID engine_id(uint32_t index, uint32_t generation);
+/** The collision layer of a body. */
+JPH::ObjectLayer layer_of(const MoTechBodyDesc &desc);
+/** Builds the shape of a body, or returns null when its mesh is gone. */
+JPH::ShapeRefC make_shape(const MoTechPhysicsWorld &world, const MoTechBodyDesc &desc);
+/** The engine settings of a body. */
+JPH::BodyCreationSettings body_settings(const MoTechPhysicsWorld &world, const MoTechBodyDesc &desc,
+                                        const JPH::Shape *shape);
+/** Adds a body to the engine under the id of its slot. */
+JPH::Body *add_body(MoTechPhysicsWorld &world, uint32_t index,
+                    const JPH::BodyCreationSettings &settings, bool awake);
+/** Creates a body that stands alone in its slot. The slot already holds its description. */
+bool build_body(MoTechPhysicsWorld &world, uint32_t index, bool awake);
+/** Takes a body out of the engine and leaves its slot alone. */
+void drop_body(MoTechPhysicsWorld &world, uint32_t index);
+/** Frees a slot, so its id is never valid again. */
+void free_slot(BodySlot &slot);
+/** The first free body slot, or the slot count when all are taken. */
+uint32_t free_body_index(const MoTechPhysicsWorld &world);
+/** Finds the shape of a mesh, or returns null. */
+MeshSlot *find_mesh(MoTechPhysicsWorld &world, MoTechMeshId id);
+void fill_body_calls(MoTechPhysicsApi &api);
+
+/* ---- ragdoll.cpp ---- */
+
+/** Creates the bodies and joints of a ragdoll from its slot. */
+bool build_ragdoll(MoTechPhysicsWorld &world, uint32_t index, bool awake);
+/** Takes the bodies and joints of a ragdoll out of the engine and leaves the slots alone. */
+void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index);
+/** Gives the motors of a ragdoll the strength in its slot. */
+void apply_drive(RagdollSlot &slot);
+void fill_ragdoll_calls(MoTechPhysicsApi &api);
+
+/* ---- query.cpp ---- */
+
+void fill_query_calls(MoTechPhysicsApi &api);
+
+/* ---- state.cpp ---- */
+
+void fill_state_calls(MoTechPhysicsApi &api);
+
+} // namespace motech_jolt
+
+#endif
