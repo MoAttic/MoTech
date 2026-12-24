@@ -109,6 +109,17 @@ static bool image_valid(const MoTechImage *img) {
            img->height <= MAX_DIMENSION;
 }
 
+/** Tells whether every member of a rectangle is finite. */
+static bool rect_finite(const MoTechRect *a) {
+    return isfinite(a->x) && isfinite(a->y) && isfinite(a->w) && isfinite(a->h);
+}
+
+/** Picks the texel under an image coordinate, held to the image. A lost coordinate gives 0. */
+static size_t texel_at(float at, uint32_t size) {
+    float held = at > 0.0f ? fminf(at, (float)size - 1.0f) : 0.0f;
+    return (size_t)held;
+}
+
 static int need_frame(const MoTechSoftRenderer *r) {
     return r && r->in_frame ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
@@ -196,7 +207,8 @@ static int sr_draw_quad(void *self, const MoTechQuad *q) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!q || (q->image && !image_valid(q->image))) {
+    if (!q || !rect_finite(&q->dst) ||
+        (q->image && (!image_valid(q->image) || !rect_finite(&q->src)))) {
         return MOTECH_ERR_INVALID;
     }
     if (!(q->dst.w > 0.0f) || !(q->dst.h > 0.0f)) {
@@ -206,6 +218,9 @@ static int sr_draw_quad(void *self, const MoTechQuad *q) {
     float sy0 = to_screen_y(r, q->dst.y);
     float sx1 = sx0 + q->dst.w * r->camera.zoom;
     float sy1 = sy0 + q->dst.h * r->camera.zoom;
+    if (!isfinite(sx0) || !isfinite(sy0)) {
+        return MOTECH_ERR_INVALID; /* the camera moves the quad out of the float range */
+    }
     Clip c = clip_of(r);
     float fx0 = fmaxf(ceilf(sx0 - 0.5f), (float)c.x0);
     float fy0 = fmaxf(ceilf(sy0 - 0.5f), (float)c.y0);
@@ -238,13 +253,10 @@ static int sr_draw_quad(void *self, const MoTechQuad *q) {
     float inv_h = src_h / (sy1 - sy0);
     for (int32_t y = py0; y < py1; y++) {
         float v = src_y + ((float)y + 0.5f - sy0) * inv_h;
-        float fy = floorf(clampf(v, 0.0f, (float)img->height - 1.0f));
-        int32_t ty = (int32_t)fy;
+        size_t ty = texel_at(v, img->height);
         for (int32_t x = px0; x < px1; x++) {
             float u = src_x + ((float)x + 0.5f - sx0) * inv_w;
-            float fx = floorf(clampf(u, 0.0f, (float)img->width - 1.0f));
-            int32_t tx = (int32_t)fx;
-            const uint8_t *t = img->rgba + ((size_t)ty * img->width + (size_t)tx) * 4u;
+            const uint8_t *t = img->rgba + (ty * img->width + texel_at(u, img->width)) * 4u;
             blend(r->pixels + ((size_t)y * r->width + (size_t)x) * 4u,
                   (uint8_t)mul255(t[0], q->color.r), (uint8_t)mul255(t[1], q->color.g),
                   (uint8_t)mul255(t[2], q->color.b), mul255(t[3], q->color.a));

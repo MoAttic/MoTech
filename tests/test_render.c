@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/conformance.h"
 #include "motech/render.h"
@@ -505,6 +507,36 @@ static void test_weird_mesh(void) {
     }
 }
 
+/* A quad that is not finite is refused whole, with and without an image. */
+static void test_weird_quads(void) {
+    static const uint8_t texel[4] = {9, 9, 9, 255};
+    MoTechImage image = {1, 1, texel};
+    MoTechQuad good = {{0, 0, 4, 4}, {0, 0, 1, 1}, &image, {255, 255, 255, 255}};
+    static const float bad[] = {NAN, INFINITY, -INFINITY};
+    begin(4, 4);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){7, 7, 7, 255}), MOTECH_OK);
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        for (size_t member = 0; member < 8; member++) {
+            MoTechQuad q = good;
+            float *slots[8] = {&q.dst.x, &q.dst.y, &q.dst.w, &q.dst.h,
+                               &q.src.x, &q.src.y, &q.src.w, &q.src.h};
+            *slots[member] = bad[i];
+            CHECK_EQ(g_api->draw_quad(g_api->self, &q), MOTECH_ERR_INVALID);
+            q.image = nullptr;
+            CHECK_EQ(g_api->draw_quad(g_api->self, &q),
+                     member < 4 ? MOTECH_ERR_INVALID : MOTECH_OK);
+            CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){7, 7, 7, 255}), MOTECH_OK);
+        }
+    }
+    /* a camera whose offset leaves the float range */
+    MoTechCamera far_away = {FLT_MAX, 0, 1.0e10f};
+    CHECK_EQ(g_api->set_camera(g_api->self, &far_away), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &good), MOTECH_ERR_INVALID);
+    finish(4, 4);
+    CHECK(is_color(px(4, 0, 0), 7, 7, 7, 255));
+    CHECK(is_color(px(4, 3, 3), 7, 7, 7, 255));
+}
+
 static void test_live_reload(void) {
     begin(4, 4);
     CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){1, 2, 3, 255}), MOTECH_OK);
@@ -549,6 +581,7 @@ int main(void) {
     test_determinism();
     test_weird_frames();
     test_weird_mesh();
+    test_weird_quads();
     test_conformance();
     motech_soft_renderer_destroy(r);
     return test_finish();
