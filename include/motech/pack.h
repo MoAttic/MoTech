@@ -67,6 +67,12 @@ bool motech_pack_path_valid(const char *path);
  */
 const char *motech_pack_asset_dir(MoTechAssetKind kind);
 /**
+ * Checks a folder prefix.
+ * @behavior Returns true for a canonical pack folder followed by one slash, such as "images/".
+ * @invariant The folders are those that motech_pack_classify accepts.
+ */
+bool motech_pack_prefix_valid(const char *prefix);
+/**
  * Classifies a path.
  * @behavior Returns the asset kind of the path from its folder and extension.
  * @invariant A path that is not canonical gives MOTECH_ASSET_UNKNOWN.

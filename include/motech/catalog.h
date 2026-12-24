@@ -294,7 +294,8 @@ int motech_boot_gate_continue(const MoTechBootGate *gate, MoTechVfs *target);
 /**
  * Re-extracts and scans again.
  * @behavior Runs the declaration callback, rebuilds both views and queues the scan from the start.
- * @invariant A failed callback keeps the old results and returns its status.
+ * @invariant A failed callback keeps the old results and returns its status. A failed rebuild
+ * returns its status and disables the continue action until a rebuild succeeds.
  */
 int motech_boot_gate_reextract(MoTechBootGate *gate, void *self);
 

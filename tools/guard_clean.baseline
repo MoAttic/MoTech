@@ -37,7 +37,7 @@ clean.magic-number src/core/fs.c 4
 clean.magic-number src/core/plugin.c 1
 clean.magic-number src/pack/catalog.c 5
 clean.magic-number src/pack/manifest.c 66
-clean.magic-number src/pack/validate.c 51
+clean.magic-number src/pack/validate.c 45
 clean.magic-number src/pack/vfs.c 2
 clean.magic-number src/render/render.c 30
 clean.magic-number src/render/scene.c 87
@@ -62,7 +62,7 @@ clean.undocumented src/core/plugin.c 2
 clean.undocumented src/input/input.c 13
 clean.undocumented src/interp/interp.c 3
 clean.undocumented src/pack/manifest.c 8
-clean.undocumented src/pack/validate.c 18
+clean.undocumented src/pack/validate.c 17
 clean.undocumented src/pack/vfs.c 19
 clean.undocumented src/render/render.c 27
 clean.undocumented src/render/scene.c 33

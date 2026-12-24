@@ -126,6 +126,9 @@ static void test_content(void) {
     CHECK(!json_ok("\"unterminated"));
     CHECK(!json_ok("\"tab\there\""));
     CHECK(!json_ok("tru"));
+    static const char nul_escape[] = {'"', '\\', 0, '"'};
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_DATA, nul_escape, sizeof(nul_escape)),
+             MOTECH_ERR_FORMAT);
     char nest[160];
     memset(nest, '[', 70);
     memset(nest + 70, ']', 70);
@@ -360,6 +363,44 @@ static void test_textures_fonts(void) {
     CHECK_EQ(motech_pack_validate_path("textures/wall.png"), MOTECH_OK);
     CHECK_EQ(motech_pack_validate_path("fonts/metro.png"), MOTECH_OK);
     CHECK_EQ(motech_pack_validate_path("fonts/metro.bin"), MOTECH_ERR_FORMAT);
+}
+
+static void test_prefixes(void) {
+    static const char *const good[] = {"images/", "textures/", "fonts/",  "audio/",
+                                       "music/",  "data/",     "levels/", "models/"};
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        CHECK(motech_pack_prefix_valid(good[i]));
+    }
+    static const char *const bad[] = {"",        "/",        "images",    "image/", "imagesx/",
+                                      "Images/", "images//", "images/x/", "other/"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK(!motech_pack_prefix_valid(bad[i]));
+    }
+    CHECK(!motech_pack_prefix_valid(nullptr));
+}
+
+/* A layer folder whose files no longer fit a path is an error, never a missing file. */
+static MoTechFsKind long_kind(void *, const char *path) {
+    return strstr(path, ".json") != nullptr ? MOTECH_FS_FILE : MOTECH_FS_DIR;
+}
+
+static int long_list(void *, const char *, MoTechFsNameFn fn, void *user) {
+    return fn(user, "a.json");
+}
+
+static void test_long_paths(void) {
+    static char dir[4094];
+    memset(dir, 'd', sizeof(dir) - 1);
+    MoTechFs fs = {.kind = long_kind, .list = long_list};
+    MoTechVfs *vfs = motech_vfs_create();
+    motech_vfs_set_fs(vfs, &fs);
+    CHECK_EQ(motech_vfs_add_layer(vfs, "low", "short"), MOTECH_OK);
+    CHECK_EQ(motech_vfs_resolve(vfs, "data/a.json", nullptr, 0, nullptr), MOTECH_OK);
+    CHECK_EQ(motech_vfs_add_layer(vfs, "deep", dir), MOTECH_OK);
+    CHECK_EQ(motech_vfs_resolve(vfs, "data/a.json", nullptr, 0, nullptr), MOTECH_ERR_INVALID);
+    size_t problems = 0;
+    CHECK_EQ(motech_vfs_validate(vfs, nullptr, nullptr, &problems), MOTECH_ERR_INVALID);
+    motech_vfs_destroy(vfs);
 }
 
 static void test_models(void) {
@@ -622,6 +663,8 @@ int main(void) {
     test_manifest();
     test_models();
     test_textures_fonts();
+    test_prefixes();
+    test_long_paths();
     test_names_and_paths();
     test_content();
     test_vfs();

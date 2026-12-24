@@ -206,7 +206,7 @@ int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t
     char full[FULL_PATH_MAX];
     for (size_t i = vfs->count; i-- > 0;) {
         if (snprintf(full, sizeof(full), "%s/%s", vfs->layers[i].dir, path) >= (int)sizeof(full)) {
-            continue;
+            return MOTECH_ERR_INVALID; /* a skipped layer would show the file below it */
         }
         if (is_file(vfs->fs, full) && is_dir(vfs->fs, vfs->layers[i].dir) &&
             motech_fs_contained(vfs->fs, vfs->layers[i].dir, path)) {
@@ -305,7 +305,7 @@ static int walk_entry(void *user, const char *name) {
     if (snprintf(full, sizeof(full), "%s/%s", w->dir, name) >= (int)sizeof(full) ||
         snprintf(sub, sizeof(sub), "%s%s%s", w->rel, *w->rel ? "/" : "", name) >=
             (int)sizeof(sub)) {
-        return MOTECH_OK;
+        return MOTECH_ERR_INVALID; /* a skipped file would pass the validation */
     }
     if (is_dir(w->fs, full)) {
         return walk(w->fs, w->list, full, sub, w->layer);

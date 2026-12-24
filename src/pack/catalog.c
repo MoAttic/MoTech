@@ -132,22 +132,6 @@ int motech_asset_rule_cell(const MoTechAssetRule *rule, uint32_t w, uint32_t h, 
     return MOTECH_OK;
 }
 
-/** Tells whether a prefix names a canonical pack folder such as "images/". */
-static bool prefix_canonical(const char *prefix) {
-    size_t n = prefix ? strlen(prefix) : 0;
-    if (n < 2 || prefix[n - 1] != '/') {
-        return false;
-    }
-    static const char *const dirs[] = {"images/", "audio/",  "music/",
-                                       "data/",   "levels/", "models/"};
-    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
-        if (strcmp(prefix, dirs[i]) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /** Tells whether a rule is declared fully: design size, grid and size cap agree. */
 static bool rule_declared(const MoTechAssetRule *r) {
     if (r->kind == MOTECH_RULE_NONE) {
@@ -199,7 +183,7 @@ int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload)
         return MOTECH_ERR_CONTRACT;
     }
     for (size_t i = 0; i < decl->allowed_prefix_count; i++) {
-        if (!prefix_canonical(decl->allowed_prefixes[i])) {
+        if (!motech_pack_prefix_valid(decl->allowed_prefixes[i])) {
             return MOTECH_ERR_CONTRACT;
         }
     }
@@ -330,19 +314,27 @@ static const char *skip_space(const char *p) {
     return p;
 }
 
-/** Finds the string value of a key in flat JSON text and copies it into out. */
-static bool json_string(const char *text, const char *key, char *out, size_t cap) {
+/** Finds the value of a key in flat JSON text and steps over a value that equals the key. */
+static const char *json_member(const char *text, const char *key) {
     char needle[PATH_BUFFER];
     (void)snprintf(needle, sizeof(needle), "\"%s\"", key);
     const char *p = strstr(text, needle);
+    while (p != nullptr) {
+        p = skip_space(p + strlen(needle));
+        if (*p == ':') {
+            return skip_space(p + 1);
+        }
+        p = strstr(p, needle);
+    }
+    return nullptr;
+}
+
+/** Copies the string value of a key in flat JSON text into out. */
+static bool json_string(const char *text, const char *key, char *out, size_t cap) {
+    const char *p = json_member(text, key);
     if (p == nullptr) {
         return false;
     }
-    p = skip_space(p + strlen(needle));
-    if (*p != ':') {
-        return false;
-    }
-    p = skip_space(p + 1);
     const char *end = *p == '"' ? strchr(p + 1, '"') : nullptr;
     if (end == nullptr || (size_t)(end - p - 1) >= cap) {
         return false;
@@ -659,8 +651,10 @@ int motech_boot_gate_reextract(MoTechBootGate *gate, void *self) {
     }
     drop_views(gate);
     rc = build_views(gate);
-    if (rc == MOTECH_OK) {
-        flag_unknown_edition(gate);
+    if (rc != MOTECH_OK) {
+        gate->fatal = true; /* nothing was scanned, so nothing may continue */
+        return rc;
     }
-    return rc;
+    flag_unknown_edition(gate);
+    return MOTECH_OK;
 }

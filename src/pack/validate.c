@@ -75,6 +75,19 @@ const char *motech_pack_asset_dir(MoTechAssetKind kind) {
     return nullptr;
 }
 
+bool motech_pack_prefix_valid(const char *prefix) {
+    size_t n = prefix ? strlen(prefix) : 0;
+    if (n < 2 || prefix[n - 1] != '/') {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(kLayout) / sizeof(kLayout[0]); i++) {
+        if (strlen(kLayout[i].dir) == n - 1 && strncmp(prefix, kLayout[i].dir, n - 1) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 MoTechAssetKind motech_pack_classify(const char *path) {
     if (!motech_pack_path_valid(path)) {
         return MOTECH_ASSET_UNKNOWN;
@@ -123,6 +136,11 @@ static uint32_t be32(const unsigned char *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
+/** Reads a little endian 32 bit value. */
+static uint32_t le32(const unsigned char *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
 static int check_png(const unsigned char *d, size_t n) {
     static const unsigned char sig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
     if (n < 33 || memcmp(d, sig, 8) != 0 || be32(d + 8) != 13 || memcmp(d + 12, "IHDR", 4) != 0) {
@@ -136,17 +154,11 @@ static int check_wav(const unsigned char *d, size_t n) {
         memcmp(d + 12, "fmt ", 4) != 0) {
         return MOTECH_ERR_FORMAT;
     }
-    uint32_t fmt = (uint32_t)d[16] | ((uint32_t)d[17] << 8) | ((uint32_t)d[18] << 16) |
-                   ((uint32_t)d[19] << 24);
-    return fmt >= 16 ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    return le32(d + 16) >= 16 ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
 static int check_mid(const unsigned char *d, size_t n) {
     return n >= 14 && memcmp(d, "MThd", 4) == 0 && be32(d + 4) == 6 ? MOTECH_OK : MOTECH_ERR_FORMAT;
-}
-
-static uint32_t le32(const unsigned char *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
 /* Binary glTF 2: a 12 byte header whose length is the file size, then a JSON chunk first. */
@@ -203,7 +215,7 @@ static int json_string(Json *j) {
                     }
                     j->p++;
                 }
-            } else if (!strchr("\"\\/bfnrt", e)) {
+            } else if (e == 0 || !strchr("\"\\/bfnrt", e)) {
                 return 0;
             }
         }

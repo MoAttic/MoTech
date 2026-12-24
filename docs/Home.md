@@ -65,7 +65,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [catalog](src/pack/catalog.md): pack, 15 functions, 12 types
   - [manifest](src/pack/manifest.md): pack, 0 functions, 0 types
   - [validate](src/pack/validate.md): pack, 0 functions, 0 types
-  - [vfs](src/pack/vfs.md): pack, 29 functions, 5 types
+  - [vfs](src/pack/vfs.md): pack, 30 functions, 5 types
 - participant
   - [move_cmd](src/participant/move_cmd.md): participant, 0 functions, 0 types
   - [participant](src/participant/participant.md): participant, 14 functions, 8 types

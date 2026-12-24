@@ -140,6 +140,10 @@ static void test_decl_validation(void) {
     p.allowed_prefixes = bad_prefix;
     p.allowed_prefix_count = 1;
     CHECK_EQ(motech_modpack_decl_validate(&p, false), MOTECH_ERR_CONTRACT);
+    static const char *const every_prefix[] = {"textures/", "fonts/"};
+    p.allowed_prefixes = every_prefix;
+    p.allowed_prefix_count = 2;
+    CHECK_EQ(motech_modpack_decl_validate(&p, false), MOTECH_OK);
     MoTechModpackDecl none = decl_with(0);
     none.edition_count = 0;
     CHECK_EQ(motech_modpack_decl_validate(&none, false), MOTECH_ERR_CONTRACT);
@@ -308,6 +312,12 @@ static int fake_reextract(void *self, const char *root) {
     return MOTECH_OK;
 }
 
+/** Removes the whole base folder, as an extraction that broke half way does. */
+static int losing_reextract(void *self, const char *root) {
+    (void)root;
+    return memfs_remove_all(self, BASE);
+}
+
 static void test_reextract_rescans_without_restart(void) {
     MemFs fs;
     memfs_init(&fs);
@@ -320,6 +330,17 @@ static void test_reextract_rescans_without_restart(void) {
     CHECK_EQ(motech_boot_gate_reextract(gate, &fs), MOTECH_OK);
     CHECK_EQ(g_reextracts, 1);
     CHECK_EQ(motech_boot_gate_issue_count(gate), 0u);
+    while (motech_boot_gate_step(gate, 8) > 0) {
+    }
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 0u);
+    CHECK(motech_boot_gate_action_enabled(gate, MOTECH_BOOT_ACTION_CONTINUE));
+
+    /* a rebuild that cannot mount the base has scanned nothing and may not continue */
+    decl.reextract = losing_reextract;
+    CHECK_EQ(motech_boot_gate_reextract(gate, &fs), MOTECH_ERR_NOT_FOUND);
+    CHECK(!motech_boot_gate_action_enabled(gate, MOTECH_BOOT_ACTION_CONTINUE));
+    decl.reextract = fake_reextract;
+    CHECK_EQ(motech_boot_gate_reextract(gate, &fs), MOTECH_OK);
     while (motech_boot_gate_step(gate, 8) > 0) {
     }
     CHECK_EQ(motech_boot_gate_issue_count(gate), 0u);
@@ -342,6 +363,11 @@ static void test_edition_detection(void) {
     MoTechBootGate *gate = scan(&fs, &decl, nullptr, 0);
     CHECK_STR(motech_boot_gate_edition(gate), "eu");
     CHECK_EQ(motech_boot_gate_issue_count(gate), 0u);
+    motech_boot_gate_destroy(gate);
+    /* a value that reads like the key does not hide the key */
+    memfs_text(&fs, BASE, kManifest, "{\"kind\": \"edition\", \"edition\": \"eu\"}");
+    gate = scan(&fs, &decl, nullptr, 0);
+    CHECK_STR(motech_boot_gate_edition(gate), "eu");
     motech_boot_gate_destroy(gate);
     memfs_text(&fs, BASE, kManifest, "{\"edition\": \"jp\"}");
     gate = scan(&fs, &decl, nullptr, 0);
