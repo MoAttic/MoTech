@@ -282,14 +282,15 @@ typedef struct MoTechMatchInfo {
 [[nodiscard]] int motech_session_provide(MoTechSession *session, MoTechParticipantId participant,
                                          uint64_t tick, const MoTechMoveCmd *cmd);
 /**
- * The time a shooter was viewing, for a rewind on the host.
- * @behavior Applies motech_shot_view_time to a received shot and the view time of its bundle.
- * @invariant Returns MOTECH_ERR_NOT_FOUND when the command is unknown. The value comes from the
- * peer, so the rewind still limits it.
+ * The time a participant was viewing when it acted, for a rewind on the host.
+ * @behavior Applies motech_action_view_time to a received timed command and the view time of its
+ * bundle.
+ * @invariant Returns MOTECH_ERR_NOT_FOUND when the command is unknown or not timed. The value comes
+ * from the peer, so the rewind still limits it.
  */
-[[nodiscard]] int motech_session_shot_view(const MoTechSession *session,
-                                           MoTechParticipantId participant, uint64_t tick,
-                                           MoTechTickTime *out);
+[[nodiscard]] int motech_session_action_view(const MoTechSession *session,
+                                             MoTechParticipantId participant, uint64_t tick,
+                                             MoTechTickTime *out);
 /**
  * Builds the REMOTE_NET controller of a session.
  * @behavior Writes a controller whose fill reads motech_session_command.

@@ -37,7 +37,7 @@ Layer 2 of netplay: one match over a set of peers. It owns the handshake, the pa
 - `motech_session_flush`: A `PREDICT` client sends one datagram with the last 2 to 8 commands of every seat, the more the higher the loss. In `LOCKSTEP` and `ROLLBACK` a client sends its commands of the tick and the host sends those of all participants. Both use the reliable channel, so none stays lost.
 - `motech_session_command`: Writes the command of a participant for a tick.
 - `motech_session_provide`: Stores the command for the broadcast of its tick.
-- `motech_session_shot_view`: Applies motech_shot_view_time to a received shot and the view time of its bundle.
+- `motech_session_action_view`: Applies motech_action_view_time to a received timed command and the view time of its bundle.
 - `motech_session_controller`: Writes a controller whose fill reads motech_session_command.
 - `motech_session_send_hash`: Sends the hash to every peer, which receives it as a `HASH` event.
 - `motech_session_publish`: Reads the live entities once and sends each due peer one snapshot as a delta against the last one that it acknowledged. The snapshot also carries the full state of the participants of that peer. An entity that does not fit gains priority until it does.

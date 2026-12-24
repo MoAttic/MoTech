@@ -28,6 +28,17 @@ One tick is a pure step from the prior state, the tick inputs and the seed to th
 
 Level meshes, clips and skeletons are content. They never change after creation and are not saved.
 
+## Second Rule: One Controller Contract
+
+Every participant is driven by one stream of commands, one per tick. A local human, a remote peer, a bot and a recorded demo fill the same `MoTechMoveCmd`. The simulation MUST NOT know or ask which one it was.
+
+- One way in: a controller changes the world through its command and nothing else. A bot MAY read the world and MUST NOT write it.
+- No branch: `MoTechSimInput` names no controller, so a match needs no special path for multiplayer, bots or demos.
+- Handover: any kind takes over from any other at a tick boundary, as when a bot replaces a friend who dropped.
+- Self play: an attract demo or a match of bots is a full playtest without hands. It drives AI, physics, camera, controls, picture, sound and rollback, and it replays bit for bit.
+- Any genre: the command holds buttons, axes, view angles and title bytes. The title gives them meaning, and the engine names no genre.
+- Proof: every title with participants MUST pass `motech_conformance_controllers`. See [GameModConformance](GameModConformance).
+
 ## Targets
 
 - Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the fixed step clock, the frame timing ring and, with `MOTECH_PROFILE`, the profiler seam.

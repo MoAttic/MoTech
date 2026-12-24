@@ -9,9 +9,9 @@
 
 /**
  * @module Participants, the 32 byte move command and the controllers that fill it. A peer is one
- * network connection, a seat is one local human on a peer and a participant is one combatant. Every
- * controller, human or bot, fills the same command, so the simulation cannot tell them apart. A
- * reader MUST refuse a command with an unknown flag bit.
+ * network connection, a seat is one local human on a peer and a participant is one actor that
+ * commands drive. A local human, a remote peer, a bot and a recorded demo fill the same command, so
+ * the simulation cannot tell them apart. A reader MUST refuse a command with an unknown flag bit.
  */
 
 typedef uint8_t MoTechParticipantId; /* 0 to MOTECH_PARTICIPANT_MAX - 1 */
@@ -38,21 +38,23 @@ typedef struct MoTechTickTime {
 
 /**
  * The flag bits of a move command.
- * @behavior MOTECH_MOVE_SHOT marks a command whose shot_fraction holds the time of a shot.
- * @invariant Every other bit is 0 in ABI 4.0 and a reader refuses a command that sets one.
+ * @behavior MOTECH_MOVE_TIMED marks a command whose action_fraction holds the instant of an action.
+ * @invariant Every other bit is 0 in ABI 5.0 and a reader refuses a command that sets one.
  */
-typedef enum MoTechMoveFlags : uint32_t { MOTECH_MOVE_SHOT = 1 } MoTechMoveFlags;
+typedef enum MoTechMoveFlags : uint32_t { MOTECH_MOVE_TIMED = 1 } MoTechMoveFlags;
 
 /**
  * The input of one participant for one tick.
- * @behavior Holds generic buttons, axes and aim angles. Each title defines its own button bits,
- * axis use, impulse values and title bytes. A shot between two ticks sets shot_fraction. It counts
- * the 1/256 steps of the sampling interval of this tick that had passed when the trigger went down.
- * yaw and pitch then hold the aim of that same instant.
+ * @behavior Holds generic buttons, axes and view angles. Each title defines its own button bits,
+ * axis use, impulse values and title bytes. An action that needs its exact instant, such as a
+ * parry, a kick or a photo finish, sets action_fraction. It counts the 1/256 steps of the sampling
+ * interval of this tick that had passed when the input arrived. yaw and pitch then hold the view of
+ * that same instant.
  * @invariant The record is 32 bytes with no padding. tick is the low 32 bits of the tick the
- * command drives. yaw and pitch count 1/2^32 turns. shot_fraction serves aim and rewind only: it
- * never moves a participant, never orders two commands and is 0 without MOTECH_MOVE_SHOT. seat is
- * the seat index within the sending peer and reads 0 in every command handed to a simulation.
+ * command drives. yaw and pitch count 1/2^32 turns. action_fraction serves the view and the rewind
+ * only: it never moves a participant, never orders two commands and is 0 without MOTECH_MOVE_TIMED.
+ * seat is the seat index within the sending peer and reads 0 in every command handed to a
+ * simulation.
  */
 typedef struct MoTechMoveCmd {
     uint32_t tick;
@@ -61,7 +63,7 @@ typedef struct MoTechMoveCmd {
     uint32_t yaw;
     uint32_t pitch;
     uint8_t impulse;
-    uint8_t shot_fraction;
+    uint8_t action_fraction;
     uint8_t flags;
     uint8_t seat;
     uint8_t title[MOTECH_MOVE_CMD_TITLE_BYTES];
@@ -79,14 +81,14 @@ void motech_move_cmd_write(const MoTechMoveCmd *cmd, uint8_t bytes[MOTECH_MOVE_C
  * Reads a move command from its canonical form.
  * @behavior Reverses motech_move_cmd_write.
  * @invariant A null argument returns MOTECH_ERR_INVALID. A size other than 32, an unknown flag bit,
- * a seat at or above MOTECH_PEER_SEATS_MAX or a shot_fraction without MOTECH_MOVE_SHOT returns
+ * a seat at or above MOTECH_PEER_SEATS_MAX or an action_fraction without MOTECH_MOVE_TIMED returns
  * MOTECH_ERR_FORMAT. A refusal writes nothing.
  */
 [[nodiscard]] int motech_move_cmd_read(const void *bytes, size_t size, MoTechMoveCmd *out);
 /**
  * Builds the stand in for a command that did not arrive in time.
  * @behavior Copies buttons, axes, angles and title bytes of `last` and sets the tick. The impulse,
- * the shot flag and the shot fraction become 0, so a repeat never fires or switches twice.
+ * the timed flag and the action fraction become 0, so a repeat never acts or switches twice.
  * @invariant The host and a guessing peer build the same bytes from the same last command. A null
  * `last` gives a neutral command. A null `out` writes nothing.
  */
@@ -99,21 +101,22 @@ void motech_move_cmd_repeat(const MoTechMoveCmd *last, uint64_t tick, MoTechMove
  */
 [[nodiscard]] uint64_t motech_tick_expand(uint64_t reference, uint32_t wire);
 /**
- * The time a shooter was viewing when a command fired.
+ * The time a participant was viewing when it acted.
  * @behavior Takes the view time at the end of the sampling interval of `newest_tick`. It moves that
  * back by the ticks between the command and `newest_tick`, then by the part of the interval that
- * followed the shot.
- * @invariant Returns MOTECH_ERR_INVALID on a null argument, on a command without MOTECH_MOVE_SHOT
+ * followed the action.
+ * @invariant Returns MOTECH_ERR_INVALID on a null argument, on a command without MOTECH_MOVE_TIMED
  * or with an unknown flag bit, on a view fraction at or above MOTECH_TICK_FRACTIONS and on a
  * command newer than `newest_tick`. The result is clamped at tick 0.
  */
-[[nodiscard]] int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
-                                        uint64_t newest_tick, MoTechTickTime *out);
+[[nodiscard]] int motech_action_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
+                                          uint64_t newest_tick, MoTechTickTime *out);
 
 /**
  * The kinds of controller.
  * @behavior Names the source of the commands of a participant for the scoreboard and the menus.
- * @invariant The kind never reaches the simulation, the state hash or a snapshot of an entity.
+ * @invariant The kind never reaches the simulation, the state hash or a snapshot of an entity. Any
+ * kind can take over from any other and motech_conformance_controllers proves it.
  */
 typedef enum MoTechControllerKind {
     MOTECH_CONTROLLER_LOCAL_HUMAN = 1,
@@ -129,8 +132,9 @@ typedef enum MoTechControllerKind {
  * @invariant fill runs at most once per participant and tick, on the machine that owns the
  * controller, and never during a resimulation. It runs outside the world step, so a bot takes its
  * random numbers from keyed draws on the tick and its participant id. No fill draws from the
- * authority stream, which only code inside the world step may move. A change of controller
- * therefore leaves every other sequence unchanged.
+ * authority stream, which only code inside the world step may move. A fill may read the world and
+ * never writes it, so the command is the only way in. A change of controller therefore leaves every
+ * other sequence unchanged.
  */
 typedef struct MoTechController {
     MoTechTableHeader table;
@@ -140,7 +144,7 @@ typedef struct MoTechController {
 } MoTechController;
 
 /**
- * One combatant of the match.
+ * One actor of the match.
  * @behavior Maps a participant to the peer and seat that drive it and names its controller kind.
  * @invariant peer is the slot of a peer in the session, 0 for the host, and MOTECH_PEER_SLOT_NONE
  * for a replay. A bot belongs to the host. Several participants may share a peer, and only those of
@@ -220,7 +224,7 @@ motech_participants_find(const MoTechParticipants *participants, MoTechParticipa
  * gives the repeat of the last one and sets its bit in `repeated`.
  * @invariant `cmds` holds MOTECH_PARTICIPANT_MAX entries and an entry of a free id is zeroed. Ticks
  * must rise from call to call, or the call returns MOTECH_ERR_INVALID and runs no controller. A
- * command with an unknown flag bit, or with a shot_fraction without MOTECH_MOVE_SHOT, returns
+ * command with an unknown flag bit, or with an action_fraction without MOTECH_MOVE_TIMED, returns
  * MOTECH_ERR_FORMAT. It is not written to `cmds` and is never repeated. Any other controller
  * failure is returned as is.
  */

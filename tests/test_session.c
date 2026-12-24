@@ -579,7 +579,7 @@ static void null_sessions_are_refused(void) {
     CHECK_EQ(motech_session_flush(nullptr, 0), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_session_command(nullptr, 0, 0, &cmd), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_session_provide(nullptr, 0, 0, &cmd), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_session_shot_view(nullptr, 0, 0, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_action_view(nullptr, 0, 0, &view), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_session_controller(nullptr, &controller), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_session_send_hash(nullptr, 0, 0), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_session_publish(nullptr, 0), MOTECH_ERR_INVALID);
@@ -619,7 +619,7 @@ static void hostile_ids_are_refused(void) {
     CHECK_EQ(motech_session_command(host, MOTECH_PARTICIPANT_MAX, 0, &cmd), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_session_command(host, 0, UINT64_MAX, &cmd), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_session_provide(host, UINT8_MAX, 0, &cmd), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(motech_session_shot_view(host, 0, UINT64_MAX, &view), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_session_action_view(host, 0, UINT64_MAX, &view), MOTECH_ERR_NOT_FOUND);
     MoTechNetAddress address = {0};
     CHECK_EQ(motech_session_join(guest, UINT32_MAX, &address), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_session_join(guest, 0, &address), MOTECH_ERR_EXISTS);

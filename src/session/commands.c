@@ -39,7 +39,7 @@ static const CmdField CMD_FIELDS[] = {
     {offsetof(MoTechMoveCmd, yaw), U32_BYTES},
     {offsetof(MoTechMoveCmd, pitch), U32_BYTES},
     {offsetof(MoTechMoveCmd, impulse), U8_BYTES},
-    {offsetof(MoTechMoveCmd, shot_fraction), U8_BYTES},
+    {offsetof(MoTechMoveCmd, action_fraction), U8_BYTES},
     {offsetof(MoTechMoveCmd, flags), U8_BYTES},
     {offsetof(MoTechMoveCmd, title[0]), U8_BYTES},
     {offsetof(MoTechMoveCmd, title[1]), U8_BYTES},
@@ -382,7 +382,7 @@ int motech_command_store_put(MoTechCommandStore *store, MoTechParticipantId part
     stored.cmd.seat = 0;
     StoreSlot *slot = &store->slots[participant][tick % STORE_TICKS];
     if (slot->used && slot->tick == tick) {
-        /* The shot time may differ between two copies of a bundle, so only the command counts. */
+        /* The view time may differ between two copies of a bundle, so only the command counts. */
         bool same = memcmp(&slot->command.cmd, &stored.cmd, sizeof(stored.cmd)) == 0;
         return same ? MOTECH_OK : MOTECH_ERR_EXISTS;
     }

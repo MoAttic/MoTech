@@ -20,6 +20,8 @@ MoTech is a shape forcing micro game engine framework.
 
 ## Tenets
 
+- **Deterministic everything**: The same state, inputs and seed give the same next tick on every platform ([Architecture](docs/Architecture.md)).
+- **One controller contract**: A local human, a remote peer, a bot and a recorded demo fill the same command, so a match that plays itself tests the whole game hands free ([Architecture](docs/Architecture.md)).
 - **No restarts**: Players change settings, graphics, audio, bindings, and content packs live without restarting the process ([Architecture](docs/Architecture.md)).
 - **Sandboxed content**: User and mod packs stay inside a read-only virtual file system of validated data formats only, never native code or host disk escapes ([Architecture](docs/Architecture.md), [Guardrails](docs/Guardrails.md)).
 - **One-way modules**: Every library sits in a fixed acyclic dependency stack with no back edges and no platform code in the core ([Guardrails](docs/Guardrails.md)).

@@ -20,8 +20,8 @@ static MoTechMoveCmd make_cmd(uint32_t seed) {
     cmd.pitch = 9000u + seed;
     cmd.impulse = (uint8_t)(seed + 1u);
     if (seed % 2u == 0) {
-        cmd.flags = MOTECH_MOVE_SHOT;
-        cmd.shot_fraction = (uint8_t)(seed + 1u);
+        cmd.flags = MOTECH_MOVE_TIMED;
+        cmd.action_fraction = (uint8_t)(seed + 1u);
     }
     for (uint32_t k = 0; k < MOTECH_MOVE_CMD_TITLE_BYTES; k++) {
         cmd.title[k] = (uint8_t)(seed + k + 1u);
@@ -179,14 +179,14 @@ static void test_store(void) {
     if (store == nullptr) {
         return;
     }
-    MoTechStoredCommand first = {.cmd = make_cmd(2), .has_shot = true};
+    MoTechStoredCommand first = {.cmd = make_cmd(2), .has_view = true};
     MoTechStoredCommand other = {.cmd = make_cmd(3)};
     CHECK(motech_command_store_find(store, 5, 10) == nullptr);
     CHECK_EQ(motech_command_store_put(store, 5, 10, &first), MOTECH_OK);
     CHECK_EQ(motech_command_store_put(store, 5, 10, &first), MOTECH_OK);
     CHECK_EQ(motech_command_store_put(store, 5, 10, &other), MOTECH_ERR_EXISTS);
     const MoTechStoredCommand *found = motech_command_store_find(store, 5, 10);
-    CHECK(found != nullptr && found->has_shot && found->cmd.buttons == first.cmd.buttons);
+    CHECK(found != nullptr && found->has_view && found->cmd.buttons == first.cmd.buttons);
     CHECK(motech_command_store_find(store, 6, 10) == nullptr);
     CHECK_EQ(motech_command_store_put(store, 5, 10 + 256, &other), MOTECH_OK);
     CHECK(motech_command_store_find(store, 5, 10) == nullptr);

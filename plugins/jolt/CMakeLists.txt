@@ -25,7 +25,7 @@ endif()
 # A game that already builds the engine has its targets.
 if(NOT TARGET motech_physics)
   if(NOT MOTECH_SOURCE_DIR)
-    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 4.0.")
+    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 5.0.")
   endif()
   set(MOTECH_BUILD_TESTS OFF)
   set(MOTECH_BUILD_GUARD OFF)

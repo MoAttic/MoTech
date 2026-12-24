@@ -167,6 +167,7 @@ if(TARGET motech_conformance)
   set(MOTECH_TEST_LIBS motech)
   motech_test(test_net)
   motech_test(test_loopback)
+  motech_seam_test(test_conformance_controllers)
   # This test measures the heap with a call that only the C library of GNU has.
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     motech_seam_test(test_netplay)

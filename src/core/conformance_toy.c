@@ -4,8 +4,8 @@
 #include <string.h>
 
 /**
- * @module The toy world that the netplay checks step: integer movement, one hitscan weapon and one
- * projectile. Equal seeds and commands MUST give equal worlds on every platform.
+ * @module The toy world that the netplay checks step, a game of tag: integer movement, one instant
+ * reach and one thrown ball. Equal seeds and commands MUST give equal worlds on every platform.
  */
 
 /** The rules of the toy world. */
@@ -15,24 +15,24 @@ enum {
     TOY_SPAWN_SPACING = 96,
     TOY_AXIS_DIVISOR = 1024,
     TOY_COOLDOWN = 6,
-    TOY_HEALTH = 100,
-    TOY_DAMAGE = 34,
+    TOY_STAMINA = 100,
+    TOY_TOUCH_COST = 34,
     TOY_RANGE = 1024,
     TOY_RADIUS = 48,
     TOY_SPREAD = 16,
-    TOY_SHOT_SPEED = 40,
-    TOY_SHOT_LIFE = 32,
+    TOY_BALL_SPEED = 40,
+    TOY_BALL_LIFE = 32,
     TOY_DIRECTIONS = 4
 };
 
 /** The tags of the keyed draws. */
-enum { TOY_TAG_RECOIL = 1, TOY_TAG_SPREAD = 2 };
+enum { TOY_TAG_SWAY = 1, TOY_TAG_SPREAD = 2 };
 
 /** The shape of the scripted command. */
 enum {
     TOY_STRIDE_TICKS = 16,
-    TOY_FIRE_ODDS = 12,
-    TOY_LAUNCH_ODDS = 24,
+    TOY_REACH_ODDS = 12,
+    TOY_THROW_ODDS = 24,
     TOY_AXIS_SPAN = 65535,
     TOY_AXIS_HALF = 32767,
     TOY_FRACTIONS = 256
@@ -43,17 +43,17 @@ enum {
     WORD_BYTES = 4,
     LONG_BYTES = 8,
     PLAYER_WORDS = 6,
-    SHOT_WORDS = 7,
+    BALL_WORDS = 7,
     PLAYER_BYTES = PLAYER_WORDS * WORD_BYTES,
     POSE_BYTES = 2 * WORD_BYTES,
     WORLD_BYTES = MOTECH_SHARED_RANDOM_BYTES + LONG_BYTES + WORD_BYTES +
-        MOTECH_TOY_PARTICIPANTS * PLAYER_BYTES + MOTECH_TOY_SHOTS * SHOT_WORDS * WORD_BYTES
+        MOTECH_TOY_PARTICIPANTS * PLAYER_BYTES + MOTECH_TOY_BALLS * BALL_WORDS * WORD_BYTES
 };
 
 static constexpr uint32_t U32_BITS = 32;
 static constexpr uint32_t BYTE_BITS = 8;
 static constexpr uint32_t TOY_QUARTER_SHIFT = 30;
-static constexpr uint32_t TOY_RECOIL_SHIFT = 8;
+static constexpr uint32_t TOY_SWAY_SHIFT = 8;
 
 static const int32_t TOY_DIR_X[TOY_DIRECTIONS] = {1, 0, -1, 0};
 static const int32_t TOY_DIR_Y[TOY_DIRECTIONS] = {0, 1, 0, -1};
@@ -110,12 +110,12 @@ static int32_t clamp_arena(int32_t value) {
     return value < -TOY_ARENA ? -TOY_ARENA : value;
 }
 
-/** Puts a participant on its spawn point with full health. */
+/** Puts a participant on its spawn point with full stamina. */
 static void spawn(MoTechToy *toy, uint32_t id) {
     MoTechToyPlayer *p = &toy->players[id];
     p->x = (int32_t)(id % TOY_SPAWN_COLUMNS) * TOY_SPAWN_SPACING;
     p->y = (int32_t)(id / TOY_SPAWN_COLUMNS) * TOY_SPAWN_SPACING;
-    p->health = TOY_HEALTH;
+    p->stamina = TOY_STAMINA;
     toy->hit_x[id] = p->x;
     toy->hit_y[id] = p->y;
 }
@@ -143,33 +143,33 @@ static void move_player(const MoTechSharedRandom *shared, MoTechParticipantId id
     p->x = clamp_arena(p->x + cmd->axes[0] / TOY_AXIS_DIVISOR);
     p->y = clamp_arena(p->y + cmd->axes[1] / TOY_AXIS_DIVISOR);
     p->yaw = cmd->yaw;
-    if ((cmd->buttons & (MOTECH_TOY_FIRE | MOTECH_TOY_LAUNCH)) != 0u && p->cooldown == 0) {
+    if ((cmd->buttons & (MOTECH_TOY_REACH | MOTECH_TOY_THROW)) != 0u && p->cooldown == 0) {
         p->cooldown = TOY_COOLDOWN;
-        MoTechRng rng = motech_shared_random_keyed(shared, cmd->tick, id, TOY_TAG_RECOIL);
-        p->yaw += motech_rng_next_u32(&rng) >> TOY_RECOIL_SHIFT;
+        MoTechRng rng = motech_shared_random_keyed(shared, cmd->tick, id, TOY_TAG_SWAY);
+        p->yaw += motech_rng_next_u32(&rng) >> TOY_SWAY_SHIFT;
     }
 }
 
-/** Takes health from a victim and scores the shooter on a kill. */
-static void damage(MoTechToy *toy, uint32_t shooter, uint32_t victim) {
-    if (toy->players[victim].health > TOY_DAMAGE) {
-        toy->players[victim].health -= TOY_DAMAGE;
+/** Takes stamina from a target. A target without any left starts over and the actor scores. */
+static void touch(MoTechToy *toy, uint32_t actor, uint32_t target) {
+    if (toy->players[target].stamina > TOY_TOUCH_COST) {
+        toy->players[target].stamina -= TOY_TOUCH_COST;
         return;
     }
-    spawn(toy, victim);
-    toy->players[shooter].frags++;
+    spawn(toy, target);
+    toy->players[actor].score++;
 }
 
-/** The nearest live hit volume on the line of a shot, or MOTECH_PARTICIPANT_NONE. */
-static uint32_t trace_shot(const MoTechToy *toy, uint32_t shooter, const MoTechMoveCmd *cmd) {
-    const MoTechToyPlayer *p = &toy->players[shooter];
+/** The nearest live hit volume on the line of a reach, or MOTECH_PARTICIPANT_NONE. */
+static uint32_t trace_reach(const MoTechToy *toy, uint32_t actor, const MoTechMoveCmd *cmd) {
+    const MoTechToyPlayer *p = &toy->players[actor];
     uint32_t dir = p->yaw >> TOY_QUARTER_SHIFT;
-    MoTechRng rng = motech_shared_random_keyed(&toy->shared, cmd->tick, shooter, TOY_TAG_SPREAD);
+    MoTechRng rng = motech_shared_random_keyed(&toy->shared, cmd->tick, actor, TOY_TAG_SPREAD);
     int32_t spread = (int32_t)(motech_rng_next_u32(&rng) % (2 * TOY_SPREAD + 1)) - TOY_SPREAD;
-    uint32_t victim = MOTECH_PARTICIPANT_NONE;
+    uint32_t target = MOTECH_PARTICIPANT_NONE;
     int32_t nearest = TOY_RANGE + 1;
     for (uint32_t id = 0; id < MOTECH_TOY_PARTICIPANTS; id++) {
-        if (id == shooter || (toy->active & (UINT64_C(1) << id)) == 0u) {
+        if (id == actor || (toy->active & (UINT64_C(1) << id)) == 0u) {
             continue;
         }
         int32_t dx = toy->hit_x[id] - p->x;
@@ -177,80 +177,80 @@ static uint32_t trace_shot(const MoTechToy *toy, uint32_t shooter, const MoTechM
         int32_t along = dx * TOY_DIR_X[dir] + dy * TOY_DIR_Y[dir];
         int32_t across = dx * TOY_DIR_Y[dir] - dy * TOY_DIR_X[dir] - spread;
         if (along > 0 && along < nearest && across <= TOY_RADIUS && across >= -TOY_RADIUS) {
-            victim = id;
+            target = id;
             nearest = along;
         }
     }
-    return victim;
+    return target;
 }
 
-/** Moves the targets to the view of the shooter when the host asked for lag compensation. */
-static bool rewind_for(MoTechToy *toy, MoTechParticipantId shooter, uint64_t tick) {
+/** Moves the others to the view of the actor when the host asked for lag compensation. */
+static bool rewind_for(MoTechToy *toy, MoTechParticipantId actor, uint64_t tick) {
     MoTechTickTime view = {0};
     MoTechTickTime used = {0};
     if (toy->lag == nullptr || toy->view == nullptr ||
-        toy->view(toy->view_user, shooter, tick, &view) != MOTECH_OK) {
+        toy->view(toy->view_user, actor, tick, &view) != MOTECH_OK) {
         return false;
     }
-    return motech_rollback_rewind(toy->lag, shooter, &view, &used) == MOTECH_OK;
+    return motech_rollback_rewind(toy->lag, actor, &view, &used) == MOTECH_OK;
 }
 
-/** Fires the hitscan weapon of one participant. */
-static void fire_hitscan(MoTechToy *toy, MoTechParticipantId id, const MoTechSimInput *input) {
+/** Runs the instant reach of one participant. */
+static void reach(MoTechToy *toy, MoTechParticipantId id, const MoTechSimInput *input) {
     bool rewound = rewind_for(toy, id, input->tick);
-    uint32_t victim = trace_shot(toy, id, &input->cmds[id]);
+    uint32_t target = trace_reach(toy, id, &input->cmds[id]);
     if (rewound) {
         int rc = motech_rollback_restore(toy->lag);
         toy->fault = toy->fault != MOTECH_OK ? toy->fault : rc;
     }
-    if (victim != MOTECH_PARTICIPANT_NONE) {
-        damage(toy, id, victim);
+    if (target != MOTECH_PARTICIPANT_NONE) {
+        touch(toy, id, target);
     }
 }
 
-/** Puts a projectile into the first free slot. A full world drops it. */
-static void launch(MoTechToy *toy, uint32_t owner) {
+/** Puts a ball into the first free slot. A full world drops it. */
+static void throw_ball(MoTechToy *toy, uint32_t owner) {
     const MoTechToyPlayer *p = &toy->players[owner];
     uint32_t dir = p->yaw >> TOY_QUARTER_SHIFT;
-    for (uint32_t i = 0; i < MOTECH_TOY_SHOTS; i++) {
-        MoTechToyShot *shot = &toy->shots[i];
-        if (shot->life == 0) {
-            *shot = (MoTechToyShot){p->x,
+    for (uint32_t i = 0; i < MOTECH_TOY_BALLS; i++) {
+        MoTechToyBall *ball = &toy->balls[i];
+        if (ball->life == 0) {
+            *ball = (MoTechToyBall){p->x,
                                     p->y,
-                                    TOY_DIR_X[dir] * TOY_SHOT_SPEED,
-                                    TOY_DIR_Y[dir] * TOY_SHOT_SPEED,
+                                    TOY_DIR_X[dir] * TOY_BALL_SPEED,
+                                    TOY_DIR_Y[dir] * TOY_BALL_SPEED,
                                     owner,
-                                    TOY_SHOT_LIFE,
-                                    shot->generation + 1};
+                                    TOY_BALL_LIFE,
+                                    ball->generation + 1};
             return;
         }
     }
 }
 
-/** True when a projectile is inside the box of a participant. */
-static bool shot_touches(const MoTechToy *toy, const MoTechToyShot *shot, uint32_t id) {
-    int32_t dx = shot->x - toy->players[id].x;
-    int32_t dy = shot->y - toy->players[id].y;
-    return id != shot->owner && (toy->active & (UINT64_C(1) << id)) != 0u && dx <= TOY_RADIUS &&
+/** True when a ball is inside the box of a participant. */
+static bool ball_touches(const MoTechToy *toy, const MoTechToyBall *ball, uint32_t id) {
+    int32_t dx = ball->x - toy->players[id].x;
+    int32_t dy = ball->y - toy->players[id].y;
+    return id != ball->owner && (toy->active & (UINT64_C(1) << id)) != 0u && dx <= TOY_RADIUS &&
            dx >= -TOY_RADIUS && dy <= TOY_RADIUS && dy >= -TOY_RADIUS;
 }
 
-/** Moves one projectile and lets it hit. */
-static void step_shot(MoTechToy *toy, MoTechToyShot *shot) {
-    if (shot->life == 0) {
+/** Moves one ball and lets it touch. */
+static void step_ball(MoTechToy *toy, MoTechToyBall *ball) {
+    if (ball->life == 0) {
         return;
     }
-    shot->life--;
-    shot->x += shot->vx;
-    shot->y += shot->vy;
-    if (shot->x != clamp_arena(shot->x) || shot->y != clamp_arena(shot->y)) {
-        shot->life = 0;
+    ball->life--;
+    ball->x += ball->vx;
+    ball->y += ball->vy;
+    if (ball->x != clamp_arena(ball->x) || ball->y != clamp_arena(ball->y)) {
+        ball->life = 0;
         return;
     }
     for (uint32_t id = 0; id < MOTECH_TOY_PARTICIPANTS; id++) {
-        if (shot_touches(toy, shot, id)) {
-            damage(toy, shot->owner, id);
-            shot->life = 0;
+        if (ball_touches(toy, ball, id)) {
+            touch(toy, ball->owner, id);
+            ball->life = 0;
             return;
         }
     }
@@ -267,15 +267,15 @@ static void move_all(MoTechToy *toy, const MoTechSimInput *input) {
     }
 }
 
-/** Runs the weapons of every participant that started a shot this tick. */
-static void fire_all(MoTechToy *toy, const MoTechSimInput *input) {
+/** Runs the action of every participant that started one this tick. */
+static void act_all(MoTechToy *toy, const MoTechSimInput *input) {
     for (uint32_t id = 0; id < MOTECH_TOY_PARTICIPANTS; id++) {
-        bool fired =
+        bool acted =
             (toy->active & (UINT64_C(1) << id)) != 0u && toy->players[id].cooldown == TOY_COOLDOWN;
-        if (fired && (input->cmds[id].buttons & MOTECH_TOY_FIRE) != 0u) {
-            fire_hitscan(toy, (MoTechParticipantId)id, input);
-        } else if (fired) {
-            launch(toy, id);
+        if (acted && (input->cmds[id].buttons & MOTECH_TOY_REACH) != 0u) {
+            reach(toy, (MoTechParticipantId)id, input);
+        } else if (acted) {
+            throw_ball(toy, id);
         }
     }
 }
@@ -292,9 +292,9 @@ static int toy_step_world(void *self, const MoTechSimInput *input) {
             return rc;
         }
     }
-    fire_all(toy, input);
-    for (uint32_t i = 0; i < MOTECH_TOY_SHOTS; i++) {
-        step_shot(toy, &toy->shots[i]);
+    act_all(toy, input);
+    for (uint32_t i = 0; i < MOTECH_TOY_BALLS; i++) {
+        step_ball(toy, &toy->balls[i]);
     }
     toy->pickup = motech_rng_next_u32(motech_shared_random_authority(&toy->shared));
     return toy->fault;
@@ -305,8 +305,8 @@ static void write_player(const MoTechToyPlayer *p, uint8_t **at) {
     put_word(at, (uint32_t)p->x);
     put_word(at, (uint32_t)p->y);
     put_word(at, p->yaw);
-    put_word(at, (uint32_t)p->health);
-    put_word(at, p->frags);
+    put_word(at, (uint32_t)p->stamina);
+    put_word(at, p->score);
     put_word(at, p->cooldown);
 }
 
@@ -315,8 +315,8 @@ static void read_player(MoTechToyPlayer *p, const uint8_t **at) {
     p->x = (int32_t)get_word(at);
     p->y = (int32_t)get_word(at);
     p->yaw = get_word(at);
-    p->health = (int32_t)get_word(at);
-    p->frags = get_word(at);
+    p->stamina = (int32_t)get_word(at);
+    p->score = get_word(at);
     p->cooldown = get_word(at);
 }
 
@@ -363,26 +363,26 @@ static int toy_participant_load(void *self, MoTechParticipantId id, const void *
     return MOTECH_OK;
 }
 
-/** Writes one projectile. */
-static void write_shot(const MoTechToyShot *shot, uint8_t **at) {
-    put_word(at, (uint32_t)shot->x);
-    put_word(at, (uint32_t)shot->y);
-    put_word(at, (uint32_t)shot->vx);
-    put_word(at, (uint32_t)shot->vy);
-    put_word(at, shot->owner);
-    put_word(at, shot->life);
-    put_word(at, shot->generation);
+/** Writes one ball. */
+static void write_ball(const MoTechToyBall *ball, uint8_t **at) {
+    put_word(at, (uint32_t)ball->x);
+    put_word(at, (uint32_t)ball->y);
+    put_word(at, (uint32_t)ball->vx);
+    put_word(at, (uint32_t)ball->vy);
+    put_word(at, ball->owner);
+    put_word(at, ball->life);
+    put_word(at, ball->generation);
 }
 
-/** Reads one projectile. */
-static void read_shot(MoTechToyShot *shot, const uint8_t **at) {
-    shot->x = (int32_t)get_word(at);
-    shot->y = (int32_t)get_word(at);
-    shot->vx = (int32_t)get_word(at);
-    shot->vy = (int32_t)get_word(at);
-    shot->owner = get_word(at);
-    shot->life = get_word(at);
-    shot->generation = get_word(at);
+/** Reads one ball. */
+static void read_ball(MoTechToyBall *ball, const uint8_t **at) {
+    ball->x = (int32_t)get_word(at);
+    ball->y = (int32_t)get_word(at);
+    ball->vx = (int32_t)get_word(at);
+    ball->vy = (int32_t)get_word(at);
+    ball->owner = get_word(at);
+    ball->life = get_word(at);
+    ball->generation = get_word(at);
 }
 
 /** Copies everything a step reads or writes. */
@@ -404,8 +404,8 @@ static int toy_world_save(void *self, void *state, size_t capacity, size_t *size
     for (uint32_t id = 0; id < MOTECH_TOY_PARTICIPANTS; id++) {
         write_player(&toy->players[id], &out);
     }
-    for (uint32_t i = 0; i < MOTECH_TOY_SHOTS; i++) {
-        write_shot(&toy->shots[i], &out);
+    for (uint32_t i = 0; i < MOTECH_TOY_BALLS; i++) {
+        write_ball(&toy->balls[i], &out);
     }
     return MOTECH_OK;
 }
@@ -430,8 +430,8 @@ static int toy_world_load(void *self, const void *state, size_t size) {
         toy->hit_x[id] = toy->players[id].x;
         toy->hit_y[id] = toy->players[id].y;
     }
-    for (uint32_t i = 0; i < MOTECH_TOY_SHOTS; i++) {
-        read_shot(&toy->shots[i], &in);
+    for (uint32_t i = 0; i < MOTECH_TOY_BALLS; i++) {
+        read_ball(&toy->balls[i], &in);
     }
     return MOTECH_OK;
 }
@@ -556,12 +556,12 @@ void motech_toy_command(uint64_t seed, MoTechParticipantId id, uint64_t tick, Mo
     out->yaw = motech_rng_next_u32(&stride);
     MoTechRng now;
     motech_rng_seed(&now, ~seed, (uint64_t)id << U32_BITS | (uint32_t)tick);
-    if (motech_rng_next_u32(&now) % TOY_FIRE_ODDS == 0u) {
-        out->buttons = MOTECH_TOY_FIRE;
-        out->flags = MOTECH_MOVE_SHOT;
-        out->shot_fraction = (uint8_t)(motech_rng_next_u32(&now) % TOY_FRACTIONS);
-    } else if (motech_rng_next_u32(&now) % TOY_LAUNCH_ODDS == 0u) {
-        out->buttons = MOTECH_TOY_LAUNCH;
+    if (motech_rng_next_u32(&now) % TOY_REACH_ODDS == 0u) {
+        out->buttons = MOTECH_TOY_REACH;
+        out->flags = MOTECH_MOVE_TIMED;
+        out->action_fraction = (uint8_t)(motech_rng_next_u32(&now) % TOY_FRACTIONS);
+    } else if (motech_rng_next_u32(&now) % TOY_THROW_ODDS == 0u) {
+        out->buttons = MOTECH_TOY_THROW;
     }
 }
 
@@ -573,45 +573,45 @@ typedef struct ToyPlayerView {
     int32_t x;
     int32_t y;
     uint32_t yaw;
-    int32_t health;
-    uint32_t frags;
+    int32_t stamina;
+    uint32_t score;
 } ToyPlayerView;
 
-/** The replicated state of a projectile. */
-typedef struct ToyShotView {
+/** The replicated state of a ball. */
+typedef struct ToyBallView {
     int32_t x;
     int32_t y;
     uint32_t owner;
-} ToyShotView;
+} ToyBallView;
 
 static const MoTechFieldDef PLAYER_FIELDS[] = {
     {offsetof(ToyPlayerView, x), MOTECH_FIELD_SINT, FIELD_COORD_BITS, 0.0f, 0.0f},
     {offsetof(ToyPlayerView, y), MOTECH_FIELD_SINT, FIELD_COORD_BITS, 0.0f, 0.0f},
     {offsetof(ToyPlayerView, yaw), MOTECH_FIELD_TURN, FIELD_COORD_BITS, 0.0f, 0.0f},
-    {offsetof(ToyPlayerView, health), MOTECH_FIELD_SINT, FIELD_COORD_BITS, 0.0f, 0.0f},
-    {offsetof(ToyPlayerView, frags), MOTECH_FIELD_UINT, FIELD_COORD_BITS, 0.0f, 0.0f},
+    {offsetof(ToyPlayerView, stamina), MOTECH_FIELD_SINT, FIELD_COORD_BITS, 0.0f, 0.0f},
+    {offsetof(ToyPlayerView, score), MOTECH_FIELD_UINT, FIELD_COORD_BITS, 0.0f, 0.0f},
 };
 
-static const MoTechFieldDef SHOT_FIELDS[] = {
-    {offsetof(ToyShotView, x), MOTECH_FIELD_SINT, FIELD_COORD_BITS, 0.0f, 0.0f},
-    {offsetof(ToyShotView, y), MOTECH_FIELD_SINT, FIELD_COORD_BITS, 0.0f, 0.0f},
-    {offsetof(ToyShotView, owner), MOTECH_FIELD_UINT, FIELD_OWNER_BITS, 0.0f, 0.0f},
+static const MoTechFieldDef BALL_FIELDS[] = {
+    {offsetof(ToyBallView, x), MOTECH_FIELD_SINT, FIELD_COORD_BITS, 0.0f, 0.0f},
+    {offsetof(ToyBallView, y), MOTECH_FIELD_SINT, FIELD_COORD_BITS, 0.0f, 0.0f},
+    {offsetof(ToyBallView, owner), MOTECH_FIELD_UINT, FIELD_OWNER_BITS, 0.0f, 0.0f},
 };
 
-/** The two entity classes, a participant and a projectile. */
-enum { CLASS_PLAYER = 0, CLASS_SHOT = 1, CLASS_COUNT = 2 };
+/** The two entity classes, a participant and a ball. */
+enum { CLASS_PLAYER = 0, CLASS_BALL = 1, CLASS_COUNT = 2 };
 
 static const MoTechEntityClass TOY_CLASSES[CLASS_COUNT] = {
     [CLASS_PLAYER] = {PLAYER_FIELDS, sizeof(PLAYER_FIELDS) / sizeof(PLAYER_FIELDS[0]),
                       sizeof(ToyPlayerView), 0},
-    [CLASS_SHOT] = {SHOT_FIELDS, sizeof(SHOT_FIELDS) / sizeof(SHOT_FIELDS[0]), sizeof(ToyShotView),
+    [CLASS_BALL] = {BALL_FIELDS, sizeof(BALL_FIELDS) / sizeof(BALL_FIELDS[0]), sizeof(ToyBallView),
                     0},
 };
 
-/** Lists the live participants and then the live projectiles. */
+/** Lists the live participants and then the live balls. */
 static int toy_gather(void *self, MoTechEntityRef *out, uint32_t capacity) {
     const MoTechToy *toy = self;
-    if (capacity < MOTECH_TOY_PARTICIPANTS + MOTECH_TOY_SHOTS) {
+    if (capacity < MOTECH_TOY_PARTICIPANTS + MOTECH_TOY_BALLS) {
         return MOTECH_ERR_FULL;
     }
     int count = 0;
@@ -620,10 +620,10 @@ static int toy_gather(void *self, MoTechEntityRef *out, uint32_t capacity) {
             out[count++] = (MoTechEntityRef){(uint16_t)id, 0, CLASS_PLAYER};
         }
     }
-    for (uint32_t i = 0; i < MOTECH_TOY_SHOTS; i++) {
-        if (toy->shots[i].life > 0) {
+    for (uint32_t i = 0; i < MOTECH_TOY_BALLS; i++) {
+        if (toy->balls[i].life > 0) {
             out[count++] = (MoTechEntityRef){(uint16_t)(MOTECH_TOY_PARTICIPANTS + i),
-                                             (uint8_t)toy->shots[i].generation, CLASS_SHOT};
+                                             (uint8_t)toy->balls[i].generation, CLASS_BALL};
         }
     }
     return count;
@@ -634,15 +634,15 @@ static int toy_read(void *self, const MoTechEntityRef *entity, void *state) {
     const MoTechToy *toy = self;
     if (entity->entity_class == CLASS_PLAYER && entity->id < MOTECH_TOY_PARTICIPANTS) {
         const MoTechToyPlayer *p = &toy->players[entity->id];
-        ToyPlayerView view = {p->x, p->y, p->yaw, p->health, p->frags};
+        ToyPlayerView view = {p->x, p->y, p->yaw, p->stamina, p->score};
         memcpy(state, &view, sizeof(view));
         return MOTECH_OK;
     }
     uint32_t slot = entity->id - MOTECH_TOY_PARTICIPANTS;
-    if (entity->entity_class != CLASS_SHOT || slot >= MOTECH_TOY_SHOTS) {
+    if (entity->entity_class != CLASS_BALL || slot >= MOTECH_TOY_BALLS) {
         return MOTECH_ERR_NOT_FOUND;
     }
-    ToyShotView view = {toy->shots[slot].x, toy->shots[slot].y, toy->shots[slot].owner};
+    ToyBallView view = {toy->balls[slot].x, toy->balls[slot].y, toy->balls[slot].owner};
     memcpy(state, &view, sizeof(view));
     return MOTECH_OK;
 }

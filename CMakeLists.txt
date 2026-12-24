@@ -253,6 +253,7 @@ if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET mo
                  src/core/conformance_timing.c src/core/conformance_rng.c
                  src/core/conformance_toy.c src/core/conformance_tick_rate.c
                  src/core/conformance_participant.c src/core/conformance_sim.c
+                 src/core/conformance_controllers.c
                  src/core/conformance_rollback.c src/core/conformance_session.c
                  src/core/conformance_netplay.c src/core/conformance_gpu.c
                  src/core/conformance_gpu_show.c src/core/conformance_gpu_field.c

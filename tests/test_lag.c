@@ -23,15 +23,15 @@ struct Toy {
     MoTechRollback *ring;
     MoTechTickTime view;
     MoTechTickTime used;
-    void (*act)(Toy *toy); /* runs inside step_world */
-    MoTechParticipantId shooter;
+    void (*in_step)(Toy *toy); /* runs inside step_world */
+    MoTechParticipantId actor;
     uint64_t hz; /* 0 for the usual rate */
     int shift_status, restore_status;
     bool forget_restore;
 };
 
-static void shoot(Toy *toy) {
-    CHECK_EQ(motech_rollback_rewind(toy->ring, toy->shooter, &toy->view, &toy->used), MOTECH_OK);
+static void look_back(Toy *toy) {
+    CHECK_EQ(motech_rollback_rewind(toy->ring, toy->actor, &toy->view, &toy->used), MOTECH_OK);
     memcpy(toy->seen, toy->volume, sizeof(toy->seen));
     MoTechTickTime again = {0};
     CHECK_EQ(motech_rollback_rewind(toy->ring, 0, &toy->view, &again), MOTECH_ERR_EXISTS);
@@ -49,8 +49,8 @@ static int step_world(void *self, const MoTechSimInput *input) {
             toy->volume[p] = toy->pos[p];
         }
     }
-    if (toy->act) {
-        toy->act(toy);
+    if (toy->in_step) {
+        toy->in_step(toy);
     }
     return MOTECH_OK;
 }
@@ -168,10 +168,10 @@ static void toy_start(Toy *toy) {
     for (int i = 0; i < TOY_WARMUP; i++) {
         CHECK_EQ(step(toy), 1);
     }
-    toy->act = shoot;
+    toy->in_step = look_back;
 }
 
-static void fire(Toy *toy, uint64_t tick, uint32_t fraction) {
+static void act(Toy *toy, uint64_t tick, uint32_t fraction) {
     toy->view = (MoTechTickTime){.tick = tick, .fraction = fraction};
     CHECK_EQ(step(toy), 1);
 }
@@ -179,7 +179,7 @@ static void fire(Toy *toy, uint64_t tick, uint32_t fraction) {
 static void test_blend(void) {
     Toy toy = {0};
     toy_start(&toy);
-    fire(&toy, TOY_WARMUP - 2, TOY_STRIDE / 2);
+    act(&toy, TOY_WARMUP - 2, TOY_STRIDE / 2);
     CHECK_EQ(toy.used.tick, (uint64_t)TOY_WARMUP - 2u);
     CHECK_EQ(toy.used.fraction, (uint32_t)TOY_STRIDE / 2u);
     CHECK_EQ(toy.seen[1], TOY_STRIDE * (TOY_WARMUP - 1) + TOY_STRIDE / 2);
@@ -190,13 +190,13 @@ static void test_blend(void) {
 static void test_limits(void) {
     Toy toy = {0};
     toy_start(&toy);
-    fire(&toy, 0, 0);
+    act(&toy, 0, 0);
     CHECK_EQ(toy.used.tick, (uint64_t)TOY_WARMUP - 4u);
     CHECK_EQ(toy.seen[1], TOY_STRIDE * (TOY_WARMUP - 3));
     MoTechRollbackStats stats = {.table = MOTECH_TABLE_HEADER(MoTechRollbackStats)};
     CHECK_EQ(motech_rollback_stats(toy.ring, &stats), MOTECH_OK);
     CHECK_EQ(stats.capped_rewinds, 1u);
-    fire(&toy, (uint64_t)TOY_WARMUP * 10, 0);
+    act(&toy, (uint64_t)TOY_WARMUP * 10, 0);
     CHECK_EQ(toy.used.tick, (uint64_t)TOY_WARMUP);
     CHECK_EQ(toy.used.fraction, 0u);
     motech_rollback_destroy(toy.ring);
@@ -208,7 +208,7 @@ static void test_missing_pose_stays(void) {
     toy.pos[2] = TOY_STRIDE;
     toy.volume[2] = TOY_STRIDE;
     CHECK_EQ(motech_rollback_set_participants(toy.ring, 7, 1), MOTECH_OK);
-    fire(&toy, TOY_WARMUP - 2, 0);
+    act(&toy, TOY_WARMUP - 2, 0);
     CHECK_EQ(toy.seen[2], TOY_STRIDE);
     motech_rollback_destroy(toy.ring);
 }
@@ -244,7 +244,7 @@ static void test_weird_rates(void) {
     for (size_t i = 0; i < sizeof rates / sizeof rates[0]; i++) {
         Toy toy = {.hz = (uint64_t)rates[i]};
         toy_start(&toy);
-        fire(&toy, 0, 0);
+        act(&toy, 0, 0);
         uint64_t cap = (uint64_t)TOY_CAP_US * toy.hz * MOTECH_TICK_FRACTIONS / us_per_second;
         uint64_t ring = (uint64_t)TOY_LAG * MOTECH_TICK_FRACTIONS;
         uint64_t window = cap < ring ? cap : ring;
@@ -257,21 +257,21 @@ static void test_weird_rates(void) {
     }
 }
 
-/* The shooter stays put, and the farthest views give the two ends of what was captured. */
+/* The actor stays put, and the farthest views give the two ends of what was captured. */
 static void test_hostile_views(void) {
-    Toy toy = {.shooter = 1};
+    Toy toy = {.actor = 1};
     toy_start(&toy);
-    fire(&toy, TOY_WARMUP - 2, 0);
+    act(&toy, TOY_WARMUP - 2, 0);
     CHECK_EQ(toy.seen[1], TOY_STRIDE * (TOY_WARMUP + 1));
-    toy.shooter = 0;
-    fire(&toy, UINT64_MAX, MOTECH_TICK_FRACTIONS - 1);
+    toy.actor = 0;
+    act(&toy, UINT64_MAX, MOTECH_TICK_FRACTIONS - 1);
     CHECK_EQ(toy.used.tick, (uint64_t)TOY_WARMUP);
     CHECK_EQ(toy.used.fraction, 0u);
     CHECK_EQ(motech_rollback_reset(toy.ring, 0), MOTECH_OK);
-    toy.act = nullptr;
+    toy.in_step = nullptr;
     CHECK_EQ(step(&toy), 1);
-    toy.act = shoot;
-    fire(&toy, 0, 0);
+    toy.in_step = look_back;
+    act(&toy, 0, 0);
     CHECK_EQ(toy.used.tick, 0u);
     CHECK_EQ(toy.used.fraction, 0u);
     motech_rollback_destroy(toy.ring);
@@ -315,7 +315,7 @@ static void test_inside_step(void) {
     for (size_t i = 0; i < sizeof probes / sizeof probes[0]; i++) {
         Toy toy = {0};
         toy_start(&toy);
-        toy.act = probes[i];
+        toy.in_step = probes[i];
         CHECK_EQ(step(&toy), 1);
         motech_rollback_destroy(toy.ring);
     }

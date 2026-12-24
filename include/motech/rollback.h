@@ -181,14 +181,14 @@ typedef struct MoTechCorrection {
                                        uint64_t *out);
 
 /**
- * Moves the targets of a shot to where the shooter saw them, on a PREDICT host.
+ * Moves the other participants to where the actor saw them, on a PREDICT host.
  * @behavior Limits `view` to the lag cap and to the pose ring and writes the time it used. It
- * shifts every live participant other than the shooter to that time.
+ * shifts every live participant other than the actor to that time.
  * @invariant Runs only inside step_world. A second rewind before motech_rollback_restore returns
  * MOTECH_ERR_EXISTS. A ring without lag compensation returns MOTECH_ERR_UNSUPPORTED. A view in the
- * future is limited to the present. The world, pickups and projectiles stay at the present.
+ * future is limited to the present. The world and every loose object stay at the present.
  */
-[[nodiscard]] int motech_rollback_rewind(MoTechRollback *rollback, MoTechParticipantId shooter,
+[[nodiscard]] int motech_rollback_rewind(MoTechRollback *rollback, MoTechParticipantId actor,
                                          const MoTechTickTime *view, MoTechTickTime *used);
 /**
  * Puts every shifted participant back.

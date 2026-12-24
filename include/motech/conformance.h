@@ -287,8 +287,8 @@ typedef struct MoTechConformanceLink {
  */
 int motech_conformance_net_link(MoTechConformance *report, const MoTechConformanceLink *link);
 /**
- * Participants: the canonical command bytes, refused bytes, repeats, tick widening, shot view
- * times, unique ids up to 64, swaps at a tick boundary, one fill per tick and the replay
+ * Participants: the canonical command bytes, refused bytes, repeats, tick widening, the view times
+ * of actions, unique ids up to 64, swaps at a tick boundary, one fill per tick and the replay
  * controller.
  * @behavior Checks the participant module.
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
@@ -304,6 +304,33 @@ int motech_conformance_participant(MoTechConformance *report);
  */
 int motech_conformance_sim(MoTechConformance *report, const MoTechSimOps *ops, uint32_t tier,
                            const MoTechMoveCmd *cmds, uint32_t ticks);
+
+/**
+ * A match that a bot of a title plays by itself.
+ * @behavior Names the simulation, the BOT_AI controller that drives every participant, the mask of
+ * participants and the length.
+ * @invariant ops offers STEP_WORLD and WORLD_STATE. bot has the kind BOT_AI. participants is not 0
+ * and ticks is at least 1.
+ */
+typedef struct MoTechConformanceControllers {
+    const MoTechSimOps *ops;
+    const MoTechController *bot;
+    uint64_t participants;
+    uint32_t ticks;
+    uint32_t reserved;
+} MoTechConformanceControllers;
+/**
+ * The uniform controller rule on the simulation of a title. The bot plays the match once and its
+ * commands are recorded. A local human, a remote peer behind a lossy loopback session and a
+ * recorded demo then give the same commands from the same saved state. A last pass deals all four
+ * kinds over the participants and swaps each one halfway.
+ * @behavior Checks that every pass gives the commands and the state hash of the first pass after
+ * every tick. A failure names the pass, the first tick and the part that differ.
+ * @invariant The world is the same before and after the check. A bot that changes the world past
+ * its command fails.
+ */
+int motech_conformance_controllers(MoTechConformance *report,
+                                   const MoTechConformanceControllers *match);
 /**
  * The tick ring over a built in toy world: every tier, late and wrong commands, corrections, rewind
  * with its cap, restore, a refused authority draw in the move step and no allocation after

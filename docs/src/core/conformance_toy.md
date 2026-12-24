@@ -3,7 +3,7 @@
 
 # conformance_toy
 
-The toy world that the netplay checks step: integer movement, one hitscan weapon and one projectile. Equal seeds and commands MUST give equal worlds on every platform.
+The toy world that the netplay checks step, a game of tag: integer movement, one instant reach and one thrown ball. Equal seeds and commands MUST give equal worlds on every platform.
 
 - Module: `conformance`
 - Source: `src/core/conformance_toy.c`

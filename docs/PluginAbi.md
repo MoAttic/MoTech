@@ -6,10 +6,28 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 4.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 5.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
+
+## From 4.0 to 5.0
+
+The participant contract lost its shooter terms. A rename removes a public name, so it is no minor change. No old name remains.
+
+- `MOTECH_MOVE_SHOT` is `MOTECH_MOVE_TIMED`.
+- `MoTechMoveCmd.shot_fraction` is `action_fraction`.
+- `motech_shot_view_time` is `motech_action_view_time`.
+- `motech_session_shot_view` is `motech_session_action_view`.
+- New: `motech_conformance_controllers` with `MoTechConformanceControllers`.
+
+No struct size, member offset, enum value or function table changed, and a move command keeps its 32 bytes. A demo recorded as raw commands still reads. The version number alone refuses the rest:
+
+- A plugin or a table built for 4.0 returns `MOTECH_ERR_VERSION`.
+- A 4.0 peer cannot join a 5.0 host, nor the other way round.
+- A state that the `jolt` plugin saved under 4.0 is refused.
+
+A game moves its engine pin, replaces the four names where it uses them and builds the engine, the game and every plugin together. A game that never used them only rebuilds. A game with participants also adds the [controller proof](GameModConformance) to its tests.
 
 ## Table prefix
 
@@ -18,7 +36,7 @@ Every table and config record that can grow starts with `MoTechTableHeader table
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.
 - Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
-- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 4.0 member)`, never `sizeof`.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 5.0 member)`, never `sizeof`.
 - A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
 - A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
 

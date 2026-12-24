@@ -100,7 +100,7 @@ typedef struct MoTechSimOps {
 [[nodiscard]] int motech_sim_ops_check(const MoTechSimOps *ops, uint32_t tier);
 
 /**
- * The lag compensation callbacks of a title, used on the host for hitscan only.
+ * The lag compensation callbacks of a title, used on the host for timed actions only.
  * @behavior capture copies the hit volumes of a participant into an opaque pose. shift moves the
  * live hit volumes to a blend of two poses, `fraction` 1/256 steps from `older` to `newer`. restore
  * puts the pose of the present back.

@@ -260,10 +260,10 @@ static bool gather_peers(Netplay *p) {
     return all_mapped(p);
 }
 
-/** The view time of a received shot, for the rewind of the host. */
+/** The view time of a received action, for the rewind of the host. */
 static int host_view(void *user, MoTechParticipantId id, uint64_t tick, MoTechTickTime *out) {
     const Netplay *p = user;
-    return motech_session_shot_view(p->match->node[0].session, id, tick, out);
+    return motech_session_action_view(p->match->node[0].session, id, tick, out);
 }
 
 /** The participants that a machine drives. */
@@ -680,4 +680,5 @@ void motech_netplay_run_all(MoTechConformance *report, MoTechEngine *engine) {
     (void)motech_conformance_rollback(report);
     (void)motech_conformance_session(report);
     (void)motech_conformance_netplay(report, &soak);
+    motech_controllers_run_all(report);
 }

@@ -31,6 +31,7 @@
     * [config](src/core/config.md)
     * [conformance](src/core/conformance.md)
     * [conformance_animation](src/core/conformance_animation.md)
+    * [conformance_controllers](src/core/conformance_controllers.md)
     * [conformance_gpu](src/core/conformance_gpu.md)
     * [conformance_gpu_field](src/core/conformance_gpu_field.md)
     * [conformance_gpu_show](src/core/conformance_gpu_show.md)

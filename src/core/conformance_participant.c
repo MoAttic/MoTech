@@ -31,7 +31,7 @@ typedef struct Script {
     uint32_t last_id;
     bool silent;
     bool ordered;
-    uint8_t fraction; /* a shot fraction without a shot, which makes a command malformed */
+    uint8_t fraction; /* a fraction without a timed action, which makes a command malformed */
     int failure;      /* returned by fill when it is not MOTECH_OK */
 } Script;
 
@@ -50,7 +50,7 @@ static int script_fill(void *self, MoTechParticipantId id, uint64_t tick, MoTech
     *out = (MoTechMoveCmd){.tick = (uint32_t)tick + 1,
                            .buttons = script->buttons,
                            .impulse = SAMPLE_IMPULSE,
-                           .shot_fraction = script->fraction,
+                           .action_fraction = script->fraction,
                            .seat = SAMPLE_SEAT};
     return MOTECH_OK;
 }
@@ -71,8 +71,8 @@ static MoTechMoveCmd sample_cmd(void) {
                            .yaw = UINT32_MAX,
                            .pitch = SAMPLE_BUTTONS,
                            .impulse = SAMPLE_IMPULSE,
-                           .shot_fraction = SAMPLE_FRACTION,
-                           .flags = MOTECH_MOVE_SHOT,
+                           .action_fraction = SAMPLE_FRACTION,
+                           .flags = MOTECH_MOVE_TIMED,
                            .seat = SAMPLE_SEAT,
                            .title = {1, 2, SAMPLE_SEAT, SAMPLE_IMPULSE}};
 }
@@ -101,7 +101,7 @@ static void check_bytes(MoTechConformance *r) {
     check_refused_read(r, nullptr, sizeof(bytes), MOTECH_ERR_INVALID);
     MOTECH_TOY_EXPECT(r, motech_move_cmd_read(bytes, sizeof(bytes), nullptr) == MOTECH_ERR_INVALID);
     MoTechMoveCmd bad[] = {cmd, cmd, cmd};
-    bad[0].flags |= MOTECH_MOVE_SHOT << 1;
+    bad[0].flags |= MOTECH_MOVE_TIMED << 1;
     bad[1].seat = MOTECH_PEER_SEATS_MAX;
     bad[2].flags = 0;
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
@@ -110,14 +110,14 @@ static void check_bytes(MoTechConformance *r) {
     }
 }
 
-/** A repeat never fires or switches twice, and ticks widen around a reference. */
+/** A repeat never acts or switches twice, and ticks widen around a reference. */
 static void check_repeat_and_ticks(MoTechConformance *r) {
     MoTechMoveCmd last = sample_cmd();
     MoTechMoveCmd out = {0};
     motech_move_cmd_repeat(&last, VIEW_TICK, &out);
     MOTECH_TOY_EXPECT(r, out.tick == VIEW_TICK && out.buttons == last.buttons);
     MOTECH_TOY_EXPECT(r, out.yaw == last.yaw && out.axes[2] == last.axes[2]);
-    MOTECH_TOY_EXPECT(r, out.impulse == 0 && out.flags == 0 && out.shot_fraction == 0);
+    MOTECH_TOY_EXPECT(r, out.impulse == 0 && out.flags == 0 && out.action_fraction == 0);
     motech_move_cmd_repeat(nullptr, VIEW_TICK, &out);
     MoTechMoveCmd neutral = {.tick = VIEW_TICK};
     MOTECH_TOY_EXPECT(r, memcmp(&out, &neutral, sizeof(out)) == 0);
@@ -129,17 +129,17 @@ static void check_repeat_and_ticks(MoTechConformance *r) {
     motech_move_cmd_repeat(&last, VIEW_TICK, nullptr);
 }
 
-/** One shot view time against its expected tick and fraction. */
+/** One view time against its expected tick and fraction. */
 static void check_view(MoTechConformance *r, const MoTechMoveCmd *cmd, uint64_t view_tick,
                        MoTechTickTime want) {
     MoTechTickTime view = {.tick = view_tick};
     MoTechTickTime out = {0};
-    MOTECH_TOY_EXPECT(r, motech_shot_view_time(cmd, &view, VIEW_TICK, &out) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, motech_action_view_time(cmd, &view, VIEW_TICK, &out) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, out.tick == want.tick && out.fraction == want.fraction);
 }
 
-/** The shot view moves back by the age of the command and the part after the shot. */
-static void check_shot_view(MoTechConformance *r) {
+/** The view moves back by the age of the command and the part after the action. */
+static void check_action_view(MoTechConformance *r) {
     MoTechMoveCmd cmd = sample_cmd();
     cmd.tick = VIEW_TICK;
     check_view(r, &cmd, VIEW_TICK, (MoTechTickTime){VIEW_TICK - 1, SAMPLE_FRACTION, 0});
@@ -149,19 +149,22 @@ static void check_shot_view(MoTechConformance *r) {
     MoTechTickTime view = {.tick = VIEW_TICK};
     MoTechTickTime out = {0};
     cmd.tick = VIEW_TICK + 1;
-    MOTECH_TOY_EXPECT(r, motech_shot_view_time(&cmd, &view, VIEW_TICK, &out) == MOTECH_ERR_INVALID);
+    MOTECH_TOY_EXPECT(r,
+                      motech_action_view_time(&cmd, &view, VIEW_TICK, &out) == MOTECH_ERR_INVALID);
     cmd.tick = VIEW_TICK;
     cmd.flags = 0;
-    MOTECH_TOY_EXPECT(r, motech_shot_view_time(&cmd, &view, VIEW_TICK, &out) == MOTECH_ERR_INVALID);
     MOTECH_TOY_EXPECT(r,
-                      motech_shot_view_time(nullptr, &view, VIEW_TICK, &out) == MOTECH_ERR_INVALID);
-    cmd.flags = MOTECH_MOVE_SHOT;
-    MOTECH_TOY_EXPECT(r,
-                      motech_shot_view_time(&cmd, nullptr, VIEW_TICK, &out) == MOTECH_ERR_INVALID);
-    MOTECH_TOY_EXPECT(r,
-                      motech_shot_view_time(&cmd, &view, VIEW_TICK, nullptr) == MOTECH_ERR_INVALID);
+                      motech_action_view_time(&cmd, &view, VIEW_TICK, &out) == MOTECH_ERR_INVALID);
+    MOTECH_TOY_EXPECT(r, motech_action_view_time(nullptr, &view, VIEW_TICK, &out) ==
+                             MOTECH_ERR_INVALID);
+    cmd.flags = MOTECH_MOVE_TIMED;
+    MOTECH_TOY_EXPECT(r, motech_action_view_time(&cmd, nullptr, VIEW_TICK, &out) ==
+                             MOTECH_ERR_INVALID);
+    MOTECH_TOY_EXPECT(r, motech_action_view_time(&cmd, &view, VIEW_TICK, nullptr) ==
+                             MOTECH_ERR_INVALID);
     view.fraction = MOTECH_TICK_FRACTIONS;
-    MOTECH_TOY_EXPECT(r, motech_shot_view_time(&cmd, &view, VIEW_TICK, &out) == MOTECH_ERR_INVALID);
+    MOTECH_TOY_EXPECT(r,
+                      motech_action_view_time(&cmd, &view, VIEW_TICK, &out) == MOTECH_ERR_INVALID);
     MOTECH_TOY_EXPECT(r, out.tick == 0 && out.fraction == 0);
 }
 
@@ -269,7 +272,7 @@ static void check_bad_fills(MoTechConformance *r, MoTechParticipants *set, Scrip
     script->fraction = SAMPLE_FRACTION;
     MOTECH_TOY_EXPECT(r, motech_participants_fill(set, BROKEN_TICK, cmds, &repeated) ==
                              MOTECH_ERR_FORMAT);
-    MOTECH_TOY_EXPECT(r, cmds[0].buttons == 0 && cmds[0].shot_fraction == 0);
+    MOTECH_TOY_EXPECT(r, cmds[0].buttons == 0 && cmds[0].action_fraction == 0);
     script->silent = true;
     MOTECH_TOY_EXPECT(r, motech_participants_fill(set, SILENT_TICK, cmds, &repeated) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, cmds[0].buttons == SAMPLE_BUTTONS && repeated == 1);
@@ -344,7 +347,7 @@ int motech_conformance_participant(MoTechConformance *report) {
     }
     check_bytes(report);
     check_repeat_and_ticks(report);
-    check_shot_view(report);
+    check_action_view(report);
     check_set(report);
     check_fill_refusals(report);
     check_replay(report);

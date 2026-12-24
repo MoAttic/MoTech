@@ -24,7 +24,7 @@ enum {
     WAIT_STEPS = 600,
     LEAD = 6,
     PLAY_TICKS = 48,
-    SHOT_TICK = 20,
+    TIMED_TICK = 20,
     LOG_EARLY = 3,
     LATE_NODE = 3,
     RAW_NODE = 4,
@@ -285,13 +285,13 @@ static void check_query(Play *p) {
                              MOTECH_ERR_UNSUPPORTED);
 }
 
-/** The command that a client submits for a seat: a shot at the shot tick. */
+/** The command that a client submits for a seat, with a timed action at one tick. */
 static MoTechMoveCmd seat_command(MoTechParticipantId id, uint64_t tick) {
     MoTechMoveCmd cmd;
     motech_toy_command(MATCH_SEED, id, tick, &cmd);
-    if (tick == SHOT_TICK) {
-        cmd.flags = MOTECH_MOVE_SHOT;
-        cmd.shot_fraction = 0;
+    if (tick == TIMED_TICK) {
+        cmd.flags = MOTECH_MOVE_TIMED;
+        cmd.action_fraction = 0;
     }
     return cmd;
 }
@@ -385,7 +385,7 @@ static void check_view_refusals(Play *p) {
     }
 }
 
-/** The host received the commands, the shot view and refuses wrong submits. */
+/** The host received the commands, the view of the action and refuses wrong submits. */
 static void check_commands(Play *p) {
     MoTechToyMatch *m = p->match;
     MoTechConformance *r = p->report;
@@ -393,15 +393,15 @@ static void check_commands(Play *p) {
     MOTECH_TOY_EXPECT(r, motech_toy_match_info(m, 2, &two));
     MoTechParticipantId id = two.seat_participants[0];
     MoTechMoveCmd got = {0};
-    MoTechMoveCmd want = seat_command(id, SHOT_TICK);
-    MOTECH_TOY_EXPECT(r,
-                      motech_session_command(m->node[0].session, id, SHOT_TICK, &got) == MOTECH_OK);
-    MOTECH_TOY_EXPECT(r, memcmp(&got, &want, sizeof(got)) == 0);
-    MoTechTickTime shot = {0};
-    MOTECH_TOY_EXPECT(r, motech_session_shot_view(m->node[0].session, id, SHOT_TICK, &shot) ==
+    MoTechMoveCmd want = seat_command(id, TIMED_TICK);
+    MOTECH_TOY_EXPECT(r, motech_session_command(m->node[0].session, id, TIMED_TICK, &got) ==
                              MOTECH_OK);
-    /* the client saw LEAD ticks back and shot at the very start of the step */
-    MOTECH_TOY_EXPECT(r, shot.tick == SHOT_TICK - LEAD - 1 && shot.fraction == 0);
+    MOTECH_TOY_EXPECT(r, memcmp(&got, &want, sizeof(got)) == 0);
+    MoTechTickTime seen = {0};
+    MOTECH_TOY_EXPECT(r, motech_session_action_view(m->node[0].session, id, TIMED_TICK, &seen) ==
+                             MOTECH_OK);
+    /* the client saw LEAD ticks back and acted at the very start of the step */
+    MOTECH_TOY_EXPECT(r, seen.tick == TIMED_TICK - LEAD - 1 && seen.fraction == 0);
     MoTechTickTime view = {0};
     MOTECH_TOY_EXPECT(r, motech_session_submit(m->node[2].session, 1, p->tick, &want, &view) ==
                              MOTECH_ERR_NOT_FOUND);

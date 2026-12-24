@@ -74,7 +74,7 @@ typedef struct MoTechBundle {
  * Encodes a bundle: kind, u8 seat mask, u8 count, u32 newest tick, u32 ack, u32 ack bits. Each seat
  * in the mask adds u32 view tick, u8 view fraction and its commands. A command is a u16 change mask
  * and then each changed member in declaration order. Bit 0 is buttons, 1 to 4 the axes, 5 yaw, 6
- * pitch, 7 impulse, 8 shot_fraction, 9 flags and 10 to 13 the title bytes. The first command
+ * pitch, 7 impulse, 8 action_fraction, 9 flags and 10 to 13 the title bytes. The first command
  * differs from zeros and each later one from the command before it. tick and seat are implied. When
  * the bundle does not fit it lowers `count`, down to MOTECH_SESSION_COMMANDS_MIN or the given
  * count.
@@ -99,11 +99,11 @@ int motech_command_set_encode(const MoTechCommandSet *set, uint8_t *out, size_t 
 /** Decodes a set. */
 int motech_command_set_decode(const void *data, size_t size, MoTechCommandSet *out);
 
-/** One stored command with the view time of its shot. */
+/** One stored command with the view time of its action. */
 typedef struct MoTechStoredCommand {
     MoTechMoveCmd cmd;   /* seat 0 */
-    MoTechTickTime shot; /* result of motech_shot_view_time */
-    bool has_shot;
+    MoTechTickTime view; /* result of motech_action_view_time */
+    bool has_view;
 } MoTechStoredCommand;
 
 /** The commands of the last 256 ticks for every participant. */

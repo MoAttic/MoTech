@@ -222,14 +222,14 @@ static int store_received(MoTechSession *session, MoTechParticipantId participan
     return known ? 0 : 1;
 }
 
-/** Builds the stored form of a bundle command with the view time of its shot. */
+/** Builds the stored form of a bundle command with the view time of its action. */
 static MoTechStoredCommand stored_command(const MoTechBundle *bundle, uint32_t seat,
                                           uint32_t index) {
     MoTechStoredCommand stored = {.cmd = bundle->seats[seat].cmds[index]};
     stored.cmd.seat = 0;
-    if ((stored.cmd.flags & MOTECH_MOVE_SHOT) != 0) {
-        stored.has_shot = motech_shot_view_time(&stored.cmd, &bundle->seats[seat].view,
-                                                bundle->newest, &stored.shot) == MOTECH_OK;
+    if ((stored.cmd.flags & MOTECH_MOVE_TIMED) != 0) {
+        stored.has_view = motech_action_view_time(&stored.cmd, &bundle->seats[seat].view,
+                                                  bundle->newest, &stored.view) == MOTECH_OK;
     }
     return stored;
 }
@@ -351,18 +351,18 @@ int motech_session_provide(MoTechSession *session, MoTechParticipantId participa
     return motech_command_store_put(session->store, participant, tick, &stored);
 }
 
-int motech_session_shot_view(const MoTechSession *session, MoTechParticipantId participant,
-                             uint64_t tick, MoTechTickTime *out) {
+int motech_session_action_view(const MoTechSession *session, MoTechParticipantId participant,
+                               uint64_t tick, MoTechTickTime *out) {
     if (session == nullptr || out == nullptr || participant >= MOTECH_PARTICIPANT_MAX) {
         return MOTECH_ERR_INVALID;
     }
     const MoTechStoredCommand *stored =
         session->store != nullptr ? motech_command_store_find(session->store, participant, tick)
                                   : nullptr;
-    if (stored == nullptr || !stored->has_shot) {
+    if (stored == nullptr || !stored->has_view) {
         return MOTECH_ERR_NOT_FOUND;
     }
-    *out = stored->shot;
+    *out = stored->view;
     return MOTECH_OK;
 }
 

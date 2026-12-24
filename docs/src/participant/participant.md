@@ -3,7 +3,7 @@
 
 # participant
 
-Participants, the 32 byte move command and the controllers that fill it. A peer is one network connection, a seat is one local human on a peer and a participant is one combatant. Every controller, human or bot, fills the same command, so the simulation cannot tell them apart. A reader MUST refuse a command with an unknown flag bit.
+Participants, the 32 byte move command and the controllers that fill it. A peer is one network connection, a seat is one local human on a peer and a participant is one actor that commands drive. A local human, a remote peer, a bot and a recorded demo fill the same command, so the simulation cannot tell them apart. A reader MUST refuse a command with an unknown flag bit.
 
 - Module: `participant`
 - Header: `include/motech/participant.h`
@@ -12,8 +12,8 @@ Participants, the 32 byte move command and the controllers that fill it. A peer 
 ## Types
 
 - `MoTechTickTime`: Names the time at which a seat viewed remote participants, or a rewind target.
-- `MoTechMoveFlags`: MOTECH_MOVE_SHOT marks a command whose shot_fraction holds the time of a shot.
-- `MoTechMoveCmd`: Holds generic buttons, axes and aim angles. Each title defines its own button bits, axis use, impulse values and title bytes. A shot between two ticks sets shot_fraction. It counts the 1/256 steps of the sampling interval of this tick that had passed when the trigger went down. yaw and pitch then hold the aim of that same instant.
+- `MoTechMoveFlags`: MOTECH_MOVE_TIMED marks a command whose action_fraction holds the instant of an action.
+- `MoTechMoveCmd`: Holds generic buttons, axes and view angles. Each title defines its own button bits, axis use, impulse values and title bytes. An action that needs its exact instant, such as a parry, a kick or a photo finish, sets action_fraction. It counts the 1/256 steps of the sampling interval of this tick that had passed when the input arrived. yaw and pitch then hold the view of that same instant.
 - `MoTechControllerKind`: Names the source of the commands of a participant for the scoreboard and the menus.
 - `MoTechController`: fill writes the command of a participant for a tick and returns MOTECH_OK. It returns MOTECH_ERR_NOT_FOUND when it has none, and the caller then repeats the last command.
 - `MoTechParticipant`: Maps a participant to the peer and seat that drive it and names its controller kind.
@@ -24,9 +24,9 @@ Participants, the 32 byte move command and the controllers that fill it. A peer 
 
 - `motech_move_cmd_write`: Writes 32 bytes: the members in declaration order, each little endian.
 - `motech_move_cmd_read`: Reverses motech_move_cmd_write.
-- `motech_move_cmd_repeat`: Copies buttons, axes, angles and title bytes of `last` and sets the tick. The impulse, the shot flag and the shot fraction become 0, so a repeat never fires or switches twice.
+- `motech_move_cmd_repeat`: Copies buttons, axes, angles and title bytes of `last` and sets the tick. The impulse, the timed flag and the action fraction become 0, so a repeat never acts or switches twice.
 - `motech_tick_expand`: Returns the 64 bit tick nearest to `reference` whose low 32 bits are `wire`.
-- `motech_shot_view_time`: Takes the view time at the end of the sampling interval of `newest_tick`. It moves that back by the ticks between the command and `newest_tick`, then by the part of the interval that followed the shot.
+- `motech_action_view_time`: Takes the view time at the end of the sampling interval of `newest_tick`. It moves that back by the ticks between the command and `newest_tick`, then by the part of the interval that followed the action.
 - `motech_participants_create`: Returns a set with no participant, or nullptr on failure.
 - `motech_participants_destroy`: Frees the set. The controllers stay with their owners. A null set is ignored.
 - `motech_participants_add`: Stores the record with a copy of the controller table.

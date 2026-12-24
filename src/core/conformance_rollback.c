@@ -363,7 +363,7 @@ static int probe_unsupported(void *user) {
     return MOTECH_OK;
 }
 
-/** Steps a host with a moving target and a still shooter until the probe tick ran. */
+/** Steps a host with a moving target and a still actor until the probe tick ran. */
 static int run_target(Probe *p) {
     int rc = 1;
     for (p->now = 0; p->now <= p->tick && rc == 1; p->now++) {

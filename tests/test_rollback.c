@@ -389,31 +389,31 @@ static int pose_restore(void *, MoTechParticipantId, const void *) {
 }
 
 /* A title that rewinds once per step to a view at tick 0. */
-typedef struct Shooter {
+typedef struct Rewinder {
     Toy toy; /* first, so the toy callbacks take the same self */
     MoTechRollback *ring;
     MoTechTickTime used;
-} Shooter;
+} Rewinder;
 
-static int shooting_step(void *self, const MoTechSimInput *input) {
-    Shooter *shooter = self;
+static int rewinding_step(void *self, const MoTechSimInput *input) {
+    Rewinder *rewinder = self;
     MoTechTickTime view = {0};
-    CHECK_EQ(motech_rollback_rewind(shooter->ring, 0, &view, &shooter->used), MOTECH_OK);
-    CHECK_EQ(motech_rollback_restore(shooter->ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_rewind(rewinder->ring, 0, &view, &rewinder->used), MOTECH_OK);
+    CHECK_EQ(motech_rollback_restore(rewinder->ring), MOTECH_OK);
     return step_world(self, input);
 }
 
 /* The rewind reaches the cap in time or the depth of the pose ring, whichever is shorter. */
 static void test_rewind_window_follows_tick_rate(uint64_t hz, uint64_t scale, uint64_t oldest_age) {
     constexpr uint64_t ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS + 8;
-    Shooter shooter = {0};
-    motech_shared_random_start(&shooter.toy.shared, 1);
-    MoTechSimOps ops = toy_ops(&shooter.toy);
-    ops.self = &shooter;
-    ops.step_world = shooting_step;
+    Rewinder rewinder = {0};
+    motech_shared_random_start(&rewinder.toy.shared, 1);
+    MoTechSimOps ops = toy_ops(&rewinder.toy);
+    ops.self = &rewinder;
+    ops.step_world = rewinding_step;
     MoTechLagOps lag = {.table = MOTECH_TABLE_HEADER(MoTechLagOps),
-                        .self = &shooter.toy,
-                        .pose_bytes = sizeof(shooter.toy.pos[0]),
+                        .self = &rewinder.toy,
+                        .pose_bytes = sizeof(rewinder.toy.pos[0]),
                         .capture = pose_capture,
                         .shift = pose_shift,
                         .restore = pose_restore};
@@ -423,17 +423,17 @@ static void test_rewind_window_follows_tick_rate(uint64_t hz, uint64_t scale, ui
     config.lag = &lag;
     config.lag_ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS;
     config.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_USUAL_US;
-    CHECK_EQ(motech_rollback_create(&config, &shooter.ring), MOTECH_OK);
-    CHECK_EQ(motech_rollback_reset(shooter.ring, 0), MOTECH_OK);
-    CHECK_EQ(motech_rollback_set_participants(shooter.ring, 3, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_create(&config, &rewinder.ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_reset(rewinder.ring, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_set_participants(rewinder.ring, 3, 0), MOTECH_OK);
     for (uint64_t t = 0; t < ticks; t++) {
-        CHECK_EQ(motech_rollback_advance(shooter.ring), 1);
+        CHECK_EQ(motech_rollback_advance(rewinder.ring), 1);
     }
     /* The last step saw the tick before it as the present. */
     uint64_t age = (ticks - 2) * MOTECH_TICK_FRACTIONS -
-                   (shooter.used.tick * MOTECH_TICK_FRACTIONS + shooter.used.fraction);
+                   (rewinder.used.tick * MOTECH_TICK_FRACTIONS + rewinder.used.fraction);
     CHECK_EQ(age, oldest_age);
-    motech_rollback_destroy(shooter.ring);
+    motech_rollback_destroy(rewinder.ring);
 }
 
 /* Refuses one hostile config and writes no ring. */

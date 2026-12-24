@@ -15,6 +15,7 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 - `MoTechConformanceGpu`: Gives the table of the device and a callback that sets the output size of the next shows.
 - `MoTechConformanceGpuSize`: Holds the output and the target that is stretched over it.
 - `MoTechConformanceLink`: Gives the host and client tables with their configs and the address the client joins. A callback lets time pass. It waits for a socket backend and moves the clock of a loopback.
+- `MoTechConformanceControllers`: Names the simulation, the BOT_AI controller that drives every participant, the mask of participants and the length.
 - `MoTechConformanceSoak`: Sets the tier, the rate, the length, the peers, the seats per peer, the bots and the link faults.
 
 ## Functions
@@ -46,6 +47,7 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 - `motech_conformance_net_link`: Checks the link of a Network backend. An external backend runs it in its own suite.
 - `motech_conformance_participant`: Checks the participant module.
 - `motech_conformance_sim`: Checks that a title can run a sync tier.
+- `motech_conformance_controllers`: Checks that every pass gives the commands and the state hash of the first pass after every tick. A failure names the pass, the first tick and the part that differ.
 - `motech_conformance_rollback`: Checks the rollback module.
 - `motech_conformance_session`: Checks the session module.
 - `motech_conformance_netplay`: Checks all three netplay layers together under one set of link faults.

@@ -106,9 +106,9 @@ static int shift_one(MoTechRollback *rollback, uint32_t participant, const LagTa
     return rollback->lag.shift(rollback->lag.self, id, older, newer, target->fraction);
 }
 
-/** Shifts every live participant other than the shooter and undoes all on a failure. */
-static int shift_all(MoTechRollback *rollback, uint32_t shooter, const LagTarget *target) {
-    uint64_t targets = rollback->active & ~motech_rollback_bit(shooter);
+/** Shifts every live participant other than the actor and undoes all on a failure. */
+static int shift_all(MoTechRollback *rollback, uint32_t actor, const LagTarget *target) {
+    uint64_t targets = rollback->active & ~motech_rollback_bit(actor);
     for (uint32_t p = 0; p < MOTECH_PARTICIPANT_MAX; p++) {
         if ((targets & motech_rollback_bit(p)) == 0) {
             continue;
@@ -122,7 +122,7 @@ static int shift_all(MoTechRollback *rollback, uint32_t shooter, const LagTarget
     return MOTECH_OK;
 }
 
-int motech_rollback_rewind(MoTechRollback *rollback, MoTechParticipantId shooter,
+int motech_rollback_rewind(MoTechRollback *rollback, MoTechParticipantId actor,
                            const MoTechTickTime *view, MoTechTickTime *used) {
     if (rollback == nullptr || view == nullptr || used == nullptr || !rollback->live) {
         return MOTECH_ERR_INVALID;
@@ -130,7 +130,7 @@ int motech_rollback_rewind(MoTechRollback *rollback, MoTechParticipantId shooter
     if (!rollback->has_lag) {
         return MOTECH_ERR_UNSUPPORTED;
     }
-    if (!rollback->in_step || shooter >= MOTECH_PARTICIPANT_MAX ||
+    if (!rollback->in_step || actor >= MOTECH_PARTICIPANT_MAX ||
         view->fraction >= MOTECH_TICK_FRACTIONS || view->reserved != 0) {
         return MOTECH_ERR_INVALID;
     }
@@ -139,7 +139,7 @@ int motech_rollback_rewind(MoTechRollback *rollback, MoTechParticipantId shooter
     }
     LagTarget target = lag_target(rollback, view);
     rollback->rewound = true;
-    int rc = shift_all(rollback, shooter, &target);
+    int rc = shift_all(rollback, actor, &target);
     if (rc != MOTECH_OK) {
         return rc;
     }

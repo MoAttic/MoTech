@@ -34,8 +34,8 @@ static MoTechMoveCmd sample(void) {
                            .yaw = 0x11223344u,
                            .pitch = 0x55667788u,
                            .impulse = 9,
-                           .shot_fraction = 200,
-                           .flags = MOTECH_MOVE_SHOT,
+                           .action_fraction = 200,
+                           .flags = MOTECH_MOVE_TIMED,
                            .seat = 7,
                            .title = {1, 2, 3, 4}};
 }
@@ -48,6 +48,8 @@ static void test_wire(void) {
     CHECK_EQ(bytes[3], 0x01);
     CHECK_EQ(bytes[9], 0x80); /* high byte of the first axis */
     CHECK_EQ(bytes[24], 9);
+    CHECK_EQ(bytes[25], 200); /* the action fraction */
+    CHECK_EQ(bytes[26], 1);   /* the timed flag */
     CHECK_EQ(bytes[27], 7);
     CHECK_EQ(bytes[31], 4);
     MoTechMoveCmd back = {0};
@@ -60,9 +62,9 @@ static void test_wire(void) {
     CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes) - 1, &back), MOTECH_ERR_FORMAT);
     bytes[26] = 2; /* unknown flag */
     CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes), &back), MOTECH_ERR_FORMAT);
-    bytes[26] = 0; /* a shot fraction without the shot flag */
+    bytes[26] = 0; /* an action fraction without the timed flag */
     CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes), &back), MOTECH_ERR_FORMAT);
-    bytes[26] = MOTECH_MOVE_SHOT;
+    bytes[26] = MOTECH_MOVE_TIMED;
     bytes[27] = MOTECH_PEER_SEATS_MAX;
     CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes), &back), MOTECH_ERR_FORMAT);
     CHECK_EQ(memcmp(&back, &kept, sizeof(back)), 0);
@@ -80,7 +82,7 @@ static void test_repeat_and_expand(void) {
     CHECK_EQ(out.title[2], 3);
     CHECK_EQ(out.impulse, 0);
     CHECK_EQ(out.flags, 0);
-    CHECK_EQ(out.shot_fraction, 0);
+    CHECK_EQ(out.action_fraction, 0);
     motech_move_cmd_repeat(nullptr, 101, &out);
     CHECK_EQ(out.tick, 101u);
     CHECK_EQ(out.buttons, 0u);
@@ -94,26 +96,26 @@ static void test_repeat_and_expand(void) {
     CHECK_EQ(motech_tick_expand(2, 0xffffffffu), 0xffffffffu); /* never below 0 */
 }
 
-static void test_shot_view_time(void) {
+static void test_action_view_time(void) {
     MoTechMoveCmd cmd = sample();
     cmd.tick = 98;
-    cmd.shot_fraction = 64;
+    cmd.action_fraction = 64;
     MoTechTickTime view = {.tick = 90, .fraction = 32};
     MoTechTickTime out = {0};
-    /* two ticks back, then the 192/256 of the interval that followed the shot */
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_OK);
+    /* two ticks back, then the 192/256 of the interval that followed the action */
+    CHECK_EQ(motech_action_view_time(&cmd, &view, 100, &out), MOTECH_OK);
     CHECK_EQ(out.tick, 87u);
     CHECK_EQ(out.fraction, 96u);
     view = (MoTechTickTime){.tick = 1, .fraction = 0};
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_OK);
+    CHECK_EQ(motech_action_view_time(&cmd, &view, 100, &out), MOTECH_OK);
     CHECK_EQ(out.tick, 0u);
     CHECK_EQ(out.fraction, 0u);
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, 97, &out), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_shot_view_time(nullptr, &view, 100, &out), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_shot_view_time(&cmd, nullptr, 100, &out), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_action_view_time(&cmd, &view, 97, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_action_view_time(nullptr, &view, 100, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_action_view_time(&cmd, nullptr, 100, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_action_view_time(&cmd, &view, 100, nullptr), MOTECH_ERR_INVALID);
     cmd.flags = 0;
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_action_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
 }
 
 /* Null outputs, ticks at the top of the range and counts no array can have. */
@@ -129,16 +131,16 @@ static void test_hostile_edges(void) {
     CHECK_EQ(motech_tick_expand(UINT64_MAX, UINT32_MAX), UINT64_MAX);
 
     cmd.tick = 100;
-    cmd.shot_fraction = 255;
+    cmd.action_fraction = 255;
     MoTechTickTime view = {.tick = UINT64_MAX, .fraction = MOTECH_TICK_FRACTIONS - 1};
     MoTechTickTime out = {0};
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_OK);
+    CHECK_EQ(motech_action_view_time(&cmd, &view, 100, &out), MOTECH_OK);
     CHECK_EQ(out.tick, UINT64_MAX);
     CHECK_EQ(out.fraction, 254u);
     view.fraction = MOTECH_TICK_FRACTIONS;
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_action_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
     view.fraction = UINT32_MAX;
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_action_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
 
     MoTechReplayTrack track = {.bytes = bytes, .count = SIZE_MAX / MOTECH_MOVE_CMD_BYTES + 1};
     MoTechController replay;
@@ -232,8 +234,8 @@ static void test_fill_refuses_bad_flags(void) {
     constexpr uint8_t stray = 0x80u;
     static const struct {
         uint8_t flags;
-        uint8_t shot_fraction;
-    } bad[] = {{MOTECH_MOVE_SHOT << 1, 0}, {MOTECH_MOVE_SHOT | stray, 1}, {UINT8_MAX, 0}, {0, 1}};
+        uint8_t action_fraction;
+    } bad[] = {{MOTECH_MOVE_TIMED << 1, 0}, {MOTECH_MOVE_TIMED | stray, 1}, {UINT8_MAX, 0}, {0, 1}};
     MoTechParticipants *set = motech_participants_create();
     Source source = {.rc = MOTECH_OK, .next = sample()};
     MoTechController bot = controller_of(&source, MOTECH_CONTROLLER_BOT_AI);
@@ -248,7 +250,7 @@ static void test_fill_refuses_bad_flags(void) {
         source.rc = MOTECH_OK;
         source.next.buttons = ~good;
         source.next.flags = bad[i].flags;
-        source.next.shot_fraction = bad[i].shot_fraction;
+        source.next.action_fraction = bad[i].action_fraction;
         CHECK_EQ(motech_participants_fill(set, ++tick, cmds, &repeated), MOTECH_ERR_FORMAT);
         CHECK_EQ(cmds[who.id].buttons, 0u);
         CHECK_EQ(cmds[who.id].flags, 0);
@@ -259,10 +261,10 @@ static void test_fill_refuses_bad_flags(void) {
     motech_participants_destroy(set);
 
     MoTechMoveCmd cmd = sample();
-    cmd.flags = MOTECH_MOVE_SHOT | stray;
+    cmd.flags = MOTECH_MOVE_TIMED | stray;
     MoTechTickTime view = {.tick = cmd.tick};
     MoTechTickTime out = {0};
-    CHECK_EQ(motech_shot_view_time(&cmd, &view, cmd.tick, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_action_view_time(&cmd, &view, cmd.tick, &out), MOTECH_ERR_INVALID);
 }
 
 static void test_replay(void) {
@@ -291,7 +293,7 @@ int main(void) {
     test_begin();
     test_wire();
     test_repeat_and_expand();
-    test_shot_view_time();
+    test_action_view_time();
     test_hostile_edges();
     test_add_refusals();
     test_fill_and_swap();

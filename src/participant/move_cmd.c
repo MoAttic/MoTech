@@ -3,7 +3,7 @@
 #include <string.h>
 
 /**
- * @module The canonical 32 byte form of a move command, its repeat and the view time of a shot.
+ * @module The canonical 32 byte form of a move command, its repeat and the view time of an action.
  * Equal commands MUST give equal bytes on every platform.
  */
 
@@ -15,7 +15,7 @@ enum {
     AT_YAW = 16,
     AT_PITCH = 20,
     AT_IMPULSE = 24,
-    AT_SHOT_FRACTION = 25,
+    AT_ACTION_FRACTION = 25,
     AT_FLAGS = 26,
     AT_SEAT = 27,
     AT_TITLE = 28
@@ -61,17 +61,17 @@ void motech_move_cmd_write(const MoTechMoveCmd *cmd, uint8_t bytes[MOTECH_MOVE_C
     put_le(bytes + AT_YAW, cmd->yaw, sizeof(cmd->yaw));
     put_le(bytes + AT_PITCH, cmd->pitch, sizeof(cmd->pitch));
     bytes[AT_IMPULSE] = cmd->impulse;
-    bytes[AT_SHOT_FRACTION] = cmd->shot_fraction;
+    bytes[AT_ACTION_FRACTION] = cmd->action_fraction;
     bytes[AT_FLAGS] = cmd->flags;
     bytes[AT_SEAT] = cmd->seat;
     memcpy(bytes + AT_TITLE, cmd->title, MOTECH_MOVE_CMD_TITLE_BYTES);
 }
 
-/** True when the flag, seat and shot fraction bytes obey the rules of ABI 4.0. */
+/** True when the flag, seat and action fraction bytes obey the rules of ABI 5.0. */
 static bool bytes_well_formed(const uint8_t *from) {
-    bool shot = (from[AT_FLAGS] & MOTECH_MOVE_SHOT) != 0;
-    return (from[AT_FLAGS] & ~(unsigned)MOTECH_MOVE_SHOT) == 0 &&
-           from[AT_SEAT] < MOTECH_PEER_SEATS_MAX && (shot || from[AT_SHOT_FRACTION] == 0);
+    bool timed = (from[AT_FLAGS] & MOTECH_MOVE_TIMED) != 0;
+    return (from[AT_FLAGS] & ~(unsigned)MOTECH_MOVE_TIMED) == 0 &&
+           from[AT_SEAT] < MOTECH_PEER_SEATS_MAX && (timed || from[AT_ACTION_FRACTION] == 0);
 }
 
 int motech_move_cmd_read(const void *bytes, size_t size, MoTechMoveCmd *out) {
@@ -90,7 +90,7 @@ int motech_move_cmd_read(const void *bytes, size_t size, MoTechMoveCmd *out) {
     out->yaw = get_le(from + AT_YAW, sizeof(out->yaw));
     out->pitch = get_le(from + AT_PITCH, sizeof(out->pitch));
     out->impulse = from[AT_IMPULSE];
-    out->shot_fraction = from[AT_SHOT_FRACTION];
+    out->action_fraction = from[AT_ACTION_FRACTION];
     out->flags = from[AT_FLAGS];
     out->seat = from[AT_SEAT];
     memcpy(out->title, from + AT_TITLE, MOTECH_MOVE_CMD_TITLE_BYTES);
@@ -124,10 +124,10 @@ uint64_t motech_tick_expand(uint64_t reference, uint32_t wire) {
     return reference >= behind ? reference - behind : reference + ahead;
 }
 
-int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
-                          uint64_t newest_tick, MoTechTickTime *out) {
-    /* SHOT is the only known bit, so equality also refuses a command with an unknown one */
-    if (!cmd || !view || !out || cmd->flags != MOTECH_MOVE_SHOT ||
+int motech_action_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
+                            uint64_t newest_tick, MoTechTickTime *out) {
+    /* TIMED is the only known bit, so equality also refuses a command with an unknown one */
+    if (!cmd || !view || !out || cmd->flags != MOTECH_MOVE_TIMED ||
         view->fraction >= MOTECH_TICK_FRACTIONS) {
         return MOTECH_ERR_INVALID;
     }
@@ -135,8 +135,8 @@ int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
     if (cmd_tick > newest_tick) {
         return MOTECH_ERR_INVALID;
     }
-    /* view - (newest - cmd) ticks - (1 - shot fraction) of one step */
-    uint32_t sum = view->fraction + cmd->shot_fraction;
+    /* view - (newest - cmd) ticks - (1 - action fraction) of one step */
+    uint32_t sum = view->fraction + cmd->action_fraction;
     /* the carry of the fractions comes off the way back, so no tick is ever added to */
     uint64_t back = newest_tick - cmd_tick + 1 - sum / MOTECH_TICK_FRACTIONS;
     MoTechTickTime result = {0, 0, 0};

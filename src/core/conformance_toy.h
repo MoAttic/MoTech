@@ -10,15 +10,15 @@
  */
 
 #define MOTECH_TOY_PARTICIPANTS 16u
-#define MOTECH_TOY_SHOTS 8u
+#define MOTECH_TOY_BALLS 8u
 #define MOTECH_TOY_LOG_MAX 64u
 /* The kind of a world log entry that adds one wall. Its data is one u32, little endian. */
 #define MOTECH_TOY_LOG_WALL 1u
 
 /** The buttons of the toy. */
 typedef enum MoTechToyButton : uint32_t {
-    MOTECH_TOY_FIRE = 1,
-    MOTECH_TOY_LAUNCH = 2
+    MOTECH_TOY_REACH = 1,
+    MOTECH_TOY_THROW = 2
 } MoTechToyButton;
 
 /** One toy participant. Its canonical state is these six members, little endian. */
@@ -26,13 +26,13 @@ typedef struct MoTechToyPlayer {
     int32_t x;
     int32_t y;
     uint32_t yaw;
-    int32_t health;
-    uint32_t frags;
+    int32_t stamina;
+    uint32_t score;
     uint32_t cooldown;
 } MoTechToyPlayer;
 
-/** One toy projectile, live while life is above 0. */
-typedef struct MoTechToyShot {
+/** One thrown ball, live while life is above 0. */
+typedef struct MoTechToyBall {
     int32_t x;
     int32_t y;
     int32_t vx;
@@ -40,23 +40,23 @@ typedef struct MoTechToyShot {
     uint32_t owner;
     uint32_t life;
     uint32_t generation;
-} MoTechToyShot;
+} MoTechToyBall;
 
 /**
- * The toy world: integer movement, one hitscan weapon, one projectile, keyed spread and one
- * authority draw per tick. The members after `walls` are seams of a check and never saved.
+ * The toy world, a game of tag: integer movement, one instant reach, one thrown ball, keyed spread
+ * and one authority draw per tick. The members after `walls` are seams of a check and never saved.
  */
 typedef struct MoTechToy {
     MoTechSharedRandom shared;
     uint64_t active; /* the participants of the last step */
     uint32_t pickup; /* the authority draw of the last step */
     MoTechToyPlayer players[MOTECH_TOY_PARTICIPANTS];
-    MoTechToyShot shots[MOTECH_TOY_SHOTS];
+    MoTechToyBall balls[MOTECH_TOY_BALLS];
     int32_t hit_x[MOTECH_TOY_PARTICIPANTS]; /* the hit volumes, which a rewind moves */
     int32_t hit_y[MOTECH_TOY_PARTICIPANTS];
     uint32_t wall_count;
     uint32_t walls[MOTECH_TOY_LOG_MAX];
-    MoTechRollback *lag; /* rewinds hitscan when set, with `view` */
+    MoTechRollback *lag; /* rewinds the reach when set, with `view` */
     int (*view)(void *user, MoTechParticipantId id, uint64_t tick, MoTechTickTime *out);
     void *view_user;
     int (*probe)(void *user); /* runs inside each step, after the moves */
@@ -151,5 +151,7 @@ int motech_netplay_run(MoTechConformance *report, const MoTechConformanceSoak *s
                        MoTechNetplayResult *result);
 /** The netplay part of motech_conformance_run_all: every netplay check and one short soak. */
 void motech_netplay_run_all(MoTechConformance *report, MoTechEngine *engine);
+/** motech_conformance_controllers on the toy world and its scripted bot. */
+void motech_controllers_run_all(MoTechConformance *report);
 
 #endif
