@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@0b9cadd14ea9
-# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@007f0f26b1f4 GccX86@1a004f34815d GccArm64@58f68e1ed7ab Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
-# ci-blocks: body sha256 54f4eb5f2cbd  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@5a46b43bb7ed ClangTidy@1377999f87f0 GccBuild@007f0f26b1f4 GccX86@1a004f34815d GccArm64@58f68e1ed7ab Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
+# ci-blocks: body sha256 02a4b3580e2d  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -82,7 +82,7 @@ jobs:
       - name: Configure ISO C23 with sanitizers
         env:
           CC: clang-23
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_SANITIZE=ON
+        run: cmake --preset sanitize
       - name: Build with hardened warnings and -Werror
         run: cmake --build build
       - name: Unit tests, guardrails and E2E conformance under ASan UBSan LSan

@@ -1,13 +1,13 @@
 # Every unit test has a hard budget of 100 ms CPU time, enforced inside the test by
-# check.h (test_begin arms a CPU timer, test_finish checks it). The CTest timeout is
-# only a guard against a hang. Tests use in memory seams and never touch the disk, except
+# check.h (test_begin arms a CPU timer, test_finish checks it). CTest stops a test after
+# 100 ms of wall time. Tests use in memory seams and never touch the disk, except
 # test_fs, which needs a real disk to prove that symbolic links never escape a folder.
 function(motech_test name)
   add_executable(${name} ${name}.c ${ARGN})
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${name} PRIVATE motech_flags ${MOTECH_TEST_LIBS})
   add_test(NAME ${name} COMMAND ${name})
-  set_tests_properties(${name} PROPERTIES TIMEOUT 5 LABELS unit)
+  set_tests_properties(${name} PROPERTIES TIMEOUT 0.1 LABELS unit)
 endfunction()
 
 # A test of private seams also sees the source folder.

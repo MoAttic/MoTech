@@ -11,13 +11,13 @@ target_link_libraries(motech_guard_lib PUBLIC motech_flags)
 add_executable(motech_guard gd_main.c)
 target_link_libraries(motech_guard PRIVATE motech_guard_lib)
 
-# Every guard unit test has the same 100 ms CPU budget as the engine tests, enforced by check.h.
+# Every guard unit test has the same 100 ms budget as the engine tests, enforced by check.h and CTest.
 function(motech_guard_test name)
   add_executable(${name} tests/${name}.c)
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
   target_link_libraries(${name} PRIVATE motech_guard_lib)
   add_test(NAME ${name} COMMAND ${name})
-  set_tests_properties(${name} PROPERTIES TIMEOUT 5 LABELS unit)
+  set_tests_properties(${name} PROPERTIES TIMEOUT 0.1 LABELS unit)
 endfunction()
 
 if(MOTECH_BUILD_TESTS)

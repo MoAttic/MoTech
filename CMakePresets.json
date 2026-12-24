@@ -1,0 +1,25 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {"major": 3, "minor": 25, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "sanitize",
+      "displayName": "AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "MOTECH_SANITIZE_FLAGS": "-fsanitize=address,undefined,leak;-fno-omit-frame-pointer;-fno-sanitize-recover=all"
+      }
+    }
+  ],
+  "buildPresets": [{"name": "sanitize", "configurePreset": "sanitize"}],
+  "testPresets": [
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize",
+      "output": {"outputOnFailure": true},
+      "execution": {"noTestsAction": "error"}
+    }
+  ]
+}

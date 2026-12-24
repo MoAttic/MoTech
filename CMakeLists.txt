@@ -19,7 +19,7 @@ option(MOTECH_BUILD_AUDIO "Build motech_audio" ON)
 option(MOTECH_BUILD_GPU "Build motech_gpu" ON)
 option(MOTECH_BUILD_GUARD "Build the motech_guard guardrail binary" ON)
 option(MOTECH_BUILD_TESTS "Build the tests" ON)
-option(MOTECH_SANITIZE "Build with AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer" OFF)
+set(MOTECH_SANITIZE_FLAGS "" CACHE STRING "Sanitizer flags of every target, set by the sanitize preset")
 
 # Strict ISO C23 safety flags shared by every target.
 set(MOTECH_WARNINGS
@@ -32,13 +32,11 @@ set(MOTECH_WARNINGS
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
   list(APPEND MOTECH_WARNINGS -Wformat-truncation=2 -Wlogical-op)
 endif()
-set(MOTECH_SANITIZE_FLAGS -fsanitize=address,undefined,leak -fno-omit-frame-pointer
-                          -fno-sanitize-recover=all)
 
 add_library(motech_flags INTERFACE)
 target_compile_options(motech_flags INTERFACE ${MOTECH_WARNINGS})
 target_compile_definitions(motech_flags INTERFACE _XOPEN_SOURCE=700)
-if(MOTECH_SANITIZE)
+if(MOTECH_SANITIZE_FLAGS)
   target_compile_options(motech_flags INTERFACE ${MOTECH_SANITIZE_FLAGS})
   target_link_options(motech_flags INTERFACE ${MOTECH_SANITIZE_FLAGS})
 endif()
