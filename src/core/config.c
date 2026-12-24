@@ -31,8 +31,6 @@ struct MoTechConfig {
     void *write_user;
 };
 
-static const char *const config_commands[] = {"writeconfig", "bind", "unbind", "unbindall", "seta"};
-
 static const struct {
     const char *name;
     uint32_t code;
@@ -245,6 +243,8 @@ bool motech_config_handle_input(MoTechConfig *c, const MoTechInputEvent *event) 
         if (copy) {
             (void)motech_console_exec(c->console, copy);
             free(copy);
+        } else {
+            motech_console_print(c->console, "bind: out of memory");
         }
     }
     return true;
@@ -488,9 +488,12 @@ static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const
     if (!(cv->flags & MOTECH_CVAR_ARCHIVE)) {
         /* Registering again keeps the value and the default, and adds the flag. */
         char *reset = motech_strdup(cv->reset);
-        if (reset) {
-            (void)motech_cvar_register(c->cvars, argv[1], reset, cv->flags | MOTECH_CVAR_ARCHIVE);
-            free(reset);
+        bool archived = reset && motech_cvar_register(c->cvars, argv[1], reset,
+                                                      cv->flags | MOTECH_CVAR_ARCHIVE);
+        free(reset);
+        if (!archived) {
+            motech_console_print(con, "seta: out of memory");
+            return;
         }
     }
     int rc = motech_cvar_set(c->cvars, argv[1], argv[2]);
@@ -501,9 +504,24 @@ static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const
     }
 }
 
+/** The commands of a config, in the order it registers them. */
+static const struct {
+    const char *name;
+    MoTechCmdFn fn;
+    const char *help;
+} config_commands[] = {
+    {"writeconfig", cmd_writeconfig, "writeconfig [path] saves archived cvars and binds"},
+    {"bind", cmd_bind, "bind <key> [command] binds a key or prints its bind"},
+    {"unbind", cmd_unbind, "unbind <key> drops a bind"},
+    {"unbindall", cmd_unbindall, "unbindall drops every bind"},
+    {"seta", cmd_seta, "seta <name> <value> sets an archived cvar"},
+};
+
+static constexpr size_t CONFIG_COMMANDS = sizeof(config_commands) / sizeof(config_commands[0]);
+
 bool motech_config_is_complete(const MoTechConsole *console) {
-    for (size_t i = 0; i < sizeof(config_commands) / sizeof(config_commands[0]); i++) {
-        if (!motech_console_has_command(console, config_commands[i])) {
+    for (size_t i = 0; i < CONFIG_COMMANDS; i++) {
+        if (!motech_console_has_command(console, config_commands[i].name)) {
             return false;
         }
     }
@@ -531,24 +549,10 @@ MoTechConfig *motech_config_create(MoTechConsole *console, MoTechCvarRegistry *c
     c->fs = motech_fs_posix();
     c->dir = dir && dir[0] ? motech_strdup(dir) : nullptr;
     motech_config_set_writer(c, nullptr, nullptr);
-    static const struct {
-        const char *name;
-        MoTechCmdFn fn;
-        const char *help;
-    } table[] = {
-        {"writeconfig", cmd_writeconfig, "writeconfig [path] saves archived cvars and binds"},
-        {"bind", cmd_bind, "bind <key> [command] binds a key or prints its bind"},
-        {"unbind", cmd_unbind, "unbind <key> drops a bind"},
-        {"unbindall", cmd_unbindall, "unbindall drops every bind"},
-        {"seta", cmd_seta, "seta <name> <value> sets an archived cvar"},
-    };
-    static_assert(sizeof(table) / sizeof(table[0]) ==
-                      sizeof(config_commands) / sizeof(config_commands[0]),
-                  "command table and name list must agree");
     bool ok = !dir || !dir[0] || c->dir;
-    for (size_t i = 0; ok && i < sizeof(table) / sizeof(table[0]); i++) {
-        ok = motech_console_register(console, table[i].name, table[i].fn, c, table[i].help) ==
-             MOTECH_OK;
+    for (size_t i = 0; ok && i < CONFIG_COMMANDS; i++) {
+        ok = motech_console_register(console, config_commands[i].name, config_commands[i].fn, c,
+                                     config_commands[i].help) == MOTECH_OK;
         c->registered += ok ? 1u : 0u;
     }
     if (!ok) {
@@ -564,7 +568,7 @@ void motech_config_destroy(MoTechConfig *c) {
     }
     /* Only the commands this config registered: a failed create must not strip another's. */
     for (size_t i = 0; i < c->registered; i++) {
-        (void)motech_console_unregister(c->console, config_commands[i]);
+        (void)motech_console_unregister(c->console, config_commands[i].name);
     }
     motech_config_unbind_all(c);
     free(c->binds);
