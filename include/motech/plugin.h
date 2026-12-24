@@ -7,8 +7,13 @@
 #include "motech/status.h"
 
 /**
- * @module The versioned plugin ABI and the registry that holds one plugin per kind.
+ * @module The versioned plugin ABI, the size prefix of every growable table, the exact tick rate
+ * and the registry that holds one plugin per kind. The header builds as C23 and as C++17.
  */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /* ABI version: major breaks compatibility, minor only adds. */
 #define MOTECH_ABI_MAJOR 2u
@@ -16,6 +21,84 @@
 #define MOTECH_ABI_VERSION ((MOTECH_ABI_MAJOR << 16) | MOTECH_ABI_MINOR)
 #define MOTECH_ABI_VERSION_MAJOR(v) ((uint32_t)(v) >> 16)
 #define MOTECH_ABI_VERSION_MINOR(v) ((uint32_t)(v) & 0xffffu)
+
+/**
+ * The first member of every table and config record that may grow.
+ * @behavior Tells a reader how many bytes the builder of the table knew and for which ABI.
+ * @invariant struct_size is the sizeof of the whole table at the build of its owner. A minor
+ * version only appends members, so a reader never touches a member at or past struct_size.
+ */
+typedef struct MoTechTableHeader {
+    uint32_t struct_size;
+    uint32_t abi_version;
+} MoTechTableHeader;
+
+/* Initializer of the `table` member of a table of this type. */
+#define MOTECH_TABLE_HEADER(type) {(uint32_t)sizeof(type), MOTECH_ABI_VERSION}
+/* Bytes of a table up to and including one member. */
+#define MOTECH_TABLE_BYTES_THROUGH(type, member)                                                   \
+    (offsetof(type, member) + sizeof(((const type *)0)->member))
+/* True when the table behind the pointer carries a member that a later minor version appended. */
+#define MOTECH_TABLE_HAS(pointer, type, member)                                                    \
+    ((pointer)->table.struct_size >= MOTECH_TABLE_BYTES_THROUGH(type, member))
+
+/**
+ * Checks the size prefix of a table before any other member is read.
+ * @behavior Returns MOTECH_OK when the table was built for a compatible ABI and holds at least
+ * `required` bytes. The required size is the size of the table in ABI 2.0.
+ * @invariant A null table returns MOTECH_ERR_INVALID, an incompatible ABI returns
+ * MOTECH_ERR_VERSION and a short table returns MOTECH_ERR_CONTRACT. Nothing past the prefix is
+ * read.
+ */
+[[nodiscard]] int motech_table_check(const MoTechTableHeader *table, size_t required);
+
+/**
+ * A simulation rate as two integers: `ticks` fixed steps in every `period_ns` nanoseconds.
+ * @behavior Holds a rate such as 60000 ticks in 1001 seconds with no rounding.
+ * @invariant A valid rate has ticks from 1 to MOTECH_TICK_RATE_MAX_TICKS, a period from 1 to
+ * MOTECH_TICK_RATE_MAX_PERIOD_NS and a value from 1 to 1000 ticks per second.
+ */
+typedef struct MoTechTickRate {
+    uint64_t ticks;
+    uint64_t period_ns;
+} MoTechTickRate;
+
+#define MOTECH_NS_PER_SECOND 1000000000ull
+#define MOTECH_TICK_RATE_MAX_TICKS 1000000ull
+#define MOTECH_TICK_RATE_MAX_PERIOD_NS 10000000000000ull
+
+/**
+ * Tests a tick rate.
+ * @behavior Returns true when both integers and the rate they give are in range.
+ * @invariant The products of the other tick rate functions never overflow for a valid rate.
+ */
+[[nodiscard]] bool motech_tick_rate_valid(MoTechTickRate rate);
+/**
+ * Compares two tick rates by value.
+ * @behavior Returns true when both rates are valid and give the same number of ticks per second,
+ * so 60 in 1 second equals 120 in 2 seconds.
+ * @invariant The comparison is exact and uses integers only.
+ */
+[[nodiscard]] bool motech_tick_rate_equal(MoTechTickRate a, MoTechTickRate b);
+/**
+ * The start time of a tick.
+ * @behavior Returns the nanoseconds from tick 0 to the start of `tick`, rounded up.
+ * @invariant The result comes from the tick number alone, so it never accumulates an error. The
+ * rate must be valid.
+ */
+[[nodiscard]] uint64_t motech_tick_rate_time_ns(MoTechTickRate rate, uint64_t tick);
+/**
+ * The tick that runs at a time.
+ * @behavior Returns the last tick whose start time is at or before `time_ns`.
+ * @invariant Applied to the start time of a tick it returns that tick. The rate must be valid.
+ */
+[[nodiscard]] uint64_t motech_tick_rate_tick_at(MoTechTickRate rate, uint64_t time_ns);
+/**
+ * The rate as a real number, for display and for frame math.
+ * @behavior Returns the ticks per second.
+ * @invariant No simulation, wire or handshake code compares the result. The rate must be valid.
+ */
+[[nodiscard]] double motech_tick_rate_hz(MoTechTickRate rate);
 
 /**
  * The kinds of plugin the engine knows.
@@ -38,13 +121,16 @@ typedef enum MoTechPluginKind {
 /**
  * Describes one plugin. `api` points to the kind specific function table
  * (MoTechPackApi, MoTechInputApi, MoTechPhysicsApi, MoTechGameModApi). Tables for
- * kinds without a defined layout yet are opaque to the registry.
+ * kinds without a defined layout yet are opaque to the registry. The size of that table travels in
+ * `api_size`, so a table without a prefix of its own can still grow in a minor version.
  * @behavior Carries the kind, the ABI version it was built for, a stable name and its table.
- * @invariant The table outlives the registration of the plugin.
+ * @invariant The table outlives the registration of the plugin. api_size is the sizeof of the
+ * table at the build of the plugin and is never 0.
  */
 typedef struct MoTechPluginInfo {
+    MoTechTableHeader table;
     uint32_t kind;
-    uint32_t abi_version;
+    uint32_t api_size;
     const char *name;
     const void *api;
 } MoTechPluginInfo;
@@ -84,8 +170,8 @@ void motech_plugin_registry_destroy(MoTechPluginRegistry *registry);
 
 /**
  * Registers a plugin.
- * @behavior Stores the plugin under its kind. Returns MOTECH_ERR_VERSION on incompatible ABI and
- * MOTECH_ERR_EXISTS when the kind is taken.
+ * @behavior Stores the plugin under its kind. Returns the refusals of motech_table_check for the
+ * info, MOTECH_ERR_INVALID on an api_size of 0 and MOTECH_ERR_EXISTS when the kind is taken.
  * @invariant A refused call leaves the registry unchanged.
  */
 int motech_plugin_register(MoTechPluginRegistry *registry, const MoTechPluginInfo *info);
@@ -107,5 +193,9 @@ const MoTechPluginInfo *motech_plugin_find(const MoTechPluginRegistry *registry,
  * @invariant The count never exceeds MOTECH_PLUGIN_KIND_COUNT.
  */
 size_t motech_plugin_count(const MoTechPluginRegistry *registry);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

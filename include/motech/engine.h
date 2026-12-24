@@ -15,7 +15,12 @@
 
 /**
  * @module The engine core: host services for plugins, GameMod contract, boot and the fixed loop.
+ * The loop runs at an exact rate of two integers. The header builds as C23 and as C++17.
  */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /**
  * Log severity.
@@ -33,11 +38,12 @@ typedef struct MoTechHost MoTechHost;
 
 /**
  * Services the engine lends to plugins. Every function takes the host as first argument.
- * @behavior Offers log, cvar, command, clock, pack and plugin query services to a plugin.
+ * @behavior Offers log, cvar, command, clock, pack, plugin query and tick rate services to a
+ * plugin.
  * @invariant The pack services resolve through the registered Pack plugin.
  */
 struct MoTechHost {
-    uint32_t abi_version;
+    MoTechTableHeader table;
     void *engine;
     void (*log)(const MoTechHost *host, int level, const char *message);
     const MoTechCvar *(*cvar_register)(const MoTechHost *host, const char *name, const char *def,
@@ -52,6 +58,7 @@ struct MoTechHost {
     int (*pack_read)(const MoTechHost *host, const char *path, void **data, size_t *size);
     void (*pack_free)(const MoTechHost *host, void *data);
     const MoTechPluginInfo *(*query_plugin)(const MoTechHost *host, uint32_t kind);
+    MoTechTickRate (*tick_rate)(const MoTechHost *host);
 };
 
 /**
@@ -63,6 +70,7 @@ struct MoTechHost {
  * hook may stay nullptr and is then never called.
  */
 typedef struct MoTechGameModApi {
+    MoTechTableHeader table;
     void *self;
     int (*init)(void *self, const MoTechHost *host); /* nonzero aborts boot */
     void (*shutdown)(void *self);
@@ -71,8 +79,8 @@ typedef struct MoTechGameModApi {
     void (*on_input)(void *self, const MoTechInputEvent *event);
     /* Optional. Runs after the content packs were swapped, so the game drops cached assets. */
     void (*reload)(void *self, const MoTechHost *host);
-    /* Optional. Runs after the fixed rate changed, with the new rate in hertz. */
-    void (*reconfigure)(void *self, double fixed_hz);
+    /* Optional. Runs after the fixed rate changed, with the new exact rate. */
+    void (*reconfigure)(void *self, MoTechTickRate rate);
     /* Mandatory. Restarts every random sequence of the game from the seed, Shared and Local. Runs
      * once at boot after init and before the first tick, on a change of g_rngSeed and on each rng
      * reset at a scenario start. The seed is never 0. */
@@ -82,12 +90,17 @@ typedef struct MoTechGameModApi {
 /**
  * Engine creation settings.
  * @behavior Sets the simulation rate, the step cap, the clock, the log sink and the config folder.
- * @invariant Every zero or nullptr field selects its documented default.
+ * @invariant The size prefix is mandatory. Every other zero or nullptr field selects its documented
+ * default.
  */
 typedef struct MoTechEngineConfig {
-    double fixed_hz;              /* simulation rate, 0 selects 60 */
+    MoTechTableHeader table;
+    MoTechTickRate tick_rate;     /* simulation rate, {0, 0} selects 60 ticks per second */
     uint32_t max_steps_per_frame; /* spiral guard, 0 selects 8 */
-    double (*clock)(void *user);  /* seconds, nullptr selects the system monotonic clock */
+    /* Seconds, nullptr selects the system monotonic clock. A netplay client passes the steered
+     * clock of its session here, which holds its lead over the host without a change of the step.
+     */
+    double (*clock)(void *user);
     void *clock_user;
     void (*log)(void *user, int level, const char *message); /* nullptr selects stderr */
     void *log_user;
@@ -114,7 +127,8 @@ typedef struct MoTechEngine MoTechEngine;
 
 /**
  * Creates an engine. `config` may be nullptr for defaults.
- * @behavior Returns a new engine, or nullptr on failure.
+ * @behavior Returns a new engine. Returns nullptr on failure, on a bad size prefix and on a rate
+ * that is neither {0, 0} nor valid.
  * @invariant The engine is not booted and holds no plugin.
  */
 [[nodiscard]] MoTechEngine *motech_engine_create(const MoTechEngineConfig *config);
@@ -198,7 +212,8 @@ void motech_engine_shutdown(MoTechEngine *engine);
  * max_steps_per_frame, extra time is dropped) then one render with the
  * interpolation alpha. Returns the tick count or a negative status.
  * @behavior Runs the fixed ticks and one render for the elapsed time.
- * @invariant No more than max_steps_per_frame ticks run in one call.
+ * @invariant No more than max_steps_per_frame ticks run in one call. Tick boundaries come from the
+ * two integers of the rate, so a long run never drifts.
  */
 int motech_engine_advance(MoTechEngine *engine, double dt);
 /**
@@ -216,20 +231,23 @@ int motech_engine_frame(MoTechEngine *engine);
  */
 int motech_engine_pump_input(MoTechEngine *engine);
 
+/* The cvar that holds the rate as the text "ticks/period_ns", both in decimal digits. */
+#define MOTECH_CVAR_ENGINE_TICK_RATE "engine.tick_rate"
+
 /**
  * Changes the simulation rate while the engine runs.
- * @behavior Accepts a finite rate from 1 to 1000 hertz, keeps the interpolation alpha, mirrors
- * the rate into the cvar engine.fixed_hz and runs the optional reconfigure hook of the GameMod.
- * Setting the cvar engine.fixed_hz has the same effect.
+ * @behavior Accepts a valid rate, keeps the interpolation alpha, mirrors the rate into the cvar
+ * engine.tick_rate and runs the optional reconfigure hook of the GameMod. Setting the cvar
+ * engine.tick_rate has the same effect.
  * @invariant A refused rate returns MOTECH_ERR_INVALID and changes nothing.
  */
-int motech_engine_set_fixed_hz(MoTechEngine *engine, double hz);
+int motech_engine_set_tick_rate(MoTechEngine *engine, MoTechTickRate rate);
 /**
  * The simulation rate.
- * @behavior Returns the current fixed rate in hertz.
- * @invariant The value is from 1 to 1000.
+ * @behavior Returns the current exact rate.
+ * @invariant motech_tick_rate_valid is true for the result.
  */
-double motech_engine_fixed_hz(const MoTechEngine *engine);
+MoTechTickRate motech_engine_tick_rate(const MoTechEngine *engine);
 /**
  * Tells the booted GameMod that the content packs were swapped.
  * @behavior Runs the optional reload hook of the GameMod with the host table.
@@ -257,7 +275,7 @@ uint64_t motech_engine_rng_seed(const MoTechEngine *engine);
 /**
  * The fixed step.
  * @behavior Returns the length of one fixed tick in seconds.
- * @invariant The value is 1 divided by fixed_hz.
+ * @invariant The value is period_ns divided by ticks and by MOTECH_NS_PER_SECOND.
  */
 double motech_engine_fixed_dt(const MoTechEngine *engine);
 /**
@@ -272,5 +290,9 @@ double motech_engine_alpha(const MoTechEngine *engine);
  * @invariant The count never decreases.
  */
 uint64_t motech_engine_tick_count(const MoTechEngine *engine);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

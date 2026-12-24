@@ -6,14 +6,22 @@
 #include "motech/audio.h"
 #include "motech/engine.h"
 #include "motech/net.h"
+#include "motech/participant.h"
 #include "motech/physics.h"
 #include "motech/render.h"
+#include "motech/rollback.h"
 #include "motech/scene.h"
+#include "motech/session.h"
+#include "motech/sim.h"
 #include "motech/status.h"
 
 /**
  * @module Reusable E2E conformance and clean code checks that a GameMod links into its CTest suite.
  */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef void (*MoTechConformanceLogFn)(void *user, const char *line);
 
@@ -80,8 +88,9 @@ int motech_conformance_ui(MoTechConformance *report);
  */
 int motech_conformance_physics(MoTechConformance *report, const MoTechPhysicsApi *api);
 /**
- * Network plugin hook: complete table, session lifecycle, peer connect/disconnect,
- * typed channel send/poll, stats and refused invalid input.
+ * Network plugin hook on one endpoint: complete table, open and close, local address, clock, stats
+ * and refused invalid input. The link checks need two endpoints and live in
+ * motech_conformance_net_link.
  * @behavior Checks a Network plugin table.
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
  */
@@ -169,5 +178,103 @@ int motech_conformance_rng(MoTechConformance *report, MoTechEngine *engine);
  */
 int motech_conformance_run_all(MoTechConformance *report, MoTechEngine *engine,
                                const char *scratch_dir);
+
+/**
+ * The exact tick rate: valid bounds, equality across factors, tick start times without drift over
+ * 2^40 ticks, the size prefix check and, on a booted engine, live rate changes.
+ * @behavior Checks the tick rate and table functions and the rate of the engine.
+ * @invariant The rate of the engine is the same before and after the check.
+ */
+int motech_conformance_tick_rate(MoTechConformance *report, MoTechEngine *engine);
+
+/**
+ * Two endpoints of one backend, ready to open.
+ * @behavior Gives the host and client tables with their configs, the address the client joins and a
+ * callback that lets time pass, which waits for a socket backend and moves the clock of a loopback.
+ * @invariant wrong_config differs from client_config by its passphrase only. It is nullptr for a
+ * backend without encryption.
+ */
+typedef struct MoTechConformanceLink {
+    const MoTechNetApi *host;
+    const MoTechNetApi *client;
+    const MoTechNetConfig *host_config;
+    const MoTechNetConfig *client_config;
+    const MoTechNetConfig *wrong_config;
+    MoTechNetAddress address;
+    void (*elapse)(void *user, uint64_t elapsed_ns);
+    void *user;
+} MoTechConformanceLink;
+
+/**
+ * Network plugin hook on two endpoints: connect, the promise of each channel, payload limits,
+ * chunked messages of the full size, connectionless datagrams, end reasons and codes, receive
+ * times, peer stats and a refused wrong passphrase.
+ * @behavior Checks the link of a Network backend. An external backend runs it in its own suite.
+ * @invariant Both endpoints are closed when the check ends.
+ */
+int motech_conformance_net_link(MoTechConformance *report, const MoTechConformanceLink *link);
+/**
+ * Participants: the canonical command bytes, refused bytes, repeats, tick widening, shot view
+ * times, unique ids up to 64, swaps at a tick boundary, one fill per tick and the replay
+ * controller.
+ * @behavior Checks the participant module.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_participant(MoTechConformance *report);
+/**
+ * The simulation callbacks of a title for one tier. It runs `ticks` steps twice from one saved
+ * state and compares every hash, state and shared random record. A tier without world save compares
+ * the callbacks it has. The title calls it with its own tables and commands for its own CI.
+ * @behavior Checks that a title can run a sync tier.
+ * @invariant `cmds` holds `ticks` rows of MOTECH_PARTICIPANT_MAX commands. A world that can be
+ * saved is the same before and after the check.
+ */
+int motech_conformance_sim(MoTechConformance *report, const MoTechSimOps *ops, uint32_t tier,
+                           const MoTechMoveCmd *cmds, uint32_t ticks);
+/**
+ * The tick ring over a built in toy world: every tier, late and wrong commands, corrections, rewind
+ * with its cap, restore, a refused authority draw in the move step and no allocation after
+ * creation.
+ * @behavior Checks the rollback module.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_rollback(MoTechConformance *report);
+/**
+ * The session over the loopback backend: joins, every refusal, the participant map, bots, a clock
+ * that never falls, bundles, snapshots, a late join, the world log and malformed packets.
+ * @behavior Checks the session module.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_session(MoTechConformance *report);
+
+/**
+ * The shape of one netplay soak.
+ * @behavior Sets the tier, the rate, the length, the peers, the seats per peer, the bots and the
+ * link faults.
+ * @invariant peers times seats plus bots is at most MOTECH_PARTICIPANT_MAX.
+ */
+typedef struct MoTechConformanceSoak {
+    MoTechTickRate tick_rate;
+    MoTechNetLoopbackConfig link;
+    uint32_t tier; /* MoTechSimTier */
+    uint32_t ticks;
+    uint32_t peers;
+    uint32_t seats;
+    uint32_t bots;
+    uint32_t reserved;
+} MoTechConformanceSoak;
+
+/**
+ * Plays a whole toy match over the loopback backend and measures it: equal hashes on every machine,
+ * equal participant states after the last correction, no snapshot above one datagram and bytes per
+ * peer below the limit.
+ * @behavior Checks all three netplay layers together under one set of link faults.
+ * @invariant Equal settings give equal results. No system clock and no socket is used.
+ */
+int motech_conformance_netplay(MoTechConformance *report, const MoTechConformanceSoak *soak);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
