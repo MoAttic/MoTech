@@ -239,7 +239,7 @@ int motech_cvar_reset(MoTechCvarRegistry *r, const char *name) {
     if (e->pub.flags & MOTECH_CVAR_READONLY) {
         return MOTECH_ERR_READONLY;
     }
-    return assign(r, e, e->reset);
+    return motech_cvar_set_force(r, name, e->reset);
 }
 
 static Observer *find_observer(MoTechCvarRegistry *r, const char *name, MoTechCvarObserverFn fn,

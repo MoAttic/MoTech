@@ -148,6 +148,14 @@ static void test_validator(void) {
     CHECK_EQ(motech_cvar_set(reg, "r_limit", "9"), MOTECH_OK);
     CHECK_STR(cv->string, "9");
 
+    /* a default that the validator refuses is not restored */
+    motech_cvar_register(reg, "r_limit", "50", 0);
+    CHECK_EQ(motech_cvar_reset(reg, "r_limit"), MOTECH_ERR_INVALID);
+    CHECK_STR(cv->string, "9");
+    motech_cvar_register(reg, "r_limit", "5", 0);
+    CHECK_EQ(motech_cvar_reset(reg, "r_limit"), MOTECH_OK);
+    CHECK_STR(cv->string, "5");
+
     /* read only is reported before the validator runs */
     motech_cvar_register(reg, "r_limit", "5", MOTECH_CVAR_READONLY);
     int calls = lim.calls;

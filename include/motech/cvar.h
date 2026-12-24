@@ -107,8 +107,8 @@ int motech_cvar_set_validator(MoTechCvarRegistry *registry, const char *name,
 int motech_cvar_set_force(MoTechCvarRegistry *registry, const char *name, const char *value);
 /**
  * Resets a cvar.
- * @behavior Restores the default value of the cvar.
- * @invariant The default value is not changed.
+ * @behavior Restores the default value of the cvar. The validator still applies.
+ * @invariant The default value is not changed. A refused default leaves the value unchanged.
  */
 int motech_cvar_reset(MoTechCvarRegistry *registry, const char *name);
 /**

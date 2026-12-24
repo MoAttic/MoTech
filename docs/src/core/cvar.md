@@ -27,7 +27,7 @@ Console variables: named values with defaults, flags and change tracking.
 - `motech_cvar_set`: Stores the value and marks the cvar modified. A read only cvar is refused with MOTECH_ERR_READONLY and a value the validator refuses gives MOTECH_ERR_INVALID.
 - `motech_cvar_set_validator`: Makes every later set and forced set ask the validator first.
 - `motech_cvar_set_force`: Stores the value and marks the cvar modified. The validator still applies.
-- `motech_cvar_reset`: Restores the default value of the cvar.
+- `motech_cvar_reset`: Restores the default value of the cvar. The validator still applies.
 - `motech_cvar_clear_modified`: Sets the modified field of the cvar to 0.
 - `motech_cvar_count`: Returns the number of registered cvars.
 - `motech_cvar_each`: Calls the visitor once per cvar in registration order.
