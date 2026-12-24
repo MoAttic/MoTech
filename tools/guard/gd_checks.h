@@ -21,6 +21,9 @@ typedef struct GdStats {
 /** Checks the module graph, the includes and the CMake links against the declared modules. */
 void gd_check_graph(const GdCtx *ctx, GdVec *out);
 
+/** Checks that plugins see only public headers, build alone and are never named by the engine. */
+void gd_check_plugins(const GdCtx *ctx, GdVec *out);
+
 /** Checks the C23 bans, the OS isolation, the size bounds and the symbol rules. */
 void gd_check_c23(const GdCtx *ctx, GdVec *out);
 

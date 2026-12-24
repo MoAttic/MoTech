@@ -6,7 +6,7 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 2.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 3.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
@@ -18,7 +18,7 @@ Every table and config record that may grow starts with `MoTechTableHeader table
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.
 - Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
-- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 2.0 member)`, never `sizeof`.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 3.0 member)`, never `sizeof`.
 - A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
 - A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
 
@@ -30,7 +30,7 @@ The engine takes the rate in `MoTechEngineConfig.tick_rate`, changes it with `mo
 
 ## Kinds
 
-`MoTechPluginKind` names the plugin kinds: Pack, Renderer, Ui, Input, Audio, Net, Physics and GameMod. Kinds without a defined function table are opaque to the registry.
+`MoTechPluginKind` names the plugin kinds: Pack, Renderer, Ui, Input, Audio, Net, Physics, Animation and GameMod. Kinds without a defined function table are opaque to the registry.
 
 ## Plugin info
 
@@ -66,6 +66,8 @@ A GameMod MUST supply each of those six. Boot refuses a missing one with `MOTECH
 
 ## External plugins
 
-- Concrete backends for Renderer, Audio, Physics, and Net live outside MoTech as separate plugins implementing the subsystem C ABI headers.
+- Concrete backends implement the C ABI headers of their subsystem and stay outside the engine build.
+- The default plugins live in `plugins/<name>`: `jolt` for Physics and `ozz` for Animation. Each builds alone with `MOTECH_SOURCE_DIR` as its only input and includes only public headers, so the folder can move to a repository of its own. The guard enforces it, see [Guardrails](Guardrails).
+- `motech_conformance_physics` and `motech_conformance_animation` check any backend of those kinds.
 - A plugin MAY be absent. A game MUST query `motech_plugin_find` before using an optional plugin.
 - A Net backend outside the process MUST encrypt. See [Netplay](Netplay).

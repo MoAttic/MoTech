@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "motech/animation.h"
 #include "motech/audio.h"
 #include "motech/engine.h"
 #include "motech/net.h"
@@ -82,11 +83,21 @@ int motech_conformance_input(MoTechConformance *report);
  */
 int motech_conformance_ui(MoTechConformance *report);
 /**
- * Physics plugin hook: complete table, impulse, raycast and deterministic stepping.
- * @behavior Checks a Physics plugin table.
+ * Physics plugin hook: complete table, refused settings and bodies, impulse, raycast, overlap,
+ * ragdolls and equal steps. With SAVE_STATE it also rolls back across a death and a removed body,
+ * with LEVEL_MESH it drops a body on a floor and with POSE_DRIVE it pulls a joint to a pose.
+ * @behavior Checks a Physics plugin table in worlds of its own.
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
  */
 int motech_conformance_physics(MoTechConformance *report, const MoTechPhysicsApi *api);
+/**
+ * Animation plugin hook: complete table, refused content, sampling between keys, blending with
+ * joint weights and an additive layer, model matrices and results that do not depend on earlier
+ * calls. With IK it also reaches a target with two bones and aims a joint.
+ * @behavior Checks an Animation plugin table.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_animation(MoTechConformance *report, const MoTechAnimationApi *api);
 /**
  * Network plugin hook on one endpoint: complete table, open and close, local address, clock, stats
  * and refused invalid input. The link checks need two endpoints and live in
@@ -170,7 +181,7 @@ int motech_conformance_shared_random(MoTechConformance *report);
 int motech_conformance_rng(MoTechConformance *report, MoTechEngine *engine);
 
 /**
- * Runs everything. Physics, Renderer and Audio run when the engine holds that
+ * Runs everything. Physics, Animation, Renderer and Audio run when the engine holds that
  * plugin. Renderer and Audio fall back to the built in software reference, so
  * they never count as skipped. Scene always runs the software reference.
  * @behavior Runs every check in one report.

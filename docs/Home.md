@@ -23,18 +23,22 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - motech
   - [sim](include/motech/sim.md): sim, 4 functions, 10 types
   - [status](include/motech/status.md): contracts, 1 functions, 1 types
-  - [vec3](include/motech/vec3.md): contracts, 8 functions, 1 types
+  - [vec3](include/motech/vec3.md): contracts, 15 functions, 3 types
 
 ### src
 
+- animation
+  - [animation](src/animation/animation.md): animation, 5 functions, 12 types
 - audio
   - [audio](src/audio/audio.md): audio, 7 functions, 5 types
 - core
   - [config](src/core/config.md): core, 18 functions, 1 types
-  - [conformance](src/core/conformance.md): conformance, 24 functions, 3 types
+  - [conformance](src/core/conformance.md): conformance, 25 functions, 3 types
+  - [conformance_animation](src/core/conformance_animation.md): conformance, 0 functions, 0 types
   - [conformance_net](src/core/conformance_net.md): conformance, 0 functions, 0 types
   - [conformance_netplay](src/core/conformance_netplay.md): conformance, 0 functions, 0 types
   - [conformance_participant](src/core/conformance_participant.md): conformance, 0 functions, 0 types
+  - [conformance_physics](src/core/conformance_physics.md): conformance, 0 functions, 0 types
   - [conformance_rng](src/core/conformance_rng.md): conformance, 0 functions, 0 types
   - [conformance_rollback](src/core/conformance_rollback.md): conformance, 0 functions, 0 types
   - [conformance_session](src/core/conformance_session.md): conformance, 0 functions, 0 types
@@ -54,7 +58,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - input
   - [input](src/input/input.md): input, 18 functions, 6 types
 - interp
-  - [interp](src/interp/interp.md): interp, 11 functions, 3 types
+  - [interp](src/interp/interp.md): interp, 13 functions, 3 types
 - look
   - [look](src/look/look.md): look, 5 functions, 5 types
 - net
@@ -71,7 +75,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [participant](src/participant/participant.md): participant, 14 functions, 8 types
   - [replay](src/participant/replay.md): participant, 0 functions, 0 types
 - physics
-  - [physics](src/physics/physics.md): physics, 2 functions, 7 types
+  - [physics](src/physics/physics.md): physics, 8 functions, 17 types
 - pointer
   - [pointer](src/pointer/pointer.md): pointer, 4 functions, 10 types
 - prompt

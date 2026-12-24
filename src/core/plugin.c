@@ -132,6 +132,8 @@ const char *motech_plugin_kind_name(uint32_t kind) {
         return "net";
     case MOTECH_PLUGIN_PHYSICS:
         return "physics";
+    case MOTECH_PLUGIN_ANIMATION:
+        return "animation";
     case MOTECH_PLUGIN_GAMEMOD:
         return "gamemod";
     default:

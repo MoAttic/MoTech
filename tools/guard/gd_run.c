@@ -3,6 +3,7 @@
 
 void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
     gd_check_graph(ctx, out);
+    gd_check_plugins(ctx, out);
     gd_check_c23(ctx, out);
     gd_check_docblocks(ctx, out);
     gd_check_docs(ctx, out);

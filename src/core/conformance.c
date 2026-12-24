@@ -341,47 +341,6 @@ int motech_conformance_ui(MoTechConformance *r) {
     return motech_toy_verdict(r);
 }
 
-int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api) {
-    EXPECT(r, api != nullptr);
-    if (!api) {
-        return motech_toy_verdict(r);
-    }
-    EXPECT(r, api->set_gravity && api->step && api->body_create && api->body_destroy);
-    EXPECT(r, api->body_state && api->body_impulse && api->raycast);
-    EXPECT(r, api->ragdoll_create && api->ragdoll_destroy && api->ragdoll_bone);
-    if (!(api->set_gravity && api->step && api->body_create && api->body_destroy &&
-          api->body_state && api->body_impulse && api->raycast)) {
-        return motech_toy_verdict(r);
-    }
-    api->set_gravity(api->self, motech_vec3(0, 0, 0));
-    MoTechBodyDesc desc = {MOTECH_SHAPE_SPHERE, {0.5f, 0, 0}, {0, 0, 0}, 2.0f};
-    MoTechBodyId a = api->body_create(api->self, &desc);
-    MoTechBodyId b = api->body_create(api->self, &desc);
-    EXPECT(r, a != 0 && b != 0 && a != b);
-
-    MoTechRayHit hit;
-    EXPECT(r, api->raycast(api->self, motech_vec3(-10, 0, 0), motech_vec3(1, 0, 0), 50, &hit) == 1);
-    EXPECT(r, api->raycast(api->self, motech_vec3(-10, 5, 0), motech_vec3(1, 0, 0), 50, &hit) == 0);
-
-    /* impulse changes velocity by impulse over mass, identical bodies stay identical */
-    EXPECT(r, api->body_impulse(api->self, a, motech_vec3(4, 0, 0)) == MOTECH_OK);
-    EXPECT(r, api->body_impulse(api->self, b, motech_vec3(4, 0, 0)) == MOTECH_OK);
-    MoTechBodyState sa, sb;
-    EXPECT(r, api->body_state(api->self, a, &sa) == MOTECH_OK);
-    EXPECT(r, near_eq(sa.velocity.x, 2.0f, 1e-5f));
-    for (int i = 0; i < 8; i++) {
-        api->step(api->self, 1.0 / 64.0);
-    }
-    EXPECT(r, api->body_state(api->self, a, &sa) == MOTECH_OK);
-    EXPECT(r, api->body_state(api->self, b, &sb) == MOTECH_OK);
-    EXPECT(r, sa.position.x == sb.position.x && sa.velocity.x == sb.velocity.x);
-    EXPECT(r, near_eq(sa.position.x, 2.0f * 8.0f / 64.0f, 1e-5f));
-    EXPECT(r, api->body_destroy(api->self, a) == MOTECH_OK);
-    EXPECT(r, api->body_destroy(api->self, b) == MOTECH_OK);
-    EXPECT(r, api->body_state(api->self, a, &sa) != MOTECH_OK);
-    return motech_toy_verdict(r);
-}
-
 /* Renderer. */
 
 constexpr uint32_t RENDER_SIZE = 32;
@@ -949,6 +908,14 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
         engine ? motech_plugin_find(motech_engine_plugins(engine), MOTECH_PLUGIN_PHYSICS) : nullptr;
     if (phys) {
         (void)motech_conformance_physics(r, (const MoTechPhysicsApi *)phys->api);
+    } else {
+        r->skipped++;
+    }
+    const MoTechPluginInfo *anim =
+        engine ? motech_plugin_find(motech_engine_plugins(engine), MOTECH_PLUGIN_ANIMATION)
+               : nullptr;
+    if (anim) {
+        (void)motech_conformance_animation(r, (const MoTechAnimationApi *)anim->api);
     } else {
         r->skipped++;
     }

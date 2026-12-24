@@ -3,8 +3,40 @@
 #include "ref_physics.h"
 
 static MoTechBodyDesc sphere(float x, float y, float z, float radius, float mass) {
-    MoTechBodyDesc d = {MOTECH_SHAPE_SPHERE, {radius, 0, 0}, {x, y, z}, mass};
-    return d;
+    return (MoTechBodyDesc){.shape = MOTECH_SHAPE_SPHERE,
+                            .motion = mass > 0.0f ? MOTECH_MOTION_FREE : MOTECH_MOTION_FIXED,
+                            .size = {radius, 0, 0},
+                            .position = {x, y, z},
+                            .rotation = {0, 0, 0, 1},
+                            .mass = mass,
+                            .group = 1,
+                            .mask = 1};
+}
+
+static MoTechPhysicsConfig config(void) {
+    return (MoTechPhysicsConfig){.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                 .tick_rate = {4, MOTECH_NS_PER_SECOND},
+                                 .gravity = {0, -10, 0},
+                                 .max_bodies = 32,
+                                 .max_ragdolls = 2,
+                                 .max_speed = 100,
+                                 .max_spin = 25,
+                                 .max_kick = 15,
+                                 .rest_speed = 0.05f,
+                                 .rest_seconds = 0.5f,
+                                 .state_bytes = 1 << 20};
+}
+
+static MoTechRagdollJoint bone(const char *name, int32_t parent, MoTechBodyDesc body) {
+    return (MoTechRagdollJoint){.bone = name,
+                                .parent = parent,
+                                .kind = MOTECH_JOINT_BALL,
+                                .body = body,
+                                .parent_frame = {{0, 0.5f, 0}, {0, 0, 0, 1}},
+                                .child_frame = {{0, -0.5f, 0}, {0, 0, 0, 1}},
+                                .swing = 1,
+                                .twist_min = -1,
+                                .twist_max = 1};
 }
 
 static void test_vec3(void) {
@@ -19,209 +51,273 @@ static void test_vec3(void) {
     CHECK_NEAR(motech_vec3_dot(a, motech_vec3(1, 1, 1)), 7.0, 1e-6);
 }
 
+static void test_quat(void) {
+    const float half = 0.70710678f;
+    MoTechQuat quarter = motech_quat(0, half, 0, half); /* a quarter turn around y */
+    MoTechVec3 v = motech_quat_rotate(quarter, motech_vec3(1, 0, 0));
+    CHECK_NEAR(v.x, 0.0, 1e-6);
+    CHECK_NEAR(v.z, -1.0, 1e-6);
+    MoTechQuat whole = motech_quat_mul(quarter, quarter);
+    v = motech_quat_rotate(whole, motech_vec3(1, 0, 0));
+    CHECK_NEAR(v.x, -1.0, 1e-6);
+    MoTechQuat none = motech_quat_mul(quarter, motech_quat_inverse(quarter));
+    CHECK_NEAR(none.w, 1.0, 1e-6);
+    /* a * b turns by b first */
+    MoTechQuat lift = motech_quat(0, 0, half, half);
+    MoTechVec3 one = motech_quat_rotate(motech_quat_mul(lift, quarter), motech_vec3(1, 0, 0));
+    MoTechVec3 two = motech_quat_rotate(lift, motech_quat_rotate(quarter, motech_vec3(1, 0, 0)));
+    CHECK_NEAR(motech_vec3_length(motech_vec3_sub(one, two)), 0.0, 1e-6);
+    CHECK_NEAR(motech_quat_normalize(motech_quat(0, 0, 0, 4)).w, 1.0, 1e-6);
+    CHECK_EQ(motech_quat_normalize(motech_quat(0, 0, 0, 0)).w, 0.0f);
+    CHECK_EQ(motech_quat_normalize(motech_quat(NAN, 0, 0, 1)).w, 0.0f);
+}
+
+static void test_body_validate(void) {
+    MoTechBodyDesc ok = sphere(0, 0, 0, 1, 1);
+    CHECK_EQ(motech_body_validate(&ok), MOTECH_OK);
+    CHECK_EQ(motech_body_validate(nullptr), MOTECH_ERR_INVALID);
+    MoTechBodyDesc zero = {0};
+    CHECK_EQ(motech_body_validate(&zero), MOTECH_ERR_INVALID); /* nothing has a default */
+    MoTechBodyDesc b = ok;
+    b.mass = 0;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID);
+    b.motion = MOTECH_MOTION_MOVED;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_OK);
+    b.mass = 1;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID);
+    b = ok;
+    b.position.y = NAN;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID);
+    b = ok;
+    b.rotation.w = 2;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID);
+    b = ok;
+    b.bounce = 1.5f;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID);
+    b = ok;
+    b.shape = MOTECH_SHAPE_CAPSULE;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID); /* no height */
+    b.size.y = 1;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_OK);
+    b.shape = MOTECH_SHAPE_BOX;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID); /* no depth */
+    b = ok;
+    b.mesh = 3;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID); /* a mesh on a sphere */
+    b.shape = MOTECH_SHAPE_MESH;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID); /* a mesh never moves */
+    b.motion = MOTECH_MOTION_FIXED;
+    b.mass = 0;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_OK);
+}
+
+static void test_mesh_validate(void) {
+    MoTechVec3 corners[] = {{0, 0, 0}, {1, 0, 0}, {0, 0, 1}};
+    uint32_t indices[] = {0, 2, 1};
+    uint16_t surfaces[] = {4};
+    MoTechLevelMesh mesh = {corners, indices, surfaces, 3, 1};
+    CHECK_EQ(motech_level_mesh_validate(&mesh), MOTECH_OK);
+    CHECK_EQ(motech_level_mesh_validate(nullptr), MOTECH_ERR_INVALID);
+    indices[1] = 3;
+    CHECK_EQ(motech_level_mesh_validate(&mesh), MOTECH_ERR_INVALID);
+    indices[1] = 2;
+    corners[2].x = INFINITY;
+    CHECK_EQ(motech_level_mesh_validate(&mesh), MOTECH_ERR_INVALID);
+    corners[2].x = 0;
+    mesh.surfaces = nullptr;
+    CHECK_EQ(motech_level_mesh_validate(&mesh), MOTECH_ERR_INVALID);
+}
+
+static int validate(MoTechRagdollJoint *joints, size_t count) {
+    MoTechRagdollDesc desc = {joints, count};
+    return motech_ragdoll_validate(&desc);
+}
+
 static void test_ragdoll_validate(void) {
     MoTechBodyDesc b = sphere(0, 0, 0, 1, 1);
-    MoTechRagdollJoint ok[] = {{"hips", -1, b}, {"spine", 0, b}, {"head", 1, b}, {"arm", 1, b}};
-    MoTechRagdollDesc d = {ok, 4};
-    CHECK_EQ(motech_ragdoll_validate(&d), MOTECH_OK);
-
+    MoTechRagdollJoint ok[] = {bone("hips", -1, b), bone("spine", 0, b), bone("head", 1, b),
+                               bone("arm", 1, b)};
+    CHECK_EQ(validate(ok, 4), MOTECH_OK);
     CHECK_EQ(motech_ragdoll_validate(nullptr), MOTECH_ERR_INVALID);
-    MoTechRagdollDesc empty = {ok, 0};
-    CHECK_EQ(motech_ragdoll_validate(&empty), MOTECH_ERR_INVALID);
-    MoTechRagdollDesc nojoints = {nullptr, 2};
-    CHECK_EQ(motech_ragdoll_validate(&nojoints), MOTECH_ERR_INVALID);
+    CHECK_EQ(validate(ok, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(validate(nullptr, 2), MOTECH_ERR_INVALID);
 
-    MoTechRagdollJoint dup[] = {{"hips", -1, b}, {"hips", 0, b}};
-    MoTechRagdollDesc dd = {dup, 2};
-    CHECK_EQ(motech_ragdoll_validate(&dd), MOTECH_ERR_EXISTS);
+    MoTechRagdollJoint dup[] = {bone("hips", -1, b), bone("hips", 0, b)};
+    CHECK_EQ(validate(dup, 2), MOTECH_ERR_EXISTS);
+    MoTechRagdollJoint forward[] = {bone("a", -1, b), bone("b", 2, b), bone("c", 0, b)};
+    CHECK_EQ(validate(forward, 3), MOTECH_ERR_INVALID); /* parent after child */
+    MoTechRagdollJoint selfp[] = {bone("a", -1, b), bone("b", 1, b)};
+    CHECK_EQ(validate(selfp, 2), MOTECH_ERR_INVALID);
+    MoTechRagdollJoint two_roots[] = {bone("a", -1, b), bone("b", -1, b)};
+    CHECK_EQ(validate(two_roots, 2), MOTECH_ERR_INVALID);
+    MoTechRagdollJoint rooted[] = {bone("a", 0, b)};
+    CHECK_EQ(validate(rooted, 1), MOTECH_ERR_INVALID);
+    MoTechRagdollJoint noname[] = {bone("", -1, b)};
+    CHECK_EQ(validate(noname, 1), MOTECH_ERR_INVALID);
+    MoTechRagdollJoint longname[] = {bone("a name that is far too long to fit", -1, b)};
+    CHECK_EQ(validate(longname, 1), MOTECH_ERR_INVALID);
+    MoTechRagdollJoint low[] = {bone("a", -2, b)};
+    CHECK_EQ(validate(low, 1), MOTECH_ERR_INVALID);
 
-    MoTechRagdollJoint forward[] = {{"a", -1, b}, {"b", 2, b}, {"c", 0, b}};
-    MoTechRagdollDesc fd = {forward, 3};
-    CHECK_EQ(motech_ragdoll_validate(&fd), MOTECH_ERR_INVALID); /* parent after child */
-
-    MoTechRagdollJoint selfp[] = {{"a", -1, b}, {"b", 1, b}};
-    MoTechRagdollDesc sd = {selfp, 2};
-    CHECK_EQ(motech_ragdoll_validate(&sd), MOTECH_ERR_INVALID);
-
-    MoTechRagdollJoint two_roots[] = {{"a", -1, b}, {"b", -1, b}};
-    MoTechRagdollDesc td = {two_roots, 2};
-    CHECK_EQ(motech_ragdoll_validate(&td), MOTECH_ERR_INVALID);
-
-    MoTechRagdollJoint rooted[] = {{"a", 0, b}};
-    MoTechRagdollDesc rd = {rooted, 1};
-    CHECK_EQ(motech_ragdoll_validate(&rd), MOTECH_ERR_INVALID);
-
-    MoTechRagdollJoint noname[] = {{"", -1, b}};
-    MoTechRagdollDesc nd = {noname, 1};
-    CHECK_EQ(motech_ragdoll_validate(&nd), MOTECH_ERR_INVALID);
-
-    MoTechRagdollJoint low[] = {{"a", -2, b}};
-    MoTechRagdollDesc ld = {low, 1};
-    CHECK_EQ(motech_ragdoll_validate(&ld), MOTECH_ERR_INVALID);
+    /* joints and limbs */
+    ok[1].kind = 0;
+    CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID);
+    ok[1].kind = MOTECH_JOINT_HINGE;
+    CHECK_EQ(validate(ok, 4), MOTECH_OK);
+    ok[1].twist_min = 0.5f; /* the limits hold the angle 0 */
+    CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID);
+    ok[1].twist_min = -1;
+    ok[1].parent_frame.rotation.w = 0;
+    CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID);
+    ok[1].parent_frame.rotation.w = 1;
+    ok[2].body.velocity = motech_vec3(0, MOTECH_RAGDOLL_ENTRY_SPEED, 0);
+    CHECK_EQ(validate(ok, 4), MOTECH_OK);
+    ok[2].body.velocity.y += 1;
+    CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID); /* too fast to start */
+    ok[2].body = sphere(0, 0, 0, 1, 0);
+    CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID); /* a limb is free */
 
     static MoTechRagdollJoint many[MOTECH_RAGDOLL_MAX_JOINTS + 1];
     static char names[MOTECH_RAGDOLL_MAX_JOINTS + 1][8];
     for (size_t i = 0; i < MOTECH_RAGDOLL_MAX_JOINTS + 1; i++) {
         (void)snprintf(names[i], sizeof(names[i]), "j%zu", i);
-        many[i].bone = names[i];
-        many[i].parent = i ? 0 : -1;
-        many[i].body = b;
+        many[i] = bone(names[i], i ? 0 : -1, b);
     }
-    MoTechRagdollDesc full = {many, MOTECH_RAGDOLL_MAX_JOINTS};
-    CHECK_EQ(motech_ragdoll_validate(&full), MOTECH_OK);
-    MoTechRagdollDesc over = {many, MOTECH_RAGDOLL_MAX_JOINTS + 1};
-    CHECK_EQ(motech_ragdoll_validate(&over), MOTECH_ERR_INVALID);
+    CHECK_EQ(validate(many, MOTECH_RAGDOLL_MAX_JOINTS), MOTECH_OK);
+    CHECK_EQ(validate(many, MOTECH_RAGDOLL_MAX_JOINTS + 1), MOTECH_ERR_INVALID);
+}
+
+static void test_drive_validate(void) {
+    MoTechQuat targets[] = {{0, 0, 0, 1}, {0, 0, 0, 1}};
+    float strengths[] = {0, 1};
+    MoTechRagdollDrive drive = {targets, strengths, 2, 8, 1, 100};
+    CHECK_EQ(motech_ragdoll_drive_validate(&drive, 2), MOTECH_OK);
+    CHECK_EQ(motech_ragdoll_drive_validate(&drive, 3), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ragdoll_drive_validate(nullptr, 2), MOTECH_ERR_INVALID);
+    strengths[1] = 1.5f;
+    CHECK_EQ(motech_ragdoll_drive_validate(&drive, 2), MOTECH_ERR_INVALID);
+    strengths[1] = 1;
+    targets[1].w = 0;
+    CHECK_EQ(motech_ragdoll_drive_validate(&drive, 2), MOTECH_ERR_INVALID);
+    targets[1].w = 1;
+    drive.max_torque = 0;
+    CHECK_EQ(motech_ragdoll_drive_validate(&drive, 2), MOTECH_ERR_INVALID);
+}
+
+static void test_enter(void) {
+    MoTechBodyDesc b = sphere(9, 9, 9, 1, 1);
+    MoTechRagdollJoint joints[] = {bone("hips", -1, b), bone("head", 0, b)};
+    MoTechPose from[] = {{{0, 0, 0}, {0, 0, 0, 1}}, {{0, 1, 0}, {0, 0, 0, 1}}};
+    /* the hips move 2 units per second, the head 40, and the head turns by 0.2 radians */
+    const float turn = 0.09983342f;
+    MoTechPose to[] = {{{0.5f, 0, 0}, {0, 0, 0, 1}}, {{10, 1, 0}, {0, 0, -turn, -0.99500417f}}};
+    MoTechRagdollEntry entry = {from, to, 2, {4, MOTECH_NS_PER_SECOND}, 25};
+    CHECK_EQ(motech_ragdoll_enter(&entry, joints, 2), MOTECH_OK);
+    CHECK_NEAR(joints[0].body.position.x, 0.5, 1e-6);
+    CHECK_NEAR(joints[0].body.velocity.x, 2.0, 1e-5);
+    CHECK_NEAR(joints[1].body.velocity.x, MOTECH_RAGDOLL_ENTRY_SPEED, 1e-4);
+    CHECK_NEAR(joints[1].body.spin.z, 2.0 * 4.0 * (double)turn, 1e-5); /* the short way round */
+    CHECK_EQ(validate(joints, 2), MOTECH_OK);
+    entry.max_spin = 0.25f;
+    CHECK_EQ(motech_ragdoll_enter(&entry, joints, 2), MOTECH_OK);
+    CHECK_NEAR(joints[1].body.spin.z, 0.25, 1e-6);
+
+    joints[0].body.velocity.x = 7;
+    CHECK_EQ(motech_ragdoll_enter(&entry, joints, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ragdoll_enter(nullptr, joints, 2), MOTECH_ERR_INVALID);
+    to[1].rotation.w = NAN;
+    CHECK_EQ(motech_ragdoll_enter(&entry, joints, 2), MOTECH_ERR_INVALID);
+    CHECK_EQ(joints[0].body.velocity.x, 7.0f); /* a refusal writes nothing */
+}
+
+static void test_table(void) {
+    CHECK_EQ(motech_physics_api_check(nullptr), MOTECH_ERR_INVALID);
+    MoTechPhysicsApi api = *ref_physics_api();
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_OK);
+    api.step = nullptr;
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+    api = *ref_physics_api();
+    api.capabilities |= MOTECH_PHYSICS_CAP_LEVEL_MESH; /* a promise without its slots */
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+    api = *ref_physics_api();
+    api.capabilities = 0; /* slots without their promise */
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+    api = *ref_physics_api();
+    api.capabilities |= 1u << 9;
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+    api = *ref_physics_api();
+    api.table.abi_version = 2u << 16; /* the old major is refused */
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_VERSION);
+    api = *ref_physics_api();
+    api.table.struct_size -= 8;
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+
+    MoTechPhysicsConfig c = config();
+    CHECK_EQ(motech_physics_config_check(&c), MOTECH_OK);
+    c.max_speed = 1; /* below the entry speed of a ragdoll */
+    CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
+    c = config();
+    c.tick_rate.ticks = 0;
+    CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
+    c = config();
+    c.max_bodies = 0;
+    CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
 }
 
 static void test_world(void) {
-    RefWorld *w = ref_physics_create();
-    MoTechPhysicsApi api;
-    ref_physics_api(w, &api);
-
-    /* bodies, gravity and determinism */
+    const MoTechPhysicsApi *api = ref_physics_api();
+    MoTechPhysicsConfig c = config();
+    MoTechPhysicsWorld *w = nullptr;
+    CHECK_EQ(api->world_create(api->self, &c, &w), MOTECH_OK);
     MoTechBodyDesc d = sphere(0, 10, 0, 1, 2);
-    MoTechBodyId id = api.body_create(api.self, &d);
-    CHECK(id != 0);
-    MoTechBodyDesc fixed = sphere(5, 0, 0, 1, 0);
-    MoTechBodyId wall = api.body_create(api.self, &fixed);
-    CHECK(wall != 0 && wall != id);
-    MoTechBodyDesc box = {MOTECH_SHAPE_BOX, {1, 1, 1}, {0, 0, 0}, 1};
-    CHECK_EQ(api.body_create(api.self, &box), 0u); /* unsupported shape */
-    MoTechBodyDesc flat = sphere(0, 0, 0, 0, 1);
-    CHECK_EQ(api.body_create(api.self, &flat), 0u);
-    CHECK_EQ(api.body_create(api.self, nullptr), 0u);
-
-    api.set_gravity(api.self, motech_vec3(0, -10, 0));
+    MoTechBodyId id = 0;
+    CHECK_EQ(api->body_create(w, &d, &id), MOTECH_OK);
+    MoTechBodyDesc box = sphere(0, 0, 0, 1, 1);
+    box.shape = MOTECH_SHAPE_BOX;
+    box.size = motech_vec3(1, 1, 1);
+    MoTechBodyId none = 0;
+    CHECK_EQ(api->body_create(w, &box, &none), MOTECH_ERR_UNSUPPORTED);
+    CHECK_EQ(none, 0u);
     for (int i = 0; i < 4; i++) {
-        api.step(api.self, 0.25);
+        CHECK_EQ(api->step(w), MOTECH_OK);
     }
     MoTechBodyState st;
-    CHECK_EQ(api.body_state(api.self, id, &st), MOTECH_OK);
+    CHECK_EQ(api->body_state(w, id, &st), MOTECH_OK);
     CHECK_NEAR(st.velocity.y, -10.0, 1e-5);
     /* semi implicit Euler: y = 10 - 10 * 0.25^2 * (1+2+3+4) */
     CHECK_NEAR(st.position.y, 10.0 - 10.0 * 0.0625 * 10.0, 1e-4);
-    CHECK_EQ(api.body_state(api.self, wall, &st), MOTECH_OK);
-    CHECK_NEAR(st.position.y, 0.0, 1e-9); /* static bodies stay */
+    st.position = motech_vec3(0, 0, 5);
+    st.velocity = motech_vec3(0, 0, 0);
+    CHECK_EQ(api->body_set_state(w, id, &st), MOTECH_OK);
 
-    /* the same inputs give the same state on a second world */
-    RefWorld *w2 = ref_physics_create();
-    MoTechPhysicsApi api2;
-    ref_physics_api(w2, &api2);
-    MoTechBodyId id2 = api2.body_create(api2.self, &d);
-    api2.set_gravity(api2.self, motech_vec3(0, -10, 0));
-    for (int i = 0; i < 4; i++) {
-        api2.step(api2.self, 0.25);
-    }
-    MoTechBodyState s1, s2;
-    api.body_state(api.self, id, &s1);
-    api2.body_state(api2.self, id2, &s2);
-    CHECK(s1.position.x == s2.position.x && s1.position.y == s2.position.y &&
-          s1.position.z == s2.position.z);
-    CHECK(s1.velocity.x == s2.velocity.x && s1.velocity.y == s2.velocity.y &&
-          s1.velocity.z == s2.velocity.z);
-    ref_physics_destroy(w2);
-
-    /* impulses change velocity by impulse over mass, static bodies ignore them */
-    api.set_gravity(api.self, motech_vec3(0, 0, 0));
-    api.body_state(api.self, id, &s1);
-    CHECK_EQ(api.body_impulse(api.self, id, motech_vec3(4, 0, 0)), MOTECH_OK);
-    api.body_state(api.self, id, &s2);
-    CHECK_NEAR(s2.velocity.x - s1.velocity.x, 2.0, 1e-6);
-    CHECK_EQ(api.body_impulse(api.self, wall, motech_vec3(100, 0, 0)), MOTECH_OK);
-    api.body_state(api.self, wall, &s2);
-    CHECK_NEAR(s2.velocity.x, 0.0, 1e-9);
-
-    /* raycast: nearest hit, distance limit, misses */
+    /* the direction is normalized, and a push acts at the point of the hit */
+    MoTechRay ray = {{0, 0, 0}, {0, 0, 9}, 50, 1};
     MoTechRayHit hit;
-    memset(&hit, 0, sizeof(hit));
-    CHECK_EQ(api.raycast(api.self, motech_vec3(0, 0, 0), motech_vec3(1, 0, 0), 100, &hit), 1);
-    CHECK_EQ(hit.body, wall);
+    CHECK_EQ(motech_physics_hit_impulse(api, w, &ray, 8, &hit), 1);
+    CHECK_EQ(hit.body, id);
     CHECK_NEAR(hit.distance, 4.0, 1e-5);
-    CHECK_NEAR(hit.point.x, 4.0, 1e-5);
-    CHECK_EQ(hit.ragdoll, 0u);
-    CHECK_EQ(hit.joint, -1);
-    CHECK_EQ(api.raycast(api.self, motech_vec3(0, 0, 0), motech_vec3(1, 0, 0), 3, &hit), 0);
-    CHECK_EQ(api.raycast(api.self, motech_vec3(0, 0, 0), motech_vec3(-1, 0, 0), 100, &hit), 0);
-    CHECK_EQ(api.raycast(api.self, motech_vec3(0, 0, 9), motech_vec3(1, 0, 0), 100, &hit), 0);
-
-    /* destroy */
-    CHECK_EQ(api.body_destroy(api.self, wall), MOTECH_OK);
-    CHECK_EQ(api.body_destroy(api.self, wall), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(api.body_state(api.self, wall, &st), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(api.body_impulse(api.self, 9999, motech_vec3(1, 0, 0)), MOTECH_ERR_NOT_FOUND);
-    ref_physics_destroy(w);
-}
-
-static void test_ragdoll_and_hit(void) {
-    RefWorld *w = ref_physics_create();
-    MoTechPhysicsApi api;
-    ref_physics_api(w, &api);
-    MoTechRagdollJoint joints[] = {
-        {"hips", -1, sphere(0, 0, 0, 0.5f, 10)},
-        {"torso", 0, sphere(0, 1, 0, 0.5f, 8)},
-        {"head", 1, sphere(0, 2, 0, 0.3f, 4)},
-    };
-    MoTechRagdollDesc desc = {joints, 3};
-    MoTechRagdollId rag = api.ragdoll_create(api.self, &desc);
-    CHECK(rag != 0);
-    MoTechBodyId hips = api.ragdoll_bone(api.self, rag, "hips");
-    MoTechBodyId head = api.ragdoll_bone(api.self, rag, "head");
-    CHECK(hips != 0 && head != 0 && hips != head);
-    CHECK_EQ(api.ragdoll_bone(api.self, rag, "tail"), 0u);
-    CHECK_EQ(api.ragdoll_bone(api.self, 77, "hips"), 0u);
-
-    /* a ray from the side hits the head bone and reports the skeleton joint */
-    MoTechRayHit hit;
-    int rc =
-        motech_physics_hit_impulse(&api, motech_vec3(-10, 2, 0), motech_vec3(2, 0, 0), 50, 8, &hit);
-    CHECK_EQ(rc, 1);
-    CHECK_EQ(hit.body, head);
-    CHECK_EQ(hit.ragdoll, rag);
-    CHECK_EQ(hit.joint, 2);
-    MoTechBodyState st;
-    api.body_state(api.self, head, &st);
-    CHECK_NEAR(st.velocity.x, 2.0, 1e-5); /* 8 units along +x over mass 4, direction normalized */
-    CHECK_NEAR(st.velocity.y, 0.0, 1e-6);
-    api.body_state(api.self, hips, &st);
-    CHECK_NEAR(st.velocity.x, 0.0, 1e-9); /* other bones untouched */
-
-    /* the hit body moves on the next step and the others do not */
-    api.step(api.self, 0.5);
-    api.body_state(api.self, head, &st);
-    CHECK_NEAR(st.position.x, 1.0, 1e-5);
-    api.body_state(api.self, hips, &st);
-    CHECK_NEAR(st.position.x, 0.0, 1e-9);
-
-    /* misses and bad input */
-    CHECK_EQ(motech_physics_hit_impulse(&api, motech_vec3(-10, 50, 0), motech_vec3(1, 0, 0), 50, 8,
-                                        nullptr),
-             0);
-    CHECK_EQ(motech_physics_hit_impulse(&api, motech_vec3(-10, 2, 0), motech_vec3(0, 0, 0), 50, 8,
-                                        nullptr),
-             MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_physics_hit_impulse(nullptr, motech_vec3(0, 0, 0), motech_vec3(1, 0, 0), 5, 1,
-                                        nullptr),
-             MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_physics_hit_impulse(&api, motech_vec3(-10, 1, 0), motech_vec3(1, 0, 0), 50, 8,
-                                        nullptr),
-             1); /* hit without a result struct */
-
-    /* invalid skeletons are refused, destroy frees every bone */
-    MoTechRagdollJoint bad[] = {{"a", 0, sphere(0, 0, 0, 1, 1)}};
-    MoTechRagdollDesc bd = {bad, 1};
-    CHECK_EQ(api.ragdoll_create(api.self, &bd), 0u);
-    CHECK_EQ(api.ragdoll_destroy(api.self, rag), MOTECH_OK);
-    CHECK_EQ(api.ragdoll_destroy(api.self, rag), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(api.body_state(api.self, head, &st), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(api.ragdoll_bone(api.self, rag, "head"), 0u);
-    ref_physics_destroy(w);
+    CHECK_EQ(api->body_state(w, id, &st), MOTECH_OK);
+    CHECK_NEAR(st.velocity.z, 4.0, 1e-5);
+    CHECK_EQ(motech_physics_hit_impulse(api, w, &ray, 8, nullptr), 1);
+    ray.mask = 2;
+    CHECK_EQ(motech_physics_hit_impulse(api, w, &ray, 8, &hit), 0);
+    ray.direction = motech_vec3(0, 0, 0);
+    CHECK_EQ(motech_physics_hit_impulse(api, w, &ray, 8, &hit), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_physics_hit_impulse(nullptr, w, &ray, 8, &hit), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_physics_hit_impulse(api, w, nullptr, 8, &hit), MOTECH_ERR_INVALID);
+    api->world_destroy(w);
 }
 
 int main(void) {
     test_begin();
     test_vec3();
+    test_quat();
+    test_body_validate();
+    test_mesh_validate();
     test_ragdoll_validate();
+    test_drive_validate();
+    test_enter();
+    test_table();
     test_world();
-    test_ragdoll_and_hit();
     return test_finish();
 }

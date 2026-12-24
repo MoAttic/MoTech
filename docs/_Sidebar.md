@@ -19,14 +19,18 @@
     * [status](include/motech/status.md)
     * [vec3](include/motech/vec3.md)
 * src
+  * animation
+    * [animation](src/animation/animation.md)
   * audio
     * [audio](src/audio/audio.md)
   * core
     * [config](src/core/config.md)
     * [conformance](src/core/conformance.md)
+    * [conformance_animation](src/core/conformance_animation.md)
     * [conformance_net](src/core/conformance_net.md)
     * [conformance_netplay](src/core/conformance_netplay.md)
     * [conformance_participant](src/core/conformance_participant.md)
+    * [conformance_physics](src/core/conformance_physics.md)
     * [conformance_rng](src/core/conformance_rng.md)
     * [conformance_rollback](src/core/conformance_rollback.md)
     * [conformance_session](src/core/conformance_session.md)

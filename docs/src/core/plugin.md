@@ -19,7 +19,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
 
 ## Functions
 
-- `motech_table_check`: Returns MOTECH_OK when the table was built for a compatible ABI and holds at least `required` bytes. The required size is the size of the table in ABI 2.0.
+- `motech_table_check`: Returns MOTECH_OK when the table was built for a compatible ABI and holds at least `required` bytes. The required size is the size of the table in ABI 3.0.
 - `motech_tick_rate_valid`: Returns true when both integers and the rate they give are in range.
 - `motech_tick_rate_equal`: Returns true when both rates are valid and give the same number of ticks per second, so 60 in 1 second equals 120 in 2 seconds.
 - `motech_tick_rate_time_ns`: Returns the nanoseconds from tick 0 to the start of `tick`, rounded up.
@@ -40,4 +40,4 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
 
 - Module: `contracts`
 - Uses: [status](../../include/motech/status.md)
-- Used By: [sim](../../include/motech/sim.md), [engine](engine.md), [net](../net/net.md), [participant](../participant/participant.md), [rollback](../rollback/rollback.md), [session](../session/session.md)
+- Used By: [sim](../../include/motech/sim.md), [animation](../animation/animation.md), [engine](engine.md), [net](../net/net.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [rollback](../rollback/rollback.md), [session](../session/session.md)

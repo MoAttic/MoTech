@@ -16,7 +16,7 @@ extern "C" {
 #endif
 
 /* ABI version: major breaks compatibility, minor only adds. */
-#define MOTECH_ABI_MAJOR 2u
+#define MOTECH_ABI_MAJOR 3u
 #define MOTECH_ABI_MINOR 0u
 #define MOTECH_ABI_VERSION ((MOTECH_ABI_MAJOR << 16) | MOTECH_ABI_MINOR)
 #define MOTECH_ABI_VERSION_MAJOR(v) ((uint32_t)(v) >> 16)
@@ -45,7 +45,7 @@ typedef struct MoTechTableHeader {
 /**
  * Checks the size prefix of a table before any other member is read.
  * @behavior Returns MOTECH_OK when the table was built for a compatible ABI and holds at least
- * `required` bytes. The required size is the size of the table in ABI 2.0.
+ * `required` bytes. The required size is the size of the table in ABI 3.0.
  * @invariant A null table returns MOTECH_ERR_INVALID, an incompatible ABI returns
  * MOTECH_ERR_VERSION and a short table returns MOTECH_ERR_CONTRACT. Nothing past the prefix is
  * read.
@@ -114,15 +114,16 @@ typedef enum MoTechPluginKind {
     MOTECH_PLUGIN_AUDIO,
     MOTECH_PLUGIN_NET,
     MOTECH_PLUGIN_PHYSICS,
+    MOTECH_PLUGIN_ANIMATION,
     MOTECH_PLUGIN_GAMEMOD,
     MOTECH_PLUGIN_KIND_COUNT
 } MoTechPluginKind;
 
 /**
  * Describes one plugin. `api` points to the kind specific function table
- * (MoTechPackApi, MoTechInputApi, MoTechPhysicsApi, MoTechGameModApi). Tables for
- * kinds without a defined layout yet are opaque to the registry. The size of that table travels in
- * `api_size`, so a table without a prefix of its own can still grow in a minor version.
+ * (MoTechPackApi, MoTechInputApi, MoTechPhysicsApi, MoTechAnimationApi, MoTechGameModApi). Tables
+ * for kinds without a defined layout yet are opaque to the registry. The size of that table travels
+ * in `api_size`, so a table without a prefix of its own can still grow in a minor version.
  * @behavior Carries the kind, the ABI version it was built for, a stable name and its table.
  * @invariant The table outlives the registration of the plugin. api_size is the sizeof of the
  * table at the build of the plugin and is never 0.

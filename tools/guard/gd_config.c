@@ -52,6 +52,7 @@ static const GdKeyInfo GD_KEYS[] = {
     {"source", GD_KEY_SOURCE, GD_MODE_RECORD, false},
     {"abi_include", GD_KEY_ABI_INCLUDE, GD_MODE_RECORD, false},
     {"doc_pair", GD_KEY_DOC_PAIR, GD_MODE_RECORD, false},
+    {"plugin_dir", GD_KEY_PLUGIN_DIR, GD_MODE_ONE, false},
 };
 
 /** Number of rows in the key table. */
@@ -115,9 +116,11 @@ typedef struct GdNeed {
 } GdNeed;
 
 static const GdNeed GD_NEEDS[] = {
-    {GD_KEY_HEADER_DIRS, GD_KEY_GUARD_PREFIX}, {GD_KEY_SOURCE_DIRS, GD_KEY_SYMBOL_PREFIX},
-    {GD_KEY_MODULE, GD_KEY_INCLUDE_ROOT},      {GD_KEY_MODULE, GD_KEY_INCLUDE_PREFIX},
-    {GD_KEY_CMAKE_FILE, GD_KEY_CMAKE_PREFIX},  {GD_KEY_DOCS_DIR, GD_KEY_INCLUDE_ROOT},
+    {GD_KEY_HEADER_DIRS, GD_KEY_GUARD_PREFIX},  {GD_KEY_SOURCE_DIRS, GD_KEY_SYMBOL_PREFIX},
+    {GD_KEY_MODULE, GD_KEY_INCLUDE_ROOT},       {GD_KEY_MODULE, GD_KEY_INCLUDE_PREFIX},
+    {GD_KEY_CMAKE_FILE, GD_KEY_CMAKE_PREFIX},   {GD_KEY_DOCS_DIR, GD_KEY_INCLUDE_ROOT},
+    {GD_KEY_PLUGIN_DIR, GD_KEY_INCLUDE_PREFIX}, {GD_KEY_PLUGIN_DIR, GD_KEY_SYMBOL_PREFIX},
+    {GD_KEY_PLUGIN_DIR, GD_KEY_HEADER},
 };
 
 /** Reports every key that its partner key needs but no line set. */

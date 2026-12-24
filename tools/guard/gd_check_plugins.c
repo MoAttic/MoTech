@@ -1,0 +1,241 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include "gd_checks.h"
+#include "gd_paths.h"
+#include "gd_text.h"
+
+/** Rule id of a plugin that includes a header of the engine outside the public list. */
+static const char *const RULE_PRIVATE = "plugin.public-headers-only";
+
+/** Rule id of a plugin include that leaves the folder of the plugin. */
+static const char *const RULE_SCOPE = "plugin.own-folder";
+
+/** Rule id of an engine file that names a plugin. */
+static const char *const RULE_NAMED = "plugin.engine-names-plugin";
+
+/** Rule id of a plugin folder that cannot build alone. */
+static const char *const RULE_ALONE = "plugin.builds-alone";
+
+/** The build file every plugin folder holds. */
+static const char *const GD_BUILD_FILE = "CMakeLists.txt";
+
+/** The only input a plugin build takes. */
+static const char *const GD_BUILD_INPUT = "MOTECH_SOURCE_DIR";
+
+/** The plugin folder of the config with its name length, and the list of public headers. */
+typedef struct GdPlugins {
+    const GdCtx *ctx;
+    const char *dir;
+    const char *prefix;
+} GdPlugins;
+
+/** Copies the folder of the plugin that owns a path, such as plugins/name, or returns false. */
+static bool gd_plugin_root(const GdPlugins *p, const char *path, char *out, size_t cap) {
+    if (!gd_path_in_dir(path, p->dir)) {
+        return false;
+    }
+    const char *name = path + strlen(p->dir) + 1;
+    const char *slash = strchr(name, '/');
+    if (slash == nullptr) {
+        return false;
+    }
+    gd_copy(out, cap, path);
+    out[slash - path] = '\0';
+    return true;
+}
+
+/** Reads the name of an include line in quotes or angle brackets, or returns false. */
+static bool gd_included(GdSpan line, char *out, size_t cap, bool *quoted) {
+    GdSpan word;
+    GdSpan rest;
+    if (!gd_directive(line, &word, &rest) || !gd_span_is(word, "include") || rest.len < 2 ||
+        (rest.ptr[0] != '"' && rest.ptr[0] != '<')) {
+        return false;
+    }
+    *quoted = rest.ptr[0] == '"';
+    char close = *quoted ? '"' : '>';
+    size_t len = 0;
+    while (1 + len < rest.len && rest.ptr[1 + len] != close && len + 1 < cap) {
+        out[len] = rest.ptr[1 + len];
+        len++;
+    }
+    out[len] = '\0';
+    return len > 0;
+}
+
+/** True when the config declares this public header. */
+static bool gd_is_declared(const GdPlugins *p, const char *header) {
+    char module[GD_NAME_CAP];
+    return gd_cfg_pair(p->ctx->cfg, GD_KEY_HEADER, header, module, sizeof module);
+}
+
+/** True when a file of the plugin ends in the included path. */
+static bool gd_in_plugin(const GdPlugins *p, const char *root, const char *included) {
+    char tail[GD_PATH_CAP];
+    gd_join("", included, tail, sizeof tail);
+    size_t want = strlen(tail);
+    for (size_t i = 0; i < p->ctx->tree->files.count; i++) {
+        const char *path = gd_tree_at(p->ctx->tree, i)->path;
+        size_t len = strlen(path);
+        if (gd_path_in_dir(path, root) && len > want && path[len - want - 1] == '/' &&
+            strcmp(path + len - want, tail) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** One include line of a plugin file. */
+typedef struct GdPluginInclude {
+    const char *root;
+    const char *name;
+    bool quoted;
+} GdPluginInclude;
+
+/** Checks one include of a plugin file. */
+static void gd_plugin_include(const GdPlugins *p, const GdPluginInclude *inc, GdSite site,
+                              GdVec *out) {
+    if (gd_starts_with(inc->name, p->prefix)) {
+        if (!gd_is_declared(p, inc->name)) {
+            site.rule = RULE_PRIVATE;
+            gd_report(out, site, "\"%s\" is not a public header of the engine", inc->name);
+        }
+        return;
+    }
+    bool climbs = gd_find_text(gd_span_of(inc->name), "..") < strlen(inc->name);
+    if (climbs || (inc->quoted && !gd_in_plugin(p, inc->root, inc->name))) {
+        site.rule = RULE_SCOPE;
+        gd_report(out, site,
+                  "\"%s\" is no file of this plugin. Outside code uses angle brackets and "
+                  "comes from the build file",
+                  inc->name);
+    }
+}
+
+/** Checks every include of one plugin file. */
+static void gd_plugin_file(const GdPlugins *p, const char *root, const GdFile *file, GdVec *out) {
+    size_t pos = 0;
+    GdSpan line;
+    GdSite site = {.path = file->path, .line = 0};
+    while (gd_next_line(file->text, file->len, &pos, &line)) {
+        char name[GD_PATH_CAP];
+        bool quoted = false;
+        site.line++;
+        if (gd_included(line, name, sizeof name, &quoted)) {
+            GdPluginInclude inc = {.root = root, .name = name, .quoted = quoted};
+            gd_plugin_include(p, &inc, site, out);
+        }
+    }
+}
+
+/** Writes the public header that a plugin folder must hold, such as include/motech_name.h. */
+static void gd_plugin_header(const GdPlugins *p, const char *root, GdBuf *out) {
+    gd_buf_addf(out, "%s/include/%s%s.h", root, gd_cfg_one(p->ctx->cfg, GD_KEY_SYMBOL_PREFIX),
+                gd_basename(root));
+}
+
+/** Checks that a plugin folder holds its build file and its public header. */
+static void gd_plugin_folder(const GdPlugins *p, const char *root, GdVec *out) {
+    char path[GD_PATH_CAP];
+    gd_join(root, GD_BUILD_FILE, path, sizeof path);
+    GdSite site = {.rule = RULE_ALONE, .path = root, .line = 1};
+    const GdFile *build = gd_tree_find(p->ctx->tree, path);
+    if (build == nullptr) {
+        gd_report(out, site, "a plugin folder needs its own %s", GD_BUILD_FILE);
+    } else {
+        GdSpan text = {.ptr = build->text, .len = build->len};
+        if (gd_find_word(text, GD_BUILD_INPUT) == text.len) {
+            gd_report(out, site, "the build file must take the engine from %s", GD_BUILD_INPUT);
+        }
+        if (gd_find_text(text, "../") < text.len) {
+            gd_report(out, site, "the build file must not reach outside its folder");
+        }
+    }
+    GdBuf header = {.data = nullptr, .len = 0, .cap = 0};
+    gd_plugin_header(p, root, &header);
+    if (gd_tree_find(p->ctx->tree, header.data) == nullptr) {
+        gd_report(out, site, "the public header %s is missing", header.data);
+    }
+    gd_buf_free(&header);
+}
+
+/** True when an included name is the public header of any plugin. */
+static bool gd_is_plugin_header(const GdPlugins *p, const char *name) {
+    for (size_t i = 0; i < p->ctx->tree->files.count; i++) {
+        const char *path = gd_tree_at(p->ctx->tree, i)->path;
+        char root[GD_PATH_CAP];
+        char include[GD_PATH_CAP];
+        if (gd_plugin_root(p, path, root, sizeof root)) {
+            gd_join(root, "include", include, sizeof include);
+            if (gd_path_in_dir(path, include) && strcmp(path + strlen(include) + 1, name) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/** Checks that an engine file includes no header of a plugin. */
+static void gd_engine_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
+    size_t pos = 0;
+    GdSpan line;
+    GdSite site = {.rule = RULE_NAMED, .path = file->path, .line = 0};
+    while (gd_next_line(file->text, file->len, &pos, &line)) {
+        char name[GD_PATH_CAP];
+        bool quoted = false;
+        site.line++;
+        if (gd_included(line, name, sizeof name, &quoted) &&
+            (gd_path_in_dir(name, p->dir) || gd_is_plugin_header(p, name))) {
+            gd_report(out, site, "the engine must not include the plugin header \"%s\"", name);
+        }
+    }
+}
+
+/** Checks that no code line of the engine build file names the plugin folder. */
+static void gd_engine_build(const GdPlugins *p, GdVec *out) {
+    const char *name = gd_cfg_one(p->ctx->cfg, GD_KEY_CMAKE_FILE);
+    const GdFile *file = name != nullptr ? gd_tree_find(p->ctx->tree, name) : nullptr;
+    if (file == nullptr) {
+        return;
+    }
+    size_t pos = 0;
+    GdSpan line;
+    GdSite site = {.rule = RULE_NAMED, .path = file->path, .line = 0};
+    while (gd_next_line(file->text, file->len, &pos, &line)) {
+        site.line++;
+        const char *comment = memchr(line.ptr, '#', line.len);
+        GdSpan code = {.ptr = line.ptr,
+                       .len = comment != nullptr ? (size_t)(comment - line.ptr) : line.len};
+        if (gd_find_word(code, p->dir) < code.len) {
+            gd_report(out, site, "the engine build must not name the folder \"%s\"", p->dir);
+        }
+    }
+}
+
+void gd_check_plugins(const GdCtx *ctx, GdVec *out) {
+    GdPlugins p = {.ctx = ctx,
+                   .dir = gd_cfg_one(ctx->cfg, GD_KEY_PLUGIN_DIR),
+                   .prefix = gd_cfg_one(ctx->cfg, GD_KEY_INCLUDE_PREFIX)};
+    if (p.dir == nullptr) {
+        return;
+    }
+    char last[GD_PATH_CAP] = "";
+    for (size_t i = 0; i < ctx->tree->files.count; i++) {
+        const GdFile *file = gd_tree_at(ctx->tree, i);
+        char root[GD_PATH_CAP];
+        if (gd_plugin_root(&p, file->path, root, sizeof root)) {
+            if (strcmp(root, last) != 0) { /* the tree is sorted, so a folder comes up once */
+                gd_plugin_folder(&p, root, out);
+                gd_copy(last, sizeof last, root);
+            }
+            if (gd_is_source_ext(file->path, true)) {
+                gd_plugin_file(&p, root, file, out);
+            }
+        } else if (gd_path_under(file->path, gd_cfg_list(ctx->cfg, GD_KEY_HEADER_DIRS)) ||
+                   gd_path_under(file->path, gd_cfg_list(ctx->cfg, GD_KEY_SOURCE_DIRS))) {
+            gd_engine_file(&p, file, out);
+        }
+    }
+    gd_engine_build(&p, out);
+}

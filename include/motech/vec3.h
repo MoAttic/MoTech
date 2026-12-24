@@ -86,4 +86,91 @@ static inline MoTechVec3 motech_vec3_normalize(MoTechVec3 a) {
     return motech_vec3_scale(a, 1.0f / len);
 }
 
+/**
+ * A rotation.
+ * @behavior Holds a unit quaternion with the vector part x, y, z and the real part w.
+ * @invariant A quaternion and its negative are the same rotation. {0, 0, 0, 1} turns nothing.
+ */
+typedef struct MoTechQuat {
+    float x, y, z, w;
+} MoTechQuat;
+
+/**
+ * A place in the world: where a thing is and how it is turned.
+ * @behavior Holds a position and a rotation.
+ * @invariant The rotation has unit length.
+ */
+typedef struct MoTechPose {
+    MoTechVec3 position;
+    MoTechQuat rotation;
+} MoTechPose;
+
+/**
+ * Builds a quaternion.
+ * @behavior Returns the quaternion with the given parts.
+ * @invariant The parts are stored unchanged and are not normalized.
+ */
+static inline MoTechQuat motech_quat(float x, float y, float z, float w) {
+    MoTechQuat q = {x, y, z, w};
+    return q;
+}
+/**
+ * The rotation that turns nothing.
+ * @behavior Returns {0, 0, 0, 1}.
+ * @invariant Multiplying by it returns the other rotation.
+ */
+static inline MoTechQuat motech_quat_identity(void) {
+    return motech_quat(0.0f, 0.0f, 0.0f, 1.0f);
+}
+/**
+ * Joins two rotations. a * b turns by b first.
+ * @behavior Returns the Hamilton product of a and b.
+ * @invariant The product turns by b first, then by a. The inputs are not modified.
+ */
+static inline MoTechQuat motech_quat_mul(MoTechQuat a, MoTechQuat b) {
+    return motech_quat(a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+                       a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+                       a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+                       a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z);
+}
+/**
+ * Reverses a unit rotation.
+ * @behavior Returns the rotation that undoes a.
+ * @invariant The product of a unit quaternion and its inverse is the identity.
+ */
+static inline MoTechQuat motech_quat_inverse(MoTechQuat a) {
+    return motech_quat(-a.x, -a.y, -a.z, a.w);
+}
+/**
+ * Four part dot product.
+ * @behavior Returns the sum of the part products of a and b.
+ * @invariant The result is negative when a and b lie on opposite halves of the sphere.
+ */
+static inline float motech_quat_dot(MoTechQuat a, MoTechQuat b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+}
+/**
+ * Turns a vector.
+ * @behavior Returns v turned by the unit rotation q.
+ * @invariant The length of v does not change.
+ */
+static inline MoTechVec3 motech_quat_rotate(MoTechQuat q, MoTechVec3 v) {
+    MoTechVec3 u = motech_vec3(q.x, q.y, q.z);
+    MoTechVec3 t = motech_vec3_scale(motech_vec3_cross(u, v), 2.0f);
+    return motech_vec3_add(motech_vec3_add(v, motech_vec3_scale(t, q.w)), motech_vec3_cross(u, t));
+}
+/**
+ * Normalizes a quaternion.
+ * @behavior Returns a divided by its length. A zero or non finite quaternion gives {0, 0, 0, 0}.
+ * @invariant The result is either a unit rotation or all zero, never a non finite value.
+ */
+static inline MoTechQuat motech_quat_normalize(MoTechQuat a) {
+    float len = sqrtf(motech_quat_dot(a, a));
+    if (!isfinite(len) || !(len > 0.0f)) {
+        return motech_quat(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float s = 1.0f / len;
+    return motech_quat(a.x * s, a.y * s, a.z * s, a.w * s);
+}
+
 #endif

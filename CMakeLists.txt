@@ -12,6 +12,7 @@ option(MOTECH_BUILD_VIEWPORT "Build motech_viewport" ON)
 option(MOTECH_BUILD_UI "Build motech_ui" ON)
 option(MOTECH_BUILD_INPUT "Build motech_input" ON)
 option(MOTECH_BUILD_PHYSICS "Build motech_physics" ON)
+option(MOTECH_BUILD_ANIMATION "Build motech_animation" ON)
 option(MOTECH_BUILD_NET "Build motech_net" ON)
 option(MOTECH_BUILD_RENDER "Build motech_render" ON)
 option(MOTECH_BUILD_AUDIO "Build motech_audio" ON)
@@ -124,7 +125,13 @@ endif()
 if(MOTECH_BUILD_PHYSICS)
   motech_library(motech_physics src/physics/physics.c)
   target_link_libraries(motech_physics PUBLIC motech_core)
+  target_compile_options(motech_physics PRIVATE ${MOTECH_EXACT_FLOATS})
   list(APPEND MOTECH_MODULES motech_physics)
+endif()
+if(MOTECH_BUILD_ANIMATION)
+  motech_library(motech_animation src/animation/animation.c)
+  target_link_libraries(motech_animation PUBLIC m motech_contracts)
+  list(APPEND MOTECH_MODULES motech_animation)
 endif()
 if(MOTECH_BUILD_NET)
   motech_library(motech_net src/net/net.c src/net/loopback.c src/net/cookie.c)
@@ -181,8 +188,9 @@ motech_leaf_module(prompt)
 
 # Reusable E2E conformance library for GameMod test suites. It needs every module.
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics
-   AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio)
+   AND TARGET motech_animation AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio)
   motech_library(motech_conformance src/core/conformance.c src/core/conformance_net.c
+                 src/core/conformance_physics.c src/core/conformance_animation.c
                  src/core/conformance_timing.c src/core/conformance_rng.c
                  src/core/conformance_toy.c src/core/conformance_tick_rate.c
                  src/core/conformance_participant.c src/core/conformance_sim.c

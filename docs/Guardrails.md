@@ -22,6 +22,7 @@ Dependencies MUST flow downward only.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
 - Subsystems (`motech_pack`, `motech_ui`, `motech_render`, `motech_audio`, `motech_physics`, `motech_net`): contracts, core, and sole peer edge `motech_render -> motech_ui`.
 - Netplay: `participant` uses contracts. `sim` uses contracts, participant and pack. `rollback` uses contracts, rng, core, participant and sim. `session` uses contracts, core, pack, net, participant and sim. `net` also uses rng for the loopback faults.
+- Animation (`motech_animation`): contracts only.
 - Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, subsystems and netplay downward.
 - The graph, the header and source ownership, and the CMake links are checked against the `module`, `header`, and `source` records of the config. A cycle or an unclassified file fails.
 
@@ -32,6 +33,15 @@ Dependencies MUST flow downward only.
 - Non `static` functions in `src/` MUST start with `motech_`.
 - Library code in `src/` MUST NOT call the stdio calls of the config, and only the `stdio_allow` file may call `fprintf`.
 - Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `sys/*`, `dirent.h`, `ftw.h`, `windows.h`, `android/*`) or platform `#ifdef` checks. The `os_allow` file `src/core/fs.c` is the sole host adapter.
+
+## Plugins
+
+The `plugin_dir` of the config holds one folder for each default plugin.
+
+- `plugin.public-headers-only`: a plugin includes a `motech/` header only when the config declares it.
+- `plugin.own-folder`: a quoted include names a file of the same plugin and never climbs out. Outside code uses angle brackets.
+- `plugin.engine-names-plugin`: no file in `include` or `src` includes a plugin header, and the engine build never names the folder.
+- `plugin.builds-alone`: each folder has a build file that takes `MOTECH_SOURCE_DIR`, and a public header `include/motech_<name>.h`.
 
 ## Bans and Bounds
 

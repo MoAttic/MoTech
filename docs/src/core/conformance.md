@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](config.md) | [Up](../../Home.md) | [Next](conformance_net.md)
+[Prev](config.md) | [Up](../../Home.md) | [Next](conformance_animation.md)
 
 # conformance
 
@@ -23,7 +23,8 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 - `motech_conformance_pack`: Checks pack layering on a scratch folder.
 - `motech_conformance_input`: Checks the input map.
 - `motech_conformance_ui`: Checks the UI math.
-- `motech_conformance_physics`: Checks a Physics plugin table.
+- `motech_conformance_physics`: Checks a Physics plugin table in worlds of its own.
+- `motech_conformance_animation`: Checks an Animation plugin table.
 - `motech_conformance_net`: Checks a Network plugin table.
 - `motech_conformance_render`: Checks a Renderer plugin table.
 - `motech_conformance_scene`: Checks a Scene plugin table.
@@ -47,5 +48,5 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 ## Related
 
 - Module: `conformance`
-- Uses: [sim](../../include/motech/sim.md), [status](../../include/motech/status.md), [audio](../audio/audio.md), [config](config.md), [engine](engine.md), [fs](fs.md), [net](../net/net.md), [vfs](../pack/vfs.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [render](../render/render.md), [scene](../render/scene.md), [rollback](../rollback/rollback.md), [session](../session/session.md), [ui](../ui/ui.md)
-- Used By: [conformance_net](conformance_net.md), [conformance_rng](conformance_rng.md), [conformance_timing](conformance_timing.md)
+- Uses: [sim](../../include/motech/sim.md), [status](../../include/motech/status.md), [animation](../animation/animation.md), [audio](../audio/audio.md), [config](config.md), [engine](engine.md), [fs](fs.md), [net](../net/net.md), [vfs](../pack/vfs.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [render](../render/render.md), [scene](../render/scene.md), [rollback](../rollback/rollback.md), [session](../session/session.md), [ui](../ui/ui.md)
+- Used By: [conformance_animation](conformance_animation.md), [conformance_net](conformance_net.md), [conformance_physics](conformance_physics.md), [conformance_rng](conformance_rng.md), [conformance_timing](conformance_timing.md)

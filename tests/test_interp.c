@@ -283,8 +283,46 @@ static void test_matrix_surfaces(void) {
     }
 }
 
+static void test_pose(void) {
+    const float half = 0.70710678f;
+    MoTechQuat none = motech_quat_identity();
+    MoTechQuat quarter = motech_quat(0, half, 0, half);
+    MoTechQuat other = motech_quat(0, -half, 0, -half); /* the same turn on the other side */
+    MoTechQuat mid;
+    CHECK_EQ(motech_interp_quat(none, quarter, 0.5, &mid), MOTECH_OK);
+    CHECK_NEAR(mid.y, 0.38268343, 1e-6); /* an eighth of a turn */
+    CHECK_NEAR(mid.w, 0.92387953, 1e-6);
+    MoTechQuat same;
+    CHECK_EQ(motech_interp_quat(none, other, 0.5, &same), MOTECH_OK);
+    CHECK(same.y == mid.y && same.w == mid.w);
+    CHECK_EQ(motech_interp_quat(none, quarter, 0.0, &mid), MOTECH_OK);
+    CHECK_NEAR(mid.w, 1.0, 1e-6);
+    CHECK_EQ(motech_interp_quat(none, quarter, 1.0, &mid), MOTECH_OK);
+    CHECK_NEAR(mid.y, half, 1e-6);
+
+    MoTechQuat keep = none;
+    CHECK_EQ(motech_interp_quat(none, quarter, 1.5, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_quat(motech_quat(0, 0, 0, 0), quarter, 0.5, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_quat(none, motech_quat(NAN, 0, 0, 1), 0.5, &keep), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_quat(none, quarter, 0.5, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(keep.w, 1.0f);
+
+    MoTechPose a = {{0, 0, 0}, none};
+    MoTechPose b = {{4, 0, -8}, quarter};
+    MoTechPose p = a;
+    CHECK_EQ(motech_interp_pose(&a, &b, 0.25, &p), MOTECH_OK);
+    CHECK_NEAR(p.position.x, 1.0, 1e-6);
+    CHECK_NEAR(p.position.z, -2.0, 1e-6);
+    CHECK_NEAR(motech_quat_dot(p.rotation, p.rotation), 1.0, 1e-6);
+    CHECK_EQ(motech_interp_pose(&b, &b, 0.25, &p), MOTECH_OK); /* a teleport does not slide */
+    CHECK_NEAR(p.position.x, 4.0, 1e-6);
+    CHECK_EQ(motech_interp_pose(nullptr, &b, 0.25, &p), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_pose(&a, &b, -0.25, &p), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
+    test_pose();
     test_weird_rates();
     test_weird_extremes();
     test_cadence();

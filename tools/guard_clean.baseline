@@ -5,7 +5,6 @@ clean.cognitive-complexity src/core/fs.c 1
 clean.cognitive-complexity src/input/input.c 1
 clean.cognitive-complexity src/pack/validate.c 4
 clean.cognitive-complexity src/pack/vfs.c 2
-clean.cognitive-complexity src/physics/physics.c 1
 clean.cognitive-complexity src/render/render.c 2
 clean.cognitive-complexity src/render/scene.c 4
 clean.function-complexity src/audio/audio.c 3
@@ -23,7 +22,7 @@ clean.function-size src/render/render.c 1
 clean.function-size src/render/scene.c 1
 clean.magic-number src/audio/audio.c 31
 clean.magic-number src/core/config.c 41
-clean.magic-number src/core/conformance.c 411
+clean.magic-number src/core/conformance.c 398
 clean.magic-number src/core/conformance_timing.c 10
 clean.magic-number src/core/console.c 12
 clean.magic-number src/core/cvar.c 3
@@ -38,7 +37,6 @@ clean.magic-number src/render/render.c 30
 clean.magic-number src/render/scene.c 87
 clean.magic-number src/ui/ui.c 8
 clean.magic-number src/viewport/viewport.c 1
-clean.parameters src/physics/physics.c 1
 clean.parameters src/render/scene.c 2
 clean.parameters src/ui/font.c 2
 clean.parameters src/ui/ui.c 1

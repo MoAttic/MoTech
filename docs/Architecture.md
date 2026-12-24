@@ -9,7 +9,7 @@ Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 - Contracts: `status.h`, `vec3.h`, `plugin.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI and the tick rate.
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
-- Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_net`.
+- Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
 - Conformance: `motech_conformance`. Umbrella target: `motech`.
 
@@ -22,7 +22,9 @@ Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 
 - Mandatory commands: `help`, `cvarlist`, `cmdlist`, `set`, `get`, `toggle`, `echo`, `exec`, `history`, `clear`.
 - `writeconfig`, `bind`, `unbind`, `unbindall`, `seta`, and `exec` persist archived cvars and key binds.
-- Fixed timestep loop: `tick(fixed_dt)`, `render(alpha)`.
+- Fixed timestep loop: `tick(fixed_dt)`, `render(alpha)`. Every due tick runs before the picture.
+- Order inside a tick: commands, game logic and animation, one physics step, reading the bodies back, then the save for rollback. A push of this tick then moves the body in this tick.
+- The picture blends the last two ticks with `motech_interp_pose`, so its rate has no limit and never changes a match. The world is drawn one tick late, and the own view angle is not. A body that appears or teleports is not blended.
 - No restarts: settings, graphics, audio, bindings, and content pack changes MUST apply live without restarting the process.
 
 ## Packs and Content Sandboxing

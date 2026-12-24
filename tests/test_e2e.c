@@ -10,6 +10,7 @@
 #include "motech/render.h"
 #include "motech/ui.h"
 #include "motech/viewport.h"
+#include "ref_animation.h"
 #include "ref_physics.h"
 #include "weird.h"
 
@@ -32,6 +33,7 @@ static MoTechTickRate per_second(double hz) {
 /* A fake game mod: reads its config from the pack, owns a ragdoll, reacts to input. */
 typedef struct Game {
     const MoTechPhysicsApi *physics;
+    MoTechPhysicsWorld *world;
     MoTechInputMap *map;
     int fire;
     char config[128];
@@ -70,6 +72,50 @@ static void cmd_shots(MoTechConsole *con, void *user, int argc, const char *cons
     motech_console_print(con, text);
 }
 
+/* Opens a world at the rate of the engine and puts the ragdoll of the player into it. */
+static int game_make_ragdoll(Game *g, MoTechTickRate rate) {
+    MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                  .tick_rate = rate,
+                                  .max_bodies = 16,
+                                  .max_ragdolls = 1,
+                                  .max_speed = 25,
+                                  .max_spin = 25,
+                                  .max_kick = 15,
+                                  .rest_speed = 0.05f,
+                                  .rest_seconds = 0.5f};
+    int rc = g->physics->world_create(g->physics->self, &config, &g->world);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    MoTechBodyDesc b = {.shape = MOTECH_SHAPE_SPHERE,
+                        .motion = MOTECH_MOTION_FREE,
+                        .size = {0.5f, 0, 0},
+                        .rotation = {0, 0, 0, 1},
+                        .mass = 5.0f,
+                        .group = 1,
+                        .mask = 1};
+    MoTechPose middle = {{0, 1, 0}, {0, 0, 0, 1}};
+    MoTechPose below = {{0, -1, 0}, {0, 0, 0, 1}};
+    MoTechRagdollJoint joints[2] = {
+        {.bone = "hips", .parent = -1, .body = b},
+        {.bone = "head",
+         .parent = 0,
+         .kind = MOTECH_JOINT_BALL,
+         .body = b,
+         .parent_frame = middle,
+         .child_frame = below,
+         .swing = 1},
+    };
+    joints[1].body.position = motech_vec3(0, 2, 0);
+    MoTechRagdollDesc desc = {joints, 2};
+    rc = g->physics->ragdoll_create(g->world, &desc, &g->ragdoll);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    rc = g->physics->ragdoll_bone(g->world, g->ragdoll, "head", &g->head);
+    return rc != MOTECH_OK ? rc : g->physics->ragdoll_bone(g->world, g->ragdoll, "hips", &g->hips);
+}
+
 static int game_init(void *self, const MoTechHost *host) {
     Game *g = (Game *)self;
     host->cvar_register(host, "g_gravity", "0", MOTECH_CVAR_ARCHIVE);
@@ -96,16 +142,10 @@ static int game_init(void *self, const MoTechHost *host) {
     }
     g->renderer = (const MoTechRendererApi *)rend->api;
     g->audio = (const MoTechAudioApi *)aud->api;
-    MoTechBodyDesc b = {MOTECH_SHAPE_SPHERE, {0.5f, 0, 0}, {0, 0, 0}, 5.0f};
-    MoTechRagdollJoint joints[2] = {{"hips", -1, b}, {"head", 0, b}};
-    joints[1].body.position = motech_vec3(0, 2, 0);
-    MoTechRagdollDesc desc = {joints, 2};
-    g->ragdoll = g->physics->ragdoll_create(g->physics->self, &desc);
-    if (!g->ragdoll) {
-        return MOTECH_ERR_INVALID;
+    rc = game_make_ragdoll(g, host->tick_rate(host));
+    if (rc != MOTECH_OK) {
+        return rc;
     }
-    g->head = g->physics->ragdoll_bone(g->physics->self, g->ragdoll, "head");
-    g->hips = g->physics->ragdoll_bone(g->physics->self, g->ragdoll, "hips");
 
     g->map = motech_input_create();
     g->fire = motech_input_define_action(g->map, "fire");
@@ -115,14 +155,15 @@ static int game_init(void *self, const MoTechHost *host) {
 
 static void game_shutdown(void *self) {
     Game *g = (Game *)self;
-    g->physics->ragdoll_destroy(g->physics->self, g->ragdoll);
+    g->physics->world_destroy(g->world);
+    g->world = nullptr;
     motech_input_destroy(g->map);
     g->map = nullptr;
 }
 
 static void game_tick(void *self, double dt) {
     Game *g = (Game *)self;
-    g->physics->step(g->physics->self, dt);
+    CHECK_EQ(g->physics->step(g->world), MOTECH_OK);
     g->tick_dt = dt;
     g->ticks++;
 }
@@ -163,8 +204,8 @@ static void game_input(void *self, const MoTechInputEvent *ev) {
     if (ev->value != 0.0f && motech_input_action_pressed(g->map, g->fire)) {
         MoTechPlayDesc shot = {&g_shot_pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
         (void)g->audio->play_pcm(g->audio->self, &shot);
-        int rc = motech_physics_hit_impulse(g->physics, motech_vec3(-10, 2, 0),
-                                            motech_vec3(1, 0, 0), 50, 10, nullptr);
+        MoTechRay ray = {{-10, 2, 0}, {1, 0, 0}, 50, 1};
+        int rc = motech_physics_hit_impulse(g->physics, g->world, &ray, 10, nullptr);
         g->shots += rc == 1 ? 1 : 0;
     }
 }
@@ -209,12 +250,12 @@ static void report_line(void *, const char *line) {
 typedef struct Env {
     MoTechEngine *engine;
     MoTechVfs *vfs;
-    RefWorld *world;
+    RefAnimation *animation;
     MoTechNetLoopback *network;
     Game game;
     Feed feed;
     MoTechPackApi pack;
-    MoTechPhysicsApi physics;
+    MoTechAnimationApi animation_api;
     MoTechNetApi net;
     MoTechInputApi input;
     MoTechGameModApi mod;
@@ -251,11 +292,15 @@ static MoTechEngine *build(Env *env, const char *root, const char *const *mods, 
     CHECK_EQ(motech_engine_register_plugin(env->engine, &pack_info), MOTECH_OK);
 
     if (with_physics) {
-        env->world = ref_physics_create();
-        ref_physics_api(env->world, &env->physics);
         MoTechPluginInfo p =
-            plugin(MOTECH_PLUGIN_PHYSICS, "reference", &env->physics, sizeof(env->physics));
+            plugin(MOTECH_PLUGIN_PHYSICS, "reference", ref_physics_api(), sizeof(MoTechPhysicsApi));
         CHECK_EQ(motech_engine_register_plugin(env->engine, &p), MOTECH_OK);
+        env->animation = ref_animation_create();
+        CHECK(env->animation != nullptr);
+        ref_animation_api(env->animation, &env->animation_api);
+        MoTechPluginInfo a = plugin(MOTECH_PLUGIN_ANIMATION, "reference", &env->animation_api,
+                                    sizeof(env->animation_api));
+        CHECK_EQ(motech_engine_register_plugin(env->engine, &a), MOTECH_OK);
     }
     MoTechNetLoopbackConfig link = {.table = MOTECH_TABLE_HEADER(MoTechNetLoopbackConfig),
                                     .endpoint_count = 1};
@@ -299,7 +344,7 @@ static void teardown(Env *env) {
     motech_soft_renderer_destroy(env->gfx);
     motech_vfs_destroy(env->vfs);
     motech_net_loopback_destroy(env->network);
-    ref_physics_destroy(env->world);
+    ref_animation_destroy(env->animation);
 }
 
 static void make_game_files(const char *root) {
@@ -406,15 +451,15 @@ int main(void) {
     env.feed.events[1] =
         (MoTechInputEvent){MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, KEY_FIRE, 0, 0, 0};
     MoTechBodyState head0, head1, hips1;
-    env.physics.body_state(env.physics.self, g->head, &head0);
+    CHECK_EQ(g->physics->body_state(g->world, g->head, &head0), MOTECH_OK);
     CHECK_EQ(motech_engine_pump_input(e), 2);
     CHECK_EQ(g->shots, 1);
-    env.physics.body_state(env.physics.self, g->head, &head1);
+    CHECK_EQ(g->physics->body_state(g->world, g->head, &head1), MOTECH_OK);
     CHECK_NEAR(head1.velocity.x, 2.0, 1e-5);              /* impulse 10 over mass 5 */
     CHECK_NEAR(head1.position.x, head0.position.x, 1e-9); /* moves on the next tick */
     CHECK_EQ(motech_engine_advance(e, step), 1);
-    env.physics.body_state(env.physics.self, g->head, &head1);
-    env.physics.body_state(env.physics.self, g->hips, &hips1);
+    CHECK_EQ(g->physics->body_state(g->world, g->head, &head1), MOTECH_OK);
+    CHECK_EQ(g->physics->body_state(g->world, g->hips, &hips1), MOTECH_OK);
     CHECK_NEAR(head1.position.x, 2.0 * step, 1e-6);
     CHECK_NEAR(hips1.velocity.x, 0.0, 1e-9);
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "shots"), MOTECH_OK);

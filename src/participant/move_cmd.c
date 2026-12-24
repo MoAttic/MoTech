@@ -59,7 +59,7 @@ void motech_move_cmd_write(const MoTechMoveCmd *cmd, uint8_t bytes[MOTECH_MOVE_C
     memcpy(bytes + AT_TITLE, cmd->title, MOTECH_MOVE_CMD_TITLE_BYTES);
 }
 
-/** True when the flag, seat and shot fraction bytes obey the rules of ABI 2.0. */
+/** True when the flag, seat and shot fraction bytes obey the rules of ABI 3.0. */
 static bool bytes_well_formed(const uint8_t *from) {
     bool shot = (from[AT_FLAGS] & MOTECH_MOVE_SHOT) != 0;
     return (from[AT_FLAGS] & ~(unsigned)MOTECH_MOVE_SHOT) == 0 &&

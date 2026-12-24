@@ -4,6 +4,7 @@
 
 constexpr double PI = 3.14159265358979323846;
 constexpr double TAU = 2.0 * PI;
+constexpr float UNIT_TOLERANCE = 1.0e-3f;
 
 /* The largest count a double holds exactly: 2 to the 53rd power. */
 constexpr uint64_t MAX_EXACT_COUNT = 1ULL << 53;
@@ -70,6 +71,41 @@ int motech_interp_angle(float prev, float curr, double alpha, float *out) {
     }
     double delta = (double)wrap((double)curr - (double)prev);
     *out = wrap((double)prev + delta * alpha);
+    return MOTECH_OK;
+}
+
+/** True for a quaternion of length 1. */
+static bool unit4(MoTechQuat q) {
+    return fabsf(motech_quat_dot(q, q) - 1.0f) <= UNIT_TOLERANCE;
+}
+
+int motech_interp_quat(MoTechQuat prev, MoTechQuat curr, double alpha, MoTechQuat *out) {
+    if (!out || !motech_interp_alpha_valid(alpha) || !unit4(prev) || !unit4(curr)) {
+        return MOTECH_ERR_INVALID;
+    }
+    float side = motech_quat_dot(prev, curr) < 0.0f ? -1.0f : 1.0f;
+    MoTechQuat mixed =
+        motech_quat(blend(prev.x, side * curr.x, alpha), blend(prev.y, side * curr.y, alpha),
+                    blend(prev.z, side * curr.z, alpha), blend(prev.w, side * curr.w, alpha));
+    MoTechQuat unit = motech_quat_normalize(mixed);
+    if (!unit4(unit)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = unit;
+    return MOTECH_OK;
+}
+
+int motech_interp_pose(const MoTechPose *prev, const MoTechPose *curr, double alpha,
+                       MoTechPose *out) {
+    if (!prev || !curr || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechPose pose;
+    if (motech_interp_vec3(prev->position, curr->position, alpha, &pose.position) != MOTECH_OK ||
+        motech_interp_quat(prev->rotation, curr->rotation, alpha, &pose.rotation) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = pose;
     return MOTECH_OK;
 }
 

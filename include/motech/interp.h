@@ -76,6 +76,23 @@ int motech_interp_wrap_angle(float radians, float *out);
  */
 int motech_interp_angle(float prev, float curr, double alpha, float *out);
 /**
+ * Interpolates a rotation along the short way, so a limb never spins the long way round.
+ * @behavior Writes the normalized blend of two unit rotations. At the turn of one tick it differs
+ * from an even turn by less than a pixel can show.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a bad alpha, an input without
+ * unit length, a null out or two rotations exactly half a turn apart at alpha one half.
+ */
+int motech_interp_quat(MoTechQuat prev, MoTechQuat curr, double alpha, MoTechQuat *out);
+/**
+ * Interpolates the pose of a body between its last two ticks. A body that appears or teleports
+ * passes its new pose twice, so it never slides across the world.
+ * @behavior Blends the position in a straight line and the rotation like motech_interp_quat.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a refused part or a null
+ * argument. The result is for the picture only and never goes back into a simulation.
+ */
+int motech_interp_pose(const MoTechPose *prev, const MoTechPose *curr, double alpha,
+                       MoTechPose *out);
+/**
  * Interpolates a transform.
  * @behavior Blends position and scale linearly and the yaw along the shortest arc.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a bad alpha, a non finite
