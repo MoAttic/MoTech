@@ -8,6 +8,7 @@
 * [C23SafetyAndTesting](C23SafetyAndTesting)
 * [GameModConformance](GameModConformance)
 * [ParityAndPhases](ParityAndPhases)
+* [ParityCapture](ParityCapture)
 * [Meta](Meta)
 
 <!-- motech:modules:begin -->

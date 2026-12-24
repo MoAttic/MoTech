@@ -10,6 +10,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - [C23SafetyAndTesting](C23SafetyAndTesting)
 - [GameModConformance](GameModConformance)
 - [ParityAndPhases](ParityAndPhases)
+- [ParityCapture](ParityCapture)
 - [Meta](Meta)
 
 <!-- motech:modules:begin -->

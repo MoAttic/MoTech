@@ -2,7 +2,7 @@
 
 # Parity And Phases
 
-A native build refactored on MoTech has to behave like the build it replaces. This page describes how that is proven and in which order. It applies to any original console baseline, such as N64 or PS2.
+A native build refactored on MoTech has to behave like the build it replaces. This page describes how that is proven and in which order. It applies to any original console baseline, such as N64 or PS2. The capture rules in full are in [ParityCapture](ParityCapture).
 
 ## Deterministic seeding
 
@@ -41,7 +41,7 @@ A Local sequence is never saved with the match. Local code MUST NOT include `mot
 
 ### Proof
 
-The seed alone is not enough. A scenario also needs the same content packs, config, fixed rate and input sequence. The clock and uninitialized memory must never feed the simulation.
+The seed alone is not enough. A scenario also needs the same content packs, config, save fixture, fixed rate and input sequence. The clock and uninitialized memory must never feed the simulation.
 
 `motech_conformance_rng` proves the engine contract. See [GameModConformance](GameModConformance). It cannot see inside a game. Each game proves its own repro by running one scenario twice with one seed and comparing the results.
 
@@ -52,8 +52,12 @@ Side by side comparisons cover rendering graphics and GUI only. Every comparison
 - Left is the baseline: the reference build or the original console.
 - Right is the native build with the same content and settings.
 
-Both sides use the same seed, inputs and config, as far as the baseline allows. Note every setting the baseline cannot match.
+Both sides use the same seed, inputs, config and save fixture, as far as the baseline allows. Note every setting the baseline cannot match.
 
+- Stills: trigger each one on an exact simulation tick offset, never on a sleep. See [tick triggered stills](ParityCapture#tick-triggered-stills).
+- Boundary: capture code lives in the harness only. A release binary holds none.
+- Saves: load one seeded Controller Pak or PS2 Memory Card fixture on both sides, separate from the host config.
+- Sweeps: capture every weapon and asset in high and low detail.
 - Capture: record both sides the same way, fullscreen and at matching video quality. Never record the native side in a floating window.
 - Menus: capture every menu and submenu, in every combination of choices that changes what is shown. Walk all combinations in one continuous session and never restart from scratch between menus.
 - Photos: individual PNG files, shown in a grid of two columns with each pair on one row.
@@ -66,10 +70,10 @@ A reader judges what is drawn: scene rendering, HUD, menus, text, layout and art
 
 Each phase ends with evidence. The next phase starts when the current one holds.
 
-1. Baseline. Record menu photos and demo clips from the baseline.
+1. Baseline. Record menu photos, detail sweeps and demo clips from the baseline once, then freeze them. Later cycles reuse them with `KEEP_REF=1`.
 2. Determinism. Move game randomness to the seed contract. Run one scenario twice and get the same result.
-3. Contract. Move the game onto the GameMod contract and pass `motech_conformance_run_all`.
-4. Parity. Capture the native build with the same scenarios and pair it with the baseline.
+3. Contract. Move the game onto the GameMod contract and pass `motech_conformance_run_all` and the [size and rate matrix](ParityCapture#size-and-rate-matrix).
+4. Parity. Capture the native build with the same scenarios, tick offsets and fixtures and pair it with the frozen baseline. A PS2 port also meets its [field pacing budgets](ParityCapture#ps2-field-pacing-budgets).
 5. Cleanup. Remove original console and legacy quirks one at a time, then capture and compare again after each.
 
 ## Mechanisms that enforce parity
