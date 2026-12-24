@@ -128,6 +128,25 @@ static void test_c23_bans(void) {
              1);
 }
 
+static int banned_count(const char *cfg, const char *code, const char *rule) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "src/core/a.c", code);
+    fx_add(&tree, "base.txt", "");
+    GdVec found = fx_run(cfg, &tree);
+    int count = fx_count(&found, rule);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+    return count;
+}
+
+static void test_banned_includes(void) {
+    const char *cfg = FX_CFG_BASE "banned_includes = random\nbanned_calls = random\n";
+    CHECK_EQ(banned_count(cfg, "#include <random>\n", "c23.banned-include"), 1);
+    CHECK_EQ(banned_count(cfg, "#include <stdlib.h>\n", "c23.banned-include"), 0);
+    CHECK_EQ(banned_count(FX_CFG_BASE, "#include <random>\n", "c23.banned-include"), 0);
+    CHECK_EQ(banned_count(cfg, "void f(void) {\n    (void)random();\n}\n", "c23.banned-api"), 1);
+}
+
 static void test_cpp_profile_drops_only_pragma_once(void) {
     GdTree tree = gd_tree_make();
     fx_add(&tree, "src/a.hpp", "#pragma once\nint x __attribute__((unused));\n");
@@ -260,6 +279,7 @@ int main(void) {
     test_timing_exemptions();
     test_cpp_profile_lints_cpp_files();
     test_c23_bans();
+    test_banned_includes();
     test_cpp_profile_drops_only_pragma_once();
     test_os_isolation_and_symbols();
     test_bounds_and_header_guard();

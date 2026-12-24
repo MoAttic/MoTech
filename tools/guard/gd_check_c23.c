@@ -40,6 +40,9 @@ static const char *const RULE_STDIO = "c23.no-stdio-leak";
 /** Rule id of the banned call check. */
 static const char *const RULE_BANNED = "c23.banned-api";
 
+/** Rule id of the banned include check. */
+static const char *const RULE_BANNED_INCLUDE = "c23.banned-include";
+
 /** Rule id of the compiler extension check. */
 static const char *const RULE_EXTENSION = "c23.no-compiler-ext";
 
@@ -300,6 +303,24 @@ static void gd_unit_os(const GdUnit *unit, GdSpan raw, int line, GdVec *out) {
     }
 }
 
+/** Checks one raw line for an include of a header the config bans. */
+static void gd_unit_include(const GdUnit *unit, GdSpan raw, int line, GdVec *out) {
+    GdSpan word;
+    GdSpan rest;
+    if (!gd_directive(raw, &word, &rest) || !gd_span_is(word, "include")) {
+        return;
+    }
+    GdSpan name = gd_angle_name(rest);
+    const GdVec *banned = gd_cfg_list(unit->cfg, GD_KEY_BANNED_INCLUDES);
+    for (size_t i = 0; i < banned->count; i++) {
+        if (gd_span_is(name, gd_list_get(banned, i))) {
+            gd_report(out,
+                      (GdSite){.rule = RULE_BANNED_INCLUDE, .path = unit->file->path, .line = line},
+                      "Header <%s> is banned", gd_list_get(banned, i));
+        }
+    }
+}
+
 /** Checks one raw line for an unfinished work marker. */
 static void gd_unit_placeholder(const GdUnit *unit, GdSpan raw, int line, GdVec *out) {
     for (size_t i = 0; i < sizeof GD_PLACEHOLDERS / sizeof GD_PLACEHOLDERS[0]; i++) {
@@ -339,6 +360,7 @@ static void gd_unit_lines(const GdUnit *unit, GdVec *out) {
         }
         if (hash) {
             gd_unit_os(unit, raw, number, out);
+            gd_unit_include(unit, raw, number, out);
         }
         if (gd_may_mark(raw)) {
             gd_unit_placeholder(unit, raw, number, out);

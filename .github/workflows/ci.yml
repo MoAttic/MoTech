@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@a4de5e81480c  assembly ci/Assembly@5fa3530abdcf
-# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@430f55bf8727 Guardrails@ba545f3fc932 ClangSanitize@dbc4baf345b6 ClangTidy@19bd17306d64 GccBuild@1495240fffbb ClangFormat@fd8545896076
-# ci-blocks: body sha256 6cd0cde42197  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@a4de5e81480c  assembly ci/Assembly@767d8a8c2900
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@430f55bf8727 Guardrails@ba545f3fc932 ClangSanitize@dbc4baf345b6 ClangTidy@19bd17306d64 GccBuild@1495240fffbb GccX86@f0aade9ed364 GccArm64@60961779424d ClangFormat@fd8545896076
+# ci-blocks: body sha256 f712d9a3f79b  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -137,6 +137,49 @@ jobs:
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
           ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="motech_guard"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
+  gcc-x86:
+    name: GCC 14 x86 32 bit
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 gcc-14-multilib libc6-dev libc6-dev-i386
+      - name: Configure ISO C23 for 32 bit x86
+        env:
+          CC: gcc-14
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32
+      - name: Build the random tests
+        run: cmake --build build --target test_rng test_shared_random test_conformance_rng
+      - name: Run the random tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(rng|shared_random|conformance_rng)$'
+  gcc-arm64:
+    name: GCC 14 arm64
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+      - name: Configure ISO C23 for arm64
+        env:
+          CC: aarch64-linux-gnu-gcc-14
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64
+          '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu'
+      - name: Build the random tests
+        run: cmake --build build --target test_rng test_shared_random test_conformance_rng
+      - name: Run the random tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(rng|shared_random|conformance_rng)$'
   format:
     name: clang-format 23
     runs-on: ubuntu-latest

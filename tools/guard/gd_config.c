@@ -45,6 +45,7 @@ static const GdKeyInfo GD_KEYS[] = {
     {"game_names", GD_KEY_GAME_NAMES, GD_MODE_WORDS, false},
     {"game_exempt", GD_KEY_GAME_EXEMPT, GD_MODE_WORDS, false},
     {"banned_calls", GD_KEY_BANNED_CALLS, GD_MODE_WORDS, false},
+    {"banned_includes", GD_KEY_BANNED_INCLUDES, GD_MODE_WORDS, false},
     {"stdio_calls", GD_KEY_STDIO_CALLS, GD_MODE_WORDS, false},
     {"module", GD_KEY_MODULE, GD_MODE_RECORD, false},
     {"header", GD_KEY_HEADER, GD_MODE_RECORD, false},

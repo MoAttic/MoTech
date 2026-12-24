@@ -1,0 +1,24 @@
+# GccArm64: gcc-14 cross builds the random tests for arm64 and runs them under qemu-user.
+  gcc-arm64:
+    name: GCC 14 arm64
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+      - name: Configure ISO C23 for arm64
+        env:
+          CC: aarch64-linux-gnu-gcc-14
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64
+          '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu'
+      - name: Build the random tests
+        run: cmake --build build --target test_rng test_shared_random test_conformance_rng
+      - name: Run the random tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(rng|shared_random|conformance_rng)$'

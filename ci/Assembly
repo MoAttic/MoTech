@@ -7,6 +7,8 @@ block Guardrails
 block ClangSanitize
 block ClangTidy
 block GccBuild
+block GccX86
+block GccArm64
 block ClangFormat
 file .github/workflows/wiki-sync.yml
 block WikiHead

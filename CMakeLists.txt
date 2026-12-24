@@ -48,10 +48,28 @@ function(motech_library name)
   target_link_libraries(${name} PRIVATE motech_flags)
 endfunction()
 
+# The generator and the shared record draw the same bits on every processor: no fused multiply
+# add, and on 32 bit x86 SSE math in place of the x87 extended registers.
+motech_library(motech_rng src/core/rng.c src/core/shared_random.c)
+target_link_libraries(motech_rng PUBLIC m)
+if(MSVC)
+  target_compile_options(motech_rng PRIVATE /fp:precise)
+else()
+  target_compile_options(motech_rng PRIVATE -ffp-contract=off)
+  include(CheckCSourceCompiles)
+  check_c_source_compiles("#ifndef __i386__
+#error not 32 bit x86
+#endif
+int main(void) { return 0; }" MOTECH_TARGET_X86_32)
+  if(MOTECH_TARGET_X86_32)
+    target_compile_options(motech_rng PRIVATE -msse2 -mfpmath=sse)
+  endif()
+endif()
+
 motech_library(motech_core src/core/plugin.c src/core/cvar.c src/core/console.c
-               src/core/engine.c src/core/config.c src/core/fs.c src/core/rng.c)
-target_link_libraries(motech_core PUBLIC m)
-set(MOTECH_MODULES motech_core)
+               src/core/engine.c src/core/config.c src/core/fs.c)
+target_link_libraries(motech_core PUBLIC m motech_rng)
+set(MOTECH_MODULES motech_rng motech_core)
 
 if(MOTECH_BUILD_PACK)
   motech_library(motech_pack src/pack/validate.c src/pack/vfs.c src/pack/manifest.c

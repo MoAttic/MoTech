@@ -1,0 +1,21 @@
+# GccX86: gcc-14 builds the random tests for 32 bit x86 and runs them natively.
+  gcc-x86:
+    name: GCC 14 x86 32 bit
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 gcc-14-multilib libc6-dev libc6-dev-i386
+      - name: Configure ISO C23 for 32 bit x86
+        env:
+          CC: gcc-14
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32
+      - name: Build the random tests
+        run: cmake --build build --target test_rng test_shared_random test_conformance_rng
+      - name: Run the random tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(rng|shared_random|conformance_rng)$'
