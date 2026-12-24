@@ -616,6 +616,27 @@ static void test_limits(void) {
     CHECK(is_rgb(8, 8, 0, 0, 0, 0));
 }
 
+/* Too many triangles close the scene, so the next one still renders. */
+static void test_triangle_limit(void) {
+    constexpr uint32_t INDICES = 3 * 1100; /* times the instance limit this passes 2 to the 20th */
+    static uint32_t indices[INDICES];
+    MoTechSceneMesh *chip = make_quad(0, 0.0f, 0.5f, true, glow(1, 1, 1));
+    MoTechSceneMesh heavy = *chip;
+    heavy.indices = indices;
+    heavy.index_count = INDICES;
+    MoTechSceneInstance inst = {&heavy, motech_mat4_identity(), nullptr};
+    begin_top_down(4.0f, 0.0f, 0.0f);
+    for (uint32_t i = 0; i < MOTECH_SCENE_MAX_INSTANCES; i++) {
+        CHECK_EQ(g_api->submit_instance(g_api->self, &inst), MOTECH_OK);
+    }
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_ERR_FULL);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_buf, sizeof(g_buf), nullptr, nullptr),
+             MOTECH_ERR_INVALID);
+    begin_top_down(4.0f, 0.0f, 0.0f);
+    finish();
+}
+
 /* The largest frame any weird case uses: 1337 by 777 and 419 by 1999 both fit. */
 constexpr size_t BIG_BYTES = (size_t)1337 * 777 * 4;
 static_assert((size_t)419 * 1999 * 4 <= BIG_BYTES, "the tall frame must fit");
@@ -772,6 +793,7 @@ int main(void) {
     test_shadows();
     test_near_clip();
     test_limits();
+    test_triangle_limit();
     test_weird_sizes();
     test_determinism_and_present();
     test_conformance();

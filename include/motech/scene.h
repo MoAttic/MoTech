@@ -301,7 +301,9 @@ enum : uint32_t { MOTECH_SCENE_MAX_LIGHTS = 64, MOTECH_SCENE_MAX_INSTANCES = 102
  * past the limits return MOTECH_ERR_FULL. Nothing carries over from the last
  * scene and nothing has a default: end_scene returns MOTECH_ERR_INVALID when
  * set_camera or set_environment was not called in that scene. A refused call
- * leaves the scene open. Borrowed data must outlive end_scene.
+ * leaves the scene open. Only an end_scene that returns MOTECH_ERR_FULL for too
+ * many triangles or MOTECH_ERR_NOMEM closes the scene, without a finished frame.
+ * Borrowed data must outlive end_scene.
  * @behavior Renders one scene of geometry, lights and instances.
  * @invariant Nothing carries over from the last scene and nothing has a default.
  */

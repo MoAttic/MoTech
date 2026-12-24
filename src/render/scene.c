@@ -754,6 +754,9 @@ static int ss_end_scene(void *self) {
     size_t tri_count = 0;
     int rc = build_triangles(s, &tri_count);
     if (rc != MOTECH_OK) {
+        /* no call takes a submission back, so an open scene could never end */
+        s->in_scene = false;
+        s->have_frame = false;
         return rc;
     }
     size_t pixels = (size_t)s->width * s->height;
