@@ -114,26 +114,24 @@ int motech_input_define_axis(MoTechInputMap *map, const char *name, int clamp_un
     return MOTECH_ERR_FULL;
 }
 
-static const Action *action_get(const MoTechInputMap *map, int id) {
-    return map && id >= 0 && id < MOTECH_INPUT_MAX_ACTIONS && map->actions[id].used
-               ? &map->actions[id]
-               : nullptr;
+/** Tells whether the id names a defined action. */
+static bool action_ok(const MoTechInputMap *map, int id) {
+    return map && id >= 0 && id < MOTECH_INPUT_MAX_ACTIONS && map->actions[id].used;
 }
 
-static const Axis *axis_get(const MoTechInputMap *map, int id) {
-    return map && id >= 0 && id < MOTECH_INPUT_MAX_AXES && map->axes[id].used ? &map->axes[id]
-                                                                              : nullptr;
+/** Tells whether the id names a defined axis. */
+static bool axis_ok(const MoTechInputMap *map, int id) {
+    return map && id >= 0 && id < MOTECH_INPUT_MAX_AXES && map->axes[id].used;
 }
 
+/** Returns the action to change, or nullptr. */
 static Action *action_at(MoTechInputMap *map, int id) {
-    return map && id >= 0 && id < MOTECH_INPUT_MAX_ACTIONS && map->actions[id].used
-               ? &map->actions[id]
-               : nullptr;
+    return action_ok(map, id) ? &map->actions[id] : nullptr;
 }
 
+/** Returns the axis to change, or nullptr. */
 static Axis *axis_at(MoTechInputMap *map, int id) {
-    return map && id >= 0 && id < MOTECH_INPUT_MAX_AXES && map->axes[id].used ? &map->axes[id]
-                                                                              : nullptr;
+    return axis_ok(map, id) ? &map->axes[id] : nullptr;
 }
 
 static int source_ok(MoTechInputSource s) {
@@ -183,7 +181,7 @@ int motech_input_clear_action(MoTechInputMap *map, int id) {
 }
 
 int motech_input_rebind_action(MoTechInputMap *map, int id, MoTechInputSource source) {
-    if (!action_at(map, id) || !source_ok(source) || source.type == MOTECH_INPUT_MOTION) {
+    if (!action_ok(map, id) || !source_ok(source) || source.type == MOTECH_INPUT_MOTION) {
         return MOTECH_ERR_INVALID;
     }
     motech_input_clear_action(map, id);
@@ -223,7 +221,7 @@ int motech_input_clear_axis(MoTechInputMap *map, int id) {
 
 int motech_input_rebind_axis(MoTechInputMap *map, int id, MoTechInputSource source, float scale,
                              float dead_zone) {
-    if (!axis_at(map, id) || !axis_args_ok(source, scale, dead_zone)) {
+    if (!axis_ok(map, id) || !axis_args_ok(source, scale, dead_zone)) {
         return MOTECH_ERR_INVALID;
     }
     motech_input_clear_axis(map, id);
@@ -298,25 +296,22 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *ev) 
 }
 
 bool motech_input_action_down(const MoTechInputMap *map, int id) {
-    const Action *a = action_get(map, id);
-    return a ? a->down : 0;
+    return action_ok(map, id) && map->actions[id].down;
 }
 
 bool motech_input_action_pressed(const MoTechInputMap *map, int id) {
-    const Action *a = action_get(map, id);
-    return a ? a->pressed : 0;
+    return action_ok(map, id) && map->actions[id].pressed;
 }
 
 bool motech_input_action_released(const MoTechInputMap *map, int id) {
-    const Action *a = action_get(map, id);
-    return a ? a->released : 0;
+    return action_ok(map, id) && map->actions[id].released;
 }
 
 float motech_input_axis_value(const MoTechInputMap *map, int id) {
-    const Axis *a = axis_get(map, id);
-    if (!a) {
+    if (!axis_ok(map, id)) {
         return 0.0f;
     }
+    const Axis *a = &map->axes[id];
     float sum = 0.0f;
     for (size_t j = 0; j < a->binding_count; j++) {
         const AxisBinding *b = &a->bindings[j];
