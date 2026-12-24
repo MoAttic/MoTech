@@ -6,7 +6,7 @@ One contract in three layers. Each layer is its own library and knows nothing ab
 
 ## Layers
 
-- `motech_net` (`net.h`) moves bytes between addresses through the Network plugin table. The loopback backend is built in. Socket backends live outside MoTech.
+- `motech_net` (`net.h`) moves bytes between addresses through the Network plugin table. The loopback backend is built in. The default socket backend is the `netudp` plugin in `plugins/netudp`, which builds on its own.
 - `motech_session` (`session.h`) runs one match: handshake, participant map, steered clock, command bundles, one delta snapshot per peer and the world log.
 - `motech_rollback` (`rollback.h`) is one preallocated tick ring that steps a title through its callbacks, and the pose ring for lag compensation.
 - `motech_participant` (`participant.h`) and `motech_sim` (`sim.h`) define the move command, the controllers and what a title hands to netplay.

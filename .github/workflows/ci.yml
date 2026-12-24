@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@0b9cadd14ea9
-# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@3a8b6af6f1ea GccX86@1a004f34815d GccArm64@58f68e1ed7ab Plugins@f971b46778e7 ClangFormat@0254c538dd84
-# ci-blocks: body sha256 e2e0c2ac354c  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@3a8b6af6f1ea GccX86@1a004f34815d GccArm64@58f68e1ed7ab Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
+# ci-blocks: body sha256 b16699d97708  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -193,7 +193,10 @@ jobs:
   plugins:
     name: GCC 14 plugins alone, x86 and arm64
     runs-on: ubuntu-latest
-    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    # The Network plugin is tested over the IPv6 loopback, which a container may start without.
+    container:
+      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+      options: --sysctl net.ipv6.conf.all.disable_ipv6=0
     steps:
       - name: Install git
         run: |

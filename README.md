@@ -13,7 +13,7 @@ MoTech is a shape forcing micro game engine framework.
 - Quake style console and cvars.
 - Layered base and mod packs.
 - Versioned C23 [plugin ABI](docs/PluginAbi.md).
-- Default plugins for [physics](plugins/jolt/README.md) and [animation](plugins/ozz/README.md), each built on its own.
+- Default plugins for [physics](plugins/jolt/README.md), [animation](plugins/ozz/README.md) and [networking](plugins/netudp/README.md), each built on its own.
 - Executable [conformance suite](docs/GameModConformance.md).
 - OS agnostic core, `-lm` only.
 
