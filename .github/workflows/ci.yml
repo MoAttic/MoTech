@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@d1b764aedea0
-# ci-blocks: blocks CiHead@c1a689578eda Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@21d58f0905f4 ClangTidy@92b7e752af5d GccBuild@e828dd736f26 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@c35f473e1b23 Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
-# ci-blocks: body sha256 427a6982627d  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@c1a689578eda Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@21d58f0905f4 ClangTidy@92b7e752af5d GccBuild@e828dd736f26 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@5aeeedbc4f39 Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
+# ci-blocks: body sha256 1ed7399fbe68  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -217,16 +217,21 @@ jobs:
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
       - name: Configure ISO C23 for Windows
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DMOTECH_BUILD_GUARD=OFF
-      - name: Build the file system test and the random tests
-        run: cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng
+      - name: Build the tests, the determinism proof and the netplay soak
+        run: |
+          gcc --version
+          set -o pipefail
+          cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng determinism_proof netplay_soak -- -k 0 2>&1 | tee build.log
+      - name: Show the errors of the build on the page of the run
+        if: failure()
+        run: |
+          gcc --version | head -1 > errors.log
+          grep -E 'error:|undefined reference' build.log | sort -u | head -60 >> errors.log || true
+          awk 'BEGIN { printf "::error::" } { sub(/\r$/, ""); gsub(/%/, "%25"); printf "%s%%0A", $0 } END { print "" }' errors.log
       - name: Run the file system test on NTFS and the random tests
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(fs|rng|shared_random|conformance_rng)$'
-      - name: Build the determinism proof
-        run: cmake --build build --target determinism_proof
       - name: Determinism proof on one thread and on many, with the hash of every other platform
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^determinism_proof$'
-      - name: Build the netplay soak
-        run: cmake --build build --target netplay_soak
       - name: Netplay soak, one line with its state hash per run
         run: build/tests/netplay_soak
   plugins:

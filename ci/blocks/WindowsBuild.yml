@@ -15,15 +15,20 @@
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
       - name: Configure ISO C23 for Windows
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DMOTECH_BUILD_GUARD=OFF
-      - name: Build the file system test and the random tests
-        run: cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng
+      - name: Build the tests, the determinism proof and the netplay soak
+        run: |
+          gcc --version
+          set -o pipefail
+          cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng determinism_proof netplay_soak -- -k 0 2>&1 | tee build.log
+      - name: Show the errors of the build on the page of the run
+        if: failure()
+        run: |
+          gcc --version | head -1 > errors.log
+          grep -E 'error:|undefined reference' build.log | sort -u | head -60 >> errors.log || true
+          awk 'BEGIN { printf "::error::" } { sub(/\r$/, ""); gsub(/%/, "%25"); printf "%s%%0A", $0 } END { print "" }' errors.log
       - name: Run the file system test on NTFS and the random tests
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(fs|rng|shared_random|conformance_rng)$'
-      - name: Build the determinism proof
-        run: cmake --build build --target determinism_proof
       - name: Determinism proof on one thread and on many, with the hash of every other platform
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^determinism_proof$'
-      - name: Build the netplay soak
-        run: cmake --build build --target netplay_soak
       - name: Netplay soak, one line with its state hash per run
         run: build/tests/netplay_soak
