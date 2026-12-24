@@ -520,8 +520,7 @@ int main(void) {
     teardown(&env);
 
     /* boot refuses a GameMod that leaves any callback out */
-    static const char *const names[] = {"init",   "shutdown", "tick",
-                                        "render", "on_input", "reseed"};
+    static const char *const names[] = {"init", "shutdown", "tick", "render", "on_input", "reseed"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         e = motech_engine_create(nullptr);
         MoTechGameModApi api = {.init = noop_init,

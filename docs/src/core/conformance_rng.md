@@ -13,5 +13,5 @@ Implementation unit `src/core/conformance_rng.c`.
 ## Related
 
 - Module: `conformance`
-- Uses: [conformance](conformance.md), [rng](rng.md)
+- Uses: [conformance](conformance.md), [rng](rng.md), [shared_random](shared_random.md)
 - Used By: none

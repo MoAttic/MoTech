@@ -108,6 +108,13 @@ static const MoTechInputEvent *find(const Rig *r, uint32_t type, uint32_t code) 
     return nullptr;
 }
 
+/* The value of an event that must be present. NAN fails every comparison when it is not. */
+static float value_of(const Rig *r, uint32_t type, uint32_t code) {
+    const MoTechInputEvent *event = find(r, type, code);
+    CHECK(event != nullptr);
+    return event ? event->value : NAN;
+}
+
 static double cx(MoTechViewportRect r) {
     return wd(r.x) + wd(r.w) / 2.0;
 }
@@ -150,8 +157,8 @@ static void test_stick(float w, float h, MoTechViewportOrientation o) {
     p[0] = at(&r, 7, cx(z) + radius / 2.0, cy(z) - radius / 4.0);
     CHECK_EQ(step(&r, p, 1), MOTECH_OK);
     check_stick(&r, cx(z) + radius / 2.0, cy(z) - radius / 4.0);
-    CHECK_NEAR(find(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_X)->value, 0.5, 1e-3);
-    CHECK_NEAR(find(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_Y)->value, 0.25, 1e-3);
+    CHECK_NEAR(value_of(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_X), 0.5, 1e-3);
+    CHECK_NEAR(value_of(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_Y), 0.25, 1e-3);
 
     /* the stick finger owns the stick even when it leaves the zone, and the value is clamped */
     p[0] = at(&r, 7, wd(w) * 0.999, wd(h) * 0.001);
@@ -177,8 +184,8 @@ static void test_stick(float w, float h, MoTechViewportOrientation o) {
     p[0] = at(&r, 8, cx(z) + 13.0, cy(z) - 7.0);
     CHECK_EQ(step(&r, p, 1), MOTECH_OK);
     CHECK_EQ(r.n, 2U);
-    CHECK_EQ(find(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_X)->value, 0.0f);
-    CHECK_EQ(find(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_Y)->value, 0.0f);
+    CHECK_EQ(value_of(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_X), 0.0f);
+    CHECK_EQ(value_of(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_Y), 0.0f);
     CHECK_EQ(step(&r, p, 1), MOTECH_OK);
     CHECK_EQ(r.n, 0U);
 
@@ -299,7 +306,7 @@ static void test_buttons(float w, float h, MoTechViewportOrientation o) {
     CHECK(find(&r, MOTECH_INPUT_BUTTON, MOTECH_TOUCH_BUTTON_2) != nullptr);
     CHECK_EQ(step(&r, nullptr, 0), MOTECH_OK);
     CHECK_EQ(r.n, 1U);
-    CHECK_EQ(find(&r, MOTECH_INPUT_BUTTON, MOTECH_TOUCH_BUTTON_2)->value, 0.0f);
+    CHECK_EQ(value_of(&r, MOTECH_INPUT_BUTTON, MOTECH_TOUCH_BUTTON_2), 0.0f);
 }
 
 static void test_first_finger_wins(void) {

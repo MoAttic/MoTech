@@ -22,7 +22,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 `motech_rng` must give the same float bits on every platform.
 
 - It compiles privately with `-ffp-contract=off`, or `/fp:precise` on MSVC, so no multiply and add are fused.
-- On 32 bit x86 it also uses `-msse2 -mfpmath=sse`.
+- On 32 bit x86 every target uses `-msse2 -mfpmath=sse` through `motech_flags`. The x87 extended registers would change float results, and GCC refuses inexact `constexpr` float constants under them.
 - Its source asserts `FLT_EVAL_METHOD == 0` and stops the build with `#error` under `__FAST_MATH__`.
 
 ## Sanitizers and Static Analysis

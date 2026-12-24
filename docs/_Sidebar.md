@@ -30,6 +30,7 @@
     * [fs](src/core/fs.md)
     * [plugin](src/core/plugin.md)
     * [rng](src/core/rng.md)
+    * [shared_random](src/core/shared_random.md)
   * cursor
     * [cursor](src/cursor/cursor.md)
   * input

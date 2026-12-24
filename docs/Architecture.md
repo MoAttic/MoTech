@@ -7,7 +7,8 @@ Static ISO C23 libraries linking `-lm` only. Public API is `include/motech/`.
 ## Targets
 
 - Contracts: `status.h`, `vec3.h`, `plugin.h`, `fs.h`.
-- Core: `motech_core`, `motech_input`.
+- Core: `motech_core` (links `motech_rng`), `motech_input`.
+- Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_net`.
 - Conformance: `motech_conformance`. Umbrella target: `motech`.
 

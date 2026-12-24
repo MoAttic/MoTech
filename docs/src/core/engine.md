@@ -13,7 +13,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 
 - `MoTechLogLevel`: Orders log messages from debug to error.
 - `MoTechHost`: Offers log, cvar, command, clock, pack and plugin query services to a plugin.
-- `MoTechGameModApi`: Lets a game run inside the engine through five callbacks and three optional hooks.
+- `MoTechGameModApi`: Lets a game run inside the engine through six callbacks and two optional hooks.
 - `MoTechEngineConfig`: Sets the simulation rate, the step cap, the clock, the log sink and the config folder.
 - `MoTechEngine`: Owns the plugin registry, the cvars, the console, the config and the fixed loop.
 
@@ -28,7 +28,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 - `motech_engine_config`: Returns the config that saves and loads archived cvars and binds.
 - `motech_engine_fs`: Returns the table used for every disk access of the engine.
 - `motech_engine_register_plugin`: Stores the plugin in the registry of the engine.
-- `motech_engine_boot`: Boots the engine and the GameMod, or refuses with a status and a message.
+- `motech_engine_boot`: Boots the engine and the GameMod, logs the seed of the run and reseeds the GameMod from it, or refuses with a status and a message.
 - `motech_engine_contract_error`: Returns the message of the last refusal, or "" when none happened.
 - `motech_engine_shutdown`: Runs shutdown of the GameMod once.
 - `motech_engine_advance`: Runs the fixed ticks and one render for the elapsed time.
@@ -37,7 +37,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 - `motech_engine_set_fixed_hz`: Accepts a finite rate from 1 to 1000 hertz, keeps the interpolation alpha, mirrors the rate into the cvar engine.fixed_hz and runs the optional reconfigure hook of the GameMod. Setting the cvar engine.fixed_hz has the same effect.
 - `motech_engine_fixed_hz`: Returns the current fixed rate in hertz.
 - `motech_engine_reload`: Runs the optional reload hook of the GameMod with the host table.
-- `motech_engine_reset_rng`: Runs the optional reseed hook of the GameMod with the seed of g_rngSeed.
+- `motech_engine_reset_rng`: Runs the reseed hook of the GameMod with the seed of the run.
 - `motech_engine_rng_seed`: Returns the value of the cvar g_rngSeed, or the boot entropy seed while it is 0. Boot logs the value, so setting g_rngSeed to it replays the run.
 - `motech_engine_fixed_dt`: Returns the length of one fixed tick in seconds.
 - `motech_engine_alpha`: Returns the fraction of a tick left over after the last advance.

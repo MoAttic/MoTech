@@ -84,14 +84,8 @@ typedef struct SeedVector {
 
 static const SeedVector SEED_VECTORS[] = {
     {0, 0, 0, {0xE220A839u, 0x6E789E6Au, 0x06C45D18u, 0xF88BB8A8u}},
-    {VECTOR_SEED,
-     0,
-     0x9C4DA3D43E3C6037u,
-     {0x19220DB7u, 0x1DAE857Bu, 0x40EE5A5Eu, 0x2E0BE2A9u}},
-    {VECTOR_SEED,
-     1,
-     0x00D01BEA48593C82u,
-     {0xADE2B484u, 0x00C69EB3u, 0xAC5D5F6Eu, 0xBFE11F58u}},
+    {VECTOR_SEED, 0, 0x9C4DA3D43E3C6037u, {0x19220DB7u, 0x1DAE857Bu, 0x40EE5A5Eu, 0x2E0BE2A9u}},
+    {VECTOR_SEED, 1, 0x00D01BEA48593C82u, {0xADE2B484u, 0x00C69EB3u, 0xAC5D5F6Eu, 0xBFE11F58u}},
     {VECTOR_SEED,
      MENU_KEY,
      0xAB8C96AD7B0B6B49u,
@@ -226,7 +220,7 @@ typedef struct BadBounds {
 } BadBounds;
 
 static const BadBounds BAD_BOUNDS[] = {
-    {1.0f, 1.0f}, {2.0f, 1.0f},          {NAN, 1.0f},      {0.0f, NAN},
+    {1.0f, 1.0f},     {2.0f, 1.0f},      {NAN, 1.0f},         {0.0f, NAN},
     {0.0f, INFINITY}, {-INFINITY, 0.0f}, {-FLT_MAX, FLT_MAX},
 };
 

@@ -134,14 +134,8 @@ static void test_seed_vectors(void) {
         uint32_t draws[4];
     } vectors[] = {
         {0, 0, 0, {0xE220A839u, 0x6E789E6Au, 0x06C45D18u, 0xF88BB8A8u}},
-        {FRESH_SEED,
-         0,
-         0x9C4DA3D43E3C6037u,
-         {0x19220DB7u, 0x1DAE857Bu, 0x40EE5A5Eu, 0x2E0BE2A9u}},
-        {FRESH_SEED,
-         1,
-         0x00D01BEA48593C82u,
-         {0xADE2B484u, 0x00C69EB3u, 0xAC5D5F6Eu, 0xBFE11F58u}},
+        {FRESH_SEED, 0, 0x9C4DA3D43E3C6037u, {0x19220DB7u, 0x1DAE857Bu, 0x40EE5A5Eu, 0x2E0BE2A9u}},
+        {FRESH_SEED, 1, 0x00D01BEA48593C82u, {0xADE2B484u, 0x00C69EB3u, 0xAC5D5F6Eu, 0xBFE11F58u}},
         {FRESH_SEED,
          0x42FF01A2E311EE9Au, /* the key of "menu" */
          0xAB8C96AD7B0B6B49u,
@@ -265,8 +259,8 @@ static void test_range_f32(void) {
 
     static const uint32_t narrow[] = {0x3F800000u, 0x3F800000u, 0x3F800000u,
                                       0x3F800000u, 0x3F800000u, 0x3F800000u};
-    rng = check_floats(motech_rng_range_f32, float_of(0x3F800000u), float_of(0x3F800001u), narrow,
-                       8);
+    rng =
+        check_floats(motech_rng_range_f32, float_of(0x3F800000u), float_of(0x3F800001u), narrow, 8);
     CHECK_EQ(rng.state, 0x8E0971A0389040DFu);
 }
 
@@ -285,7 +279,7 @@ static void test_float_refusals(void) {
     const struct {
         float min;
         float end;
-    } bad[] = {{1.0f, 1.0f},     {2.0f, 1.0f},       {NAN, 1.0f},     {0.0f, NAN},
+    } bad[] = {{1.0f, 1.0f},     {2.0f, 1.0f},      {NAN, 1.0f},        {0.0f, NAN},
                {0.0f, INFINITY}, {-INFINITY, 0.0f}, {-FLT_MAX, FLT_MAX}};
     static const FloatDraw draws[] = {motech_rng_range_f32, motech_rng_triangular_f32};
     MoTechRng rng = fresh();
@@ -392,7 +386,8 @@ static void test_engine_seed(void) {
     api.reseed = nullptr;
     CHECK_EQ(register_game(e, &api), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);
-    CHECK_STR(motech_engine_contract_error(e), "GameMod callback reseed is missing");
+    CHECK_STR(motech_engine_contract_error(e),
+              "contract violated: GameMod callback reseed is missing");
     CHECK_EQ(motech_engine_reset_rng(e), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_engine_reset_rng(nullptr), MOTECH_ERR_INVALID);
     motech_engine_destroy(e);

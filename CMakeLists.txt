@@ -40,6 +40,18 @@ if(MOTECH_SANITIZE)
   target_compile_options(motech_flags INTERFACE ${MOTECH_SANITIZE_FLAGS})
   target_link_options(motech_flags INTERFACE ${MOTECH_SANITIZE_FLAGS})
 endif()
+# On 32 bit x86 every target uses SSE math in place of the x87 extended registers, which change
+# float results and refuse inexact constexpr float constants.
+if(NOT MSVC)
+  include(CheckCSourceCompiles)
+  check_c_source_compiles("#ifndef __i386__
+#error not 32 bit x86
+#endif
+int main(void) { return 0; }" MOTECH_TARGET_X86_32)
+  if(MOTECH_TARGET_X86_32)
+    target_compile_options(motech_flags INTERFACE -msse2 -mfpmath=sse)
+  endif()
+endif()
 
 # motech_core is always built. Every other module is opt in.
 function(motech_library name)
@@ -49,21 +61,13 @@ function(motech_library name)
 endfunction()
 
 # The generator and the shared record draw the same bits on every processor: no fused multiply
-# add, and on 32 bit x86 SSE math in place of the x87 extended registers.
+# add.
 motech_library(motech_rng src/core/rng.c src/core/shared_random.c)
 target_link_libraries(motech_rng PUBLIC m)
 if(MSVC)
   target_compile_options(motech_rng PRIVATE /fp:precise)
 else()
   target_compile_options(motech_rng PRIVATE -ffp-contract=off)
-  include(CheckCSourceCompiles)
-  check_c_source_compiles("#ifndef __i386__
-#error not 32 bit x86
-#endif
-int main(void) { return 0; }" MOTECH_TARGET_X86_32)
-  if(MOTECH_TARGET_X86_32)
-    target_compile_options(motech_rng PRIVATE -msse2 -mfpmath=sse)
-  endif()
 endif()
 
 motech_library(motech_core src/core/plugin.c src/core/cvar.c src/core/console.c
