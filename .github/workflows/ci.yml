@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@a4de5e81480c  assembly ci/Assembly@767d8a8c2900
-# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@430f55bf8727 Guardrails@ba545f3fc932 ClangSanitize@dbc4baf345b6 ClangTidy@19bd17306d64 GccBuild@02029e3e35f1 GccX86@7a01f5057c2c GccArm64@14ba114b47eb ClangFormat@fd8545896076
-# ci-blocks: body sha256 854d71e09b4e  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@767d8a8c2900
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@d428078eb538 ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@3a8b6af6f1ea GccX86@1a004f34815d GccArm64@58f68e1ed7ab ClangFormat@8bf64d7bb606
+# ci-blocks: body sha256 023aa40000d3  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -104,7 +104,7 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 clang-tidy-23 findutils
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 clang-tidy-23
       - name: Configure
         env:
           CC: clang-23
@@ -203,6 +203,6 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install clang-format
-        run: apt-get install -y --no-install-recommends clang-format-23 findutils
+        run: apt-get install -y --no-install-recommends clang-format-23
       - name: clang-format --dry-run --Werror
         run: find include src tests tools -name '*.c' -o -name '*.h' | sort | xargs clang-format-23 --dry-run --Werror

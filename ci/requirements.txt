@@ -1,0 +1,52 @@
+# Every package, tool and toolchain pin the CI jobs need, one entry per line: role kind item.
+# kind is apt (a Debian 13 package), llvm (a tool or runtime of the pinned LLVM), toolchain (name=version) or
+# dep (name=repository@commit). Each block of ci/blocks names its roles in a "# requires:" line, and
+# sh ci/render --check compares the packages it installs with this file.
+# Tools of Essential packages (findutils, grep, sed) are part of every Debian system and are not listed.
+
+# The first step of every job, before the checkout.
+base apt ca-certificates
+base apt git
+
+# The guard binary and its unit tests.
+guardrails apt cmake
+guardrails apt ninja-build
+guardrails apt gcc-14
+guardrails apt libc6-dev
+
+# Every test under ASan, UBSan and LSan. The LLVM pin holds for all three Clang jobs.
+clang-sanitize toolchain llvm=23
+clang-sanitize apt cmake
+clang-sanitize apt ninja-build
+clang-sanitize llvm clang
+clang-sanitize llvm libclang-rt
+
+# clang-tidy over the compile database of a Clang configure.
+clang-tidy apt cmake
+clang-tidy apt ninja-build
+clang-tidy llvm clang
+clang-tidy llvm clang-tidy
+
+# Every test with GCC.
+gcc apt cmake
+gcc apt ninja-build
+gcc apt gcc-14
+gcc apt libc6-dev
+
+# The random tests and the soak for 32 bit x86.
+gcc-x86 apt cmake
+gcc-x86 apt ninja-build
+gcc-x86 apt gcc-14
+gcc-x86 apt gcc-14-multilib
+gcc-x86 apt libc6-dev
+gcc-x86 apt libc6-dev-i386
+
+# The random tests and the soak for arm64, run under qemu-user.
+gcc-arm64 apt cmake
+gcc-arm64 apt ninja-build
+gcc-arm64 apt gcc-14-aarch64-linux-gnu
+gcc-arm64 apt libc6-dev-arm64-cross
+gcc-arm64 apt qemu-user
+
+# The format check.
+format llvm clang-format

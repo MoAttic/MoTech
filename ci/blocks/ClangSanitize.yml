@@ -1,4 +1,5 @@
 # ClangSanitize: clang-23 on forky with ASan, UBSan and LSan, and the 100 ms bound on every unit test.
+# requires: base clang-sanitize
   clang-sanitize:
     name: Clang 23 C23 with ASan UBSan LSan
     runs-on: ubuntu-latest

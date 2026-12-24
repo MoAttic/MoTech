@@ -1,4 +1,5 @@
 # Guardrails: gcc-14 on trixie builds motech_guard and its unit tests, then runs the guard through CTest.
+# requires: base guardrails
   guardrails:
     name: C23 guardrails, module DAG, hygiene, docs parity, clean code
     runs-on: ubuntu-latest

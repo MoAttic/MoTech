@@ -1,4 +1,5 @@
 # GccBuild: gcc-14 on trixie builds with hardened warnings and runs every test under the 100 ms bound.
+# requires: base gcc
   gcc:
     name: GCC 14 C23
     runs-on: ubuntu-latest

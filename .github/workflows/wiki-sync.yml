@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@a4de5e81480c  assembly ci/Assembly@767d8a8c2900
-# ci-blocks: blocks WikiHead@8629ecdde286 WikiSync@f4a169f7f097
-# ci-blocks: body sha256 0c50539bbe21  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@767d8a8c2900
+# ci-blocks: blocks WikiHead@8629ecdde286 WikiSync@8f9a3e237e59
+# ci-blocks: body sha256 147636c86591  edit ci/Assembly or the block, never this file
 name: Wiki Sync
 
 # Mirrors the tracked docs/ folder to the GitHub Wiki. Nested code docs keep
@@ -35,9 +35,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Install tools
-        run: apt-get install -y --no-install-recommends findutils gawk
-
       - name: Mirror docs/ to the GitHub Wiki
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

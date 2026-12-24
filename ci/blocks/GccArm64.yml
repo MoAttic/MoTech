@@ -1,4 +1,5 @@
 # GccArm64: gcc-14 cross builds the random tests for arm64 and runs them under qemu-user.
+# requires: base gcc-arm64
   gcc-arm64:
     name: GCC 14 arm64
     runs-on: ubuntu-latest
