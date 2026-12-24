@@ -337,8 +337,8 @@ bool build_body(MoTechPhysicsWorld &world, uint32_t index, bool awake) {
 
 void apply_matter(MoTechPhysicsWorld &world, uint32_t index) {
     const BodySlot &slot = world.bodies[index];
-    JPH::Body *body = world.system.GetBodyLockInterfaceNoLock().TryGetBody(
-        engine_id(index, slot.generation));
+    JPH::Body *body =
+        world.system.GetBodyLockInterfaceNoLock().TryGetBody(engine_id(index, slot.generation));
     if (body == nullptr) {
         return;
     }

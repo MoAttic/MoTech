@@ -463,7 +463,8 @@ static void test_rollback(uint32_t threads) {
         }
     }
     if (first_wrong >= 0) {
-        (void)fprintf(stderr, "rollback on %u threads: tick %d differs first\n", threads, first_wrong);
+        (void)fprintf(stderr, "rollback on %u threads: tick %d differs first\n", threads,
+                      first_wrong);
     }
     CHECK(first_wrong < 0);
 
@@ -496,8 +497,10 @@ static void print_line(void *user, const char *line) {
 
 /* A GameMod on this plugin gives equal bits twice, after rollbacks and on many threads. */
 static void test_proof(void) {
-    const MoTechReferenceProof proof = {
-        .physics = g_api, .ticks = MOTECH_PROOF_TICKS_USUAL, .back = PROOF_BACK, .threads = THREADS};
+    const MoTechReferenceProof proof = {.physics = g_api,
+                                        .ticks = MOTECH_PROOF_TICKS_USUAL,
+                                        .back = PROOF_BACK,
+                                        .threads = THREADS};
     MoTechConformance report;
     MoTechProofResult result;
     motech_conformance_init(&report, print_line, nullptr);
