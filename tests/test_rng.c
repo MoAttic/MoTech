@@ -68,6 +68,7 @@ static uint64_t fixed_entropy(void *user) {
 static MoTechEngine *make(uint64_t *entropy) {
     MoTechEngineConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
+    cfg.table = (MoTechTableHeader)MOTECH_TABLE_HEADER(MoTechEngineConfig);
     cfg.log = quiet_log;
     if (entropy) {
         cfg.entropy = fixed_entropy;
@@ -77,7 +78,8 @@ static MoTechEngine *make(uint64_t *entropy) {
 }
 
 static MoTechGameModApi api_of(Game *game) {
-    MoTechGameModApi api = {.self = game,
+    MoTechGameModApi api = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                            .self = game,
                             .init = game_init,
                             .shutdown = game_shutdown,
                             .tick = game_tick,
@@ -88,7 +90,11 @@ static MoTechGameModApi api_of(Game *game) {
 }
 
 static int register_game(MoTechEngine *e, const MoTechGameModApi *api) {
-    MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "game", api};
+    MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                             .kind = MOTECH_PLUGIN_GAMEMOD,
+                             .api_size = sizeof(*api),
+                             .name = "game",
+                             .api = api};
     return motech_engine_register_plugin(e, &info);
 }
 

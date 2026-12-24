@@ -51,6 +51,68 @@ bool motech_abi_compatible(uint32_t host, uint32_t plugin) {
            MOTECH_ABI_VERSION_MINOR(plugin) <= MOTECH_ABI_VERSION_MINOR(host);
 }
 
+int motech_table_check(const MoTechTableHeader *table, size_t required) {
+    if (!table) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!motech_abi_compatible(MOTECH_ABI_VERSION, table->abi_version)) {
+        return MOTECH_ERR_VERSION;
+    }
+    return table->struct_size >= required ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+}
+
+/* Bounds of a valid rate in whole ticks per second. */
+constexpr uint64_t MIN_TICKS_PER_SECOND = 1;
+constexpr uint64_t MAX_TICKS_PER_SECOND = 1000;
+
+bool motech_tick_rate_valid(MoTechTickRate rate) {
+    if (rate.ticks == 0 || rate.ticks > MOTECH_TICK_RATE_MAX_TICKS || rate.period_ns == 0 ||
+        rate.period_ns > MOTECH_TICK_RATE_MAX_PERIOD_NS) {
+        return false;
+    }
+    uint64_t scaled = rate.ticks * MOTECH_NS_PER_SECOND;
+    return scaled >= rate.period_ns * MIN_TICKS_PER_SECOND &&
+           scaled <= rate.period_ns * MAX_TICKS_PER_SECOND;
+}
+
+bool motech_tick_rate_equal(MoTechTickRate a, MoTechTickRate b) {
+    return motech_tick_rate_valid(a) && motech_tick_rate_valid(b) &&
+           a.ticks * b.period_ns == b.ticks * a.period_ns;
+}
+
+/** Divides both integers by their greatest common divisor, so later products stay small. */
+static MoTechTickRate reduced(MoTechTickRate rate) {
+    uint64_t a = rate.ticks;
+    uint64_t b = rate.period_ns;
+    while (b != 0) {
+        uint64_t rest = a % b;
+        a = b;
+        b = rest;
+    }
+    return (MoTechTickRate){rate.ticks / a, rate.period_ns / a};
+}
+
+uint64_t motech_tick_rate_time_ns(MoTechTickRate rate, uint64_t tick) {
+    MoTechTickRate r = reduced(rate);
+    uint64_t whole = tick / r.ticks;
+    uint64_t part = ((tick % r.ticks) * r.period_ns + r.ticks - 1) / r.ticks;
+    if (whole > (UINT64_MAX - part) / r.period_ns) {
+        return UINT64_MAX; /* past the range of the clock, centuries after tick 0 */
+    }
+    return whole * r.period_ns + part;
+}
+
+uint64_t motech_tick_rate_tick_at(MoTechTickRate rate, uint64_t time_ns) {
+    MoTechTickRate r = reduced(rate);
+    uint64_t whole = time_ns / r.period_ns;
+    uint64_t part = (time_ns % r.period_ns) * r.ticks / r.period_ns;
+    return whole * r.ticks + part;
+}
+
+double motech_tick_rate_hz(MoTechTickRate rate) {
+    return (double)rate.ticks * (double)MOTECH_NS_PER_SECOND / (double)rate.period_ns;
+}
+
 const char *motech_plugin_kind_name(uint32_t kind) {
     switch (kind) {
     case MOTECH_PLUGIN_PACK:
@@ -82,14 +144,26 @@ void motech_plugin_registry_destroy(MoTechPluginRegistry *registry) {
     free(registry);
 }
 
-int motech_plugin_register(MoTechPluginRegistry *registry, const MoTechPluginInfo *info) {
-    if (!registry || !info || !info->name || !info->api || info->kind == MOTECH_PLUGIN_NONE ||
-        info->kind >= MOTECH_PLUGIN_KIND_COUNT ||
-        strlen(info->name) >= sizeof(registry->slots[0].name)) {
+/** Checks the size prefix first, then every member the registry reads. */
+static int check_info(const MoTechPluginInfo *info, size_t name_bytes) {
+    int rc = motech_table_check(&info->table, MOTECH_TABLE_BYTES_THROUGH(MoTechPluginInfo, api));
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (!info->name || !info->api || info->api_size == 0 || info->kind == MOTECH_PLUGIN_NONE ||
+        info->kind >= MOTECH_PLUGIN_KIND_COUNT || strlen(info->name) >= name_bytes) {
         return MOTECH_ERR_INVALID;
     }
-    if (!motech_abi_compatible(MOTECH_ABI_VERSION, info->abi_version)) {
-        return MOTECH_ERR_VERSION;
+    return MOTECH_OK;
+}
+
+int motech_plugin_register(MoTechPluginRegistry *registry, const MoTechPluginInfo *info) {
+    if (!registry || !info) {
+        return MOTECH_ERR_INVALID;
+    }
+    int rc = check_info(info, sizeof(registry->slots[0].name));
+    if (rc != MOTECH_OK) {
+        return rc;
     }
     Slot *slot = &registry->slots[info->kind];
     if (slot->used) {

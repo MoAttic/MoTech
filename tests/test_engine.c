@@ -15,7 +15,7 @@ typedef struct Mod {
     const MoTechHost *host;
     int reloads;
     int reconfigs;
-    double last_hz;
+    MoTechTickRate last_rate;
     int reseeds;
     uint64_t last_seed;
     int inits_at_reseed;
@@ -27,10 +27,14 @@ static void mod_reload(void *self, const MoTechHost *host) {
     m->reloads++;
     m->host = host;
 }
-static void mod_reconfigure(void *self, double hz) {
+static void mod_reconfigure(void *self, MoTechTickRate rate) {
     Mod *m = (Mod *)self;
     m->reconfigs++;
-    m->last_hz = hz;
+    m->last_rate = rate;
+}
+
+static MoTechTickRate per_second(uint64_t ticks) {
+    return (MoTechTickRate){ticks, MOTECH_NS_PER_SECOND};
 }
 
 static int mod_init(void *self, const MoTechHost *host) {
@@ -122,10 +126,11 @@ static void hello(MoTechConsole *con, void *user, int argc, const char *const *a
     motech_console_print(con, "hello");
 }
 
-static MoTechEngine *make(Fake *fake, double hz, uint32_t max_steps) {
+static MoTechEngine *make(Fake *fake, uint64_t ticks, uint32_t max_steps) {
     MoTechEngineConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.fixed_hz = hz;
+    cfg.table = (MoTechTableHeader)MOTECH_TABLE_HEADER(MoTechEngineConfig);
+    cfg.tick_rate = per_second(ticks);
     cfg.max_steps_per_frame = max_steps;
     cfg.clock = fake_clock;
     cfg.clock_user = fake;
@@ -135,7 +140,8 @@ static MoTechEngine *make(Fake *fake, double hz, uint32_t max_steps) {
 }
 
 static MoTechGameModApi mod_api(Mod *m) {
-    MoTechGameModApi api = {.self = m,
+    MoTechGameModApi api = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                            .self = m,
                             .init = mod_init,
                             .shutdown = mod_shutdown,
                             .tick = mod_tick,
@@ -145,55 +151,108 @@ static MoTechGameModApi mod_api(Mod *m) {
     return api;
 }
 
+static MoTechPluginInfo plugin_of(uint32_t kind, const char *name, const void *api, size_t size) {
+    return (MoTechPluginInfo){.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                              .kind = kind,
+                              .api_size = (uint32_t)size,
+                              .name = name,
+                              .api = api};
+}
+
 static int reg_mod(MoTechEngine *e, const MoTechGameModApi *api) {
-    MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "mod", api};
+    MoTechPluginInfo info = plugin_of(MOTECH_PLUGIN_GAMEMOD, "mod", api, sizeof(*api));
     return motech_engine_register_plugin(e, &info);
+}
+
+/* The rate cvar admits strict decimal "ticks/period_ns" of a valid rate and nothing else. */
+static void check_refused_rates(MoTechEngine *e) {
+    CHECK_EQ(motech_engine_set_tick_rate(e, per_second(0)), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_tick_rate(e, per_second(5000)), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_tick_rate(e, (MoTechTickRate){1, 2 * MOTECH_NS_PER_SECOND}),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_tick_rate(nullptr, per_second(60)), MOTECH_ERR_INVALID);
+    static const char *const bad[] = {"",
+                                      "abc",
+                                      "60",
+                                      "60/",
+                                      "/1000000000",
+                                      "0/1000000000",
+                                      "-60/1000000000",
+                                      "+60/1000000000",
+                                      " 60/1000000000",
+                                      "60/1000000000 ",
+                                      "60.0/1000000000",
+                                      "99999999999999999999/1000000000"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK_EQ(motech_cvar_set(motech_engine_cvars(e), MOTECH_CVAR_ENGINE_TICK_RATE, bad[i]),
+                 MOTECH_ERR_INVALID);
+    }
+}
+
+/* A config or a GameMod table with a bad size prefix is refused. */
+static void test_table_refusals(void) {
+    MoTechEngineConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    CHECK(motech_engine_create(&cfg) == nullptr);
+    Fake fake;
+    memset(&fake, 0, sizeof(fake));
+    Mod mod;
+    memset(&mod, 0, sizeof(mod));
+    MoTechEngine *e = make(&fake, 60, 8);
+    MoTechGameModApi api = mod_api(&mod);
+    MoTechPluginInfo info =
+        plugin_of(MOTECH_PLUGIN_GAMEMOD, "mod", &api, sizeof(MoTechTableHeader));
+    CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);
+    CHECK(strstr(motech_engine_contract_error(e), "api_size") != nullptr);
+    CHECK_EQ(motech_plugin_unregister(motech_engine_plugins(e), MOTECH_PLUGIN_GAMEMOD), MOTECH_OK);
+    api.table.abi_version = 0;
+    CHECK_EQ(reg_mod(e, &api), MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_VERSION);
+    CHECK_EQ(mod.inits, 0);
+    motech_engine_destroy(e);
 }
 
 static void test_live_reconfigure(void) {
     Fake fake;
     memset(&fake, 0, sizeof(fake));
-    MoTechEngine *e = make(&fake, 64.0, 8);
+    MoTechEngine *e = make(&fake, 64, 8);
     Mod mod;
     memset(&mod, 0, sizeof(mod));
     MoTechGameModApi api = mod_api(&mod);
     api.reload = mod_reload;
     api.reconfigure = mod_reconfigure;
     CHECK_EQ(reg_mod(e, &api), MOTECH_OK);
-    CHECK_NEAR(motech_engine_fixed_hz(e), 64.0, 1e-12);
+    CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(64)));
     CHECK_EQ(motech_engine_reload(e), MOTECH_ERR_INVALID); /* not booted */
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
 
     /* the setter retimes the loop, keeps the alpha and mirrors into the cvar */
     CHECK_EQ(motech_engine_advance(e, 0.5 / 64.0), 0);
     CHECK_NEAR(motech_engine_alpha(e), 0.5, 1e-9);
-    CHECK_EQ(motech_engine_set_fixed_hz(e, 30.0), MOTECH_OK);
-    CHECK_NEAR(motech_engine_fixed_hz(e), 30.0, 1e-12);
+    CHECK_EQ(motech_engine_set_tick_rate(e, per_second(30)), MOTECH_OK);
+    CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(30)));
     CHECK_NEAR(motech_engine_fixed_dt(e), 1.0 / 30.0, 1e-12);
     CHECK_NEAR(motech_engine_alpha(e), 0.5, 1e-9);
     CHECK_EQ(mod.reconfigs, 1);
-    CHECK_NEAR(mod.last_hz, 30.0, 1e-12);
-    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "engine.fixed_hz")->integer, 30);
+    CHECK(motech_tick_rate_equal(mod.last_rate, per_second(30)));
+    CHECK_STR(motech_cvar_find(motech_engine_cvars(e), MOTECH_CVAR_ENGINE_TICK_RATE)->string,
+              "30/1000000000");
     CHECK_EQ(motech_engine_advance(e, 1.0 / 30.0), 1);
 
-    /* a set of the cvar does the same through the observer, with no feedback loop */
-    CHECK_EQ(motech_console_exec(motech_engine_console(e), "set engine.fixed_hz 120"), MOTECH_OK);
-    CHECK_NEAR(motech_engine_fixed_hz(e), 120.0, 1e-12);
+    /* a set of the cvar retimes the loop the same way */
+    CHECK_EQ(motech_console_exec(motech_engine_console(e), "set engine.tick_rate 120/1000000000"),
+             MOTECH_OK);
+    CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(120)));
     CHECK_EQ(mod.reconfigs, 2);
-    CHECK_NEAR(mod.last_hz, 120.0, 1e-12);
+    CHECK(motech_tick_rate_equal(mod.last_rate, per_second(120)));
     uint64_t ticks = motech_engine_tick_count(e);
     CHECK_EQ(motech_engine_advance(e, 1.0 / 120.0 * 3.0), 3);
     CHECK_EQ(motech_engine_tick_count(e) - ticks, 3u);
 
     /* refused rates change nothing */
-    CHECK_EQ(motech_engine_set_fixed_hz(e, 0.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_engine_set_fixed_hz(e, -5.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_engine_set_fixed_hz(e, 5000.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_engine_set_fixed_hz(e, (double)NAN), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_engine_set_fixed_hz(nullptr, 60.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_cvar_set(motech_engine_cvars(e), "engine.fixed_hz", "abc"), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_cvar_set(motech_engine_cvars(e), "engine.fixed_hz", "0"), MOTECH_ERR_INVALID);
-    CHECK_NEAR(motech_engine_fixed_hz(e), 120.0, 1e-12);
+    check_refused_rates(e);
+    CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(120)));
     CHECK_EQ(mod.reconfigs, 2);
 
     /* the reload hook reaches the GameMod with the host */
@@ -204,24 +263,25 @@ static void test_live_reconfigure(void) {
     motech_engine_destroy(e);
 
     /* a GameMod without the optional hooks still boots, and a reload says so */
-    e = make(&fake, 60.0, 8);
+    e = make(&fake, 60, 8);
     Mod plain;
     memset(&plain, 0, sizeof(plain));
     MoTechGameModApi plain_api = mod_api(&plain);
     CHECK_EQ(reg_mod(e, &plain_api), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
     CHECK_EQ(motech_engine_reload(e), MOTECH_ERR_UNSUPPORTED);
-    CHECK_EQ(motech_engine_set_fixed_hz(e, 90.0), MOTECH_OK);
-    CHECK_NEAR(motech_engine_fixed_hz(e), 90.0, 1e-12);
+    CHECK_EQ(motech_engine_set_tick_rate(e, per_second(90)), MOTECH_OK);
+    CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(90)));
     motech_engine_destroy(e);
 
     /* a configured rate outside the live range is refused at creation */
-    CHECK(make(&fake, 5000.0, 4) == nullptr);
+    CHECK(make(&fake, 5000, 4) == nullptr);
 }
 
 int main(void) {
     test_begin();
     test_live_reconfigure();
+    test_table_refusals();
     Fake fake;
     memset(&fake, 0, sizeof(fake));
 
@@ -234,7 +294,7 @@ int main(void) {
     motech_engine_destroy(d);
 
     /* boot without a mod, then with a failing init, then success */
-    MoTechEngine *e = make(&fake, 64.0, 4);
+    MoTechEngine *e = make(&fake, 64, 4);
     Mod mod;
     memset(&mod, 0, sizeof(mod));
     mod.fail_init = 1;
@@ -254,7 +314,8 @@ int main(void) {
     CHECK(mod.last_seed != 0);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_EXISTS);
     CHECK(mod.host == motech_engine_host(e));
-    CHECK_EQ(mod.host->abi_version, (uint32_t)MOTECH_ABI_VERSION);
+    CHECK_EQ(mod.host->table.abi_version, (uint32_t)MOTECH_ABI_VERSION);
+    CHECK(motech_tick_rate_equal(mod.host->tick_rate(mod.host), per_second(64)));
 
     /* fixed step: 64 Hz is exact in binary floating point */
     double step = 1.0 / 64.0;
@@ -312,9 +373,8 @@ int main(void) {
     CHECK_EQ(mod.shutdowns, 2);
 
     /* every GameMod callback is mandatory */
-    e = make(&fake, 64.0, 0);
-    MoTechGameModApi bare = {nullptr, nullptr, nullptr, nullptr, nullptr,
-                             nullptr, nullptr, nullptr, nullptr};
+    e = make(&fake, 64, 0);
+    MoTechGameModApi bare = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi)};
     CHECK_EQ(reg_mod(e, &bare), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_CONTRACT);
     CHECK(strstr(motech_engine_contract_error(e), "init") != nullptr);
@@ -322,7 +382,7 @@ int main(void) {
     motech_engine_destroy(e);
 
     /* host services */
-    e = make(&fake, 64.0, 4);
+    e = make(&fake, 64, 4);
     api = mod_api(&mod);
     reg_mod(e, &api);
     const MoTechHost *h = motech_engine_host(e);
@@ -354,7 +414,7 @@ int main(void) {
     CHECK_EQ(h->pack_exists(h, "data/x.json"), 0);
     CHECK_EQ(h->pack_read(h, "data/x.json", &data, &size), MOTECH_ERR_NOT_FOUND);
     MoTechPackApi pack = {nullptr, pack_exists, pack_read, pack_release};
-    MoTechPluginInfo pinfo = {MOTECH_PLUGIN_PACK, MOTECH_ABI_VERSION, "fakepack", &pack};
+    MoTechPluginInfo pinfo = plugin_of(MOTECH_PLUGIN_PACK, "fakepack", &pack, sizeof(pack));
     CHECK_EQ(motech_engine_register_plugin(e, &pinfo), MOTECH_OK);
     CHECK_EQ(h->pack_exists(h, "data/x.json"), 1);
     CHECK_EQ(h->pack_exists(h, "data/y.json"), 0);
@@ -376,7 +436,7 @@ int main(void) {
         feed.events[i].value = 1.0f;
     }
     MoTechInputApi input = {&feed, feed_poll};
-    MoTechPluginInfo iinfo = {MOTECH_PLUGIN_INPUT, MOTECH_ABI_VERSION, "feed", &input};
+    MoTechPluginInfo iinfo = plugin_of(MOTECH_PLUGIN_INPUT, "feed", &input, sizeof(input));
     CHECK_EQ(motech_engine_register_plugin(e, &iinfo), MOTECH_OK);
     mod.inputs = 0;
     CHECK_EQ(motech_engine_pump_input(e), 3);

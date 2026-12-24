@@ -1,0 +1,135 @@
+#include "motech/participant.h"
+
+#include <string.h>
+
+/* Byte offsets of the canonical form: the members in declaration order. */
+enum {
+    AT_TICK = 0,
+    AT_BUTTONS = 4,
+    AT_AXES = 8,
+    AT_YAW = 16,
+    AT_PITCH = 20,
+    AT_IMPULSE = 24,
+    AT_SHOT_FRACTION = 25,
+    AT_FLAGS = 26,
+    AT_SEAT = 27,
+    AT_TITLE = 28
+};
+
+constexpr unsigned BYTE_BITS = 8;
+constexpr uint64_t WIRE_TICKS = 1ull << 32;
+constexpr uint32_t WIRE_HALF = 1u << 31;
+
+/** Stores the low bytes of a value, least significant first. */
+static void put_le(uint8_t *to, uint32_t value, size_t bytes) {
+    for (size_t i = 0; i < bytes; i++) {
+        to[i] = (uint8_t)(value >> (BYTE_BITS * i));
+    }
+}
+
+/** Loads a little endian value of up to four bytes. */
+static uint32_t get_le(const uint8_t *from, size_t bytes) {
+    uint32_t value = 0;
+    for (size_t i = 0; i < bytes; i++) {
+        value |= (uint32_t)from[i] << (BYTE_BITS * i);
+    }
+    return value;
+}
+
+/** Loads a two's complement 16 bit value without an implementation defined conversion. */
+static int16_t get_axis(const uint8_t *from) {
+    uint16_t raw = (uint16_t)get_le(from, sizeof(uint16_t));
+    int16_t value = 0;
+    memcpy(&value, &raw, sizeof(value));
+    return value;
+}
+
+void motech_move_cmd_write(const MoTechMoveCmd *cmd, uint8_t bytes[MOTECH_MOVE_CMD_BYTES]) {
+    put_le(bytes + AT_TICK, cmd->tick, sizeof(cmd->tick));
+    put_le(bytes + AT_BUTTONS, cmd->buttons, sizeof(cmd->buttons));
+    for (size_t i = 0; i < MOTECH_MOVE_CMD_AXES; i++) {
+        put_le(bytes + AT_AXES + i * sizeof(int16_t), (uint16_t)cmd->axes[i], sizeof(int16_t));
+    }
+    put_le(bytes + AT_YAW, cmd->yaw, sizeof(cmd->yaw));
+    put_le(bytes + AT_PITCH, cmd->pitch, sizeof(cmd->pitch));
+    bytes[AT_IMPULSE] = cmd->impulse;
+    bytes[AT_SHOT_FRACTION] = cmd->shot_fraction;
+    bytes[AT_FLAGS] = cmd->flags;
+    bytes[AT_SEAT] = cmd->seat;
+    memcpy(bytes + AT_TITLE, cmd->title, MOTECH_MOVE_CMD_TITLE_BYTES);
+}
+
+/** True when the flag, seat and shot fraction bytes obey the rules of ABI 2.0. */
+static bool bytes_well_formed(const uint8_t *from) {
+    bool shot = (from[AT_FLAGS] & MOTECH_MOVE_SHOT) != 0;
+    return (from[AT_FLAGS] & ~(unsigned)MOTECH_MOVE_SHOT) == 0 &&
+           from[AT_SEAT] < MOTECH_PEER_SEATS_MAX && (shot || from[AT_SHOT_FRACTION] == 0);
+}
+
+int motech_move_cmd_read(const void *bytes, size_t size, MoTechMoveCmd *out) {
+    if (!bytes || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    const uint8_t *from = (const uint8_t *)bytes;
+    if (size != MOTECH_MOVE_CMD_BYTES || !bytes_well_formed(from)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    out->tick = get_le(from + AT_TICK, sizeof(out->tick));
+    out->buttons = get_le(from + AT_BUTTONS, sizeof(out->buttons));
+    for (size_t i = 0; i < MOTECH_MOVE_CMD_AXES; i++) {
+        out->axes[i] = get_axis(from + AT_AXES + i * sizeof(int16_t));
+    }
+    out->yaw = get_le(from + AT_YAW, sizeof(out->yaw));
+    out->pitch = get_le(from + AT_PITCH, sizeof(out->pitch));
+    out->impulse = from[AT_IMPULSE];
+    out->shot_fraction = from[AT_SHOT_FRACTION];
+    out->flags = from[AT_FLAGS];
+    out->seat = from[AT_SEAT];
+    memcpy(out->title, from + AT_TITLE, MOTECH_MOVE_CMD_TITLE_BYTES);
+    return MOTECH_OK;
+}
+
+void motech_move_cmd_repeat(const MoTechMoveCmd *last, uint64_t tick, MoTechMoveCmd *out) {
+    MoTechMoveCmd next = {0};
+    if (last) {
+        next.buttons = last->buttons;
+        memcpy(next.axes, last->axes, sizeof(next.axes));
+        next.yaw = last->yaw;
+        next.pitch = last->pitch;
+        memcpy(next.title, last->title, sizeof(next.title));
+    }
+    next.tick = (uint32_t)tick;
+    *out = next;
+}
+
+uint64_t motech_tick_expand(uint64_t reference, uint32_t wire) {
+    uint32_t ahead = wire - (uint32_t)reference;
+    if (ahead < WIRE_HALF) {
+        return reference + ahead;
+    }
+    uint64_t behind = WIRE_TICKS - ahead;
+    /* Near tick 0 the nearest match would be negative, so the next one up is taken. */
+    return reference >= behind ? reference - behind : reference + ahead;
+}
+
+int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
+                          uint64_t newest_tick, MoTechTickTime *out) {
+    if (!cmd || !view || !out || (cmd->flags & MOTECH_MOVE_SHOT) == 0) {
+        return MOTECH_ERR_INVALID;
+    }
+    uint64_t cmd_tick = motech_tick_expand(newest_tick, cmd->tick);
+    if (cmd_tick > newest_tick) {
+        return MOTECH_ERR_INVALID;
+    }
+    /* view - (newest - cmd) ticks - (1 - shot fraction) of one step */
+    uint32_t sum = view->fraction + cmd->shot_fraction;
+    uint64_t tick = view->tick + sum / MOTECH_TICK_FRACTIONS;
+    uint64_t back = newest_tick - cmd_tick + 1;
+    MoTechTickTime result = {0, 0, 0};
+    if (tick >= back) {
+        result.tick = tick - back;
+        result.fraction = sum % MOTECH_TICK_FRACTIONS;
+    }
+    *out = result;
+    return MOTECH_OK;
+}

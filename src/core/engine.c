@@ -11,12 +11,15 @@
 
 #include "motech/pack.h"
 
-constexpr double DEFAULT_HZ = 60.0;
+/* The default rate: DEFAULT_TICKS fixed steps in every second. */
+constexpr uint64_t DEFAULT_TICKS = 60;
 constexpr uint32_t DEFAULT_MAX_STEPS = 8;
-constexpr double EPSILON = 1e-9;
-constexpr double MIN_HZ = 1.0;
-constexpr double MAX_HZ = 1000.0;
-#define FIXED_HZ_CVAR "engine.fixed_hz"
+/* A tick runs when the held time is this close to its start, which absorbs float frame times. */
+constexpr uint64_t SLACK_NS = 1;
+/* Longest time one advance adds. The step cap drops all of it far earlier. */
+constexpr double MAX_ADVANCE_SECONDS = 1e9;
+constexpr uint64_t DECIMAL_BASE = 10;
+constexpr size_t RATE_TEXT_BYTES = 48;
 #define RNG_SEED_DEFAULT "0"
 #define RNG_RESET_COMMAND "rng_reset"
 constexpr unsigned SEED_WORD_BITS = 32;
@@ -29,14 +32,14 @@ struct MoTechEngine {
     MoTechCvarRegistry *cvars;
     MoTechConsole *console;
     MoTechConfig *config;
-    double fixed_dt;
-    double accumulator;
+    uint64_t elapsed_ns;   /* simulated time since the tick origin */
+    double sub_ns;         /* the part of a nanosecond not yet in elapsed_ns */
+    uint64_t origin_steps; /* ticks consumed since the tick origin */
     double last_time;
     bool have_time;
     uint64_t ticks;
     uint64_t boot_seed; /* entropy drawn at creation, used while g_rngSeed is 0 */
     bool booted;
-    bool syncing; /* the engine itself is writing the fixed_hz cvar */
     const MoTechGameModApi *mod;
     char error[160];
 };
@@ -134,6 +137,10 @@ static const MoTechPluginInfo *host_query_plugin(const MoTechHost *host, uint32_
     return motech_plugin_find(self_of(host)->plugins, kind);
 }
 
+static MoTechTickRate host_tick_rate(const MoTechHost *host) {
+    return self_of(host)->cfg.tick_rate;
+}
+
 static void console_to_log(void *user, const char *text) {
     MoTechEngine *e = (MoTechEngine *)user;
     e->cfg.log(e->cfg.log_user, MOTECH_LOG_INFO, text);
@@ -161,53 +168,84 @@ static int console_read(void *user, const char *path, char **text) {
     return MOTECH_OK;
 }
 
-static bool hz_ok(double hz) {
-    return isfinite(hz) && hz >= MIN_HZ && hz <= MAX_HZ;
-}
-
-static bool hz_validate(void *user, const char *value) {
-    (void)user;
-    char *end = nullptr;
-    double hz = strtod(value, &end);
-    return end != value && *end == 0 && hz_ok(hz);
-}
-
-static void apply_hz(MoTechEngine *e, double hz) {
-    double alpha = motech_engine_alpha(e);
-    e->cfg.fixed_hz = hz;
-    e->fixed_dt = 1.0 / hz;
-    e->accumulator = alpha * e->fixed_dt; /* the interpolation alpha survives the change */
-    if (e->booted && e->mod->reconfigure) {
-        e->mod->reconfigure(e->mod->self, hz);
+/** Reads one or more decimal digits and moves the cursor past them. False on overflow. */
+static bool read_digits(const char **cursor, uint64_t *out) {
+    const char *at = *cursor;
+    uint64_t value = 0;
+    for (; *at >= '0' && *at <= '9'; at++) {
+        uint64_t digit = (uint64_t)(*at - '0');
+        if (value > (UINT64_MAX - digit) / DECIMAL_BASE) {
+            return false;
+        }
+        value = value * DECIMAL_BASE + digit;
     }
+    bool any = at != *cursor;
+    *cursor = at;
+    *out = value;
+    return any;
 }
 
-static void hz_changed(void *user, const MoTechCvar *cvar, const char *old_value) {
+/** Parses the cvar text "ticks/period_ns" and admits a valid rate only. */
+static bool parse_rate(const char *text, MoTechTickRate *out) {
+    MoTechTickRate rate = {0, 0};
+    const char *at = text;
+    if (!read_digits(&at, &rate.ticks) || *at != '/') {
+        return false;
+    }
+    at++;
+    if (!read_digits(&at, &rate.period_ns) || *at != 0 || !motech_tick_rate_valid(rate)) {
+        return false;
+    }
+    *out = rate;
+    return true;
+}
+
+/** Writes a rate as the cvar text. */
+static void format_rate(MoTechTickRate rate, char text[RATE_TEXT_BYTES]) {
+    (void)snprintf(text, RATE_TEXT_BYTES, "%" PRIu64 "/%" PRIu64, rate.ticks, rate.period_ns);
+}
+
+/** Admits only the texts of a valid tick rate. */
+static bool rate_validate(void *user, const char *value) {
+    (void)user;
+    MoTechTickRate rate;
+    return parse_rate(value, &rate);
+}
+
+/** The start of a tick, in nanoseconds since the tick origin. */
+static uint64_t tick_start(const MoTechEngine *e, uint64_t step) {
+    return motech_tick_rate_time_ns(e->cfg.tick_rate, step);
+}
+
+/** The one place the rate changes: restarts the tick origin and keeps the interpolation alpha. */
+static void retime_loop(void *user, const MoTechCvar *cvar, const char *old_value) {
     (void)old_value;
     MoTechEngine *e = (MoTechEngine *)user;
-    if (!e->syncing) {
-        apply_hz(e, strtod(cvar->string, nullptr));
+    double alpha = motech_engine_alpha(e);
+    if (!parse_rate(cvar->string, &e->cfg.tick_rate)) {
+        return; /* the validator admits valid texts only */
+    }
+    e->origin_steps = 0;
+    double held = alpha * (double)tick_start(e, 1);
+    double whole = floor(held);
+    e->elapsed_ns = (uint64_t)whole;
+    e->sub_ns = held - whole;
+    if (e->booted && e->mod->reconfigure) {
+        e->mod->reconfigure(e->mod->self, e->cfg.tick_rate);
     }
 }
 
-int motech_engine_set_fixed_hz(MoTechEngine *e, double hz) {
-    if (!e || !hz_ok(hz)) {
+int motech_engine_set_tick_rate(MoTechEngine *e, MoTechTickRate rate) {
+    if (!e || !motech_tick_rate_valid(rate)) {
         return MOTECH_ERR_INVALID;
     }
-    char text[32];
-    (void)snprintf(text, sizeof(text), "%.9g", hz);
-    e->syncing = true;
-    int rc = motech_cvar_set_force(e->cvars, FIXED_HZ_CVAR, text);
-    e->syncing = false;
-    if (rc != MOTECH_OK) {
-        return rc;
-    }
-    apply_hz(e, hz);
-    return MOTECH_OK;
+    char text[RATE_TEXT_BYTES];
+    format_rate(rate, text);
+    return motech_cvar_set_force(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text);
 }
 
-double motech_engine_fixed_hz(const MoTechEngine *e) {
-    return e->cfg.fixed_hz;
+MoTechTickRate motech_engine_tick_rate(const MoTechEngine *e) {
+    return e->cfg.tick_rate;
 }
 
 int motech_engine_reload(MoTechEngine *e) {
@@ -285,19 +323,35 @@ static bool register_rng_seed(MoTechEngine *e) {
                MOTECH_OK;
 }
 
-/* Registers the live fixed rate cvar: a set to it retimes the loop at once. */
-static bool register_fixed_hz(MoTechEngine *e) {
-    char text[32];
-    (void)snprintf(text, sizeof(text), "%.9g", e->cfg.fixed_hz);
-    return motech_cvar_register(e->cvars, FIXED_HZ_CVAR, text, 0) != nullptr &&
-           motech_cvar_set_validator(e->cvars, FIXED_HZ_CVAR, hz_validate, nullptr) == MOTECH_OK &&
-           motech_cvar_observe(e->cvars, FIXED_HZ_CVAR, hz_changed, e) == MOTECH_OK;
+/** Registers the live tick rate cvar: a set to it retimes the loop at once. */
+static bool register_tick_rate(MoTechEngine *e) {
+    char text[RATE_TEXT_BYTES];
+    format_rate(e->cfg.tick_rate, text);
+    return motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text, 0) != nullptr &&
+           motech_cvar_set_validator(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, rate_validate,
+                                     nullptr) == MOTECH_OK &&
+           motech_cvar_observe(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, retime_loop, e) == MOTECH_OK;
 }
 
-/** Every zero or nullptr field of the config selects its documented default. */
+/** True for the {0, 0} rate that selects the default. */
+static bool rate_unset(MoTechTickRate rate) {
+    return rate.ticks == 0 && rate.period_ns == 0;
+}
+
+/** Refuses a bad size prefix and a rate that is neither unset nor valid. */
+static bool config_acceptable(const MoTechEngineConfig *config) {
+    if (!config) {
+        return true;
+    }
+    size_t required = MOTECH_TABLE_BYTES_THROUGH(MoTechEngineConfig, entropy_user);
+    return motech_table_check(&config->table, required) == MOTECH_OK &&
+           (rate_unset(config->tick_rate) || motech_tick_rate_valid(config->tick_rate));
+}
+
+/* Every zero or nullptr field of the config selects its documented default. */
 static void apply_defaults(MoTechEngine *e) {
-    if (!(e->cfg.fixed_hz > 0.0)) {
-        e->cfg.fixed_hz = DEFAULT_HZ;
+    if (rate_unset(e->cfg.tick_rate)) {
+        e->cfg.tick_rate = (MoTechTickRate){DEFAULT_TICKS, MOTECH_NS_PER_SECOND};
     }
     if (e->cfg.max_steps_per_frame == 0) {
         e->cfg.max_steps_per_frame = DEFAULT_MAX_STEPS;
@@ -317,34 +371,9 @@ static void apply_defaults(MoTechEngine *e) {
     }
 }
 
-MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
-    MoTechEngine *e = (MoTechEngine *)calloc(1, sizeof(MoTechEngine));
-    if (!e) {
-        return nullptr;
-    }
-    if (config) {
-        e->cfg = *config;
-    }
-    apply_defaults(e);
-    uint64_t entropy = e->cfg.entropy(e->cfg.entropy_user);
-    e->boot_seed = entropy != 0 ? entropy : 1; /* 0 is reserved for "draw entropy" */
-    e->fixed_dt = 1.0 / e->cfg.fixed_hz;
-    e->plugins = motech_plugin_registry_create();
-    e->cvars = motech_cvar_registry_create();
-    e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
-    if (!e->plugins || !e->cvars || !e->console || !register_fixed_hz(e) || !register_rng_seed(e)) {
-        motech_engine_destroy(e);
-        return nullptr;
-    }
-    motech_console_set_output(e->console, console_to_log, e);
-    motech_console_set_reader(e->console, console_read, e);
-    e->config = motech_config_create(e->console, e->cvars, e->cfg.config_dir);
-    if (!e->config) {
-        motech_engine_destroy(e);
-        return nullptr;
-    }
-    motech_config_set_fs(e->config, e->cfg.fs);
-    e->host.abi_version = MOTECH_ABI_VERSION;
+/** Wires every service the engine lends to plugins. */
+static void wire_host(MoTechEngine *e) {
+    e->host.table = (MoTechTableHeader)MOTECH_TABLE_HEADER(MoTechHost);
     e->host.engine = e;
     e->host.log = host_log;
     e->host.cvar_register = host_cvar_register;
@@ -356,6 +385,40 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     e->host.pack_read = host_pack_read;
     e->host.pack_free = host_pack_free;
     e->host.query_plugin = host_query_plugin;
+    e->host.tick_rate = host_tick_rate;
+}
+
+MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
+    if (!config_acceptable(config)) {
+        return nullptr;
+    }
+    MoTechEngine *e = (MoTechEngine *)calloc(1, sizeof(MoTechEngine));
+    if (!e) {
+        return nullptr;
+    }
+    if (config) {
+        e->cfg = *config;
+    }
+    apply_defaults(e);
+    uint64_t entropy = e->cfg.entropy(e->cfg.entropy_user);
+    e->boot_seed = entropy != 0 ? entropy : 1; /* 0 is reserved for "draw entropy" */
+    e->plugins = motech_plugin_registry_create();
+    e->cvars = motech_cvar_registry_create();
+    e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
+    if (!e->plugins || !e->cvars || !e->console || !register_tick_rate(e) ||
+        !register_rng_seed(e)) {
+        motech_engine_destroy(e);
+        return nullptr;
+    }
+    motech_console_set_output(e->console, console_to_log, e);
+    motech_console_set_reader(e->console, console_read, e);
+    e->config = motech_config_create(e->console, e->cvars, e->cfg.config_dir);
+    if (!e->config) {
+        motech_engine_destroy(e);
+        return nullptr;
+    }
+    motech_config_set_fs(e->config, e->cfg.fs);
+    wire_host(e);
     return e;
 }
 
@@ -407,19 +470,14 @@ static int refuse(MoTechEngine *e, int status, const char *what) {
 
 /* Every host service a plugin may call must be wired. */
 static bool host_complete(const MoTechHost *h) {
-    return h->abi_version == MOTECH_ABI_VERSION && h->engine && h->log && h->cvar_register &&
-           h->cvar_set && h->cmd_register && h->cmd_exec && h->clock && h->pack_exists &&
-           h->pack_read && h->pack_free && h->query_plugin;
+    return h->table.abi_version == MOTECH_ABI_VERSION && h->table.struct_size == sizeof(*h) &&
+           h->engine && h->log && h->cvar_register && h->cvar_set && h->cmd_register &&
+           h->cmd_exec && h->clock && h->pack_exists && h->pack_read && h->pack_free &&
+           h->query_plugin && h->tick_rate;
 }
 
-int motech_engine_boot(MoTechEngine *e) {
-    if (!e) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (e->booted) {
-        return MOTECH_ERR_EXISTS;
-    }
-    e->error[0] = 0;
+/** Refuses a boot when a part of the engine itself is missing. */
+static int check_core(MoTechEngine *e) {
     if (!e->console) {
         return refuse(e, MOTECH_ERR_CONSOLE, "the console is demanded and missing");
     }
@@ -435,50 +493,84 @@ int motech_engine_boot(MoTechEngine *e) {
     if (!e->cfg.clock || !e->cfg.log || !host_complete(&e->host)) {
         return refuse(e, MOTECH_ERR_CONTRACT, "host services incomplete");
     }
+    return MOTECH_OK;
+}
+
+/** Names the first mandatory callback a GameMod leaves out, or nullptr. */
+static const char *missing_callback(const MoTechGameModApi *mod) {
+    if (!mod->init) {
+        return "GameMod callback init is missing";
+    }
+    if (!mod->shutdown) {
+        return "GameMod callback shutdown is missing";
+    }
+    if (!mod->tick) {
+        return "GameMod callback tick is missing";
+    }
+    if (!mod->render) {
+        return "GameMod callback render is missing";
+    }
+    if (!mod->on_input) {
+        return "GameMod callback on_input is missing";
+    }
+    return mod->reseed ? nullptr : "GameMod callback reseed is missing";
+}
+
+/** Checks the sizes of the GameMod table before any callback of it is read. */
+static int check_gamemod(MoTechEngine *e, const MoTechPluginInfo *info) {
+    size_t required = MOTECH_TABLE_BYTES_THROUGH(MoTechGameModApi, reseed);
+    if (info->api_size < required) {
+        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod api_size is short");
+    }
+    const MoTechGameModApi *mod = (const MoTechGameModApi *)info->api;
+    int rc = motech_table_check(&mod->table, required);
+    if (rc != MOTECH_OK) {
+        return refuse(e, rc, "GameMod table is incompatible or short");
+    }
+    const char *missing = missing_callback(mod);
+    return missing ? refuse(e, MOTECH_ERR_CONTRACT, missing) : MOTECH_OK;
+}
+
+/** Saved cvars and binds apply before the GameMod registers its own. */
+static void load_saved_config(MoTechEngine *e) {
+    char *text = nullptr;
+    if (e->cfg.config_dir && motech_config_read_file(e->config, "config.cfg", &text) == MOTECH_OK) {
+        (void)motech_config_load_text(e->config, text);
+        free(text);
+    }
+}
+
+int motech_engine_boot(MoTechEngine *e) {
+    if (!e) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (e->booted) {
+        return MOTECH_ERR_EXISTS;
+    }
+    e->error[0] = 0;
+    int rc = check_core(e);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
     const MoTechPluginInfo *info = motech_plugin_find(e->plugins, MOTECH_PLUGIN_GAMEMOD);
     if (!info) {
         return refuse(e, MOTECH_ERR_NOT_FOUND, "no GameMod registered");
     }
-    if (!motech_abi_compatible(MOTECH_ABI_VERSION, info->abi_version)) {
-        return refuse(e, MOTECH_ERR_VERSION, "GameMod ABI is incompatible");
+    rc = check_gamemod(e, info);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
     const MoTechGameModApi *mod = (const MoTechGameModApi *)info->api;
-    if (!mod) {
-        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod has no api table");
-    }
-    if (!mod->init) {
-        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback init is missing");
-    }
-    if (!mod->shutdown) {
-        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback shutdown is missing");
-    }
-    if (!mod->tick) {
-        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback tick is missing");
-    }
-    if (!mod->render) {
-        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback render is missing");
-    }
-    if (!mod->on_input) {
-        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback on_input is missing");
-    }
-    if (!mod->reseed) {
-        return refuse(e, MOTECH_ERR_CONTRACT, "GameMod callback reseed is missing");
-    }
-    if (e->cfg.config_dir) {
-        /* Saved cvars and binds apply before the GameMod registers its own. */
-        char *text = nullptr;
-        if (motech_config_read_file(e->config, "config.cfg", &text) == MOTECH_OK) {
-            (void)motech_config_load_text(e->config, text);
-            free(text);
-        }
-    }
-    int rc = mod->init(mod->self, &e->host);
+    load_saved_config(e);
+    rc = mod->init(mod->self, &e->host);
     if (rc != MOTECH_OK) {
         return rc;
     }
     e->mod = mod;
     e->booted = true;
-    e->accumulator = 0.0;
+    e->elapsed_ns = 0;
+    e->sub_ns = 0.0;
+    e->origin_steps = 0;
     e->ticks = 0;
     e->have_time = false;
     start_rng(e);
@@ -497,6 +589,33 @@ void motech_engine_shutdown(MoTechEngine *e) {
     }
 }
 
+/** Adds frame time, carrying the part below a nanosecond so no time is lost. */
+static void hold_time(MoTechEngine *e, double dt) {
+    double seconds = dt > MAX_ADVANCE_SECONDS ? MAX_ADVANCE_SECONDS : dt;
+    double held = seconds * (double)MOTECH_NS_PER_SECOND + e->sub_ns;
+    double whole = floor(held);
+    e->elapsed_ns += (uint64_t)whole;
+    e->sub_ns = held - whole;
+}
+
+/** Runs the ticks that are due. Past the step cap the surplus time is dropped. */
+static int run_due_ticks(MoTechEngine *e) {
+    uint32_t steps = 0;
+    while (e->elapsed_ns + SLACK_NS >= tick_start(e, e->origin_steps + 1)) {
+        if (steps >= e->cfg.max_steps_per_frame) {
+            e->elapsed_ns = tick_start(e, e->origin_steps);
+            e->sub_ns = 0.0;
+            break;
+        }
+        /* consumed before the callback, so a rate change inside it keeps the right alpha */
+        e->origin_steps++;
+        e->mod->tick(e->mod->self, motech_engine_fixed_dt(e));
+        e->ticks++;
+        steps++;
+    }
+    return (int)steps;
+}
+
 int motech_engine_advance(MoTechEngine *e, double dt) {
     if (!e || !e->booted) {
         return MOTECH_ERR_INVALID;
@@ -504,26 +623,9 @@ int motech_engine_advance(MoTechEngine *e, double dt) {
     if (!(dt >= 0.0) || isinf(dt)) {
         return MOTECH_ERR_INVALID;
     }
-    e->accumulator += dt;
-    int steps = 0;
-    while (e->accumulator + EPSILON >= e->fixed_dt) {
-        if ((uint32_t)steps >= e->cfg.max_steps_per_frame) {
-            e->accumulator = 0.0;
-            break;
-        }
-        if (e->mod->tick) {
-            e->mod->tick(e->mod->self, e->fixed_dt);
-        }
-        e->accumulator -= e->fixed_dt;
-        e->ticks++;
-        steps++;
-    }
-    if (e->accumulator < 0.0) {
-        e->accumulator = 0.0;
-    }
-    if (e->mod->render) {
-        e->mod->render(e->mod->self, motech_engine_alpha(e));
-    }
+    hold_time(e, dt);
+    int steps = run_due_ticks(e);
+    e->mod->render(e->mod->self, motech_engine_alpha(e));
     return steps;
 }
 
@@ -560,12 +662,18 @@ int motech_engine_pump_input(MoTechEngine *e) {
 }
 
 double motech_engine_fixed_dt(const MoTechEngine *e) {
-    return e->fixed_dt;
+    return (double)e->cfg.tick_rate.period_ns / (double)e->cfg.tick_rate.ticks /
+           (double)MOTECH_NS_PER_SECOND;
 }
 
 double motech_engine_alpha(const MoTechEngine *e) {
-    double a = e->accumulator / e->fixed_dt;
-    return a < 0.0 ? 0.0 : (a > 1.0 ? 1.0 : a);
+    uint64_t start = tick_start(e, e->origin_steps);
+    if (e->elapsed_ns < start) {
+        return 0.0;
+    }
+    uint64_t length = tick_start(e, e->origin_steps + 1) - start;
+    double a = ((double)(e->elapsed_ns - start) + e->sub_ns) / (double)length;
+    return a > 1.0 ? 1.0 : a;
 }
 
 uint64_t motech_engine_tick_count(const MoTechEngine *e) {

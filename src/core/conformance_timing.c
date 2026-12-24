@@ -97,7 +97,12 @@ int motech_conformance_timing(MoTechConformance *r, MoTechEngine *engine) {
         return MOTECH_ERR_CONTRACT;
     }
     double fixed_dt = motech_engine_fixed_dt(engine);
-    double fixed_hz = motech_engine_fixed_hz(engine);
+    MoTechTickRate rate = motech_engine_tick_rate(engine);
+    EXPECT_TIMING(r, motech_tick_rate_valid(rate));
+    if (!motech_tick_rate_valid(rate)) {
+        return MOTECH_ERR_CONTRACT;
+    }
+    double fixed_hz = motech_tick_rate_hz(rate);
     EXPECT_TIMING(r, fixed_dt > 0.0 && fabs(fixed_dt * fixed_hz - 1.0) < 1e-9);
 
     for (int power = -CADENCE_POWER_MAX; power <= CADENCE_POWER_MAX; power++) {
@@ -116,22 +121,17 @@ int motech_conformance_timing(MoTechConformance *r, MoTechEngine *engine) {
                 break;
             }
         }
-        uint64_t summed = run.summed;
-        bool alpha_ok = run.alpha_ok;
-        bool interp_ok = run.interp_ok;
-        bool cadence_ok = run.cadence_ok;
-        bool window_ok = run.window_ok;
-        uint64_t shown = run.shown;
         double expected = floor((carried + (double)frames * frame_dt) / fixed_dt);
         uint64_t delta = motech_engine_tick_count(engine) - before;
-        EXPECT_TIMING(r, summed == delta);
+        EXPECT_TIMING(r, run.summed == delta);
         EXPECT_TIMING(r, fabs((double)delta - expected) <= 1.0);
-        EXPECT_TIMING(r, alpha_ok);
-        EXPECT_TIMING(r, interp_ok);
-        EXPECT_TIMING(r, cadence_ok && window_ok);
+        EXPECT_TIMING(r, run.alpha_ok);
+        EXPECT_TIMING(r, run.interp_ok);
+        EXPECT_TIMING(r, run.cadence_ok && run.window_ok);
         /* the authored frames shown match the frames rendered, within the carried partial tick */
-        EXPECT_TIMING(r, fabs((double)shown - (double)frames) <= cadence / fixed_hz + 2.0);
+        EXPECT_TIMING(r, fabs((double)run.shown - (double)frames) <= cadence / fixed_hz + 2.0);
         EXPECT_TIMING(r, motech_engine_fixed_dt(engine) == fixed_dt);
+        EXPECT_TIMING(r, motech_tick_rate_equal(motech_engine_tick_rate(engine), rate));
     }
     return r->failed == 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }

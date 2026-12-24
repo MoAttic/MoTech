@@ -1,0 +1,230 @@
+#include "check.h"
+#include "motech/participant.h"
+
+typedef struct Source {
+    int rc;
+    int calls;
+    MoTechMoveCmd next;
+    MoTechParticipantId last_id;
+} Source;
+
+static int source_fill(void *self, MoTechParticipantId participant, uint64_t tick,
+                       MoTechMoveCmd *out) {
+    (void)tick;
+    Source *s = (Source *)self;
+    s->calls++;
+    s->last_id = participant;
+    if (s->rc == MOTECH_OK) {
+        *out = s->next;
+    }
+    return s->rc;
+}
+
+static MoTechController controller_of(Source *source, uint32_t kind) {
+    return (MoTechController){.table = MOTECH_TABLE_HEADER(MoTechController),
+                              .self = source,
+                              .kind = kind,
+                              .fill = source_fill};
+}
+
+static MoTechMoveCmd sample(void) {
+    return (MoTechMoveCmd){.tick = 0x01020304u,
+                           .buttons = 0x0A0B0C0Du,
+                           .axes = {-32768, -1, 1, 32767},
+                           .yaw = 0x11223344u,
+                           .pitch = 0x55667788u,
+                           .impulse = 9,
+                           .shot_fraction = 200,
+                           .flags = MOTECH_MOVE_SHOT,
+                           .seat = 7,
+                           .title = {1, 2, 3, 4}};
+}
+
+static void test_wire(void) {
+    MoTechMoveCmd cmd = sample();
+    uint8_t bytes[MOTECH_MOVE_CMD_BYTES];
+    motech_move_cmd_write(&cmd, bytes);
+    CHECK_EQ(bytes[0], 0x04);
+    CHECK_EQ(bytes[3], 0x01);
+    CHECK_EQ(bytes[9], 0x80); /* high byte of the first axis */
+    CHECK_EQ(bytes[24], 9);
+    CHECK_EQ(bytes[27], 7);
+    CHECK_EQ(bytes[31], 4);
+    MoTechMoveCmd back = {0};
+    CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes), &back), MOTECH_OK);
+    CHECK_EQ(memcmp(&back, &cmd, sizeof(cmd)), 0);
+
+    MoTechMoveCmd kept = back;
+    CHECK_EQ(motech_move_cmd_read(nullptr, sizeof(bytes), &back), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes), nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes) - 1, &back), MOTECH_ERR_FORMAT);
+    bytes[26] = 2; /* unknown flag */
+    CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes), &back), MOTECH_ERR_FORMAT);
+    bytes[26] = 0; /* a shot fraction without the shot flag */
+    CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes), &back), MOTECH_ERR_FORMAT);
+    bytes[26] = MOTECH_MOVE_SHOT;
+    bytes[27] = MOTECH_PEER_SEATS_MAX;
+    CHECK_EQ(motech_move_cmd_read(bytes, sizeof(bytes), &back), MOTECH_ERR_FORMAT);
+    CHECK_EQ(memcmp(&back, &kept, sizeof(back)), 0);
+}
+
+static void test_repeat_and_expand(void) {
+    MoTechMoveCmd last = sample();
+    MoTechMoveCmd out;
+    motech_move_cmd_repeat(&last, 100, &out);
+    CHECK_EQ(out.tick, 100u);
+    CHECK_EQ(out.buttons, last.buttons);
+    CHECK_EQ(out.axes[3], last.axes[3]);
+    CHECK_EQ(out.yaw, last.yaw);
+    CHECK_EQ(out.pitch, last.pitch);
+    CHECK_EQ(out.title[2], 3);
+    CHECK_EQ(out.impulse, 0);
+    CHECK_EQ(out.flags, 0);
+    CHECK_EQ(out.shot_fraction, 0);
+    motech_move_cmd_repeat(nullptr, 101, &out);
+    CHECK_EQ(out.tick, 101u);
+    CHECK_EQ(out.buttons, 0u);
+    CHECK_EQ(out.yaw, 0u);
+
+    uint64_t wrap = 1ull << 32;
+    CHECK_EQ(motech_tick_expand(100, 105), 105u);
+    CHECK_EQ(motech_tick_expand(100, 95), 95u);
+    CHECK_EQ(motech_tick_expand(wrap - 2, 3), wrap + 3);
+    CHECK_EQ(motech_tick_expand(wrap + 3, 0xfffffffeu), wrap - 2);
+    CHECK_EQ(motech_tick_expand(2, 0xffffffffu), 0xffffffffu); /* never below 0 */
+}
+
+static void test_shot_view_time(void) {
+    MoTechMoveCmd cmd = sample();
+    cmd.tick = 98;
+    cmd.shot_fraction = 64;
+    MoTechTickTime view = {.tick = 90, .fraction = 32};
+    MoTechTickTime out = {0};
+    /* two ticks back, then the 192/256 of the interval that followed the shot */
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_OK);
+    CHECK_EQ(out.tick, 87u);
+    CHECK_EQ(out.fraction, 96u);
+    view = (MoTechTickTime){.tick = 1, .fraction = 0};
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_OK);
+    CHECK_EQ(out.tick, 0u);
+    CHECK_EQ(out.fraction, 0u);
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, 97, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shot_view_time(nullptr, &view, 100, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shot_view_time(&cmd, nullptr, 100, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, nullptr), MOTECH_ERR_INVALID);
+    cmd.flags = 0;
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
+}
+
+static void test_add_refusals(void) {
+    MoTechParticipants *set = motech_participants_create();
+    CHECK(set != nullptr);
+    Source source = {.rc = MOTECH_OK};
+    MoTechController bot = controller_of(&source, MOTECH_CONTROLLER_BOT_AI);
+    MoTechParticipant who = {.id = 3, .controller = MOTECH_CONTROLLER_BOT_AI};
+    CHECK_EQ(motech_participants_add(nullptr, &who, &bot), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_participants_add(set, nullptr, &bot), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_participants_add(set, &who, nullptr), MOTECH_ERR_INVALID);
+    MoTechParticipant bad = who;
+    bad.id = MOTECH_PARTICIPANT_MAX;
+    CHECK_EQ(motech_participants_add(set, &bad, &bot), MOTECH_ERR_INVALID);
+    bad = who;
+    bad.seat = MOTECH_PEER_SEATS_MAX;
+    CHECK_EQ(motech_participants_add(set, &bad, &bot), MOTECH_ERR_INVALID);
+    bad = who;
+    bad.controller = MOTECH_CONTROLLER_LOCAL_HUMAN;
+    CHECK_EQ(motech_participants_add(set, &bad, &bot), MOTECH_ERR_INVALID);
+    MoTechController broken = bot;
+    broken.fill = nullptr;
+    CHECK_EQ(motech_participants_add(set, &who, &broken), MOTECH_ERR_INVALID);
+    broken = bot;
+    broken.table.struct_size = sizeof(MoTechTableHeader);
+    CHECK_EQ(motech_participants_add(set, &who, &broken), MOTECH_ERR_CONTRACT);
+    broken = bot;
+    broken.table.abi_version = 0;
+    CHECK_EQ(motech_participants_add(set, &who, &broken), MOTECH_ERR_VERSION);
+    CHECK_EQ(motech_participants_mask(set), 0u);
+    CHECK_EQ(motech_participants_mask(nullptr), 0u);
+    CHECK(motech_participants_find(set, 3) == nullptr);
+    CHECK_EQ(motech_participants_add(set, &who, &bot), MOTECH_OK);
+    CHECK_EQ(motech_participants_add(set, &who, &bot), MOTECH_ERR_EXISTS);
+    CHECK_EQ(motech_participants_mask(set), 1ull << 3);
+    CHECK_EQ(motech_participants_remove(set, 4), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_participants_remove(set, 3), MOTECH_OK);
+    CHECK_EQ(motech_participants_mask(set), 0u);
+    motech_participants_destroy(set);
+    motech_participants_destroy(nullptr);
+}
+
+static void test_fill_and_swap(void) {
+    MoTechParticipants *set = motech_participants_create();
+    Source human = {.rc = MOTECH_OK, .next = sample()};
+    Source bot = {.rc = MOTECH_ERR_NOT_FOUND};
+    MoTechController first = controller_of(&human, MOTECH_CONTROLLER_LOCAL_HUMAN);
+    MoTechController second = controller_of(&bot, MOTECH_CONTROLLER_BOT_AI);
+    MoTechParticipant who = {.id = 63, .controller = MOTECH_CONTROLLER_LOCAL_HUMAN, .seat = 7};
+    CHECK_EQ(motech_participants_add(set, &who, &first), MOTECH_OK);
+    MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX];
+    uint64_t repeated = 1;
+    CHECK_EQ(motech_participants_fill(set, 10, cmds, &repeated), MOTECH_OK);
+    CHECK_EQ(human.last_id, 63);
+    CHECK_EQ(cmds[63].tick, 10u);
+    CHECK_EQ(cmds[63].seat, 0);
+    CHECK_EQ(cmds[63].impulse, 9);
+    CHECK_EQ(cmds[0].buttons, 0u);
+    CHECK_EQ(repeated, 0u);
+    CHECK_EQ(motech_participants_fill(set, 10, cmds, &repeated), MOTECH_ERR_INVALID);
+    CHECK_EQ(human.calls, 1);
+
+    MoTechParticipant next = {.id = 63, .controller = MOTECH_CONTROLLER_BOT_AI};
+    CHECK_EQ(motech_participants_swap(set, &next, &second, 10), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_participants_swap(set, &next, &second, 12), MOTECH_OK);
+    CHECK_EQ(motech_participants_fill(set, 11, cmds, &repeated), MOTECH_OK);
+    CHECK_EQ(motech_participants_find(set, 63)->controller, MOTECH_CONTROLLER_LOCAL_HUMAN);
+    CHECK_EQ(motech_participants_fill(set, 12, cmds, &repeated), MOTECH_OK);
+    CHECK_EQ(motech_participants_find(set, 63)->controller, MOTECH_CONTROLLER_BOT_AI);
+    CHECK_EQ(bot.calls, 1);
+    CHECK_EQ(repeated, 1ull << 63);
+    CHECK_EQ(cmds[63].buttons, human.next.buttons); /* the last command survives the swap */
+    CHECK_EQ(cmds[63].impulse, 0);
+
+    next.id = 5;
+    CHECK_EQ(motech_participants_swap(set, &next, &second, 20), MOTECH_ERR_NOT_FOUND);
+    bot.rc = MOTECH_ERR_IO;
+    CHECK_EQ(motech_participants_fill(set, 13, cmds, &repeated), MOTECH_ERR_IO);
+    CHECK_EQ(motech_participants_fill(set, 14, nullptr, &repeated), MOTECH_ERR_INVALID);
+    motech_participants_destroy(set);
+}
+
+static void test_replay(void) {
+    uint8_t bytes[2 * MOTECH_MOVE_CMD_BYTES];
+    MoTechMoveCmd cmd = sample();
+    cmd.tick = 50;
+    motech_move_cmd_write(&cmd, bytes);
+    cmd.tick = 99; /* disagrees with its place, tick 51 */
+    motech_move_cmd_write(&cmd, bytes + MOTECH_MOVE_CMD_BYTES);
+    MoTechReplayTrack track = {.bytes = bytes, .count = 2, .first_tick = 50};
+    MoTechController replay;
+    CHECK_EQ(motech_replay_controller(nullptr, &replay), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_replay_controller(&track, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_replay_controller(&track, &replay), MOTECH_OK);
+    CHECK_EQ(replay.kind, (uint32_t)MOTECH_CONTROLLER_REPLAY_DEMO);
+    MoTechMoveCmd out;
+    CHECK_EQ(replay.fill(replay.self, 0, 50, &out), MOTECH_OK);
+    CHECK_EQ(out.tick, 50u);
+    CHECK_EQ(out.buttons, cmd.buttons);
+    CHECK_EQ(replay.fill(replay.self, 0, 49, &out), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(replay.fill(replay.self, 0, 52, &out), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(replay.fill(replay.self, 0, 51, &out), MOTECH_ERR_FORMAT);
+}
+
+int main(void) {
+    test_begin();
+    test_wire();
+    test_repeat_and_expand();
+    test_shot_view_time();
+    test_add_refusals();
+    test_fill_and_swap();
+    test_replay();
+    return test_finish();
+}

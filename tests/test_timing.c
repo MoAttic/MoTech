@@ -40,24 +40,61 @@ static void quiet_log(void *user, int level, const char *message) {
     (void)message;
 }
 
-static MoTechEngine *boot(Mod *mod, double hz) {
+/* A rate in thousandths of a tick per second, so a real number of hertz becomes two integers. */
+static MoTechTickRate rate_of(double hz) {
+    constexpr uint64_t MILLI = 1000;
+    return (MoTechTickRate){(uint64_t)llround(hz * (double)MILLI), MILLI * MOTECH_NS_PER_SECOND};
+}
+
+static double engine_hz(const MoTechEngine *e) {
+    return motech_tick_rate_hz(motech_engine_tick_rate(e));
+}
+
+static MoTechEngine *boot(Mod *mod, MoTechTickRate rate) {
     MoTechEngineConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.fixed_hz = hz;
+    cfg.table = (MoTechTableHeader)MOTECH_TABLE_HEADER(MoTechEngineConfig);
+    cfg.tick_rate = rate;
     cfg.log = quiet_log;
     MoTechEngine *e = motech_engine_create(&cfg);
     static MoTechGameModApi api;
-    api = (MoTechGameModApi){.self = mod,
+    api = (MoTechGameModApi){.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                             .self = mod,
                              .init = mod_init,
                              .shutdown = mod_shutdown,
                              .tick = mod_tick,
                              .render = mod_render,
                              .on_input = mod_input,
                              .reseed = mod_reseed};
-    MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "mod", &api};
+    MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                             .kind = MOTECH_PLUGIN_GAMEMOD,
+                             .api_size = sizeof(api),
+                             .name = "mod",
+                             .api = &api};
     CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
     return e;
+}
+
+/* Runs the timing conformance on a fresh engine of the rate. */
+static void check_conformance(MoTechTickRate rate) {
+    Mod mod = {0, 0};
+    MoTechEngine *e = boot(&mod, rate);
+    CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), rate));
+    MoTechConformance r;
+    motech_conformance_init(&r, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_timing(&r, e), MOTECH_OK);
+    CHECK_EQ(r.failed, 0u);
+    CHECK(r.passed > 0);
+    CHECK(mod.ticks > 0);
+    CHECK(mod.renders > 0);
+    motech_engine_destroy(e);
+}
+
+static void test_exact_rates(void) {
+    check_conformance((MoTechTickRate){60000, 1001 * MOTECH_NS_PER_SECOND});
+    check_conformance((MoTechTickRate){50, MOTECH_NS_PER_SECOND});
+    check_conformance((MoTechTickRate){1000, MOTECH_NS_PER_SECOND});
 }
 
 static void test_cadences(void) {
@@ -67,17 +104,7 @@ static void test_cadences(void) {
     for (int i = 0; i < RATE_COUNT; i++) {
         double rate =
             WEIRD_HZ_LOW * pow(WEIRD_HZ_HIGH / WEIRD_HZ_LOW, (double)i / (RATE_COUNT - 1));
-        Mod mod = {0, 0};
-        MoTechEngine *e = boot(&mod, rate);
-        CHECK_NEAR(motech_engine_fixed_hz(e), rate, 1e-9);
-        MoTechConformance r;
-        motech_conformance_init(&r, nullptr, nullptr);
-        CHECK_EQ(motech_conformance_timing(&r, e), MOTECH_OK);
-        CHECK_EQ(r.failed, 0u);
-        CHECK(r.passed > 0);
-        CHECK(mod.ticks > 0);
-        CHECK(mod.renders > 0);
-        motech_engine_destroy(e);
+        check_conformance(rate_of(rate));
     }
 }
 
@@ -119,7 +146,7 @@ static uint64_t run_seconds(MoTechEngine *e, double render_hz, double seconds, i
 static void test_weird_rates(void) {
     /* a 37 Hz step under a 984 Hz render makes 37 ticks a second, most frames make none */
     Mod slow = {0, 0};
-    MoTechEngine *e = boot(&slow, WEIRD_HZ_LOW);
+    MoTechEngine *e = boot(&slow, rate_of(WEIRD_HZ_LOW));
     int widest = 0;
     uint64_t ticks = run_seconds(e, WEIRD_HZ_HIGH, 3.0, &widest);
     CHECK_NEAR((double)ticks, 3.0 * WEIRD_HZ_LOW, 1.0);
@@ -129,8 +156,8 @@ static void test_weird_rates(void) {
 
     /* retiming to 984 Hz keeps the interpolation alpha and the product dt * hz equal to 1 */
     double alpha_before = motech_engine_alpha(e);
-    CHECK_EQ(motech_engine_set_fixed_hz(e, WEIRD_HZ_HIGH), MOTECH_OK);
-    CHECK_NEAR(motech_engine_fixed_hz(e), WEIRD_HZ_HIGH, 1e-9);
+    CHECK_EQ(motech_engine_set_tick_rate(e, rate_of(WEIRD_HZ_HIGH)), MOTECH_OK);
+    CHECK_NEAR(engine_hz(e), WEIRD_HZ_HIGH, 1e-9);
     CHECK_NEAR(motech_engine_fixed_dt(e) * WEIRD_HZ_HIGH, 1.0, 1e-12);
     CHECK_NEAR(motech_engine_alpha(e), alpha_before, 1e-9);
 
@@ -139,7 +166,7 @@ static void test_weird_rates(void) {
     ticks = run_seconds(e, WEIRD_HZ_LOW, 2.0, &widest);
     CHECK(widest > 0 && widest <= 8);
     CHECK((double)ticks <= ceil(WEIRD_HZ_LOW * 2.0) * 8.0);
-    CHECK_EQ(motech_engine_set_fixed_hz(e, WEIRD_HZ_LOW), MOTECH_OK);
+    CHECK_EQ(motech_engine_set_tick_rate(e, rate_of(WEIRD_HZ_LOW)), MOTECH_OK);
     CHECK_NEAR(motech_engine_fixed_dt(e) * WEIRD_HZ_LOW, 1.0, 1e-12);
     /* the same rate with a render equal to it makes one step each frame, never two or none */
     widest = 0;
@@ -147,13 +174,13 @@ static void test_weird_rates(void) {
     CHECK(widest <= 2);
     CHECK_NEAR((double)ticks, 5.0 * WEIRD_HZ_LOW, 2.0);
     /* a rate outside the supported range is refused and the engine keeps the old one */
-    CHECK_EQ(motech_engine_set_fixed_hz(e, 984000.0), MOTECH_ERR_INVALID);
-    CHECK_NEAR(motech_engine_fixed_hz(e), WEIRD_HZ_LOW, 1e-12);
+    CHECK_EQ(motech_engine_set_tick_rate(e, rate_of(984000.0)), MOTECH_ERR_INVALID);
+    CHECK_NEAR(engine_hz(e), WEIRD_HZ_LOW, 1e-12);
     motech_engine_destroy(e);
 
     /* a 984 Hz step under a 984 Hz render and under a render of an unrelated rate */
     Mod fast = {0, 0};
-    e = boot(&fast, WEIRD_HZ_HIGH);
+    e = boot(&fast, rate_of(WEIRD_HZ_HIGH));
     widest = 0;
     ticks = run_seconds(e, WEIRD_HZ_HIGH, 2.0, &widest);
     CHECK_NEAR((double)ticks, 2.0 * WEIRD_HZ_HIGH, 2.0);
@@ -168,6 +195,7 @@ int main(void) {
     test_begin();
     test_weird_rates();
     test_cadences();
+    test_exact_rates();
     test_refusals();
     test_viewport();
     return test_finish();

@@ -459,18 +459,24 @@ static void test_engine(const char *scratch) {
                "unbindall\nseta g_saved \"7\"\nbind f2 \"echo saved\"\n");
     MoTechEngineConfig ec;
     memset(&ec, 0, sizeof(ec));
+    ec.table = (MoTechTableHeader)MOTECH_TABLE_HEADER(MoTechEngineConfig);
     ec.log = quiet;
     ec.config_dir = scratch;
     ec.fs = &fs.api;
     MoTechEngine *e = motech_engine_create(&ec);
     CHECK(e != nullptr);
-    MoTechGameModApi mod = {.init = noop_init,
+    MoTechGameModApi mod = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                            .init = noop_init,
                             .shutdown = noop_shutdown,
                             .tick = noop_tick,
                             .render = noop_render,
                             .on_input = noop_input,
                             .reseed = noop_reseed};
-    MoTechPluginInfo info = {MOTECH_PLUGIN_GAMEMOD, MOTECH_ABI_VERSION, "noop", &mod};
+    MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                             .kind = MOTECH_PLUGIN_GAMEMOD,
+                             .api_size = sizeof(mod),
+                             .name = "noop",
+                             .api = &mod};
     CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
     CHECK(motech_engine_config(e) != nullptr);
     CHECK(motech_config_is_complete(motech_engine_console(e)));
