@@ -121,8 +121,9 @@ typedef struct MoTechConformanceGpuSize {
 } MoTechConformanceGpuSize;
 /**
  * GPU plugin hook: every blend, compare, wrap and texture function, depth in clip space, levels,
- * fog, masks, scissors, surfaces, refusals, shows with woven fields and an overlay, and a picture
- * that stays within 8 of 255 of the software device in all but half a percent of its pixels.
+ * fog, masks, scissors, surfaces, refusals, shows with woven fields, an overlay and distance
+ * field text, and pictures that stay within 8 of 255 of the software device in all but half a
+ * percent of their pixels.
  * @behavior Checks a GPU device table.
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
  */

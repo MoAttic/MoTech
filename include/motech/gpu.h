@@ -171,9 +171,12 @@ typedef struct MoTechGpuOverlayQuad {
 
 /**
  * Overlay quads with one texture.
- * @behavior Draws source over with straight alpha. Key 0 has no texture.
+ * @behavior Draws source over with straight alpha. Key 0 has no texture. With field_spread above 0
+ * the alpha of a texel is a distance, 128 of 255 is the edge of the glyph, and the run draws the
+ * quad color with an edge that is one output pixel wide at any size.
  * @invariant The texture of a key is uploaded once and kept. `texels` may be nullptr only for a key
- * the device holds. New pixels need a new key.
+ * the device holds. New pixels need a new key. A field is always sampled bilinear and its rgb is
+ * not read. field_spread is finite and not negative, and it is 0 for key 0.
  */
 typedef struct MoTechGpuOverlayRun {
     uint64_t key;
@@ -182,6 +185,7 @@ typedef struct MoTechGpuOverlayRun {
     uint32_t linear;
     const MoTechGpuOverlayQuad *quads;
     size_t quad_count;
+    float field_spread; /* texels from the edge to the end of the field, 0 for a plain texture */
 } MoTechGpuOverlayRun;
 
 /**

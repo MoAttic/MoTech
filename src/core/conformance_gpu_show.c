@@ -30,9 +30,8 @@ static MoTechGpuShow plain_show(void) {
                            .design_height = SIDE};
 }
 
-/** Runs a show with a capture of a rectangle and checks its status and the call of done. */
-static void show_rect(MoTechBench *b, MoTechGpuShow *show, MoTechGpuRect rect, int status,
-                      int line) {
+void motech_bench_show(MoTechBench *b, MoTechGpuShow *show, MoTechGpuRect rect, int status,
+                       int line) {
     MoTechGpuReadback capture = motech_bench_readback(b, MOTECH_GPU_NO_NAME, rect);
     show->capture = &capture;
     b->calls = 0;
@@ -46,7 +45,7 @@ static void show_rect(MoTechBench *b, MoTechGpuShow *show, MoTechGpuRect rect, i
 
 /** Runs a show that captures the whole output. */
 static void show_all(MoTechBench *b, MoTechGpuShow *show, int status, int line) {
-    show_rect(b, show, (MoTechGpuRect){0, 0, SIDE, SIDE}, status, line);
+    motech_bench_show(b, show, (MoTechGpuRect){0, 0, SIDE, SIDE}, status, line);
 }
 
 /** Paints MAIN in columns of two colors and OTHER in one color. */
@@ -179,7 +178,7 @@ static void check_show_refusals(MoTechBench *b) {
     show.dest.height = 0;
     show_all(b, &show, MOTECH_ERR_INVALID, __LINE__);
     show = plain_show();
-    show_rect(b, &show, (MoTechGpuRect){1, 0, SIDE, 1}, MOTECH_ERR_INVALID, __LINE__);
+    motech_bench_show(b, &show, (MoTechGpuRect){1, 0, SIDE, 1}, MOTECH_ERR_INVALID, __LINE__);
     EXPECT_SHOW(b, b->api->show(b->api->self, &show) == MOTECH_OK); /* without a capture */
 }
 
@@ -303,8 +302,7 @@ static int bar_draw(Bar *bar, const MoTechGpuApi *api, uint32_t *pixels) {
     return api->replay(api->self, &list);
 }
 
-/** True when a channel of two pixels differs by more than the bar allows. */
-static bool past_bar(uint32_t a, uint32_t b) {
+bool motech_bench_past_bar(uint32_t a, uint32_t b) {
     bool past = false;
     for (uint32_t shift = 0; shift < WORD_BITS; shift += CHANNEL_BITS) {
         uint32_t x = (a >> shift) & CHANNEL_MAX;
@@ -332,7 +330,7 @@ static void check_bar(MoTechBench *b) {
         uint32_t misses = 0;
         uint32_t drawn = 0;
         for (size_t i = 0; i < BAR_PIXELS; i++) {
-            misses += past_bar(bar->pixels[0][i], bar->pixels[1][i]) ? 1u : 0u;
+            misses += motech_bench_past_bar(bar->pixels[0][i], bar->pixels[1][i]) ? 1u : 0u;
             drawn += bar->pixels[1][i] != BLACK ? 1u : 0u;
         }
         EXPECT_SHOW(b, misses <= BAR_MISSES);
@@ -349,6 +347,7 @@ void motech_conformance_gpu_shows(MoTechBench *b) {
     check_dest(b);
     check_overlay(b);
     check_show_refusals(b);
+    motech_conformance_gpu_fields(b);
     check_bar(b);
 }
 
@@ -422,7 +421,7 @@ int motech_conformance_gpu_size(MoTechConformance *report, const MoTechConforman
     show.source = (MoTechGpuRect){0, 0, size->target_width, size->target_height};
     show.dest = (MoTechGpuRect){0, 0, size->output_width, size->output_height};
     for (size_t i = 0; i < PLACES; i++) {
-        show_rect(b, &show, shots[i], fits ? MOTECH_OK : MOTECH_ERR_FULL, __LINE__);
+        motech_bench_show(b, &show, shots[i], fits ? MOTECH_OK : MOTECH_ERR_FULL, __LINE__);
         for (int32_t k = 0; fits && k < SHOT * SHOT; k++) {
             int32_t column = cell_at(shots[i].x + k % SHOT, size->output_width, size->target_width);
             int32_t row = cell_at(shots[i].y + k / SHOT, size->output_height, size->target_height);
@@ -478,8 +477,8 @@ static void run_second(MoTechBench *b, uint32_t shows, uint32_t lists) {
         while (ran < due) {
             run_list(b, ran++, lists);
         }
-        show_rect(b, &show, (MoTechGpuRect){(int32_t)ran - 1, 0, 1, RATE_ROWS}, MOTECH_OK,
-                  __LINE__);
+        motech_bench_show(b, &show, (MoTechGpuRect){(int32_t)ran - 1, 0, 1, RATE_ROWS}, MOTECH_OK,
+                          __LINE__);
         newest = newest && (b->pixels[ROW_LAST] & CHANNEL_MAX) == ran - 1;
         repeats = repeats && (fresh || memcmp(last, b->pixels, sizeof last) == 0);
         memcpy(last, b->pixels, sizeof last);

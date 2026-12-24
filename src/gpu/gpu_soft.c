@@ -247,6 +247,7 @@ static int32_t first_center(float at, int32_t low, int32_t high) {
 typedef struct PlacedQuad {
     const MoTechGpuOverlayQuad *quad;
     const Picture *texture; /* nullptr for none */
+    float range;            /* of a distance field, or 0 */
     float left, top, width, height;
 } PlacedQuad;
 
@@ -255,7 +256,7 @@ static float unit(float v) {
     return fminf(fmaxf(v, 0.0f), 1.0f);
 }
 
-/** The texel of a quad at the center of an output pixel times the color of the quad. */
+/** The texel or the cover of a quad at the center of an output pixel times its color. */
 static MoTechGpuColor quad_color(const PlacedQuad *p, int32_t x, int32_t y) {
     const MoTechGpuOverlayQuad *q = p->quad;
     MoTechGpuColor c = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -265,18 +266,23 @@ static MoTechGpuColor quad_color(const PlacedQuad *p, int32_t x, int32_t y) {
         c = picture_sample(p->texture, unit(u) * (float)p->texture->box.width,
                            unit(v) * (float)p->texture->box.height);
     }
+    if (p->range > 0.0f) {
+        float cover = unit((c.a - MOTECH_GPU_FIELD_EDGE) * p->range + 0.5f);
+        c = (MoTechGpuColor){1.0f, 1.0f, 1.0f, cover};
+    }
     return (MoTechGpuColor){unit(c.r * q->color[0]), unit(c.g * q->color[1]),
                             unit(c.b * q->color[2]), unit(c.a * q->color[ALPHA])};
 }
 
 /** Draws one overlay quad into the captured pixels. */
 static void draw_quad(const MoTechGpuFrame *f, MoTechGpuRect part, const MoTechGpuOverlayQuad *q,
-                      const Picture *texture) {
+                      const Picture *texture, float range) {
     const MoTechGpuShow *show = f->show;
     float scale_x = (float)show->dest.width / (float)show->design_width;
     float scale_y = (float)show->dest.height / (float)show->design_height;
     PlacedQuad placed = {.quad = q,
                          .texture = texture,
+                         .range = range,
                          .left = (float)show->dest.x + q->x * scale_x,
                          .top = (float)show->dest.y + q->y * scale_y,
                          .width = q->width * scale_x,
@@ -302,12 +308,14 @@ static void draw_overlay(const MoTechGpuSoft *soft, const MoTechGpuFrame *f, MoT
         const MoTechGpuOverlayRun *run = &f->show->overlay[i];
         const MoTechGpuSurface *s =
             run->key != 0 ? motech_gpu_find(&soft->core.overlays, run->key) : nullptr;
-        Picture texture = {.even = s, .odd = s, .linear = run->linear != 0};
+        Picture texture = {
+            .even = s, .odd = s, .linear = run->linear != 0 || run->field_spread > 0.0f};
         if (s) {
             texture.box = (MoTechGpuRect){0, 0, s->width, s->height};
         }
         for (size_t k = 0; k < run->quad_count; k++) {
-            draw_quad(f, part, &run->quads[k], s ? &texture : nullptr);
+            draw_quad(f, part, &run->quads[k], s ? &texture : nullptr,
+                      motech_gpu_field_range(f->show, run, s, &run->quads[k]));
         }
     }
 }

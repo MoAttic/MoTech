@@ -17,6 +17,9 @@ enum { MOTECH_GPU_REASON_BYTES = 160, MOTECH_GPU_ERROR_BYTES = 224 };
  *  sample that falls between two texels. */
 constexpr float MOTECH_GPU_TIE = 1.0f / 256.0f;
 
+/** The distance that lies on the edge of a glyph in a distance field. */
+constexpr float MOTECH_GPU_FIELD_EDGE = 128.0f / 255.0f;
+
 /** One target, texture or overlay texture. A backend reads its own members of the storage. */
 typedef struct MoTechGpuSurface {
     uint64_t name;
@@ -101,6 +104,10 @@ void motech_gpu_core_clear(MoTechGpuCore *core);
 int motech_gpu_fail(MoTechGpuCore *core, int status, const char *reason);
 /** Finds a surface by name, or returns nullptr. */
 MoTechGpuSurface *motech_gpu_find(const MoTechGpuSurfaces *surfaces, uint64_t name);
+/** What turns the distance of a field into the cover of an output pixel for one quad of a run. It
+ * is finite and at least 1, or 0 for a run without a field. */
+float motech_gpu_field_range(const MoTechGpuShow *show, const MoTechGpuOverlayRun *run,
+                             const MoTechGpuSurface *texture, const MoTechGpuOverlayQuad *quad);
 /** The side of a level: the side of level 0 halved `level` times, down to 1. */
 int32_t motech_gpu_level_side(int32_t side, uint32_t level);
 /** Writes the pixels of an upload to rows that are `stride` pixels apart, stretched over rect. */

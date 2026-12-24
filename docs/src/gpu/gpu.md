@@ -21,7 +21,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 - `MoTechGpuCommand`: `kind` names the member of `as` that is set.
 - `MoTechGpuList`: Holds one unit of work of a device.
 - `MoTechGpuOverlayQuad`: Places a rectangle in the design space, with texture coordinates from 0 to 1.
-- `MoTechGpuOverlayRun`: Draws source over with straight alpha. Key 0 has no texture.
+- `MoTechGpuOverlayRun`: Draws source over with straight alpha. Key 0 has no texture. With field_spread above 0 the alpha of a texel is a distance, 128 of 255 is the edge of the glyph, and the run draws the quad color with an edge that is one output pixel wide at any size.
 - `MoTechGpuShow`: Clears the output to black, stretches `source` of the target over `dest`, multiplies rgb by brightness, draws the overlay over dest and swaps. With other_field, a source row whose parity differs from `parity` comes from the other target. With `capture`, the finished output pixels are read before the swap and `done` runs as for a list. The target of a capture is unused.
 - `MoTechGpuLimits`: Holds the limit of targets and textures and the limit of the output.
 - `MoTechGpuApi`: replay runs a list. show puts a target on the output. limits gives the largest sides. gpu_time gives the GPU time of the last finished show with the lists before it, or MOTECH_ERR_NOT_FOUND while none has finished, or MOTECH_ERR_UNSUPPORTED without a timer. forget drops every object without a GPU call, because the context is gone. error describes the last failure and names the command.

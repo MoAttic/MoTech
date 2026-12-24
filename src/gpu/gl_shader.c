@@ -161,26 +161,35 @@ static const char *const OVERLAY_VERTEX =
     "layout(location = 0) in vec2 a_at;\n"
     "layout(location = 1) in vec2 a_uv;\n"
     "layout(location = 2) in vec4 a_tint;\n"
+    "layout(location = 3) in float a_range;\n"
     "uniform vec4 u_output;\n"
     "out vec2 v_uv;\n"
     "out vec4 v_tint;\n"
+    "flat out float v_range;\n"
     "void main() { v_uv = a_uv;\n"
     "    v_tint = a_tint;\n"
+    "    v_range = a_range;\n"
     "    gl_Position = vec4(a_at.x / u_output.x * 2.0 - 1.0, 1.0 - a_at.y / u_output.y * 2.0,\n"
     "                       0.0, 1.0);\n"
     "}\n";
 
-/** Draws the texel of an overlay quad times its color. */
+/** Draws the texel of an overlay quad times its color. A range above 0 turns the alpha of the
+ * texel, which is then a distance, into the cover of the pixel. */
 static const char *const OVERLAY_FRAGMENT =
     "uniform sampler2D atlas;\n"
     "uniform ivec4 u_kind;   // textured, linear\n"
     "in vec2 v_uv;\n"
     "in vec4 v_tint;\n"
+    "flat in float v_range;\n"
+    "const float EDGE = 128.0 / 255.0;\n"
     "void main() { vec4 c = vec4(1.0);\n"
     "    if (u_kind.x != 0) {\n"
     "        ivec2 size = textureSize(atlas, 0);\n"
     "        vec2 at = clamp(v_uv, 0.0, 1.0) * vec2(size);\n"
     "        c = picture(atlas, atlas, at, ivec4(0, 0, size), u_kind.y != 0);\n"
+    "    }\n"
+    "    if (v_range > 0.0) {\n"
+    "        c = vec4(1.0, 1.0, 1.0, clamp((c.a - EDGE) * v_range + 0.5, 0.0, 1.0));\n"
     "    }\n"
     "    o_color = c * v_tint;\n"
     "}\n";

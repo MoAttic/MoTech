@@ -79,6 +79,11 @@ void motech_bench_read(MoTechBench *bench, uint32_t target, MoTechGpuRect rect);
 int motech_bench_run(MoTechBench *bench);
 /** Replays the list and checks that it succeeds and calls every readback back once. */
 void motech_bench_expect_run(MoTechBench *bench, int line);
+/** Runs a show that captures a rectangle and checks its status and the one call of done. */
+void motech_bench_show(MoTechBench *bench, MoTechGpuShow *show, MoTechGpuRect rect, int status,
+                       int line);
+/** True when a channel of two pixels differs by more than the pixel bar allows. */
+bool motech_bench_past_bar(uint32_t a, uint32_t b);
 /** Checks one read pixel against 0xAABBGGRR within a few steps for each channel. */
 void motech_bench_expect_pixel(const MoTechBench *bench, size_t index, uint32_t want, int line);
 /** Packs a color of 0 to 1, limited and rounded. */
@@ -86,5 +91,7 @@ uint32_t motech_bench_pack(float r, float g, float b, float a);
 
 /** The checks of shows, fields, overlays and the pixel bar against the software device. */
 void motech_conformance_gpu_shows(MoTechBench *bench);
+/** The checks of overlay runs that draw a distance field, on an output of the bench side. */
+void motech_conformance_gpu_fields(MoTechBench *bench);
 
 #endif

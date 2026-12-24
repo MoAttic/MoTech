@@ -1,5 +1,6 @@
 #include "motech/gpu.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -567,8 +568,16 @@ static bool quad_valid(const MoTechGpuOverlayQuad *q) {
     return sum == 0.0f && q->width >= 0.0f && q->height >= 0.0f;
 }
 
-/** Checks the quads of one overlay run and the texture it brings or names. */
+/** Checks one overlay run: its field, its quads and the texture it brings or names. */
 static int check_run(MoTechGpuCore *core, const MoTechGpuOverlayRun *run) {
+    if (!isfinite(run->field_spread) || run->field_spread < 0.0f) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                               "the field spread of an overlay run is negative or not finite");
+    }
+    if (run->field_spread > 0.0f && run->key == 0) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                               "an overlay run has a field spread and no texture");
+    }
     if (run->quad_count > 0 && !run->quads) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the quads of an overlay run are missing");
     }
@@ -641,6 +650,19 @@ static int load_overlay(MoTechGpuCore *core, const MoTechGpuShow *show) {
         }
     }
     return MOTECH_OK;
+}
+
+float motech_gpu_field_range(const MoTechGpuShow *show, const MoTechGpuOverlayRun *run,
+                             const MoTechGpuSurface *texture, const MoTechGpuOverlayQuad *quad) {
+    if (!texture || run->field_spread <= 0.0f) {
+        return 0.0f;
+    }
+    float width = quad->width * ((float)show->dest.width / (float)show->design_width);
+    float height = quad->height * ((float)show->dest.height / (float)show->design_height);
+    float step_x = fabsf(quad->u1 - quad->u0) * (float)texture->width / width;
+    float step_y = fabsf(quad->v1 - quad->v0) * (float)texture->height / height;
+    float range = fmaxf(1.0f, 2.0f * run->field_spread / fmaxf(step_x, step_y));
+    return fminf(range, FLT_MAX); /* a quad over one point of the texture has no step */
 }
 
 /** The part of dest that lies on the output, or zero sides. */

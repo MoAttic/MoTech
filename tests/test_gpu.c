@@ -1,3 +1,6 @@
+#include <float.h>
+#include <math.h>
+
 #include "check.h"
 #include "motech/gpu.h"
 #include "motech/plugin.h"
@@ -107,6 +110,66 @@ static void test_names(void) {
     CHECK_EQ(replay(&c, 1), MOTECH_OK);
 }
 
+/* Shows one quad of a run over black on an output of one pixel and gives the red of that pixel. */
+static int show_run(const MoTechGpuOverlayRun *run, uint32_t *red) {
+    uint32_t pixel = 0;
+    MoTechGpuReadback capture = {0, {0, 0, 1, 1}, &pixel, 1, done, nullptr};
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                          .dest = {0, 0, 1, 1},
+                          .design_width = 1,
+                          .design_height = 1,
+                          .overlay = run,
+                          .overlay_count = 1,
+                          .capture = &capture};
+    int rc = g_api->show(g_api->self, &show);
+    *red = pixel & 0xffu;
+    return rc;
+}
+
+/* The refused spreads, and the field of a quad that shows a single point of its texture. */
+static void test_field(void) {
+    static const float refused[] = {-1.0f, -FLT_MIN, NAN, INFINITY, -INFINITY};
+    /* the rgb of a field is not read, and the last texel lies inside of the glyph */
+    static const uint32_t texels[2] = {0x7f000000u, 0x81000000u};
+    MoTechGpuOverlayQuad q = {0.0f, 0.0f, 1.0f, 1.0f, 0.25f, 0.5f, 0.25f, 0.5f, {1, 1, 1, 1}};
+    MoTechGpuOverlayRun run = {.key = 1,
+                               .texture_width = 2,
+                               .texture_height = 1,
+                               .texels = texels,
+                               .quads = &q,
+                               .quad_count = 1};
+    uint32_t red = 0;
+    CHECK_EQ(motech_gpu_soft_set_output(g_soft, 1, 1), MOTECH_OK);
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        run.field_spread = refused[i];
+        CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+        CHECK(strstr(g_api->error(g_api->self), "field spread") != nullptr);
+    }
+    /* the refused shows left the key new */
+    run.field_spread = 1.0f;
+    run.texels = nullptr;
+    CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+    run.texels = texels;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 0u);
+    q.u0 = q.u1 = 0.75f;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 255u);
+    run.field_spread = FLT_MAX;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 255u);
+    /* a field needs a texture, and a run without either is a plain quad */
+    run.key = 0;
+    CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+    CHECK(strstr(g_api->error(g_api->self), "no texture") != nullptr);
+    run.quad_count = 0;
+    CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+    run.quad_count = 1;
+    run.field_spread = 0.0f;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 255u);
+}
+
 int main(void) {
     test_begin();
     g_soft = motech_gpu_soft_create();
@@ -116,6 +179,7 @@ int main(void) {
     test_soft_lifecycle();
     test_no_memory();
     test_names();
+    test_field();
     motech_gpu_soft_destroy(g_soft);
     return test_finish();
 }

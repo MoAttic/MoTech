@@ -29,6 +29,7 @@
     * [conformance](src/core/conformance.md)
     * [conformance_animation](src/core/conformance_animation.md)
     * [conformance_gpu](src/core/conformance_gpu.md)
+    * [conformance_gpu_field](src/core/conformance_gpu_field.md)
     * [conformance_gpu_show](src/core/conformance_gpu_show.md)
     * [conformance_net](src/core/conformance_net.md)
     * [conformance_netplay](src/core/conformance_netplay.md)
