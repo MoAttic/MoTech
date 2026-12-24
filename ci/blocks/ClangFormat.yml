@@ -15,4 +15,4 @@
       - name: Install clang-format
         run: apt-get install -y --no-install-recommends clang-format-23
       - name: clang-format --dry-run --Werror
-        run: find include src tests tools -name '*.c' -o -name '*.h' | sort | xargs clang-format-23 --dry-run --Werror
+        run: find include src tests tools plugins -path '*/vendor' -prune -o '(' -name '*.c' -o -name '*.cpp' -o -name '*.h' ')' -print | sort | xargs clang-format-23 --dry-run --Werror

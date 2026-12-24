@@ -1,0 +1,37 @@
+# Plugins: gcc-14 builds each plugin alone against a copy of the engine, for x86 and for arm64 under qemu-user.
+# requires: base plugins
+  plugins:
+    name: GCC 14 plugins alone, x86 and arm64
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 g++-14 libc6-dev gcc-14-aarch64-linux-gnu g++-14-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+      - name: Copy the engine without its plugins, and each plugin into an empty folder
+        run: |
+          mkdir -p /work/engine
+          git archive HEAD -- . ':!plugins' | tar -x -C /work/engine
+          git archive HEAD plugins | tar -x -C /work
+      - name: Build and test each plugin on x86
+        run: |
+          for plugin in /work/plugins/*/; do
+            name=$(basename "$plugin")
+            cmake -S "$plugin" -B "/work/x86-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR=/work/engine -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+            cmake --build "/work/x86-$name"
+            ctest --test-dir "/work/x86-$name" --output-on-failure --no-tests=error
+          done
+      - name: Build and test each plugin on arm64, with the same bits
+        run: |
+          for plugin in /work/plugins/*/; do
+            name=$(basename "$plugin")
+            cmake -S "$plugin" -B "/work/arm64-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR=/work/engine -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc-14 -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++-14 -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu'
+            cmake --build "/work/arm64-$name"
+            ctest --test-dir "/work/arm64-$name" --output-on-failure --no-tests=error
+          done

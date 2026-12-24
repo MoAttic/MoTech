@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@767d8a8c2900
-# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@603e30e405f0 ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@3a8b6af6f1ea GccX86@1a004f34815d GccArm64@58f68e1ed7ab ClangFormat@8bf64d7bb606
-# ci-blocks: body sha256 fbe9540801d9  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@0b9cadd14ea9
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@3a8b6af6f1ea GccX86@1a004f34815d GccArm64@58f68e1ed7ab Plugins@f971b46778e7 ClangFormat@0254c538dd84
+# ci-blocks: body sha256 e2e0c2ac354c  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -62,7 +62,7 @@ jobs:
           CC: gcc-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build motech_guard and its unit tests
-        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_docs test_guard_host
+        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_plugins test_guard_docs test_guard_host
       - name: Run the guard unit tests and the real guard through CTest
         run: ctest --test-dir build --output-on-failure --no-tests=error -R guard
   clang-sanitize:
@@ -190,6 +190,41 @@ jobs:
         run: cmake --build build --target netplay_soak
       - name: Netplay soak, its state hashes match the x86 64 bit ones
         run: qemu-aarch64 -L /usr/aarch64-linux-gnu build/tests/netplay_soak
+  plugins:
+    name: GCC 14 plugins alone, x86 and arm64
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 g++-14 libc6-dev gcc-14-aarch64-linux-gnu g++-14-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+      - name: Copy the engine without its plugins, and each plugin into an empty folder
+        run: |
+          mkdir -p /work/engine
+          git archive HEAD -- . ':!plugins' | tar -x -C /work/engine
+          git archive HEAD plugins | tar -x -C /work
+      - name: Build and test each plugin on x86
+        run: |
+          for plugin in /work/plugins/*/; do
+            name=$(basename "$plugin")
+            cmake -S "$plugin" -B "/work/x86-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR=/work/engine -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+            cmake --build "/work/x86-$name"
+            ctest --test-dir "/work/x86-$name" --output-on-failure --no-tests=error
+          done
+      - name: Build and test each plugin on arm64, with the same bits
+        run: |
+          for plugin in /work/plugins/*/; do
+            name=$(basename "$plugin")
+            cmake -S "$plugin" -B "/work/arm64-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR=/work/engine -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc-14 -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++-14 -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu'
+            cmake --build "/work/arm64-$name"
+            ctest --test-dir "/work/arm64-$name" --output-on-failure --no-tests=error
+          done
   format:
     name: clang-format 23
     runs-on: ubuntu-latest
@@ -205,4 +240,4 @@ jobs:
       - name: Install clang-format
         run: apt-get install -y --no-install-recommends clang-format-23
       - name: clang-format --dry-run --Werror
-        run: find include src tests tools -name '*.c' -o -name '*.h' | sort | xargs clang-format-23 --dry-run --Werror
+        run: find include src tests tools plugins -path '*/vendor' -prune -o '(' -name '*.c' -o -name '*.cpp' -o -name '*.h' ')' -print | sort | xargs clang-format-23 --dry-run --Werror

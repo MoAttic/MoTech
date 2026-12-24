@@ -48,5 +48,17 @@ gcc-arm64 apt gcc-14-aarch64-linux-gnu
 gcc-arm64 apt libc6-dev-arm64-cross
 gcc-arm64 apt qemu-user
 
+# Each plugin alone against a copy of the engine, on x86 and under qemu-user for arm64.
+# A plugin pins its library once, in its own build file below plugins, so its folder can move alone.
+plugins apt cmake
+plugins apt ninja-build
+plugins apt gcc-14
+plugins apt g++-14
+plugins apt libc6-dev
+plugins apt gcc-14-aarch64-linux-gnu
+plugins apt g++-14-aarch64-linux-gnu
+plugins apt libc6-dev-arm64-cross
+plugins apt qemu-user
+
 # The format check.
 format llvm clang-format
