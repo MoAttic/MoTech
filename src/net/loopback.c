@@ -111,6 +111,7 @@ typedef struct LoopEndpoint {
     MoTechNetStats counters;
 } LoopEndpoint;
 
+/** One virtual network: its clock, its random faults and its endpoints. */
 struct MoTechNetLoopback {
     MoTechNetLoopbackConfig config;
     MoTechRng rng;

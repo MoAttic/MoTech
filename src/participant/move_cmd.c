@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-/* Byte offsets of the canonical form: the members in declaration order. */
+/** Byte offsets of the canonical form: the members in declaration order. */
 enum {
     AT_TICK = 0,
     AT_BUTTONS = 4,

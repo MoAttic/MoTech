@@ -33,4 +33,4 @@ Deterministic random numbers: one generator, its keys and the distribution helpe
 
 - Module: `rng`
 - Uses: [status](../../include/motech/status.md)
-- Used By: [conformance_rng](conformance_rng.md), [engine](engine.md), [shared_random](shared_random.md)
+- Used By: [conformance_rng](conformance_rng.md), [engine](engine.md), [shared_random](shared_random.md), [loopback](../net/loopback.md)

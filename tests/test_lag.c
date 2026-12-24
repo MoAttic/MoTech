@@ -178,7 +178,7 @@ static void test_limits(void) {
     MoTechRollbackStats stats = {.table = MOTECH_TABLE_HEADER(MoTechRollbackStats)};
     CHECK_EQ(motech_rollback_stats(toy.ring, &stats), MOTECH_OK);
     CHECK_EQ(stats.capped_rewinds, 1u);
-    fire(&toy, TOY_WARMUP * 10, 0);
+    fire(&toy, (uint64_t)TOY_WARMUP * 10, 0);
     CHECK_EQ(toy.used.tick, (uint64_t)TOY_WARMUP);
     CHECK_EQ(toy.used.fraction, 0u);
     motech_rollback_destroy(toy.ring);

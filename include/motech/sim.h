@@ -45,7 +45,7 @@ typedef enum MoTechSimTier {
  * PARTICIPANT_STATE and SHARED_RANDOM. ROLLBACK needs STEP_WORLD, HASH_WORLD, WORLD_STATE and
  * SHARED_RANDOM.
  */
-typedef enum MoTechSimCaps {
+typedef enum MoTechSimCaps : uint32_t {
     MOTECH_SIM_CAP_STEP_WORLD = 1,
     MOTECH_SIM_CAP_HASH_WORLD = 2,
     MOTECH_SIM_CAP_STEP_MOVE = 4,

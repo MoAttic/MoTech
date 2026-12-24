@@ -204,7 +204,7 @@ static int read_change(MoTechSnapshotReceiver *receiver, SnapReader *reader, uin
         return read_fields(receiver, reader, ref, nullptr);
     }
     const SnapItem *known = find_item(baseline, id);
-    if (known == nullptr) {
+    if (baseline == nullptr || known == nullptr) {
         return MOTECH_ERR_FORMAT;
     }
     if (op == SNAP_OP_REMOVE) {

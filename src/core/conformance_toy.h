@@ -16,7 +16,10 @@
 #define MOTECH_TOY_LOG_WALL 1u
 
 /** The buttons of the toy. */
-typedef enum MoTechToyButton { MOTECH_TOY_FIRE = 1, MOTECH_TOY_LAUNCH = 2 } MoTechToyButton;
+typedef enum MoTechToyButton : uint32_t {
+    MOTECH_TOY_FIRE = 1,
+    MOTECH_TOY_LAUNCH = 2
+} MoTechToyButton;
 
 /** One toy participant. Its canonical state is these six members, little endian. */
 typedef struct MoTechToyPlayer {

@@ -672,8 +672,8 @@ int motech_rollback_correction(const MoTechRollback *rollback, MoTechParticipant
     }
     uint64_t ticks = rollback->next - rollback->corrected_at[participant];
     double step_ns = (double)rollback->tick_rate.period_ns / (double)rollback->tick_rate.ticks;
-    double elapsed =
-        (double)motech_tick_rate_time_ns(rollback->tick_rate, ticks) + (double)alpha * step_ns;
+    uint64_t whole_ns = motech_tick_rate_time_ns(rollback->tick_rate, ticks);
+    double elapsed = (double)whole_ns + (double)alpha * step_ns;
     double blend = (double)rollback->blend_us * ROLLBACK_NS_PER_US;
     if (!(elapsed < blend)) {
         return MOTECH_ERR_NOT_FOUND;

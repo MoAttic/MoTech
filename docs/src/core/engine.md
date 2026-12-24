@@ -3,7 +3,7 @@
 
 # engine
 
-The engine core: host services for plugins, GameMod contract, boot and the fixed loop.
+The engine core: host services for plugins, GameMod contract, boot and the fixed loop. The loop runs at an exact rate of two integers. The header builds as C23 and as C++17.
 
 - Module: `core`
 - Header: `include/motech/engine.h`
@@ -12,14 +12,14 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 ## Types
 
 - `MoTechLogLevel`: Orders log messages from debug to error.
-- `MoTechHost`: Offers log, cvar, command, clock, pack and plugin query services to a plugin.
+- `MoTechHost`: Offers log, cvar, command, clock, pack, plugin query and tick rate services to a plugin.
 - `MoTechGameModApi`: Lets a game run inside the engine through six callbacks and two optional hooks.
 - `MoTechEngineConfig`: Sets the simulation rate, the step cap, the clock, the log sink and the config folder.
 - `MoTechEngine`: Owns the plugin registry, the cvars, the console, the config and the fixed loop.
 
 ## Functions
 
-- `motech_engine_create`: Returns a new engine, or nullptr on failure.
+- `motech_engine_create`: Returns a new engine. Returns nullptr on failure, on a bad size prefix and on a rate that is neither {0, 0} nor valid.
 - `motech_engine_destroy`: Frees the engine and everything it owns.
 - `motech_engine_host`: Returns the services lent to plugins.
 - `motech_engine_plugins`: Returns the registry that holds the plugins.
@@ -34,8 +34,8 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 - `motech_engine_advance`: Runs the fixed ticks and one render for the elapsed time.
 - `motech_engine_frame`: Measures the elapsed time and advances by it.
 - `motech_engine_pump_input`: Polls every pending input event and routes it to the console, then the GameMod.
-- `motech_engine_set_fixed_hz`: Accepts a finite rate from 1 to 1000 hertz, keeps the interpolation alpha, mirrors the rate into the cvar engine.fixed_hz and runs the optional reconfigure hook of the GameMod. Setting the cvar engine.fixed_hz has the same effect.
-- `motech_engine_fixed_hz`: Returns the current fixed rate in hertz.
+- `motech_engine_set_tick_rate`: Accepts a valid rate, keeps the interpolation alpha, mirrors the rate into the cvar engine.tick_rate and runs the optional reconfigure hook of the GameMod. Setting the cvar engine.tick_rate has the same effect.
+- `motech_engine_tick_rate`: Returns the current exact rate.
 - `motech_engine_reload`: Runs the optional reload hook of the GameMod with the host table.
 - `motech_engine_reset_rng`: Runs the reseed hook of the GameMod with the seed of the run.
 - `motech_engine_rng_seed`: Returns the value of the cvar g_rngSeed, or the boot entropy seed while it is 0. Boot logs the value, so setting g_rngSeed to it replays the run.

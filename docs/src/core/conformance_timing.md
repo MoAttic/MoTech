@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](conformance_rng.md) | [Up](../../Home.md) | [Next](console.md)
+[Prev](conformance_tick_rate.md) | [Up](../../Home.md) | [Next](conformance_toy.md)
 
 # conformance_timing
 

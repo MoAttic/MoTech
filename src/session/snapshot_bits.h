@@ -14,10 +14,12 @@
  * snapshot.
  */
 
+/** The bits of one state word, unsigned because it sizes shifts. */
+static constexpr uint32_t SNAP_WORD_BITS = 32;
+
 /** The widths and codes of the snapshot wire form. */
 enum {
     SNAP_BYTE_BITS = 8,
-    SNAP_WORD_BITS = 32,
     SNAP_WORD_BYTES = 4,
     SNAP_MARGIN_BITS = 16,
     SNAP_OP_BITS = 2,

@@ -226,7 +226,8 @@ static void retime_loop(void *user, const MoTechCvar *cvar, const char *old_valu
         return; /* the validator admits valid texts only */
     }
     e->origin_steps = 0;
-    double held = alpha * (double)tick_start(e, 1);
+    uint64_t tick_ns = tick_start(e, 1);
+    double held = alpha * (double)tick_ns;
     double whole = floor(held);
     e->elapsed_ns = (uint64_t)whole;
     e->sub_ns = held - whole;

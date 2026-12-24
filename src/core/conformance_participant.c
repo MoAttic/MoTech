@@ -12,11 +12,12 @@ enum {
     SAMPLE_IMPULSE = 9,
     BUTTON_OFFSET = 4,
     VIEW_TICK = 100,
-    WIRE_TICK_BITS = 32,
     SWAP_TICK = 10,
     TRACK_FIRST = 5,
     TRACK_COUNT = 3
 };
+
+static constexpr uint32_t WIRE_TICK_BITS = 32;
 
 /** A controller that counts its calls and can stay silent. */
 typedef struct Script {

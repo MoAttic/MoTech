@@ -20,6 +20,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 ### include
 
 - motech
+  - [sim](include/motech/sim.md): sim, 4 functions, 10 types
   - [status](include/motech/status.md): contracts, 1 functions, 1 types
   - [vec3](include/motech/vec3.md): contracts, 8 functions, 1 types
 
@@ -29,15 +30,22 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [audio](src/audio/audio.md): audio, 7 functions, 5 types
 - core
   - [config](src/core/config.md): core, 18 functions, 1 types
-  - [conformance](src/core/conformance.md): conformance, 17 functions, 1 types
+  - [conformance](src/core/conformance.md): conformance, 24 functions, 3 types
   - [conformance_net](src/core/conformance_net.md): conformance, 0 functions, 0 types
+  - [conformance_netplay](src/core/conformance_netplay.md): conformance, 0 functions, 0 types
+  - [conformance_participant](src/core/conformance_participant.md): conformance, 0 functions, 0 types
   - [conformance_rng](src/core/conformance_rng.md): conformance, 0 functions, 0 types
+  - [conformance_rollback](src/core/conformance_rollback.md): conformance, 0 functions, 0 types
+  - [conformance_session](src/core/conformance_session.md): conformance, 0 functions, 0 types
+  - [conformance_sim](src/core/conformance_sim.md): conformance, 0 functions, 0 types
+  - [conformance_tick_rate](src/core/conformance_tick_rate.md): conformance, 0 functions, 0 types
   - [conformance_timing](src/core/conformance_timing.md): conformance, 0 functions, 0 types
+  - [conformance_toy](src/core/conformance_toy.md): conformance, 0 functions, 0 types
   - [console](src/core/console.md): core, 27 functions, 0 types
   - [cvar](src/core/cvar.md): core, 14 functions, 5 types
   - [engine](src/core/engine.md): core, 23 functions, 5 types
   - [fs](src/core/fs.md): contracts, 4 functions, 2 types
-  - [plugin](src/core/plugin.md): contracts, 8 functions, 3 types
+  - [plugin](src/core/plugin.md): contracts, 14 functions, 5 types
   - [rng](src/core/rng.md): rng, 11 functions, 1 types
   - [shared_random](src/core/shared_random.md): rng, 6 functions, 1 types
 - cursor
@@ -49,12 +57,18 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - look
   - [look](src/look/look.md): look, 5 functions, 5 types
 - net
-  - [net](src/net/net.md): net, 6 functions, 7 types
+  - [cookie](src/net/cookie.md): net, 0 functions, 0 types
+  - [loopback](src/net/loopback.md): net, 0 functions, 0 types
+  - [net](src/net/net.md): net, 12 functions, 15 types
 - pack
   - [catalog](src/pack/catalog.md): pack, 15 functions, 12 types
   - [manifest](src/pack/manifest.md): pack, 0 functions, 0 types
   - [validate](src/pack/validate.md): pack, 0 functions, 0 types
   - [vfs](src/pack/vfs.md): pack, 29 functions, 5 types
+- participant
+  - [move_cmd](src/participant/move_cmd.md): participant, 0 functions, 0 types
+  - [participant](src/participant/participant.md): participant, 14 functions, 8 types
+  - [replay](src/participant/replay.md): participant, 0 functions, 0 types
 - physics
   - [physics](src/physics/physics.md): physics, 2 functions, 7 types
 - pointer
@@ -64,8 +78,23 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - render
   - [render](src/render/render.md): render, 6 functions, 10 types
   - [scene](src/render/scene.md): render, 18 functions, 16 types
+- rollback
+  - [lag](src/rollback/lag.md): rollback, 0 functions, 0 types
+  - [rollback](src/rollback/rollback.md): rollback, 15 functions, 4 types
 - seat
   - [seat](src/seat/seat.md): seat, 8 functions, 8 types
+- session
+  - [clock](src/session/clock.md): session, 0 functions, 0 types
+  - [commands](src/session/commands.md): session, 0 functions, 0 types
+  - [handshake](src/session/handshake.md): session, 0 functions, 0 types
+  - [session](src/session/session.md): session, 24 functions, 8 types
+  - [session_play](src/session/session_play.md): session, 0 functions, 0 types
+  - [snapshot](src/session/snapshot.md): session, 0 functions, 0 types
+  - [snapshot_receive](src/session/snapshot_receive.md): session, 0 functions, 0 types
+  - [world_log](src/session/world_log.md): session, 0 functions, 0 types
+- sim
+  - [replication](src/sim/replication.md): sim, 0 functions, 0 types
+  - [sim_ops](src/sim/sim_ops.md): sim, 0 functions, 0 types
 - touch
   - [touch](src/touch/touch.md): touch, 3 functions, 7 types
 - ui

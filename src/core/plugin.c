@@ -104,6 +104,9 @@ uint64_t motech_tick_rate_time_ns(MoTechTickRate rate, uint64_t tick) {
 
 uint64_t motech_tick_rate_tick_at(MoTechTickRate rate, uint64_t time_ns) {
     MoTechTickRate r = reduced(rate);
+    if (r.period_ns == 0) {
+        abort(); /* the header requires a valid rate, so fail in every build */
+    }
     uint64_t whole = time_ns / r.period_ns;
     uint64_t part = (time_ns % r.period_ns) * r.ticks / r.period_ns;
     return whole * r.ticks + part;

@@ -11,10 +11,11 @@ enum {
     TOTAL_AT = 5,
     OFFSET_AT = 9,
     KIND = 7,
-    LATE_PEER = 2,
     BOTH_PEERS = 6, /* bits 1 and 2 */
     FILL = 0x5a
 };
+
+static constexpr uint32_t LATE_PEER = 2;
 
 /** One payload that the fake sink took. */
 typedef struct Message {

@@ -38,7 +38,8 @@ static int32_t lead_error(int32_t margin) {
 }
 
 void motech_steered_clock_steer(MoTechSteeredClock *clock, int32_t margin) {
-    double share = (double)lead_error(margin) / (double)STEER_FULL_ERROR;
+    int32_t error = lead_error(margin);
+    double share = (double)error / (double)STEER_FULL_ERROR;
     double most = (double)MOTECH_SESSION_STEER_MAX_PER_1000 / STEER_PER;
     clock->rate = 1.0 + share * most;
 }

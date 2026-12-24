@@ -1,8 +1,8 @@
-#include "motech/net.h"
+#include "siphash.h"
 
 #include <string.h>
 
-/* The canonical message: family, reserved, port, scope, address bytes and the epoch. */
+/** The canonical message: family, reserved, port, scope, address bytes and the epoch. */
 enum {
     COOKIE_PORT_AT = 2,
     COOKIE_SCOPE_AT = 4,
@@ -11,20 +11,21 @@ enum {
     COOKIE_MESSAGE_BYTES = 32
 };
 
-/* SipHash 2-4 with 128 bit output, as published by its authors. */
+/** SipHash 2-4 with 128 bit output, as published by its authors. */
 enum {
     SIP_WORD_BYTES = 8,
     SIP_BYTE_BITS = 8,
-    SIP_LENGTH_SHIFT = 56,
     SIP_COMPRESS_ROUNDS = 2,
     SIP_FINAL_ROUNDS = 4,
     SIP_ROT_A = 13,
     SIP_ROT_B = 16,
     SIP_ROT_C = 17,
     SIP_ROT_D = 21,
-    SIP_ROT_HALF = 32,
-    SIP_WORD_BITS = 64
+    SIP_ROT_HALF = 32
 };
+
+static constexpr uint32_t SIP_LENGTH_SHIFT = 56;
+static constexpr uint32_t SIP_WORD_BITS = 64;
 
 static constexpr uint64_t SIP_INIT_0 = 0x736f6d6570736575ull;
 static constexpr uint64_t SIP_INIT_1 = 0x646f72616e646f6dull;
@@ -42,7 +43,7 @@ typedef struct SipState {
 } SipState;
 
 /** Rotates a word to the left by 1 to 63 bits. */
-static uint64_t rotate_left(uint64_t value, int bits) {
+static uint64_t rotate_left(uint64_t value, uint32_t bits) {
     return (value << bits) | (value >> (SIP_WORD_BITS - bits));
 }
 
@@ -85,8 +86,7 @@ static void sip_compress(SipState *s, uint64_t word) {
     s->v0 ^= word;
 }
 
-/** Hashes a message with a 16 byte key into 16 bytes. */
-static void siphash128(const uint8_t key[MOTECH_NET_COOKIE_SECRET_BYTES], const uint8_t *data,
+void motech_siphash128(const uint8_t key[MOTECH_NET_COOKIE_SECRET_BYTES], const uint8_t *data,
                        size_t size, uint8_t out[MOTECH_NET_COOKIE_BYTES]) {
     uint64_t k0 = load_le(key, SIP_WORD_BYTES);
     uint64_t k1 = load_le(key + SIP_WORD_BYTES, SIP_WORD_BYTES);
@@ -117,7 +117,7 @@ static void cookie_for_epoch(const uint8_t secret[MOTECH_NET_COOKIE_SECRET_BYTES
     store_le(message + COOKIE_SCOPE_AT, address->scope, sizeof(address->scope));
     memcpy(message + COOKIE_ADDRESS_AT, address->bytes, sizeof(address->bytes));
     store_le(message + COOKIE_EPOCH_AT, epoch, sizeof(epoch));
-    siphash128(secret, message, sizeof(message), cookie);
+    motech_siphash128(secret, message, sizeof(message), cookie);
 }
 
 void motech_net_cookie_make(const uint8_t secret[MOTECH_NET_COOKIE_SECRET_BYTES],

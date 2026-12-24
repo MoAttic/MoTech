@@ -115,7 +115,7 @@ typedef struct MoTechNetAddress {
  * @invariant An open with neither family is refused by a socket backend. OPEN_MATCH and a
  * passphrase exclude each other. Packets stay encrypted in both cases.
  */
-typedef enum MoTechNetOptions {
+typedef enum MoTechNetOptions : uint32_t {
     MOTECH_NET_OPTION_IPV4 = 1,
     MOTECH_NET_OPTION_IPV6 = 2,
     MOTECH_NET_OPTION_OPEN_MATCH = 4
@@ -231,7 +231,7 @@ typedef struct MoTechNetPeerStats {
  * never leaves the process.
  * @invariant A backend that is not IN_PROCESS must be ENCRYPTED. motech_net_api_check enforces it.
  */
-typedef enum MoTechNetCaps {
+typedef enum MoTechNetCaps : uint32_t {
     MOTECH_NET_CAP_ENCRYPTED = 1,
     MOTECH_NET_CAP_DISCOVERY = 2,
     MOTECH_NET_CAP_IN_PROCESS = 4

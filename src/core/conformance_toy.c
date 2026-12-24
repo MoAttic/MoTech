@@ -35,8 +35,6 @@ enum {
 
 /** The widths of the canonical forms. */
 enum {
-    U32_BITS = 32,
-    BYTE_BITS = 8,
     WORD_BYTES = 4,
     LONG_BYTES = 8,
     PLAYER_WORDS = 6,
@@ -47,6 +45,8 @@ enum {
         MOTECH_TOY_PARTICIPANTS * PLAYER_BYTES + MOTECH_TOY_SHOTS * SHOT_WORDS * WORD_BYTES
 };
 
+static constexpr uint32_t U32_BITS = 32;
+static constexpr uint32_t BYTE_BITS = 8;
 static constexpr uint32_t TOY_QUARTER_SHIFT = 30;
 static constexpr uint32_t TOY_RECOIL_SHIFT = 8;
 static constexpr uint64_t FNV_OFFSET = 0xCBF29CE484222325u;
@@ -142,8 +142,8 @@ static void move_player(const MoTechSharedRandom *shared, MoTechParticipantId id
 
 /** Takes health from a victim and scores the shooter on a kill. */
 static void damage(MoTechToy *toy, uint32_t shooter, uint32_t victim) {
-    toy->players[victim].health -= TOY_DAMAGE;
-    if (toy->players[victim].health > 0) {
+    if (toy->players[victim].health > TOY_DAMAGE) {
+        toy->players[victim].health -= TOY_DAMAGE;
         return;
     }
     spawn(toy, victim);

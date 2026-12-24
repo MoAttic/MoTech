@@ -43,6 +43,7 @@ typedef enum MoTechWireKind {
     MOTECH_WIRE_ANSWER = 12
 } MoTechWireKind;
 
+/** The padded size of a query and the largest piece of a baseline in one message. */
 enum { MOTECH_QUERY_BYTES = 128, MOTECH_BASELINE_CHUNK_BYTES = 60000 };
 
 /** Sends one payload to a peer slot on a channel. The session lends it to the world log. */

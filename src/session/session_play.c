@@ -14,7 +14,7 @@ static constexpr double CREDIT_WINDOWS_PER_SECOND = 10.0;
 static constexpr double MS_PER_SECOND = 1000.0;
 static constexpr uint32_t VIEW_INTERVALS_MAX = 4;
 
-/* Room for a command of every participant, each with every member changed. */
+/** Room for a command of every participant, each with every member changed. */
 enum { COMMAND_SET_MAX_BYTES = 8192 };
 
 /** Tells whether a client has finished its join. */

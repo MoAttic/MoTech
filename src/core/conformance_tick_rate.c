@@ -14,9 +14,10 @@ enum {
     BASE_TICKS = 64,
     RATE_TEXT_BYTES = 48,
     DRIFT_SHIFT_STEP = 10,
-    DRIFT_SHIFT_MAX = 40,
-    ABI_MAJOR_SHIFT = 16
+    DRIFT_SHIFT_MAX = 40
 };
+
+static constexpr uint32_t ABI_MAJOR_SHIFT = 16;
 
 static const MoTechTickRate BASE_RATE = {BASE_TICKS, MOTECH_NS_PER_SECOND};
 static const MoTechTickRate DOUBLED_RATE = {DOUBLE_TICKS, 2 * MOTECH_NS_PER_SECOND};

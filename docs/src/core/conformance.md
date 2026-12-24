@@ -12,6 +12,8 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 ## Types
 
 - `MoTechConformance`: Counts passed, failed and skipped checks and keeps the first failure text.
+- `MoTechConformanceLink`: Gives the host and client tables with their configs, the address the client joins and a callback that lets time pass, which waits for a socket backend and moves the clock of a loopback.
+- `MoTechConformanceSoak`: Sets the tier, the rate, the length, the peers, the seats per peer, the bots and the link faults.
 
 ## Functions
 
@@ -32,11 +34,18 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 - `motech_conformance_shared_random`: Checks the generator, the distribution helpers and the shared record.
 - `motech_conformance_rng`: Checks that the same seed reproduces the same draws and that no game ignores the seed.
 - `motech_conformance_run_all`: Runs every check in one report.
+- `motech_conformance_tick_rate`: Checks the tick rate and table functions and the rate of the engine.
+- `motech_conformance_net_link`: Checks the link of a Network backend. An external backend runs it in its own suite.
+- `motech_conformance_participant`: Checks the participant module.
+- `motech_conformance_sim`: Checks that a title can run a sync tier.
+- `motech_conformance_rollback`: Checks the rollback module.
+- `motech_conformance_session`: Checks the session module.
+- `motech_conformance_netplay`: Checks all three netplay layers together under one set of link faults.
 
 ---
 
 ## Related
 
 - Module: `conformance`
-- Uses: [status](../../include/motech/status.md), [audio](../audio/audio.md), [config](config.md), [engine](engine.md), [fs](fs.md), [net](../net/net.md), [vfs](../pack/vfs.md), [physics](../physics/physics.md), [render](../render/render.md), [scene](../render/scene.md), [ui](../ui/ui.md)
+- Uses: [sim](../../include/motech/sim.md), [status](../../include/motech/status.md), [audio](../audio/audio.md), [config](config.md), [engine](engine.md), [fs](fs.md), [net](../net/net.md), [vfs](../pack/vfs.md), [participant](../participant/participant.md), [physics](../physics/physics.md), [render](../render/render.md), [scene](../render/scene.md), [rollback](../rollback/rollback.md), [session](../session/session.md), [ui](../ui/ui.md)
 - Used By: [conformance_net](conformance_net.md), [conformance_rng](conformance_rng.md), [conformance_timing](conformance_timing.md)

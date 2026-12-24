@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](validate.md) | [Up](../../Home.md) | [Next](../physics/physics.md)
+[Prev](validate.md) | [Up](../../Home.md) | [Next](../participant/move_cmd.md)
 
 # vfs
 
@@ -55,4 +55,4 @@ The canonical editable pack layout and the layered virtual file system.
 
 - Module: `pack`
 - Uses: [status](../../include/motech/status.md), [fs](../core/fs.md)
-- Used By: [conformance](../core/conformance.md), [engine](../core/engine.md), [cursor](../cursor/cursor.md), [catalog](catalog.md), [manifest](manifest.md), [validate](validate.md)
+- Used By: [conformance](../core/conformance.md), [engine](../core/engine.md), [cursor](../cursor/cursor.md), [catalog](catalog.md), [manifest](manifest.md), [validate](validate.md), [handshake](../session/handshake.md), [replication](../sim/replication.md)

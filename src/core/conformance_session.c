@@ -18,12 +18,13 @@ enum {
     PLAY_TICKS = 48,
     SHOT_TICK = 20,
     LOG_EARLY = 3,
-    BOT_ID = 3,
     LATE_NODE = 3,
     RAW_NODE = 4,
-    SEATS_FIRST = 3,
-    LOW_MASK = 7
+    SEATS_FIRST = 3
 };
+
+static constexpr uint32_t BOT_ID = 3;
+static constexpr uint32_t LOW_MASK = 7;
 
 /** The clock of every session, the virtual time of the network. */
 static double match_seconds(void *user) {
@@ -240,9 +241,9 @@ static bool join_two(Play *p, uint32_t tier) {
 static void check_map(Play *p) {
     MoTechToyMatch *m = p->match;
     MoTechConformance *r = p->report;
-    MoTechMatchInfo one;
-    MoTechMatchInfo two;
-    MoTechMatchInfo host;
+    MoTechMatchInfo one = {};
+    MoTechMatchInfo two = {};
+    MoTechMatchInfo host = {};
     bool info = motech_toy_match_info(m, 1, &one) && motech_toy_match_info(m, 2, &two) &&
                 motech_toy_match_info(m, 0, &host);
     MOTECH_TOY_EXPECT(r, info);
@@ -422,7 +423,7 @@ static void check_late_join(Play *p) {
     MOTECH_TOY_EXPECT(p->report, m->node[LATE_NODE].joined == 1);
     add_wall(p, LATE_NODE);
     for (uint32_t i = 0; i < PLAY_TICKS; i++) {
-        client_send(p, LATE_NODE, p->tick + LEAD * 2);
+        client_send(p, LATE_NODE, p->tick + (uint64_t)LEAD * 2);
         play(p, 1);
     }
     check_snapshots(p, LATE_NODE);
@@ -493,8 +494,8 @@ static void check_match(Play *p) {
     }
     check_map(p);
     check_query(p);
-    for (uint8_t i = 0; i < LOG_EARLY; i++) {
-        add_wall(p, i);
+    for (uint32_t i = 0; i < LOG_EARLY; i++) {
+        add_wall(p, (uint8_t)i);
     }
     play(p, PLAY_TICKS);
     check_commands(p);

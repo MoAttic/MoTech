@@ -1,5 +1,6 @@
-/* The SipHash vectors are private to the cookie, so the test builds its source. */
-#include "net/cookie.c"
+#include <string.h>
+
+#include "net/siphash.h"
 
 #include "check.h"
 
@@ -44,7 +45,7 @@ static void published_vectors(void) {
     }
     for (size_t i = 0; i < sizeof(VECTORS) / sizeof(VECTORS[0]); i++) {
         uint8_t out[16];
-        siphash128(key, message, VECTORS[i].size, out);
+        motech_siphash128(key, message, VECTORS[i].size, out);
         CHECK(memcmp(out, VECTORS[i].out, sizeof(out)) == 0);
     }
 }
@@ -59,7 +60,7 @@ static void canonical_message(void) {
     message[24] = 5;
     uint8_t expected[16];
     uint8_t cookie[16];
-    siphash128(secret, message, sizeof(message), expected);
+    motech_siphash128(secret, message, sizeof(message), expected);
     motech_net_cookie_make(secret, &address, 5 * MOTECH_NET_COOKIE_EPOCH_NS, cookie);
     CHECK(memcmp(cookie, expected, sizeof(cookie)) == 0);
 }

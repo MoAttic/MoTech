@@ -5,7 +5,7 @@ enum {
     SLOTS = 40,
     PAYLOAD = MOTECH_NET_MAX_PAYLOAD_BYTES,
     OWNER_BYTES = 8,
-    OWNERS = (1 << 0) | (1 << 3)
+    OWNERS = (1u << 0) | (1u << 3)
 };
 
 /** The replicated record of the one test class. */

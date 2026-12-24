@@ -34,8 +34,10 @@ static bool callbacks_present(const MoTechNetApi *api) {
 }
 
 int motech_net_api_check(const MoTechNetApi *api) {
-    int rc = motech_table_check(api != nullptr ? &api->table : nullptr,
-                                MOTECH_TABLE_BYTES_THROUGH(MoTechNetApi, clock_ns));
+    if (api == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    int rc = motech_table_check(&api->table, MOTECH_TABLE_BYTES_THROUGH(MoTechNetApi, clock_ns));
     if (rc != MOTECH_OK) {
         return rc;
     }
@@ -207,10 +209,16 @@ static bool read_ipv6(const char **cursor, uint8_t out[IPV6_BYTES]) {
         return false;
     }
     size_t zeros = IPV6_GROUPS - groups.count;
-    for (size_t i = 0; i < groups.count; i++) {
-        size_t at = (groups.has_gap && i >= groups.gap) ? i + zeros : i;
-        out[at * 2] = (uint8_t)(groups.value[i] >> BYTE_BITS);
-        out[at * 2 + 1] = (uint8_t)(groups.value[i] & OCTET_MAX);
+    size_t head = groups.has_gap ? groups.gap : groups.count;
+    for (size_t at = 0; at < IPV6_GROUPS; at++) {
+        uint16_t group = 0;
+        if (at < head) {
+            group = groups.value[at];
+        } else if (at >= head + zeros) {
+            group = groups.value[at - zeros];
+        }
+        out[at * 2] = (uint8_t)(group >> BYTE_BITS);
+        out[at * 2 + 1] = (uint8_t)(group & OCTET_MAX);
     }
     return true;
 }

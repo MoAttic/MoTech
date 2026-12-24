@@ -7,6 +7,7 @@
  * The state of one session, shared by session.c, session_play.c and handshake.c only.
  */
 
+/** The sizes of the event queue and of the peer links. */
 enum {
     MOTECH_SESSION_EVENT_QUEUE = 512,
     /* The most events that one packet or one call can cause. A new packet waits for this room. */
