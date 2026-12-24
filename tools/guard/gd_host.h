@@ -6,7 +6,10 @@
 /** Reads a whole file into new memory and returns false when it cannot be read. */
 bool gd_host_read_file(const char *path, char **text, size_t *len);
 
-/** Loads every regular file below the root into the tree, skipping hidden build folders. */
+/**
+ * Loads every regular file below the root into the tree, skipping hidden build folders. Names each
+ * path that it cannot read on standard error and then returns false.
+ */
 bool gd_host_load_tree(const char *root, const GdVec *skip, GdTree *tree);
 
 /** Writes a file below the root, creating the folders it needs. */

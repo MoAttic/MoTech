@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@767d8a8c2900
-# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@d428078eb538 ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@3a8b6af6f1ea GccX86@1a004f34815d GccArm64@58f68e1ed7ab ClangFormat@8bf64d7bb606
-# ci-blocks: body sha256 023aa40000d3  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@b5b77fccac84 Hygiene@5a0fe26a2dde Guardrails@603e30e405f0 ClangSanitize@f92a0551e6c4 ClangTidy@1377999f87f0 GccBuild@3a8b6af6f1ea GccX86@1a004f34815d GccArm64@58f68e1ed7ab ClangFormat@8bf64d7bb606
+# ci-blocks: body sha256 fbe9540801d9  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -62,7 +62,7 @@ jobs:
           CC: gcc-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build motech_guard and its unit tests
-        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_docs
+        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_docs test_guard_host
       - name: Run the guard unit tests and the real guard through CTest
         run: ctest --test-dir build --output-on-failure --no-tests=error -R guard
   clang-sanitize:

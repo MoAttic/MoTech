@@ -9,6 +9,7 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 - `tools/motech_guard.cfg` is the one tracked config. It names the folders, the language profile, the boundary marker, the baseline file, and the module graph. No command line flag selects a tree.
 - `motech_guard <config>` checks. `motech_guard --baseline <config>` prints the baseline for the current debt. `motech_guard --generate-docs <config>` rewrites the generated docs.
 - CMake exports `motech_enable_guardrails(CONFIG <file>)` from `cmake/MoTechGuardrails.cmake`. It registers the CTest entry `motech_guard`. A game repository that fetches MoTech calls it with its own tracked config.
+- A file or folder that the guard cannot read fails the run and is named. It is never skipped.
 - The `c23` profile bans `#pragma once` and compiler extensions. The `cpp` profile drops only the `#pragma once` ban and also reads C++ sources.
 
 ## Module Dependency Graph

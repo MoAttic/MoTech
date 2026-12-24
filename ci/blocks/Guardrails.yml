@@ -19,6 +19,6 @@
           CC: gcc-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build motech_guard and its unit tests
-        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_docs
+        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_docs test_guard_host
       - name: Run the guard unit tests and the real guard through CTest
         run: ctest --test-dir build --output-on-failure --no-tests=error -R guard

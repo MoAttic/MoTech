@@ -42,22 +42,58 @@ static bool gd_skip_name(const char *name, const GdVec *skip) {
            gd_list_has(skip, name);
 }
 
-/** Loads one regular file into the tree under its relative path. */
-static void gd_load_file(const char *abs, const char *rel, size_t size, GdTree *tree) {
+/** Reports a path that no check saw. A path that vanished since the listing is no error. */
+static bool gd_unread(const char *abs, const char *rel) {
+    struct stat info;
+    if (lstat(abs, &info) != 0 && errno == ENOENT) {
+        return true;
+    }
+    (void)fprintf(stderr, "guard: cannot read %s\n", rel);
+    return false;
+}
+
+/** True for a file whose text some check reads. */
+static bool gd_is_checked_text(const char *rel) {
+    return gd_is_source_ext(rel, true) || gd_ends_with(rel, ".md") || gd_ends_with(rel, ".yml") ||
+           gd_ends_with(rel, ".txt");
+}
+
+/** Loads one regular file into the tree under its relative path. Large data files stay out. */
+static bool gd_load_file(const char *abs, const char *rel, size_t size, GdTree *tree) {
+    if (size > GD_MAX_FILE_BYTES) {
+        return !gd_is_checked_text(rel) || gd_unread(abs, rel);
+    }
     char *text = nullptr;
     size_t len = 0;
-    if (size <= GD_MAX_FILE_BYTES && gd_host_read_file(abs, &text, &len)) {
+    bool read = gd_host_read_file(abs, &text, &len);
+    if (read) {
         gd_tree_add(tree, rel, text, len);
     }
     free(text);
+    return read || gd_unread(abs, rel);
 }
 
-/** Walks one folder and everything below it. */
-static void gd_walk(const char *abs, const char *rel, const GdVec *skip, GdTree *tree) {
+static bool gd_walk(const char *abs, const char *rel, const GdVec *skip, GdTree *tree);
+
+/** Loads one entry of a folder and everything below it. */
+static bool gd_visit(const char *abs, const char *rel, const GdVec *skip, GdTree *tree) {
+    struct stat info;
+    if (lstat(abs, &info) != 0) {
+        return gd_unread(abs, rel);
+    }
+    if (S_ISDIR(info.st_mode)) {
+        return gd_skip_name(gd_basename(rel), skip) || gd_walk(abs, rel, skip, tree);
+    }
+    return !S_ISREG(info.st_mode) || gd_load_file(abs, rel, (size_t)info.st_size, tree);
+}
+
+/** Walks one folder and everything below it. Goes on after a failure, to report every one. */
+static bool gd_walk(const char *abs, const char *rel, const GdVec *skip, GdTree *tree) {
     DIR *dir = opendir(abs);
     if (dir == nullptr) {
-        return;
+        return gd_unread(abs, rel);
     }
+    bool ok = true;
     struct dirent *entry = nullptr;
     while ((entry = readdir(dir)) != nullptr) {
         const char *name = entry->d_name;
@@ -68,17 +104,10 @@ static void gd_walk(const char *abs, const char *rel, const GdVec *skip, GdTree 
         char child_rel[GD_PATH_CAP];
         gd_join(abs, name, child_abs, sizeof child_abs);
         gd_join(rel, name, child_rel, sizeof child_rel);
-        struct stat info;
-        if (lstat(child_abs, &info) != 0) {
-            continue;
-        }
-        if (S_ISDIR(info.st_mode) && !gd_skip_name(name, skip)) {
-            gd_walk(child_abs, child_rel, skip, tree);
-        } else if (S_ISREG(info.st_mode)) {
-            gd_load_file(child_abs, child_rel, (size_t)info.st_size, tree);
-        }
+        ok = gd_visit(child_abs, child_rel, skip, tree) && ok;
     }
     (void)closedir(dir);
+    return ok;
 }
 
 bool gd_host_load_tree(const char *root, const GdVec *skip, GdTree *tree) {
@@ -86,9 +115,9 @@ bool gd_host_load_tree(const char *root, const GdVec *skip, GdTree *tree) {
     if (stat(root, &info) != 0 || !S_ISDIR(info.st_mode)) {
         return false;
     }
-    gd_walk(root, "", skip, tree);
+    bool ok = gd_walk(root, "", skip, tree);
     gd_tree_sort(tree);
-    return true;
+    return ok;
 }
 
 /** Creates every folder of a path, one level at a time. */

@@ -98,7 +98,7 @@ static int gd_run(GdMode mode, const char *config_path) {
             GdCtx ctx = {.tree = &tree, .cfg = &cfg};
             code = gd_dispatch(mode, &ctx, root);
         } else {
-            (void)fprintf(stderr, "guard: the config root %s is not a folder\n", root);
+            (void)fprintf(stderr, "guard: cannot load the config root %s\n", root);
         }
         gd_tree_free(&tree);
     } else {
