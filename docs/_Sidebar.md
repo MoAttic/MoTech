@@ -48,6 +48,8 @@
     * [cvar](src/core/cvar.md)
     * [engine](src/core/engine.md)
     * [fs](src/core/fs.md)
+    * [fs_posix](src/core/fs_posix.md)
+    * [fs_win32](src/core/fs_win32.md)
     * [plugin](src/core/plugin.md)
     * [rng](src/core/rng.md)
     * [shared_random](src/core/shared_random.md)

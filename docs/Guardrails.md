@@ -16,7 +16,7 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 
 Dependencies MUST flow downward only.
 
-- Contracts (`status.h`, `vec3.h`, `plugin.h`, `state.h`, `fs.h`, `src/core/{plugin,state,fs}.c`): ISO C23 stdlib and contracts only.
+- Contracts (`status.h`, `vec3.h`, `plugin.h`, `state.h`, `fs.h`, `src/core/{plugin,state,fs,fs_posix,fs_win32}.c`): ISO C23 stdlib and contracts only.
 - Input (`motech_input`): contracts and `-lm` only.
 - Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h`, `src/core/{rng,shared_random}.c`): contracts only. A game MAY link it without the engine.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
@@ -32,7 +32,7 @@ Dependencies MUST flow downward only.
 - Public headers `include/motech/<name>.h` MUST start with `#ifndef MOTECH_<NAME>_H`.
 - Non `static` functions in `src/` MUST start with `motech_`.
 - Library code in `src/` MUST NOT call the stdio calls of the config, and only the `stdio_allow` file MAY call `fprintf`.
-- Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `sys/*`, `dirent.h`, `ftw.h`, `windows.h`, `android/*`) or platform `#ifdef` checks. The `os_allow` file `src/core/fs.c` is the sole host adapter.
+- Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `sys/*`, `dirent.h`, `ftw.h`, `windows.h`, `android/*`) or platform `#ifdef` checks. The `os_allow` files `src/core/fs_posix.c` and `src/core/fs_win32.c` are the sole host adapters. CMake builds the one of the target system.
 
 ## Plugins
 

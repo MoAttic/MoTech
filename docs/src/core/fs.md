@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](engine.md) | [Up](../../Home.md) | [Next](plugin.md)
+[Prev](engine.md) | [Up](../../Home.md) | [Next](fs_posix.md)
 
 # fs
 
@@ -16,9 +16,9 @@ The file system seam. Every disk access of the engine MUST go through one table.
 
 ## Functions
 
-- `motech_fs_posix`: Returns the table that reads and writes the real file system.
+- `motech_fs_host`: Returns the table that reads and writes the real file system.
 - `motech_fs_contained`: Returns true when every existing component of `<root>/<rel>` below the root is not a link. A component that does not exist yet passes. The root itself is not checked.
-- `motech_fs_mkdirs`: Makes the whole folder chain and succeeds when it already exists.
+- `motech_fs_mkdirs`: Makes the whole folder chain and succeeds when it already exists. A drive root such as `C:/` counts as present and is never created.
 - `motech_fs_write_file`: Stores the bytes in one file below the root.
 
 ---
@@ -32,5 +32,7 @@ The file system seam. Every disk access of the engine MUST go through one table.
   - [config](config.md)
   - [conformance](conformance.md)
   - [engine](engine.md)
+  - [fs_posix](fs_posix.md)
+  - [fs_win32](fs_win32.md)
   - [catalog](../pack/catalog.md)
   - [vfs](../pack/vfs.md)

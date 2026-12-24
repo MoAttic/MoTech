@@ -27,7 +27,7 @@ typedef int (*MoTechFsNameFn)(void *user, const char *name);
 
 /**
  * File system seam. A test can lend an in memory table and never touch the disk.
- * motech_fs_posix is the real one. Paths use '/' and are passed through as given.
+ * motech_fs_host is the real one. Paths are UTF-8 and use '/' on every system.
  * @behavior Bundles the file operations of the engine behind one function table.
  * @invariant Every disk access of the engine goes through a table of this type.
  */
@@ -58,7 +58,7 @@ typedef struct MoTechFs {
  * @behavior Returns the table that reads and writes the real file system.
  * @invariant The table is static, never nullptr and never freed.
  */
-[[nodiscard]] const MoTechFs *motech_fs_posix(void);
+[[nodiscard]] const MoTechFs *motech_fs_host(void);
 
 /**
  * Checks that no component of `rel` below `root` is a symbolic link.
@@ -69,7 +69,8 @@ typedef struct MoTechFs {
 bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel);
 /**
  * Creates `path` and every missing parent folder.
- * @behavior Makes the whole folder chain and succeeds when it already exists.
+ * @behavior Makes the whole folder chain and succeeds when it already exists. A drive root such
+ * as `C:/` counts as present and is never created.
  * @invariant An existing folder of the chain is left as it is.
  */
 int motech_fs_mkdirs(const MoTechFs *fs, const char *path);

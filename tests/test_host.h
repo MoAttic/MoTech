@@ -1,0 +1,23 @@
+#ifndef MOTECH_TEST_HOST_H
+#define MOTECH_TEST_HOST_H
+
+#include <stddef.h>
+
+/*
+ * What a test needs from the machine and ISO C does not give. CMake builds host_posix.c or
+ * host_win32.c for it, so no test names a platform.
+ */
+
+/* The CPU time this process has used, in microseconds. */
+long test_host_cpu_us(void);
+
+/* Ends the process with an error once it has used this much CPU time. 0 takes the limit away. */
+void test_host_limit_cpu(long microseconds);
+
+/* Creates a fresh folder below the current one and writes its name. False when it fails. */
+bool test_host_scratch_dir(char *name, size_t cap);
+
+/* Creates a symbolic link at `path`. `folder` tells whether the target is a folder. */
+bool test_host_symlink(const char *target, const char *path, bool folder);
+
+#endif

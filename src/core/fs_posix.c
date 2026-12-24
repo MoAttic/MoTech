@@ -1,0 +1,203 @@
+#include "motech/fs.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <ftw.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+/**
+ * @module The disk of a POSIX system behind the file system seam. It MUST keep every rule of the
+ * table and never follow a symbolic link at the last part of a path.
+ */
+
+/* The longest path in bytes, with its NUL byte. */
+constexpr size_t PATH_CAP = 4096;
+constexpr char TMP_SUFFIX[] = ".tmp";
+constexpr size_t FIRST_READ = 4096;
+/* The access bits before the umask of the process takes some away. */
+constexpr mode_t FILE_ACCESS = 0666;
+constexpr mode_t DIR_ACCESS = 0777;
+/* How many folders a removal holds open at once. */
+constexpr int REMOVE_OPEN_DIRS = 16;
+
+/** Names what lies at a path without following a link. */
+static MoTechFsKind posix_kind([[maybe_unused]] void *self, const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0) {
+        return MOTECH_FS_MISSING;
+    }
+    if (S_ISLNK(st.st_mode)) {
+        return MOTECH_FS_SYMLINK;
+    }
+    if (S_ISDIR(st.st_mode)) {
+        return MOTECH_FS_DIR;
+    }
+    return S_ISREG(st.st_mode) ? MOTECH_FS_FILE : MOTECH_FS_MISSING;
+}
+
+/** Names why a path did not open: a link, nothing there, or a failure to reach it. */
+static int open_status(int error) {
+    if (error == ELOOP || error == EMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
+    return error == ENOENT || error == ENOTDIR ? MOTECH_ERR_NOT_FOUND : MOTECH_ERR_IO;
+}
+
+/** Doubles a read buffer, which always has one more byte than its capacity says. */
+static bool grow(unsigned char **buf, size_t *cap) {
+    if (*cap > SIZE_MAX / 2 - 1) {
+        return false;
+    }
+    unsigned char *bigger = (unsigned char *)realloc(*buf, *cap * 2 + 1);
+    if (bigger == nullptr) {
+        return false;
+    }
+    *buf = bigger;
+    *cap *= 2;
+    return true;
+}
+
+/** Reads an open file to its end into a new buffer with one NUL byte after the data. */
+static int read_stream(FILE *f, size_t max, void **data, size_t *size) {
+    size_t cap = FIRST_READ;
+    size_t len = 0;
+    int rc = MOTECH_OK;
+    unsigned char *buf = (unsigned char *)malloc(cap + 1);
+    if (buf == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    while (rc == MOTECH_OK) {
+        len += fread(buf + len, 1, cap - len, f);
+        if (ferror(f) != 0) {
+            rc = MOTECH_ERR_IO;
+        } else if (len > max) {
+            rc = MOTECH_ERR_FORMAT;
+        } else if (len < cap) {
+            break; /* a short read is the end of the file */
+        } else if (!grow(&buf, &cap)) {
+            rc = MOTECH_ERR_NOMEM;
+        }
+    }
+    if (rc != MOTECH_OK) {
+        free(buf);
+        return rc;
+    }
+    buf[len] = 0;
+    *data = buf;
+    *size = len;
+    return MOTECH_OK;
+}
+
+/** Reads a whole regular file and refuses a link. */
+static int posix_read([[maybe_unused]] void *self, const char *path, size_t max, void **data,
+                      size_t *size) {
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) {
+        return open_status(errno);
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        (void)close(fd);
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    FILE *f = fdopen(fd, "rb");
+    if (f == nullptr) {
+        (void)close(fd);
+        return MOTECH_ERR_NOMEM;
+    }
+    int rc = read_stream(f, max, data, size);
+    (void)fclose(f);
+    return rc;
+}
+
+/** Replaces a file through a temporary file beside it and one rename. */
+static int posix_write([[maybe_unused]] void *self, const char *path, const void *data,
+                       size_t size) {
+    char tmp[PATH_CAP + sizeof(TMP_SUFFIX)];
+    if (snprintf(tmp, sizeof(tmp), "%s%s", path, TMP_SUFFIX) >= (int)sizeof(tmp)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (posix_kind(nullptr, path) == MOTECH_FS_SYMLINK ||
+        posix_kind(nullptr, tmp) == MOTECH_FS_SYMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
+    (void)remove(tmp); /* a stale temporary file never carries over */
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, FILE_ACCESS);
+    if (fd < 0) {
+        return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_IO;
+    }
+    FILE *f = fdopen(fd, "wb");
+    if (f == nullptr) {
+        (void)close(fd);
+        (void)remove(tmp);
+        return MOTECH_ERR_IO;
+    }
+    bool ok = fwrite(data, 1, size, f) == size;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        (void)remove(tmp);
+        return MOTECH_ERR_IO;
+    }
+    return MOTECH_OK;
+}
+
+/** Creates one folder and accepts one that exists. */
+static int posix_mkdir([[maybe_unused]] void *self, const char *path) {
+    if (mkdir(path, DIR_ACCESS) == 0 || posix_kind(nullptr, path) == MOTECH_FS_DIR) {
+        return MOTECH_OK;
+    }
+    return MOTECH_ERR_IO;
+}
+
+/** Gives each name of a folder to the callback until it stops the listing. */
+static int posix_list([[maybe_unused]] void *self, const char *dir, MoTechFsNameFn fn, void *user) {
+    DIR *d = opendir(dir);
+    if (d == nullptr) {
+        return open_status(errno);
+    }
+    int rc = MOTECH_OK;
+    while (rc == MOTECH_OK) {
+        errno = 0; /* only errno tells a failed readdir from the end of the folder */
+        const struct dirent *ent = readdir(d);
+        if (ent == nullptr) {
+            rc = errno != 0 ? MOTECH_ERR_IO : MOTECH_OK;
+            break;
+        }
+        if (strcmp(ent->d_name, ".") != 0 && strcmp(ent->d_name, "..") != 0) {
+            rc = fn(user, ent->d_name);
+        }
+    }
+    (void)closedir(d);
+    return rc;
+}
+
+/** Removes one entry of a tree walk, a folder after everything below it. */
+static int remove_entry(const char *path, [[maybe_unused]] const struct stat *sb,
+                        [[maybe_unused]] int flag, [[maybe_unused]] struct FTW *ftw) {
+    return remove(path);
+}
+
+/** Removes a file, a link or a whole folder and never enters the target of a link. */
+static int posix_remove_all([[maybe_unused]] void *self, const char *path) {
+    MoTechFsKind kind = posix_kind(nullptr, path);
+    if (kind == MOTECH_FS_MISSING) {
+        return MOTECH_OK;
+    }
+    if (kind == MOTECH_FS_SYMLINK) {
+        return remove(path) == 0 ? MOTECH_OK : MOTECH_ERR_IO; /* the link goes, never its target */
+    }
+    return nftw(path, remove_entry, REMOVE_OPEN_DIRS, FTW_DEPTH | FTW_PHYS) == 0 ? MOTECH_OK
+                                                                                 : MOTECH_ERR_IO;
+}
+
+const MoTechFs *motech_fs_host(void) {
+    static const MoTechFs table = {nullptr,     posix_kind, posix_read,      posix_write,
+                                   posix_mkdir, posix_list, posix_remove_all};
+    return &table;
+}

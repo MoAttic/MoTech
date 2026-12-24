@@ -2,17 +2,15 @@
 #define MOTECH_TEST_CHECK_H
 
 #include <math.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/time.h>
-#include <time.h>
-#include <unistd.h>
+
+#include "test_host.h"
 
 /*
  * Every unit test has a hard budget of 100 ms of CPU time. test_begin arms it,
- * test_finish checks it, and a runaway test is killed by the timer. Tests never
+ * test_finish checks it, and the system ends a runaway test. Tests never
  * touch the disk or the network: they use the in memory seams (memfs.h).
  */
 constexpr long TEST_BUDGET_US = 100000;
@@ -44,46 +42,16 @@ static inline void test_append(char *dst, size_t cap, const char *text) {
     }
 }
 
-static inline long test_cpu_us(void) {
-    struct timespec ts;
-    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) {
-        return 0;
-    }
-    return (long)ts.tv_sec * 1000000L + ts.tv_nsec / 1000L;
-}
-
-static inline void test_on_budget([[maybe_unused]] int sig) {
-    static const char msg[] = "test budget of 100 ms exceeded\n";
-    ssize_t written = write(STDERR_FILENO, msg, sizeof(msg) - 1);
-    (void)written;
-    _exit(3);
-}
-
-static inline void test_arm_timer(long microseconds) {
-    struct itimerval timer = {{0, 0}, {0, (suseconds_t)microseconds}};
-    if (setitimer(ITIMER_PROF, &timer, nullptr) != 0) {
-        (void)fprintf(stderr, "cannot arm the test timer\n");
-        exit(1);
-    }
-}
-
 /* Call first in main. */
 static inline void test_begin(void) {
-    struct sigaction action;
-    memset(&action, 0, sizeof(action));
-    action.sa_handler = test_on_budget;
-    if (sigemptyset(&action.sa_mask) != 0 || sigaction(SIGPROF, &action, nullptr) != 0) {
-        (void)fprintf(stderr, "cannot install the test budget handler\n");
-        exit(1);
-    }
-    test_arm_timer(TEST_BUDGET_US);
-    g_start_us = test_cpu_us();
+    test_host_limit_cpu(TEST_BUDGET_US);
+    g_start_us = test_host_cpu_us();
 }
 
 /* Call last in main, return its value. */
 static inline int test_finish(void) {
-    long used = test_cpu_us() - g_start_us;
-    test_arm_timer(0);
+    long used = test_host_cpu_us() - g_start_us;
+    test_host_limit_cpu(0);
     if (used > TEST_BUDGET_US) {
         (void)fprintf(stderr, "test used %ld us, the budget is %ld us\n", used, TEST_BUDGET_US);
         g_failures++;

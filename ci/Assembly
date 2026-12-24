@@ -9,6 +9,7 @@ block ClangTidy
 block GccBuild
 block GccX86
 block GccArm64
+block WindowsBuild
 block Plugins
 block ClangFormat
 file .github/workflows/wiki-sync.yml

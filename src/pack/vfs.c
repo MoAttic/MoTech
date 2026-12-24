@@ -46,14 +46,14 @@ typedef struct FoundList {
 MoTechVfs *motech_vfs_create(void) {
     MoTechVfs *vfs = (MoTechVfs *)calloc(1, sizeof(MoTechVfs));
     if (vfs != nullptr) {
-        vfs->fs = motech_fs_posix();
+        vfs->fs = motech_fs_host();
     }
     return vfs;
 }
 
 void motech_vfs_set_fs(MoTechVfs *vfs, const MoTechFs *fs) {
     if (vfs != nullptr) {
-        vfs->fs = fs != nullptr ? fs : motech_fs_posix();
+        vfs->fs = fs != nullptr ? fs : motech_fs_host();
     }
 }
 

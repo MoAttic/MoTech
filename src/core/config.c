@@ -348,7 +348,7 @@ static int file_write(void *user, const char *path, const char *text, size_t siz
 
 void motech_config_set_fs(MoTechConfig *c, const MoTechFs *fs) {
     if (c) {
-        c->fs = fs ? fs : motech_fs_posix();
+        c->fs = fs ? fs : motech_fs_host();
     }
 }
 
@@ -546,7 +546,7 @@ MoTechConfig *motech_config_create(MoTechConsole *console, MoTechCvarRegistry *c
     }
     c->console = console;
     c->cvars = cvars;
-    c->fs = motech_fs_posix();
+    c->fs = motech_fs_host();
     c->dir = dir && dir[0] ? motech_strdup(dir) : nullptr;
     motech_config_set_writer(c, nullptr, nullptr);
     bool ok = !dir || !dir[0] || c->dir;

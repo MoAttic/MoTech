@@ -1,0 +1,29 @@
+# WindowsBuild: MinGW-w64 GCC from MSYS2 builds the file system, random and netplay tests and runs them natively on Windows.
+  windows:
+    name: MinGW-w64 GCC Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Configure ISO C23 for Windows
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DMOTECH_BUILD_GUARD=OFF
+      - name: Build the file system test and the random tests
+        run: cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng
+      - name: Run the file system test on NTFS and the random tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_(fs|rng|shared_random|conformance_rng)$'
+      - name: Build the determinism proof
+        run: cmake --build build --target determinism_proof
+      - name: Determinism proof on one thread and on many, with the hash of every other platform
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^determinism_proof$'
+      - name: Build the netplay soak
+        run: cmake --build build --target netplay_soak
+      - name: Netplay soak, one line with its state hash per run
+        run: build/tests/netplay_soak

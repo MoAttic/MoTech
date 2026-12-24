@@ -389,7 +389,7 @@ static void apply_defaults(MoTechEngine *e) {
         e->cfg.log = stderr_log;
     }
     if (!e->cfg.fs) {
-        e->cfg.fs = motech_fs_posix();
+        e->cfg.fs = motech_fs_host();
     }
     if (!e->cfg.entropy) {
         e->cfg.entropy = system_entropy;

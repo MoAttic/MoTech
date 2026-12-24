@@ -26,9 +26,36 @@ static void put(const MoTechFs *fs, const char *rel, const void *data, size_t si
     CHECK_EQ(motech_fs_write_file(fs, g_root, rel, data, size), MOTECH_OK);
 }
 
-static void link_to(const char *target, const char *rel) {
+static void link_to(const char *target, const char *rel, bool folder) {
     char path[256];
-    CHECK_EQ(symlink(target, at(path, sizeof(path), rel)), 0);
+    CHECK(test_host_symlink(target, at(path, sizeof(path), rel), folder));
+}
+
+/* The folders a fake table was asked to create, each with a bar after it. */
+static int record_mkdir(void *self, const char *path) {
+    test_append((char *)self, 256, path);
+    test_append((char *)self, 256, "|");
+    return MOTECH_OK;
+}
+
+/* A drive and the root of a drive exist, so only the folders below them are created. */
+static void test_mkdirs_roots(void) {
+    static const struct {
+        const char *path;
+        const char *made;
+    } cases[] = {{"C:/save/cfg", "C:/save|C:/save/cfg|"},
+                 {"d:/x", "d:/x|"},
+                 {"C:", ""},
+                 {"C:/", ""},
+                 {"/a/b", "/a|/a/b|"},
+                 {"a/b", "a|a/b|"},
+                 {"C:x/y", "C:x|C:x/y|"}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char made[256] = "";
+        const MoTechFs fake = {.self = made, .mkdir = record_mkdir};
+        CHECK_EQ(motech_fs_mkdirs(&fake, cases[i].path), MOTECH_OK);
+        CHECK_STR(made, cases[i].made);
+    }
 }
 
 static void count_names(void *user, const char *path, size_t layer) {
@@ -74,6 +101,37 @@ static void test_fs_links(const MoTechFs *fs) {
              MOTECH_OK);
     CHECK_STR((const char *)data, "keep");
     free(data);
+}
+
+/* Content comes back byte for byte with a NUL after it, and `max` is the last size that fits. */
+static void test_fs_content(const MoTechFs *fs) {
+    static const char TEXT[] = "one\r\ntwo\n\x1a end";
+    const size_t size = sizeof(TEXT) - 1;
+    char path[256];
+    char tmp[256];
+    (void)at(path, sizeof(path), "cfg/gr\xc3\xbc\xc3\x9f.txt");
+    (void)at(tmp, sizeof(tmp), "cfg/gr\xc3\xbc\xc3\x9f.txt.tmp");
+    void *data = nullptr;
+    size_t got = 0;
+    CHECK_EQ(fs->write(fs->self, tmp, "stale", 5), MOTECH_OK);
+    CHECK_EQ(fs->write(fs->self, path, "a much longer first version", 27), MOTECH_OK);
+    CHECK_EQ(fs->write(fs->self, path, TEXT, size), MOTECH_OK);
+    CHECK_EQ(fs->kind(fs->self, tmp), MOTECH_FS_MISSING);
+    CHECK_EQ(fs->read(fs->self, path, size - 1, &data, &got), MOTECH_ERR_FORMAT);
+    CHECK(data == nullptr);
+    CHECK_EQ(fs->read(fs->self, path, size, &data, &got), MOTECH_OK);
+    CHECK_EQ(got, size);
+    CHECK(data != nullptr && memcmp(data, TEXT, size + 1) == 0);
+    free(data);
+    data = nullptr;
+    CHECK_EQ(fs->write(fs->self, path, "", 0), MOTECH_OK);
+    CHECK_EQ(fs->read(fs->self, path, 0, &data, &got), MOTECH_OK);
+    CHECK_EQ(got, 0u);
+    free(data);
+    data = nullptr;
+    CHECK_EQ(fs->read(fs->self, g_root, size, &data, &got), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(fs->remove_all(fs->self, path), MOTECH_OK);
+    CHECK_EQ(fs->remove_all(fs->self, path), MOTECH_OK);
 }
 
 static int stop_at_first(void *user, const char *name) {
@@ -156,14 +214,14 @@ static void test_config_links(void) {
     MoTechConsole *con = motech_console_create(cvars);
     MoTechConfig *cfg = motech_config_create(con, cvars, dir);
     CHECK(cfg != nullptr);
-    motech_config_set_fs(cfg, motech_fs_posix());
+    motech_config_set_fs(cfg, motech_fs_host());
 
     CHECK_EQ(motech_config_save(cfg, "ok.cfg"), MOTECH_OK);
-    CHECK_EQ(motech_fs_posix()->kind(nullptr, at(p, sizeof(p), "cfg/ok.cfg")), MOTECH_FS_FILE);
+    CHECK_EQ(motech_fs_host()->kind(nullptr, at(p, sizeof(p), "cfg/ok.cfg")), MOTECH_FS_FILE);
 
     /* a link to a folder or a file outside the config folder cannot be written */
     CHECK_EQ(motech_config_save(cfg, "out/stolen.cfg"), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_fs_posix()->kind(nullptr, at(p, sizeof(p), "outside/stolen.cfg")),
+    CHECK_EQ(motech_fs_host()->kind(nullptr, at(p, sizeof(p), "outside/stolen.cfg")),
              MOTECH_FS_MISSING);
     CHECK_EQ(motech_config_save(cfg, "link.cfg"), MOTECH_ERR_INVALID);
     char *text = nullptr;
@@ -189,24 +247,25 @@ static void test_remove_link(const MoTechFs *fs) {
 
 int main(void) {
     test_begin();
-    (void)snprintf(g_root, sizeof(g_root), "motech_fs_XXXXXX");
-    if (mkdtemp(g_root) == nullptr) {
+    if (!test_host_scratch_dir(g_root, sizeof(g_root))) {
         (void)fprintf(stderr, "cannot create the scratch folder\n");
         return 1;
     }
-    const MoTechFs *fs = motech_fs_posix();
+    const MoTechFs *fs = motech_fs_host();
     put(fs, "outside/secret.png", PNG, sizeof(PNG));
     put(fs, "outside/target.cfg", "keep", 4);
     put(fs, "pack/base/images/real.png", PNG, sizeof(PNG));
     put(fs, "pack/mods/placeholder/x", "x", 1);
     put(fs, "cfg/placeholder", "x", 1);
-    link_to("../../../outside/secret.png", "pack/base/images/evil.png");
-    link_to("../../../outside", "pack/base/images/sub");
-    link_to("../../outside", "pack/mods/evilmod");
-    link_to("../outside", "cfg/out");
-    link_to("../outside/target.cfg", "cfg/link.cfg");
+    link_to("../../../outside/secret.png", "pack/base/images/evil.png", false);
+    link_to("../../../outside", "pack/base/images/sub", true);
+    link_to("../../outside", "pack/mods/evilmod", true);
+    link_to("../outside", "cfg/out", true);
+    link_to("../outside/target.cfg", "cfg/link.cfg", false);
 
+    test_mkdirs_roots();
     test_fs_links(fs);
+    test_fs_content(fs);
     test_fs_failures(fs);
     test_vfs_links(fs);
     test_config_links();

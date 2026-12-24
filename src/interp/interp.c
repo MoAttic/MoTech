@@ -1,5 +1,6 @@
 #include "motech/interp.h"
 
+#include <float.h>
 #include <math.h>
 
 constexpr double PI = 3.14159265358979323846;
@@ -26,8 +27,16 @@ static float wrap(double radians) {
     return out >= (float)PI ? -(float)PI : out;
 }
 
+/**
+ * True for a double that is neither infinite nor a NaN.
+ * The isfinite macro of MinGW-w64 also names a float branch for a double, which narrows it.
+ */
+static bool finite_double(double value) {
+    return fabs(value) <= DBL_MAX;
+}
+
 bool motech_interp_alpha_valid(double alpha) {
-    return isfinite(alpha) && alpha >= 0.0 && alpha <= 1.0;
+    return finite_double(alpha) && alpha >= 0.0 && alpha <= 1.0;
 }
 
 int motech_interp_scalar(float prev, float curr, double alpha, float *out) {
@@ -138,7 +147,7 @@ int motech_interp_progress(float start, float end, float value, float *out) {
 
 /** True when a rate is finite and above 0. */
 static bool rate_ok(double hz) {
-    return isfinite(hz) && hz > 0.0;
+    return finite_double(hz) && hz > 0.0;
 }
 
 int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t ticks,
@@ -156,8 +165,8 @@ int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t tick
 
 int motech_interp_picture_window(double previous_seconds, double now_seconds, double accumulator,
                                  double fixed_dt, MoTechInterpPictureWindow *out) {
-    if (!out || !isfinite(previous_seconds) || !isfinite(now_seconds) || !isfinite(accumulator) ||
-        !rate_ok(fixed_dt) || now_seconds < previous_seconds) {
+    if (!out || !finite_double(previous_seconds) || !finite_double(now_seconds) ||
+        !finite_double(accumulator) || !rate_ok(fixed_dt) || now_seconds < previous_seconds) {
         return MOTECH_ERR_INVALID;
     }
     double alpha = accumulator / fixed_dt;

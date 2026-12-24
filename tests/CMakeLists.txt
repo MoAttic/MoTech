@@ -1,13 +1,28 @@
 # Every unit test has a hard budget of 100 ms CPU time, enforced inside the test by
-# check.h (test_begin arms a CPU timer, test_finish checks it). CTest stops a test after
+# check.h (test_begin sets a CPU limit, test_finish checks it). CTest stops a test after
 # 100 ms of wall time. Tests use in memory seams and never touch the disk, except
 # test_fs, which needs a real disk to prove that symbolic links never escape a folder.
+# Windows may take longer than that to start a process at all, so its wall time is wider and the
+# CPU budget stays the same.
+if(WIN32)
+  set(MOTECH_TEST_HOST host_win32.c)
+  set(MOTECH_TEST_WALL_SECONDS 5)
+else()
+  set(MOTECH_TEST_HOST host_posix.c)
+  set(MOTECH_TEST_WALL_SECONDS 0.1)
+endif()
+
+# The CPU limit, the scratch folder and the links of the tests, on the system of this build.
+add_library(motech_test_host STATIC ${MOTECH_TEST_HOST})
+target_include_directories(motech_test_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(motech_test_host PRIVATE motech_flags)
+
 function(motech_test name)
   add_executable(${name} ${name}.c ${ARGN})
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(${name} PRIVATE motech_flags ${MOTECH_TEST_LIBS})
+  target_link_libraries(${name} PRIVATE motech_flags motech_test_host ${MOTECH_TEST_LIBS})
   add_test(NAME ${name} COMMAND ${name})
-  set_tests_properties(${name} PROPERTIES TIMEOUT 0.1 LABELS unit)
+  set_tests_properties(${name} PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
 endfunction()
 
 # A test of private seams also sees the source folder.
@@ -90,7 +105,7 @@ if(TARGET motech_gpu)
   motech_test(test_gpu)
   motech_test(test_gpu_gl)
 endif()
-set(MOTECH_TEST_LIBS m)
+set(MOTECH_TEST_LIBS ${MOTECH_LIBM})
 motech_test(test_matrix)
 
 # One test per leaf module, registered when its test file exists next to its module. A leaf test
@@ -112,7 +127,10 @@ if(TARGET motech_conformance)
   set(MOTECH_TEST_LIBS motech)
   motech_test(test_net)
   motech_test(test_loopback)
-  motech_seam_test(test_netplay)
+  # This test measures the heap with a call that only the C library of GNU has.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    motech_seam_test(test_netplay)
+  endif()
   motech_test(test_render)
   motech_test(test_scene)
   motech_test(test_audio)

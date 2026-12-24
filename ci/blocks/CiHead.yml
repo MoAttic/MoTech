@@ -10,5 +10,6 @@ permissions:
   contents: read
 
 # Pure ISO C23 with strict safety warnings, module guardrails, and sub 100 ms tests.
-# Every job runs in a pinned Debian container, never on a bare runner image.
+# Every job runs in a pinned Debian container, never on a bare runner image. Only the Windows job
+# needs the runner itself, with the toolchain of MSYS2.
 jobs:

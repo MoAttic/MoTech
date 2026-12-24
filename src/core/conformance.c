@@ -904,7 +904,7 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
     (void)motech_conformance_engine(r, engine);
     (void)motech_conformance_determinism(r, engine);
     (void)motech_conformance_rng(r, engine);
-    (void)motech_conformance_pack(r, engine ? motech_engine_fs(engine) : motech_fs_posix(),
+    (void)motech_conformance_pack(r, engine ? motech_engine_fs(engine) : motech_fs_host(),
                                   scratch_dir);
     (void)motech_conformance_input(r);
     (void)motech_conformance_ui(r);

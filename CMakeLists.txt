@@ -22,20 +22,26 @@ option(MOTECH_BUILD_TESTS "Build the tests" ON)
 set(MOTECH_SANITIZE_FLAGS "" CACHE STRING "Sanitizer flags of every target, set by the sanitize preset")
 
 # Strict ISO C23 safety flags shared by every target.
-set(MOTECH_WARNINGS
-    -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
-    -Wnull-dereference -Wformat=2 -Wvla -Wstrict-prototypes -Wmissing-prototypes
-    -Wmissing-declarations -Wredundant-decls -Wold-style-definition -Wundef
-    -Wdouble-promotion -Wswitch-enum -Wcast-qual -Wcast-align -Wbad-function-cast
-    -Wwrite-strings -Wstrict-overflow=5 -Wimplicit-fallthrough
-    -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3)
+if(MSVC)
+  set(MOTECH_WARNINGS /W4 /WX /utf-8)
+else()
+  set(MOTECH_WARNINGS
+      -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
+      -Wnull-dereference -Wformat=2 -Wvla -Wstrict-prototypes -Wmissing-prototypes
+      -Wmissing-declarations -Wredundant-decls -Wold-style-definition -Wundef
+      -Wdouble-promotion -Wswitch-enum -Wcast-qual -Wcast-align -Wbad-function-cast
+      -Wwrite-strings -Wstrict-overflow=5 -Wimplicit-fallthrough
+      -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3)
+endif()
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
   list(APPEND MOTECH_WARNINGS -Wformat-truncation=2 -Wlogical-op)
 endif()
 
 add_library(motech_flags INTERFACE)
 target_compile_options(motech_flags INTERFACE ${MOTECH_WARNINGS})
-target_compile_definitions(motech_flags INTERFACE _XOPEN_SOURCE=700)
+if(NOT WIN32)
+  target_compile_definitions(motech_flags INTERFACE _XOPEN_SOURCE=700)
+endif()
 if(MOTECH_SANITIZE_FLAGS)
   target_compile_options(motech_flags INTERFACE ${MOTECH_SANITIZE_FLAGS})
   target_link_options(motech_flags INTERFACE ${MOTECH_SANITIZE_FLAGS})
@@ -51,6 +57,22 @@ int main(void) { return 0; }" MOTECH_TARGET_X86_32)
   if(MOTECH_TARGET_X86_32)
     target_compile_options(motech_flags INTERFACE -msse2 -mfpmath=sse)
   endif()
+endif()
+
+# What differs between the systems: the disk behind the file system seam, the math library, which
+# the C runtime of Windows holds itself, and the POSIX clock, which MinGW-w64 keeps in a library
+# of its own. That one is linked statically, so no program needs its DLL.
+if(WIN32)
+  set(MOTECH_HOST_FS src/core/fs_win32.c)
+  set(MOTECH_LIBM)
+else()
+  set(MOTECH_HOST_FS src/core/fs_posix.c)
+  set(MOTECH_LIBM m)
+endif()
+if(MINGW)
+  set(MOTECH_LIBCLOCK -l:libwinpthread.a)
+else()
+  set(MOTECH_LIBCLOCK)
 endif()
 
 # motech_core is always built. Every other module is opt in.
@@ -72,12 +94,13 @@ motech_library(motech_contracts src/core/plugin.c src/core/state.c)
 
 # The generator and the shared record draw the same bits on every processor.
 motech_library(motech_rng src/core/rng.c src/core/shared_random.c)
-target_link_libraries(motech_rng PUBLIC m motech_contracts)
+target_link_libraries(motech_rng PUBLIC ${MOTECH_LIBM} motech_contracts)
 target_compile_options(motech_rng PRIVATE ${MOTECH_EXACT_FLOATS})
 
 motech_library(motech_core src/core/cvar.c src/core/console.c src/core/engine.c
-               src/core/tick.c src/core/config.c src/core/fs.c)
-target_link_libraries(motech_core PUBLIC m motech_rng motech_contracts)
+               src/core/tick.c src/core/config.c src/core/fs.c ${MOTECH_HOST_FS})
+target_link_libraries(motech_core PUBLIC ${MOTECH_LIBM} motech_rng motech_contracts
+                                  PRIVATE ${MOTECH_LIBCLOCK})
 set(MOTECH_MODULES motech_rng motech_contracts motech_core)
 
 motech_library(motech_participant src/participant/participant.c src/participant/move_cmd.c
@@ -93,12 +116,12 @@ if(MOTECH_BUILD_PACK)
 endif()
 if(MOTECH_BUILD_INTERP)
   motech_library(motech_interp src/interp/interp.c)
-  target_link_libraries(motech_interp PUBLIC m)
+  target_link_libraries(motech_interp PUBLIC ${MOTECH_LIBM})
   list(APPEND MOTECH_MODULES motech_interp)
 endif()
 if(MOTECH_BUILD_VIEWPORT)
   motech_library(motech_viewport src/viewport/viewport.c)
-  target_link_libraries(motech_viewport PUBLIC m)
+  target_link_libraries(motech_viewport PUBLIC ${MOTECH_LIBM})
   list(APPEND MOTECH_MODULES motech_viewport)
 endif()
 if(MOTECH_BUILD_UI)
@@ -114,7 +137,7 @@ endif()
 if(MOTECH_BUILD_GPU)
   motech_library(motech_gpu src/gpu/gpu.c src/gpu/gpu_raster.c src/gpu/gpu_soft.c
                  src/gpu/gpu_gl.c src/gpu/gl_api.c src/gpu/gl_shader.c)
-  target_link_libraries(motech_gpu PUBLIC m motech_contracts)
+  target_link_libraries(motech_gpu PUBLIC ${MOTECH_LIBM} motech_contracts)
   target_compile_options(motech_gpu PRIVATE ${MOTECH_EXACT_FLOATS})
   # A GL driver on 32 bit Windows exports stdcall functions. Every other target has one convention.
   if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -132,7 +155,7 @@ if(MOTECH_BUILD_AUDIO)
 endif()
 if(MOTECH_BUILD_INPUT)
   motech_library(motech_input src/input/input.c)
-  target_link_libraries(motech_input PUBLIC m motech_contracts)
+  target_link_libraries(motech_input PUBLIC ${MOTECH_LIBM} motech_contracts)
   list(APPEND MOTECH_MODULES motech_input)
 endif()
 if(MOTECH_BUILD_PHYSICS)
@@ -143,7 +166,7 @@ if(MOTECH_BUILD_PHYSICS)
 endif()
 if(MOTECH_BUILD_ANIMATION)
   motech_library(motech_animation src/animation/animation.c)
-  target_link_libraries(motech_animation PUBLIC m motech_contracts)
+  target_link_libraries(motech_animation PUBLIC ${MOTECH_LIBM} motech_contracts)
   list(APPEND MOTECH_MODULES motech_animation)
 endif()
 if(MOTECH_BUILD_NET)
@@ -167,7 +190,7 @@ if(TARGET motech_sim AND TARGET motech_net)
                  src/session/session.c src/session/session_play.c src/session/handshake.c
                  src/session/clock.c src/session/commands.c src/session/snapshot.c
                  src/session/snapshot_receive.c src/session/world_log.c)
-  target_link_libraries(motech_session PUBLIC m motech_core motech_pack motech_net motech_participant motech_sim)
+  target_link_libraries(motech_session PUBLIC ${MOTECH_LIBM} motech_core motech_pack motech_net motech_participant motech_sim)
   list(APPEND MOTECH_MODULES motech_session)
 endif()
 
@@ -184,7 +207,7 @@ function(motech_leaf_module name)
       endif()
     endforeach()
     motech_library(motech_${name} src/${name}/${name}.c)
-    target_link_libraries(motech_${name} PUBLIC m ${LEAF_DEPS})
+    target_link_libraries(motech_${name} PUBLIC ${MOTECH_LIBM} ${LEAF_DEPS})
     list(APPEND MOTECH_MODULES motech_${name})
     set(MOTECH_MODULES ${MOTECH_MODULES} PARENT_SCOPE)
   endif()

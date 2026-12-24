@@ -1,6 +1,15 @@
 #include "motech/look.h"
 
+#include <float.h>
 #include <math.h>
+
+/**
+ * True for a double that is neither infinite nor a NaN.
+ * The isfinite macro of MinGW-w64 also names a float branch for a double, which narrows it.
+ */
+static bool finite_double(double value) {
+    return fabs(value) <= DBL_MAX;
+}
 
 /**
  * Holds an alpha inside 0 to 1.
@@ -8,20 +17,20 @@
  * @invariant Pure: the result is always inside 0 to 1.
  */
 static double clamp_alpha(double alpha) {
-    if (!isfinite(alpha) || alpha > 1.0) {
+    if (!finite_double(alpha) || alpha > 1.0) {
         return 1.0;
     }
     return alpha < 0.0 ? 0.0 : alpha;
 }
 
 int motech_look_add(MoTechLook *look, const MoTechLookTune *tune, double dx, double dy) {
-    if (!look || !tune || !isfinite(tune->yaw_per_count) || !isfinite(tune->pitch_per_count) ||
-        !isfinite(dx) || !isfinite(dy)) {
+    if (!look || !tune || !finite_double(tune->yaw_per_count) ||
+        !finite_double(tune->pitch_per_count) || !finite_double(dx) || !finite_double(dy)) {
         return MOTECH_ERR_INVALID;
     }
     const double yaw = dx * tune->yaw_per_count;
     const double pitch = dy * tune->pitch_per_count * (tune->invert_pitch ? -1.0 : 1.0);
-    if (!isfinite(yaw) || !isfinite(pitch)) {
+    if (!finite_double(yaw) || !finite_double(pitch)) {
         return MOTECH_ERR_INVALID;
     }
     look->pending.yaw += yaw;

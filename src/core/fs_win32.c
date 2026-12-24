@@ -1,0 +1,402 @@
+#include "motech/fs.h"
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <wchar.h>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+/**
+ * @module The disk of Windows behind the file system seam. It MUST keep every rule of the table and
+ * treat every reparse point as a symbolic link that is never followed.
+ */
+
+/* The longest path a caller gives, in bytes with its NUL byte. */
+constexpr int PATH_CAP = 4096;
+/* The longest absolute path in wide characters. The current folder may come before the path. */
+constexpr DWORD FULL_CAP = 8192;
+/* The longest prefix that widen puts before an absolute path. */
+constexpr size_t PREFIX_CAP = 8;
+constexpr size_t WIDE_CAP = FULL_CAP + PREFIX_CAP;
+/* One name in UTF-8. The system gives at most 259 wide characters of up to 3 bytes each. */
+constexpr int NAME_CAP = 1024;
+/* The most bytes of one read or write call, whose size is a 32 bit number. */
+constexpr DWORD CHUNK_BYTES = 1U << 30;
+constexpr unsigned SIZE_WORD_BITS = 32;
+
+static const wchar_t TMP_SUFFIX[] = L".tmp";
+static const wchar_t DEVICE_PREFIX[] = L"\\\\.\\";
+static const wchar_t SHARE_PREFIX[] = L"\\\\";
+/* These two lift the path limit of 260 characters and keep the names exactly as written. */
+static const wchar_t LONG_PREFIX[] = L"\\\\?\\";
+static const wchar_t LONG_SHARE_PREFIX[] = L"\\\\?\\UNC\\";
+
+/** An absolute path as the system takes it, with its length in characters. */
+typedef struct WidePath {
+    size_t len;
+    wchar_t text[WIDE_CAP];
+} WidePath;
+
+/** Names why a path was not reached: nothing there, or a failure. */
+static int open_status(DWORD error) {
+    /* ERROR_DIRECTORY says that a part of the path is a file and no folder */
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ||
+                   error == ERROR_DIRECTORY
+               ? MOTECH_ERR_NOT_FOUND
+               : MOTECH_ERR_IO;
+}
+
+/** Tells whether a text begins with the given prefix. */
+static bool starts_with(const wchar_t *text, const wchar_t *prefix) {
+    return wcsncmp(text, prefix, wcslen(prefix)) == 0;
+}
+
+/** Cuts a path back to a length it had before. */
+static void cut(WidePath *path, size_t len) {
+    path->len = len;
+    path->text[len] = 0;
+}
+
+/** Adds text to the end of a path, or changes nothing when it does not fit. */
+static bool append(WidePath *path, const wchar_t *text) {
+    size_t n = wcslen(text);
+    if (path->len + n >= WIDE_CAP) {
+        return false;
+    }
+    (void)wmemcpy(path->text + path->len, text, n + 1);
+    path->len += n;
+    return true;
+}
+
+/** Goes from a folder to a name inside it. */
+static bool enter(WidePath *path, const wchar_t *name) {
+    size_t len = path->len;
+    bool slashed = len > 0 && path->text[len - 1] == L'\\';
+    if ((slashed || append(path, L"\\")) && append(path, name)) {
+        return true;
+    }
+    cut(path, len);
+    return false;
+}
+
+/** Goes from a name back to its folder, never above the first `root` characters. */
+static void leave(WidePath *path, size_t root) {
+    size_t len = path->len;
+    while (len > root && path->text[len - 1] != L'\\') {
+        len--;
+    }
+    cut(path, len > root ? len - 1 : root);
+}
+
+/**
+ * Turns a UTF-8 path into an absolute wide path without a length limit.
+ * Returns ERROR_SUCCESS or the reason. A device name such as "con" is refused.
+ */
+static DWORD widen(const char *path, WidePath *out) {
+    if (path[0] == 0) {
+        return ERROR_PATH_NOT_FOUND;
+    }
+    wchar_t given[PATH_CAP];
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, given, PATH_CAP) == 0) {
+        return ERROR_INVALID_NAME;
+    }
+    wchar_t full[FULL_CAP];
+    DWORD size = GetFullPathNameW(given, FULL_CAP, full, nullptr);
+    if (size == 0 || size >= FULL_CAP || starts_with(full, DEVICE_PREFIX)) {
+        return ERROR_INVALID_NAME;
+    }
+    const wchar_t *prefix = LONG_PREFIX;
+    const wchar_t *rest = full;
+    if (starts_with(full, LONG_PREFIX)) {
+        rest += wcslen(LONG_PREFIX);
+    } else if (starts_with(full, SHARE_PREFIX)) {
+        prefix = LONG_SHARE_PREFIX;
+        rest += wcslen(SHARE_PREFIX);
+    }
+    cut(out, 0);
+    if (!append(out, prefix) || !append(out, rest)) {
+        return ERROR_INVALID_NAME;
+    }
+    /* a slash at the end belongs only to the root of a drive */
+    if (out->len > 2 && out->text[out->len - 1] == L'\\' && out->text[out->len - 2] != L':') {
+        cut(out, out->len - 1);
+    }
+    return ERROR_SUCCESS;
+}
+
+/** Names what lies at a wide path without following a link. */
+static MoTechFsKind kind_of(const WidePath *path) {
+    DWORD attributes = GetFileAttributesW(path->text);
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DEVICE) != 0) {
+        return MOTECH_FS_MISSING;
+    }
+    if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return MOTECH_FS_SYMLINK;
+    }
+    return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? MOTECH_FS_DIR : MOTECH_FS_FILE;
+}
+
+/** Names what lies at a path, where a path the system refuses holds nothing. */
+static MoTechFsKind win32_kind([[maybe_unused]] void *self, const char *path) {
+    WidePath wide;
+    return widen(path, &wide) == ERROR_SUCCESS ? kind_of(&wide) : MOTECH_FS_MISSING;
+}
+
+/** Fills a buffer from an open file and tells how many bytes came before its end. */
+static bool fill(HANDLE file, unsigned char *buf, size_t size, size_t *len) {
+    *len = 0;
+    while (*len < size) {
+        size_t left = size - *len;
+        DWORD want = left < CHUNK_BYTES ? (DWORD)left : CHUNK_BYTES;
+        DWORD got = 0;
+        if (ReadFile(file, buf + *len, want, &got, nullptr) == 0) {
+            return false;
+        }
+        if (got == 0) {
+            break; /* another process made the file shorter */
+        }
+        *len += got;
+    }
+    return true;
+}
+
+/** Reads an open regular file into a new buffer with one NUL byte after the data. */
+static int read_file(HANDLE file, size_t max, void **data, size_t *size) {
+    BY_HANDLE_FILE_INFORMATION info;
+    if (GetFileInformationByHandle(file, &info) == 0) {
+        return MOTECH_ERR_IO;
+    }
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return MOTECH_ERR_INVALID;
+    }
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    uint64_t bytes = ((uint64_t)info.nFileSizeHigh << SIZE_WORD_BITS) | info.nFileSizeLow;
+    if (bytes > max) {
+        return MOTECH_ERR_FORMAT;
+    }
+    if (bytes >= SIZE_MAX) {
+        return MOTECH_ERR_NOMEM;
+    }
+    unsigned char *buf = (unsigned char *)malloc((size_t)bytes + 1);
+    if (buf == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    size_t len = 0;
+    if (!fill(file, buf, (size_t)bytes, &len)) {
+        free(buf);
+        return MOTECH_ERR_IO;
+    }
+    buf[len] = 0;
+    *data = buf;
+    *size = len;
+    return MOTECH_OK;
+}
+
+/** Reads a whole regular file and refuses a link. */
+static int win32_read([[maybe_unused]] void *self, const char *path, size_t max, void **data,
+                      size_t *size) {
+    WidePath wide;
+    DWORD error = widen(path, &wide);
+    if (error != ERROR_SUCCESS) {
+        return open_status(error);
+    }
+    /* the handle is that of the link itself, and the backup flag lets a folder open as well */
+    HANDLE file = CreateFileW(
+        wide.text, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return open_status(GetLastError());
+    }
+    int rc = read_file(file, max, data, size);
+    (void)CloseHandle(file);
+    return rc;
+}
+
+/** Removes one file, link or empty folder. The target of a link stays as it is. */
+static bool remove_one(const WidePath *path, DWORD attributes) {
+    if ((attributes & FILE_ATTRIBUTE_READONLY) != 0) {
+        /* a failure here shows in the removal itself */
+        (void)SetFileAttributesW(path->text, attributes & ~(DWORD)FILE_ATTRIBUTE_READONLY);
+    }
+    return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? RemoveDirectoryW(path->text) != 0
+                                                        : DeleteFileW(path->text) != 0;
+}
+
+/** Writes all bytes into a new file, which must not exist yet. */
+static bool write_new(const WidePath *path, const unsigned char *bytes, size_t size) {
+    HANDLE file = CreateFileW(path->text, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    bool ok = true;
+    size_t done = 0;
+    while (ok && done < size) {
+        size_t left = size - done;
+        DWORD want = left < CHUNK_BYTES ? (DWORD)left : CHUNK_BYTES;
+        DWORD put = 0;
+        ok = WriteFile(file, bytes + done, want, &put, nullptr) != 0 && put > 0;
+        done += put;
+    }
+    return CloseHandle(file) != 0 && ok;
+}
+
+/** Replaces a file through a temporary file beside it and one move. */
+static int win32_write([[maybe_unused]] void *self, const char *path, const void *data,
+                       size_t size) {
+    WidePath wide;
+    if (widen(path, &wide) != ERROR_SUCCESS) {
+        return MOTECH_ERR_IO;
+    }
+    WidePath tmp = wide;
+    if (!append(&tmp, TMP_SUFFIX)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (kind_of(&wide) == MOTECH_FS_SYMLINK || kind_of(&tmp) == MOTECH_FS_SYMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
+    DWORD stale = GetFileAttributesW(tmp.text);
+    if (stale != INVALID_FILE_ATTRIBUTES && !remove_one(&tmp, stale)) {
+        return MOTECH_ERR_IO; /* a stale temporary file never carries over */
+    }
+    if (!write_new(&tmp, (const unsigned char *)data, size) ||
+        MoveFileExW(tmp.text, wide.text, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+        (void)DeleteFileW(tmp.text);
+        return MOTECH_ERR_IO;
+    }
+    return MOTECH_OK;
+}
+
+/** Creates one folder and accepts one that exists. */
+static int win32_mkdir([[maybe_unused]] void *self, const char *path) {
+    WidePath wide;
+    if (widen(path, &wide) != ERROR_SUCCESS) {
+        return MOTECH_ERR_IO;
+    }
+    return CreateDirectoryW(wide.text, nullptr) != 0 || kind_of(&wide) == MOTECH_FS_DIR
+               ? MOTECH_OK
+               : MOTECH_ERR_IO;
+}
+
+/** Tells the two names that every folder holds for itself and its parent. */
+static bool is_dots(const wchar_t *name) {
+    return wcscmp(name, L".") == 0 || wcscmp(name, L"..") == 0;
+}
+
+/** Gives one found name to the callback in UTF-8 and passes over the dot names. */
+static int offer_name(const wchar_t *name, MoTechFsNameFn fn, void *user) {
+    if (is_dots(name)) {
+        return MOTECH_OK;
+    }
+    char utf8[NAME_CAP];
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name, -1, utf8, NAME_CAP, nullptr,
+                            nullptr) == 0) {
+        return MOTECH_ERR_IO; /* half a surrogate pair has no UTF-8 name */
+    }
+    return fn(user, utf8);
+}
+
+/** Gives each name of a folder to the callback until it stops the listing. */
+static int win32_list([[maybe_unused]] void *self, const char *dir, MoTechFsNameFn fn, void *user) {
+    WidePath wide;
+    DWORD error = widen(dir, &wide);
+    if (error != ERROR_SUCCESS) {
+        return open_status(error);
+    }
+    if (!enter(&wide, L"*")) {
+        return MOTECH_ERR_IO;
+    }
+    WIN32_FIND_DATAW entry;
+    HANDLE search = FindFirstFileW(wide.text, &entry);
+    if (search == INVALID_HANDLE_VALUE) {
+        error = GetLastError();
+        /* the root of an empty drive has no dot names, so not even the first search finds one */
+        return error == ERROR_FILE_NOT_FOUND ? MOTECH_OK : open_status(error);
+    }
+    int rc = offer_name(entry.cFileName, fn, user);
+    while (rc == MOTECH_OK && FindNextFileW(search, &entry) != 0) {
+        rc = offer_name(entry.cFileName, fn, user);
+    }
+    if (rc == MOTECH_OK && GetLastError() != ERROR_NO_MORE_FILES) {
+        rc = MOTECH_ERR_IO;
+    }
+    (void)FindClose(search);
+    return rc;
+}
+
+/** Finds the first entry of a folder. Returns false when the folder cannot be read. */
+static bool first_child(WidePath *folder, WIN32_FIND_DATAW *child, bool *found) {
+    size_t len = folder->len;
+    if (!enter(folder, L"*")) {
+        return false;
+    }
+    HANDLE search = FindFirstFileW(folder->text, child);
+    cut(folder, len);
+    if (search == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    *found = true;
+    while (*found && is_dots(child->cFileName)) {
+        *found = FindNextFileW(search, child) != 0;
+    }
+    bool ok = *found || GetLastError() == ERROR_NO_MORE_FILES;
+    (void)FindClose(search);
+    return ok;
+}
+
+/** Goes down to the first entry when the path is a folder that holds one, never through a link. */
+static bool descend(WidePath *path, DWORD attributes, bool *below) {
+    *below = false;
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return true;
+    }
+    WIN32_FIND_DATAW child;
+    if (!first_child(path, &child, below)) {
+        return false;
+    }
+    return !*below || enter(path, child.cFileName);
+}
+
+/**
+ * Removes everything below a path and the path itself, without recursion.
+ * It goes down to the first entry until nothing lies below, removes that and goes one folder up.
+ */
+static bool remove_tree(WidePath *path) {
+    size_t root = path->len;
+    for (;;) {
+        DWORD attributes = GetFileAttributesW(path->text);
+        bool below = false;
+        if (attributes == INVALID_FILE_ATTRIBUTES || !descend(path, attributes, &below)) {
+            return false;
+        }
+        if (below) {
+            continue;
+        }
+        if (!remove_one(path, attributes)) {
+            return false;
+        }
+        if (path->len == root) {
+            return true;
+        }
+        leave(path, root);
+    }
+}
+
+/** Removes a file, a link or a whole folder and never enters the target of a link. */
+static int win32_remove_all([[maybe_unused]] void *self, const char *path) {
+    WidePath wide;
+    if (widen(path, &wide) != ERROR_SUCCESS || kind_of(&wide) == MOTECH_FS_MISSING) {
+        return MOTECH_OK;
+    }
+    return remove_tree(&wide) ? MOTECH_OK : MOTECH_ERR_IO;
+}
+
+const MoTechFs *motech_fs_host(void) {
+    static const MoTechFs table = {nullptr,     win32_kind, win32_read,      win32_write,
+                                   win32_mkdir, win32_list, win32_remove_all};
+    return &table;
+}

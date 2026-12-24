@@ -50,7 +50,7 @@ static void game_tick(void *self, double) {
                motech_rng_next_u32(motech_shared_random_authority(&g->shared)) % 5u;
     g->ticks++;
     if (g->reads_clock) {
-        CHECK(isnan(g->host->clock(g->host)));
+        CHECK(isnan((float)g->host->clock(g->host)));
     }
     if (g->sends) {
         const MoTechTickEvent sound = {.tick = g->host->tick(g->host), .kind = SOUND};
@@ -361,7 +361,7 @@ static void test_clock(void) {
     static Rig r;
     rig_open(&r, 5, MOTECH_OK);
     const MoTechHost *host = motech_engine_host(r.engine);
-    CHECK(!isnan(host->clock(host)));
+    CHECK(!isnan((float)host->clock(host)));
     CHECK_EQ(motech_engine_advance(r.engine, STEP), 1);
     r.game.reads_clock = true;
     CHECK_EQ(motech_engine_advance(r.engine, STEP), MOTECH_ERR_CONTRACT);
