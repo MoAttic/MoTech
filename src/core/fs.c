@@ -29,11 +29,19 @@ static MoTechFsKind posix_kind(void *self, const char *path) {
     return S_ISREG(st.st_mode) ? MOTECH_FS_FILE : MOTECH_FS_MISSING;
 }
 
+/** Names why a path did not open: a link, nothing there, or a failure to reach it. */
+static int open_status(int error) {
+    if (error == ELOOP || error == EMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
+    return error == ENOENT || error == ENOTDIR ? MOTECH_ERR_NOT_FOUND : MOTECH_ERR_IO;
+}
+
 static int posix_read(void *self, const char *path, size_t max, void **data, size_t *size) {
     (void)self;
     int fd = open(path, O_RDONLY | O_NOFOLLOW);
     if (fd < 0) {
-        return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
+        return open_status(errno);
     }
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
@@ -125,15 +133,19 @@ static int posix_list(void *self, const char *dir, MoTechFsNameFn fn, void *user
     (void)self;
     DIR *d = opendir(dir);
     if (d == nullptr) {
-        return MOTECH_ERR_NOT_FOUND;
+        return open_status(errno);
     }
     int rc = MOTECH_OK;
-    const struct dirent *ent = readdir(d);
-    while (rc == MOTECH_OK && ent != nullptr) {
+    while (rc == MOTECH_OK) {
+        errno = 0; /* only errno tells a failed readdir from the end of the folder */
+        const struct dirent *ent = readdir(d);
+        if (ent == nullptr) {
+            rc = errno != 0 ? MOTECH_ERR_IO : MOTECH_OK;
+            break;
+        }
         if (strcmp(ent->d_name, ".") != 0 && strcmp(ent->d_name, "..") != 0) {
             rc = fn(user, ent->d_name);
         }
-        ent = readdir(d);
     }
     (void)closedir(d);
     return rc;

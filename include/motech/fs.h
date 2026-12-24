@@ -36,8 +36,9 @@ typedef struct MoTechFs {
     MoTechFsKind (*kind)(void *self, const char *path);
     /*
      * Reads a whole file into a heap buffer with one extra NUL byte, free() it.
-     * MOTECH_ERR_NOT_FOUND when absent, MOTECH_ERR_FORMAT when larger than `max` and
-     * MOTECH_ERR_INVALID when the path is a symbolic link, which is never followed.
+     * MOTECH_ERR_NOT_FOUND when absent, MOTECH_ERR_IO when it cannot be opened or read,
+     * MOTECH_ERR_FORMAT when larger than `max` and MOTECH_ERR_INVALID when the path is a
+     * symbolic link, which is never followed.
      */
     int (*read)(void *self, const char *path, size_t max, void **data, size_t *size);
     /* Replaces a file in one step. The parent folder must exist. A symbolic link at the path
@@ -45,7 +46,8 @@ typedef struct MoTechFs {
     int (*write)(void *self, const char *path, const void *data, size_t size);
     /* Creates one folder. The parent must exist. An existing folder is success. */
     int (*mkdir)(void *self, const char *path);
-    /* Lists the names of a folder, without "." and "..". */
+    /* Lists the names of a folder, without "." and "..". MOTECH_ERR_NOT_FOUND when absent and
+     * MOTECH_ERR_IO when the folder cannot be read to its end. */
     int (*list)(void *self, const char *dir, MoTechFsNameFn fn, void *user);
     /* Removes a file or a folder with everything below it. A missing path is success. */
     int (*remove_all)(void *self, const char *path);

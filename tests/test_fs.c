@@ -76,6 +76,35 @@ static void test_fs_links(const MoTechFs *fs) {
     free(data);
 }
 
+static int stop_at_first(void *user, const char *name) {
+    (void)name;
+    (*(int *)user)++;
+    return MOTECH_ERR_FULL;
+}
+
+/* Only an absent path is not found. A name the disk refuses is a failure and says so. */
+static void test_fs_failures(const MoTechFs *fs) {
+    char name[400];
+    memset(name, 'n', sizeof(name) - 1);
+    name[sizeof(name) - 1] = 0;
+    char p[256];
+    void *data = nullptr;
+    size_t size = 0;
+    int seen = 0;
+    CHECK_EQ(fs->read(fs->self, at(p, sizeof(p), "cfg/none.cfg"), 64, &data, &size),
+             MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(fs->read(fs->self, at(p, sizeof(p), "cfg/placeholder/x"), 64, &data, &size),
+             MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(fs->read(fs->self, name, 64, &data, &size), MOTECH_ERR_IO);
+    CHECK(data == nullptr);
+    CHECK_EQ(fs->list(fs->self, at(p, sizeof(p), "none"), stop_at_first, &seen),
+             MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(fs->list(fs->self, name, stop_at_first, &seen), MOTECH_ERR_IO);
+    CHECK_EQ(seen, 0);
+    CHECK_EQ(fs->list(fs->self, at(p, sizeof(p), "cfg"), stop_at_first, &seen), MOTECH_ERR_FULL);
+    CHECK_EQ(seen, 1);
+}
+
 static void test_vfs_links(const MoTechFs *fs) {
     char p[256];
     MoTechVfs *vfs = motech_vfs_create();
@@ -178,6 +207,7 @@ int main(void) {
     link_to("../outside/target.cfg", "cfg/link.cfg");
 
     test_fs_links(fs);
+    test_fs_failures(fs);
     test_vfs_links(fs);
     test_config_links();
     test_remove_link(fs);

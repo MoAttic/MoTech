@@ -14,7 +14,6 @@ clean.function-complexity src/core/config.c 1
 clean.function-complexity src/core/conformance.c 3
 clean.function-complexity src/core/conformance_timing.c 1
 clean.function-complexity src/core/console.c 2
-clean.function-complexity src/core/fs.c 1
 clean.function-complexity src/input/input.c 1
 clean.function-complexity src/pack/validate.c 2
 clean.function-complexity src/render/render.c 2
