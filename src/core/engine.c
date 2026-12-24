@@ -44,10 +44,13 @@ struct MoTechEngine {
     char error[160];
 };
 
+/** Reads the monotonic clock, which a change of the wall clock never moves. */
 static double system_clock(void *user) {
     (void)user;
     struct timespec ts = {0, 0};
-    (void)timespec_get(&ts, TIME_UTC);
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        abort(); /* the header promises a monotonic clock, so no other one stands in */
+    }
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
@@ -152,9 +155,12 @@ static int console_read(void *user, const char *path, char **text) {
     void *data = nullptr;
     size_t size = 0;
     int rc = host_pack_read(&e->host, path, &data, &size);
+    if (rc == MOTECH_ERR_NOT_FOUND || rc == MOTECH_ERR_INVALID) {
+        /* No pack file or no pack path: a written config lives under the config folder. */
+        return motech_config_read_file(e->config, path, text);
+    }
     if (rc != MOTECH_OK) {
-        /* Not in the pack: a written config lives under the config folder. */
-        return e->config ? motech_config_read_file(e->config, path, text) : rc;
+        return rc;
     }
     char *copy = (char *)malloc(size + 1);
     if (!copy) {
@@ -532,13 +538,28 @@ static int check_gamemod(MoTechEngine *e, const MoTechPluginInfo *info) {
     return missing ? refuse(e, MOTECH_ERR_CONTRACT, missing) : MOTECH_OK;
 }
 
-/** Saved cvars and binds apply before the GameMod registers its own. */
-static void load_saved_config(MoTechEngine *e) {
-    char *text = nullptr;
-    if (e->cfg.config_dir && motech_config_read_file(e->config, "config.cfg", &text) == MOTECH_OK) {
-        (void)motech_config_load_text(e->config, text);
-        free(text);
+/**
+ * Applies the saved cvars and binds before the GameMod registers its own. No file is a first start.
+ * A file that cannot be read refuses the boot, so a later save never replaces it with defaults.
+ */
+static int load_saved_config(MoTechEngine *e) {
+    if (!e->cfg.config_dir) {
+        return MOTECH_OK;
     }
+    char *text = nullptr;
+    int rc = motech_config_read_file(e->config, "config.cfg", &text);
+    if (rc == MOTECH_ERR_NOT_FOUND) {
+        return MOTECH_OK;
+    }
+    if (rc != MOTECH_OK) {
+        return refuse(e, rc, "config.cfg of the config folder cannot be read");
+    }
+    rc = motech_config_load_text(e->config, text);
+    free(text);
+    if (rc != MOTECH_OK) {
+        host_log(&e->host, MOTECH_LOG_WARN, "a statement of config.cfg failed, the others ran");
+    }
+    return MOTECH_OK;
 }
 
 int motech_engine_boot(MoTechEngine *e) {
@@ -562,10 +583,13 @@ int motech_engine_boot(MoTechEngine *e) {
         return rc;
     }
     const MoTechGameModApi *mod = (const MoTechGameModApi *)info->api;
-    load_saved_config(e);
-    rc = mod->init(mod->self, &e->host);
+    rc = load_saved_config(e);
     if (rc != MOTECH_OK) {
         return rc;
+    }
+    rc = mod->init(mod->self, &e->host);
+    if (rc != MOTECH_OK) {
+        return refuse(e, rc, "GameMod init failed");
     }
     e->mod = mod;
     e->booted = true;

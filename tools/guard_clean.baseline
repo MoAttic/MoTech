@@ -54,7 +54,7 @@ clean.undocumented src/core/conformance.c 18
 clean.undocumented src/core/conformance_timing.c 3
 clean.undocumented src/core/console.c 18
 clean.undocumented src/core/cvar.c 9
-clean.undocumented src/core/engine.c 21
+clean.undocumented src/core/engine.c 20
 clean.undocumented src/core/fs.c 7
 clean.undocumented src/core/internal.h 2
 clean.undocumented src/core/plugin.c 2

@@ -106,6 +106,9 @@ static int pack_exists(void *self, const char *path) {
 }
 static int pack_read(void *self, const char *path, void **data, size_t *size) {
     (void)self;
+    if (strcmp(path, "data/torn.cfg") == 0) {
+        return MOTECH_ERR_IO;
+    }
     if (!pack_exists(self, path)) {
         return MOTECH_ERR_NOT_FOUND;
     }
@@ -289,6 +292,10 @@ int main(void) {
     MoTechEngine *d = motech_engine_create(nullptr);
     CHECK(d != nullptr);
     CHECK_NEAR(motech_engine_fixed_dt(d), 1.0 / 60.0, 1e-12);
+    const MoTechHost *dh = motech_engine_host(d);
+    double first = dh->clock(dh);
+    CHECK(first > 0.0 && first < 1.0e9); /* time since the machine started, not since 1970 */
+    CHECK(dh->clock(dh) >= first);
     CHECK_EQ(motech_engine_boot(d), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_engine_advance(d, 0.1), MOTECH_ERR_INVALID);
     motech_engine_destroy(d);
@@ -302,6 +309,7 @@ int main(void) {
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(reg_mod(e, &api), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_ERR_IO);
+    CHECK(strstr(motech_engine_contract_error(e), "init failed") != nullptr);
     CHECK_EQ(mod.inits, 1);
     CHECK_EQ(mod.reseeds, 0);                                    /* a failed init seeds nothing */
     CHECK_EQ(motech_engine_advance(e, 0.1), MOTECH_ERR_INVALID); /* not booted */
@@ -422,6 +430,10 @@ int main(void) {
     CHECK_EQ(size, 2u);
     CHECK_STR((const char *)data, "{}");
     h->pack_free(h, data);
+    /* a pack file that fails to read is reported, not looked up somewhere else */
+    fake.log[0] = 0;
+    CHECK_EQ(h->cmd_exec(h, "exec data/torn.cfg"), MOTECH_OK);
+    CHECK(strstr(fake.log, "io error") != nullptr);
 
     /* input pump: drains the Input plugin into the mod */
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);

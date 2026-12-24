@@ -106,7 +106,8 @@ typedef struct MoTechEngineConfig {
     void *log_user;
     /*
      * Folder for config.cfg and the files of writeconfig, nullptr selects the
-     * current folder. When set, boot runs config.cfg from it if it exists.
+     * current folder. When set, boot runs config.cfg from it if it exists, and refuses
+     * when the file exists and cannot be read.
      */
     const char *config_dir;
     /* File system seam for the config files, nullptr selects the real disk. It must outlive the
@@ -188,10 +189,12 @@ int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *
  * MOTECH_ERR_CONSOLE when the demanded console or one of its built in commands
  * is missing, MOTECH_ERR_CONTRACT when a core subsystem, a host service or a
  * GameMod callback such as reseed is missing, MOTECH_ERR_NOT_FOUND without a GameMod and
- * MOTECH_ERR_VERSION on an incompatible ABI. Nothing runs when it refuses.
+ * MOTECH_ERR_VERSION on an incompatible ABI. A saved config that cannot be read and a failed
+ * init refuse with their own status.
  * @behavior Boots the engine and the GameMod, logs the seed of the run and reseeds the GameMod
  * from it, or refuses with a status and a message.
- * @invariant A refused boot runs no GameMod callback. The message names the missing callback.
+ * @invariant A refused boot runs no GameMod callback but init. The message names the missing
+ * callback, the config or the failed init.
  */
 [[nodiscard]] int motech_engine_boot(MoTechEngine *engine);
 /**

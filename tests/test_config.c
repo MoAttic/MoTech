@@ -158,6 +158,11 @@ static void test_commands(void) {
     CHECK_EQ(motech_config_bind_count(r.cfg), 3u);
     CHECK_EQ(motech_console_exec(r.con, "unbindall"), MOTECH_OK);
     CHECK_EQ(motech_config_bind_count(r.cfg), 0u);
+    CHECK_EQ(motech_config_bind(r.cfg, "b", "x"), MOTECH_OK);
+    motech_config_unbind_all(r.cfg);
+    CHECK_EQ(motech_config_bind_count(r.cfg), 0u);
+    CHECK(motech_config_binding(r.cfg, "b") == nullptr);
+    motech_config_unbind_all(nullptr);
 
     /* the commands leave with the config */
     motech_config_destroy(r.cfg);
@@ -540,6 +545,78 @@ static void test_engine(const char *scratch) {
     memfs_free(&fs);
 }
 
+/* Keeps the worst level and the last line of the log. */
+typedef struct LogTail {
+    int level;
+    char text[160];
+} LogTail;
+
+static void keep_tail(void *user, int level, const char *text) {
+    LogTail *tail = (LogTail *)user;
+    tail->level = level > tail->level ? level : tail->level;
+    (void)snprintf(tail->text, sizeof(tail->text), "%s", text);
+}
+
+static int counted_init(void *self, const MoTechHost *) {
+    (*(int *)self)++;
+    return MOTECH_OK;
+}
+
+/* Boots a fresh engine over the file system and returns the status. */
+static int boot_over(MemFs *fs, const char *scratch, LogTail *tail, int *inits) {
+    MoTechEngineConfig ec = {.table = MOTECH_TABLE_HEADER(MoTechEngineConfig),
+                             .log = keep_tail,
+                             .log_user = tail,
+                             .config_dir = scratch,
+                             .fs = &fs->api};
+    MoTechGameModApi mod = {.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
+                            .self = inits,
+                            .init = counted_init,
+                            .shutdown = noop_shutdown,
+                            .tick = noop_tick,
+                            .render = noop_render,
+                            .on_input = noop_input,
+                            .reseed = noop_reseed};
+    MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                             .kind = MOTECH_PLUGIN_GAMEMOD,
+                             .api_size = sizeof(mod),
+                             .name = "counted",
+                             .api = &mod};
+    *tail = (LogTail){0};
+    *inits = 0;
+    MoTechEngine *e = motech_engine_create(&ec);
+    CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
+    int rc = motech_engine_boot(e);
+    CHECK_EQ(strstr(motech_engine_contract_error(e), "config.cfg") != nullptr, rc != MOTECH_OK);
+    motech_engine_destroy(e);
+    return rc;
+}
+
+/* A first start has no file. A file that cannot be read stops the boot before the GameMod. */
+static void test_engine_config_failures(const char *scratch) {
+    MemFs fs;
+    memfs_init(&fs);
+    LogTail tail;
+    int inits = 0;
+    CHECK_EQ(boot_over(&fs, scratch, &tail, &inits), MOTECH_OK);
+    CHECK_EQ(inits, 1);
+    CHECK_EQ(tail.level, MOTECH_LOG_INFO);
+
+    /* one bad statement is a warning, the others run */
+    memfs_text(&fs, scratch, "config.cfg", "no_such_command 1\nbind f2 \"echo x\"\n");
+    CHECK_EQ(boot_over(&fs, scratch, &tail, &inits), MOTECH_OK);
+    CHECK_EQ(inits, 1);
+    CHECK_EQ(tail.level, MOTECH_LOG_WARN);
+
+    static char big[(1u << 20) + 16];
+    memset(big, '/', sizeof(big) - 1);
+    memfs_bytes(&fs, scratch, "config.cfg", big, sizeof(big) - 1);
+    CHECK_EQ(boot_over(&fs, scratch, &tail, &inits), MOTECH_ERR_FORMAT);
+    CHECK_EQ(inits, 0);
+    CHECK_EQ(tail.level, MOTECH_LOG_ERROR);
+    memfs_free(&fs);
+}
+
 int main(void) {
     test_begin();
     test_keys();
@@ -551,5 +628,6 @@ int main(void) {
     test_input();
     test_files(SCRATCH);
     test_engine(SCRATCH);
+    test_engine_config_failures(SCRATCH);
     return test_finish();
 }
