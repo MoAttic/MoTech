@@ -57,7 +57,7 @@ static double system_clock(void *user) {
 /** No portable entropy device exists in ISO C: mix the wall clock with an address. */
 static uint64_t system_entropy(void *user) {
     struct timespec ts = {0, 0};
-    (void)timespec_get(&ts, TIME_UTC);
+    (void)clock_gettime(CLOCK_REALTIME, &ts);
     MoTechRng mixer;
     motech_rng_seed(&mixer,
                     (uint64_t)ts.tv_sec ^ ((uint64_t)ts.tv_nsec << SEED_WORD_BITS) ^

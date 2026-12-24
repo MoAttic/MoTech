@@ -23,7 +23,7 @@ cmake --build build-netudp
 ctest --test-dir build-netudp --output-on-failure
 ```
 
-It needs a C23 compiler and fetches nothing. The tests use the IPv4 and IPv6 loopback of the machine.
+It needs a C23 compiler and fetches nothing. On Android it needs API 26. The tests use the IPv4 and IPv6 loopback of the machine.
 
 ## Join
 

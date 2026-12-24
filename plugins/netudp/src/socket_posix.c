@@ -6,6 +6,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/random.h>
 #include <sys/socket.h>
@@ -32,7 +33,12 @@ void motech_netudp_system_stop(void) {
 }
 
 int motech_netudp_random(void *out, size_t size) {
+#ifdef __ANDROID__
+    arc4random_buf(out, size); /* it cannot fail, and getentropy needs Android 9 */
+    return MOTECH_OK;
+#else
     return getentropy(out, size) == 0 ? MOTECH_OK : MOTECH_ERR_IO;
+#endif
 }
 
 uint64_t motech_netudp_clock_ns([[maybe_unused]] void *self) {
