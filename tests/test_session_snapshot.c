@@ -118,7 +118,7 @@ static void link_close(Link *link) {
 }
 
 /** Encodes the snapshot of a tick for peer 1. */
-static int send(Link *link, uint64_t tick, size_t capacity) {
+static int emit(Link *link, uint64_t tick, size_t capacity) {
     MoTechSnapshotTarget target = {
         .peer = 1, .log_newest = 4, .owners = OWNERS, .command_margin = -300};
     CHECK_EQ(motech_snapshot_begin(link->sender, tick), MOTECH_OK);
@@ -132,7 +132,7 @@ static int receive(Link *link) {
 
 /** Delivers a tick and confirms it to the sender. */
 static void deliver(Link *link, uint64_t tick) {
-    CHECK_EQ(send(link, tick, PAYLOAD), MOTECH_OK);
+    CHECK_EQ(emit(link, tick, PAYLOAD), MOTECH_OK);
     CHECK_EQ(receive(link), MOTECH_OK);
     motech_snapshot_ack(link->sender, 1, link->head.sequence, link->head.ack_bits);
 }
@@ -207,18 +207,18 @@ static void test_loss(void) {
     Link link;
     link_open(&link, 2);
     deliver(&link, 1);
-    CHECK_EQ(send(&link, 2, PAYLOAD), MOTECH_OK);
-    CHECK_EQ(send(&link, 3, PAYLOAD), MOTECH_OK);
+    CHECK_EQ(emit(&link, 2, PAYLOAD), MOTECH_OK);
+    CHECK_EQ(emit(&link, 3, PAYLOAD), MOTECH_OK);
     CHECK_EQ(receive(&link), MOTECH_OK);
     CHECK_EQ(link.head.sequence, 3);
     CHECK_EQ(link.head.ack_bits, 2);
     CHECK_EQ(receive(&link), MOTECH_ERR_FORMAT);
     motech_snapshot_ack(link.sender, 1, 3, 2);
-    CHECK_EQ(send(&link, 4, PAYLOAD), MOTECH_OK);
+    CHECK_EQ(emit(&link, 4, PAYLOAD), MOTECH_OK);
     MoTechSnapshotReceiver *late = motech_snapshot_receiver_create(&OPS, &SIM);
     CHECK_EQ(motech_snapshot_decode(late, link.data, link.size, &link.head), MOTECH_ERR_NOT_FOUND);
     motech_snapshot_forget(link.sender, 1);
-    CHECK_EQ(send(&link, 5, PAYLOAD), MOTECH_OK);
+    CHECK_EQ(emit(&link, 5, PAYLOAD), MOTECH_OK);
     CHECK_EQ(motech_snapshot_decode(late, link.data, link.size, &link.head), MOTECH_OK);
     CHECK_EQ(link.head.sequence, 1);
     motech_snapshot_receiver_destroy(late);
@@ -251,7 +251,7 @@ static void test_budget(void) {
     MoTechEntityView views[SLOTS];
     int seen = 0;
     for (uint64_t tick = 1; tick <= 8 && seen < SLOTS; tick++) {
-        CHECK_EQ(send(&link, tick, capacity), MOTECH_OK);
+        CHECK_EQ(emit(&link, tick, capacity), MOTECH_OK);
         CHECK(link.size <= capacity);
         CHECK_EQ(receive(&link), MOTECH_OK);
         motech_snapshot_ack(link.sender, 1, link.head.sequence, link.head.ack_bits);
@@ -260,7 +260,7 @@ static void test_budget(void) {
         seen = count;
     }
     CHECK_EQ(seen, SLOTS);
-    CHECK_EQ(send(&link, 20, 24), MOTECH_ERR_FULL);
+    CHECK_EQ(emit(&link, 20, 24), MOTECH_ERR_FULL);
     link_close(&link);
 }
 
@@ -286,7 +286,7 @@ static void test_refusals(void) {
 static void test_malformed(void) {
     Link link;
     link_open(&link, 2);
-    CHECK_EQ(send(&link, 1, PAYLOAD), MOTECH_OK);
+    CHECK_EQ(emit(&link, 1, PAYLOAD), MOTECH_OK);
     size_t whole = link.size;
     for (size_t cut = 0; cut < whole; cut++) {
         link.size = cut;

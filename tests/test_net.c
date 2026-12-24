@@ -101,12 +101,12 @@ static void test_address_refusals(void) {
 
 static void test_format_refusals(void) {
     MoTechNetAddress v4;
-    CHECK_EQ(motech_net_address_parse("10.0.0.1:2", 1, &v4), MOTECH_OK);
-    char text[11] = "unchanged";
-    CHECK_EQ(motech_net_address_format(&v4, text, 10), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_net_address_parse("192.0.2.1:2", 1, &v4), MOTECH_OK);
+    char text[12] = "unchanged";
+    CHECK_EQ(motech_net_address_format(&v4, text, 11), MOTECH_ERR_FULL);
     CHECK_STR(text, "unchanged");
     CHECK_EQ(motech_net_address_format(&v4, text, sizeof(text)), MOTECH_OK);
-    CHECK_STR(text, "10.0.0.1:2");
+    CHECK_STR(text, "192.0.2.1:2");
     MoTechNetAddress loop = {.family = MOTECH_NET_FAMILY_LOOPBACK};
     CHECK_EQ(motech_net_address_format(&loop, text, sizeof(text)), MOTECH_ERR_INVALID);
     v4.scope = 1;

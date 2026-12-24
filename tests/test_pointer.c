@@ -68,7 +68,7 @@ static MoTechPointerPoint target_of(const Rig *rig, double fx, double fy) {
 }
 
 /* Sends one event whose point is given as target fractions, through the real window mapping. */
-static MoTechPointerGesture send(Rig *rig, MoTechPointerEventKind kind, MoTechPointerButton button,
+static MoTechPointerGesture feed(Rig *rig, MoTechPointerEventKind kind, MoTechPointerButton button,
                                  double fx, double fy, int wheel) {
     MoTechPointerPoint want = target_of(rig, fx, fy);
     MoTechPointerPoint win = window_of(rig, (double)want.x, (double)want.y);
@@ -91,24 +91,24 @@ static void check_buttons(Rig *rig) {
     constexpr MoTechPointerEventKind PRESS = MOTECH_POINTER_PRESS;
     constexpr MoTechPointerEventKind RELEASE = MOTECH_POINTER_RELEASE;
     constexpr MoTechPointerButton PRIMARY = MOTECH_POINTER_PRIMARY;
-    expect(send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_HOVER, ID_BUTTON,
+    expect(feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_HOVER, ID_BUTTON,
            0);
     /* the deeper focusable box wins in the overlap, the glass above the tab never takes focus */
-    expect(send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.28, 0.15, 0), MOTECH_GESTURE_HOVER, ID_TOP, 0);
-    expect(send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.75, 0.55, 0), MOTECH_GESTURE_HOVER, ID_TAB, 0);
-    expect(send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.95, 0.95, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.28, 0.15, 0), MOTECH_GESTURE_HOVER, ID_TOP, 0);
+    expect(feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.75, 0.55, 0), MOTECH_GESTURE_HOVER, ID_TAB, 0);
+    expect(feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.95, 0.95, 0), MOTECH_GESTURE_NONE, 0, 0);
     /* press and release on one box activates, a press never activates by itself */
-    expect(send(rig, PRESS, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
-    expect(send(rig, RELEASE, PRIMARY, 0.16, 0.16, 0), MOTECH_GESTURE_ACTIVATE, ID_BUTTON, 0);
+    expect(feed(rig, PRESS, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, RELEASE, PRIMARY, 0.16, 0.16, 0), MOTECH_GESTURE_ACTIVATE, ID_BUTTON, 0);
     /* a second release has nothing to activate */
-    expect(send(rig, RELEASE, PRIMARY, 0.16, 0.16, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, RELEASE, PRIMARY, 0.16, 0.16, 0), MOTECH_GESTURE_NONE, 0, 0);
     /* release elsewhere cancels */
-    expect(send(rig, PRESS, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
-    expect(send(rig, RELEASE, PRIMARY, 0.75, 0.55, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, PRESS, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, RELEASE, PRIMARY, 0.75, 0.55, 0), MOTECH_GESTURE_NONE, 0, 0);
     /* only the primary button acts */
-    expect(send(rig, PRESS, MOTECH_POINTER_SECONDARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
-    expect(send(rig, RELEASE, MOTECH_POINTER_SECONDARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
-    expect(send(rig, MOTECH_POINTER_BACK, PRIMARY, 0.0, 0.0, 0), MOTECH_GESTURE_BACK, 0, 0);
+    expect(feed(rig, PRESS, MOTECH_POINTER_SECONDARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, RELEASE, MOTECH_POINTER_SECONDARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, MOTECH_POINTER_BACK, PRIMARY, 0.0, 0.0, 0), MOTECH_GESTURE_BACK, 0, 0);
 }
 
 static void check_slider(Rig *rig) {
@@ -116,44 +116,44 @@ static void check_slider(Rig *rig) {
     double first = weird_fraction(7);
     double second = weird_fraction(8);
     /* track spans 0.15 to 0.45 of the target width */
-    MoTechPointerGesture g = send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.15 + 0.3 * first, 0.35, 0);
+    MoTechPointerGesture g = feed(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.15 + 0.3 * first, 0.35, 0);
     expect(g, MOTECH_GESTURE_SET_LEVEL, ID_SLIDER, 0);
     CHECK_NEAR(g.fraction, first, 1e-3);
-    g = send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.15 + 0.3 * second, 0.9, 0);
+    g = feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.15 + 0.3 * second, 0.9, 0);
     expect(g, MOTECH_GESTURE_SET_LEVEL, ID_SLIDER, 0);
     CHECK_NEAR(g.fraction, second, 1e-3);
     /* a drag past either end holds the end exactly */
-    g = send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.7, 0.35, 0);
+    g = feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.7, 0.35, 0);
     CHECK_EQ(g.fraction, 1.0f);
-    g = send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.02, 0.35, 0);
+    g = feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.02, 0.35, 0);
     CHECK_EQ(g.fraction, 0.0f);
-    expect(send(rig, MOTECH_POINTER_RELEASE, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, MOTECH_POINTER_RELEASE, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_NONE, 0, 0);
     /* after release a move only hovers */
-    expect(send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_HOVER, ID_SLIDER,
+    expect(feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_HOVER, ID_SLIDER,
            0);
     /* a press on the slider box but off its track sets nothing and starts no drag */
-    expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.12, 0.35, 0), MOTECH_GESTURE_NONE, 0, 0);
-    expect(send(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_HOVER, ID_SLIDER,
+    expect(feed(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.12, 0.35, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, MOTECH_POINTER_MOVE, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_HOVER, ID_SLIDER,
            0);
 }
 
 static void check_turns(Rig *rig) {
     constexpr MoTechPointerButton PRIMARY = MOTECH_POINTER_PRIMARY;
     /* stepper spans 0.1 to 0.5, tab spans 0.6 to 0.9, the halves split at 0.3 and 0.75 */
-    expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.2, 0.55, 0), MOTECH_GESTURE_TURN, ID_STEPPER,
+    expect(feed(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.2, 0.55, 0), MOTECH_GESTURE_TURN, ID_STEPPER,
            -1);
-    expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.4, 0.55, 0), MOTECH_GESTURE_TURN, ID_STEPPER,
+    expect(feed(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.4, 0.55, 0), MOTECH_GESTURE_TURN, ID_STEPPER,
            1);
-    expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.65, 0.55, 0), MOTECH_GESTURE_TURN, ID_TAB,
+    expect(feed(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.65, 0.55, 0), MOTECH_GESTURE_TURN, ID_TAB,
            -1);
-    expect(send(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.85, 0.55, 0), MOTECH_GESTURE_TURN, ID_TAB, 1);
+    expect(feed(rig, MOTECH_POINTER_PRESS, PRIMARY, 0.85, 0.55, 0), MOTECH_GESTURE_TURN, ID_TAB, 1);
     /* a release after a turn activates nothing */
-    expect(send(rig, MOTECH_POINTER_RELEASE, PRIMARY, 0.85, 0.55, 0), MOTECH_GESTURE_NONE, 0, 0);
-    expect(send(rig, MOTECH_POINTER_WHEEL, PRIMARY, 0.4, 0.55, 3), MOTECH_GESTURE_WHEEL_TURN,
+    expect(feed(rig, MOTECH_POINTER_RELEASE, PRIMARY, 0.85, 0.55, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, MOTECH_POINTER_WHEEL, PRIMARY, 0.4, 0.55, 3), MOTECH_GESTURE_WHEEL_TURN,
            ID_STEPPER, 1);
-    expect(send(rig, MOTECH_POINTER_WHEEL, PRIMARY, 0.4, 0.55, -2), MOTECH_GESTURE_WHEEL_TURN,
+    expect(feed(rig, MOTECH_POINTER_WHEEL, PRIMARY, 0.4, 0.55, -2), MOTECH_GESTURE_WHEEL_TURN,
            ID_STEPPER, -1);
-    expect(send(rig, MOTECH_POINTER_WHEEL, PRIMARY, 0.95, 0.95, 1), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, MOTECH_POINTER_WHEEL, PRIMARY, 0.95, 0.95, 1), MOTECH_GESTURE_NONE, 0, 0);
 }
 
 static void check_serials(Rig *rig) {
