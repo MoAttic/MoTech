@@ -9,6 +9,39 @@
  * driver does not reach at will. gpu_gl_check runs the device on a real one.
  */
 
+/* The calls of a draw pass that change state, by the state they change. */
+enum Made : uint32_t {
+    MADE_PROGRAM,
+    MADE_ARRAY,
+    MADE_DEPTH,
+    MADE_BLEND,
+    MADE_MASK,
+    MADE_SCISSOR,
+    MADE_BUFFER,
+    MADE_UNIFORM,
+    MADE_TEXTURE,
+    MADE_KINDS
+};
+
+constexpr uint32_t CAP_DEPTH = 0x0B71;
+constexpr uint32_t CAP_BLEND = 0x0BE2;
+constexpr uint32_t CAP_SCISSOR = 0x0C11;
+constexpr uint32_t UNIFORM_TARGET = 0x8A11;
+enum { BLOCK_BYTES = 112, DRAWS_KEPT = 256 };
+
+/* The state a draw reads. Every member has 4 byte alignment, so equal states have equal bytes. */
+typedef struct State {
+    uint32_t program, array, texture;
+    uint32_t depth, depth_func, depth_mask;
+    uint32_t blend, equation, source, destination, constant;
+    uint32_t color_mask, scissor;
+    int32_t box[4];
+    unsigned char uniforms[BLOCK_BYTES];
+} State;
+
+static State g_state;
+static State g_drawn[DRAWS_KEPT]; /* what each draw read */
+
 /* What the fake driver counts and how it fails. */
 typedef struct Fake {
     const char *missing;  /* the function the loader does not find */
@@ -19,6 +52,7 @@ typedef struct Fake {
     int32_t live_objects; /* created and not deleted */
     uint32_t calls;       /* of any function */
     uint32_t draws;
+    uint32_t made[MADE_KINDS];
     int32_t last_count; /* the vertices of the last draw */
     uint32_t swaps;
     int32_t width, height; /* of the output */
@@ -63,11 +97,94 @@ static void f_iiii(int32_t a, int32_t b, int32_t c, int32_t d) {
     (void)d;
     touch();
 }
+static void make(enum Made kind) {
+    g_fake.made[kind]++;
+    touch();
+}
+static void set_cap(uint32_t cap, uint32_t on) {
+    if (cap == CAP_DEPTH) {
+        g_state.depth = on;
+        make(MADE_DEPTH);
+    } else if (cap == CAP_BLEND) {
+        g_state.blend = on;
+        make(MADE_BLEND);
+    } else if (cap == CAP_SCISSOR) {
+        g_state.scissor = on;
+        make(MADE_SCISSOR);
+    } else {
+        touch();
+    }
+}
+static void f_enable(uint32_t cap) {
+    set_cap(cap, 1);
+}
+static void f_disable(uint32_t cap) {
+    set_cap(cap, 0);
+}
 static void f_mask(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    f_iiii(r, g, b, a);
+    g_state.color_mask = (uint32_t)r | (uint32_t)g << 1u | (uint32_t)b << 2u | (uint32_t)a << 3u;
+    make(MADE_MASK);
 }
 static void f_depth_mask(uint8_t on) {
-    f_u(on);
+    g_state.depth_mask = on;
+    make(MADE_DEPTH);
+}
+static void f_depth_func(uint32_t compare) {
+    g_state.depth_func = compare;
+    make(MADE_DEPTH);
+}
+static void f_equation(uint32_t color, uint32_t alpha) {
+    (void)alpha;
+    g_state.equation = color;
+    make(MADE_BLEND);
+}
+static void f_blend_func(uint32_t source, uint32_t destination, uint32_t a, uint32_t b) {
+    (void)a;
+    (void)b;
+    g_state.source = source;
+    g_state.destination = destination;
+    make(MADE_BLEND);
+}
+static void f_blend_color(float r, float g, float b, float a) {
+    (void)g;
+    (void)b;
+    (void)a;
+    memcpy(&g_state.constant, &r, sizeof r);
+    make(MADE_BLEND);
+}
+static void f_scissor(int32_t x, int32_t y, int32_t width, int32_t height) {
+    g_state.box[0] = x;
+    g_state.box[1] = y;
+    g_state.box[2] = width;
+    g_state.box[3] = height;
+    make(MADE_SCISSOR);
+}
+static void f_use_program(uint32_t program) {
+    g_state.program = program;
+    make(MADE_PROGRAM);
+}
+static void f_bind_array(uint32_t array) {
+    g_state.array = array;
+    make(MADE_ARRAY);
+}
+static void f_bind_texture(uint32_t target, uint32_t name) {
+    (void)target;
+    g_state.texture = name;
+    make(MADE_TEXTURE);
+}
+static void f_bind_buffer(uint32_t target, uint32_t name) {
+    (void)name;
+    if (target == UNIFORM_TARGET) {
+        make(MADE_BUFFER);
+    } else {
+        touch();
+    }
+}
+static void f_bind_base(uint32_t target, uint32_t index, uint32_t name) {
+    (void)index;
+    (void)name;
+    CHECK_EQ(target, UNIFORM_TARGET);
+    make(MADE_BUFFER);
 }
 static void f_color(float r, float g, float b, float a) {
     (void)r;
@@ -211,6 +328,11 @@ static void f_uniform_4f(int32_t at, float a, float b, float c, float d) {
 static void f_buffer_data(uint32_t target, ptrdiff_t bytes, const void *data, uint32_t usage) {
     CHECK(bytes > 0 && data != nullptr);
     f_uu(target, usage);
+    if (target == UNIFORM_TARGET && data != nullptr) {
+        CHECK_EQ(bytes, (ptrdiff_t)BLOCK_BYTES);
+        memcpy(g_state.uniforms, data, BLOCK_BYTES);
+        g_fake.made[MADE_UNIFORM]++;
+    }
 }
 static void f_attribute(uint32_t slot, int32_t floats, uint32_t type, uint8_t normal,
                         int32_t stride, const void *start) {
@@ -221,6 +343,18 @@ static void f_attribute(uint32_t slot, int32_t floats, uint32_t type, uint8_t no
 static void f_draw(uint32_t mode, int32_t first, int32_t count) {
     (void)first;
     f_u(mode);
+    State *seen = &g_drawn[g_fake.draws % DRAWS_KEPT];
+    *seen = g_state;
+    /* a test that is off reads none of its terms */
+    if (!seen->depth) {
+        seen->depth_func = seen->depth_mask = 0;
+    }
+    if (!seen->blend) {
+        seen->equation = seen->source = seen->destination = seen->constant = 0;
+    }
+    if (!seen->scissor) {
+        memset(seen->box, 0, sizeof seen->box);
+    }
     g_fake.draws++;
     g_fake.last_count = count;
 }
@@ -245,16 +379,16 @@ typedef struct FakeRow {
 
 #define FAKE(name, function) {name, (MoTechGlFn)(function)}
 
-static const FakeRow g_rows[] = {FAKE("glEnable", f_u),
-                                 FAKE("glDisable", f_u),
+static const FakeRow g_rows[] = {FAKE("glEnable", f_enable),
+                                 FAKE("glDisable", f_disable),
                                  FAKE("glViewport", f_iiii),
-                                 FAKE("glScissor", f_iiii),
+                                 FAKE("glScissor", f_scissor),
                                  FAKE("glColorMask", f_mask),
                                  FAKE("glDepthMask", f_depth_mask),
-                                 FAKE("glDepthFunc", f_u),
-                                 FAKE("glBlendEquationSeparate", f_uu),
-                                 FAKE("glBlendFuncSeparate", f_uuuu),
-                                 FAKE("glBlendColor", f_color),
+                                 FAKE("glDepthFunc", f_depth_func),
+                                 FAKE("glBlendEquationSeparate", f_equation),
+                                 FAKE("glBlendFuncSeparate", f_blend_func),
+                                 FAKE("glBlendColor", f_blend_color),
                                  FAKE("glClear", f_u),
                                  FAKE("glClearColor", f_color),
                                  FAKE("glClearBufferfv", f_clear),
@@ -263,7 +397,7 @@ static const FakeRow g_rows[] = {FAKE("glEnable", f_u),
                                  FAKE("glGetString", f_get_string),
                                  FAKE("glGenTextures", f_gen),
                                  FAKE("glDeleteTextures", f_delete),
-                                 FAKE("glBindTexture", f_uu),
+                                 FAKE("glBindTexture", f_bind_texture),
                                  FAKE("glActiveTexture", f_u),
                                  FAKE("glTexImage2D", f_tex_image),
                                  FAKE("glTexSubImage2D", f_tex_image),
@@ -289,21 +423,21 @@ static const FakeRow g_rows[] = {FAKE("glEnable", f_u),
                                  FAKE("glGetProgramiv", f_status),
                                  FAKE("glGetProgramInfoLog", f_log),
                                  FAKE("glDeleteProgram", f_delete_object),
-                                 FAKE("glUseProgram", f_u),
+                                 FAKE("glUseProgram", f_use_program),
                                  FAKE("glGetUniformLocation", f_location),
                                  FAKE("glUniform1i", f_uniform_1i),
                                  FAKE("glUniform4i", f_uniform_4i),
                                  FAKE("glUniform4f", f_uniform_4f),
                                  FAKE("glGetUniformBlockIndex", f_block),
                                  FAKE("glUniformBlockBinding", f_uuu),
-                                 FAKE("glBindBufferBase", f_uuu),
+                                 FAKE("glBindBufferBase", f_bind_base),
                                  FAKE("glGenBuffers", f_gen),
                                  FAKE("glDeleteBuffers", f_delete),
-                                 FAKE("glBindBuffer", f_uu),
+                                 FAKE("glBindBuffer", f_bind_buffer),
                                  FAKE("glBufferData", f_buffer_data),
                                  FAKE("glGenVertexArrays", f_gen),
                                  FAKE("glDeleteVertexArrays", f_delete),
-                                 FAKE("glBindVertexArray", f_u),
+                                 FAKE("glBindVertexArray", f_bind_array),
                                  FAKE("glEnableVertexAttribArray", f_u),
                                  FAKE("glVertexAttribPointer", f_attribute),
                                  FAKE("glDrawArrays", f_draw),
@@ -434,6 +568,193 @@ static void test_merged_draws(void) {
     CHECK_EQ(g_fake.draws, 3u);
     motech_gpu_gl_destroy(gl);
     CHECK_EQ(g_fake.live_objects, 0);
+}
+
+/* A target and two textures, of one level and of three. */
+static void make_surfaces(const MoTechGpuApi *api, int32_t width, int32_t height) {
+    MoTechGpuCommand commands[] = {
+        {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {1, width, height, 1}},
+        {.kind = MOTECH_GPU_CREATE_TEXTURE,
+         .as.texture = {.texture = 2, .width = 4, .height = 4, .levels = 1}},
+        {.kind = MOTECH_GPU_CREATE_TEXTURE,
+         .as.texture = {.texture = 3, .width = 4, .height = 4, .levels = 3}}};
+    CHECK_EQ(replay(api, commands, 3), MOTECH_OK);
+}
+
+static MoTechGpuPipeline textured_pipeline(void) {
+    return (MoTechGpuPipeline){.one = 1.0f,
+                               .blend = {.source_scale = 1.0f},
+                               .color_mask = 15,
+                               .textured = 1,
+                               .sampler = {.texture = 2, .uv_scale = 1.0f}};
+}
+
+/* Draws one pass and counts its calls alone. */
+static void draw_pass(const MoTechGpuApi *api, const MoTechGpuDraw *draws, size_t count) {
+    MoTechGpuCommand c = {.kind = MOTECH_GPU_PASS,
+                          .as.pass = {.color = 1, .depth = 1, .draws = draws, .draw_count = count}};
+    g_fake.draws = 0;
+    memset(g_fake.made, 0, sizeof g_fake.made);
+    CHECK_EQ(replay(api, &c, 1), MOTECH_OK);
+}
+
+/* A second draw calls the driver for the state it changes and for no other. */
+static void test_changed_state_only(void) {
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    const MoTechGpuPipeline base = textured_pipeline();
+    MoTechGpuDraw draws[2] = {{base, 0, 3}, {base, 0, 3}};
+    uint32_t one[MADE_KINDS];
+    draw_pass(api, draws, 1);
+    memcpy(one, g_fake.made, sizeof one);
+    for (uint32_t kind = 0; kind < MADE_KINDS; kind++) {
+        CHECK(one[kind] > 0);
+    }
+
+    struct {
+        MoTechGpuPipeline next;
+        uint32_t changed; /* a bit for each kind of call the second draw makes */
+    } rows[10];
+    for (size_t i = 0; i < 10; i++) {
+        rows[i].next = base;
+        rows[i].changed = 0;
+    }
+    rows[1].next.sampler.texture = 3; /* the levels do not matter without mips */
+    rows[1].changed = 1u << MADE_TEXTURE;
+    rows[2].next.depth_write = 1;
+    rows[2].changed = 1u << MADE_DEPTH;
+    rows[3].next.blend.enabled = 1;
+    rows[3].changed = 1u << MADE_BLEND;
+    rows[4].next.color_mask = 7;
+    rows[4].changed = 1u << MADE_MASK;
+    rows[5].next.scissor = (MoTechGpuRect){1, 2, 3, 4};
+    rows[5].changed = 1u << MADE_SCISSOR;
+    rows[6].next.fog = 1;
+    rows[6].changed = 1u << MADE_UNIFORM;
+    rows[7].next.sampler.texture = 3;
+    rows[7].next.sampler.mip_linear = 1;
+    rows[7].changed = (1u << MADE_TEXTURE) | (1u << MADE_UNIFORM);
+    rows[8].next.blend.source_scale = 0.5f; /* read by no draw while the blend is off */
+    rows[9].next.blend.constant = 0.5f;
+    for (size_t i = 0; i < 10; i++) {
+        draws[1].pipeline = rows[i].next;
+        draw_pass(api, draws, 2);
+        CHECK_EQ(g_fake.draws, 2u);
+        for (uint32_t kind = 0; kind < MADE_KINDS; kind++) {
+            CHECK_EQ(g_fake.made[kind] > one[kind], (rows[i].changed >> kind & 1u) != 0);
+        }
+    }
+
+    /* the texture alone changes many times, at the frame counts of a second of two weird rates */
+    MoTechGpuDraw many[4] = {{base, 0, 3}, {base, 0, 3}, {base, 0, 3}, {base, 0, 3}};
+    many[1].pipeline.sampler.texture = many[3].pipeline.sampler.texture = 3;
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    for (size_t r = 0; r < 2; r++) {
+        for (uint32_t frame = 0; frame < (uint32_t)rates[r]; frame++) {
+            draw_pass(api, many, 4);
+            for (uint32_t kind = 0; kind < MADE_KINDS; kind++) {
+                CHECK_EQ(g_fake.made[kind], one[kind] + (kind == MADE_TEXTURE ? 3u : 0u));
+            }
+        }
+    }
+
+    /* a lost context ends the old device, and a new one knows none of its state */
+    api->forget(api->self);
+    motech_gpu_gl_destroy(gl);
+    gl = open_device(false);
+    api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    draw_pass(api, draws, 1);
+    CHECK(memcmp(g_fake.made, one, sizeof one) == 0);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
+/* Changes one thing of a pipeline, or nothing, as n picks. */
+static void mutate(MoTechGpuPipeline *p, uint64_t n) {
+    uint32_t v = (uint32_t)(n >> 8);
+    switch (n % 16) {
+    case 0:
+        p->depth_test ^= 1u;
+        break;
+    case 1:
+        p->depth_write ^= 1u;
+        break;
+    case 2:
+        p->depth_compare = v % 8;
+        break;
+    case 3:
+        p->blend.enabled ^= 1u;
+        break;
+    case 4:
+        p->blend.source = v % 8;
+        break;
+    case 5:
+        p->blend.destination = v % 8;
+        break;
+    case 6:
+        p->blend.equation = v % 3;
+        break;
+    case 7:
+        p->blend.constant = (float)(v % 5) / 4.0f;
+        break;
+    case 8:
+        p->blend.source_scale = (float)(v % 3 + 1) / 2.0f;
+        break;
+    case 9:
+        p->color_mask = v % 16;
+        break;
+    case 10:
+        p->scissor = (MoTechGpuRect){0, 0, (int32_t)(v % 3), (int32_t)(v / 3 % 3)};
+        break;
+    case 11:
+        p->alpha_test ^= 1u;
+        break;
+    case 12:
+        p->textured ^= 1u;
+        break;
+    case 13:
+        p->sampler.texture = 2 + v % 2;
+        break;
+    case 14:
+        p->sampler.mip_linear ^= 1u;
+        break;
+    default:
+        break;
+    }
+}
+
+/* Every draw of a long pass reads what it reads when it is the only draw of a pass. */
+static void test_state_follows(void) {
+    static MoTechGpuDraw draws[DRAWS_KEPT];
+    static State together[DRAWS_KEPT];
+    MoTechGlHost h = host();
+    for (unsigned surface = 0; surface < WEIRD_SURFACES; surface++) {
+        float width = 0.0f;
+        float height = 0.0f;
+        weird_surface(surface, &width, &height);
+        MoTechGpuGl *gl = nullptr;
+        g_fake = (Fake){.width = 32, .height = 16, .side = (int32_t)WEIRD_MAX_W};
+        CHECK_EQ(motech_gpu_gl_create(&h, &gl, nullptr, 0), MOTECH_OK);
+        const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+        make_surfaces(api, (int32_t)width, (int32_t)height);
+        MoTechGpuPipeline p = textured_pipeline();
+        for (size_t i = 0; i < DRAWS_KEPT; i++) {
+            mutate(&p, weird_mix(i + (size_t)surface * DRAWS_KEPT));
+            draws[i] = (MoTechGpuDraw){p, 0, 3};
+        }
+        draw_pass(api, draws, DRAWS_KEPT);
+        CHECK_EQ(g_fake.draws, (uint32_t)DRAWS_KEPT);
+        memcpy(together, g_drawn, sizeof together);
+        for (size_t i = 0; i < DRAWS_KEPT; i++) {
+            memset(&g_state, 0xab, sizeof g_state); /* nothing left over may count */
+            draw_pass(api, &draws[i], 1);
+            CHECK(memcmp(&g_drawn[0], &together[i], sizeof(State)) == 0);
+        }
+        motech_gpu_gl_destroy(gl);
+        CHECK_EQ(g_fake.live_objects, 0);
+    }
 }
 
 /* A driver error and an incomplete framebuffer stop the list and leak nothing. */
@@ -634,6 +955,8 @@ int main(void) {
     test_begin();
     test_refused_creation();
     test_merged_draws();
+    test_changed_state_only();
+    test_state_follows();
     test_driver_failures();
     test_show_and_limits();
     test_forget();

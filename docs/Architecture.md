@@ -59,7 +59,7 @@ Level meshes, clips and skeletons are content. They never change after creation 
 
 - Mount order: `base/`, then `mods/<name>/` in load order.
 - Additive mods: `MOTECH_MOD_ADDITIVE` lets mods extend base with new files and catalog entries. A collision is refused: the boot gate masks the mod and `motech_catalog_merge` refuses the merge. See [GameModConformance](GameModConformance).
-- Overrides are explicit opt in. A catalog entry needs `MOTECH_MOD_OVERRIDE` on the game and `MOTECH_ENTRY_OVERRIDE` on the mod entry. Replacing a pack file needs `MOTECH_MOD_ASSETS_OVERRIDE`, and a file the boot catalog lists also needs `allow_mod_override` and an open folder.
+- Overrides are explicit opt in. A catalog entry needs `MOTECH_MOD_OVERRIDE` on the game and `MOTECH_ENTRY_OVERRIDE` on the mod entry. Replacing a pack file needs `MOTECH_MOD_ASSETS_OVERRIDE`, and a file the boot catalog lists also needs `allow_mod_override`. The boot gate holds every file of a mod to the open folders, unlisted files under `MOTECH_MOD_ASSETS_OVERRIDE` included.
 - The boot gate mounts no mod for a game that declares neither `MOTECH_MOD_ADDITIVE` nor `MOTECH_MOD_ASSETS_OVERRIDE`. A mod name is 1 to 64 bytes of `a` to `z`, `0` to `9`, `_` and `-`. Any other name refuses the gate.
 - Validated asset kinds: `images/*.png`, `textures/*.png`, `textures/*.txt`, `fonts/*.png`, `audio/*.wav`, `music/*.mid`, `models/*.glb`, `data/*.json`, text, binary.
 - Boot asset catalog: a game declares a `MoTechModpackDecl` with its capabilities, its allowed folders and one `MoTechEditionCatalog` per recognized ROM edition. Each catalog lists the exact files, formats and geometry rules. See [catalog](src/pack/catalog.md).

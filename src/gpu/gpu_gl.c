@@ -24,7 +24,8 @@ enum {
     STRIP_VERTICES = 4,
     LOG_BYTES = 1024,
     TEXT_BYTES = 128,
-    ERROR_READS = 8 /* a lost context may report errors without end */
+    BLOCK_VECTORS = 7, /* the members of the uniform block */
+    ERROR_READS = 8    /* a lost context may report errors without end */
 };
 constexpr uint32_t ALPHA_BITS = 0xff000000u;
 constexpr uint32_t ALPHA_CHANNEL = 3;
@@ -44,6 +45,19 @@ typedef struct DrawBlock {
     int32_t wrap[VECTOR];
     int32_t region[VECTOR];
 } DrawBlock;
+
+static_assert(sizeof(DrawBlock) == (size_t)BLOCK_VECTORS * VECTOR * sizeof(float),
+              "no padding, so equal blocks have equal bytes");
+
+/**
+ * What the draws of one pass have set. A pass starts with none of it known, since everything else
+ * that calls the driver may change it between passes.
+ */
+typedef struct DrawState {
+    const MoTechGpuPipeline *pipeline; /* of the last draw, or nullptr before the first */
+    DrawBlock block;                   /* in the uniform buffer */
+    uint32_t texture;                  /* bound to unit 0 */
+} DrawState;
 
 /** One corner of an overlay quad in output pixels. */
 typedef struct OverlayVertex {
@@ -362,15 +376,23 @@ static bool same_sampler(const MoTechGpuSampler *a, const MoTechGpuSampler *b) {
     return modes && limits && a->lod_bias == b->lod_bias && a->uv_scale == b->uv_scale;
 }
 
+/** True when two pipelines test and write depth alike. */
+static bool same_depth(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
+    return a->depth_test == b->depth_test && a->depth_compare == b->depth_compare &&
+           a->depth_write == b->depth_write;
+}
+
+/** True when two rectangles cover the same pixels. */
+static bool same_rect(const MoTechGpuRect *a, const MoTechGpuRect *b) {
+    return a->x == b->x && a->y == b->y && a->width == b->width && a->height == b->height;
+}
+
 /** True when two pipelines run the same tests and write the same channels and pixels. */
 static bool same_tests(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
     bool alpha = a->alpha_test == b->alpha_test && a->alpha_compare == b->alpha_compare &&
                  a->alpha_reference == b->alpha_reference && a->force_alpha == b->force_alpha;
-    bool depth = a->depth_test == b->depth_test && a->depth_compare == b->depth_compare &&
-                 a->depth_write == b->depth_write;
-    bool pixels = a->scissor.x == b->scissor.x && a->scissor.y == b->scissor.y &&
-                  a->scissor.width == b->scissor.width && a->scissor.height == b->scissor.height;
-    return alpha && depth && pixels && a->color_mask == b->color_mask;
+    return alpha && same_depth(a, b) && same_rect(&a->scissor, &b->scissor) &&
+           a->color_mask == b->color_mask;
 }
 
 /** True when two pipelines draw alike, so neighbors share one call. */
@@ -383,10 +405,20 @@ static bool same_pipeline(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b
            same_blend(&a->blend, &b->blend);
 }
 
+/*
+ * Each setter takes the pipeline of the draw before in the same pass, or nullptr, and calls the
+ * driver only when its state differs.
+ */
+
 /** Sets the depth test. A write needs the test on, so it runs with a compare that always passes. */
-static void set_depth(const MoTechGlFns *fn, const MoTechGpuPipeline *p) {
+static void set_depth(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
+                      const MoTechGpuPipeline *p) {
     static const uint32_t compares[] = {GLV_NEVER, GLV_ALWAYS, GLV_LESS,    GLV_LEQUAL,
                                         GLV_EQUAL, GLV_GEQUAL, GLV_GREATER, GLV_NOTEQUAL};
+    if (last && last->depth_test == p->depth_test && last->depth_compare == p->depth_compare &&
+        last->depth_write == p->depth_write) {
+        return;
+    }
     if (!p->depth_test && !p->depth_write) {
         fn->disable(GLV_DEPTH_TEST);
         return;
@@ -397,13 +429,22 @@ static void set_depth(const MoTechGlFns *fn, const MoTechGpuPipeline *p) {
 }
 
 /** Sets the blend. The alpha of the fragment replaces the stored one. */
-static void set_blend(const MoTechGlFns *fn, const MoTechGpuBlend *b) {
+static void set_blend(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
+                      const MoTechGpuPipeline *p) {
     static const uint32_t equations[] = {GLV_FUNC_ADD, GLV_FUNC_SUBTRACT,
                                          GLV_FUNC_REVERSE_SUBTRACT};
     static const uint32_t factors[] = {GLV_ZERO,           GLV_ONE,
                                        GLV_SRC_ALPHA,      GLV_ONE_MINUS_SRC_ALPHA,
                                        GLV_DST_ALPHA,      GLV_ONE_MINUS_DST_ALPHA,
                                        GLV_CONSTANT_COLOR, GLV_ONE_MINUS_CONSTANT_COLOR};
+    const MoTechGpuBlend *b = &p->blend;
+    const MoTechGpuBlend *a = last ? &last->blend : nullptr;
+    /* the source scale is a uniform, and a disabled blend reads none of its terms */
+    if (a && (!b->enabled ? !a->enabled
+                          : a->enabled && a->equation == b->equation && a->source == b->source &&
+                                a->destination == b->destination && a->constant == b->constant)) {
+        return;
+    }
     if (!b->enabled) {
         fn->disable(GLV_BLEND);
         return;
@@ -415,13 +456,26 @@ static void set_blend(const MoTechGlFns *fn, const MoTechGpuBlend *b) {
     fn->blend_func_separate(factors[b->source], factors[b->destination], GLV_ONE, GLV_ZERO);
 }
 
-/** Sets the pixels and the channels a draw may write. */
-static void set_writes(const MoTechGlFns *fn, const MoTechGpuPipeline *p) {
+/** Sets the channels a draw may write. */
+static void set_color_mask(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
+                           const MoTechGpuPipeline *p) {
+    if (last && last->color_mask == p->color_mask) {
+        return;
+    }
     uint8_t mask[VECTOR];
     for (uint32_t i = 0; i < VECTOR; i++) {
         mask[i] = (uint8_t)((p->color_mask >> i) & 1u);
     }
     fn->color_mask(mask[0], mask[1], mask[2], mask[ALPHA_CHANNEL]);
+}
+
+/** Sets the pixels a draw may write. */
+static void set_scissor(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
+                        const MoTechGpuPipeline *p) {
+    if (last && last->scissor.x == p->scissor.x && last->scissor.y == p->scissor.y &&
+        last->scissor.width == p->scissor.width && last->scissor.height == p->scissor.height) {
+        return;
+    }
     if (p->scissor.width == 0 || p->scissor.height == 0) {
         fn->disable(GLV_SCISSOR_TEST);
         return;
@@ -430,12 +484,12 @@ static void set_writes(const MoTechGlFns *fn, const MoTechGpuPipeline *p) {
     fn->scissor(p->scissor.x, p->scissor.y, p->scissor.width, p->scissor.height);
 }
 
-/** Uploads the uniform block of a pipeline. */
-static void set_uniforms(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
-                         const MoTechGpuPipeline *p, const MoTechGpuSurface *texture) {
+/** The uniform block of a draw. */
+static DrawBlock draw_block(const MoTechGpuSurface *target, const MoTechGpuPipeline *p,
+                            const MoTechGpuSurface *texture) {
     const MoTechGpuSampler *s = &p->sampler;
     int32_t last = texture && s->mip_linear ? (int32_t)texture->levels - 1 : 0;
-    DrawBlock block = {
+    return (DrawBlock){
         .frame = {(float)target->width, (float)target->height,
                   p->space == MOTECH_GPU_SPACE_CLIP ? 1.0f : 0.0f,
                   p->blend.enabled ? p->blend.source_scale : 1.0f},
@@ -446,15 +500,50 @@ static void set_uniforms(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
         .mode = {(int32_t)s->function, s->alpha_from_texture ? 1 : 0, s->linear ? 1 : 0, last},
         .wrap = {(int32_t)s->wrap_u, (int32_t)s->wrap_v, 0, 0},
         .region = {s->min_u, s->max_u, s->min_v, s->max_v}};
-    gl->fn.bind_buffer(GLV_UNIFORM_BUFFER, gl->draw_uniforms);
-    gl->fn.buffer_data(GLV_UNIFORM_BUFFER, (ptrdiff_t)sizeof block, &block, GLV_STREAM_DRAW);
-    gl->fn.bind_buffer_base(GLV_UNIFORM_BUFFER, 0, gl->draw_uniforms);
-    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_UNIFORM_BYTES, sizeof block);
+}
+
+/** Puts a block into the uniform buffer. The first one of a pass also binds the buffer. */
+static void upload_block(const MoTechGpuGl *gl, const DrawBlock *block, bool first) {
+    if (first) {
+        gl->fn.bind_buffer(GLV_UNIFORM_BUFFER, gl->draw_uniforms);
+    }
+    gl->fn.buffer_data(GLV_UNIFORM_BUFFER, (ptrdiff_t)sizeof *block, block, GLV_STREAM_DRAW);
+    if (first) {
+        gl->fn.bind_buffer_base(GLV_UNIFORM_BUFFER, 0, gl->draw_uniforms);
+    }
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_UNIFORM_BYTES, sizeof *block);
+}
+
+/** Gives the driver what the next draw needs and the draws before it have not set. */
+static void prepare_draw(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
+                         const MoTechGpuPipeline *p, DrawState *state) {
+    const MoTechGlFns *fn = &gl->fn;
+    const MoTechGpuPipeline *last = state->pipeline;
+    const MoTechGpuSurface *texture =
+        p->textured ? motech_gpu_find(&gl->core.textures, p->sampler.texture) : nullptr;
+    set_depth(fn, last, p);
+    set_blend(fn, last, p);
+    set_color_mask(fn, last, p);
+    set_scissor(fn, last, p);
+    DrawBlock block = draw_block(target, p, texture);
+    if (!last || memcmp((const unsigned char *)&block, (const unsigned char *)&state->block,
+                        sizeof block) != 0) {
+        upload_block(gl, &block, !last);
+        state->block = block;
+    }
+    uint32_t name = texture ? texture->gl_color : 0;
+    if (!last || name != state->texture) {
+        fn->bind_texture(GLV_TEXTURE_2D, name);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
+        state->texture = name;
+    }
+    state->pipeline = p;
 }
 
 /** Issues the draws of a pass in order. Neighbors with one pipeline share a call. */
 static void run_draws(const MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     const MoTechGpuPassCommand *c = pass->command;
+    DrawState state = {0};
     size_t i = 0;
     while (i < c->draw_count) {
         const MoTechGpuDraw *draw = &c->draws[i];
@@ -467,17 +556,9 @@ static void run_draws(const MoTechGpuGl *gl, const MoTechGpuPass *pass) {
         if (count == 0) {
             continue;
         }
-        const MoTechGpuPipeline *p = &draw->pipeline;
-        const MoTechGpuSurface *texture =
-            p->textured ? motech_gpu_find(&gl->core.textures, p->sampler.texture) : nullptr;
-        set_depth(&gl->fn, p);
-        set_blend(&gl->fn, &p->blend);
-        set_writes(&gl->fn, p);
-        set_uniforms(gl, pass->color, p, texture);
-        gl->fn.bind_texture(GLV_TEXTURE_2D, texture ? texture->gl_color : 0);
+        prepare_draw(gl, pass->color, &draw->pipeline, &state);
         gl->fn.draw_arrays(GLV_TRIANGLES, (int32_t)draw->first_vertex, (int32_t)count);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PIPELINE_CHANGES, 1);
-        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, count);
     }
