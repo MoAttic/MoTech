@@ -124,6 +124,7 @@
     * [font_data](src/ui/font_data.md)
     * [rom_screen](src/ui/rom_screen.md)
     * [ui](src/ui/ui.md)
+    * [ui_region](src/ui/ui_region.md)
   * viewport
     * [viewport](src/viewport/viewport.md)
 <!-- motech:modules:end -->

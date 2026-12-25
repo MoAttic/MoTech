@@ -62,4 +62,5 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [font](../../src/ui/font.md)
   - [rom_screen](../../src/ui/rom_screen.md)
   - [ui](../../src/ui/ui.md)
+  - [ui_region](../../src/ui/ui_region.md)
   - [viewport](../../src/viewport/viewport.md)
