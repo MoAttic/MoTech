@@ -38,7 +38,7 @@ The boot asset catalog, the integrity gate and the additive modpack rules, where
 - `motech_asset_rule_cell`: Writes the pixel width and height of a single glyph cell of the size.
 - `motech_modpack_decl_validate`: Returns MOTECH_OK for a sound declaration. Returns MOTECH_ERR_CONTRACT for a live reload flag without a reload hook, an unknown capability bit, a non canonical prefix, an invalid path or an invalid rule.
 - `motech_boot_gate_create`: Validates the declaration, mounts a base view and one view per mod, and queues the scan. With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, a mod file that base or an earlier mod holds, or that lies outside the open folders, is an issue that masks its whole mod.
-- `motech_boot_gate_destroy`: Frees both views and the gate.
+- `motech_boot_gate_destroy`: Frees every view and the gate.
 - `motech_boot_gate_step`: Checks up to max_items files and returns how many remain. When a mod gets masked, the earlier files it shadowed are judged again, so no unchecked copy is ever mounted.
 - `motech_boot_gate_progress`: Writes how many files were checked and how many exist in total.
 - `motech_boot_gate_issue_count`: Returns every issue found, including those past the stored list.
@@ -46,7 +46,7 @@ The boot asset catalog, the integrity gate and the additive modpack rules, where
 - `motech_boot_gate_edition`: Returns the edition id, or nullptr while no edition matched.
 - `motech_boot_gate_action_enabled`: Returns true when the action is allowed now. Continue is off while a fatal issue stands and while the scan is unfinished. Exit is always on.
 - `motech_boot_gate_continue`: Remounts the target with the base and, in load order, every mod that has no issue.
-- `motech_boot_gate_reextract`: Runs the declaration callback, rebuilds both views and queues the scan from the start.
+- `motech_boot_gate_reextract`: Runs the declaration callback, rebuilds every view and queues the scan from the start.
 - `motech_catalog_merge`: Writes base, then additions in load order. The last override of an id takes its place. A bad entry refuses the merge: MOTECH_ERR_INVALID if malformed or an override in base, MOTECH_ERR_EXISTS for a taken or repeated id, MOTECH_ERR_NOT_FOUND for an override of nothing and MOTECH_ERR_UNSUPPORTED for a missing capability or a closed folder. A short output gives MOTECH_ERR_FULL.
 
 ---

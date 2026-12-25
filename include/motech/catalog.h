@@ -257,7 +257,7 @@ typedef struct MoTechBootGate MoTechBootGate;
 [[nodiscard]] int motech_boot_gate_create(const MoTechBootConfig *config, MoTechBootGate **out);
 /**
  * Destroys a gate.
- * @behavior Frees both views and the gate.
+ * @behavior Frees every view and the gate.
  * @invariant A nullptr is accepted.
  */
 void motech_boot_gate_destroy(MoTechBootGate *gate);
@@ -307,7 +307,7 @@ bool motech_boot_gate_action_enabled(const MoTechBootGate *gate, MoTechBootActio
 int motech_boot_gate_continue(const MoTechBootGate *gate, MoTechVfs *target);
 /**
  * Re-extracts and scans again.
- * @behavior Runs the declaration callback, rebuilds both views and queues the scan from the start.
+ * @behavior Runs the declaration callback, rebuilds every view and queues the scan from the start.
  * @invariant A failed callback keeps the old results and returns its status. A failed rebuild
  * returns its status and disables the continue action until a rebuild succeeds.
  */
