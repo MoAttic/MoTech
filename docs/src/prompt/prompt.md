@@ -17,7 +17,7 @@ Controller prompt families: classifies a pad into a family. One table names the 
 
 ## Functions
 
-- `motech_prompt_detect`: A pad on the classic table is classic whatever its type. Otherwise PlayStation types are playstation, Xbox types are xbox and Nintendo types are nintendo. A standard pad is xbox, or nintendo when its east face button is labelled A. An unknown pad is nintendo with that label and generic without it.
+- `motech_prompt_detect`: A vendor and product on the controller table give that controller's family whatever the type. Otherwise the family is the one of the type's controller, except that a standard or unknown pad whose east face button is labelled A is nintendo.
 - `motech_prompt_family_name`: Returns a static lower case name such as "xbox" or "classic".
 - `motech_prompt_label`: Returns the text a menu shows for the glyph in the family, such as `CROSS` or `BTN 1`.
 - `motech_prompt_cap`: Returns the name of the cap drawn for the glyph in the family, such as "xbox.a".
@@ -31,5 +31,6 @@ Controller prompt families: classifies a pad into a family. One table names the 
 - Module: `prompt`
 - Uses:
   - [status](../../include/motech/status.md)
+  - [controller_types](controller_types.md)
 - Used By:
   - [controller_types](controller_types.md)

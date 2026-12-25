@@ -71,10 +71,9 @@ constexpr int MOTECH_PROMPT_GENERIC_BUTTONS = 16;
 
 /**
  * Classifies a pad into a prompt family.
- * @behavior A pad on the classic table is classic whatever its type. Otherwise PlayStation types
- * are playstation, Xbox types are xbox and Nintendo types are nintendo. A standard pad is xbox, or
- * nintendo when its east face button is labelled A. An unknown pad is nintendo with that label and
- * generic without it.
+ * @behavior A vendor and product on the controller table give that controller's family whatever
+ * the type. Otherwise the family is the one of the type's controller, except that a standard or
+ * unknown pad whose east face button is labelled A is nintendo.
  * @invariant Writes out and returns MOTECH_OK, or returns MOTECH_ERR_INVALID and leaves out
  * unchanged for a pad type outside MoTechPadType or a null out.
  */

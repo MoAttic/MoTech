@@ -2,66 +2,19 @@
 
 #include <stddef.h>
 
-/* Pads that a gamepad layer reports as a Nintendo Pro or a standard pad although their buttons
- * are the classic pad's. A pad that is not here plays the layout of its type. A product of zero
- * with any_product set matches every product of the vendor. */
-/** One classic pad on the table. */
-typedef struct ClassicPad {
-    unsigned vendor;
-    unsigned product;
-    bool any_product;
-} ClassicPad;
-
-static const ClassicPad k_classic_pads[] = {
-    {0x057e, 0x2019, false}, /* Nintendo Online classic controller */
-    {0x289b, 0x0000, true},  /* Raphnet classic adapters */
-};
-
-/** Tells whether a vendor and product are on the classic pad table. */
-static bool is_classic_pad(unsigned vendor, unsigned product) {
-    for (size_t i = 0; i < sizeof k_classic_pads / sizeof k_classic_pads[0]; ++i) {
-        const ClassicPad *pad = &k_classic_pads[i];
-        if (vendor == pad->vendor && (pad->any_product || product == pad->product)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/** Picks the family of a pad type and the label of its east button. */
-static MoTechPromptFamily family_of_type(MoTechPadType type, bool east_label_a) {
-    switch (type) {
-    case MOTECH_PAD_PS3:
-    case MOTECH_PAD_PS4:
-    case MOTECH_PAD_PS5:
-        return MOTECH_PROMPT_PLAYSTATION;
-    case MOTECH_PAD_NINTENDO_PRO:
-    case MOTECH_PAD_JOYCON_LEFT:
-    case MOTECH_PAD_JOYCON_RIGHT:
-    case MOTECH_PAD_JOYCON_PAIR:
-        return MOTECH_PROMPT_NINTENDO;
-    case MOTECH_PAD_XBOX360:
-    case MOTECH_PAD_XBOXONE:
-        return MOTECH_PROMPT_XBOX;
-    case MOTECH_PAD_STANDARD:
-        return east_label_a ? MOTECH_PROMPT_NINTENDO : MOTECH_PROMPT_XBOX;
-    case MOTECH_PAD_UNKNOWN:
-    case MOTECH_PAD_TYPE_COUNT:
-    default:
-        return east_label_a ? MOTECH_PROMPT_NINTENDO : MOTECH_PROMPT_GENERIC;
-    }
-}
+#include "motech/controller_types.h"
 
 int motech_prompt_detect(int pad_type, unsigned vendor, unsigned product, bool east_label_a,
                          MoTechPromptFamily *out) {
-    if (!out || pad_type < 0 || pad_type >= (int)MOTECH_PAD_TYPE_COUNT) {
+    MoTechControllerProfile profile;
+    if (!out || motech_controller_resolve(vendor, product, pad_type, &profile) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
-    if (is_classic_pad(vendor, product)) {
-        *out = MOTECH_PROMPT_CLASSIC;
-        return MOTECH_OK;
-    }
-    *out = family_of_type((MoTechPadType)pad_type, east_label_a);
+    /* The print of the east button decides only for a pad that neither its identity nor its type
+     * names. */
+    const bool untyped = pad_type == MOTECH_PAD_STANDARD || pad_type == MOTECH_PAD_UNKNOWN;
+    const bool by_print = east_label_a && untyped && !motech_controller_find(vendor, product);
+    *out = by_print ? MOTECH_PROMPT_NINTENDO : profile.family;
     return MOTECH_OK;
 }
 

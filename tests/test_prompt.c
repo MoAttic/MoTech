@@ -46,6 +46,9 @@ static void test_detect_classic_table(void) {
     CHECK_EQ(detect(MOTECH_PAD_PS4, 0x289b, 0x0001, false), MOTECH_PROMPT_CLASSIC);
     /* another vendor with the adapter product is not */
     CHECK_EQ(detect(MOTECH_PAD_STANDARD, 0x1234, 0x2019, false), MOTECH_PROMPT_XBOX);
+    /* a listed identity wins over a standard type and over the print of the east button */
+    CHECK_EQ(detect(MOTECH_PAD_STANDARD, 0x057e, 0x2009, false), MOTECH_PROMPT_NINTENDO);
+    CHECK_EQ(detect(MOTECH_PAD_STANDARD, 0x054c, 0x0ce6, true), MOTECH_PROMPT_PLAYSTATION);
 }
 
 static void test_detect_invalid(void) {

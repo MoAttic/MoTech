@@ -118,6 +118,15 @@ typedef struct MoTechControllerTable {
 [[nodiscard]] const MoTechControllerTable *motech_controller_table(void);
 
 /**
+ * Finds the identity of a vendor and product.
+ * @behavior Returns the entry of the table that matches, so a caller can tell a pad the table names
+ * from one it knows by type alone.
+ * @invariant Returns nullptr for a vendor and product the table does not list. A result is static
+ * and read only.
+ */
+[[nodiscard]] const MoTechControllerId *motech_controller_find(unsigned vendor, unsigned product);
+
+/**
  * Resolves a pad to its profile.
  * @behavior A vendor and product on the table win over the pad type. Any other pad takes the
  * controller of its type: a standard pad is the standard gamepad and an unknown pad is generic HID.

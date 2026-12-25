@@ -21,6 +21,7 @@ Declarative table of popular controllers: resolves a pad to its profile and norm
 ## Functions
 
 - `motech_controller_table`: Returns the table motech_controller_resolve reads.
+- `motech_controller_find`: Returns the entry of the table that matches, so a caller can tell a pad the table names from one it knows by type alone.
 - `motech_controller_resolve`: A vendor and product on the table win over the pad type. Any other pad takes the controller of its type: a standard pad is the standard gamepad and an unknown pad is generic HID.
 - `motech_controller_resolve_confirm`: Turns the reported button into its place on the pad, then applies the confirm layout of the profile. The east A button of a Switch Pro confirms under both namings.
 
@@ -34,4 +35,5 @@ Declarative table of popular controllers: resolves a pad to its profile and norm
   - [plugin](../core/plugin.md)
   - [prompt](prompt.md)
   - [seat](../seat/seat.md)
-- Used By: none
+- Used By:
+  - [prompt](prompt.md)

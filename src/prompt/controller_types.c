@@ -93,15 +93,14 @@ const MoTechControllerTable *motech_controller_table(void) {
     return &k_table;
 }
 
-/** Picks the controller of an identity, else the controller of the pad type. */
-static MoTechControllerKind kind_of(unsigned vendor, unsigned product, MoTechPadType type) {
+const MoTechControllerId *motech_controller_find(unsigned vendor, unsigned product) {
     for (size_t i = 0; i < k_table.id_count; ++i) {
         const MoTechControllerId *id = &k_ids[i];
         if (vendor == id->vendor && (id->any_product || product == id->product)) {
-            return id->kind;
+            return id;
         }
     }
-    return k_type_kinds[type];
+    return nullptr;
 }
 
 int motech_controller_resolve(unsigned vendor, unsigned product, int pad_type,
@@ -109,7 +108,8 @@ int motech_controller_resolve(unsigned vendor, unsigned product, int pad_type,
     if (!out || pad_type < 0 || pad_type >= (int)MOTECH_PAD_TYPE_COUNT) {
         return MOTECH_ERR_INVALID;
     }
-    *out = k_types[kind_of(vendor, product, (MoTechPadType)pad_type)].profile;
+    const MoTechControllerId *id = motech_controller_find(vendor, product);
+    *out = k_types[id ? id->kind : k_type_kinds[pad_type]].profile;
     return MOTECH_OK;
 }
 

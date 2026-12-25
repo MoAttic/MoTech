@@ -103,6 +103,14 @@ static void test_type_fallback(void) {
     CHECK_EQ(resolve(0x28de, 0x1205, MOTECH_PAD_STANDARD).has_gyro, true);
 }
 
+static void test_find(void) {
+    const MoTechControllerId *pro = motech_controller_find(0x057e, 0x2009);
+    CHECK(pro != nullptr && pro->kind == MOTECH_CONTROLLER_SWITCH_PRO);
+    CHECK(motech_controller_find(0x289b, 0xffff) != nullptr);
+    CHECK(motech_controller_find(0x057e, 0x0000) == nullptr);
+    CHECK(motech_controller_find(0, 0) == nullptr);
+}
+
 static void test_resolve_refuses(void) {
     MoTechControllerProfile profile = {.family = MOTECH_PROMPT_FAMILY_COUNT};
     CHECK_EQ(motech_controller_resolve(0, 0, -1, &profile), MOTECH_ERR_INVALID);
@@ -162,6 +170,7 @@ int main(void) {
     test_every_identity();
     test_expected_identities();
     test_type_fallback();
+    test_find();
     test_resolve_refuses();
     test_switch_pro_east_confirms_once();
     test_south_pads_never_swap();

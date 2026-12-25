@@ -106,7 +106,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - pointer
   - [pointer](src/pointer/pointer.md): pointer, 4 functions, 10 types
 - prompt
-  - [controller_types](src/prompt/controller_types.md): prompt, 3 functions, 6 types
+  - [controller_types](src/prompt/controller_types.md): prompt, 4 functions, 6 types
   - [prompt](src/prompt/prompt.md): prompt, 6 functions, 3 types
 - render
   - [lighting](src/render/lighting.md): render, 0 functions, 0 types
