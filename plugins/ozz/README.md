@@ -30,4 +30,5 @@ Sampling, blending and model matrices give equal bits on every processor, becaus
 
 - Clips are compressed. A sampled value differs from its key by a small rounding.
 - A clip refuses a position or a scale beyond 65504, the end of its half float storage. A joint without keys counts with its rest value.
+- A clip refuses a duration outside 1e-6 to 86400 seconds.
 - A plugin is used from one thread at a time.

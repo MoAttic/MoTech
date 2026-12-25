@@ -300,8 +300,30 @@ static void test_extreme_ratios(void) {
     CHECK(r.w > 0.0f && r.h > 0.0f);
 }
 
+/* An area that rounds away and every non finite field are refused and leave the output alone. */
+static void test_inset_and_resolve_refusals(void) {
+    MoTechViewportRect r = {1, 2, 3, 4};
+    MoTechNormInsets sides = {0.5f, 0.0f, 0.25f, 0.0f};
+    MoTechNormInsets ends = {0.0f, 0.5f, 0.0f, 0.25f};
+    CHECK_EQ(motech_viewport_inset(FLT_TRUE_MIN, 419.0f, sides, &r), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_inset(1337.0f, FLT_TRUE_MIN, ends, &r), MOTECH_ERR_INVALID);
+    static const float lost[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof lost / sizeof lost[0]; i++) {
+        for (size_t field = 0; field < 4; field++) {
+            float f[4] = {0.1f, 0.1f, 0.1f, 0.1f};
+            f[field] = lost[i];
+            MoTechNormInsets ins = {f[0], f[1], f[2], f[3]};
+            MoTechNormRect norm = {f[0], f[1], f[2], f[3]};
+            CHECK_EQ(motech_viewport_inset(1337.0f, 777.0f, ins, &r), MOTECH_ERR_INVALID);
+            CHECK_EQ(motech_viewport_resolve(1337.0f, 777.0f, norm, &r), MOTECH_ERR_INVALID);
+        }
+    }
+    check_rect(r, 1, 2, 3, 4);
+}
+
 int main(void) {
     test_begin();
+    test_inset_and_resolve_refusals();
     test_fit_rounding();
     test_unrepresentable();
     test_extreme_ratios();

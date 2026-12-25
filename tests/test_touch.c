@@ -495,6 +495,24 @@ static void test_stick_of_no_size(void) {
     CHECK_EQ(value_of(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_Y), 0.0f);
 }
 
+/* The zone edges of the largest surfaces are sums of fractions, and none leaves the float range. */
+static void test_largest_layout(void) {
+    static const MoTechViewportOrientation KINDS[] = {
+        MOTECH_VIEWPORT_LANDSCAPE, MOTECH_VIEWPORT_PORTRAIT, MOTECH_VIEWPORT_SQUARE};
+    for (size_t o = 0; o < sizeof KINDS / sizeof KINDS[0]; o++) {
+        MoTechTouchLayout l;
+        CHECK_EQ(motech_touch_layout(FLT_MAX, FLT_MAX, KINDS[o], &l), MOTECH_OK);
+        MoTechViewportRect all[2 + MOTECH_TOUCH_BUTTONS] = {l.stick, l.look};
+        for (size_t b = 0; b < MOTECH_TOUCH_BUTTONS; b++) {
+            all[2 + b] = l.buttons[b];
+        }
+        for (size_t i = 0; i < 2 + MOTECH_TOUCH_BUTTONS; i++) {
+            CHECK(all[i].w > 0.0f && all[i].h > 0.0f);
+            CHECK(isfinite(all[i].x + all[i].w) && isfinite(all[i].y + all[i].h));
+        }
+    }
+}
+
 /* Every look finger crossing the largest surface at once sums to the float limit, not infinity. */
 static void test_look_sum_held(void) {
     Rig r;
@@ -551,5 +569,6 @@ int main(void) {
     test_errors();
     test_stick_of_no_size();
     test_look_sum_held();
+    test_largest_layout();
     return test_finish();
 }

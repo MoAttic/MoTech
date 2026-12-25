@@ -296,8 +296,29 @@ static void test_overflow(void) {
     CHECK_EQ(q[0].x1, 0.0f);
 }
 
+/* A size that is no finite positive number measures nothing, and the largest float stays finite. */
+static void test_hostile_sizes(void) {
+    static const float bad[] = {NAN, INFINITY, -INFINITY, 0.0f, -0.0f, -984.0f};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        float out = -1.0f;
+        size_t n = 37;
+        CHECK_EQ(motech_font_measure("AV", bad[i], &out), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_kerning('A', 'V', bad[i], &out), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("AV", bad[i], 0, 0, nullptr, 0, &n), MOTECH_ERR_INVALID);
+        CHECK_EQ(out, -1.0f);
+        CHECK_EQ(n, 37u);
+        CHECK_EQ(motech_font_ascent(bad[i]), 0.0f);
+        CHECK_EQ(motech_font_descent(bad[i]), 0.0f);
+        CHECK_EQ(motech_font_line_height(bad[i]), 0.0f);
+        CHECK_EQ(motech_font_sdf_range(bad[i]), 0.0f);
+    }
+    CHECK(isfinite(motech_font_line_height(FLT_MAX)));
+    CHECK(isfinite(motech_font_sdf_range(FLT_MAX)));
+}
+
 int main(void) {
     test_begin();
+    test_hostile_sizes();
     test_overflow();
     test_weird_sizes();
     test_atlas_dimensions();

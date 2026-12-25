@@ -383,6 +383,62 @@ static void check_hostile_setup(MoTechOledHealthFilter *filter, const MoTechGpuA
     CHECK(none == nullptr);
 }
 
+/** Every setting is taken at its bounds and refused one step past them. */
+static void check_config_bounds(MoTechOledHealthFilter *filter, Mock *mock) {
+    MoTechOledCareConfig config = preset(MOTECH_OLED_CARE_STRONG);
+    config.shift_px = MOTECH_OLED_CARE_MAX_SHIFT_PX;
+    config.picture_scale = MOTECH_OLED_CARE_MIN_SCALE;
+    config.overlay_scale = MOTECH_OLED_CARE_MIN_SCALE;
+    config.step_ns = MOTECH_OLED_CARE_MAX_STEP_NS;
+    use(filter, config);
+    config.step_ns = MOTECH_OLED_CARE_MIN_STEP_NS;
+    use(filter, config);
+
+    /* the short side of dest holds the radius below the setting */
+    const MoTechGpuShow show = hud_show(SIZE_LIST[2][0], SIZE_LIST[2][1]);
+    const int32_t radius = SIZE_LIST[2][0] / MOTECH_OLED_CARE_SHIFT_DIVISOR;
+    CHECK(show_at(filter, 0, &show) == MOTECH_OK);
+    CHECK(mock->show.dest.x == -radius && mock->show.dest.y == -radius);
+
+    MoTechOledCareConfig bad = config;
+    bad.picture_scale = nextafterf(MOTECH_OLED_CARE_MIN_SCALE, 0.0f);
+    refused_config(filter, bad);
+    bad = config;
+    bad.overlay_scale = nextafterf(1.0f, 2.0f);
+    refused_config(filter, bad);
+    bad = config;
+    bad.overlay_scale = -1.0f;
+    refused_config(filter, bad);
+    bad = config;
+    bad.step_ns = MOTECH_OLED_CARE_MIN_STEP_NS - 1;
+    refused_config(filter, bad);
+    bad.step_ns = MOTECH_OLED_CARE_MAX_STEP_NS + 1;
+    refused_config(filter, bad);
+
+    config.shift_px = 0;
+    use(filter, config);
+    CHECK(show_at(filter, UINT64_MAX, &show) == MOTECH_OK);
+    CHECK(mock->show.dest.x == 0 && mock->show.dest.y == 0);
+}
+
+/** The quad room is shared by all runs, an empty run needs no quads and a color stays finite. */
+static void check_run_room(MoTechOledHealthFilter *filter, Mock *mock) {
+    use(filter, preset(MOTECH_OLED_CARE_GENTLE));
+    MoTechGpuShow show = hud_show(SIZE_LIST[1][0], SIZE_LIST[1][1]);
+    MoTechGpuOverlayRun runs[RUNS] = {{.quads = HUD, .quad_count = 2},
+                                      {.quads = HUD, .quad_count = 2}};
+    show.overlay = runs;
+    refused(filter, mock, show, MOTECH_ERR_FULL);
+    runs[0] = (MoTechGpuOverlayRun){.quads = HUD, .quad_count = QUADS};
+    runs[1] = (MoTechGpuOverlayRun){.quads = nullptr, .quad_count = 0};
+    CHECK(show_at(filter, 0, &show) == MOTECH_OK);
+    CHECK(mock->runs[0].quad_count == QUADS && mock->runs[1].quad_count == 0);
+    MoTechGpuOverlayQuad quad = HUD[0];
+    quad.color[2] = -INFINITY;
+    runs[0] = (MoTechGpuOverlayRun){.quads = &quad, .quad_count = 1};
+    refused(filter, mock, show, MOTECH_ERR_INVALID);
+}
+
 /** Shows one white overlay square and reads the output back. */
 static void capture_square(const MoTechGpuApi *api, uint32_t *pixels) {
     static const MoTechGpuOverlayQuad square = {.x = (float)SIDE / 4.0f,
@@ -444,6 +500,8 @@ int main(void) {
     check_full_overlay_scale(filter, &mock);
     check_long_run(filter, &mock);
     check_hostile_setup(filter, &inner);
+    check_config_bounds(filter, &mock);
+    check_run_room(filter, &mock);
     CHECK(heap_calls == made);
     motech_oled_care_destroy(filter);
     motech_oled_care_destroy(nullptr);

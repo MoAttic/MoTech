@@ -409,6 +409,12 @@ static void test_limits(void) {
     CHECK_EQ(draw(&set, MOTECH_CURSOR_HOVER, 0, 0, MOTECH_CURSOR_MAX_SCALE + 1, &quad),
              MOTECH_ERR_INVALID);
     CHECK_EQ(draw(&set, MOTECH_CURSOR_HOVER, 0, 0, INT_MIN, &quad), MOTECH_ERR_INVALID);
+    /* a pointer at either end of the float range still gives a finite quad */
+    CHECK_EQ(draw(&set, MOTECH_CURSOR_HOVER, -FLT_MAX, FLT_MAX, MOTECH_CURSOR_MAX_SCALE, &quad),
+             MOTECH_OK);
+    CHECK(isfinite(quad.dst.x) && isfinite(quad.dst.y));
+    CHECK_EQ(motech_cursor_scale(NAN, 1080.0f), 0);
+    CHECK_EQ(motech_cursor_scale(1080.0f, -INFINITY), 0);
     motech_cursor_unload(&set);
     CHECK_EQ(p.live_images, 0);
 }

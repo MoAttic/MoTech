@@ -474,6 +474,34 @@ static void test_non_finite_rect(void) {
     CHECK_EQ(at, 0U);
 }
 
+/* A track and a point at opposite ends of the float range hold the level at an end, and a track
+ * that is no number or has a negative size is refused. */
+static void test_extreme_tracks(void) {
+    static const float ENDS[] = {-FLT_MAX, FLT_MAX};
+    for (size_t i = 0; i < 2; i++) {
+        MoTechPointerBox box = {
+            1, MOTECH_POINTER_SLIDER, {-FLT_MAX, 0, FLT_MAX, 10}, {-FLT_MAX, 0, FLT_MAX, 10}, true};
+        MoTechPointerState state = {0};
+        MoTechPointerGesture g = {MOTECH_GESTURE_NONE, 0, 0, 0};
+        MoTechPointerEvent event = {
+            1, MOTECH_POINTER_PRESS, MOTECH_POINTER_PRIMARY, {-1.0e38f, 5}, 0};
+        CHECK_EQ(motech_pointer_step(&state, &box, 1, &event, &g), MOTECH_OK);
+        CHECK_EQ(g.kind, MOTECH_GESTURE_SET_LEVEL);
+        box.track.x = -ENDS[i];
+        box.track.w = 1.0f;
+        event =
+            (MoTechPointerEvent){2, MOTECH_POINTER_MOVE, MOTECH_POINTER_PRIMARY, {ENDS[i], 5}, 0};
+        CHECK_EQ(motech_pointer_step(&state, &box, 1, &event, &g), MOTECH_OK);
+        CHECK_EQ(g.fraction, i == 0 ? 0.0f : 1.0f);
+        event.serial = 3;
+        box.track.w = -1.0f;
+        CHECK_EQ(motech_pointer_step(&state, &box, 1, &event, &g), MOTECH_ERR_INVALID);
+        box.track.w = (float)NAN;
+        CHECK_EQ(motech_pointer_step(&state, &box, 1, &event, &g), MOTECH_ERR_INVALID);
+        CHECK_EQ(state.last_serial, 2U);
+    }
+}
+
 /* A press of another button cancels a pending primary press or drag, its release does not. */
 static void check_other_button(Rig *rig, MoTechPointerButton other) {
     constexpr MoTechPointerEventKind PRESS = MOTECH_POINTER_PRESS;
@@ -523,5 +551,6 @@ int main(void) {
     test_slider_faults();
     test_overflowed_fraction();
     test_non_finite_rect();
+    test_extreme_tracks();
     return test_finish();
 }

@@ -44,4 +44,13 @@ Meshes are content and are not saved. `mesh_destroy` refuses a mesh that a live 
 - The engine evens out the masses of a ragdoll, so a push on a bone may differ slightly from impulse over mass.
 - `threads` of the config sets how many threads share a step. The result has the same bits for every count. Create and destroy plugins on one thread.
 - Equal bits need the same build of this plugin on every machine of a match.
-- To keep the float math finite, the plugin refuses a mass outside 1e-6 to 1e12, a shape extent outside 1e-4 to 1e6, a gravity component above 1e6, a motor frequency or damping ratio above 1e6, and an impulse point more than 1e6 from the center of mass.
+- `body_set_state` cancels a `body_move` that still waits for its step, so the body stays where it was set.
+
+The plugin refuses inputs that would overflow or hang the float math:
+
+- A body position, move target, mesh vertex or ray origin beyond 1e7 on any axis, and a ray longer than 1e7.
+- A mass outside 1e-6 to 1e12, a shape extent outside 1e-4 to 1e6, or a friction above 1e6.
+- A gravity component, `max_speed`, `max_spin` or `max_kick` above 1e6.
+- A joint anchor more than 1e6 from the center of its body.
+- A motor frequency outside 0.001 Hz to 1e6 Hz, or a damping ratio above 1e6.
+- An impulse point more than 1e6 from the center of mass.

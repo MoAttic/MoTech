@@ -140,8 +140,13 @@ int motech_viewport_inset(float width, float height, MoTechNormInsets insets,
         insets.left + insets.right >= 1.0f || insets.top + insets.bottom >= 1.0f) {
         return MOTECH_ERR_INVALID;
     }
-    *out = (MoTechViewportRect){insets.left * width, insets.top * height,
-                                (1.0f - insets.left - insets.right) * width,
-                                (1.0f - insets.top - insets.bottom) * height};
+    MoTechViewportRect r = {insets.left * width, insets.top * height,
+                            (1.0f - insets.left - insets.right) * width,
+                            (1.0f - insets.top - insets.bottom) * height};
+    /* on a surface of the smallest floats the area left can round away */
+    if (!size_ok(r.w, r.h)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = r;
     return MOTECH_OK;
 }
