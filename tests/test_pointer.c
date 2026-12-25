@@ -445,6 +445,35 @@ static void test_refusal_keeps_press(void) {
     expect(g, MOTECH_GESTURE_ACTIVATE, ID_BUTTON, 0);
 }
 
+/* A point so far into a bar that its fraction overflows is outside, even when the rounding
+ * allowance of so thin a fit overflows with it. */
+static void test_overflowed_fraction(void) {
+    MoTechPointerPoint out = {3, 4};
+    MoTechPointerSurface wide = {FLT_MAX, 1e-8f, 1.0f, 1.0f};
+    CHECK_EQ(motech_pointer_map(wide, (MoTechPointerPoint){0.0f, 5e-9f}, &out),
+             MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_pointer_map(wide, (MoTechPointerPoint){-FLT_MAX, 5e-9f}, &out),
+             MOTECH_ERR_NOT_FOUND);
+    MoTechPointerSurface tall = {1e-8f, FLT_MAX, 1.0f, 1.0f};
+    CHECK_EQ(motech_pointer_map(tall, (MoTechPointerPoint){5e-9f, 0.0f}, &out),
+             MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(out.x, 3.0f);
+    CHECK_EQ(out.y, 4.0f);
+}
+
+/* A box with a rectangle that is no number is never hit and never hides the box below it. */
+static void test_non_finite_rect(void) {
+    MoTechPointerBox boxes[2] = {
+        {1, MOTECH_POINTER_BUTTON, {0, 0, 10, 10}, {0, 0, 0, 0}, true},
+        {2, MOTECH_POINTER_BUTTON, {(float)NAN, 0, 10, 10}, {0, 0, 0, 0}, true}};
+    size_t at = 99;
+    CHECK_EQ(motech_pointer_hit(boxes, 2, (MoTechPointerPoint){5, 5}, &at), MOTECH_OK);
+    CHECK_EQ(at, 0U);
+    boxes[1].rect = (MoTechViewportRect){-(float)INFINITY, 0, (float)INFINITY, 10};
+    CHECK_EQ(motech_pointer_hit(boxes, 2, (MoTechPointerPoint){5, 5}, &at), MOTECH_OK);
+    CHECK_EQ(at, 0U);
+}
+
 int main(void) {
     test_begin();
     test_thin_targets();
@@ -455,5 +484,7 @@ int main(void) {
     test_map_refusals();
     test_step_refusals();
     test_slider_faults();
+    test_overflowed_fraction();
+    test_non_finite_rect();
     return test_finish();
 }

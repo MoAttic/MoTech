@@ -214,6 +214,22 @@ static void test_extremes(void) {
     }
 }
 
+/* Forged values past the last enumerator find no row in any table. */
+static void test_forged_high(void) {
+    MoTechPromptFamily family = MOTECH_PROMPT_KEYBOARD;
+    MoTechPromptGlyph glyph = MOTECH_GLYPH_CONFIRM;
+    int high = INT_MAX;
+    memcpy(&family, &high, sizeof family);
+    memcpy(&glyph, &high, sizeof glyph);
+    CHECK(motech_prompt_family_name(family) == nullptr);
+    CHECK(motech_prompt_cap(family, MOTECH_GLYPH_CONFIRM) == nullptr);
+    CHECK(motech_prompt_physical_label(family, 0) == nullptr);
+    for (int f = 0; f < (int)MOTECH_PROMPT_FAMILY_COUNT; ++f) {
+        CHECK(motech_prompt_label((MoTechPromptFamily)f, glyph) == nullptr);
+        CHECK(motech_prompt_cap((MoTechPromptFamily)f, MOTECH_GLYPH_COUNT) == nullptr);
+    }
+}
+
 /* Prompts take no size and no rate. Polling for one second at any rate returns the same strings. */
 static void test_rates(void) {
     static const int RATES[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
@@ -229,6 +245,7 @@ static void test_rates(void) {
 int main(void) {
     test_begin();
     test_extremes();
+    test_forged_high();
     test_rates();
     test_detect_types();
     test_detect_untyped();

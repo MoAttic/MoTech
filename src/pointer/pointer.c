@@ -10,10 +10,11 @@ constexpr float EDGE_SLACK = 1e-5f;
 /** The rounding of an edge position in steps of the window size, for a fit far thinner than it. */
 constexpr float EDGE_STEPS = 2.0f * FLT_EPSILON;
 
-/** True when a fraction of the fitted size is inside it, allowing for the rounding of its edges. */
+/** True when a fraction of the fitted size is inside it, allowing for the rounding of its edges.
+ * A fraction that overflowed is outside, even when the allowance overflowed too. */
 static bool on_fit(float f, float fitted, float window) {
     float slack = EDGE_SLACK + EDGE_STEPS * window / fitted;
-    return f >= -slack && f <= 1.0f + slack;
+    return isfinite(f) && f >= -slack && f <= 1.0f + slack;
 }
 
 /** Clamps a fraction into 0 to 1. */

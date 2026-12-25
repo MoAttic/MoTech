@@ -87,13 +87,15 @@ int motech_cursor_load(MoTechCursorSet *set, const MoTechPackApi *pack,
         decoder->release(decoder->user, &normal);
         return status;
     }
+    /* The caller may pass the decoder stored in the set, which unload clears. */
+    MoTechCursorDecoder kept = *decoder;
     motech_cursor_unload(set);
     set->normal = normal;
     set->hover = hover;
     set->hotspot_x = hotspot.x;
     set->hotspot_y = hotspot.y;
     set->generation = generation;
-    set->decoder = *decoder;
+    set->decoder = kept;
     set->loaded = true;
     return MOTECH_OK;
 }

@@ -1,5 +1,6 @@
 #include "motech/touch.h"
 
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -198,6 +199,11 @@ static void claim(MoTechTouchState *s, const MoTechTouchLayout *l, const MoTechT
     s->fingers[s->count++] = f;
 }
 
+/** Adds a finite delta to a finite sum, holding the result inside the float range. */
+static float add_held(float sum, float delta) {
+    return fmaxf(-FLT_MAX, fminf(FLT_MAX, sum + delta));
+}
+
 /** Moves a tracked finger. A look finger adds its delta to the look, or enters a free button. */
 static void follow(MoTechTouchState *s, const MoTechTouchLayout *l, MoTechTouchFinger *f,
                    const MoTechTouchPoint *point, Look *look) {
@@ -210,8 +216,8 @@ static void follow(MoTechTouchState *s, const MoTechTouchLayout *l, MoTechTouchF
             f->role = MOTECH_TOUCH_ROLE_BUTTON;
             f->button = b;
         } else {
-            look->dx += (point->x - f->fx) * l->width;
-            look->dy += (point->y - f->fy) * l->height;
+            look->dx = add_held(look->dx, (point->x - f->fx) * l->width);
+            look->dy = add_held(look->dy, (point->y - f->fy) * l->height);
         }
     }
     f->x = p.x;
@@ -239,8 +245,11 @@ static Look track(MoTechTouchState *s, const MoTechTouchLayout *l, const MoTechT
     return look;
 }
 
-/** Limits a value to -1 to 1. */
+/** Limits a value to -1 to 1. No number, as from a stick zone of no size, reads as centered. */
 static float unit_clamp(float v) {
+    if (isnan(v)) {
+        return 0.0f;
+    }
     return fmaxf(-1.0f, fminf(1.0f, v));
 }
 

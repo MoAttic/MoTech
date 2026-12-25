@@ -251,6 +251,27 @@ static void test_reload(void) {
     CHECK_EQ(p.live_images, 0);
 }
 
+/* A caller may hand the set its own stored decoder. It must survive the unload of the old pair. */
+static void test_reload_with_stored_decoder(void) {
+    FakePack p;
+    fake_init(&p);
+    MoTechPackApi api = fake_api(&p);
+    MoTechCursorDecoder dec = fake_decoder(&p);
+    MoTechCursorSet set;
+    memset(&set, 0, sizeof(set));
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, 1, hs(0, 0)), MOTECH_OK);
+    bool reloaded = false;
+    CHECK_EQ(motech_cursor_reload_if(&set, &api, &set.decoder, 2, &reloaded), MOTECH_OK);
+    CHECK(reloaded);
+    CHECK(set.decoder.decode == dec.decode);
+    CHECK(set.decoder.release == dec.release);
+    CHECK(set.decoder.user == dec.user);
+    CHECK_EQ(motech_cursor_load(&set, &api, &set.decoder, 3, hs(1, 1)), MOTECH_OK);
+    CHECK_EQ(p.live_images, 2);
+    motech_cursor_unload(&set);
+    CHECK_EQ(p.live_images, 0);
+}
+
 /* The scale is derived with integer math, floor((2h + ref) / (2 ref)), never read from a table. */
 static int expected_scale(int height, int reference) {
     int v = (2 * height + reference) / (2 * reference);
@@ -434,6 +455,7 @@ int main(void) {
     test_load();
     test_load_refusals();
     test_reload();
+    test_reload_with_stored_decoder();
     test_scale();
     test_decide();
     test_quad();

@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "matrix.h"
 #include "motech/touch.h"
@@ -480,6 +482,43 @@ static void test_surface_edges(void) {
     CHECK_EQ(step(&r, p, 2), MOTECH_ERR_INVALID);
 }
 
+/* A held stick on a surface shrunk until its zone has no size reads centered, not fully pushed. */
+static void test_stick_of_no_size(void) {
+    Rig r;
+    rig_init(&r, WEIRD_MID_W, WEIRD_MID_H, MOTECH_VIEWPORT_LANDSCAPE);
+    MoTechTouchPoint p = finger(1, 0.25, 0.5);
+    CHECK_EQ(step(&r, &p, 1), MOTECH_OK);
+    CHECK_EQ(motech_touch_layout(FLT_TRUE_MIN, FLT_TRUE_MIN, MOTECH_VIEWPORT_SQUARE, &r.layout),
+             MOTECH_OK);
+    CHECK_EQ(step(&r, &p, 1), MOTECH_OK);
+    CHECK_EQ(value_of(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_X), 0.0f);
+    CHECK_EQ(value_of(&r, MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_Y), 0.0f);
+}
+
+/* Every look finger crossing the largest surface at once sums to the float limit, not infinity. */
+static void test_look_sum_held(void) {
+    Rig r;
+    rig_init(&r, FLT_MAX, FLT_MAX, MOTECH_VIEWPORT_LANDSCAPE);
+    static const double ENDS[][2] = {{0.9, 0.4}, {0.0, 0.0}, {0.9, 0.4}};
+    MoTechTouchPoint p[MOTECH_TOUCH_MAX_FINGERS];
+    for (size_t s = 0; s < sizeof ENDS / sizeof ENDS[0]; s++) {
+        for (uint32_t i = 0; i < MOTECH_TOUCH_MAX_FINGERS; i++) {
+            p[i] = finger(i, ENDS[s][0], ENDS[s][1]);
+        }
+        CHECK_EQ(step(&r, p, MOTECH_TOUCH_MAX_FINGERS), MOTECH_OK);
+        if (s == 0) {
+            continue;
+        }
+        const MoTechInputEvent *look = find(&r, MOTECH_INPUT_MOTION, MOTECH_TOUCH_LOOK);
+        CHECK(look != nullptr);
+        if (look) {
+            float limit = s == 1 ? -FLT_MAX : FLT_MAX;
+            CHECK_EQ(look->dx, limit);
+            CHECK_EQ(look->dy, limit);
+        }
+    }
+}
+
 int main(void) {
     test_begin();
     test_resize();
@@ -510,5 +549,7 @@ int main(void) {
     }
     test_first_finger_wins();
     test_errors();
+    test_stick_of_no_size();
+    test_look_sum_held();
     return test_finish();
 }
