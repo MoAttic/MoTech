@@ -1,5 +1,6 @@
 #include "conformance_toy.h"
 
+#include <math.h>
 #include <string.h>
 
 /**
@@ -10,6 +11,8 @@
 /** The values of the ring checks. */
 enum {
     RATE_TICKS = 64,
+    RATE_SLOW = 37,
+    RATE_FAST = 984,
     SEED = 0x5EED,
     ACTIVE = 0xF,
     LAST_ID = 3,
@@ -22,10 +25,12 @@ enum {
     LATE_TICK = 16,
     REWIND_TICK = 40,
     REWIND_BACK = 4,
-    CAP_TICKS = 11,
     FUTURE = 10,
     FULL_AXIS = 32767
 };
+
+static constexpr uint64_t US_PER_SECOND = 1000000;
+static constexpr uint64_t NS_PER_US = 1000;
 
 /** One toy world with its tables and its ring. */
 typedef struct Rig {
@@ -33,6 +38,7 @@ typedef struct Rig {
     MoTechSimOps sim;
     MoTechLagOps lag;
     MoTechRollback *ring;
+    uint32_t rate; /* ticks per second */
 } Rig;
 
 /** What one probe inside a step found. */
@@ -50,7 +56,7 @@ static MoTechRollbackConfig ring_config(Rig *rig, uint32_t tier, uint32_t author
         .table = MOTECH_TABLE_HEADER(MoTechRollbackConfig),
         .tier = tier,
         .authority = authority,
-        .tick_rate = {RATE_TICKS, MOTECH_NS_PER_SECOND},
+        .tick_rate = {rig->rate, MOTECH_NS_PER_SECOND},
         .sim = &rig->sim,
         .lag = lag ? &rig->lag : nullptr,
         .history_ticks = MOTECH_ROLLBACK_HISTORY_USUAL_TICKS,
@@ -61,9 +67,9 @@ static MoTechRollbackConfig ring_config(Rig *rig, uint32_t tier, uint32_t author
     };
 }
 
-/** Builds the tables of a fresh world. */
-static void rig_world(Rig *rig) {
-    *rig = (Rig){0};
+/** Builds the tables of a fresh world that ticks at a rate. */
+static void rig_world(Rig *rig, uint32_t rate) {
+    *rig = (Rig){.rate = rate};
     motech_toy_reset(&rig->toy, SEED);
     rig->sim = motech_toy_sim_ops(&rig->toy);
     rig->lag = motech_toy_lag_ops(&rig->toy);
@@ -201,21 +207,48 @@ static int predict_tick(MoTechConformance *r, Rig *host, Rig *client, uint64_t t
                                      host->sim.participant_state_bytes);
 }
 
-/** A late command makes one correction, which fades. */
+/** True while a correction made in the step of LATE_TICK still fades after the step of `tick`. */
+static bool still_fades(const Rig *rig, uint64_t tick) {
+    MoTechTickRate rate = {rig->rate, MOTECH_NS_PER_SECOND};
+    uint64_t blend_ns = (uint64_t)MOTECH_ROLLBACK_BLEND_USUAL_US * NS_PER_US;
+    return tick >= LATE_TICK && motech_tick_rate_time_ns(rate, tick - LATE_TICK) < blend_ns;
+}
+
+/** A fresh correction refuses an alpha outside 0 to 1 and has faded further at alpha 1. */
+static void check_alpha(MoTechConformance *r, const Rig *client) {
+    static const float refused[] = {-0.5f, 1.5f, NAN, INFINITY, -INFINITY};
+    MoTechCorrection fade = {0};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        MOTECH_TOY_EXPECT(r, motech_rollback_correction(client->ring, 0, refused[i], &fade) ==
+                                 MOTECH_ERR_INVALID);
+    }
+    MOTECH_TOY_EXPECT(r, motech_rollback_correction(client->ring, 0, 1.0f, &fade) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, fade.weight > 0.0f && fade.weight < 1.0f);
+}
+
+/** A late command makes one correction, which starts whole and fades for the blend time. */
 static void check_corrections(MoTechConformance *r, Rig *host, Rig *client) {
-    for (uint64_t tick = 0; tick < PREDICT_TICKS; tick++) {
+    uint64_t end = LATE_TICK;
+    while (still_fades(client, end)) {
+        end++;
+    }
+    end = end < PREDICT_TICKS ? PREDICT_TICKS : end + 1;
+    float last = 1.0f;
+    for (uint64_t tick = 0; tick < end; tick++) {
         int rc = predict_tick(r, host, client, tick);
         MOTECH_TOY_EXPECT(r, rc == (tick == LATE_TICK ? 1 : 0));
+        bool fades = still_fades(client, tick);
         MoTechCorrection fade = {0};
+        MOTECH_TOY_EXPECT(r, motech_rollback_correction(client->ring, 0, 0.0f, &fade) ==
+                                 (fades ? MOTECH_OK : MOTECH_ERR_NOT_FOUND));
         if (tick == LATE_TICK) {
-            MOTECH_TOY_EXPECT(r, motech_rollback_correction(client->ring, 0, 0.0f, &fade) ==
-                                     MOTECH_OK);
-            MOTECH_TOY_EXPECT(r, fade.weight > 0.0f && fade.weight <= 1.0f);
+            MOTECH_TOY_EXPECT(r, fade.weight == 1.0f);
+            check_alpha(r, client);
+        } else if (fades) {
+            MOTECH_TOY_EXPECT(r, fade.weight > 0.0f && fade.weight < last);
         }
+        last = fades ? fade.weight : last;
     }
-    MoTechCorrection fade = {0};
-    MOTECH_TOY_EXPECT(r, motech_rollback_correction(client->ring, 0, 0.0f, &fade) ==
-                             MOTECH_ERR_NOT_FOUND);
 }
 
 /** The refusals of a predicting ring and of a late command on its host. */
@@ -265,17 +298,36 @@ static void probe_near(Probe *p) {
     MOTECH_TOY_EXPECT(p->report, motech_rollback_restore(p->rig->ring) == MOTECH_ERR_INVALID);
 }
 
-/** A view too old is capped and a view in the future is the present. */
+/** The view that a rewind to tick 0 gets in the step of `now`: the cap, the ring or the start. */
+static MoTechTickTime oldest_view(uint32_t rate, uint64_t now) {
+    uint64_t present = now - 1;
+    uint64_t age =
+        (uint64_t)MOTECH_ROLLBACK_LAG_CAP_USUAL_US * rate * MOTECH_TICK_FRACTIONS / US_PER_SECOND;
+    uint64_t ring = (uint64_t)MOTECH_ROLLBACK_LAG_USUAL_TICKS * MOTECH_TICK_FRACTIONS;
+    age = age < ring ? age : ring;
+    age = age < present * MOTECH_TICK_FRACTIONS ? age : present * MOTECH_TICK_FRACTIONS;
+    uint64_t at = present * MOTECH_TICK_FRACTIONS - age;
+    return (MoTechTickTime){.tick = at / MOTECH_TICK_FRACTIONS,
+                            .fraction = (uint32_t)(at % MOTECH_TICK_FRACTIONS)};
+}
+
+/** A view too old is capped, and counted, and a view in the future is the present. */
 static void probe_limits(Probe *p) {
     MoTechTickTime old = {0};
     MoTechTickTime used = {0};
+    MoTechRollbackStats before = {.table = MOTECH_TABLE_HEADER(MoTechRollbackStats)};
+    MoTechRollbackStats after = {.table = MOTECH_TABLE_HEADER(MoTechRollbackStats)};
+    MOTECH_TOY_EXPECT(p->report, motech_rollback_stats(p->rig->ring, &before) == MOTECH_OK);
     MOTECH_TOY_EXPECT(p->report, motech_rollback_rewind(p->rig->ring, 0, &old, &used) == MOTECH_OK);
-    MOTECH_TOY_EXPECT(p->report, used.tick + CAP_TICKS >= p->now && used.tick > 0);
+    MoTechTickTime want = oldest_view(p->rig->rate, p->now);
+    MOTECH_TOY_EXPECT(p->report, used.tick == want.tick && used.fraction == want.fraction);
+    MOTECH_TOY_EXPECT(p->report, motech_rollback_stats(p->rig->ring, &after) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(p->report, after.capped_rewinds == before.capped_rewinds + 1);
     MOTECH_TOY_EXPECT(p->report, motech_rollback_restore(p->rig->ring) == MOTECH_OK);
     MoTechTickTime ahead = {.tick = p->now + FUTURE};
     MOTECH_TOY_EXPECT(p->report,
                       motech_rollback_rewind(p->rig->ring, 0, &ahead, &used) == MOTECH_OK);
-    MOTECH_TOY_EXPECT(p->report, used.tick <= p->now);
+    MOTECH_TOY_EXPECT(p->report, used.tick == p->now - 1 && used.fraction == 0);
     MOTECH_TOY_EXPECT(p->report, motech_rollback_restore(p->rig->ring) == MOTECH_OK);
 }
 
@@ -328,14 +380,18 @@ static int run_target(Probe *p) {
 
 /** One host case with a probe inside its step: the status of the last advance. */
 static int rewind_case(Probe *p, bool lag, int (*probe)(void *user)) {
-    rig_world(p->rig);
+    rig_world(p->rig, p->rig->rate);
     MoTechRollbackConfig config = ring_config(p->rig, MOTECH_SIM_TIER_PREDICT, 1, lag);
-    if (!rig_open(p->rig, &config, ACTIVE_COUNT - 1, 0)) {
-        return MOTECH_ERR_CONTRACT;
+    int rc = MOTECH_ERR_CONTRACT;
+    if (rig_open(p->rig, &config, ACTIVE_COUNT - 1, 0)) {
+        p->rig->toy.probe = probe;
+        p->rig->toy.probe_user = p;
+        rc = run_target(p);
+        /* the run ended in the probed tick, so the probe ran and nothing failed before it */
+        MOTECH_TOY_EXPECT(p->report, p->now == p->tick + 1);
+    } else {
+        MOTECH_TOY_EXPECT(p->report, false);
     }
-    p->rig->toy.probe = probe;
-    p->rig->toy.probe_user = p;
-    int rc = run_target(p);
     motech_rollback_destroy(p->rig->ring);
     p->rig->ring = nullptr;
     return rc;
@@ -352,7 +408,7 @@ static void check_rewind(MoTechConformance *r, Rig *rig) {
 
 /** A move step that draws from the authority stream ends a predicting ring. */
 static void check_rogue_move(MoTechConformance *r, Rig *rig) {
-    rig_world(rig);
+    rig_world(rig, rig->rate);
     rig->toy.rogue_move = true;
     MoTechRollbackConfig config = ring_config(rig, MOTECH_SIM_TIER_PREDICT, 0, false);
     if (!rig_open(rig, &config, 1, 1)) {
@@ -365,7 +421,7 @@ static void check_rogue_move(MoTechConformance *r, Rig *rig) {
 
 /** A ring refuses a wrong config and every call before its first reset. */
 static void check_create(MoTechConformance *r, Rig *rig) {
-    rig_world(rig);
+    rig_world(rig, RATE_TICKS);
     MoTechRollbackConfig config = ring_config(rig, MOTECH_SIM_TIER_LOCKSTEP, 1, false);
     config.history_ticks = 1;
     MOTECH_TOY_EXPECT(r, motech_rollback_create(&config, &rig->ring) == MOTECH_ERR_INVALID);
@@ -377,30 +433,38 @@ static void check_create(MoTechConformance *r, Rig *rig) {
     MOTECH_TOY_EXPECT(r, motech_rollback_advance(rig->ring) == MOTECH_ERR_INVALID);
 }
 
-/** Destroys both rings and builds two fresh worlds. */
-static void renew(Rig *a, Rig *b) {
+/** Destroys both rings and builds two fresh worlds at a rate. */
+static void renew(Rig *a, Rig *b, uint32_t rate) {
     motech_rollback_destroy(a->ring);
     motech_rollback_destroy(b->ring);
-    rig_world(a);
-    rig_world(b);
+    rig_world(a, rate);
+    rig_world(b, rate);
+}
+
+/** Every tier, the rewind and the rogue move at one rate. */
+static void check_rate(MoTechConformance *r, Rig *a, Rig *b, uint32_t rate) {
+    renew(a, b, rate);
+    check_lockstep(r, a, b);
+    renew(a, b, rate);
+    check_rollback_tier(r, a, b);
+    renew(a, b, rate);
+    check_predict_tier(r, a, b);
+    renew(a, b, rate);
+    check_rewind(r, a);
+    check_rogue_move(r, b);
 }
 
 int motech_conformance_rollback(MoTechConformance *report) {
+    static const uint32_t rates[] = {RATE_TICKS, RATE_SLOW, RATE_FAST};
     if (!report) {
         return MOTECH_ERR_INVALID;
     }
     Rig a = {0};
     Rig b = {0};
     check_create(report, &a);
-    renew(&a, &b);
-    check_lockstep(report, &a, &b);
-    renew(&a, &b);
-    check_rollback_tier(report, &a, &b);
-    renew(&a, &b);
-    check_predict_tier(report, &a, &b);
-    renew(&a, &b);
-    check_rewind(report, &a);
-    check_rogue_move(report, &b);
-    renew(&a, &b);
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        check_rate(report, &a, &b, rates[i]);
+    }
+    renew(&a, &b, RATE_TICKS);
     return motech_toy_verdict(report);
 }

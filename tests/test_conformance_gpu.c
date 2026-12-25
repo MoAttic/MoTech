@@ -42,6 +42,7 @@ int main(void) {
     broken.replay = nullptr;
     CHECK(failures(&broken, nullptr) > 0u);
     CHECK(failures(nullptr, nullptr) > 0u);
+    CHECK_EQ(motech_conformance_gpu(nullptr, nullptr), MOTECH_ERR_INVALID);
     motech_gpu_soft_destroy(g_soft);
     return test_finish();
 }

@@ -857,6 +857,38 @@ static void check_draw_refusals(MoTechBench *b) {
     refuse(b, one_quad(b, &p), MOTECH_ERR_NOT_FOUND, __LINE__);
 }
 
+/** Every number of a vertex, a pipeline and a depth clear must be finite. */
+static void check_finite_refusals(MoTechBench *b) {
+    MoTechGpuPipeline p = motech_bench_pipeline();
+    MoTechGpuCommand c = one_quad(b, &p);
+    MoTechGpuVertex *v = &b->vertices[0];
+    float *const fields[] = {&v->x, &v->y, &v->z, &v->w, &v->q,
+                             &v->r, &v->g, &v->b, &v->a, &v->fog};
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        float kept = *fields[i];
+        *fields[i] = NAN;
+        refuse(b, c, MOTECH_ERR_INVALID, __LINE__);
+        *fields[i] = kept;
+    }
+    c.as.pass.clear_depth = NAN;
+    refuse(b, c, MOTECH_ERR_INVALID, __LINE__);
+    p = decal();
+    float *const numbers[] = {&p.one,
+                              &p.alpha_reference,
+                              &p.fog_color[0],
+                              &p.fog_color[2],
+                              &p.blend.constant,
+                              &p.blend.source_scale,
+                              &p.sampler.lod_bias,
+                              &p.sampler.uv_scale};
+    for (size_t i = 0; i < sizeof numbers / sizeof numbers[0]; i++) {
+        float kept = *numbers[i];
+        *numbers[i] = i % 2 == 0 ? NAN : INFINITY;
+        refuse(b, one_quad(b, &p), MOTECH_ERR_INVALID, __LINE__);
+        *numbers[i] = kept;
+    }
+}
+
 /** A refused pass changes no pixel, and the commands before a failure stay done. */
 static void check_partial(MoTechBench *b) {
     MoTechGpuPipeline p = motech_bench_pipeline();
@@ -901,6 +933,9 @@ static void check_tables(MoTechBench *b) {
 }
 
 int motech_conformance_gpu(MoTechConformance *report, const MoTechConformanceGpu *stage) {
+    if (!report) {
+        return MOTECH_ERR_INVALID;
+    }
     MoTechBench *b = motech_bench_create(report, stage);
     if (!b) {
         return motech_toy_verdict(report);
@@ -924,6 +959,7 @@ int motech_conformance_gpu(MoTechConformance *report, const MoTechConformanceGpu
     check_name_refusals(b);
     check_pixel_refusals(b);
     check_draw_refusals(b);
+    check_finite_refusals(b);
     check_partial(b);
     check_tables(b);
     motech_conformance_gpu_shows(b);

@@ -1,5 +1,6 @@
 #include "conformance_toy.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,6 +18,8 @@ enum {
     SNAPSHOT_TICKS = 3,
     DRAIN_MAX = 64,
     RATE_TICKS = 64,
+    RATE_SLOW = 37,
+    RATE_FAST = 984,
     LATENCY_US = 20000,
     WAIT_STEPS = 600,
     LEAD = 6,
@@ -297,7 +300,9 @@ static MoTechMoveCmd seat_command(MoTechParticipantId id, uint64_t tick) {
 static void client_send(Play *p, uint32_t node, uint64_t tick) {
     MoTechSession *session = p->match->node[node].session;
     MoTechMatchInfo info;
-    if (!motech_toy_match_info(p->match, node, &info)) {
+    bool known = motech_toy_match_info(p->match, node, &info);
+    MOTECH_TOY_EXPECT(p->report, known);
+    if (!known) {
         return;
     }
     MoTechTickTime view = {.tick = tick > LEAD ? tick - LEAD : 0};
@@ -316,7 +321,9 @@ static void client_send(Play *p, uint32_t node, uint64_t tick) {
 static void host_tick(Play *p) {
     MoTechToyNode *host = &p->match->node[0];
     MoTechMatchInfo info;
-    if (!motech_toy_match_info(p->match, 0, &info)) {
+    bool known = motech_toy_match_info(p->match, 0, &info);
+    MOTECH_TOY_EXPECT(p->report, known);
+    if (!known) {
         return;
     }
     MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX] = {0};
@@ -368,6 +375,16 @@ static void add_wall(Play *p, uint8_t value) {
                                                            sizeof(data)) == MOTECH_OK);
 }
 
+/** A view time needs an alpha from 0 to 1. */
+static void check_view_refusals(Play *p) {
+    static const double refused[] = {-0.5, 1.5, (double)NAN, HUGE_VAL, -HUGE_VAL};
+    MoTechTickTime view = {0};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        MOTECH_TOY_EXPECT(p->report, motech_session_view_time(p->match->node[1].session, refused[i],
+                                                              &view) == MOTECH_ERR_INVALID);
+    }
+}
+
 /** The host received the commands, the shot view and refuses wrong submits. */
 static void check_commands(Play *p) {
     MoTechToyMatch *m = p->match;
@@ -383,6 +400,8 @@ static void check_commands(Play *p) {
     MoTechTickTime shot = {0};
     MOTECH_TOY_EXPECT(r, motech_session_shot_view(m->node[0].session, id, SHOT_TICK, &shot) ==
                              MOTECH_OK);
+    /* the client saw LEAD ticks back and shot at the very start of the step */
+    MOTECH_TOY_EXPECT(r, shot.tick == SHOT_TICK - LEAD - 1 && shot.fraction == 0);
     MoTechTickTime view = {0};
     MOTECH_TOY_EXPECT(r, motech_session_submit(m->node[2].session, 1, p->tick, &want, &view) ==
                              MOTECH_ERR_NOT_FOUND);
@@ -504,12 +523,14 @@ static void check_match(Play *p) {
     }
     play(p, PLAY_TICKS);
     check_commands(p);
+    check_view_refusals(p);
     check_snapshots(p, 1);
     check_late_join(p);
     check_drop(p);
     check_raw(p);
-    MOTECH_TOY_EXPECT(p->report, p->match->node[0].errors == 0);
-    MOTECH_TOY_EXPECT(p->report, p->match->node[1].errors == 0);
+    for (uint32_t i = 0; i <= LATE_NODE; i++) {
+        MOTECH_TOY_EXPECT(p->report, p->match->node[i].errors == 0);
+    }
 }
 
 /** A client config that one rule of the host refuses, or that it takes. */
@@ -551,12 +572,12 @@ static void check_refusals(Play *p) {
     MOTECH_TOY_EXPECT(r, join_reason(p, &base) == MOTECH_SESSION_REASON_STARTED);
 }
 
-/** Runs one scenario over a fresh match. */
-static void run_scenario(MoTechConformance *report, void (*scenario)(Play *p)) {
+/** Runs one scenario over a fresh match at a rate. */
+static void run_scenario(MoTechConformance *report, void (*scenario)(Play *p), uint32_t ticks) {
     MoTechNetLoopbackConfig link = {.table = MOTECH_TABLE_HEADER(MoTechNetLoopbackConfig),
                                     .seed = MATCH_SEED,
                                     .latency_us = LATENCY_US};
-    MoTechTickRate rate = {RATE_TICKS, MOTECH_NS_PER_SECOND};
+    MoTechTickRate rate = {ticks, MOTECH_NS_PER_SECOND};
     MoTechToyMatch *match = motech_toy_match_create(&link, rate, RAW_NODE + 1);
     MOTECH_TOY_EXPECT(report, match != nullptr);
     if (!match) {
@@ -571,7 +592,9 @@ int motech_conformance_session(MoTechConformance *report) {
     if (!report) {
         return MOTECH_ERR_INVALID;
     }
-    run_scenario(report, check_match);
-    run_scenario(report, check_refusals);
+    run_scenario(report, check_match, RATE_TICKS);
+    run_scenario(report, check_refusals, RATE_TICKS);
+    run_scenario(report, check_refusals, RATE_SLOW);
+    run_scenario(report, check_refusals, RATE_FAST);
     return motech_toy_verdict(report);
 }

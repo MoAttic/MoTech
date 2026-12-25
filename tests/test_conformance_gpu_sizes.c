@@ -22,6 +22,13 @@ int main(void) {
     motech_conformance_init(&report, nullptr, nullptr);
     CHECK_EQ(motech_conformance_gpu_size(&report, &stage, nullptr), MOTECH_ERR_CONTRACT);
     CHECK_EQ(motech_conformance_gpu_rate(&report, &stage, 0, 1), MOTECH_ERR_CONTRACT);
+    static const MoTechConformanceGpuSize unusable[] = {
+        {0, 2, 1, 1}, {2, 1, 1, 1}, {2, 2, 0, 1}, {2, 2, 1, -1}};
+    for (size_t i = 0; i < sizeof unusable / sizeof unusable[0]; i++) {
+        CHECK_EQ(motech_conformance_gpu_size(&report, &stage, &unusable[i]), MOTECH_ERR_CONTRACT);
+    }
+    CHECK_EQ(motech_conformance_gpu_size(nullptr, &stage, &unusable[0]), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_gpu_rate(nullptr, &stage, 1, 1), MOTECH_ERR_INVALID);
     motech_gpu_soft_destroy(soft);
     return test_finish();
 }

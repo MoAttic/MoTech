@@ -94,10 +94,55 @@ static void test_refusals(void) {
     CHECK_EQ(motech_conformance_determinism(nullptr, nullptr), MOTECH_ERR_INVALID);
 }
 
+/* An open that says it worked and gives no engine. */
+static int empty_open(void *, uint32_t, MoTechEngine **) {
+    return MOTECH_OK;
+}
+
+static void empty_close(void *, MoTechEngine *) {
+}
+
+static size_t no_inputs(void *, uint64_t, MoTechTickInput *, size_t) {
+    return 0;
+}
+
+static void test_empty_open(void) {
+    const MoTechConformanceProof proof = {.table = MOTECH_TABLE_HEADER(MoTechConformanceProof),
+                                          .ticks = TICKS,
+                                          .back = BACK,
+                                          .threads = THREADS,
+                                          .seed = 1,
+                                          .open = empty_open,
+                                          .close = empty_close,
+                                          .inputs = no_inputs};
+    MoTechProofResult result;
+    MoTechConformance report;
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_proof(&report, &proof, &result), MOTECH_ERR_CONTRACT);
+    CHECK_STR(result.pass, "first run");
+    CHECK_STR(result.part, "open");
+}
+
+/* A refused plan leaves an empty result. */
+static void test_refused_result(void) {
+    MoTechConformance report;
+    motech_conformance_init(&report, nullptr, nullptr);
+    MoTechProofResult result;
+    memset(&result, 'x', sizeof(result));
+    CHECK_EQ(motech_conformance_proof(&report, nullptr, &result), MOTECH_ERR_CONTRACT);
+    CHECK(result.hash == 0 && result.tick == 0 && result.pass[0] == 0 && result.part[0] == 0);
+    memset(&result, 'x', sizeof(result));
+    const MoTechReferenceProof none = plan(nullptr, nullptr);
+    CHECK_EQ(motech_conformance_reference_proof(&report, &none, &result), MOTECH_ERR_CONTRACT);
+    CHECK(result.hash == 0 && result.tick == 0 && result.pass[0] == 0 && result.part[0] == 0);
+}
+
 int main(void) {
     test_begin();
     test_passes();
     test_names_the_part();
     test_refusals();
+    test_empty_open();
+    test_refused_result();
     return test_finish();
 }

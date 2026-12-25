@@ -172,7 +172,8 @@ static void run_pass(Proof *p, const Pass *pass) {
     p->pass = pass;
     MoTechEngine *engine = nullptr;
     if (!passed(p, p->plan->open(p->plan->user, pass->many ? p->plan->threads : 1, &engine), 0,
-                "open")) {
+                "open") ||
+        !passed(p, engine ? MOTECH_OK : MOTECH_ERR_INVALID, 0, "open")) {
         return;
     }
     if (passed(p, boot(p, engine), 0, "boot") && passed(p, make_room(p, engine), 0, "set")) {
@@ -200,14 +201,14 @@ int motech_conformance_proof(MoTechConformance *report, const MoTechConformanceP
     if (!report) {
         return MOTECH_ERR_INVALID;
     }
+    MoTechProofResult own;
+    Proof p = {.report = report, .plan = plan, .result = result ? result : &own};
+    *p.result = (MoTechProofResult){0};
     const bool planned = plan_ok(plan);
     MOTECH_TOY_EXPECT(report, planned);
     if (!planned) {
         return MOTECH_ERR_CONTRACT;
     }
-    MoTechProofResult own;
-    Proof p = {.report = report, .plan = plan, .result = result ? result : &own};
-    *p.result = (MoTechProofResult){0};
     p.want = calloc(plan->ticks, sizeof(*p.want));
     p.inputs = calloc(MOTECH_TICK_INPUTS_MAX, sizeof(*p.inputs));
     MOTECH_TOY_EXPECT(report, p.want != nullptr && p.inputs != nullptr);
@@ -285,6 +286,7 @@ static void check_pause(MoTechConformance *r, MoTechEngine *engine) {
     motech_engine_set_paused(engine, true);
     const double alpha = motech_engine_alpha(engine);
     MOTECH_TOY_EXPECT(r, motech_engine_advance(engine, step * 2.0) == 0);
+    MOTECH_TOY_EXPECT(r, motech_engine_tick_count(engine) == tick);
     MOTECH_TOY_EXPECT(r, motech_engine_alpha(engine) == alpha);
     expect_same(r, engine, &start, "a render changed the state");
     MOTECH_TOY_EXPECT(r, motech_engine_step(engine) == MOTECH_OK);
@@ -303,6 +305,7 @@ int motech_conformance_determinism(MoTechConformance *r, MoTechEngine *engine) {
         return motech_toy_verdict(r);
     }
     const bool paused = motech_engine_paused(engine);
+    const MoTechStateHash start = hash_now(r, engine);
     const size_t room = motech_state_bytes(&set);
     size_t size = 0;
     uint8_t *state = malloc(room);
@@ -312,6 +315,7 @@ int motech_conformance_determinism(MoTechConformance *r, MoTechEngine *engine) {
         check_reruns(r, engine, state, size);
         check_pause(r, engine);
         bring_back(r, engine, state, size);
+        expect_same(r, engine, &start, "the check left another state");
         motech_engine_set_paused(engine, paused);
     }
     free(state);

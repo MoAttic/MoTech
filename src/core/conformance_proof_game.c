@@ -546,6 +546,9 @@ int motech_conformance_reference_proof(MoTechConformance *report, const MoTechRe
     if (!report) {
         return MOTECH_ERR_INVALID;
     }
+    if (result) {
+        *result = (MoTechProofResult){0};
+    }
     const bool usable = spec != nullptr && (spec->physics || spec->animation);
     MOTECH_TOY_EXPECT(report, usable);
     if (!usable) {

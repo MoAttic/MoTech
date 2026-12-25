@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,6 +22,7 @@ constexpr float HALF = 0.5f;
 constexpr uint32_t CHANNEL_MAX = 0xffu;
 constexpr uint32_t CHANNEL_BITS = 8;
 constexpr uint32_t WORD_BITS = 32;
+constexpr int32_t SHOT_SIDE = 2; /* of the rectangles that a size check captures */
 
 #define EXPECT_SHOW(b, cond) MOTECH_TOY_EXPECT((b)->report, cond)
 
@@ -178,6 +180,21 @@ static void check_show_refusals(MoTechBench *b) {
     show_all(b, &show, MOTECH_ERR_INVALID, __LINE__);
     show = plain_show();
     show.brightness = 2.0f;
+    show_all(b, &show, MOTECH_ERR_INVALID, __LINE__);
+    static const float unlit[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof unlit / sizeof unlit[0]; i++) {
+        show = plain_show();
+        show.brightness = unlit[i];
+        show_all(b, &show, MOTECH_ERR_INVALID, __LINE__);
+    }
+    MoTechGpuOverlayQuad quad = {.x = NAN, .width = 1.0f, .height = 1.0f};
+    MoTechGpuOverlayRun run = {.quads = &quad, .quad_count = 1};
+    show = plain_show();
+    show.overlay = &run;
+    show.overlay_count = 1;
+    show_all(b, &show, MOTECH_ERR_INVALID, __LINE__);
+    quad.x = 0.0f;
+    quad.color[0] = INFINITY;
     show_all(b, &show, MOTECH_ERR_INVALID, __LINE__);
     show = plain_show();
     show.dest.height = 0;
@@ -398,22 +415,30 @@ static void drop_target(MoTechBench *b) {
     motech_bench_expect_run(b, __LINE__);
 }
 
+/** True when a size has room for the shots and a target to show. */
+static bool size_usable(const MoTechConformanceGpuSize *size) {
+    return size && size->output_width >= SHOT_SIDE && size->output_height >= SHOT_SIDE &&
+           size->target_width >= 1 && size->target_height >= 1;
+}
+
 int motech_conformance_gpu_size(MoTechConformance *report, const MoTechConformanceGpu *stage,
                                 const MoTechConformanceGpuSize *size) {
     constexpr size_t PLACES = 5;
-    constexpr int32_t SHOT = 2;
-    MoTechBench *b = size ? motech_bench_create(report, stage) : nullptr;
+    if (!report) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechBench *b = size_usable(size) ? motech_bench_create(report, stage) : nullptr;
     MOTECH_TOY_EXPECT(report, b != nullptr);
     if (!b) {
         return motech_toy_verdict(report);
     }
-    int32_t right = size->output_width - SHOT;
-    int32_t bottom = size->output_height - SHOT;
-    const MoTechGpuRect shots[PLACES] = {{0, 0, SHOT, SHOT},
-                                         {right, 0, SHOT, SHOT},
-                                         {0, bottom, SHOT, SHOT},
-                                         {right, bottom, SHOT, SHOT},
-                                         {right / 2, bottom / 2, SHOT, SHOT}};
+    int32_t right = size->output_width - SHOT_SIDE;
+    int32_t bottom = size->output_height - SHOT_SIDE;
+    const MoTechGpuRect shots[PLACES] = {{0, 0, SHOT_SIDE, SHOT_SIDE},
+                                         {right, 0, SHOT_SIDE, SHOT_SIDE},
+                                         {0, bottom, SHOT_SIDE, SHOT_SIDE},
+                                         {right, bottom, SHOT_SIDE, SHOT_SIDE},
+                                         {right / 2, bottom / 2, SHOT_SIDE, SHOT_SIDE}};
     MoTechGpuLimits limits = {.table = MOTECH_TABLE_HEADER(MoTechGpuLimits)};
     EXPECT_SHOW(b, b->api->limits(b->api->self, &limits) == MOTECH_OK);
     bool fits =
@@ -427,9 +452,11 @@ int motech_conformance_gpu_size(MoTechConformance *report, const MoTechConforman
     show.dest = (MoTechGpuRect){0, 0, size->output_width, size->output_height};
     for (size_t i = 0; i < PLACES; i++) {
         motech_bench_show(b, &show, shots[i], fits ? MOTECH_OK : MOTECH_ERR_FULL, __LINE__);
-        for (int32_t k = 0; fits && k < SHOT * SHOT; k++) {
-            int32_t column = cell_at(shots[i].x + k % SHOT, size->output_width, size->target_width);
-            int32_t row = cell_at(shots[i].y + k / SHOT, size->output_height, size->target_height);
+        for (int32_t k = 0; fits && k < SHOT_SIDE * SHOT_SIDE; k++) {
+            int32_t column =
+                cell_at(shots[i].x + k % SHOT_SIDE, size->output_width, size->target_width);
+            int32_t row =
+                cell_at(shots[i].y + k / SHOT_SIDE, size->output_height, size->target_height);
             motech_bench_expect_pixel(b, (size_t)k, cell_color(column, row), __LINE__);
         }
     }
@@ -497,6 +524,9 @@ static void run_second(MoTechBench *b, uint32_t shows, uint32_t lists) {
 
 int motech_conformance_gpu_rate(MoTechConformance *report, const MoTechConformanceGpu *stage,
                                 uint32_t shows, uint32_t lists) {
+    if (!report) {
+        return MOTECH_ERR_INVALID;
+    }
     bool sizes = shows > 0 && lists > 0 && lists < CHANNEL_MAX;
     MoTechBench *b = sizes ? motech_bench_create(report, stage) : nullptr;
     MOTECH_TOY_EXPECT(report, b != nullptr);
