@@ -313,7 +313,7 @@ static bool waits_outside(const Stack *stack) {
 }
 
 static void on_zone_begin([[maybe_unused]] void *self, const MoTechProfileSite *site) {
-    if (!mp_enter()) {
+    if (!site || !mp_enter()) {
         return;
     }
     uint64_t now = mp_now_ns();
@@ -361,7 +361,7 @@ static void close_zone(Stack *stack, uint32_t zone, uint64_t now) {
 }
 
 static void on_zone_end([[maybe_unused]] void *self, const MoTechProfileSite *site) {
-    if (!mp_enter()) {
+    if (!site || !mp_enter()) {
         return;
     }
     uint64_t now = mp_now_ns();
@@ -501,7 +501,7 @@ static void on_count([[maybe_unused]] void *self, uint32_t counter, uint64_t amo
 
 static void on_arena([[maybe_unused]] void *self, const MoTechProfileSite *site, uint64_t used,
                      uint64_t capacity) {
-    if (!mp_enter()) {
+    if (!site || !mp_enter()) {
         return;
     }
     MpSiteTotals *row = site_row(site);

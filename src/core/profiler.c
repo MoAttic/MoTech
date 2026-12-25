@@ -4,6 +4,16 @@
 
 /* This unit is part of the library only in a build with MOTECH_PROFILE at 1. */
 
+/*
+ * A seam function that opens or leaves a zone must never be timed by XRay. Its own end would come
+ * after the zone that it opens and would close that zone with it.
+ */
+#if defined(__clang__)
+#define UNTIMED [[clang::xray_never_instrument]]
+#else
+#define UNTIMED
+#endif
+
 /** The table of the bound profiler, or null. */
 static _Atomic(const MoTechProfilerApi *) bound;
 
@@ -42,14 +52,14 @@ int motech_profile_unbind(const MoTechProfilerApi *api) {
     return MOTECH_OK;
 }
 
-void motech_profile_zone_begin(const MoTechProfileSite *site) {
+UNTIMED void motech_profile_zone_begin(const MoTechProfileSite *site) {
     const MoTechProfilerApi *api = receiver();
     if (api) {
         api->zone_begin(api->self, site);
     }
 }
 
-void motech_profile_zone_end(const MoTechProfileSite *site) {
+UNTIMED void motech_profile_zone_end(const MoTechProfileSite *site) {
     const MoTechProfilerApi *api = receiver();
     if (api) {
         api->zone_end(api->self, site);
@@ -84,7 +94,7 @@ void motech_profile_frame_end(void) {
     }
 }
 
-void motech_profile_stack(const void *stack) {
+UNTIMED void motech_profile_stack(const void *stack) {
     const MoTechProfilerApi *api = receiver();
     if (api) {
         api->stack(api->self, stack);

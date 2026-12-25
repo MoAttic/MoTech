@@ -59,7 +59,7 @@ endif()
 
 # The program that links the plugin sends its allocator calls through the audit. The new and delete of
 # a C++ library that is linked statically end in the same calls.
-foreach(symbol malloc calloc realloc free aligned_alloc posix_memalign)
+foreach(symbol malloc calloc realloc reallocarray free aligned_alloc posix_memalign)
   target_link_options(motech_profiler INTERFACE "LINKER:--wrap=${symbol}")
 endforeach()
 
@@ -83,6 +83,14 @@ if(MOTECH_PROFILER_BUILD_TESTS)
               -o "$<TARGET_FILE:test_motech_profiler>.map"
       VERBATIM)
     set(map_argument "$<TARGET_FILE:test_motech_profiler>.map")
+    # A game may set XRay for every target. The seam must then keep its zones, which the test of the
+    # seam holds it to. Without tail calls, as in a Debug build, a timed seam function would end
+    # after the zone that it opens.
+    if(PROJECT_IS_TOP_LEVEL)
+      target_compile_options(motech_contracts PRIVATE -fxray-instrument
+                                                      -fxray-instruction-threshold=1
+                                                      -fno-optimize-sibling-calls)
+    endif()
   endif()
   add_test(NAME test_motech_profiler
            COMMAND test_motech_profiler "${CMAKE_CURRENT_BINARY_DIR}" ${map_argument})

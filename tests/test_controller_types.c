@@ -1,5 +1,7 @@
 #include "motech/controller_types.h"
 
+#include <limits.h>
+
 #include "check.h"
 
 static MoTechControllerProfile resolve(unsigned vendor, unsigned product, int type) {
@@ -119,6 +121,29 @@ static void test_resolve_refuses(void) {
     CHECK_EQ(profile.family, MOTECH_PROMPT_FAMILY_COUNT);
 }
 
+/* Ids at the ends of their range, or with a known id in their low bits, fall back to the type. */
+static void test_hostile_identities(void) {
+    CHECK_EQ(resolve(UINT_MAX, UINT_MAX, MOTECH_PAD_UNKNOWN).family, MOTECH_PROMPT_GENERIC);
+    CHECK_EQ(resolve(0x1057eu, 0x2009, MOTECH_PAD_UNKNOWN).family, MOTECH_PROMPT_GENERIC);
+    CHECK_EQ(resolve(0x057e, 0x12009u, MOTECH_PAD_UNKNOWN).family, MOTECH_PROMPT_GENERIC);
+    CHECK_EQ(resolve(0, 0x2009, MOTECH_PAD_PS4).family, MOTECH_PROMPT_PLAYSTATION);
+    CHECK_EQ(resolve(0x289b, UINT_MAX, MOTECH_PAD_UNKNOWN).family, MOTECH_PROMPT_CLASSIC);
+    MoTechControllerProfile profile = {.family = MOTECH_PROMPT_FAMILY_COUNT};
+    CHECK_EQ(motech_controller_resolve(0x057e, 0x2009, INT_MIN, &profile), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_controller_resolve(0x057e, 0x2009, INT_MAX, &profile), MOTECH_ERR_INVALID);
+    CHECK_EQ(profile.family, MOTECH_PROMPT_FAMILY_COUNT);
+}
+
+/* Every pad type without a known identity takes a controller of that pad type. */
+static void test_every_pad_type(void) {
+    for (int type = MOTECH_PAD_UNKNOWN; type < MOTECH_PAD_TYPE_COUNT; ++type) {
+        const MoTechControllerProfile got = resolve(0, 0, type);
+        MoTechPromptFamily family = MOTECH_PROMPT_FAMILY_COUNT;
+        CHECK_EQ(motech_prompt_detect(type, 0, 0, got.east_label_a, &family), MOTECH_OK);
+        CHECK_EQ(got.family, family);
+    }
+}
+
 /* The physical A of a Switch Pro is east. A host on labels reports it as south. */
 static void test_switch_pro_east_confirms_once(void) {
     const MoTechControllerProfile pro = resolve(0x057e, 0x2009, MOTECH_PAD_NINTENDO_PRO);
@@ -161,6 +186,10 @@ static void test_confirm_refuses(void) {
     CHECK_EQ(motech_controller_resolve_confirm(&pro, labelled, face, &meaning), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_controller_resolve_confirm(&pro, labelled, MOTECH_SEAT_FACE_EAST, nullptr),
              MOTECH_ERR_INVALID);
+    MoTechControllerProfile broken = pro;
+    memset(&broken.confirm_layout, 0x7f, sizeof broken.confirm_layout);
+    CHECK_EQ(motech_controller_resolve_confirm(&broken, labelled, MOTECH_SEAT_FACE_EAST, &meaning),
+             MOTECH_ERR_INVALID);
     CHECK_EQ(meaning, MOTECH_SEAT_ACTION);
 }
 
@@ -172,6 +201,8 @@ int main(void) {
     test_type_fallback();
     test_find();
     test_resolve_refuses();
+    test_hostile_identities();
+    test_every_pad_type();
     test_switch_pro_east_confirms_once();
     test_south_pads_never_swap();
     test_confirm_refuses();

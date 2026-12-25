@@ -148,8 +148,8 @@ static void one_frame(const MoTechProfilerApi *api) {
     pass(300000, 300000);
     free(dropped);
     api->zone_end(api->self, &STEP);
-    kept = realloc(kept, 500);
-    free(kept);
+    void *shrunk = realloc(kept, 500);
+    free(shrunk);
     pass(150000, 100000);
     api->count(api->self, MOTECH_PROFILE_DRAWS, 3);
     api->count(api->self, MOTECH_PROFILE_VERTICES, 36);
@@ -367,13 +367,144 @@ static void test_lost(void) {
     free(metrics);
 }
 
-#if MOTECH_PROFILE
-
-/** The macros of the engine reach the plugin through the seam. */
-static void test_seam(void) {
+/** A mark without a site is dropped and never breaks the zones around it. */
+static void test_null_marks(void) {
     char folder[2048];
     MoTechProfiler *run = nullptr;
     MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    CHECK(motech_profiler_close(nullptr) == MOTECH_ERR_INVALID);
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    const MoTechProfilerApi *api = motech_profiler_api(run);
+    api->zone_begin(api->self, &TICK);
+    api->zone_begin(api->self, nullptr);
+    api->arena(api->self, nullptr, 1, 2);
+    free(malloc(8));
+    pass(10, 10);
+    api->zone_end(api->self, nullptr);
+    api->zone_end(api->self, &TICK);
+    CHECK(motech_profiler_close(run) == MOTECH_OK);
+    char *metrics = read_file(folder, "metrics.txt");
+    CHECK_ONCE(metrics, "motech_zone_seconds_sum{zone=\"Tick Run\",owner=\"game\",site=\"a.c:1\"} "
+                        "0.000000010\n");
+    CHECK_ONCE(metrics, "motech_heap_allocated_bytes_total{owner=\"game\"} 8\n");
+    free(metrics);
+}
+
+/** reallocarray is an allocator call, so the audit follows it and a refused size changes nothing.
+ */
+static void test_reallocarray(void) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    const MoTechProfilerApi *api = motech_profiler_api(run);
+    /* a call that the compiler cannot see through, so it may not judge what a refusal keeps */
+    void *(*volatile resize)(void *, size_t, size_t) = reallocarray;
+    api->zone_begin(api->self, &STEP);
+    void *block = resize(nullptr, 4, 8);
+    block = resize(block, 8, 8);
+    CHECK(block != nullptr);
+    CHECK(resize(block, SIZE_MAX, 2) == nullptr);
+    free(block);
+    api->zone_end(api->self, &STEP);
+    CHECK(motech_profiler_close(run) == MOTECH_OK);
+    char *metrics = read_file(folder, "metrics.txt");
+    CHECK_ONCE(metrics, "motech_heap_allocated_bytes_total{owner=\"physics\"} 96\n");
+    CHECK_ONCE(metrics, "motech_heap_live_bytes{owner=\"physics\"} 0\n");
+    CHECK_ONCE(metrics, "motech_heap_foreign_frees_total 0\n");
+    CHECK_ONCE(metrics, "motech_heap_reused_total 0\n");
+    free(metrics);
+}
+
+/** One frame of a length, for the cadence test. */
+static void frame_of(const MoTechProfilerApi *api, uint64_t ns) {
+    pass(ns, 0);
+    api->frame_end(api->self);
+}
+
+/** Frames of no time, of 37 Hz, of 984 Hz and of the longest time stay exact. */
+static void test_cadences(void) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    config.verbosity = MOTECH_PROFILER_BASIC;
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    const MoTechProfilerApi *api = motech_profiler_api(run);
+    frame_of(api, 0);
+    frame_of(api, 27027027);
+    frame_of(api, 1016260);
+    api->gpu_time(api->self, UINT64_MAX);
+    frame_of(api, UINT64_MAX);
+    CHECK(motech_profiler_close(run) == MOTECH_OK);
+    char *lines = read_file(folder, "spans.jsonl");
+    CHECK_ONCE(lines, "\"DurationNanoseconds\":0,\"WorkNanoseconds\":0,");
+    CHECK_ONCE(lines, "\"DurationNanoseconds\":27027027,\"WorkNanoseconds\":27027027,");
+    CHECK_ONCE(lines, "\"DurationNanoseconds\":1016260,\"WorkNanoseconds\":1016260,");
+    CHECK_ONCE(lines, "\"DurationNanoseconds\":18446744073709551615,");
+    CHECK_ONCE(lines, "\"GpuNanoseconds\":18446744073709551615,");
+    free(lines);
+}
+
+/* The bounds of the plugin, so each table overflows by a known count. */
+static MoTechProfileSite g_many_sites[MP_SITES + 1];
+static const char g_many_stacks[MP_STACKS + 1];
+
+/** Zones past the depth of a stack are counted as lost and their ends stay paired. */
+static void test_full_depth(void) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    config.verbosity = MOTECH_PROFILER_BASIC;
+    config.spans = 2 * MP_DEPTH;
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    const MoTechProfilerApi *api = motech_profiler_api(run);
+    for (int i = 0; i < MP_DEPTH + 3; i++) {
+        api->zone_begin(api->self, &STEP);
+    }
+    for (int i = 0; i < MP_DEPTH + 3; i++) {
+        api->zone_end(api->self, &STEP);
+    }
+    CHECK(motech_profiler_close(run) == MOTECH_ERR_FULL);
+    char *metrics = read_file(folder, "metrics.txt");
+    CHECK_ONCE(metrics, "motech_zone_seconds_count{zone=\"World Step\",owner=\"physics\","
+                        "site=\"a.c:2\"} 1024\n");
+    CHECK_ONCE(metrics, "motech_profiler_lost_total 3\n");
+    free(metrics);
+}
+
+/** A zone and a stack without room are counted as lost. */
+static void test_full_tables(void) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    config.verbosity = MOTECH_PROFILER_BASIC;
+    config.spans = 2 * MP_SITES;
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    const MoTechProfilerApi *api = motech_profiler_api(run);
+    for (int i = 0; i <= MP_SITES; i++) {
+        g_many_sites[i] = (MoTechProfileSite){"Many Zones",        "src/a.c", (uint32_t)i + 1, 0,
+                                              MOTECH_PROFILE_WALL, 0};
+        api->zone_begin(api->self, &g_many_sites[i]);
+        api->zone_end(api->self, &g_many_sites[i]);
+    }
+    for (int i = 0; i <= MP_STACKS; i++) {
+        api->stack(api->self, &g_many_stacks[i]);
+    }
+    api->stack(api->self, nullptr);
+    CHECK(motech_profiler_close(run) == MOTECH_ERR_FULL);
+    char *metrics = read_file(folder, "metrics.txt");
+    CHECK_ONCE(metrics, "motech_profiler_lost_total 2\n");
+    free(metrics);
+}
+
+#if MOTECH_PROFILE
+
+/** The macros of the engine reach the plugin through the seam, also while functions are timed. */
+static void test_seam(const char *map) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    config.function_map = map;
     CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
     CHECK(motech_profile_bind(motech_profiler_api(run)) == MOTECH_OK);
     CHECK(motech_profile_bind(motech_profiler_api(run)) == MOTECH_ERR_EXISTS);
@@ -433,6 +564,27 @@ static void test_running_function(const char *map) {
     free(lines);
 }
 
+/** A function map that is cut, has no name or names no function of this build is refused. */
+static void test_bad_maps(void) {
+    static const char *const MAPS[] = {"", "- { id: 0, function-name: a }\n",
+                                       "- { id: x, function-name: a }\n", "- { id: 1 }\n",
+                                       "- { id: 999999999999999999999, function-name: a }\n"};
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    char path[4096];
+    (void)snprintf(path, sizeof path, "%s/bad.map", folder);
+    config.function_map = path;
+    for (size_t i = 0; i < sizeof MAPS / sizeof MAPS[0]; i++) {
+        FILE *file = fopen(path, "w");
+        CHECK(file != nullptr && fputs(MAPS[i], file) >= 0 && fclose(file) == 0);
+        CHECK(motech_profiler_create(&config, &run) == MOTECH_ERR_FORMAT);
+    }
+    config.function_map = folder;
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_ERR_IO);
+    CHECK(!file_exists(folder, "spans.jsonl") && !file_exists(folder, "metrics.txt"));
+}
+
 static void test_functions(const char *map) {
     char folder[2048];
     MoTechProfiler *run = nullptr;
@@ -471,10 +623,16 @@ int main(int argc, char **argv) {
     test_stopped_thread();
     test_threads();
     test_lost();
+    test_reallocarray();
+    test_cadences();
+    test_full_depth();
+    test_full_tables();
 #if MOTECH_PROFILE
-    test_seam();
+    test_seam(argv[2]); /* null without XRay, where argv ends here */
 #endif
+    test_null_marks(); /* last of the plain tests, since a broken mark stops the program */
 #if MOTECH_PROFILER_XRAY
+    test_bad_maps();
     test_functions(argv[2]);
     test_running_function(argv[2]);
 #endif

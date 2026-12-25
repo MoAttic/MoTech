@@ -1,5 +1,7 @@
 #include "internal.h"
 
+#include <errno.h>
+#include <stdckdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,6 +25,7 @@ extern void *__wrap_realloc(void *block, size_t bytes);
 extern void *__wrap_aligned_alloc(size_t alignment, size_t bytes);
 extern int __wrap_posix_memalign(void **out, size_t alignment, size_t bytes);
 extern void __wrap_free(void *block);
+extern void *__wrap_reallocarray(void *block, size_t count, size_t bytes);
 
 enum { SHARDS = 64 };
 constexpr uint64_t HASH = 0x9e3779b97f4a7c15u;
@@ -241,6 +244,16 @@ void *__wrap_realloc(void *old, size_t bytes) {
         restore(&row);
     }
     return block;
+}
+
+/* The C library resizes inside itself, past the wrapper of realloc, so this one goes through it. */
+void *__wrap_reallocarray(void *block, size_t count, size_t bytes) {
+    size_t total = 0;
+    if (ckd_mul(&total, count, bytes)) {
+        errno = ENOMEM;
+        return nullptr;
+    }
+    return __wrap_realloc(block, total);
 }
 
 void *__wrap_aligned_alloc(size_t alignment, size_t bytes) {
