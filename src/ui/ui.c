@@ -146,19 +146,19 @@ void motech_ui_transition_start(MoTechUiTransition *t, float from, float to, flo
     t->from = from;
     t->to = to;
     t->duration = duration;
-    t->elapsed = 0.0f;
+    t->elapsed = 0.0;
 }
 
 void motech_ui_transition_advance(MoTechUiTransition *t, double dt) {
     if (!(dt > 0.0) || motech_ui_transition_done(t)) {
         return;
     }
-    double e = (double)t->elapsed + dt;
-    t->elapsed = e >= (double)t->duration ? t->duration : (float)e;
+    double e = t->elapsed + dt;
+    t->elapsed = e >= (double)t->duration ? (double)t->duration : e;
 }
 
 bool motech_ui_transition_done(const MoTechUiTransition *t) {
-    return !(t->duration > 0.0f) || t->elapsed >= t->duration;
+    return !(t->duration > 0.0f) || t->elapsed >= (double)t->duration;
 }
 
 float motech_ui_transition_value(const MoTechUiTransition *t) {
@@ -166,11 +166,15 @@ float motech_ui_transition_value(const MoTechUiTransition *t) {
         return t->to;
     }
     /* an infinite start leaves no way to take a part of, so it holds until the end */
-    if (!(t->elapsed > 0.0f) || isinf(t->from)) {
+    if (isinf(t->from)) {
         return t->from;
     }
-    double x = (double)t->elapsed / (double)t->duration;
+    double x = t->elapsed / (double)t->duration;
     double eased = x * x * (SMOOTHSTEP_SLOPE_RATIO - 2.0 * x);
+    /* no part yet, as at the start or with an endless duration, never takes 0 of an endless way */
+    if (!(eased > 0.0)) {
+        return t->from;
+    }
     /* in double, since the way between two floats may not fit a float */
     return (float)((double)t->from + ((double)t->to - (double)t->from) * eased);
 }

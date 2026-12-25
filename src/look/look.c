@@ -24,8 +24,17 @@ static double clamp_alpha(double alpha) {
 }
 
 /**
- * True when every sum of three angles of the latch stays a finite double.
- * @behavior Adds their sizes, so no order and no sign of the later sums can leave the range.
+ * Holds a sum of angles inside the range of a double.
+ * @behavior Returns the largest double of the same sign for an infinite sum.
+ * @invariant Pure: sum_fits adds in one order, and another order can round past that range.
+ */
+static double held(double angle) {
+    return fmax(-DBL_MAX, fmin(angle, DBL_MAX));
+}
+
+/**
+ * True when the sizes of three angles of the latch add up to a finite double.
+ * @behavior Adds their sizes, so the signs of the later sums do not matter.
  * @invariant Pure: a NaN or an infinite angle gives false.
  */
 static bool sum_fits(double carry, double shown, double pending) {
@@ -56,8 +65,8 @@ bool motech_look_take(MoTechLook *look, MoTechLookOffset *out) {
         return false;
     }
     *out = look->pending;
-    look->shown.yaw += look->pending.yaw;
-    look->shown.pitch += look->pending.pitch;
+    look->shown.yaw = held(look->shown.yaw + look->pending.yaw);
+    look->shown.pitch = held(look->shown.pitch + look->pending.pitch);
     look->pending = (MoTechLookOffset){0};
     return out->yaw != 0.0 || out->pitch != 0.0;
 }
@@ -70,8 +79,8 @@ int motech_look_picture(MoTechLook *look, double alpha, MoTechLookOffset *out) {
     MoTechLookOffset moved;
     (void)motech_look_take(look, &moved);
     look->last_alpha = alpha;
-    *out = (MoTechLookOffset){look->shown.yaw + look->carry.yaw * (1.0 - alpha),
-                              look->shown.pitch + look->carry.pitch * (1.0 - alpha)};
+    *out = (MoTechLookOffset){held(look->shown.yaw + look->carry.yaw * (1.0 - alpha)),
+                              held(look->shown.pitch + look->carry.pitch * (1.0 - alpha))};
     return MOTECH_OK;
 }
 
@@ -80,10 +89,10 @@ void motech_look_tick(MoTechLook *look) {
         return;
     }
     const double keep = 1.0 - look->last_alpha;
-    const MoTechLookOffset last = {look->shown.yaw + look->carry.yaw * keep,
-                                   look->shown.pitch + look->carry.pitch * keep};
-    *look = (MoTechLook){0};
-    look->carry = last;
+    const MoTechLookOffset last = {held(look->shown.yaw + look->carry.yaw * keep),
+                                   held(look->shown.pitch + look->carry.pitch * keep)};
+    /* at alpha 1 nothing is left of this carry, so a second tick without a picture drops it */
+    *look = (MoTechLook){.carry = last, .last_alpha = 1.0};
 }
 
 MoTechCaptureDecision motech_look_capture_decide(const MoTechCaptureInput *in) {

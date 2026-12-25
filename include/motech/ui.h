@@ -106,10 +106,12 @@ float motech_ui_smooth(float current, float target, float rate, double dt);
 /**
  * A timed transition.
  * @behavior Holds the start value, the end value, the duration and the elapsed time.
- * @invariant The value is eased from the elapsed time and the duration.
+ * @invariant The value is eased from the elapsed time and the duration. The elapsed time is kept
+ * in double, so a transition of many hours neither drifts nor stalls at any refresh rate.
  */
 typedef struct MoTechUiTransition {
-    float from, to, duration, elapsed;
+    float from, to, duration;
+    double elapsed;
 } MoTechUiTransition;
 
 /**

@@ -37,8 +37,8 @@ typedef struct MoTechLookOffset {
  * @behavior Holds the pending offset that no picture has shown and the shown offset that pictures
  * have. It also holds the carry the last picture showed above the pose of the tick, and the alpha
  * of the latest picture.
- * @invariant A zeroed value is a valid empty latch. The caller owns the threading and nothing here
- * locks.
+ * @invariant A zeroed value is a valid empty latch. The last alpha is 1 from a tick to the next
+ * picture. The caller owns the threading and nothing here locks.
  */
 typedef struct MoTechLook {
     MoTechLookOffset pending;
@@ -106,7 +106,8 @@ int motech_look_picture(MoTechLook *look, double alpha, MoTechLookOffset *out);
  * The game tick read the mouse.
  * @behavior Keeps the offset the last picture showed as the carry for the pictures after the tick
  * and clears pending and shown.
- * @invariant The camera does not move at the tick. A null latch is ignored.
+ * @invariant The camera does not move at the tick. A tick with no picture since the last one keeps
+ * only what was taken since, never the older carry. A null latch is ignored.
  */
 void motech_look_tick(MoTechLook *look);
 

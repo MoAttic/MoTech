@@ -209,10 +209,72 @@ static void test_overflow(void) {
     CHECK_EQ(look.pending.pitch, 0.0);
 }
 
+/* A picture rate below the tick rate runs several ticks between two pictures. The carry of the
+ * older picture is already in the pose of those ticks and must not come back. */
+static void test_ticks_without_picture(void) {
+    const int ticks_per_slow_picture = (int)(WEIRD_HZ_HIGH / WEIRD_HZ_LOW);
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
+        const double dt = 1.0 / rates[r];
+        const MoTechLookTune tune = {dt, dt, false};
+        MoTechLook look = {0};
+        MoTechLookOffset out;
+        CHECK_EQ(motech_look_add(&look, &tune, 1.0, -1.0), MOTECH_OK);
+        CHECK_EQ(motech_look_picture(&look, 0.5, &out), MOTECH_OK);
+        for (int tick = 0; tick < ticks_per_slow_picture; tick++) {
+            CHECK_EQ(motech_look_add(&look, &tune, 1.0, -1.0), MOTECH_OK);
+            motech_look_tick(&look);
+        }
+        CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
+        CHECK_EQ(out.yaw, 0.0);
+        CHECK_EQ(out.pitch, 0.0);
+
+        /* what a caller took and showed since the last tick is still carried */
+        motech_look_tick(&look);
+        CHECK_EQ(motech_look_add(&look, &tune, 1.0, -1.0), MOTECH_OK);
+        CHECK(motech_look_take(&look, &out));
+        motech_look_tick(&look);
+        CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
+        CHECK_EQ(out.yaw, dt);
+        CHECK_EQ(out.pitch, -dt);
+    }
+}
+
+/* Three angles whose sizes add up to a finite double in one order and to infinity in another. */
+static void test_rounding_overflow(void) {
+    constexpr double CARRIED = 0x1p1023;
+    constexpr double SHOWN = 0x1p1022 + 0x1p970;
+    constexpr double PENDING = 0x1p1022 - 0x1p971;
+    const MoTechLookTune tune = {1.0, 1.0, false};
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    static const double signs[] = {1.0, -1.0};
+    for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
+        for (size_t s = 0; s < sizeof signs / sizeof signs[0]; s++) {
+            const double sign = signs[s];
+            MoTechLook look = {0};
+            MoTechLookOffset out;
+            CHECK_EQ(motech_look_add(&look, &tune, sign * CARRIED, 0.0), MOTECH_OK);
+            CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
+            motech_look_tick(&look);
+            CHECK_EQ(motech_look_add(&look, &tune, sign * SHOWN, 0.0), MOTECH_OK);
+            CHECK(motech_look_take(&look, &out));
+            CHECK_EQ(motech_look_add(&look, &tune, sign * PENDING, 0.0), MOTECH_OK);
+            CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
+            CHECK_EQ(out.yaw, sign * DBL_MAX);
+            CHECK_EQ(motech_look_picture(&look, 1.0 / rates[r], &out), MOTECH_OK);
+            CHECK(isfinite(out.yaw));
+            motech_look_tick(&look);
+            CHECK(latch_finite(&look));
+        }
+    }
+}
+
 int main(void) {
     test_begin();
     test_large_counts();
     test_overflow();
+    test_rounding_overflow();
+    test_ticks_without_picture();
     test_rates();
     test_weird_rates();
     test_add_and_take();

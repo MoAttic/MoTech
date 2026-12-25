@@ -412,6 +412,56 @@ static void test_infinite_transition(void) {
     }
 }
 
+/* Ten hours pass 32768 seconds, where a float elapsed time stops moving at 984 Hz and drifts at
+ * 37 Hz. One long step reaches that range, since every frame of it would pass the test budget. */
+static void test_long_transition(void) {
+    constexpr int LONG_SECONDS = 36000;
+    constexpr int LATE_SECONDS = 33000;
+    constexpr int FRAMED_SECONDS = 60;
+    static const int rates[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
+    for (size_t i = 0; i < sizeof rates / sizeof rates[0]; i++) {
+        const double dt = 1.0 / (double)rates[i];
+        const int frames = FRAMED_SECONDS * rates[i];
+        MoTechUiTransition t;
+        motech_ui_transition_start(&t, 0.0f, 1.0f, (float)LONG_SECONDS);
+        motech_ui_transition_advance(&t, (double)LATE_SECONDS);
+        for (int f = 0; f < frames; f++) {
+            motech_ui_transition_advance(&t, dt);
+        }
+        const double x = (double)(LATE_SECONDS + FRAMED_SECONDS) / (double)LONG_SECONDS;
+        CHECK_NEAR(motech_ui_transition_value(&t), x * x * (3.0 - 2.0 * x), 1e-6);
+
+        /* the last minute in frames ends on time, within one frame of rounding */
+        motech_ui_transition_advance(&t,
+                                     (double)(LONG_SECONDS - LATE_SECONDS - 2 * FRAMED_SECONDS));
+        for (int f = 1; f < frames; f++) {
+            motech_ui_transition_advance(&t, dt);
+        }
+        CHECK(!motech_ui_transition_done(&t));
+        motech_ui_transition_advance(&t, dt);
+        motech_ui_transition_advance(&t, dt);
+        CHECK(motech_ui_transition_done(&t));
+        CHECK_EQ(motech_ui_transition_value(&t), 1.0f);
+    }
+}
+
+/* A transition that never ends stays at its start, even on the way to infinity. */
+static void test_endless_transition(void) {
+    static const int rates[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
+    for (size_t i = 0; i < sizeof rates / sizeof rates[0]; i++) {
+        const double dt = 1.0 / (double)rates[i];
+        MoTechUiTransition t;
+        motech_ui_transition_start(&t, 3.0f, INFINITY, INFINITY);
+        motech_ui_transition_advance(&t, dt);
+        CHECK(!motech_ui_transition_done(&t));
+        CHECK_EQ(motech_ui_transition_value(&t), 3.0f);
+        /* a first step too small to ease reads as the start too */
+        motech_ui_transition_start(&t, 3.0f, INFINITY, 1.0f);
+        motech_ui_transition_advance(&t, DBL_MIN);
+        CHECK_EQ(motech_ui_transition_value(&t), 3.0f);
+    }
+}
+
 /* The right and bottom corners take their offsets inward on any surface. */
 static void test_anchor_offsets(void) {
     for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
@@ -455,6 +505,8 @@ int main(void) {
     test_adversarial_slices();
     test_hostile_origins();
     test_infinite_transition();
+    test_long_transition();
+    test_endless_transition();
     test_anchor_offsets();
     test_adversarial_layout();
     test_adversarial_timing();
