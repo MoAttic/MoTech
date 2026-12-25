@@ -72,7 +72,7 @@ static_assert(sizeof(MoTechMoveCmd) == MOTECH_MOVE_CMD_BYTES, "a move command is
 /**
  * Writes a move command in its canonical form.
  * @behavior Writes 32 bytes: the members in declaration order, each little endian.
- * @invariant Equal commands give equal bytes on every platform. Neither argument may be null.
+ * @invariant Equal commands give equal bytes on every platform. A null argument writes nothing.
  */
 void motech_move_cmd_write(const MoTechMoveCmd *cmd, uint8_t bytes[MOTECH_MOVE_CMD_BYTES]);
 /**
@@ -88,13 +88,14 @@ void motech_move_cmd_write(const MoTechMoveCmd *cmd, uint8_t bytes[MOTECH_MOVE_C
  * @behavior Copies buttons, axes, angles and title bytes of `last` and sets the tick. The impulse,
  * the shot flag and the shot fraction become 0, so a repeat never fires or switches twice.
  * @invariant The host and a guessing peer build the same bytes from the same last command. A null
- * `last` gives a neutral command. `out` must not be null.
+ * `last` gives a neutral command. A null `out` writes nothing.
  */
 void motech_move_cmd_repeat(const MoTechMoveCmd *last, uint64_t tick, MoTechMoveCmd *out);
 /**
  * Widens a tick number of the wire.
  * @behavior Returns the 64 bit tick nearest to `reference` whose low 32 bits are `wire`.
- * @invariant The result is exact while both ticks are less than 2^31 apart. It never goes below 0.
+ * @invariant The result is exact while both ticks are less than 2^31 apart. It never wraps below 0
+ * or past the last 64 bit tick.
  */
 [[nodiscard]] uint64_t motech_tick_expand(uint64_t reference, uint32_t wire);
 /**
@@ -102,8 +103,9 @@ void motech_move_cmd_repeat(const MoTechMoveCmd *last, uint64_t tick, MoTechMove
  * @behavior Takes the view time at the end of the sampling interval of `newest_tick`. It moves that
  * back by the ticks between the command and `newest_tick`, then by the part of the interval that
  * followed the shot.
- * @invariant Returns MOTECH_ERR_INVALID on a null argument, on a command without MOTECH_MOVE_SHOT
- * and on a command newer than `newest_tick`. The result is clamped at tick 0.
+ * @invariant Returns MOTECH_ERR_INVALID on a null argument, on a command without MOTECH_MOVE_SHOT,
+ * on a view fraction at or above MOTECH_TICK_FRACTIONS and on a command newer than `newest_tick`.
+ * The result is clamped at tick 0.
  */
 [[nodiscard]] int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
                                         uint64_t newest_tick, MoTechTickTime *out);
@@ -239,7 +241,8 @@ typedef struct MoTechReplayTrack {
  * Builds the REPLAY_DEMO controller of a track.
  * @behavior Writes a controller that feeds the commands of the track by tick.
  * @invariant A tick outside the track gives MOTECH_ERR_NOT_FOUND and a stored command whose tick
- * disagrees with its place gives MOTECH_ERR_FORMAT. A null argument returns MOTECH_ERR_INVALID.
+ * disagrees with its place gives MOTECH_ERR_FORMAT. A null argument, null bytes with a count and a
+ * count whose bytes do not fit in size_t return MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_replay_controller(const MoTechReplayTrack *track, MoTechController *out);
 

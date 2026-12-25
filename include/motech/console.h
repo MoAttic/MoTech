@@ -23,6 +23,8 @@ typedef int (*MoTechConsoleReadFn)(void *user, const char *path, char **text);
 constexpr size_t MOTECH_CONSOLE_LOG_LINES = 256;
 constexpr size_t MOTECH_CONSOLE_HISTORY_LINES = 64;
 constexpr size_t MOTECH_CONSOLE_LINE_MAX = 256;
+/* The most scripts that exec reads in one top level run, nested and sibling ones together. */
+constexpr size_t MOTECH_CONSOLE_EXEC_MAX = 64;
 /* Default toggle key: keyboard code 0x60 (the backtick). */
 constexpr uint32_t MOTECH_CONSOLE_TOGGLE_CODE = 0x60;
 
@@ -61,7 +63,8 @@ void motech_console_set_output(MoTechConsole *console, MoTechConsoleOutputFn fn,
 void motech_console_set_reader(MoTechConsole *console, MoTechConsoleReadFn fn, void *user);
 /**
  * Prints a line: it lands in the log ring and goes to the output sink.
- * @behavior Records the line and forwards it to the sink.
+ * @behavior Records the line and forwards it to the sink. The text may be one of the console's own
+ * log lines.
  * @invariant The log keeps at most MOTECH_CONSOLE_LOG_LINES lines.
  */
 void motech_console_print(MoTechConsole *console, const char *text);
@@ -133,7 +136,9 @@ bool motech_console_is_complete(const MoTechConsole *console);
 /**
  * Runs every statement.
  * @behavior Returns the first failure status, or MOTECH_OK.
- * @invariant Statements run in order.
+ * @invariant Statements run in order. exec nests at most 8 deep and one top level call reads at
+ * most MOTECH_CONSOLE_EXEC_MAX scripts. A refused exec prints why and the statements after it
+ * still run.
  */
 int motech_console_exec(MoTechConsole *console, const char *line);
 

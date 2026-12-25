@@ -52,6 +52,8 @@ struct MoTechConsole {
     size_t line_len;
     bool open;
     int exec_depth;
+    size_t run_depth;  /* nested calls of motech_console_exec */
+    size_t exec_count; /* scripts read since the outermost of those calls began */
     MoTechInputSource toggle;
 };
 
@@ -428,6 +430,10 @@ int motech_console_exec(MoTechConsole *c, const char *line) {
     if (!buf) {
         return MOTECH_ERR_NOMEM;
     }
+    if (c->run_depth == 0) {
+        c->exec_count = 0; /* a new top level run has the whole budget */
+    }
+    c->run_depth++;
     int first_error = MOTECH_OK;
     char *p = buf;
     while (*p) {
@@ -436,6 +442,7 @@ int motech_console_exec(MoTechConsole *c, const char *line) {
         int rc = words.argc > 0 ? run_statement(c, &words) : MOTECH_OK;
         first_error = first_error == MOTECH_OK ? rc : first_error;
     }
+    c->run_depth--;
     free(buf);
     return first_error;
 }
@@ -523,7 +530,7 @@ static void cmd_toggle(MoTechConsole *con, [[maybe_unused]] void *user, int argc
     }
 }
 
-/** Reads a script through the reader and runs it, to a bounded nesting depth. */
+/** Reads a script through the reader and runs it, to a bounded nesting depth and total count. */
 static void cmd_exec(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
                      const char *const *argv) {
     if (argc != 2) {
@@ -534,11 +541,17 @@ static void cmd_exec(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
         motech_console_print(con, "exec: no script reader");
         return;
     }
+    /* the depth limit alone lets a script that runs itself twice or more grow without end */
+    if (con->exec_count >= MOTECH_CONSOLE_EXEC_MAX) {
+        motech_console_print(con, "exec: too many scripts in one run");
+        return;
+    }
     if (con->exec_depth >= MAX_EXEC_DEPTH) {
         motech_console_print(con, "exec: nested too deep");
         return;
     }
     char *text = nullptr;
+    con->exec_count++;
     int rc = con->reader(con->reader_user, argv[1], &text);
     if (rc != MOTECH_OK || !text) {
         char msg[REPLY_BYTES];

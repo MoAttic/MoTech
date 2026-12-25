@@ -27,12 +27,12 @@ Quake 3 style config persistence: archived cvars and key binds as a console scri
 - `motech_config_bind_count`: Returns the number of bound keys.
 - `motech_config_key_parse`: Fills the input source of the key name or refuses the name.
 - `motech_config_key_format`: Writes the lowercase name of the source and returns true, or writes "" and false.
-- `motech_config_handle_input`: Consumes the press and the release of a bound key and runs its command.
+- `motech_config_handle_input`: Consumes the press and the release of a bound key and runs its command. A value that is not a number is consumed and runs nothing.
 - `motech_config_render`: Renders every archived cvar and every bind as a console script.
 - `motech_config_save`: Saves the config text under the path, which MUST pass motech_config_path_valid and end in ".cfg". The default writer also refuses a path that crosses a symbolic link.
 - `motech_config_load_text`: Executes every statement of the text on the console.
 - `motech_config_read_file`: Returns the text of the file.
-- `motech_config_path_valid`: Returns true for a relative path without "..", at most 200 bytes.
+- `motech_config_path_valid`: Returns true for a relative path of at most 200 bytes with no "..", backslash, drive letter or control byte.
 
 ---
 

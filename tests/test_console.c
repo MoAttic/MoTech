@@ -42,6 +42,31 @@ static int script_reader([[maybe_unused]] void *user, const char *path, char **t
     return *text ? MOTECH_OK : MOTECH_ERR_NOMEM;
 }
 
+/* Every script runs itself three times, which the depth limit alone lets grow to thousands. */
+static int fan_reader(void *user, const char *path, char **text) {
+    (void)path;
+    (*(size_t *)user)++;
+    *text = strdup("exec fan; exec fan; exec fan");
+    return *text ? MOTECH_OK : MOTECH_ERR_NOMEM;
+}
+
+static void test_exec_budget(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    size_t reads = 0;
+    motech_console_set_reader(con, fan_reader, &reads);
+    CHECK_EQ(motech_console_exec(con, "exec fan; set after 1"), MOTECH_OK);
+    CHECK_EQ(reads, MOTECH_CONSOLE_EXEC_MAX);
+    CHECK(motech_cvar_find(cvars, "after") != nullptr);
+    CHECK_STR(motech_console_log_line(con, motech_console_log_count(con) - 1),
+              "exec: too many scripts in one run");
+    /* the next top level run has the whole budget again */
+    CHECK_EQ(motech_console_exec(con, "exec fan"), MOTECH_OK);
+    CHECK_EQ(reads, 2 * MOTECH_CONSOLE_EXEC_MAX);
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
 /* The line editor works on whole UTF-8 characters, and a NaN key value presses nothing. */
 static void test_editor_edges(void) {
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
@@ -143,6 +168,7 @@ int main(void) {
     test_full_line();
     test_print_own_log_line();
     test_hostile_scripts();
+    test_exec_budget();
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
     MoTechConsole *con = motech_console_create(cvars);
     CHECK(con != nullptr);

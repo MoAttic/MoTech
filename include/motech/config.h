@@ -28,9 +28,10 @@
  *   bind <key> [command...]  binds a key, or prints its bind
  *   unbind <key>        drops one bind
  *   unbindall           drops every bind
- *   seta <name> <value> sets a cvar and, when it is new, archives it
+ *   seta <name> <value> sets a cvar and archives it, creating it when it is new.
+ *                       A refused value does not archive it
  * Loading is the built in console command exec, so a config is also an ordinary
- * script. Command paths must be relative and must not contain "..".
+ * script. Command paths follow motech_config_path_valid.
  *
  * Key names are lowercase: a single letter, digit or symbol, or space, enter,
  * tab, escape, backspace, delete, up, down, left, right, f1 to f12, lshift,
@@ -129,7 +130,8 @@ bool motech_config_key_format(MoTechInputSource source, char out[16]);
 /**
  * Runs the command of a bound button. Returns true when the event is consumed:
  * the press and the release of a bound key, so the game never sees half a pair.
- * @behavior Consumes the press and the release of a bound key and runs its command.
+ * @behavior Consumes the press and the release of a bound key and runs its command. A value that
+ * is not a number is consumed and runs nothing.
  * @invariant The game never sees half of a press and release pair.
  */
 bool motech_config_handle_input(MoTechConfig *config, const MoTechInputEvent *event);
@@ -144,8 +146,8 @@ int motech_config_render(const MoTechConfig *config, char **text);
  * Renders and stores it through the writer.
  * @behavior Saves the config text under the path, which MUST pass motech_config_path_valid and end
  * in ".cfg". The default writer also refuses a path that crosses a symbolic link.
- * @invariant A path that fails these rules is refused with MOTECH_ERR_INVALID and no file is
- * written.
+ * @invariant A path that fails these rules is refused with MOTECH_ERR_INVALID and a text over
+ * 1 MiB, the most that can be read back, with MOTECH_ERR_FULL. A refusal writes no file.
  */
 int motech_config_save(MoTechConfig *config, const char *path);
 /**
@@ -163,7 +165,8 @@ int motech_config_read_file(const MoTechConfig *config, const char *path, char *
 
 /**
  * Checks a config path.
- * @behavior Returns true for a relative path without "..", at most 200 bytes.
+ * @behavior Returns true for a relative path of at most 200 bytes with no "..", backslash, drive
+ * letter or control byte.
  * @invariant The check reads the text only and touches no file.
  */
 bool motech_config_path_valid(const char *path);

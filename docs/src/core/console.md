@@ -19,7 +19,7 @@ The command console: dispatcher, log ring, history, line editor and input captur
 - `motech_console_destroy`: Frees the console, its log and its history.
 - `motech_console_set_output`: Sends every printed line to the callback.
 - `motech_console_set_reader`: Lets the exec command load scripts through the callback.
-- `motech_console_print`: Records the line and forwards it to the sink.
+- `motech_console_print`: Records the line and forwards it to the sink. The text may be one of the console's own log lines.
 - `motech_console_log`: Records the line without calling the sink.
 - `motech_console_register`: Adds the command with its callback and help text.
 - `motech_console_mark_simulation`: Makes every later run of the command ask the deferral first.

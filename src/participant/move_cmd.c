@@ -50,6 +50,9 @@ static int16_t get_axis(const uint8_t *from) {
 }
 
 void motech_move_cmd_write(const MoTechMoveCmd *cmd, uint8_t bytes[MOTECH_MOVE_CMD_BYTES]) {
+    if (!cmd || !bytes) {
+        return;
+    }
     put_le(bytes + AT_TICK, cmd->tick, sizeof(cmd->tick));
     put_le(bytes + AT_BUTTONS, cmd->buttons, sizeof(cmd->buttons));
     for (size_t i = 0; i < MOTECH_MOVE_CMD_AXES; i++) {
@@ -95,6 +98,9 @@ int motech_move_cmd_read(const void *bytes, size_t size, MoTechMoveCmd *out) {
 }
 
 void motech_move_cmd_repeat(const MoTechMoveCmd *last, uint64_t tick, MoTechMoveCmd *out) {
+    if (!out) {
+        return;
+    }
     MoTechMoveCmd next = {0};
     if (last) {
         next.buttons = last->buttons;
@@ -109,17 +115,19 @@ void motech_move_cmd_repeat(const MoTechMoveCmd *last, uint64_t tick, MoTechMove
 
 uint64_t motech_tick_expand(uint64_t reference, uint32_t wire) {
     uint32_t ahead = wire - (uint32_t)reference;
-    if (ahead < WIRE_HALF) {
+    if (ahead < WIRE_HALF && reference <= UINT64_MAX - ahead) {
         return reference + ahead;
     }
     uint64_t behind = WIRE_TICKS - ahead;
-    /* Near tick 0 the nearest match would be negative, so the next one up is taken. */
+    /* Near tick 0 the nearest match would be negative, so the next one up is taken. Near the last
+     * tick the one up does not exist, so the one down is taken. */
     return reference >= behind ? reference - behind : reference + ahead;
 }
 
 int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
                           uint64_t newest_tick, MoTechTickTime *out) {
-    if (!cmd || !view || !out || (cmd->flags & MOTECH_MOVE_SHOT) == 0) {
+    if (!cmd || !view || !out || (cmd->flags & MOTECH_MOVE_SHOT) == 0 ||
+        view->fraction >= MOTECH_TICK_FRACTIONS) {
         return MOTECH_ERR_INVALID;
     }
     uint64_t cmd_tick = motech_tick_expand(newest_tick, cmd->tick);
@@ -128,11 +136,11 @@ int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
     }
     /* view - (newest - cmd) ticks - (1 - shot fraction) of one step */
     uint32_t sum = view->fraction + cmd->shot_fraction;
-    uint64_t tick = view->tick + sum / MOTECH_TICK_FRACTIONS;
-    uint64_t back = newest_tick - cmd_tick + 1;
+    /* the carry of the fractions comes off the way back, so no tick is ever added to */
+    uint64_t back = newest_tick - cmd_tick + 1 - sum / MOTECH_TICK_FRACTIONS;
     MoTechTickTime result = {0, 0, 0};
-    if (tick >= back) {
-        result.tick = tick - back;
+    if (view->tick >= back) {
+        result.tick = view->tick - back;
         result.fraction = sum % MOTECH_TICK_FRACTIONS;
     }
     *out = result;

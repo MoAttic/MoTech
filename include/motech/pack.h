@@ -162,7 +162,8 @@ int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir);
 /**
  * Adds <root>/base, then <root>/mods/<mod> for each name in order.
  * @behavior Mounts a game: the base layer and then each mod layer.
- * @invariant The order of the layers is the order of the names.
+ * @invariant The order of the layers is the order of the names. A null or empty root returns
+ * MOTECH_ERR_INVALID.
  */
 int motech_vfs_mount(MoTechVfs *vfs, const char *root, const char *const *mods, size_t mod_count);
 /**
@@ -243,7 +244,8 @@ typedef void (*MoTechVfsListFn)(void *user, const char *path, size_t layer);
 /**
  * Lists the merged view sorted by path, each path once with its winning layer.
  * @behavior Calls the visitor for every visible path under the prefix.
- * @invariant A path appears once, with the layer that wins.
+ * @invariant A path appears once, with the layer that wins. A folder path over 255 bytes inside a
+ * layer fails this call, motech_vfs_validate and motech_vfs_manifest with MOTECH_ERR_INVALID.
  */
 int motech_vfs_list(const MoTechVfs *vfs, const char *prefix, MoTechVfsListFn fn, void *user);
 

@@ -116,6 +116,37 @@ static void test_shot_view_time(void) {
     CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
 }
 
+/* Null outputs, ticks at the top of the range and counts no array can have. */
+static void test_hostile_edges(void) {
+    MoTechMoveCmd cmd = sample();
+    uint8_t bytes[MOTECH_MOVE_CMD_BYTES] = {0};
+    motech_move_cmd_write(nullptr, bytes);
+    CHECK_EQ(bytes[0], 0);
+    motech_move_cmd_write(&cmd, nullptr);
+    motech_move_cmd_repeat(&cmd, 1, nullptr);
+
+    CHECK_EQ(motech_tick_expand(UINT64_MAX, 0), UINT64_MAX - UINT32_MAX);
+    CHECK_EQ(motech_tick_expand(UINT64_MAX, UINT32_MAX), UINT64_MAX);
+
+    cmd.tick = 100;
+    cmd.shot_fraction = 255;
+    MoTechTickTime view = {.tick = UINT64_MAX, .fraction = MOTECH_TICK_FRACTIONS - 1};
+    MoTechTickTime out = {0};
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_OK);
+    CHECK_EQ(out.tick, UINT64_MAX);
+    CHECK_EQ(out.fraction, 254u);
+    view.fraction = MOTECH_TICK_FRACTIONS;
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
+    view.fraction = UINT32_MAX;
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, 100, &out), MOTECH_ERR_INVALID);
+
+    MoTechReplayTrack track = {.bytes = bytes, .count = SIZE_MAX / MOTECH_MOVE_CMD_BYTES + 1};
+    MoTechController replay;
+    CHECK_EQ(motech_replay_controller(&track, &replay), MOTECH_ERR_INVALID);
+    track = (MoTechReplayTrack){.bytes = nullptr, .count = 1};
+    CHECK_EQ(motech_replay_controller(&track, &replay), MOTECH_ERR_INVALID);
+}
+
 static void test_add_refusals(void) {
     MoTechParticipants *set = motech_participants_create();
     CHECK(set != nullptr);
@@ -223,6 +254,7 @@ int main(void) {
     test_wire();
     test_repeat_and_expand();
     test_shot_view_time();
+    test_hostile_edges();
     test_add_refusals();
     test_fill_and_swap();
     test_replay();

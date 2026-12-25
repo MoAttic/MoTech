@@ -31,7 +31,8 @@ static int replay_fill(void *self, MoTechParticipantId participant, uint64_t tic
 }
 
 int motech_replay_controller(const MoTechReplayTrack *track, MoTechController *out) {
-    if (!track || !out || (!track->bytes && track->count != 0)) {
+    if (!track || !out || (!track->bytes && track->count != 0) ||
+        track->count > SIZE_MAX / MOTECH_MOVE_CMD_BYTES) {
         return MOTECH_ERR_INVALID;
     }
     /* The controller table lends a plain pointer, so the const view travels through a union. */
