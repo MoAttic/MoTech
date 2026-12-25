@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "gpu_cases.h"
+#include "gpu_stress.h"
 
 /*
  * Runs the GPU conformance checks on the GL driver of this machine, once with OpenGL ES 3.0 and
@@ -167,6 +168,21 @@ static void check_time(const MoTechGpuApi *api) {
     (void)expect(rc == MOTECH_OK || rc == MOTECH_ERR_UNSUPPORTED, "the timer answers");
 }
 
+static int set_soft_output(void *user, int32_t width, int32_t height) {
+    return motech_gpu_soft_set_output((MoTechGpuSoft *)user, width, height);
+}
+
+/* The scenes on the software device and on this one, pixel by pixel. */
+static void check_stress(const MoTechConformanceGpu *gl) {
+    MoTechGpuSoft *soft = motech_gpu_soft_create();
+    if (!expect(soft != nullptr, "the software device is created")) {
+        return;
+    }
+    MoTechConformanceGpu reference = {motech_gpu_soft_api(soft), set_soft_output, soft};
+    (void)expect(gpu_stress(&reference, gl, print_failure) == 0, "the device matches software");
+    motech_gpu_soft_destroy(soft);
+}
+
 static void run_profile(Window *w, uint32_t profile) {
     char error[1024] = {0};
     MoTechGpuGl *gl = nullptr;
@@ -200,6 +216,7 @@ static void run_profile(Window *w, uint32_t profile) {
                  report.passed, report.failed, cases, w->swaps);
     (void)expect(report.failed == 0 && cases == 0 && w->swaps > 0, "the device conforms");
     (void)expect(gpu_inverted_region(api), "an inverted region clamp reads as in software");
+    check_stress(&stage);
     check_time(api);
     motech_gpu_gl_destroy(gl);
 }

@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -470,9 +471,15 @@ static void set_color_mask(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
     fn->color_mask(mask[0], mask[1], mask[2], mask[ALPHA_CHANNEL]);
 }
 
-/** Sets the pixels a draw may write. */
-static void set_scissor(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
-                        const MoTechGpuPipeline *p) {
+/** Limits an edge of a scissor to a side of its target. */
+static int32_t on_side(int64_t edge, int32_t side) {
+    return edge < 0 ? 0 : (edge < side ? (int32_t)edge : side);
+}
+
+/** Sets the pixels a draw may write. A driver adds the sides of a scissor in 32 bits, so the box it
+ * gets lies inside the target. */
+static void set_scissor(const MoTechGlFns *fn, const MoTechGpuSurface *target,
+                        const MoTechGpuPipeline *last, const MoTechGpuPipeline *p) {
     if (last && last->scissor.x == p->scissor.x && last->scissor.y == p->scissor.y &&
         last->scissor.width == p->scissor.width && last->scissor.height == p->scissor.height) {
         return;
@@ -481,8 +488,12 @@ static void set_scissor(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
         fn->disable(GLV_SCISSOR_TEST);
         return;
     }
+    int32_t x = on_side(p->scissor.x, target->width);
+    int32_t y = on_side(p->scissor.y, target->height);
+    int32_t right = on_side((int64_t)p->scissor.x + p->scissor.width, target->width);
+    int32_t bottom = on_side((int64_t)p->scissor.y + p->scissor.height, target->height);
     fn->enable(GLV_SCISSOR_TEST);
-    fn->scissor(p->scissor.x, p->scissor.y, p->scissor.width, p->scissor.height);
+    fn->scissor(x, y, right - x, bottom - y);
 }
 
 /** The uniform block of a draw. */
@@ -525,7 +536,7 @@ static void prepare_draw(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
     set_depth(fn, last, p);
     set_blend(fn, last, p);
     set_color_mask(fn, last, p);
-    set_scissor(fn, last, p);
+    set_scissor(fn, target, last, p);
     DrawBlock block = draw_block(target, p, texture);
     if (!last || memcmp((const unsigned char *)&block, (const unsigned char *)&state->block,
                         sizeof block) != 0) {
@@ -565,6 +576,15 @@ static void run_draws(const MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     }
 }
 
+/**
+ * A depth as a fragment of that depth arrives: through a clip space of -1 to 1, which rounds some
+ * values below 0.25. A clear stores this, so a draw at the depth of the clear compares as equal.
+ */
+static float carried_depth(float depth) {
+    float clip = depth * 2.0f - 1.0f;
+    return clip * 0.5f + 0.5f;
+}
+
 /** Binds the planes of a pass, clears what it asks for and draws. */
 static int gl_pass(void *device, const MoTechGpuPass *pass) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
@@ -582,7 +602,8 @@ static int gl_pass(void *device, const MoTechGpuPass *pass) {
         fn->clear_buffer_fv(GLV_COLOR, 0, color);
     }
     if (c->clears_depth) {
-        fn->clear_buffer_fv(GLV_DEPTH, 0, &c->clear_depth);
+        const float depth = carried_depth(c->clear_depth);
+        fn->clear_buffer_fv(GLV_DEPTH, 0, &depth);
     }
     fn->viewport(0, 0, pass->color->width, pass->color->height);
     fn->use_program(gl->programs[MOTECH_GL_PROGRAM_DRAW]);
@@ -624,25 +645,51 @@ static void draw_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, STRIP_VERTICES);
 }
 
-/** Writes the two triangles of a quad placed over dest. */
-static void place_quad(const MoTechGpuShow *show, const MoTechGpuOverlayQuad *q, float range,
+/** One side of a quad on one axis: the pixel edges it covers and the texture places at them. */
+typedef struct Span {
+    float low, high, from, to;
+} Span;
+
+/**
+ * The pixels from 0 to `side` whose centers lie in a quad from `start` on, as the software device
+ * picks them. A driver snaps a corner to its own grid, so it gets whole pixel edges, which no
+ * center lies near, with the texture places that belong to them.
+ */
+static Span span_of(float start, float length, float from, float to, int32_t side) {
+    float low = fminf(fmaxf(ceilf(start - 0.5f), 0.0f), (float)side);
+    float high = fminf(fmaxf(ceilf(start + length - 0.5f), 0.0f), (float)side);
+    if (!(high > low)) {
+        return (Span){0.0f, 0.0f, from, from}; /* covers no center, so nothing is drawn */
+    }
+    return (Span){low, high, from + (low - start) / length * (to - from),
+                  from + (high - start) / length * (to - from)};
+}
+
+/** Writes the two triangles of a quad placed over dest, limited to the output. */
+static void place_quad(const MoTechGpuFrame *f, const MoTechGpuOverlayQuad *q, float range,
                        OverlayVertex out[CORNERS_PER_QUAD]) {
     static const uint8_t right[CORNERS_PER_QUAD] = {0, 1, 1, 0, 1, 0};
     static const uint8_t below[CORNERS_PER_QUAD] = {0, 0, 1, 0, 1, 1};
+    const MoTechGpuShow *show = f->show;
     float scale_x = (float)show->dest.width / (float)show->design_width;
     float scale_y = (float)show->dest.height / (float)show->design_height;
+    Span across =
+        span_of((float)show->dest.x + q->x * scale_x, q->width * scale_x, q->u0, q->u1, f->width);
+    Span down =
+        span_of((float)show->dest.y + q->y * scale_y, q->height * scale_y, q->v0, q->v1, f->height);
     for (size_t i = 0; i < CORNERS_PER_QUAD; i++) {
-        out[i].x = (float)show->dest.x + (q->x + (right[i] ? q->width : 0.0f)) * scale_x;
-        out[i].y = (float)show->dest.y + (q->y + (below[i] ? q->height : 0.0f)) * scale_y;
-        out[i].u = right[i] ? q->u1 : q->u0;
-        out[i].v = below[i] ? q->v1 : q->v0;
+        out[i].x = right[i] ? across.high : across.low;
+        out[i].y = below[i] ? down.high : down.low;
+        out[i].u = right[i] ? across.to : across.from;
+        out[i].v = below[i] ? down.to : down.from;
         memcpy(out[i].color, q->color, sizeof out[i].color);
         out[i].range = range;
     }
 }
 
 /** Draws one overlay run. */
-static int draw_run(MoTechGpuGl *gl, const MoTechGpuShow *show, const MoTechGpuOverlayRun *run) {
+static int draw_run(MoTechGpuGl *gl, const MoTechGpuFrame *f, const MoTechGpuOverlayRun *run) {
+    const MoTechGpuShow *show = f->show;
     size_t count = run->quad_count * CORNERS_PER_QUAD;
     if (count == 0) {
         return MOTECH_OK;
@@ -656,7 +703,7 @@ static int draw_run(MoTechGpuGl *gl, const MoTechGpuShow *show, const MoTechGpuO
         run->key != 0 ? motech_gpu_find(&gl->core.overlays, run->key) : nullptr;
     for (size_t i = 0; i < run->quad_count; i++) {
         const MoTechGpuOverlayQuad *q = &run->quads[i];
-        place_quad(show, q, motech_gpu_field_range(show, run, texture, q),
+        place_quad(f, q, motech_gpu_field_range(show, run, texture, q),
                    corners + i * CORNERS_PER_QUAD);
     }
     bool linear = run->linear != 0 || run->field_spread > 0.0f;
@@ -687,7 +734,7 @@ static int draw_overlay(MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     fn->color_mask(ON, ON, ON, 0);
     int rc = MOTECH_OK;
     for (size_t i = 0; i < f->show->overlay_count && rc == MOTECH_OK; i++) {
-        rc = draw_run(gl, f->show, &f->show->overlay[i]);
+        rc = draw_run(gl, f, &f->show->overlay[i]);
     }
     return rc;
 }

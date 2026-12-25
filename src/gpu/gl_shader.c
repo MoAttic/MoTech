@@ -95,7 +95,10 @@ static const char *const DRAW_SAMPLE =
 
 /** Runs the texture function, the fog and the alpha test. */
 static const char *const DRAW_FRAGMENT =
+    // a driver may round a texel or an interpolated alpha apart from C, so this close is equal
+    "const float SAME = 1.0 / 524288.0;\n"
     "bool passes(float a) {\n"
+    "    if (abs(a - scale.y) <= SAME) { a = scale.y; }\n"
     "    if (tests.y == 1) { return true; }\n"
     "    if (tests.y == 2) { return a < scale.y; }\n"
     "    if (tests.y == 3) { return a <= scale.y; }\n"

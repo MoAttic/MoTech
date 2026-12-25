@@ -194,9 +194,14 @@ static void f_color(float r, float g, float b, float a) {
     (void)a;
     touch();
 }
+static float g_cleared_depth;
+
 static void f_clear(uint32_t plane, int32_t index, const float *value) {
+    constexpr uint32_t depth_plane = 0x1801;
     (void)index;
-    (void)value;
+    if (plane == depth_plane) {
+        g_cleared_depth = value[0];
+    }
     f_u(plane);
 }
 static uint32_t f_get_error(void) {
@@ -758,6 +763,45 @@ static void test_state_follows(void) {
     }
 }
 
+/* A driver adds the sides of a scissor in 32 bits, so the box it gets lies inside the target. */
+static void test_scissor_inside_target(void) {
+    static const struct {
+        MoTechGpuRect asked;
+        int32_t box[4];
+    } rows[] = {{{5, 3, INT32_MAX, INT32_MAX}, {5, 3, 3, 5}},
+                {{INT32_MIN, INT32_MIN, INT32_MAX, INT32_MAX}, {0, 0, 0, 0}},
+                {{INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX}, {8, 8, 0, 0}},
+                {{-7, 2, INT32_MAX, 3}, {0, 2, 8, 3}},
+                {{-2, -1, 5, 5}, {0, 0, 3, 4}}};
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        MoTechGpuDraw draw = {textured_pipeline(), 0, 3};
+        draw.pipeline.scissor = rows[i].asked;
+        draw_pass(api, &draw, 1);
+        CHECK(memcmp(g_drawn[0].box, rows[i].box, sizeof rows[i].box) == 0);
+    }
+    motech_gpu_gl_destroy(gl);
+}
+
+/* A clear stores the depth that a fragment of the same depth arrives with. */
+static void test_cleared_depth(void) {
+    static const float values[] = {0.0f, 1e-7f, 0.1f, 0.25f, 0.5f, 1.0f};
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    for (size_t i = 0; i < sizeof values / sizeof values[0]; i++) {
+        MoTechGpuCommand c = {
+            .kind = MOTECH_GPU_PASS,
+            .as.pass = {.color = 1, .depth = 1, .clears_depth = 1, .clear_depth = values[i]}};
+        CHECK_EQ(replay(api, &c, 1), MOTECH_OK);
+        float clip = values[i] * 2.0f - 1.0f;
+        CHECK(g_cleared_depth == clip * 0.5f + 0.5f);
+    }
+    motech_gpu_gl_destroy(gl);
+}
+
 /* A driver error and an incomplete framebuffer stop the list and leak nothing. */
 static void test_driver_failures(void) {
     MoTechGpuGl *gl = open_device(false);
@@ -992,6 +1036,8 @@ int main(void) {
     test_merged_draws();
     test_changed_state_only();
     test_state_follows();
+    test_scissor_inside_target();
+    test_cleared_depth();
     test_driver_failures();
     test_show_and_limits();
     test_huge_display();
