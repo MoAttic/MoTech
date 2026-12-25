@@ -101,22 +101,21 @@ static bool names_no_entry(const char *path) {
 }
 
 /**
- * Tells whether Windows would drop dots or spaces from the end of the last component and so reach
+ * Tells whether Windows would drop dots or spaces from the end of some component and so reach
  * another name. The components "." and ".." are no names.
  */
 static bool aliased(const char *path) {
-    size_t len = strlen(path);
-    while (len > 0 && is_separator(path[len - 1])) {
-        len--;
+    for (size_t end = strlen(path); end > 0;) {
+        size_t start = part_start(path, end);
+        const char *part = path + start;
+        size_t n = end - start;
+        bool dropped = n > 0 && (part[n - 1] == '.' || part[n - 1] == ' ');
+        if (dropped && !(n <= 2 && part[0] == '.' && part[n - 1] == '.')) {
+            return true;
+        }
+        end = start > 0 ? start - 1 : 0; /* past the separator or the colon of a drive */
     }
-    size_t start = part_start(path, len);
-    const char *part = path + start;
-    size_t n = len - start;
-    if (n == 0 || (part[n - 1] != '.' && part[n - 1] != ' ')) {
-        return false;
-    }
-    bool dots = n <= 2 && part[0] == '.' && part[n - 1] == '.';
-    return !dots;
+    return false;
 }
 
 /** Tells whether a text begins with the given prefix. */
@@ -169,12 +168,15 @@ static bool names_stream(const wchar_t *rest) {
 
 /**
  * Turns a UTF-8 path into an absolute wide path without a length limit.
- * Returns ERROR_SUCCESS or the reason. A device name such as "con" and a stream name such as
- * "file:stream" are refused.
+ * Returns ERROR_SUCCESS or the reason. A device name such as "con", a stream name such as
+ * "file:stream" and a name that ends in a dot or a space are refused.
  */
 static DWORD widen(const char *path, WidePath *out) {
     if (path[0] == 0) {
         return ERROR_PATH_NOT_FOUND;
+    }
+    if (aliased(path)) {
+        return ERROR_INVALID_NAME; /* the system would reach another name */
     }
     wchar_t given[PATH_CAP];
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, given, PATH_CAP) == 0) {
@@ -368,7 +370,7 @@ static bool names_server(const WidePath *path) {
 /** Creates one folder and accepts one that exists. */
 static int win32_mkdir([[maybe_unused]] void *self, const char *path) {
     WidePath wide;
-    if (aliased(path) || widen(path, &wide) != ERROR_SUCCESS) {
+    if (widen(path, &wide) != ERROR_SUCCESS) {
         return MOTECH_ERR_IO;
     }
     if (names_server(&wide)) {
@@ -487,13 +489,48 @@ static bool remove_tree(WidePath *path) {
     }
 }
 
+/** Counts the names of a wide path, where "." and the space between two separators are none. */
+static size_t count_names(const wchar_t *rest) {
+    size_t count = 0;
+    while (*rest != 0) {
+        size_t n = wcscspn(rest, L"\\");
+        count += n > 0 && !(n == 1 && rest[0] == L'.') ? 1U : 0U;
+        rest += n;
+        rest += *rest != 0 ? 1 : 0;
+    }
+    return count;
+}
+
+/** Tells whether a widened path is a drive, a volume or a share with nothing below it. */
+static bool is_disk_root(const WidePath *path) {
+    size_t share = wcslen(LONG_SHARE_PREFIX);
+    if (_wcsnicmp(path->text, LONG_SHARE_PREFIX, share) == 0) {
+        return count_names(path->text + share) <= 2; /* the server and the share */
+    }
+    return count_names(path->text + wcslen(LONG_PREFIX)) <= 1;
+}
+
+bool motech_fs_is_root(const char *path);
+
+/**
+ * Tells whether a path names a root. It is no part of the public API: test_fs declares it too, to
+ * check every spelling without giving an existing root to a removal.
+ */
+bool motech_fs_is_root(const char *path) {
+    WidePath wide;
+    return path != nullptr && widen(path, &wide) == ERROR_SUCCESS && is_disk_root(&wide);
+}
+
 /** Removes a file, a link or a whole folder and never enters the target of a link. */
 static int win32_remove_all([[maybe_unused]] void *self, const char *path) {
-    if (names_no_entry(path)) {
-        return MOTECH_ERR_INVALID; /* it would empty the current folder or one above */
+    if (names_no_entry(path) || aliased(path)) {
+        return MOTECH_ERR_INVALID; /* it would hit the current folder, one above or another name */
     }
     WidePath wide;
     DWORD error = widen(path, &wide);
+    if (error == ERROR_SUCCESS && is_disk_root(&wide)) {
+        return MOTECH_ERR_INVALID; /* a root would take the whole drive or share with it */
+    }
     if (error == ERROR_SUCCESS && GetFileAttributesW(wide.text) == INVALID_FILE_ATTRIBUTES) {
         error = GetLastError();
     }

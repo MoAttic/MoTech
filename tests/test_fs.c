@@ -169,6 +169,65 @@ static void test_slash_roots(void) {
     CHECK_EQ(writes, 0);
 }
 
+/* The check behind the refusal of a root, private to the disk of each system. */
+bool motech_fs_is_root(const char *path);
+
+/*
+ * Every spelling of a root is named as one. No root is ever given to a removal here unless it holds
+ * nothing, so a broken refusal can delete nothing.
+ */
+static void test_is_root(void) {
+#ifdef _WIN32
+    static const char *const roots[] = {"/",
+                                        "\\",
+                                        "C:/",
+                                        "C:\\",
+                                        "C:/.",
+                                        "\\\\?\\C:\\",
+                                        "\\\\?\\C:",
+                                        "//?/C:/",
+                                        "//server/share",
+                                        "\\\\server\\share\\",
+                                        "\\\\?\\UNC\\server\\share\\",
+                                        "\\\\?\\Volume{0}\\"};
+    static const char *const others[] = {
+        "", "C:/a", "C:/a/b", "//server/share/a", "\\\\?\\C:\\a", "\\\\?\\UNC\\server\\share\\a"};
+#else
+    static const char *const roots[] = {"/", "//", "///", "/.", "//./"};
+    static const char *const others[] = {"", ".", "a", "a/", "/a", "//a", "/.a"};
+#endif
+    for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); i++) {
+        CHECK(motech_fs_is_root(roots[i]));
+    }
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        CHECK(!motech_fs_is_root(others[i]));
+    }
+    CHECK(!motech_fs_is_root(nullptr));
+}
+
+#ifdef _WIN32
+/* A removal of a root is refused. Only a drive and a share that do not exist are given to it. */
+static void test_remove_roots(const MoTechFs *fs) {
+    unsigned long used = _getdrives();
+    char letter = 'Y';
+    while (letter > 'C' && (used & (1UL << (letter - 'A'))) != 0) {
+        letter--;
+    }
+    if (letter <= 'C') {
+        CHECK(false); /* never remove a drive that exists */
+        return;
+    }
+    char slash[] = "?:/";
+    char back[] = "?:\\";
+    char full[] = "\\\\?\\?:\\";
+    slash[0] = back[0] = full[4] = letter;
+    const char *const paths[] = {slash, back, full, "//motech-no-host/share"};
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+        CHECK_EQ(fs->remove_all(fs->self, paths[i]), MOTECH_ERR_INVALID);
+    }
+}
+#endif
+
 static bool change_folder(const char *path) {
 #ifdef _WIN32
     return _chdir(path) == 0;
@@ -235,11 +294,18 @@ static void test_windows_names(const MoTechFs *fs) {
         CHECK_EQ(fs->read(fs->self, p, 64, &data, &size), MOTECH_ERR_IO);
         CHECK_EQ(fs->kind(fs->self, p), MOTECH_FS_MISSING);
     }
-    static const char *const aliases[] = {"win/file.", "win/file "};
+    static const char *const aliases[] = {"win/file.", "win/file ", "win./file", "win /file"};
+    int seen = 0;
     for (size_t i = 0; i < sizeof(aliases) / sizeof(aliases[0]); i++) {
         CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), aliases[i]), "x", 1), MOTECH_ERR_INVALID);
         CHECK_EQ(fs->mkdir(fs->self, p), MOTECH_ERR_IO);
+        CHECK_EQ(fs->read(fs->self, p, 64, &data, &size), MOTECH_ERR_IO);
+        CHECK_EQ(fs->kind(fs->self, p), MOTECH_FS_MISSING);
+        CHECK_EQ(fs->list(fs->self, p, stop_at_first, &seen), MOTECH_ERR_IO);
+        CHECK_EQ(fs->remove_all(fs->self, p), MOTECH_ERR_INVALID);
     }
+    CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), "win./")), MOTECH_ERR_INVALID);
+    CHECK_EQ(seen, 0);
     CHECK_EQ(fs->read(fs->self, at(p, sizeof(p), "win/file"), 4, &data, &size), MOTECH_OK);
     CHECK(data != nullptr && memcmp(data, "keep", 5) == 0);
     free(data);
@@ -526,6 +592,10 @@ int main(void) {
     test_climbing_paths();
     test_edge_names();
     test_slash_roots();
+    test_is_root();
+#ifdef _WIN32
+    test_remove_roots(fs);
+#endif
     test_remove_dots(fs);
     test_fs_edges(fs);
     test_links_and_dots(fs);

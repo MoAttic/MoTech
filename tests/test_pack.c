@@ -487,6 +487,43 @@ static void test_hostile_mounts(void) {
     motech_vfs_destroy(vfs);
 }
 
+/* Notes each path asked about, with a bar after it, in a buffer of 256 bytes. */
+static MoTechFsKind slash_kind(void *self, const char *path) {
+    test_append((char *)self, 256, path);
+    test_append((char *)self, 256, "|");
+    return strstr(path, ".json") != nullptr ? MOTECH_FS_FILE : MOTECH_FS_DIR;
+}
+
+/* A root that ends in a slash gets no second one, which Windows reads as a server name. */
+static void test_slash_roots(void) {
+    static const struct {
+        const char *root;
+        const char *mounted;
+    } cases[] = {{"/", "/base|/mods/m|"}, {"r/", "r/base|r/mods/m|"}, {"r", "r/base|r/mods/m|"}};
+    char asked[256] = "";
+    MoTechFs fs = {.self = asked, .kind = slash_kind, .list = long_list};
+    MoTechVfs *vfs = motech_vfs_create();
+    motech_vfs_set_fs(vfs, &fs);
+    const char *const mods[] = {"m"};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        asked[0] = 0;
+        CHECK_EQ(motech_vfs_remount(vfs, cases[i].root, mods, 1), MOTECH_OK);
+        CHECK_STR(asked, cases[i].mounted);
+    }
+    /* "\" and a name would be read as a server */
+    CHECK_EQ(motech_vfs_mount(vfs, "\\", nullptr, 0), MOTECH_ERR_INVALID);
+
+    motech_vfs_clear(vfs);
+    CHECK_EQ(motech_vfs_add_layer(vfs, "top", "/"), MOTECH_OK);
+    char full[32] = "";
+    CHECK_EQ(motech_vfs_resolve(vfs, "data/a.json", full, sizeof(full), nullptr), MOTECH_OK);
+    CHECK_STR(full, "/data/a.json");
+    asked[0] = 0;
+    CHECK_EQ(motech_vfs_list(vfs, nullptr, on_list, &(Listing){0}), MOTECH_OK);
+    CHECK_STR(asked, "/a.json|/a.json|");
+    motech_vfs_destroy(vfs);
+}
+
 static void test_models(void) {
     CHECK_EQ(motech_pack_classify("models/ship.glb"), MOTECH_ASSET_MODEL);
     CHECK_EQ(motech_pack_classify("models/props/crate.glb"), MOTECH_ASSET_MODEL);
@@ -792,6 +829,7 @@ int main(void) {
     test_prefixes();
     test_long_paths();
     test_hostile_mounts();
+    test_slash_roots();
     test_names_and_paths();
     test_content();
     test_vfs();

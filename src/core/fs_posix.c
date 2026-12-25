@@ -221,11 +221,22 @@ static int remove_entry(const char *path, [[maybe_unused]] const struct stat *sb
     return remove(path);
 }
 
+bool motech_fs_is_root(const char *path);
+
+/**
+ * Tells whether a path names the root. It is no part of the public API: test_fs declares it too, to
+ * prove the refusal without ever giving a root to a removal.
+ */
+bool motech_fs_is_root(const char *path) {
+    char trimmed[PATH_CAP];
+    return path != nullptr && trim_end(path, trimmed) && strcmp(trimmed, "/") == 0;
+}
+
 /** Removes a file, a link or a whole folder and never enters the target of a link. */
 static int posix_remove_all([[maybe_unused]] void *self, const char *path) {
     char trimmed[PATH_CAP];
-    if (!trim_end(path, trimmed)) {
-        return MOTECH_ERR_INVALID;
+    if (!trim_end(path, trimmed) || motech_fs_is_root(trimmed)) {
+        return MOTECH_ERR_INVALID; /* a root would take the whole disk with it */
     }
     const char *slash = strrchr(trimmed, '/');
     const char *last = slash != nullptr ? slash + 1 : trimmed;

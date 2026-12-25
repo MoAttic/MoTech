@@ -378,9 +378,14 @@ int motech_config_render(const MoTechConfig *c, char **text) {
     return MOTECH_OK;
 }
 
-/** Places a path under the config folder, and refuses one that does not fit the buffer. */
+/**
+ * Places a path under the config folder, with no second slash after a folder that ends in one, and
+ * refuses one that does not fit the buffer.
+ */
 static int join_path(const MoTechConfig *c, const char *path, char *out, size_t cap) {
-    int n = c->dir ? snprintf(out, cap, "%s/%s", c->dir, path) : snprintf(out, cap, "%s", path);
+    const char *dir = c->dir ? c->dir : "";
+    const char *slash = !c->dir || dir[strlen(dir) - 1] == '/' ? "" : "/";
+    int n = snprintf(out, cap, "%s%s%s", dir, slash, path);
     return n > 0 && (size_t)n < cap ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 

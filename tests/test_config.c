@@ -486,6 +486,48 @@ static void test_files(const char *scratch) {
 }
 
 /* A GameMod that does nothing, to boot an engine. */
+/* The path of the last read or write, in a buffer of 64 bytes. */
+static MoTechFsKind spy_kind(void *, const char *) {
+    return MOTECH_FS_MISSING;
+}
+
+static int spy_read(void *self, const char *path, size_t, void **, size_t *) {
+    (void)snprintf((char *)self, 64, "%s", path);
+    return MOTECH_ERR_NOT_FOUND;
+}
+
+static int spy_write(void *self, const char *path, const void *, size_t) {
+    (void)snprintf((char *)self, 64, "%s", path);
+    return MOTECH_OK;
+}
+
+/* A config folder that ends in a slash gets no second one, which Windows reads as a server name. */
+static void test_slash_dirs(void) {
+    static const struct {
+        const char *dir;
+        const char *full;
+    } cases[] = {{"/", "/a.cfg"}, {"r/", "r/a.cfg"}, {"r", "r/a.cfg"}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char asked[64] = "";
+        const MoTechFs spy = {
+            .self = asked, .kind = spy_kind, .read = spy_read, .write = spy_write};
+        MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+        MoTechConsole *con = motech_console_create(cvars);
+        MoTechConfig *cfg = motech_config_create(con, cvars, cases[i].dir);
+        motech_config_set_fs(cfg, &spy);
+        CHECK_EQ(motech_config_save(cfg, "a.cfg"), MOTECH_OK);
+        CHECK_STR(asked, cases[i].full);
+        asked[0] = 0;
+        char *text = nullptr;
+        CHECK_EQ(motech_config_read_file(cfg, "a.cfg", &text), MOTECH_ERR_NOT_FOUND);
+        CHECK_STR(asked, cases[i].full);
+        CHECK_EQ(motech_config_save(cfg, "/a.cfg"), MOTECH_ERR_INVALID);
+        motech_config_destroy(cfg);
+        motech_console_destroy(con);
+        motech_cvar_registry_destroy(cvars);
+    }
+}
+
 static int noop_init(void *, const MoTechHost *) {
     return MOTECH_OK;
 }
@@ -700,6 +742,7 @@ int main(void) {
     test_render_and_roundtrip(SCRATCH);
     test_writer();
     test_save_sandbox();
+    test_slash_dirs();
     test_input();
     test_files(SCRATCH);
     test_engine(SCRATCH);

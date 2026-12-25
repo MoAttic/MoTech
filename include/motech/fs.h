@@ -28,9 +28,9 @@ typedef int (*MoTechFsNameFn)(void *user, const char *name);
 /**
  * File system seam. A test can lend an in memory table and never touch the disk.
  * motech_fs_host is the real one. Paths are UTF-8 and use '/' on every system. On Windows the real
- * one refuses a path that names an alternate data stream, so kind gives MOTECH_FS_MISSING and the
- * other calls MOTECH_ERR_IO. Its write and mkdir also refuse a last name that ends in a dot or a
- * space, which Windows would drop.
+ * one refuses a path that names an alternate data stream, or has any name that ends in a dot or a
+ * space, which Windows would drop. There kind gives MOTECH_FS_MISSING and the other calls
+ * MOTECH_ERR_IO, but write and remove_all give MOTECH_ERR_INVALID for such a name.
  * @behavior Bundles the file operations of the engine behind one function table.
  * @invariant Every disk access of the engine goes through a table of this type.
  */
@@ -54,8 +54,8 @@ typedef struct MoTechFs {
      * path is a symbolic link, which is never followed. */
     int (*list)(void *self, const char *dir, MoTechFsNameFn fn, void *user);
     /* Removes a file or a folder with everything below it. A missing path is success. A path that
-     * names the current folder or one above, such as "." or "a/..", returns MOTECH_ERR_INVALID and
-     * removes nothing. */
+     * names the current folder or one above, such as "." or "a/..", or a root, such as "/" and on
+     * Windows a drive, a volume or a share, returns MOTECH_ERR_INVALID and removes nothing. */
     int (*remove_all)(void *self, const char *path);
 } MoTechFs;
 

@@ -128,9 +128,23 @@ static bool is_file(const MoTechFs *fs, const char *path) {
     return fs->kind(fs->self, path) == MOTECH_FS_FILE;
 }
 
-/** Writes dir, a slash and name into out, and tells whether all of it fitted. */
+/** Tells whether a byte of a path separates two components. */
+static bool is_separator(char c) {
+    return c == '/' || c == '\\';
+}
+
+/**
+ * Writes `<dir>/<name>` of a dir that is not empty, with no second slash after a dir that ends in
+ * one. Returns false when the path does not fit, or when the join makes it start with two
+ * separators that the dir does not have, which Windows reads as the name of a server.
+ */
 static bool join_path(char out[FULL_PATH_MAX], const char *dir, const char *name) {
-    return snprintf(out, FULL_PATH_MAX, "%s/%s", dir, name) < (int)FULL_PATH_MAX;
+    const char *slash = dir[strlen(dir) - 1] == '/' ? "" : "/";
+    if (snprintf(out, FULL_PATH_MAX, "%s%s%s", dir, slash, name) >= (int)FULL_PATH_MAX) {
+        return false;
+    }
+    bool server = is_separator(out[0]) && is_separator(out[1]);
+    return !server || (is_separator(dir[0]) && is_separator(dir[1]));
 }
 
 int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir) {
@@ -172,9 +186,9 @@ static bool mods_valid(const char *const *mods, size_t mod_count) {
 
 /** Adds the layer of one mod below the mods folder of the root. */
 static int add_mod_layer(MoTechVfs *vfs, const char *root, const char *mod) {
+    char mods[FULL_PATH_MAX];
     char dir[FULL_PATH_MAX];
-    if (snprintf(dir, sizeof(dir), "%s/%s/%s", root, MOTECH_PACK_MODS_DIR, mod) >=
-        (int)sizeof(dir)) {
+    if (!join_path(mods, root, MOTECH_PACK_MODS_DIR) || !join_path(dir, mods, mod)) {
         return MOTECH_ERR_INVALID;
     }
     return motech_vfs_add_layer(vfs, mod, dir);
