@@ -924,7 +924,8 @@ static void broken_init(BrokenFs *b, MemFs *mem, const char *folder, int status)
 /* One mod that cannot be listed is dropped alone, whether or not mods may replace files. */
 static void test_unlisted_mod_is_dropped_alone(void) {
     static const char *const mods[] = {"m1", "deep", "m2"};
-    static const uint32_t caps[] = {MOTECH_MOD_ADDITIVE, MOTECH_MOD_ASSETS_OVERRIDE};
+    static const uint32_t caps[] = {MOTECH_MOD_ADDITIVE,
+                                    MOTECH_MOD_ADDITIVE | MOTECH_MOD_ASSETS_OVERRIDE};
     static const int failures[] = {MOTECH_OK, MOTECH_ERR_IO};
     MemFs mem;
     memfs_init(&mem);
@@ -965,7 +966,8 @@ static void test_unlisted_mod_is_dropped_alone(void) {
 /* A file no pack may hold drops its mod, and many such files still take one issue. */
 static void test_non_canonical_files_drop_their_mod(void) {
     static const char *const mods[] = {"junk", "upper", "clean"};
-    static const uint32_t caps[] = {MOTECH_MOD_ADDITIVE, MOTECH_MOD_ASSETS_OVERRIDE};
+    static const uint32_t caps[] = {MOTECH_MOD_ADDITIVE,
+                                    MOTECH_MOD_ADDITIVE | MOTECH_MOD_ASSETS_OVERRIDE};
     MemFs fs;
     memfs_init(&fs);
     put_base(&fs);
@@ -1051,6 +1053,90 @@ static void test_create_refuses_bad_input(void) {
     memfs_free(&fs);
 }
 
+/* Override alone replaces what base holds or the catalog lists, and adds nothing else. */
+static void test_override_alone_takes_no_new_files(void) {
+    static const char *const mods[] = {"adds", "swaps"};
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    put_png(&fs, BASE, "images/unlisted.png", SKIN_W, SKIN_H, 6);
+    CHECK_EQ(memfs_remove_all(&fs, "pack/base/audio/click.wav"), MOTECH_OK);
+    put_png(&fs, "pack/mods/adds", "images/new.png", SKIN_W, SKIN_H, 6);
+    put_png(&fs, "pack/mods/swaps", "images/unlisted.png", SKIN_W, SKIN_H, 6);
+    memfs_wav(&fs, "pack/mods/swaps", kClick); /* listed, though base lost it */
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ASSETS_OVERRIDE);
+    MoTechBootGate *gate = scan(&fs, &decl, mods, 2);
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 2u); /* the addition and the lost base sound */
+    CHECK(issue_is(gate, 0, "adds", "images/new.png", MOTECH_BOOT_INVALID_OVERRIDE));
+    static const char *const kept[] = {"base", "swaps"};
+    CHECK(continued_as(&fs, gate, kept, 2));
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
+static void test_repeated_mod_name_refuses_the_gate(void) {
+    static const char *const mods[] = {"hd", "other", "hd"};
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    put_png(&fs, MOD_HD, "images/new.png", SKIN_W, SKIN_H, 6);
+    memfs_wav(&fs, "pack/mods/other", "audio/other.wav");
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ADDITIVE);
+    MoTechBootConfig cfg = {&fs.api, ROOT, mods, 3, &decl};
+    MoTechBootGate *gate = nullptr;
+    CHECK_EQ(motech_boot_gate_create(&cfg, &gate), MOTECH_ERR_INVALID);
+    CHECK(gate == nullptr);
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
+static int nomem_read(void *, const char *, size_t, void **, size_t *) {
+    return MOTECH_ERR_NOMEM;
+}
+
+/* Running out of memory is not an unknown edition. */
+static void test_edition_read_out_of_memory_leaves_no_gate(void) {
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    fs.api.read = nomem_read;
+    MoTechModpackDecl decl = decl_with(0);
+    MoTechBootConfig cfg = {&fs.api, ROOT, nullptr, 0, &decl};
+    MoTechBootGate *gate = nullptr;
+    CHECK_EQ(motech_boot_gate_create(&cfg, &gate), MOTECH_ERR_NOMEM);
+    CHECK(gate == nullptr);
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
+/* The issue that disables Continue is stored even after the list filled up. */
+static void test_full_issue_list_keeps_the_fatal_issue(void) {
+    constexpr size_t files = MOTECH_BOOT_ISSUES_MAX + 2;
+    char names[files][24];
+    MoTechAssetExpect table[files];
+    for (size_t i = 0; i < files; i++) {
+        (void)snprintf(names[i], sizeof(names[i]), "images/n%02zu.png", i);
+        table[i] = (MoTechAssetExpect){
+            names[i], MOTECH_ASSET_IMAGE, MOTECH_FORMAT_ANY, {}, i == files - 1, false, nullptr};
+    }
+    MoTechEditionCatalog ed = {"us", "x", nullptr, table, files, nullptr, 0};
+    MoTechModpackDecl decl = {0, nullptr, 0, &ed, 1, nullptr};
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    MoTechBootGate *gate = scan(&fs, &decl, nullptr, 0);
+    CHECK_EQ(motech_boot_gate_issue_count(gate), files);
+    MoTechBootIssue issue = {};
+    CHECK(motech_boot_gate_issue(gate, MOTECH_BOOT_ISSUES_MAX - 2, &issue));
+    CHECK_STR(issue.path, names[MOTECH_BOOT_ISSUES_MAX - 2]); /* the earlier ones keep order */
+    CHECK(motech_boot_gate_issue(gate, MOTECH_BOOT_ISSUES_MAX - 1, &issue));
+    CHECK(issue.fatal);
+    CHECK_STR(issue.path, names[files - 1]);
+    CHECK(!motech_boot_gate_issue(gate, MOTECH_BOOT_ISSUES_MAX, &issue));
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
 int main(void) {
     test_begin();
     test_rule_accepts_every_scale();
@@ -1083,5 +1169,9 @@ int main(void) {
     test_non_canonical_files_drop_their_mod();
     test_hostile_edition_manifest();
     test_create_refuses_bad_input();
+    test_override_alone_takes_no_new_files();
+    test_repeated_mod_name_refuses_the_gate();
+    test_edition_read_out_of_memory_leaves_no_gate();
+    test_full_issue_list_keeps_the_fatal_issue();
     return test_finish();
 }

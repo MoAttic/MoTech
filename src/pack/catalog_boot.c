@@ -28,8 +28,7 @@ static const char kEditionKey[] = "edition";
 /**
  * The state of one gate: the views, the detected edition, the scan cursor and the issue list.
  * @behavior Holds everything a scan needs, so the step call keeps no global state.
- * @invariant cursor never exceeds total and only the first MOTECH_BOOT_ISSUES_MAX issues are
- * stored.
+ * @invariant cursor never exceeds total and at most MOTECH_BOOT_ISSUES_MAX issues are stored.
  */
 struct MoTechBootGate {
     MoTechBootConfig cfg;
@@ -123,15 +122,33 @@ static bool probe_asset(const MoTechAssetExpect *e, const void *data, size_t siz
     return true;
 }
 
-/** Records one issue and counts it, keeping the first MOTECH_BOOT_ISSUES_MAX for display. */
+/**
+ * Returns where the next issue goes, or null when it is not stored. A fatal issue that finds the
+ * list full takes the place of the last nonfatal one, so the screen can name why Continue is off.
+ */
+static MoTechBootIssue *issue_slot(MoTechBootGate *g, bool fatal) {
+    if (g->issue_total < MOTECH_BOOT_ISSUES_MAX) {
+        return &g->issues[g->issue_total];
+    }
+    for (size_t i = MOTECH_BOOT_ISSUES_MAX; fatal && i-- > 0;) {
+        if (!g->issues[i].fatal) {
+            size_t after = MOTECH_BOOT_ISSUES_MAX - 1 - i;
+            memmove(&g->issues[i], &g->issues[i] + 1, after * sizeof(g->issues[0]));
+            return &g->issues[MOTECH_BOOT_ISSUES_MAX - 1];
+        }
+    }
+    return nullptr;
+}
+
+/** Records one issue and counts it. */
 static void add_issue(MoTechBootGate *g, const char *path, const Probe *p, bool fatal,
                       const char *layer) {
+    MoTechBootIssue *out = issue_slot(g, fatal);
     g->issue_total++;
     g->fatal = g->fatal || fatal;
-    if (g->issue_total > MOTECH_BOOT_ISSUES_MAX) {
+    if (out == nullptr) {
         return;
     }
-    MoTechBootIssue *out = &g->issues[g->issue_total - 1];
     (void)snprintf(out->path, sizeof(out->path), "%s", path);
     for (char *c = out->path; *c != 0; c++) {
         if (*c < ' ' || *c > '~') {
@@ -212,15 +229,19 @@ static bool json_string(const char *text, const char *key, char *out, size_t cap
     return true;
 }
 
-/** Tells whether the manifest of an edition names that edition. */
-static bool edition_matches(const MoTechBootGate *g, const MoTechEditionCatalog *ed) {
+/**
+ * Tells whether the manifest of an edition names that edition: MOTECH_OK when it does,
+ * MOTECH_ERR_NOT_FOUND when it does not and MOTECH_ERR_NOMEM when it could not be read.
+ */
+static int edition_matches(const MoTechBootGate *g, const MoTechEditionCatalog *ed) {
     if (ed->manifest_path == nullptr) {
-        return true;
+        return MOTECH_OK;
     }
     void *data = nullptr;
     size_t size = 0;
-    if (motech_vfs_read(g->base, ed->manifest_path, &data, &size) != MOTECH_OK) {
-        return false;
+    int rc = motech_vfs_read(g->base, ed->manifest_path, &data, &size);
+    if (rc != MOTECH_OK) {
+        return rc == MOTECH_ERR_NOMEM ? rc : MOTECH_ERR_NOT_FOUND;
     }
     char id[MOTECH_BOOT_DETAIL_MAX];
     /* the manifest path may name a kind that the read did not check as JSON */
@@ -228,17 +249,20 @@ static bool edition_matches(const MoTechBootGate *g, const MoTechEditionCatalog 
                 json_string((const char *)data, kEditionKey, id, sizeof(id)) &&
                 strcmp(id, ed->edition_id) == 0;
     motech_vfs_free(data);
-    return same;
+    return same ? MOTECH_OK : MOTECH_ERR_NOT_FOUND;
 }
 
-/** Picks the first declared edition that the pack manifest names. */
-static const MoTechEditionCatalog *detect_edition(const MoTechBootGate *g) {
+/** Picks the first declared edition that the pack manifest names, leaving null when none does. */
+static int detect_edition(MoTechBootGate *g) {
+    g->edition = nullptr;
     for (size_t i = 0; i < g->cfg.decl->edition_count; i++) {
-        if (edition_matches(g, &g->cfg.decl->editions[i])) {
-            return &g->cfg.decl->editions[i];
+        int rc = edition_matches(g, &g->cfg.decl->editions[i]);
+        if (rc != MOTECH_ERR_NOT_FOUND) {
+            g->edition = rc == MOTECH_OK ? &g->cfg.decl->editions[i] : nullptr;
+            return rc;
         }
     }
-    return nullptr;
+    return MOTECH_OK;
 }
 
 /** Looks up the expectation at a flat index across the shared and the edition table. */
@@ -289,9 +313,27 @@ static void refuse_mod(MoTechBootGate *g, size_t mod, const char *path, MoTechBo
     add_issue(g, path, &p, false, g->cfg.mods[mod]);
 }
 
+/** Tells whether the detected edition lists the file. */
+static bool catalog_lists(const MoTechEditionCatalog *ed, const char *path) {
+    size_t total = ed ? ed->common_count + ed->extras_count : 0;
+    for (size_t i = 0; i < total; i++) {
+        if (strcmp(expect_at(ed, i)->path, path) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Tells whether the file is a new one and the game takes none from mods. */
+static bool unwanted_addition(const MoTechBootGate *g, const char *path) {
+    return (g->cfg.decl->capabilities & MOTECH_MOD_ADDITIVE) == 0 &&
+           !motech_vfs_exists(g->base, path) && !catalog_lists(g->edition, path);
+}
+
 /**
- * Refuses a mod for a file with a path no pack may hold or outside the open folders, and an
- * additive mod for a file that is already held. One issue names the mod.
+ * Refuses a mod for a file with a path no pack may hold or outside the open folders, an additive
+ * mod for a file that is already held and, without the additive flag, a mod for a new file. One
+ * issue names the mod.
  */
 static void judge_file(void *user, const char *path, size_t layer) {
     (void)layer;
@@ -307,6 +349,8 @@ static void judge_file(void *user, const char *path, size_t layer) {
                    "an earlier layer already holds this file");
     } else if (!motech_catalog_prefix_allowed(g->cfg.decl, path)) {
         refuse_mod(g, c->mod, path, MOTECH_BOOT_INVALID_OVERRIDE, "the folder is not open to mods");
+    } else if (unwanted_addition(g, path)) {
+        refuse_mod(g, c->mod, path, MOTECH_BOOT_INVALID_OVERRIDE, "the game takes no new files");
     }
 }
 
@@ -316,11 +360,22 @@ static int mod_folder(const MoTechBootConfig *c, size_t mod, char dir[PATH_MOD_D
     return n < (int)PATH_MOD_DIR ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
+/** Tells whether an earlier mod has the name of this one. The earlier names are all valid. */
+static bool name_taken(const MoTechBootConfig *c, size_t mod) {
+    for (size_t i = 0; i < mod; i++) {
+        if (strcmp(c->mods[i], c->mods[mod]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Builds the view that holds one mod alone. */
 static int mount_mod(MoTechBootGate *g, size_t mod) {
     const char *name = g->cfg.mods[mod];
     char dir[PATH_MOD_DIR];
-    if (!motech_pack_name_valid(name) || mod_folder(&g->cfg, mod, dir) != MOTECH_OK) {
+    if (!motech_pack_name_valid(name) || name_taken(&g->cfg, mod) ||
+        mod_folder(&g->cfg, mod, dir) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
     MoTechVfs *vfs = motech_vfs_create();
@@ -380,7 +435,8 @@ static int build_views(MoTechBootGate *g) {
     for (size_t i = 0; rc == MOTECH_OK && i < mods; i++) {
         rc = mount_mod(g, i);
     }
-    g->edition = rc == MOTECH_OK ? detect_edition(g) : nullptr;
+    g->edition = nullptr;
+    rc = rc == MOTECH_OK ? detect_edition(g) : rc;
     g->total = g->edition ? g->edition->common_count + g->edition->extras_count : 0;
     g->cursor = 0;
     g->issue_total = 0;

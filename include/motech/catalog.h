@@ -253,10 +253,11 @@ typedef struct MoTechBootGate MoTechBootGate;
  * scan. A mod that holds a path motech_pack_validate_path refuses or a file outside the open
  * folders, or that cannot be listed, as with a folder path over 255 bytes, is an issue that masks
  * its whole mod. With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, so is a mod file that
- * base or an earlier mod holds.
- * @invariant A refused call leaves no gate. More than MOTECH_BOOT_MODS_MAX mods is refused. These
- * checks record one issue for each mod they mask. The caller checks the live reload flag against
- * its reload hook through motech_modpack_decl_validate.
+ * base or an earlier mod holds. With MOTECH_MOD_ASSETS_OVERRIDE and no MOTECH_MOD_ADDITIVE, so is
+ * a mod file that neither base nor the catalog of the edition holds.
+ * @invariant A refused call leaves no gate. More than MOTECH_BOOT_MODS_MAX mods is refused, and so
+ * are two mounted mods of one name. These checks record one issue for each mod they mask. The
+ * caller checks the live reload flag against its hook through motech_modpack_decl_validate.
  */
 [[nodiscard]] int motech_boot_gate_create(const MoTechBootConfig *config, MoTechBootGate **out);
 /**
@@ -287,7 +288,8 @@ size_t motech_boot_gate_issue_count(const MoTechBootGate *gate);
 /**
  * Reads one stored issue.
  * @behavior Copies the issue at the index and returns true, or returns false past the list.
- * @invariant Only the first MOTECH_BOOT_ISSUES_MAX issues are stored.
+ * @invariant At most MOTECH_BOOT_ISSUES_MAX issues are stored: the first ones, except that a later
+ * fatal issue takes the place of the last nonfatal one.
  */
 bool motech_boot_gate_issue(const MoTechBootGate *gate, size_t index, MoTechBootIssue *out);
 /**
