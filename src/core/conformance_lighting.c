@@ -24,7 +24,7 @@ enum {
 };
 
 /** The color channels, one for each light source. */
-enum { BAKED_CHANNEL, DYNAMIC_CHANNEL, WEAPON_CHANNEL, CHANNELS };
+enum { BAKED_CHANNEL, DYNAMIC_CHANNEL, EFFECT_CHANNEL, CHANNELS };
 
 static constexpr uint32_t MASKS = (uint32_t)MOTECH_LIGHTING_ALL + 1u;
 static constexpr uint32_t ALL = MOTECH_LIGHTING_ALL;
@@ -84,7 +84,7 @@ static MoTechLight probe_light(float dx, int channel, uint32_t flags) {
     light.type = MOTECH_LIGHT_DIRECTIONAL;
     light.flags = flags;
     light.direction = (MoTechVec3){dx, -1.0f, 0.0f};
-    light.color = (MoTechVec3){color[BAKED_CHANNEL], color[DYNAMIC_CHANNEL], color[WEAPON_CHANNEL]};
+    light.color = (MoTechVec3){color[BAKED_CHANNEL], color[DYNAMIC_CHANNEL], color[EFFECT_CHANNEL]};
     light.intensity = 1.0f;
     return light;
 }
@@ -110,12 +110,12 @@ static void submit_frame(const Stage *stage) {
     MoTechSceneCamera camera = probe_camera(stage->width, stage->height);
     MoTechSceneEnvironment env = {{AMBIENT, AMBIENT, AMBIENT}, {0, 0, 0}};
     MoTechLight dynamic = probe_light(1.0f, DYNAMIC_CHANNEL, MOTECH_LIGHT_CAST_SHADOW);
-    MoTechLight weapon =
-        probe_light(0.0f, WEAPON_CHANNEL, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_WEAPON);
+    MoTechLight effect =
+        probe_light(0.0f, EFFECT_CHANNEL, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_EFFECT);
     MOTECH_TOY_EXPECT(r, api->set_camera(api->self, &camera) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, api->set_environment(api->self, &env) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, api->submit_light(api->self, &dynamic) == MOTECH_OK);
-    MOTECH_TOY_EXPECT(r, api->submit_light(api->self, &weapon) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, api->submit_light(api->self, &effect) == MOTECH_OK);
 }
 
 /** Reads the finished frame back and takes the probe. */
@@ -182,7 +182,7 @@ static void check_isolation(MoTechConformance *r, const Probe seen[]) {
     const uint32_t uses[CHANNELS] = {MOTECH_LIGHTING_BAKED,
                                      MOTECH_LIGHTING_DYNAMIC | MOTECH_LIGHTING_SHADOWS |
                                          MOTECH_LIGHTING_BUMP,
-                                     MOTECH_LIGHTING_WEAPON | MOTECH_LIGHTING_BUMP};
+                                     MOTECH_LIGHTING_EFFECT | MOTECH_LIGHTING_BUMP};
     for (uint32_t mask = 0; mask < MASKS; mask++) {
         for (size_t i = 0; i < CHANNELS; i++) {
             MOTECH_TOY_EXPECT(r, seen[mask].channel[i] == seen[mask & uses[i]].channel[i]);
@@ -196,25 +196,25 @@ static void check_effects(MoTechConformance *r, const Probe seen[]) {
     const uint32_t dynamic = MOTECH_LIGHTING_DYNAMIC;
     const uint32_t shadows = MOTECH_LIGHTING_SHADOWS;
     const uint32_t bump = MOTECH_LIGHTING_BUMP;
-    const uint32_t weapon = MOTECH_LIGHTING_WEAPON;
+    const uint32_t effect = MOTECH_LIGHTING_EFFECT;
     const int none_green = seen[0].channel[DYNAMIC_CHANNEL];
     MOTECH_TOY_EXPECT(r,
                       seen[baked].channel[BAKED_CHANNEL] > seen[0].channel[BAKED_CHANNEL] + MARGIN);
     MOTECH_TOY_EXPECT(r, seen[dynamic].channel[DYNAMIC_CHANNEL] > none_green + MARGIN);
-    MOTECH_TOY_EXPECT(r, seen[weapon].channel[WEAPON_CHANNEL] >
-                             seen[0].channel[WEAPON_CHANNEL] + MARGIN);
+    MOTECH_TOY_EXPECT(r, seen[effect].channel[EFFECT_CHANNEL] >
+                             seen[0].channel[EFFECT_CHANNEL] + MARGIN);
     /* the blocker takes the whole dynamic light, with and without the normal map */
     MOTECH_TOY_EXPECT(r, seen[dynamic | shadows].channel[DYNAMIC_CHANNEL] == none_green);
     MOTECH_TOY_EXPECT(r, seen[dynamic | shadows | bump].channel[DYNAMIC_CHANNEL] == none_green);
     /* shadows and bump mapping light nothing on their own */
     MOTECH_TOY_EXPECT(r, seen[shadows].channel[DYNAMIC_CHANNEL] == none_green);
     MOTECH_TOY_EXPECT(r, seen[bump].channel[DYNAMIC_CHANNEL] == none_green);
-    MOTECH_TOY_EXPECT(r, seen[bump].channel[WEAPON_CHANNEL] == seen[0].channel[WEAPON_CHANNEL]);
-    /* the map turns the floor toward the dynamic light and away from the weapon light */
+    MOTECH_TOY_EXPECT(r, seen[bump].channel[EFFECT_CHANNEL] == seen[0].channel[EFFECT_CHANNEL]);
+    /* the map turns the floor toward the dynamic light and away from the effect light */
     MOTECH_TOY_EXPECT(r, seen[dynamic | bump].channel[DYNAMIC_CHANNEL] >
                              seen[dynamic].channel[DYNAMIC_CHANNEL] + MARGIN);
-    MOTECH_TOY_EXPECT(r, seen[weapon | bump].channel[WEAPON_CHANNEL] + MARGIN <
-                             seen[weapon].channel[WEAPON_CHANNEL]);
+    MOTECH_TOY_EXPECT(r, seen[effect | bump].channel[EFFECT_CHANNEL] + MARGIN <
+                             seen[effect].channel[EFFECT_CHANNEL]);
 }
 
 /** All combinations, each drawn twice with the others in between. */
@@ -322,10 +322,10 @@ static void check_size(const Stage *stage) {
     }
     MOTECH_TOY_EXPECT(r, all.channel[BAKED_CHANNEL] == open.channel[BAKED_CHANNEL]);
     MOTECH_TOY_EXPECT(r, all.channel[DYNAMIC_CHANNEL] == none.channel[DYNAMIC_CHANNEL]);
-    MOTECH_TOY_EXPECT(r, all.channel[WEAPON_CHANNEL] == open.channel[WEAPON_CHANNEL]);
+    MOTECH_TOY_EXPECT(r, all.channel[EFFECT_CHANNEL] == open.channel[EFFECT_CHANNEL]);
     MOTECH_TOY_EXPECT(r, flat.channel[BAKED_CHANNEL] == open.channel[BAKED_CHANNEL]);
     MOTECH_TOY_EXPECT(r, flat.channel[DYNAMIC_CHANNEL] + MARGIN < open.channel[DYNAMIC_CHANNEL]);
-    MOTECH_TOY_EXPECT(r, flat.channel[WEAPON_CHANNEL] > open.channel[WEAPON_CHANNEL] + MARGIN);
+    MOTECH_TOY_EXPECT(r, flat.channel[EFFECT_CHANNEL] > open.channel[EFFECT_CHANNEL] + MARGIN);
     MOTECH_TOY_EXPECT(r, draw(stage).hash == all.hash);
 }
 

@@ -3,7 +3,7 @@
 
 /*
  * The lighting toggles of the scene renderer. A top down camera sees a floor. Each light source
- * has a color channel of its own: baked light is red, the dynamic light green, the weapon light
+ * has a color channel of its own: baked light is red, the dynamic light green, the effect light
  * blue. A blocker shades the probe pixel from the dynamic light and a normal map tilts the floor
  * toward that light.
  */
@@ -81,8 +81,8 @@ static MoTechLight dynamic_light(void) {
     return sun(1.0f, 0.0f, (MoTechVec3){0, 1, 0}, MOTECH_LIGHT_CAST_SHADOW);
 }
 
-static MoTechLight weapon_light(void) {
-    return sun(0.0f, 0.0f, (MoTechVec3){0, 0, 1}, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_WEAPON);
+static MoTechLight effect_light(void) {
+    return sun(0.0f, 0.0f, (MoTechVec3){0, 0, 1}, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_EFFECT);
 }
 
 static void open_scene(uint32_t w, uint32_t h) {
@@ -105,10 +105,10 @@ static void close_scene(uint32_t w, uint32_t h) {
 /* Renders both lights with what is set and returns the pixel at (x, y) in the frame. */
 static const uint8_t *render(uint32_t w, uint32_t h, uint32_t x, uint32_t y) {
     const MoTechLight dynamic = dynamic_light();
-    const MoTechLight weapon = weapon_light();
+    const MoTechLight effect = effect_light();
     open_scene(w, h);
     CHECK_EQ(g_api->submit_light(g_api->self, &dynamic), MOTECH_OK);
-    CHECK_EQ(g_api->submit_light(g_api->self, &weapon), MOTECH_OK);
+    CHECK_EQ(g_api->submit_light(g_api->self, &effect), MOTECH_OK);
     close_scene(w, h);
     return g_frame + ((size_t)y * w + x) * 4u;
 }
@@ -133,7 +133,7 @@ static void test_every_combination(void) {
         memcpy(seen[mask], probe(), 3);
     }
     const uint32_t green = MOTECH_LIGHTING_DYNAMIC | MOTECH_LIGHTING_SHADOWS | MOTECH_LIGHTING_BUMP;
-    const uint32_t blue = MOTECH_LIGHTING_WEAPON | MOTECH_LIGHTING_BUMP;
+    const uint32_t blue = MOTECH_LIGHTING_EFFECT | MOTECH_LIGHTING_BUMP;
     for (uint32_t mask = 0; mask < MASKS; mask++) {
         CHECK_EQ(seen[mask][0], seen[mask & MOTECH_LIGHTING_BAKED][0]);
         CHECK_EQ(seen[mask][1], seen[mask & green][1]);
@@ -141,7 +141,7 @@ static void test_every_combination(void) {
     }
     CHECK(seen[MOTECH_LIGHTING_BAKED][0] > seen[0][0]);
     CHECK(seen[MOTECH_LIGHTING_DYNAMIC][1] > seen[0][1]);
-    CHECK(seen[MOTECH_LIGHTING_WEAPON][2] > seen[0][2]);
+    CHECK(seen[MOTECH_LIGHTING_EFFECT][2] > seen[0][2]);
     /* The blocker takes the whole dynamic light, with and without the normal map. */
     CHECK_EQ(seen[MOTECH_LIGHTING_DYNAMIC | MOTECH_LIGHTING_SHADOWS][1], seen[0][1]);
     CHECK_EQ(seen[ALL][1], seen[0][1]);
@@ -149,7 +149,7 @@ static void test_every_combination(void) {
     /* The map turns the floor toward the dynamic light and away from the one overhead. */
     CHECK(seen[MOTECH_LIGHTING_DYNAMIC | MOTECH_LIGHTING_BUMP][1] >
           seen[MOTECH_LIGHTING_DYNAMIC][1]);
-    CHECK(seen[MOTECH_LIGHTING_WEAPON | MOTECH_LIGHTING_BUMP][2] < seen[MOTECH_LIGHTING_WEAPON][2]);
+    CHECK(seen[MOTECH_LIGHTING_EFFECT | MOTECH_LIGHTING_BUMP][2] < seen[MOTECH_LIGHTING_EFFECT][2]);
 }
 
 static void test_deterministic(void) {

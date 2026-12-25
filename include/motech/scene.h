@@ -14,7 +14,7 @@
  * converts its map once into MoTechSceneGeometry and submits it with
  * set_geometry and set_baked_light. Every frame it submits a camera, the lights
  * and the dynamic instances (doors, props, characters). set_lighting switches
- * baked light, dynamic lights, weapon lights, shadows and bump mapping one by
+ * baked light, dynamic lights, effect lights, shadows and bump mapping one by
  * one. No game specific lighting code is needed: materials are PBR (metallic roughness) and carry
  * flags that a hardware ray tracing backend can use. The software reference evaluates the same
  * description deterministically on the CPU.
@@ -91,20 +91,20 @@ typedef enum MoTechLightType {
 
 /**
  * Light flags.
- * @behavior Selects shadow casting, ray traced shadows, the disabled state and weapon lights.
+ * @behavior Selects shadow casting, ray traced shadows, the disabled state and effect lights.
  * @invariant Each flag is one distinct bit.
  */
 typedef enum MoTechLightFlags : uint32_t {
     MOTECH_LIGHT_CAST_SHADOW = 1u << 0, /* surfaces with CAST_SHADOW occlude this light */
     MOTECH_LIGHT_RT_SHADOW = 1u << 1,   /* a ray tracing backend may trace the shadow instead */
     MOTECH_LIGHT_DISABLED = 1u << 2,
-    MOTECH_LIGHT_WEAPON = 1u << 3 /* a weapon light: the weapon toggle switches it */
+    MOTECH_LIGHT_EFFECT = 1u << 3 /* an effect light: the effect toggle switches it */
 } MoTechLightFlags;
 
 /**
  * The lighting features of a scene renderer, each switched on its own.
  * @behavior BAKED adds the light of set_baked_light. DYNAMIC lights the lights without
- * MOTECH_LIGHT_WEAPON and WEAPON the lights with it. SHADOWS lets shadowed lights be occluded.
+ * MOTECH_LIGHT_EFFECT and EFFECT the lights with it. SHADOWS lets shadowed lights be occluded.
  * BUMP applies the normal maps.
  * @invariant Each toggle is one distinct bit and MOTECH_LIGHTING_ALL holds every one. No toggle
  * changes the ambient light, emission or MOTECH_SURFACE_UNLIT surfaces.
@@ -114,9 +114,9 @@ typedef enum MoTechLightingToggle : uint32_t {
     MOTECH_LIGHTING_DYNAMIC = 1u << 1,
     MOTECH_LIGHTING_SHADOWS = 1u << 2,
     MOTECH_LIGHTING_BUMP = 1u << 3,
-    MOTECH_LIGHTING_WEAPON = 1u << 4,
+    MOTECH_LIGHTING_EFFECT = 1u << 4,
     MOTECH_LIGHTING_ALL = MOTECH_LIGHTING_BAKED | MOTECH_LIGHTING_DYNAMIC |
-        MOTECH_LIGHTING_SHADOWS | MOTECH_LIGHTING_BUMP | MOTECH_LIGHTING_WEAPON
+        MOTECH_LIGHTING_SHADOWS | MOTECH_LIGHTING_BUMP | MOTECH_LIGHTING_EFFECT
 } MoTechLightingToggle;
 
 /**

@@ -41,7 +41,7 @@ static int step_exponent(float du1, float dv1, float du2, float dv2) {
 }
 
 bool motech_lighting_reaches(uint32_t toggles, const MoTechLight *light) {
-    uint32_t toggle = (light->flags & MOTECH_LIGHT_WEAPON) != 0 ? MOTECH_LIGHTING_WEAPON
+    uint32_t toggle = (light->flags & MOTECH_LIGHT_EFFECT) != 0 ? MOTECH_LIGHTING_EFFECT
                                                                 : MOTECH_LIGHTING_DYNAMIC;
     return (toggles & toggle) != 0;
 }

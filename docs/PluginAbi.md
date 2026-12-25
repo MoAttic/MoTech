@@ -20,6 +20,7 @@ The participant contract lost its shooter terms. A rename removes a public name,
 - `motech_shot_view_time` is `motech_action_view_time`.
 - `motech_session_shot_view` is `motech_session_action_view`.
 - New: `motech_conformance_controllers` with `MoTechConformanceControllers`.
+- The scene light flag for effect lights is `MOTECH_LIGHT_EFFECT` and its lighting toggle is `MOTECH_LIGHTING_EFFECT`.
 
 No struct size, member offset, enum value or function table changed, and a move command keeps its 32 bytes. A demo recorded as raw commands still reads. The version number alone refuses the rest:
 
@@ -27,7 +28,7 @@ No struct size, member offset, enum value or function table changed, and a move 
 - A 4.0 peer cannot join a 5.0 host, nor the other way round.
 - A state that the `jolt` plugin saved under 4.0 is refused.
 
-A game moves its engine pin, replaces the four names where it uses them and builds the engine, the game and every plugin together. A game that never used them only rebuilds. A game with participants also adds the [controller proof](GameModConformance) to its tests.
+A game moves its engine pin, replaces the renamed names where it uses them and builds the engine, the game and every plugin together. A game that never used them only rebuilds. A game with participants also adds the [controller proof](GameModConformance) to its tests.
 
 ## Table prefix
 

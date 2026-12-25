@@ -177,7 +177,7 @@ static bool caught(Fault fault, uint32_t bit) {
 }
 
 static void test_broken_renderers(void) {
-    for (uint32_t bit = 1; bit <= (uint32_t)MOTECH_LIGHTING_WEAPON; bit <<= 1) {
+    for (uint32_t bit = 1; bit <= (uint32_t)MOTECH_LIGHTING_EFFECT; bit <<= 1) {
         CHECK(caught(FAULT_STUCK_ON, bit));
         CHECK(caught(FAULT_STUCK_OFF, bit));
     }

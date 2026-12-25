@@ -5,7 +5,7 @@
 /*
  * The lighting toggles at weird frame sizes. Each side of a size is drawn as a strip, so that the
  * frame stays inside the CPU budget. The middle pixel sees the floor, and baked light (red), the
- * dynamic light (green) and the weapon light (blue) each add their own channel.
+ * dynamic light (green) and the effect light (blue) each add their own channel.
  */
 
 constexpr size_t FRAME_BYTES = (size_t)20000 * 2 * 4; /* the largest frame used here */
@@ -28,14 +28,14 @@ static void middle(const MoTechSceneApi *api, uint32_t w, uint32_t h, uint32_t t
     const MoTechSceneCamera camera = {{0, 4, 0}, {0, -1, 0}, {0, 0, -1}, 1.5707964f, 0.1f, 100.0f};
     const MoTechSceneEnvironment env = {{0.1f, 0.1f, 0.1f}, {0, 0, 0}};
     const MoTechLight dynamic = sun((MoTechVec3){0, 1, 0}, 0);
-    const MoTechLight weapon = sun((MoTechVec3){0, 0, 1}, MOTECH_LIGHT_WEAPON);
+    const MoTechLight effect = sun((MoTechVec3){0, 0, 1}, MOTECH_LIGHT_EFFECT);
     uint32_t got_w = 0, got_h = 0;
     CHECK_EQ(api->set_lighting(api->self, toggles), MOTECH_OK);
     CHECK_EQ(api->begin_scene(api->self, w, h), MOTECH_OK);
     CHECK_EQ(api->set_camera(api->self, &camera), MOTECH_OK);
     CHECK_EQ(api->set_environment(api->self, &env), MOTECH_OK);
     CHECK_EQ(api->submit_light(api->self, &dynamic), MOTECH_OK);
-    CHECK_EQ(api->submit_light(api->self, &weapon), MOTECH_OK);
+    CHECK_EQ(api->submit_light(api->self, &effect), MOTECH_OK);
     CHECK_EQ(api->end_scene(api->self), MOTECH_OK);
     CHECK_EQ(api->readback_rgba(api->self, g_frame, sizeof(g_frame), &got_w, &got_h), MOTECH_OK);
     CHECK_EQ(got_w, w);

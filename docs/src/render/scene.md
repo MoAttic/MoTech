@@ -3,7 +3,7 @@
 
 # scene
 
-R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game converts its map once into MoTechSceneGeometry and submits it with set_geometry and set_baked_light. Every frame it submits a camera, the lights and the dynamic instances (doors, props, characters). set_lighting switches baked light, dynamic lights, weapon lights, shadows and bump mapping one by one. No game specific lighting code is needed: materials are PBR (metallic roughness) and carry flags that a hardware ray tracing backend can use. The software reference evaluates the same description deterministically on the CPU. Conventions: right handed world, +Y up, the camera looks along its forward vector. Counter clockwise triangles face the viewer. Matrices are column major. Angles are radians. Colors are linear RGB, intensity is a multiplier. The transform of an instance MUST be rigid or uniformly scaled.
+R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game converts its map once into MoTechSceneGeometry and submits it with set_geometry and set_baked_light. Every frame it submits a camera, the lights and the dynamic instances (doors, props, characters). set_lighting switches baked light, dynamic lights, effect lights, shadows and bump mapping one by one. No game specific lighting code is needed: materials are PBR (metallic roughness) and carry flags that a hardware ray tracing backend can use. The software reference evaluates the same description deterministically on the CPU. Conventions: right handed world, +Y up, the camera looks along its forward vector. Counter clockwise triangles face the viewer. Matrices are column major. Angles are radians. Colors are linear RGB, intensity is a multiplier. The transform of an instance MUST be rigid or uniformly scaled.
 
 - Module: `render`
 - Header: `include/motech/scene.h`
@@ -13,8 +13,8 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 
 - `MoTechMat4`: Holds 16 floats of a 4x4 matrix.
 - `MoTechLightType`: Names the kind of light source.
-- `MoTechLightFlags`: Selects shadow casting, ray traced shadows, the disabled state and weapon lights.
-- `MoTechLightingToggle`: BAKED adds the light of set_baked_light. DYNAMIC lights the lights without MOTECH_LIGHT_WEAPON and WEAPON the lights with it. SHADOWS lets shadowed lights be occluded. BUMP applies the normal maps.
+- `MoTechLightFlags`: Selects shadow casting, ray traced shadows, the disabled state and effect lights.
+- `MoTechLightingToggle`: BAKED adds the light of set_baked_light. DYNAMIC lights the lights without MOTECH_LIGHT_EFFECT and EFFECT the lights with it. SHADOWS lets shadowed lights be occluded. BUMP applies the normal maps.
 - `MoTechAttenuation`: Describes how a light fades with distance.
 - `MoTechLight`: Describes a light by type, flags, position, direction, color, intensity and shape.
 - `MoTechLightSample`: Holds the unit direction to the light, the distance and the radiance.

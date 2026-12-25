@@ -14,7 +14,7 @@ typedef struct MoTechTangentFrame {
     MoTechVec3 bitangent; /* toward the top of the image, zero without a frame */
 } MoTechTangentFrame;
 
-/** True when the toggle of this kind of light, dynamic or weapon, is on. */
+/** True when the toggle of this kind of light, dynamic or effect, is on. */
 bool motech_lighting_reaches(uint32_t toggles, const MoTechLight *light);
 /** True for a bake that fits the geometry mesh by mesh with finite values of 0 or more. */
 bool motech_lighting_bake_valid(const MoTechSceneBake *bake, const MoTechSceneGeometry *geometry);
