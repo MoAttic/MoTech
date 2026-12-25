@@ -78,7 +78,8 @@ typedef struct MoTechCaptureDecision {
  * @behavior Scales the counts by the tune (the pitch sign flips when invert_pitch is set) and adds
  * the angles to the pending offset.
  * @invariant Returns MOTECH_ERR_INVALID and leaves the latch unchanged for a null argument, a tune
- * that is not finite, or counts that are not finite.
+ * that is not finite, counts that are not finite, or a turn that would take the offsets of the
+ * latch past the range of a double.
  */
 int motech_look_add(MoTechLook *look, const MoTechLookTune *tune, double dx, double dy);
 

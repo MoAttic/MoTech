@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "matrix.h"
 #include "motech/look.h"
@@ -155,8 +157,62 @@ static void test_capture(void) {
     CHECK(!none.show_system_cursor);
 }
 
+/* Counts as large as the weird surface are kept exactly. */
+static void test_large_counts(void) {
+    const MoTechLookTune tune = {1.0, 1.0, false};
+    MoTechLook look = {0};
+    MoTechLookOffset out;
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        CHECK_EQ(motech_look_add(&look, &tune, wd(w), wd(h)), MOTECH_OK);
+        CHECK(motech_look_take(&look, &out));
+        CHECK_EQ(out.yaw, wd(w));
+        CHECK_EQ(out.pitch, wd(h));
+    }
+}
+
+static bool latch_finite(const MoTechLook *look) {
+    return isfinite(look->pending.yaw) && isfinite(look->pending.pitch) &&
+           isfinite(look->shown.yaw) && isfinite(look->shown.pitch) && isfinite(look->carry.yaw) &&
+           isfinite(look->carry.pitch);
+}
+
+/* No run of finite counts takes the latch to infinity, at the slow and at the fast rate. */
+static void test_overflow(void) {
+    const MoTechLookTune tune = {1.0, 1.0, false};
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
+        MoTechLook look = {0};
+        MoTechLookOffset out;
+        CHECK_EQ(motech_look_add(&look, &tune, DBL_MAX, 0.0), MOTECH_OK);
+        CHECK_EQ(motech_look_add(&look, &tune, DBL_MAX, 0.0), MOTECH_ERR_INVALID);
+        CHECK_EQ(look.pending.yaw, DBL_MAX);
+        CHECK_EQ(motech_look_picture(&look, 1.0 / rates[r], &out), MOTECH_OK);
+        CHECK_EQ(motech_look_add(&look, &tune, DBL_MAX, 0.0), MOTECH_ERR_INVALID);
+        motech_look_tick(&look);
+        CHECK_EQ(motech_look_add(&look, &tune, DBL_MAX, 0.0), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_look_add(&look, &tune, 0.0, -DBL_MAX), MOTECH_OK);
+        CHECK_EQ(motech_look_add(&look, &tune, 0.0, -DBL_MAX), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_look_picture(&look, (double)INFINITY, &out), MOTECH_OK);
+        CHECK(isfinite(out.yaw) && isfinite(out.pitch));
+        motech_look_tick(&look);
+        CHECK(latch_finite(&look));
+    }
+    MoTechLook look = {0};
+    const MoTechLookTune huge = {DBL_MAX, (double)INFINITY, false};
+    CHECK_EQ(motech_look_add(&look, &huge, 1.0, 1.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_add(&look, &tune, -(double)INFINITY, 0.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_add(&look, &tune, 0.0, (double)NAN), MOTECH_ERR_INVALID);
+    CHECK_EQ(look.pending.yaw, 0.0);
+    CHECK_EQ(look.pending.pitch, 0.0);
+}
+
 int main(void) {
     test_begin();
+    test_large_counts();
+    test_overflow();
     test_rates();
     test_weird_rates();
     test_add_and_take();

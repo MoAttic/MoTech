@@ -31,7 +31,8 @@ typedef struct MoTechInsets {
  * right, bottom left, bottom, bottom right. Insets that do not fit shrink
  * together. The same call splits a source texture rect.
  * @behavior Splits the rectangle into nine parts around the insets.
- * @invariant Insets that do not fit shrink together.
+ * @invariant Insets that do not fit shrink together. A side or an inset that is not above 0 counts
+ * as 0 and an infinite one as the largest float. No width or height is negative.
  */
 void motech_ui_nine_slice(MoTechRect dst, MoTechInsets insets, MoTechRect out[9]);
 
@@ -40,7 +41,8 @@ void motech_ui_nine_slice(MoTechRect dst, MoTechInsets insets, MoTechRect out[9]
 /**
  * Safe zone: `percent` (clamped to 0..15) of each dimension is cut from every side.
  * @behavior Returns the rectangle left inside the safe zone.
- * @invariant The percent is clamped to MOTECH_UI_MAX_SAFE_PERCENT.
+ * @invariant The percent is clamped to MOTECH_UI_MAX_SAFE_PERCENT and a NaN counts as 0. A side
+ * that is not above 0 counts as 0 and an infinite one as the largest float.
  */
 MoTechRect motech_ui_safe_rect(float width, float height, float percent);
 
@@ -88,7 +90,8 @@ MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anch
 /**
  * Transition helpers take any delta time. A zero or negative dt changes nothing,
  * an infinite dt arrives at the target, and splitting dt in parts gives the same
- * result as one step, so the result does not depend on the refresh rate.
+ * result as one step, so the result does not depend on the refresh rate. A NaN
+ * target changes nothing.
  * @behavior Moves current toward target at the rate over dt.
  * @invariant Splitting dt in parts gives the same result as one step.
  */

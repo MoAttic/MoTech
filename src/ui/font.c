@@ -78,7 +78,9 @@ float motech_font_line_height(float size) {
 }
 
 float motech_font_sdf_range(float size) {
-    return size_ok(size) ? (float)MOTECH_FONT_SDF_SPREAD * size / (float)MOTECH_FONT_BAKE_PX : 0.0f;
+    /* in double, since the spread times a large size does not fit a float */
+    double range = (double)MOTECH_FONT_SDF_SPREAD * (double)size / (double)MOTECH_FONT_BAKE_PX;
+    return size_ok(size) ? (float)range : 0.0f;
 }
 
 /* Walks the string once. Counts the quads and the pen advance, and writes the quads when out is

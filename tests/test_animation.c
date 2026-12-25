@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/animation.h"
+#include "weird.h"
 
 static const MoTechTransform REST = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 
@@ -112,8 +113,107 @@ static void test_state_part(void) {
     CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_ERR_INVALID);
 }
 
+/* One second of keys and cursor times at the slow and at the fast rate. */
+static void test_rates(void) {
+    static const int rates[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
+    static MoTechVec3Key keys[1024]; /* room for one key a tick at the fast rate */
+    for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
+        const uint32_t count = (uint32_t)rates[r];
+        const bool fits = count >= 2 && count <= sizeof keys / sizeof keys[0];
+        CHECK(fits);
+        if (!fits) {
+            continue;
+        }
+        for (uint32_t i = 0; i < count; i++) {
+            keys[i] = (MoTechVec3Key){(float)i / (float)rates[r], {(float)i, 0, 0}};
+        }
+        MoTechClipTrack track = {.positions = keys, .position_count = count};
+        MoTechClipDesc clip = {1, 1.0f, &track, 1};
+        CHECK_EQ(motech_clip_validate(&clip, 1), MOTECH_OK);
+        keys[count - 1].seconds = keys[count - 2].seconds;
+        CHECK_EQ(motech_clip_validate(&clip, 1), MOTECH_ERR_INVALID);
+
+        MoTechClipCursor cursor = {1, 0.0f, 1.0f, 0};
+        MoTechAnimationState state = {&cursor, nullptr, 1, 0};
+        MoTechStatePart part;
+        CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_OK);
+        uint8_t bytes[sizeof cursor];
+        size_t size = 0;
+        for (uint32_t tick = 0; tick < count; tick++) {
+            cursor.seconds = (float)tick / (float)rates[r];
+            CHECK_EQ(part.save(part.self, bytes, sizeof bytes, &size), MOTECH_OK);
+            const float kept = cursor.seconds;
+            cursor.seconds = -1.0f;
+            CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_OK);
+            CHECK_EQ(cursor.seconds, kept);
+        }
+    }
+}
+
+static void test_non_finite(void) {
+    static const float refused[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        const float bad = refused[i];
+        MoTechVec3Key key = {0, {0, 0, 0}};
+        MoTechQuatKey turn = {0, {0, 0, 0, 1}};
+        MoTechClipTrack track = {
+            .positions = &key, .position_count = 1, .rotations = &turn, .rotation_count = 1};
+        MoTechClipDesc clip = {1, bad, &track, 1};
+        CHECK_EQ(motech_clip_validate(&clip, 1), MOTECH_ERR_INVALID);
+        clip.seconds = 1.0f;
+        CHECK_EQ(motech_clip_validate(&clip, 1), MOTECH_OK);
+        key.seconds = bad;
+        CHECK_EQ(motech_clip_validate(&clip, 1), MOTECH_ERR_INVALID);
+        key.seconds = 0;
+        key.value.y = bad;
+        CHECK_EQ(motech_clip_validate(&clip, 1), MOTECH_ERR_INVALID);
+        key.value.y = 0;
+        turn.value.x = bad;
+        CHECK_EQ(motech_clip_validate(&clip, 1), MOTECH_ERR_INVALID);
+
+        MoTechTransform pose = REST;
+        pose.scale.z = bad;
+        CHECK(!motech_transforms_valid(&pose, 1));
+        float joint = bad;
+        MoTechBlendLayer layer = {&REST, &joint, 1, 0};
+        CHECK_EQ(motech_blend_validate(&layer, 1, 1), MOTECH_ERR_INVALID);
+        joint = 1;
+        layer.weight = bad;
+        CHECK_EQ(motech_blend_validate(&layer, 1, 1), MOTECH_ERR_INVALID);
+    }
+    MoTechSkeletonJoint joint = {nullptr, -1, REST};
+    CHECK_EQ(skeleton(&joint, 1), MOTECH_ERR_INVALID);
+    joint.name = "root";
+    joint.parent = -2;
+    CHECK_EQ(skeleton(&joint, 1), MOTECH_ERR_INVALID);
+    joint.parent = INT32_MIN;
+    CHECK_EQ(skeleton(&joint, 1), MOTECH_ERR_INVALID);
+}
+
+/* A state whose saved form is past the limit of a part is refused. No array is read for that. */
+static void test_state_limits(void) {
+    MoTechClipCursor cursor = {0};
+    MoTechTransform pose = REST;
+    const uint32_t most = MOTECH_STATE_PART_MAX_BYTES / (uint32_t)sizeof(MoTechClipCursor);
+    MoTechStatePart part;
+    MoTechAnimationState state = {&cursor, nullptr, most, 0};
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_OK);
+    CHECK_EQ(part.max_bytes, (size_t)MOTECH_STATE_PART_MAX_BYTES);
+    state.cursor_count = most + 1;
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_ERR_INVALID);
+    state = (MoTechAnimationState){&cursor, &pose, most, 1};
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_ERR_INVALID);
+    state = (MoTechAnimationState){&cursor, &pose, UINT32_MAX, UINT32_MAX};
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_animation_state_part(nullptr, &part), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_animation_state_part(&state, nullptr), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
+    test_rates();
+    test_non_finite();
+    test_state_limits();
     test_state_part();
     test_skeleton();
     test_clip();

@@ -23,6 +23,15 @@ static double clamp_alpha(double alpha) {
     return alpha < 0.0 ? 0.0 : alpha;
 }
 
+/**
+ * True when every sum of three angles of the latch stays a finite double.
+ * @behavior Adds their sizes, so no order and no sign of the later sums can leave the range.
+ * @invariant Pure: a NaN or an infinite angle gives false.
+ */
+static bool sum_fits(double carry, double shown, double pending) {
+    return finite_double(fabs(carry) + fabs(shown) + fabs(pending));
+}
+
 int motech_look_add(MoTechLook *look, const MoTechLookTune *tune, double dx, double dy) {
     if (!look || !tune || !finite_double(tune->yaw_per_count) ||
         !finite_double(tune->pitch_per_count) || !finite_double(dx) || !finite_double(dy)) {
@@ -30,11 +39,12 @@ int motech_look_add(MoTechLook *look, const MoTechLookTune *tune, double dx, dou
     }
     const double yaw = dx * tune->yaw_per_count;
     const double pitch = dy * tune->pitch_per_count * (tune->invert_pitch ? -1.0 : 1.0);
-    if (!finite_double(yaw) || !finite_double(pitch)) {
+    const MoTechLookOffset next = {look->pending.yaw + yaw, look->pending.pitch + pitch};
+    if (!sum_fits(look->carry.yaw, look->shown.yaw, next.yaw) ||
+        !sum_fits(look->carry.pitch, look->shown.pitch, next.pitch)) {
         return MOTECH_ERR_INVALID;
     }
-    look->pending.yaw += yaw;
-    look->pending.pitch += pitch;
+    look->pending = next;
     return MOTECH_OK;
 }
 

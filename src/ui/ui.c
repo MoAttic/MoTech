@@ -1,32 +1,34 @@
 #include "motech/ui.h"
 
+#include <float.h>
 #include <math.h>
 
-static float clampf(float v, float lo, float hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
+/** A side or an inset: 0 for one that is not above 0, and never past the largest float. */
+static float extent(float v) {
+    return v > 0.0f ? (v < FLT_MAX ? v : FLT_MAX) : 0.0f;
 }
 
-static float nonneg(float v) {
-    return v > 0.0f ? v : 0.0f;
+/** Shrinks two opposite insets together until they fit the room. The sum is taken in double, so
+ *  two large insets never add up to infinity. */
+static void fit_insets(float *low, float *high, float room) {
+    double sum = (double)*low + (double)*high;
+    if (sum > (double)room) {
+        double scale = (double)room / sum;
+        *low = (float)((double)*low * scale);
+        *high = (float)((double)*high * scale);
+    }
 }
 
 void motech_ui_nine_slice(MoTechRect dst, MoTechInsets in, MoTechRect out[9]) {
-    float w = nonneg(dst.w);
-    float h = nonneg(dst.h);
-    float l = nonneg(in.left), r = nonneg(in.right);
-    float t = nonneg(in.top), b = nonneg(in.bottom);
-    if (l + r > w && l + r > 0.0f) {
-        float s = w / (l + r);
-        l *= s;
-        r *= s;
-    }
-    if (t + b > h && t + b > 0.0f) {
-        float s = h / (t + b);
-        t *= s;
-        b *= s;
-    }
-    float xs[4] = {dst.x, dst.x + l, dst.x + w - r, dst.x + w};
-    float ys[4] = {dst.y, dst.y + t, dst.y + h - b, dst.y + h};
+    float w = extent(dst.w);
+    float h = extent(dst.h);
+    float l = extent(in.left), r = extent(in.right);
+    float t = extent(in.top), b = extent(in.bottom);
+    fit_insets(&l, &r, w);
+    fit_insets(&t, &b, h);
+    /* rounding must not put the far cut before the near one */
+    float xs[4] = {dst.x, dst.x + l, fmaxf(dst.x + l, dst.x + w - r), dst.x + w};
+    float ys[4] = {dst.y, dst.y + t, fmaxf(dst.y + t, dst.y + h - b), dst.y + h};
     for (int row = 0; row < 3; row++) {
         for (int col = 0; col < 3; col++) {
             MoTechRect *o = &out[row * 3 + col];
@@ -39,14 +41,18 @@ void motech_ui_nine_slice(MoTechRect dst, MoTechInsets in, MoTechRect out[9]) {
 }
 
 MoTechRect motech_ui_safe_rect(float width, float height, float percent) {
-    float p = clampf(percent, 0.0f, MOTECH_UI_MAX_SAFE_PERCENT) / 100.0f;
-    MoTechRect r = {width * p, height * p, width * (1.0f - 2.0f * p), height * (1.0f - 2.0f * p)};
+    float w = extent(width);
+    float h = extent(height);
+    float limited = extent(percent);
+    float p =
+        (limited < MOTECH_UI_MAX_SAFE_PERCENT ? limited : MOTECH_UI_MAX_SAFE_PERCENT) / 100.0f;
+    MoTechRect r = {w * p, h * p, w * (1.0f - 2.0f * p), h * (1.0f - 2.0f * p)};
     return r;
 }
 
 void motech_ui_layout_compute(MoTechUiLayout *layout, float width, float height, float safe_percent,
                               float max_aspect) {
-    MoTechRect screen = {0.0f, 0.0f, width, height};
+    MoTechRect screen = {0.0f, 0.0f, extent(width), extent(height)};
     layout->screen = screen;
     layout->safe = motech_ui_safe_rect(width, height, safe_percent);
     layout->center = layout->safe;
@@ -89,7 +95,7 @@ MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anch
 }
 
 float motech_ui_approach(float current, float target, float rate, double dt) {
-    if (!(dt > 0.0) || !(rate > 0.0f) || current == target) {
+    if (!(dt > 0.0) || !(rate > 0.0f) || current == target || isnan(target)) {
         return current;
     }
     double step = (double)rate * dt;
@@ -101,10 +107,17 @@ float motech_ui_approach(float current, float target, float rate, double dt) {
 }
 
 float motech_ui_smooth(float current, float target, float rate, double dt) {
-    if (!(dt > 0.0) || !(rate > 0.0f)) {
+    if (!(dt > 0.0) || !(rate > 0.0f) || current == target || isnan(target)) {
         return current;
     }
-    double k = 1.0 - exp(-(double)rate * dt);
+    double k = -expm1(-(double)rate * dt);
+    if (k >= 1.0) {
+        return target;
+    }
+    /* a part of an infinite way is no number */
+    if (!(k > 0.0) || isinf(current)) {
+        return current;
+    }
     return (float)((double)current + ((double)target - (double)current) * k);
 }
 
@@ -131,7 +144,11 @@ float motech_ui_transition_value(const MoTechUiTransition *t) {
     if (motech_ui_transition_done(t)) {
         return t->to;
     }
-    float x = t->elapsed / t->duration;
-    float eased = x * x * (3.0f - 2.0f * x);
-    return t->from + (t->to - t->from) * eased;
+    if (!(t->elapsed > 0.0f)) {
+        return t->from;
+    }
+    double x = (double)t->elapsed / (double)t->duration;
+    double eased = x * x * (3.0 - 2.0 * x);
+    /* in double, since the way between two floats may not fit a float */
+    return (float)((double)t->from + ((double)t->to - (double)t->from) * eased);
 }

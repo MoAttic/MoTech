@@ -215,12 +215,18 @@ static int hash_animation(void *self, uint64_t *out) {
 
 int motech_animation_state_part(MoTechAnimationState *state, MoTechStatePart *out) {
     if (!state || !out || (state->cursor_count > 0 && !state->cursors) ||
-        (state->joint_count > 0 && !state->pose) || state_words(state) == 0) {
+        (state->joint_count > 0 && !state->pose)) {
+        return MOTECH_ERR_INVALID;
+    }
+    /* in 64 bits, since two counts of 32 bits pass the range of a 32 bit size */
+    const uint64_t bytes = (uint64_t)state->cursor_count * sizeof(MoTechClipCursor) +
+                           (uint64_t)state->joint_count * sizeof(MoTechTransform);
+    if (bytes == 0 || bytes > MOTECH_STATE_PART_MAX_BYTES) {
         return MOTECH_ERR_INVALID;
     }
     *out = (MoTechStatePart){.name = "animation",
                              .self = state,
-                             .max_bytes = state_words(state) * WORD,
+                             .max_bytes = (size_t)bytes,
                              .save = save_animation,
                              .restore = restore_animation,
                              .hash = hash_animation};

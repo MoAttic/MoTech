@@ -57,5 +57,4 @@ clean.undocumented src/render/render.c 27
 clean.undocumented src/render/scene.c 31
 clean.undocumented src/ui/font.c 5
 clean.undocumented src/ui/font_data.h 1
-clean.undocumented src/ui/ui.c 2
 clean.undocumented src/viewport/viewport.c 3

@@ -1,6 +1,9 @@
+#include <float.h>
+
 #include "check.h"
-#include "motech/ui.h"
 #include "matrix.h"
+#include "motech/font.h"
+#include "motech/ui.h"
 
 static void check_rect(MoTechRect r, double x, double y, double w, double h) {
     CHECK_NEAR(r.x, x, 1e-4);
@@ -279,8 +282,123 @@ static void test_weird_timing(void) {
     }
 }
 
+static void check_slices_sane(const MoTechRect out[9]) {
+    for (int i = 0; i < 9; i++) {
+        CHECK(isfinite(out[i].x) && isfinite(out[i].y));
+        CHECK(isfinite(out[i].w) && isfinite(out[i].h));
+        CHECK(out[i].w >= 0.0f && out[i].h >= 0.0f);
+    }
+}
+
+static void test_adversarial_slices(void) {
+    static const MoTechInsets hostile[] = {{INFINITY, INFINITY, INFINITY, INFINITY},
+                                           {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX},
+                                           {INFINITY, 8, 8, INFINITY},
+                                           {NAN, -INFINITY, NAN, -1}};
+    MoTechRect out[9];
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        for (size_t k = 0; k < sizeof hostile / sizeof hostile[0]; k++) {
+            motech_ui_nine_slice((MoTechRect){0, 0, w, h}, hostile[k], out);
+            check_slices_sane(out);
+        }
+        /* two insets that add up past a float still take half each */
+        motech_ui_nine_slice((MoTechRect){0, 0, w, h}, hostile[1], out);
+        check_rect_rel(out[0], 0, 0, wd(w) * 0.5, wd(h) * 0.5);
+        /* an infinite inset takes the room that a finite one leaves */
+        motech_ui_nine_slice((MoTechRect){0, 0, w, h}, hostile[2], out);
+        CHECK_REL(out[0].w, w, 3e-5);
+        CHECK_REL(out[8].h, h, 3e-5);
+    }
+    /* rounding of the shrunk insets never gives a negative center */
+    for (unsigned n = 0; n < 200; n++) {
+        float x = (float)(weird_fraction(n + 101) * 5000.0);
+        float side = (float)(weird_fraction(n + 401) * wd(WEIRD_MAX_W));
+        float a = (float)(weird_fraction(n + 701) * wd(WEIRD_MAX_W));
+        float b = (float)(weird_fraction(n + 1001) * wd(WEIRD_MAX_W));
+        motech_ui_nine_slice((MoTechRect){x, x, side, side}, (MoTechInsets){a, a, b, b}, out);
+        check_slices_sane(out);
+    }
+    static const float sides[] = {INFINITY, -INFINITY, NAN, -WEIRD_MAX_W};
+    for (size_t i = 0; i < sizeof sides / sizeof sides[0]; i++) {
+        motech_ui_nine_slice((MoTechRect){0, 0, sides[i], sides[i]}, (MoTechInsets){1, 1, 1, 1},
+                             out);
+        check_slices_sane(out);
+    }
+}
+
+static void test_adversarial_layout(void) {
+    check_rect(motech_ui_safe_rect(1337, 777, NAN), 0, 0, 1337, 777);
+    check_rect(motech_ui_safe_rect(NAN, -419, 10), 0, 0, 0, 0);
+    MoTechRect r = motech_ui_safe_rect(INFINITY, INFINITY, 0);
+    CHECK(r.x == 0.0f && r.y == 0.0f && r.w == FLT_MAX && r.h == FLT_MAX);
+
+    MoTechUiLayout l;
+    motech_ui_layout_compute(&l, INFINITY, WEIRD_TALL_H, NAN, INFINITY);
+    CHECK(isfinite(l.screen.w) && isfinite(l.safe.w));
+    CHECK(isfinite(l.center.x) && isfinite(l.center.w));
+    motech_ui_layout_compute(&l, WEIRD_MID_W, WEIRD_MID_H, 0, NAN);
+    check_rect(l.center, 0, 0, 1337, 777);
+}
+
+static void test_adversarial_timing(void) {
+    static const int rates[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
+    for (size_t i = 0; i < sizeof rates / sizeof rates[0]; i++) {
+        double dt = 1.0 / (double)rates[i];
+        CHECK_EQ(motech_ui_approach(7, NAN, 5, dt), 7.0f);
+        CHECK_EQ(motech_ui_smooth(7, NAN, 5, dt), 7.0f);
+        CHECK_EQ(motech_ui_approach(7, 9, NAN, dt), 7.0f);
+        CHECK_EQ(motech_ui_smooth(7, 9, NAN, dt), 7.0f);
+        CHECK_EQ(motech_ui_smooth(INFINITY, 9, 5, dt), INFINITY);
+        CHECK_EQ(motech_ui_smooth(INFINITY, INFINITY, 5, dt), INFINITY);
+        CHECK_EQ(motech_ui_smooth(0, INFINITY, 5, dt), INFINITY);
+        float wide = motech_ui_smooth(-FLT_MAX, FLT_MAX, 6, dt);
+        CHECK(isfinite(wide) && wide > -FLT_MAX);
+    }
+    CHECK_EQ(motech_ui_smooth(INFINITY, 9, 5, (double)INFINITY), 9.0f);
+    CHECK_EQ(motech_ui_smooth(-INFINITY, 9, INFINITY, 1.0), 9.0f);
+    CHECK_EQ(motech_ui_smooth(3, INFINITY, FLT_MIN, DBL_MIN), 3.0f);
+
+    /* a way longer than the largest float stays finite from the start to the end */
+    MoTechUiTransition t;
+    motech_ui_transition_start(&t, -FLT_MAX, FLT_MAX, 1.0f);
+    CHECK_EQ(motech_ui_transition_value(&t), -FLT_MAX);
+    motech_ui_transition_advance(&t, 0.5);
+    CHECK_NEAR(motech_ui_transition_value(&t), 0.0, 1e-9);
+    motech_ui_transition_advance(&t, (double)NAN);
+    CHECK_NEAR(motech_ui_transition_value(&t), 0.0, 1e-9);
+    motech_ui_transition_start(&t, 1, 2, NAN);
+    CHECK(motech_ui_transition_done(&t));
+    CHECK_EQ(motech_ui_transition_value(&t), 2.0f);
+}
+
+/* The font shares the module, so its refusals and its largest size are checked here too. */
+static void test_adversarial_font(void) {
+    float out = 3.0f;
+    size_t count = 0;
+    CHECK(isfinite(motech_font_sdf_range(FLT_MAX)));
+    CHECK_REL(motech_font_sdf_range(WEIRD_MAX_H), wd(WEIRD_MAX_H) * MOTECH_FONT_SDF_SPREAD / 20.0,
+              1e-6);
+    CHECK_EQ(motech_font_sdf_range(NAN), 0.0f);
+    CHECK_EQ(motech_font_sdf_range(INFINITY), 0.0f);
+    CHECK_EQ(motech_font_glyph('a', nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_measure(nullptr, 12, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_measure("a", 12, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_measure("a", NAN, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_kerning('A', 'V', INFINITY, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_kerning(UINT32_MAX, 'V', 12, &out), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_font_layout("a", 12, 0, 0, nullptr, 1, &count), MOTECH_ERR_INVALID);
+    CHECK_EQ(out, 3.0f);
+}
+
 int main(void) {
     test_begin();
+    test_adversarial_slices();
+    test_adversarial_layout();
+    test_adversarial_timing();
+    test_adversarial_font();
     test_weird_layout();
     test_weird_timing();
     test_nine_slice();
