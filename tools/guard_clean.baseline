@@ -29,7 +29,6 @@ clean.magic-number src/core/plugin.c 1
 clean.magic-number src/pack/catalog.c 5
 clean.magic-number src/pack/manifest.c 66
 clean.magic-number src/pack/vfs.c 2
-clean.magic-number src/render/render.c 30
 clean.magic-number src/render/scene.c 74
 clean.magic-number src/ui/ui.c 8
 clean.magic-number src/viewport/viewport.c 1

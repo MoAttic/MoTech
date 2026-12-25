@@ -6,6 +6,13 @@
 
 constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
 constexpr size_t BYTES_PER_PIXEL = 4;
+constexpr size_t ALPHA_OFFSET_BYTES = 3; /* red, green and blue come first */
+constexpr uint32_t CHANNEL_MAX_LEVEL = 255;
+constexpr uint32_t CHANNEL_HALF_LEVEL = CHANNEL_MAX_LEVEL / 2; /* rounds a division */
+constexpr int NINE_SLICE_PARTS = 9;
+constexpr uint32_t INDICES_PER_TRIANGLE = 3;
+constexpr uint64_t FNV1A64_OFFSET_BASIS_HASH = 0xcbf29ce484222325ull;
+constexpr uint64_t FNV1A64_PRIME_HASH = 0x100000001b3ull;
 /*
  * A mesh vertex must land within this many pixels (2^21) of the origin. With 8 fractional bits
  * the span of two vertices is then at most 2^30, each product in the edge function at most 2^60
@@ -41,16 +48,16 @@ int motech_renderer_reload(const MoTechRendererApi *a) {
 }
 
 uint64_t motech_render_hash(const uint8_t *rgba, size_t size) {
-    uint64_t h = 0xcbf29ce484222325ull;
+    uint64_t h = FNV1A64_OFFSET_BASIS_HASH;
     for (size_t i = 0; rgba && i < size; i++) {
         h ^= rgba[i];
-        h *= 0x100000001b3ull;
+        h *= FNV1A64_PRIME_HASH;
     }
     return h;
 }
 
 static uint32_t mul255(uint32_t a, uint32_t b) {
-    return (a * b + 127u) / 255u;
+    return (a * b + CHANNEL_HALF_LEVEL) / CHANNEL_MAX_LEVEL;
 }
 
 /* Source over blend of one pixel. */
@@ -58,18 +65,18 @@ static void blend(uint8_t *dst, uint8_t r, uint8_t g, uint8_t b, uint32_t a) {
     if (a == 0) {
         return;
     }
-    if (a == 255) {
+    if (a == CHANNEL_MAX_LEVEL) {
         dst[0] = r;
         dst[1] = g;
         dst[2] = b;
-        dst[3] = 255;
+        dst[ALPHA_OFFSET_BYTES] = CHANNEL_MAX_LEVEL;
         return;
     }
-    uint32_t ia = 255u - a;
-    dst[0] = (uint8_t)((r * a + dst[0] * ia + 127u) / 255u);
-    dst[1] = (uint8_t)((g * a + dst[1] * ia + 127u) / 255u);
-    dst[2] = (uint8_t)((b * a + dst[2] * ia + 127u) / 255u);
-    dst[3] = (uint8_t)(a + mul255(dst[3], ia));
+    uint32_t ia = CHANNEL_MAX_LEVEL - a;
+    dst[0] = (uint8_t)((r * a + dst[0] * ia + CHANNEL_HALF_LEVEL) / CHANNEL_MAX_LEVEL);
+    dst[1] = (uint8_t)((g * a + dst[1] * ia + CHANNEL_HALF_LEVEL) / CHANNEL_MAX_LEVEL);
+    dst[2] = (uint8_t)((b * a + dst[2] * ia + CHANNEL_HALF_LEVEL) / CHANNEL_MAX_LEVEL);
+    dst[ALPHA_OFFSET_BYTES] = (uint8_t)(a + mul255(dst[ALPHA_OFFSET_BYTES], ia));
 }
 
 typedef struct Clip {
@@ -129,7 +136,7 @@ static int sr_begin_frame(void *self, uint32_t width, uint32_t height) {
     if (pixels > SIZE_MAX / BYTES_PER_PIXEL) {
         return MOTECH_ERR_INVALID;
     }
-    size_t need = (size_t)pixels * 4u;
+    size_t need = (size_t)pixels * BYTES_PER_PIXEL;
     if (need > r->capacity) {
         uint8_t *p = (uint8_t *)realloc(r->pixels, need);
         if (!p) {
@@ -157,11 +164,11 @@ static int sr_clear(void *self, MoTechColor c) {
     }
     size_t n = (size_t)r->width * r->height;
     for (size_t i = 0; i < n; i++) {
-        uint8_t *p = r->pixels + i * 4u;
+        uint8_t *p = r->pixels + i * BYTES_PER_PIXEL;
         p[0] = c.r;
         p[1] = c.g;
         p[2] = c.b;
-        p[3] = c.a;
+        p[ALPHA_OFFSET_BYTES] = c.a;
     }
     return MOTECH_OK;
 }
@@ -229,8 +236,8 @@ static int sr_draw_quad(void *self, const MoTechQuad *q) {
     if (!q->image) {
         for (int32_t y = py0; y < py1; y++) {
             for (int32_t x = px0; x < px1; x++) {
-                blend(r->pixels + ((size_t)y * r->width + (size_t)x) * 4u, q->color.r, q->color.g,
-                      q->color.b, q->color.a);
+                blend(r->pixels + ((size_t)y * r->width + (size_t)x) * BYTES_PER_PIXEL, q->color.r,
+                      q->color.g, q->color.b, q->color.a);
             }
         }
         return MOTECH_OK;
@@ -251,10 +258,11 @@ static int sr_draw_quad(void *self, const MoTechQuad *q) {
         size_t ty = texel_at(v, img->height);
         for (int32_t x = px0; x < px1; x++) {
             float u = src_x + ((float)x + 0.5f - sx0) * inv_w;
-            const uint8_t *t = img->rgba + (ty * img->width + texel_at(u, img->width)) * 4u;
-            blend(r->pixels + ((size_t)y * r->width + (size_t)x) * 4u,
+            const uint8_t *t =
+                img->rgba + (ty * img->width + texel_at(u, img->width)) * BYTES_PER_PIXEL;
+            blend(r->pixels + ((size_t)y * r->width + (size_t)x) * BYTES_PER_PIXEL,
                   (uint8_t)mul255(t[0], q->color.r), (uint8_t)mul255(t[1], q->color.g),
-                  (uint8_t)mul255(t[2], q->color.b), mul255(t[3], q->color.a));
+                  (uint8_t)mul255(t[2], q->color.b), mul255(t[ALPHA_OFFSET_BYTES], q->color.a));
         }
     }
     return MOTECH_OK;
@@ -269,12 +277,12 @@ static int sr_draw_9slice(void *self, const MoTech9Slice *s) {
     if (!s || !image_valid(s->image) || !rect_finite(&s->dst)) {
         return MOTECH_ERR_INVALID;
     }
-    MoTechRect dst[9];
-    MoTechRect src[9];
+    MoTechRect dst[NINE_SLICE_PARTS];
+    MoTechRect src[NINE_SLICE_PARTS];
     motech_ui_nine_slice(s->dst, s->dst_border, dst);
     motech_ui_nine_slice((MoTechRect){0.0f, 0.0f, (float)s->image->width, (float)s->image->height},
                          s->src_border, src);
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < NINE_SLICE_PARTS; i++) {
         if (!(src[i].w > 0.0f) || !(src[i].h > 0.0f) || !(dst[i].w > 0.0f) || !(dst[i].h > 0.0f)) {
             continue;
         }
@@ -356,8 +364,8 @@ static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoin
             int64_t px = x * ONE + HALF;
             if (inside(edge(a, b, px, py), tl_ab) && inside(edge(b, c, px, py), tl_bc) &&
                 inside(edge(c, a, px, py), tl_ca)) {
-                blend(r->pixels + ((size_t)y * r->width + (size_t)x) * 4u, col.r, col.g, col.b,
-                      col.a);
+                blend(r->pixels + ((size_t)y * r->width + (size_t)x) * BYTES_PER_PIXEL, col.r,
+                      col.g, col.b, col.a);
             }
         }
     }
@@ -395,10 +403,10 @@ static int sr_draw_mesh(void *self, const MoTechMesh *m) {
         return MOTECH_ERR_INVALID;
     }
     uint32_t count = m->indices ? m->index_count : m->vertex_count;
-    if (count % 3u != 0 || !mesh_drawable(r, m, count)) {
+    if (count % INDICES_PER_TRIANGLE != 0 || !mesh_drawable(r, m, count)) {
         return MOTECH_ERR_INVALID; /* refused whole: nothing is drawn */
     }
-    for (uint32_t i = 0; i < count; i += 3) {
+    for (uint32_t i = 0; i < count; i += INDICES_PER_TRIANGLE) {
         uint32_t i0 = m->indices ? m->indices[i] : i;
         uint32_t i1 = m->indices ? m->indices[i + 1] : i + 1;
         uint32_t i2 = m->indices ? m->indices[i + 2] : i + 2;
@@ -431,7 +439,7 @@ static int sr_readback(void *self, uint8_t *out, size_t capacity, uint32_t *widt
     if (height) {
         *height = r->height;
     }
-    size_t need = (size_t)r->width * r->height * 4u;
+    size_t need = (size_t)r->width * r->height * BYTES_PER_PIXEL;
     if (!out || capacity < need) {
         return MOTECH_ERR_FULL;
     }

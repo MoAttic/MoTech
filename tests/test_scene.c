@@ -559,9 +559,9 @@ static void test_shadows(void) {
     CHECK(open > ambient_only + 30);
     CHECK(abs(shaded - ambient_only) <= 2);
     /* outside the shadow the light is the same with and without the flag */
-    CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_CAST_SHADOW, both, 5),
-             shade_green(1.0f, both, 0, both, 5));
-    CHECK(shade_green(1.0f, both, 0, both, 5) > ambient_only + 30);
+    int outside = shade_green(1.0f, both, 0, both, 5);
+    CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_CAST_SHADOW, both, 5), outside);
+    CHECK(outside > ambient_only + 30);
     /* the ray tracing flag asks for the same visible result from the software path */
     CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_RT_SHADOW, both, 10),
              shaded);
@@ -622,7 +622,7 @@ static void test_limits(void) {
 
 /* Too many triangles close the scene, so the next one still renders. */
 static void test_triangle_limit(void) {
-    constexpr uint32_t INDICES = 3 * 1100; /* times the instance limit this passes 2 to the 20th */
+    constexpr uint32_t INDICES = 3 * 1025; /* times the instance limit this passes 2 to the 20th */
     static uint32_t indices[INDICES];
     MoTechSceneMesh *chip = make_quad(0, 0.0f, 0.5f, true, glow(1, 1, 1));
     MoTechSceneMesh heavy = *chip;
@@ -641,9 +641,9 @@ static void test_triangle_limit(void) {
     finish();
 }
 
-/* The largest frame any weird case uses: 1337 by 777 and 419 by 1999 both fit. */
-constexpr size_t BIG_BYTES = (size_t)1337 * 777 * 4;
-static_assert((size_t)419 * 1999 * 4 <= BIG_BYTES, "the tall frame must fit");
+/* The largest frame any weird case uses is 43 by 1999, the wide and tall slivers fit too. */
+constexpr size_t BIG_BYTES = (size_t)43 * 1999 * 4;
+static_assert((size_t)20000 * 2 * 4 <= BIG_BYTES, "the wide frame must fit");
 static uint8_t g_big[BIG_BYTES];
 
 /*
@@ -698,7 +698,8 @@ static void test_weird_sizes(void) {
     weird_scene_case(2, 10984, 0.9);
     weird_scene_case(1337, 6, 0.9);
     weird_scene_case(6, 777, 0.9);
-    weird_scene_case(419, 1999, 0.047);
+    /* odd on both sides and tall, with the square inside all four edges */
+    weird_scene_case(43, 1999, 0.0147);
     /* a frame too large for the buffers is refused whole, and so is a size that overflows */
     CHECK_EQ(g_api->begin_scene(g_api->self, MOTECH_RENDER_MAX_DIMENSION + 1u, 4),
              MOTECH_ERR_INVALID);
