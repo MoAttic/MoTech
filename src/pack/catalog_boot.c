@@ -26,6 +26,26 @@ constexpr unsigned WAV_TAG_PCM = 1;
 constexpr unsigned WAV_BITS_16 = 16;
 static const char kEditionKey[] = "edition";
 
+/* A JSON escape is a backslash and a letter, and a unicode one adds four hex digits. */
+constexpr size_t ESCAPE_BYTES = 2;
+constexpr size_t UNICODE_DIGITS = 4;
+constexpr unsigned NIBBLE_BITS = 4;
+constexpr uint32_t HEX_LETTER_BASE = 10;
+/* UTF-16 writes a code point past 16 bits as a high and a low surrogate of 10 bits each. */
+constexpr uint32_t HIGH_SURROGATE_FROM = 0xd800;
+constexpr uint32_t LOW_SURROGATE_FROM = 0xdc00;
+constexpr uint32_t SURROGATE_END = 0xe000;
+constexpr uint32_t PAIR_FROM = 0x10000;
+constexpr unsigned SURROGATE_BITS = 10;
+/* The first code points that UTF-8 writes in 2, 3 and 4 bytes. */
+constexpr size_t UTF8_BYTES_MAX = 4;
+constexpr uint32_t UTF8_TWO_FROM = 0x80;
+constexpr uint32_t UTF8_THREE_FROM = 0x800;
+constexpr uint32_t UTF8_FOUR_FROM = 0x10000;
+constexpr unsigned UTF8_PAYLOAD_BITS = 6;
+constexpr uint32_t UTF8_PAYLOAD_MASK = 0x3f;
+constexpr uint32_t UTF8_CONTINUATION = 0x80;
+
 /**
  * The state of one gate: the views, the detected edition, the scan cursor and the issue list.
  * @behavior Holds everything a scan needs, so the step call keeps no global state.
@@ -186,12 +206,99 @@ static const char *closing_quote(const char *p) {
     return p;
 }
 
+/** Returns the value of a hexadecimal digit. */
+static uint32_t hex_value(char c) {
+    if (c >= '0' && c <= '9') {
+        return (uint32_t)(c - '0');
+    }
+    return (uint32_t)(c >= 'a' ? c - 'a' : c - 'A') + HEX_LETTER_BASE;
+}
+
+/** Reads the four digits of a unicode escape. */
+static uint32_t read_hex4(const char *p) {
+    uint32_t value = 0;
+    for (size_t i = 0; i < UNICODE_DIGITS; i++) {
+        value = (value << NIBBLE_BITS) | hex_value(p[i]);
+    }
+    return value;
+}
+
+/** Writes the UTF-8 bytes of a code point and returns their count. */
+static size_t put_utf8(uint32_t code, char out[UTF8_BYTES_MAX]) {
+    static const uint32_t longer_from[] = {UTF8_TWO_FROM, UTF8_THREE_FROM, UTF8_FOUR_FROM};
+    size_t count = 1;
+    for (size_t i = 0; i < sizeof(longer_from) / sizeof(longer_from[0]); i++) {
+        count += code >= longer_from[i] ? 1 : 0;
+    }
+    for (size_t i = count; i-- > 1;) {
+        out[i] = (char)(UTF8_CONTINUATION | (code & UTF8_PAYLOAD_MASK));
+        code >>= UTF8_PAYLOAD_BITS;
+    }
+    static const unsigned char lead[UTF8_BYTES_MAX] = {0x00, 0xc0, 0xe0, 0xf0};
+    out[0] = (char)(lead[count - 1] | code);
+    return count;
+}
+
+/**
+ * Decodes the unicode escape at *p and passes it, with the second half of a surrogate pair. Returns
+ * 0 for a NUL or a lone surrogate, which no C string holds.
+ */
+static size_t unicode_escape(const char **p, char out[UTF8_BYTES_MAX]) {
+    uint32_t code = read_hex4(*p + ESCAPE_BYTES);
+    *p += ESCAPE_BYTES + UNICODE_DIGITS;
+    if (code >= HIGH_SURROGATE_FROM && code < LOW_SURROGATE_FROM && (*p)[0] == '\\' &&
+        (*p)[1] == 'u') {
+        uint32_t low = read_hex4(*p + ESCAPE_BYTES);
+        if (low >= LOW_SURROGATE_FROM && low < SURROGATE_END) {
+            code = PAIR_FROM + ((code - HIGH_SURROGATE_FROM) << SURROGATE_BITS) +
+                   (low - LOW_SURROGATE_FROM);
+            *p += ESCAPE_BYTES + UNICODE_DIGITS;
+        }
+    }
+    bool lone = code >= HIGH_SURROGATE_FROM && code < SURROGATE_END;
+    return code == 0 || lone ? 0 : put_utf8(code, out);
+}
+
+/** Decodes the next character of a string of valid JSON at *p, passes it and gives its bytes. */
+static size_t next_char(const char **p, char out[UTF8_BYTES_MAX]) {
+    const char *s = *p;
+    if (s[0] != '\\') {
+        out[0] = s[0];
+        *p = s + 1;
+        return 1;
+    }
+    if (s[1] == 'u') {
+        return unicode_escape(p, out);
+    }
+    static const char names[] = "bfnrt";
+    static const char bytes[] = "\b\f\n\r\t";
+    const char *named = strchr(names, s[1]);
+    out[0] = s[1]; /* a quote or a slash stands for itself */
+    if (named != nullptr) {
+        out[0] = bytes[named - names];
+    }
+    *p = s + ESCAPE_BYTES;
+    return 1;
+}
+
+/** Tells whether the string of valid JSON that opens at p spells the text, escapes resolved. */
+static bool string_is(const char *p, const char *text) {
+    const char *end = closing_quote(p);
+    for (p++; p < end;) {
+        char bytes[UTF8_BYTES_MAX];
+        size_t n = next_char(&p, bytes);
+        if (n == 0 || strncmp(text, bytes, n) != 0) {
+            return false;
+        }
+        text += n;
+    }
+    return *text == 0;
+}
+
 /** Returns the value of the member when the string from p to end is the key, else null. */
 static const char *value_of(const char *p, const char *end, const char *key) {
     const char *after = skip_space(end + 1);
-    size_t len = strlen(key);
-    bool named = *after == ':' && (size_t)(end - p - 1) == len && memcmp(p + 1, key, len) == 0;
-    return named ? skip_space(after + 1) : nullptr;
+    return *after == ':' && string_is(p, key) ? skip_space(after + 1) : nullptr;
 }
 
 /** Finds the value of a key of the top object of valid JSON. A repeated key gives null. */
@@ -215,19 +322,10 @@ static const char *json_member(const char *p, const char *key) {
     return hits == 1 ? found : nullptr;
 }
 
-/** Copies the string value of a key of the top object of valid JSON into out. */
-static bool json_string(const char *text, const char *key, char *out, size_t cap) {
-    const char *p = json_member(text, key);
-    if (p == nullptr || *p != '"') {
-        return false;
-    }
-    const char *end = closing_quote(p);
-    if ((size_t)(end - p - 1) >= cap) {
-        return false;
-    }
-    memcpy(out, p + 1, (size_t)(end - p - 1));
-    out[end - p - 1] = 0;
-    return true;
+/** Tells whether a key of the top object of valid JSON holds a string that spells the text. */
+static bool member_is(const char *json, const char *key, const char *text) {
+    const char *p = json_member(json, key);
+    return p != nullptr && *p == '"' && string_is(p, text);
 }
 
 /**
@@ -244,11 +342,9 @@ static int edition_matches(const MoTechBootGate *g, const MoTechEditionCatalog *
     if (rc != MOTECH_OK) {
         return rc == MOTECH_ERR_NOMEM ? rc : MOTECH_ERR_NOT_FOUND;
     }
-    char id[MOTECH_BOOT_DETAIL_MAX];
     /* the manifest path may name a kind that the read did not check as JSON */
     bool same = motech_pack_validate_data(MOTECH_ASSET_DATA, data, size) == MOTECH_OK &&
-                json_string((const char *)data, kEditionKey, id, sizeof(id)) &&
-                strcmp(id, ed->edition_id) == 0;
+                member_is((const char *)data, kEditionKey, ed->edition_id);
     motech_vfs_free(data);
     return same ? MOTECH_OK : MOTECH_ERR_NOT_FOUND;
 }
@@ -355,9 +451,14 @@ static void judge_file(void *user, const char *path, size_t layer) {
     }
 }
 
-/** Writes the folder of one mod into dir. */
+/**
+ * Writes the folder of one mod into dir. The root is not empty, since the base was mounted from it,
+ * and a slash at its end is not doubled, which Windows may read as a server name.
+ */
 static int mod_folder(const MoTechBootConfig *c, size_t mod, char dir[PATH_MOD_DIR]) {
-    int n = snprintf(dir, PATH_MOD_DIR, "%s/%s/%s", c->root, MOTECH_PACK_MODS_DIR, c->mods[mod]);
+    const char *slash = c->root[strlen(c->root) - 1] == '/' ? "" : "/";
+    int n = snprintf(dir, PATH_MOD_DIR, "%s%s%s/%s", c->root, slash, MOTECH_PACK_MODS_DIR,
+                     c->mods[mod]);
     return n < (int)PATH_MOD_DIR ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 

@@ -740,6 +740,81 @@ static void test_deep_mod_stack(void) {
     memfs_free(&fs);
 }
 
+/* One edition with one data file that a mod may replace. */
+static const MoTechAssetExpect kGateFiles[] = {
+    {.path = "data/x.json", .kind = MOTECH_ASSET_DATA, .allow_mod_override = true}};
+
+/* A root that ends in a slash mounts its mods, with no second slash in their folders. */
+static void test_gate_slash_root(void) {
+    static const MoTechEditionCatalog edition = {
+        .edition_id = "one", .common = kGateFiles, .common_count = 1};
+    static const MoTechModpackDecl decls[] = {
+        {.capabilities = MOTECH_MOD_ASSETS_OVERRIDE, .editions = &edition, .edition_count = 1},
+        {.capabilities = MOTECH_MOD_ADDITIVE, .editions = &edition, .edition_count = 1}};
+    static const char *const roots[] = {"/mem/g", "/mem/g/"};
+    static const char *const mods[] = {"m"};
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_text(&fs, "/mem/g", "base/data/x.json", "{}");
+    memfs_text(&fs, "/mem/g", "mods/m/data/y.json", "{}");
+    for (size_t d = 0; d < 2; d++) {
+        for (size_t i = 0; i < 2; i++) {
+            MoTechBootConfig config = {
+                .fs = &fs.api, .root = roots[i], .mods = mods, .mod_count = 1, .decl = &decls[d]};
+            MoTechBootGate *gate = nullptr;
+            CHECK_EQ(motech_boot_gate_create(&config, &gate), MOTECH_OK);
+            if (gate == nullptr) {
+                continue;
+            }
+            CHECK_EQ(motech_boot_gate_step(gate, 8), 0u);
+            /* without the additive flag the new file of the mod is refused */
+            CHECK_EQ(motech_boot_gate_issue_count(gate), d == 0 ? 1u : 0u);
+            motech_boot_gate_destroy(gate);
+        }
+    }
+    memfs_free(&fs);
+}
+
+/* Tells whether the manifest text makes the gate detect the edition of the id. */
+static bool edition_detected(const char *id, const char *manifest) {
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_text(&fs, "/mem/e", "base/data/x.json", "{}");
+    memfs_text(&fs, "/mem/e", "base/data/manifest.json", manifest);
+    MoTechEditionCatalog edition = {.edition_id = id,
+                                    .manifest_path = "data/manifest.json",
+                                    .common = kGateFiles,
+                                    .common_count = 1};
+    MoTechModpackDecl decl = {.editions = &edition, .edition_count = 1};
+    MoTechBootConfig config = {.fs = &fs.api, .root = "/mem/e", .decl = &decl};
+    MoTechBootGate *gate = nullptr;
+    CHECK_EQ(motech_boot_gate_create(&config, &gate), MOTECH_OK);
+    bool found = motech_boot_gate_edition(gate) != nullptr;
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+    return found;
+}
+
+/* The edition member compares as a JSON string, so any legal spelling of it counts. */
+static void test_manifest_escapes(void) {
+    CHECK(edition_detected("us/1", "{\"edition\":\"us/1\"}"));
+    CHECK(edition_detected("us/1", "{\"edition\":\"us\\/1\"}"));
+    CHECK(edition_detected("us/1", "{\"edition\":\"\\u0075s\\u002F1\"}"));
+    CHECK(edition_detected("us/1", "{\"edi\\u0074ion\":\"us/1\"}"));
+    CHECK(edition_detected("a\"\\\n\t", "{\"edition\":\"a\\\"\\\\\\n\\t\"}"));
+    /* two, three and four bytes of UTF-8 */
+    CHECK(edition_detected("\xc3\xa9\xe2\x82\xac\xf0\x9f\x8e\xae",
+                           "{\"edition\":\"\\u00e9\\u20ac\\ud83c\\udfae\"}"));
+    /* a repeated member counts however it is spelled */
+    CHECK(!edition_detected("us", "{\"edition\":\"us\",\"edi\\u0074ion\":\"eu\"}"));
+    /* a NUL, a lone surrogate, a shorter and a longer value are never the id */
+    CHECK(!edition_detected("us", "{\"edition\":\"us\\u0000x\"}"));
+    CHECK(!edition_detected("us", "{\"edition\":\"us\\ud800\"}"));
+    CHECK(!edition_detected("us", "{\"edition\":\"u\"}"));
+    CHECK(!edition_detected("us", "{\"edition\":\"uss\"}"));
+    CHECK(!edition_detected("us", "{\"edition\":\"us\\\\\"}"));
+}
+
 static void check_sha(const char *text, const char *hex) {
     MoTechDigest d;
     char out[65];
@@ -817,6 +892,8 @@ static void test_manifest(void) {
 
 int main(void) {
     test_begin();
+    test_gate_slash_root();
+    test_manifest_escapes();
     test_rule_overflow();
     test_unreachable_rules();
     test_truncated_wav();
