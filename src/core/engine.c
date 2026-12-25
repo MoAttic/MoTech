@@ -12,6 +12,7 @@
 
 #include "engine_internal.h"
 #include "motech/pack.h"
+#include "motech/profiler.h"
 
 /* The default rate: DEFAULT_TICKS fixed steps in every second. */
 constexpr uint64_t DEFAULT_TICKS = 60;
@@ -684,7 +685,11 @@ static int run_due_ticks(MoTechEngine *e) {
 /** Draws the picture and records the frame in the timing ring of the caller. */
 static void draw_frame(MoTechEngine *e, double dt, int steps) {
     const double alpha = motech_engine_alpha(e);
+    MOTECH_PROFILE_BEGIN(render_zone, "Frame Render", MOTECH_PROFILE_TAG_RENDER,
+                         MOTECH_PROFILE_CPU);
     e->mod->render(e->mod->self, alpha);
+    MOTECH_PROFILE_END(render_zone);
+    MOTECH_PROFILE_FRAME_END();
     if (e->frames != nullptr) {
         /* dt and alpha are in range, so the ring takes the frame */
         (void)motech_frame_ring_push(e->frames, dt, (uint32_t)steps, alpha);

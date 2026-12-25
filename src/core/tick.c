@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "engine_internal.h"
+#include "motech/profiler.h"
 
 /* The largest saved form of the engine part. */
 constexpr size_t ENGINE_STATE_BYTES = 16384;
@@ -230,7 +231,9 @@ static int run_one(MoTechEngine *e, const MoTechTickInput *inputs, size_t count)
         rc = apply_input(e, &inputs[i]);
     }
     if (rc == MOTECH_OK) {
+        MOTECH_PROFILE_BEGIN(tick_zone, "Tick Run", MOTECH_PROFILE_TAG_GAME, MOTECH_PROFILE_CPU);
         e->mod->tick(e->mod->self, motech_engine_fixed_dt(e));
+        MOTECH_PROFILE_END(tick_zone);
     }
     e->in_tick = false;
     if (rc == MOTECH_OK && e->fault == MOTECH_OK) {

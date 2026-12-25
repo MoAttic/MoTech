@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](plugin.md) | [Up](../../Home.md) | [Next](shared_random.md)
+[Prev](profiler.md) | [Up](../../Home.md) | [Next](shared_random.md)
 
 # rng
 

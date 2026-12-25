@@ -74,8 +74,9 @@ A GameMod MUST supply each of those eight. Boot refuses a missing one with `MOTE
 ## External plugins
 
 - Concrete backends implement the C ABI headers of their subsystem and stay outside the engine build.
-- The default plugins live in `plugins/<name>`: `jolt` for Physics, `ozz` for Animation and `netudp` for Net. Each builds alone with `MOTECH_SOURCE_DIR` as its only input and includes only public headers, so the folder can move to a repository of its own. The guard enforces it, see [Guardrails](Guardrails).
+- The default plugins live in `plugins/<name>`: `jolt` for Physics, `ozz` for Animation, `netudp` for Net and `profiler` for the profiler seam. Each builds alone with `MOTECH_SOURCE_DIR` as its only input and includes only public headers, so the folder can move to a repository of its own. The guard enforces it, see [Guardrails](Guardrails).
 - `plugins/oled_care` is an optional filter that wraps a GPU device table. See `plugins/oled_care/README.md` and [oled_care.h](include/motech/oled_care.md).
 - `motech_conformance_physics`, `motech_conformance_animation`, `motech_conformance_net` and `motech_conformance_net_link` check any backend of those kinds.
+- The profiler seam `motech/profiler.h` is no kind of the registry, since it times work of any thread before and after an engine lives. `motech_profile_bind` takes its table. The seam is empty unless the build sets `MOTECH_PROFILE`, which a Release build refuses.
 - A plugin MAY be absent. A game MUST query `motech_plugin_find` before using an optional plugin.
 - A Net backend outside the process MUST encrypt. See [Netplay](Netplay).

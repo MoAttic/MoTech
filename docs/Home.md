@@ -65,6 +65,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [fs_posix](src/core/fs_posix.md): contracts, 0 functions, 0 types
   - [fs_win32](src/core/fs_win32.md): contracts, 0 functions, 0 types
   - [plugin](src/core/plugin.md): contracts, 14 functions, 5 types
+  - [profiler](src/core/profiler.md): contracts, 10 functions, 5 types
   - [rng](src/core/rng.md): rng, 11 functions, 1 types
   - [shared_random](src/core/shared_random.md): rng, 7 functions, 1 types
   - [state](src/core/state.md): contracts, 11 functions, 3 types

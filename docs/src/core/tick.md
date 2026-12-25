@@ -34,6 +34,7 @@ One tick of the engine: its inputs, its events, its state, the pause and the sin
 - Uses:
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
+  - [profiler](profiler.md)
   - [state](state.md)
   - [input](../input/input.md)
 - Used By:

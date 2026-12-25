@@ -56,6 +56,7 @@
     * [fs_posix](src/core/fs_posix.md)
     * [fs_win32](src/core/fs_win32.md)
     * [plugin](src/core/plugin.md)
+    * [profiler](src/core/profiler.md)
     * [rng](src/core/rng.md)
     * [shared_random](src/core/shared_random.md)
     * [state](src/core/state.md)

@@ -13,5 +13,6 @@ The OpenGL backend of the GPU device. The context MUST be current on the calling
 ## Related
 
 - Module: `gpu`
-- Uses: none
+- Uses:
+  - [profiler](../core/profiler.md)
 - Used By: none

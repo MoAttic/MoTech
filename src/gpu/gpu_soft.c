@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "motech/profiler.h"
 
 /**
  * @module The software backend of the GPU device. One machine MUST give the same pixels every run.
@@ -85,6 +86,8 @@ static int soft_upload([[maybe_unused]] void *device, const MoTechGpuSurface *su
     }
     size_t stride = (size_t)motech_gpu_level_side(surface->width, up->level);
     motech_gpu_stretch(up, pixels + (size_t)up->rect.y * stride + (size_t)up->rect.x, stride);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BYTES,
+                         (uint64_t)up->rect.width * (uint64_t)up->rect.height * sizeof(uint32_t));
     return MOTECH_OK;
 }
 
@@ -101,6 +104,7 @@ static void copy_rows(const MoTechGpuSurface *from, MoTechGpuRect rect, uint32_t
 static int soft_copy([[maybe_unused]] void *device, const MoTechGpuSurface *target,
                      const MoTechGpuSurface *texture, MoTechGpuRect rect) {
     copy_rows(target, rect, texture->color, (size_t)texture->width);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_COPIES, 1);
     return MOTECH_OK;
 }
 
@@ -108,6 +112,7 @@ static int soft_copy([[maybe_unused]] void *device, const MoTechGpuSurface *targ
 static int soft_read([[maybe_unused]] void *device, const MoTechGpuSurface *target,
                      const MoTechGpuReadback *readback) {
     copy_rows(target, readback->rect, readback->pixels, (size_t)readback->rect.width);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_READBACKS, 1);
     return MOTECH_OK;
 }
 
@@ -122,6 +127,8 @@ static int soft_pass(void *device, const MoTechGpuPass *pass) {
     for (size_t i = 0; c->clears_depth && i < count; i++) {
         pass->depth->depth[i] = c->clear_depth;
     }
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PASSES, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_CLEARS, (c->clears_color != 0) + (c->clears_depth != 0));
     for (size_t i = 0; i < c->draw_count; i++) {
         const MoTechGpuDraw *draw = &c->draws[i];
         if (draw->vertex_count == 0) {
@@ -137,6 +144,9 @@ static int soft_pass(void *device, const MoTechGpuPass *pass) {
             .vertices = pass->list->vertices + draw->first_vertex,
             .vertex_count = draw->vertex_count};
         motech_gpu_raster(&job);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PIPELINE_CHANGES, 1);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, draw->vertex_count);
     }
     return MOTECH_OK;
 }

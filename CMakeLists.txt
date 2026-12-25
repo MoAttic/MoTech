@@ -19,6 +19,7 @@ option(MOTECH_BUILD_AUDIO "Build motech_audio" ON)
 option(MOTECH_BUILD_GPU "Build motech_gpu" ON)
 option(MOTECH_BUILD_GUARD "Build the motech_guard guardrail binary" ON)
 option(MOTECH_BUILD_TESTS "Build the tests" ON)
+option(MOTECH_PROFILE "Compile the profiler seam in, for debug and profile builds" OFF)
 set(MOTECH_SANITIZE_FLAGS "" CACHE STRING "Sanitizer flags of every target, set by the sanitize preset")
 
 # Strict ISO C23 safety flags shared by every target.
@@ -94,6 +95,18 @@ endif()
 motech_library(motech_contracts src/core/plugin.c src/core/state.c src/core/step.c
                src/core/frame_ring.c)
 target_compile_options(motech_contracts PRIVATE ${MOTECH_EXACT_FLOATS})
+
+# The profiler seam. Without the option no unit of it is built and its macros expand to nothing. A
+# release never carries it, so asking for both stops the configure.
+if(MOTECH_PROFILE)
+  if(CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel)$")
+    message(FATAL_ERROR "MOTECH_PROFILE needs a Debug or RelWithDebInfo build, not ${CMAKE_BUILD_TYPE}")
+  endif()
+  target_sources(motech_contracts PRIVATE src/core/profiler.c)
+  target_compile_definitions(motech_contracts PUBLIC MOTECH_PROFILE=1)
+else()
+  target_compile_definitions(motech_contracts PUBLIC MOTECH_PROFILE=0)
+endif()
 
 # The generator and the shared record draw the same bits on every processor.
 motech_library(motech_rng src/core/rng.c src/core/shared_random.c)

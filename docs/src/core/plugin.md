@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](fs_win32.md) | [Up](../../Home.md) | [Next](rng.md)
+[Prev](fs_win32.md) | [Up](../../Home.md) | [Next](profiler.md)
 
 # plugin
 
@@ -46,6 +46,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
   - [sim](../../include/motech/sim.md)
   - [animation](../animation/animation.md)
   - [engine](engine.md)
+  - [profiler](profiler.md)
   - [step](step.md)
   - [gpu](../gpu/gpu.md)
   - [net](../net/net.md)

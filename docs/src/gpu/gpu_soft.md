@@ -13,5 +13,6 @@ The software backend of the GPU device. One machine MUST give the same pixels ev
 ## Related
 
 - Module: `gpu`
-- Uses: none
+- Uses:
+  - [profiler](../core/profiler.md)
 - Used By: none

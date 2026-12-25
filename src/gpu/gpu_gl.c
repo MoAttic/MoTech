@@ -4,6 +4,7 @@
 
 #include "gl_api.h"
 #include "internal.h"
+#include "motech/profiler.h"
 
 /**
  * @module The OpenGL backend of the GPU device. The context MUST be current on the calling thread
@@ -115,6 +116,7 @@ static void take_time(MoTechGpuGl *gl, uint32_t slot) {
     if (!disjoint) {
         gl->gpu_ns = ns;
         gl->timed = true;
+        MOTECH_PROFILE_GPU_TIME(ns);
     }
 }
 
@@ -287,6 +289,9 @@ static int gl_upload(void *device, const MoTechGpuSurface *s, const MoTechGpuUpl
     gl->fn.bind_texture(GLV_TEXTURE_2D, s->gl_color);
     gl->fn.tex_sub_image_2d(GLV_TEXTURE_2D, (int32_t)up->level, up->rect.x, up->rect.y,
                             up->rect.width, up->rect.height, GLV_RGBA, GLV_UNSIGNED_BYTE, pixels);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BYTES,
+                         (uint64_t)up->rect.width * (uint64_t)up->rect.height * sizeof(uint32_t));
     free(stretched);
     return check_gl(gl);
 }
@@ -299,6 +304,9 @@ static int gl_copy(void *device, const MoTechGpuSurface *target, const MoTechGpu
     gl->fn.active_texture(GLV_TEXTURE0);
     gl->fn.bind_texture(GLV_TEXTURE_2D, texture->gl_color);
     gl->fn.copy_tex_sub_image_2d(GLV_TEXTURE_2D, 0, 0, 0, rect.x, rect.y, rect.width, rect.height);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_COPIES, 1);
     return check_gl(gl);
 }
 
@@ -310,6 +318,8 @@ static int gl_read(void *device, const MoTechGpuSurface *target,
     gl->fn.bind_framebuffer(GLV_FRAMEBUFFER, target->gl_frame);
     gl->fn.read_pixels(r->x, r->y, r->width, r->height, GLV_RGBA, GLV_UNSIGNED_BYTE,
                        readback->pixels);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_READBACKS, 1);
     return check_gl(gl);
 }
 
@@ -328,6 +338,8 @@ static int gl_begin(void *device, const MoTechGpuList *list) {
         gl->fn.buffer_data(GLV_ARRAY_BUFFER,
                            (ptrdiff_t)(list->vertex_count * sizeof(MoTechGpuVertex)),
                            list->vertices, GLV_STREAM_DRAW);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES,
+                             list->vertex_count * sizeof(MoTechGpuVertex));
     }
     return check_gl(gl);
 }
@@ -437,6 +449,7 @@ static void set_uniforms(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
     gl->fn.bind_buffer(GLV_UNIFORM_BUFFER, gl->draw_uniforms);
     gl->fn.buffer_data(GLV_UNIFORM_BUFFER, (ptrdiff_t)sizeof block, &block, GLV_STREAM_DRAW);
     gl->fn.bind_buffer_base(GLV_UNIFORM_BUFFER, 0, gl->draw_uniforms);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_UNIFORM_BYTES, sizeof block);
 }
 
 /** Issues the draws of a pass in order. Neighbors with one pipeline share a call. */
@@ -463,6 +476,10 @@ static void run_draws(const MoTechGpuGl *gl, const MoTechGpuPass *pass) {
         set_uniforms(gl, pass->color, p, texture);
         gl->fn.bind_texture(GLV_TEXTURE_2D, texture ? texture->gl_color : 0);
         gl->fn.draw_arrays(GLV_TRIANGLES, (int32_t)draw->first_vertex, (int32_t)count);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PIPELINE_CHANGES, 1);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, count);
     }
 }
 
@@ -489,6 +506,9 @@ static int gl_pass(void *device, const MoTechGpuPass *pass) {
     fn->use_program(gl->programs[MOTECH_GL_PROGRAM_DRAW]);
     fn->bind_vertex_array(gl->draw_array);
     fn->active_texture(GLV_TEXTURE0);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PASSES, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_CLEARS, (c->clears_color != 0) + (c->clears_depth != 0));
     run_draws(gl, pass);
     return check_gl(gl);
 }
@@ -518,6 +538,8 @@ static void draw_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     fn->uniform_4f(gl->show_look, show->brightness, show->linear ? 1.0f : 0.0f, (float)f->height,
                    0.0f);
     fn->draw_arrays(GLV_TRIANGLE_STRIP, 0, STRIP_VERTICES);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, STRIP_VERTICES);
 }
 
 /** Writes the two triangles of a quad placed over dest. */
@@ -561,6 +583,10 @@ static int draw_run(MoTechGpuGl *gl, const MoTechGpuShow *show, const MoTechGpuO
     gl->fn.buffer_data(GLV_ARRAY_BUFFER, (ptrdiff_t)(count * sizeof(OverlayVertex)), corners,
                        GLV_STREAM_DRAW);
     gl->fn.draw_arrays(GLV_TRIANGLES, 0, (int32_t)count);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES, count * sizeof(OverlayVertex));
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, count);
     free(corners);
     return MOTECH_OK;
 }
@@ -641,7 +667,10 @@ static int gl_show(void *device, const MoTechGpuFrame *f) {
         rc = check_gl(gl);
     }
     if (rc == MOTECH_OK) {
+        MOTECH_PROFILE_BEGIN(swap_zone, "Picture Swap", MOTECH_PROFILE_TAG_GPU,
+                             MOTECH_PROFILE_WAIT);
         gl->host.swap(gl->host.self);
+        MOTECH_PROFILE_END(swap_zone);
     }
     return rc;
 }

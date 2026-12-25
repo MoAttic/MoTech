@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "motech/profiler.h"
+
 constexpr int64_t UNITY = 4096; /* Q12 */
 constexpr uint32_t MIN_RATE_HZ = 8000;
 constexpr uint32_t MAX_RATE_HZ = 192000;
@@ -182,6 +184,7 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     int64_t master = m->volume ? to_q12(m->volume->value) : UNITY;
     int64_t music = m->music ? to_q12(m->music->value) : UNITY;
     int32_t acc[MIX_BLOCK_FRAMES * 2u];
+    MOTECH_PROFILE_BEGIN(mix_zone, "Audio Mix", MOTECH_PROFILE_TAG_AUDIO, MOTECH_PROFILE_CPU);
     for (size_t done = 0; done < frames;) {
         size_t block = frames - done < MIX_BLOCK_FRAMES ? frames - done : MIX_BLOCK_FRAMES;
         memset(acc, 0, sizeof(acc));
@@ -195,6 +198,7 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
         }
         done += block;
     }
+    MOTECH_PROFILE_END(mix_zone);
     return (int)frames;
 }
 

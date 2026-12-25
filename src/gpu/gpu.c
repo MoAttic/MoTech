@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "motech/profiler.h"
 
 constexpr size_t FIRST_ROWS = 16;
 constexpr uint32_t ALL_CHANNELS = 0xfu;
@@ -518,14 +519,17 @@ static int core_replay(void *self, const MoTechGpuList *list) {
         fail_readbacks(list, 0, rc);
         return rc;
     }
+    MOTECH_PROFILE_BEGIN(replay_zone, "List Replay", MOTECH_PROFILE_TAG_GPU, MOTECH_PROFILE_CPU);
     for (size_t i = 0; i < list->command_count; i++) {
         rc = run_command(core, &list->commands[i], list);
         if (rc != MOTECH_OK) {
             write_error(core, command_words(list->commands[i].kind), i);
             fail_readbacks(list, i, rc);
+            MOTECH_PROFILE_END(replay_zone);
             return rc;
         }
     }
+    MOTECH_PROFILE_END(replay_zone);
     return MOTECH_OK;
 }
 
@@ -722,7 +726,9 @@ static int core_show(void *self, const MoTechGpuShow *show) {
         rc = load_overlay(core, show);
     }
     if (rc == MOTECH_OK) {
+        MOTECH_PROFILE_BEGIN(show_zone, "Picture Show", MOTECH_PROFILE_TAG_GPU, MOTECH_PROFILE_CPU);
         rc = core->backend->show(core->device, &frame);
+        MOTECH_PROFILE_END(show_zone);
     }
     if (rc != MOTECH_OK) {
         write_error(core, "show", 0);

@@ -34,6 +34,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [frame_ring](../../src/core/frame_ring.md)
   - [fs](../../src/core/fs.md)
   - [plugin](../../src/core/plugin.md)
+  - [profiler](../../src/core/profiler.md)
   - [rng](../../src/core/rng.md)
   - [shared_random](../../src/core/shared_random.md)
   - [state](../../src/core/state.md)
