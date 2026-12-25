@@ -19,10 +19,10 @@ constexpr float MASS_LEAST = 1.0e-6f;
 constexpr float MASS_MOST = 1.0e12f;
 constexpr float EXTENT_LEAST = 1.0e-4f;
 constexpr float EXTENT_MOST = 1.0e6f;
+/** Far past any real surface, and the product of two stays finite. */
+constexpr float FRICTION_MOST = 1.0e6f;
 /** A power of two, so it scales without rounding and no finite vector squares past the range. */
 constexpr float SHRINK = 0x1p-70f;
-/** The fastest a moved body may have to travel, whose square the engine can still hold. */
-constexpr double MOVE_SPEED_MOST = 1.0e18;
 
 /** Shortens a vector to a length and keeps its direction. */
 MoTechVec3 limited(MoTechVec3 v, float most) {
@@ -122,7 +122,7 @@ int body_set_state(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyS
     if (world == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    const BodySlot *slot = find_slot(world->bodies, id);
+    BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
     }
@@ -134,11 +134,17 @@ int body_set_state(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyS
     next.rotation = state->rotation;
     next.velocity = state->velocity;
     next.spin = state->spin;
-    if (motech_body_validate(&next) != MOTECH_OK) {
+    if (motech_body_validate(&next) != MOTECH_OK || !place_fits(state->position)) {
         return MOTECH_ERR_INVALID;
     }
     const JPH::BodyID body = engine_id(index_of(id), slot->generation);
     const bool still = slot->desc.motion == MOTECH_MOTION_FIXED;
+    if (slot->moving) {
+        /* a move that waits for its step would carry the body away from the place set here */
+        slot->moving = false;
+        world->bodies_api().SetLinearAndAngularVelocity(body, JPH::Vec3::sZero(),
+                                                        JPH::Vec3::sZero());
+    }
     world->bodies_api().SetPositionAndRotation(
         body, JPH::RVec3(to_jolt(state->position)), to_jolt(state->rotation),
         still ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
@@ -206,18 +212,11 @@ int body_move(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechPose *pose
     MoTechBodyDesc next = slot->desc;
     next.position = pose->position;
     next.rotation = pose->rotation;
-    if (motech_body_validate(&next) != MOTECH_OK) {
+    /* the engine divides the way by the step, so a far place would poison the world */
+    if (motech_body_validate(&next) != MOTECH_OK || !place_fits(pose->position)) {
         return MOTECH_ERR_INVALID;
     }
-    /* the engine divides the way by the step, and an overflow there would poison the world */
     const JPH::BodyID body = engine_id(index_of(id), slot->generation);
-    const MoTechVec3 from = from_jolt(JPH::Vec3(world->bodies_api().GetPosition(body)));
-    const double x = static_cast<double>(pose->position.x) - static_cast<double>(from.x);
-    const double y = static_cast<double>(pose->position.y) - static_cast<double>(from.y);
-    const double z = static_cast<double>(pose->position.z) - static_cast<double>(from.z);
-    if (!(std::sqrt(x * x + y * y + z * z) / static_cast<double>(world->dt) <= MOVE_SPEED_MOST)) {
-        return MOTECH_ERR_INVALID;
-    }
     world->bodies_api().MoveKinematic(body, JPH::RVec3(to_jolt(pose->position)),
                                       to_jolt(pose->rotation), world->dt);
     slot->moving = true;
@@ -268,6 +267,9 @@ int mesh_create(MoTechPhysicsWorld *world, const MoTechLevelMesh *mesh, MoTechMe
     corners.reserve(mesh->vertex_count);
     for (uint32_t i = 0; i < mesh->vertex_count; i++) {
         const MoTechVec3 &v = mesh->vertices[i];
+        if (!place_fits(v)) {
+            return MOTECH_ERR_INVALID;
+        }
         corners.push_back(JPH::Float3(v.x, v.y, v.z));
     }
     JPH::IndexedTriangleList triangles;
@@ -317,6 +319,9 @@ int mesh_destroy(MoTechPhysicsWorld *world, MoTechMeshId id) {
 
 bool engine_can_hold(const MoTechBodyDesc &desc) {
     if (desc.motion == MOTECH_MOTION_FREE && !(desc.mass >= MASS_LEAST && desc.mass <= MASS_MOST)) {
+        return false;
+    }
+    if (!place_fits(desc.position) || !(desc.friction <= FRICTION_MOST)) {
         return false;
     }
     switch (desc.shape) {

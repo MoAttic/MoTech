@@ -297,7 +297,8 @@ bool ragdoll_fits(const Saved &saved, uint32_t index) {
             saved.bodies[place].ragdoll != id ||
             saved.bodies[place].joint != static_cast<int32_t>(i) ||
             !(doll.strengths[i] >= 0.0f && doll.strengths[i] <= 1.0f) ||
-            std::memchr(joint.bone, 0, sizeof(joint.bone)) == nullptr) {
+            std::memchr(joint.bone, 0, sizeof(joint.bone)) == nullptr ||
+            !anchors_fit(joint.parent_frame.position, joint.child_frame.position)) {
             return false;
         }
         joints[i] = {

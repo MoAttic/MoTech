@@ -598,8 +598,8 @@ constexpr uint32_t HEAVY_BODIES = 4096;
 constexpr uint32_t HEAVY_PEOPLE = 40;
 constexpr uint32_t HEAVY_BOXES = 256;
 constexpr uint32_t HEAVY_STEPS = 120;
-constexpr uint64_t OLD_SCRATCH_BYTES = 4 * 1024 * 1024;
-constexpr uint64_t SCRATCH_FLOOR = 16 * 1024 * 1024;
+constexpr uint64_t OLD_SCRATCH_BYTES = UINT64_C(4) * 1024 * 1024;
+constexpr uint64_t SCRATCH_FLOOR = UINT64_C(16) * 1024 * 1024;
 
 static void add_box(MoTechPhysicsWorld *world, uint32_t motion, MoTechVec3 size, MoTechVec3 at);
 
@@ -791,6 +791,118 @@ static void test_extremes(uint64_t rate) {
     }
     CHECK(g_api->body_state(world, id, &state) == MOTECH_OK && finite_state(&state));
     CHECK(g_api->body_state(world, mover, &state) == MOTECH_OK && finite_state(&state));
+    g_api->world_destroy(world);
+}
+
+/* Finite places, frictions, anchors and world limits that the float math of the engine cannot hold
+ * are refused and leave the world as it was. Stale ids are never taken. */
+static void test_far(uint64_t rate) {
+    MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                  .tick_rate = {rate, MOTECH_NS_PER_SECOND},
+                                  .gravity = {0, -9.81f, 0},
+                                  .max_bodies = 4,
+                                  .max_ragdolls = 1,
+                                  .threads = 1,
+                                  .max_speed = MAX_SPEED,
+                                  .max_spin = 25,
+                                  .max_kick = 15,
+                                  .rest_speed = 0.05f,
+                                  .rest_seconds = 0.5f,
+                                  .state_bytes = STATE_BYTES};
+    MoTechPhysicsWorld *world = nullptr;
+    float *limits[] = {&config.max_speed, &config.max_spin, &config.max_kick};
+    for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
+        const float kept = *limits[i];
+        *limits[i] = 3.0e38f;
+        CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_ERR_INVALID);
+        *limits[i] = kept;
+    }
+    CHECK(world == nullptr);
+
+    world = open_world_at(1, rate);
+    MoTechBodyDesc ball = {.shape = MOTECH_SHAPE_SPHERE,
+                           .motion = MOTECH_MOTION_FREE,
+                           .size = {0.5f, 0, 0},
+                           .position = {0, 5, 0},
+                           .rotation = {0, 0, 0, 1},
+                           .mass = 2,
+                           .friction = 0.5f,
+                           .group = 1,
+                           .mask = 1};
+    MoTechBodyId id = 0;
+    MoTechBodyDesc bad = ball;
+    bad.position.x = 3.0e38f;
+    CHECK(g_api->body_create(world, &bad, &id) == MOTECH_ERR_INVALID);
+    bad = ball;
+    bad.friction = 1.0e30f;
+    CHECK(g_api->body_create(world, &bad, &id) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_create(world, &ball, &id) == MOTECH_OK);
+    const uint64_t before = hash_of(world);
+
+    const MoTechBodyMatter rough = {.mass = 2, .friction = 1.0e30f};
+    CHECK(g_api->body_set_matter(world, id, &rough) == MOTECH_ERR_INVALID);
+    MoTechBodyState state = {0};
+    CHECK(g_api->body_state(world, id, &state) == MOTECH_OK);
+    state.position.z = -2.0e7f;
+    CHECK(g_api->body_set_state(world, id, &state) == MOTECH_ERR_INVALID);
+    bad = ball;
+    bad.position.y = 2.0e7f;
+    MoTechOverlap inside;
+    CHECK(g_api->overlap(world, &bad, &inside) == MOTECH_ERR_INVALID);
+    MoTechRayHit hit;
+    MoTechRay ray = {{2.0e7f, 0, 0}, {-1, 0, 0}, 5, 1};
+    CHECK(g_api->raycast(world, &ray, &hit) == MOTECH_ERR_INVALID);
+    ray = (MoTechRay){{0, 0, 0}, {0, 1, 0}, 3.0e38f, 1};
+    CHECK(g_api->raycast(world, &ray, &hit) == MOTECH_ERR_INVALID);
+    const MoTechVec3 corners[] = {{0, 0, 0}, {0, 0, 3.0e38f}, {3.0e38f, 0, 0}};
+    const uint32_t indices[] = {0, 1, 2};
+    const uint16_t surfaces[] = {0};
+    const MoTechLevelMesh mesh = {corners, indices, surfaces, 3, 1};
+    MoTechMeshId level = 0;
+    CHECK(g_api->mesh_create(world, &mesh, &level) == MOTECH_ERR_INVALID);
+
+    static MoTechRagdollJoint joints[BONES];
+    make_person(joints, motech_vec3(0, 1, 0), motech_vec3(0, 0, 0));
+    joints[1].child_frame.position.x = 1.0e30f;
+    MoTechRagdollDesc desc = {joints, 2};
+    MoTechRagdollId doll = 0;
+    CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_ERR_INVALID);
+    CHECK(hash_of(world) == before);
+
+    CHECK(g_api->body_destroy(world, id) == MOTECH_OK);
+    CHECK(g_api->body_destroy(world, id) == MOTECH_ERR_NOT_FOUND);
+    CHECK(g_api->body_state(world, id, &state) == MOTECH_ERR_NOT_FOUND);
+    MoTechBodyId next = 0;
+    CHECK(g_api->body_create(world, &ball, &next) == MOTECH_OK && next != id);
+    CHECK(g_api->body_set_mask(world, id, 1) == MOTECH_ERR_NOT_FOUND);
+    joints[1].child_frame.position.x = 0;
+    CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+    CHECK(g_api->ragdoll_destroy(world, doll) == MOTECH_OK);
+    CHECK(g_api->ragdoll_destroy(world, doll) == MOTECH_ERR_NOT_FOUND);
+    g_api->world_destroy(world);
+}
+
+/* A place set after a move and before its step holds, since the move is given up. */
+static void test_set_after_move(uint64_t rate) {
+    MoTechPhysicsWorld *world = open_world_at(1, rate);
+    MoTechBodyDesc lift = {.shape = MOTECH_SHAPE_SPHERE,
+                           .motion = MOTECH_MOTION_MOVED,
+                           .size = {0.5f, 0, 0},
+                           .rotation = {0, 0, 0, 1},
+                           .group = 1,
+                           .mask = 1};
+    MoTechBodyId id = 0;
+    CHECK(g_api->body_create(world, &lift, &id) == MOTECH_OK);
+    const MoTechPose away = {{1, 0, 0}, {0, 0, 0, 1}};
+    CHECK(g_api->body_move(world, id, &away) == MOTECH_OK);
+    MoTechBodyState state = {0};
+    CHECK(g_api->body_state(world, id, &state) == MOTECH_OK);
+    state.position = motech_vec3(0, 3, 0);
+    CHECK(g_api->body_set_state(world, id, &state) == MOTECH_OK);
+    CHECK(g_api->step(world) == MOTECH_OK);
+    CHECK(g_api->body_state(world, id, &state) == MOTECH_OK);
+    CHECK(state.position.x == 0.0f && state.position.y == 3.0f);
+    CHECK(motech_vec3_length(state.velocity) == 0.0f);
     g_api->world_destroy(world);
 }
 
@@ -1036,6 +1148,16 @@ static void test_spoiled_state(uint64_t rate) {
     drive.hertz = 8.0f;
     drive.damping_ratio = 1.0e30f;
     CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_ERR_INVALID);
+    drive.damping_ratio = 0.0f;
+    drive.hertz = 1.0e-30f; /* a stiffness of 0, which the solver would turn into NaN */
+    CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_ERR_INVALID);
+    drive.hertz = 1.0e-3f;
+    CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
+    CHECK(g_api->step(world) == MOTECH_OK);
+    MoTechPose pose[2];
+    CHECK(g_api->ragdoll_pose(world, doll, pose, 2) == MOTECH_OK);
+    CHECK(isfinite(motech_vec3_length(pose[1].position)));
+    drive.hertz = 8.0f;
     drive.damping_ratio = 1.0f;
     CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
     CHECK(g_api->step(world) == MOTECH_OK);
@@ -1058,6 +1180,12 @@ static void test_spoiled_state(uint64_t rate) {
     const float nothing = NAN;
     refuse_spoiled(world, state, size, STRENGTHS_AT + 4, &nothing, sizeof(nothing));
     refuse_spoiled(world, state, size, DOLL_AT + 16, &nothing, sizeof(nothing)); /* hertz */
+    const float faint = 1.0e-30f;
+    refuse_spoiled(world, state, size, DOLL_AT + 16, &faint, sizeof(faint));
+    const float distant = 1.0e30f; /* the x of the anchor in the child */
+    refuse_spoiled(world, state, size,
+                   JOINTS_AT + JOINT_BYTES + MOTECH_RAGDOLL_BONE_BYTES + 8 + sizeof(MoTechPose),
+                   &distant, sizeof(distant));
     const uint32_t unused = 0;
     refuse_spoiled(world, state, size, DOLL_AT, &unused, sizeof(unused));
     refuse_spoiled(world, state, size, BODY_AT + 12, &unused, sizeof(unused)); /* owner */
@@ -1116,6 +1244,10 @@ int main(void) {
     test_refusals();
     test_extremes(37);
     test_extremes(984);
+    test_far(37);
+    test_far(984);
+    test_set_after_move(37);
+    test_set_after_move(984);
     test_spoiled_state(37);
     test_spoiled_state(984);
     test_engine_section(37);

@@ -69,9 +69,8 @@ bool deeper(const JPH::CollideShapeResult &a, const JPH::CollideShapeResult &b) 
 
 int raycast(MoTechPhysicsWorld *world, const MoTechRay *ray, MoTechRayHit *hit) {
     if (world == nullptr || ray == nullptr || hit == nullptr || !(ray->max_distance > 0.0f) ||
-        !std::isfinite(ray->max_distance) || !to_jolt(ray->direction).IsNormalized(1.0e-3f) ||
-        !std::isfinite(ray->origin.x) || !std::isfinite(ray->origin.y) ||
-        !std::isfinite(ray->origin.z)) {
+        !(ray->max_distance <= PLACE_MOST) || !to_jolt(ray->direction).IsNormalized(1.0e-3f) ||
+        !place_fits(ray->origin)) {
         return MOTECH_ERR_INVALID;
     }
     const JPH::RRayCast cast(JPH::RVec3(to_jolt(ray->origin)),

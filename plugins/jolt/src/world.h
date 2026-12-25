@@ -13,6 +13,7 @@
 #include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -214,10 +215,21 @@ template <class Slot> Slot *find_slot(std::vector<Slot> &slots, uint32_t id) {
     return make_id(index, slots[index].generation) == id ? &slots[index] : nullptr;
 }
 
+/** The farthest a place may lie from the origin on each axis. The engine squares distances, and
+ * past this a float cannot tell two places a meter apart. */
+constexpr float PLACE_MOST = 1.0e7f;
+
+/** True when a place is finite and within the range of the engine. */
+inline bool place_fits(MoTechVec3 p) {
+    return std::fabs(p.x) <= PLACE_MOST && std::fabs(p.y) <= PLACE_MOST &&
+           std::fabs(p.z) <= PLACE_MOST;
+}
+
 /* ---- body.cpp ---- */
 
-/** True when the mass and the extents of a valid body stay finite in the float math of the engine,
- * where the inertia squares an extent and inverts the product. */
+/** True when the place, the mass, the friction and the extents of a valid body stay finite in the
+ * float math of the engine, where the inertia squares an extent and inverts the product, and a
+ * contact multiplies the frictions of two bodies. */
 bool engine_can_hold(const MoTechBodyDesc &desc);
 /** The engine id of a slot. */
 JPH::BodyID engine_id(uint32_t index, uint32_t generation);
@@ -252,8 +264,10 @@ void fill_body_calls(MoTechPhysicsApi &api);
 bool build_ragdoll(MoTechPhysicsWorld &world, uint32_t index, bool awake);
 /** Takes the bodies and joints of a ragdoll out of the engine and leaves the slots alone. */
 void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index);
-/** True when the frequency and the damping of a motor keep its stiffness finite. */
+/** True when the frequency and the damping of a motor keep its stiffness finite and above 0. */
 bool motor_fits(float hertz, float damping_ratio);
+/** True when the anchors of a joint lie within reach of any body. */
+bool anchors_fit(MoTechVec3 parent, MoTechVec3 child);
 /** Gives the motors of a ragdoll the strength in its slot. */
 void apply_drive(RagdollSlot &slot);
 void fill_ragdoll_calls(MoTechPhysicsApi &api);

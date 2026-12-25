@@ -285,6 +285,35 @@ static void test_key_range(const MoTechAnimationApi *api, uint64_t ticks) {
     CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
 }
 
+/* A clip too short or too long for the builder is refused. Those at the ends of the range play. */
+static void test_length(const MoTechAnimationApi *api) {
+    MoTechSkeletonId chain = make_chain(api);
+    const MoTechClipTrack tracks[CHAIN] = {0};
+    MoTechClipDesc desc = {chain, 1.0f, tracks, CHAIN};
+    MoTechClipId clip = 0;
+    static const float refused[] = {1.0e-45f, 1.0e-39f, 9.0e-7f, 86401.0f, 1.0e30f,
+                                    3.0e38f,  0.0f,     -1.0f,   NAN,      INFINITY};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        desc.seconds = refused[i];
+        CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_ERR_INVALID);
+    }
+    static const float kept[] = {1.0e-6f, 86400.0f};
+    for (size_t i = 0; i < sizeof(kept) / sizeof(kept[0]); i++) {
+        desc.seconds = kept[i];
+        CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_OK);
+        MoTechTransform pose[CHAIN];
+        CHECK(api->sample(api->self, clip, 0.0f, pose, CHAIN) == MOTECH_OK);
+        CHECK(api->sample(api->self, clip, kept[i], pose, CHAIN) == MOTECH_OK);
+        CHECK(motech_transforms_valid(pose, CHAIN));
+        CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_ERR_READONLY);
+        CHECK(api->clip_destroy(api->self, clip) == MOTECH_OK);
+        CHECK(api->clip_destroy(api->self, clip) == MOTECH_ERR_NOT_FOUND);
+        CHECK(api->sample(api->self, clip, 0.0f, pose, CHAIN) == MOTECH_ERR_NOT_FOUND);
+    }
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_ERR_NOT_FOUND);
+}
+
 int main(void) {
     MoTechOzz *plugin = nullptr;
     CHECK(motech_ozz_create(nullptr) == MOTECH_ERR_INVALID);
@@ -306,6 +335,7 @@ int main(void) {
     test_rate(api, 984);
     test_key_range(api, 37);
     test_key_range(api, 984);
+    test_length(api);
     motech_ozz_destroy(plugin);
     (void)printf("test_ozz: %d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;

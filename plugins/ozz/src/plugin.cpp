@@ -37,6 +37,10 @@ namespace math = ozz::math;
 constexpr size_t LANES = 4;
 constexpr float REST_BELOW = 1.0e-3f; /* a joint with less weight than this keeps its rest place */
 constexpr float HALF_MOST = 65504.0f; /* clips store positions and scales as half floats */
+/* The builder divides by the length of a clip and indexes it every few seconds, so a length near 0
+ * makes its key times NaN and an endless one never finishes. */
+constexpr float SECONDS_LEAST = 1.0e-6f;
+constexpr float SECONDS_MOST = 86400.0f;
 
 using SoaPose = std::vector<math::SoaTransform>;
 
@@ -244,6 +248,9 @@ int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out) {
     const int rc = motech_clip_validate(desc, skeleton->place.size());
     if (rc != MOTECH_OK) {
         return rc;
+    }
+    if (!(desc->seconds >= SECONDS_LEAST && desc->seconds <= SECONDS_MOST)) {
+        return MOTECH_ERR_INVALID;
     }
     anim::offline::RawAnimation raw;
     raw.duration = desc->seconds;

@@ -12,9 +12,13 @@ namespace {
 
 /** The joint names itself by its ragdoll and its index, so a save can keep the engine order. */
 constexpr uint32_t JOINT_BITS = 8;
-/** Past these the stiffness of a motor overflows and the solver turns it into NaN. */
+/** Past these the stiffness of a motor overflows, or below the least frequency vanishes, and the
+ * solver turns it into NaN. */
+constexpr float MOTOR_HERTZ_LEAST = 1.0e-3f;
 constexpr float MOTOR_HERTZ_MOST = 1.0e6f;
 constexpr float MOTOR_DAMPING_MOST = 1.0e6f;
+/** The farthest an anchor may lie from the center of its body, as for the extent of a body. */
+constexpr float ANCHOR_MOST = 1.0e6f;
 
 /** The engine settings of the joint between a bone and its parent. */
 JPH::Ref<JPH::TwoBodyConstraintSettings> joint_settings(const JointRecord &joint) {
@@ -97,7 +101,9 @@ int ragdoll_create(MoTechPhysicsWorld *world, const MoTechRagdollDesc *desc, MoT
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < desc->joint_count; i++) {
-        if (!engine_can_hold(desc->joints[i].body)) {
+        const MoTechRagdollJoint &joint = desc->joints[i];
+        if (!engine_can_hold(joint.body) ||
+            (i > 0 && !anchors_fit(joint.parent_frame.position, joint.child_frame.position))) {
             return MOTECH_ERR_INVALID;
         }
     }
@@ -277,8 +283,12 @@ void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index) {
 }
 
 bool motor_fits(float hertz, float damping_ratio) {
-    return hertz > 0.0f && hertz <= MOTOR_HERTZ_MOST && damping_ratio >= 0.0f &&
+    return hertz >= MOTOR_HERTZ_LEAST && hertz <= MOTOR_HERTZ_MOST && damping_ratio >= 0.0f &&
            damping_ratio <= MOTOR_DAMPING_MOST;
+}
+
+bool anchors_fit(MoTechVec3 parent, MoTechVec3 child) {
+    return motech_vec3_length(parent) <= ANCHOR_MOST && motech_vec3_length(child) <= ANCHOR_MOST;
 }
 
 void apply_drive(RagdollSlot &slot) {

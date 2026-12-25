@@ -16,6 +16,9 @@ namespace {
 using namespace motech_jolt;
 
 constexpr float GRAVITY_MOST = 1.0e6f;
+/** The largest speed, spin and kick of a world. The engine squares a velocity to hold it to its
+ * limit, and past the float range the limit turns into NaN. */
+constexpr float LIMIT_MOST = 1.0e6f;
 
 /** The plugins that share the engine setup of the process. */
 int g_plugins = 0;
@@ -53,9 +56,16 @@ bool gravity_fits(MoTechVec3 g) {
            std::fabs(g.z) <= GRAVITY_MOST;
 }
 
+/** True when the speed limits of a checked config, all above 0, are ones the engine can hold. */
+bool limits_fit(const MoTechPhysicsConfig &config) {
+    return config.max_speed <= LIMIT_MOST && config.max_spin <= LIMIT_MOST &&
+           config.max_kick <= LIMIT_MOST;
+}
+
 int world_create(void *, const MoTechPhysicsConfig *config, MoTechPhysicsWorld **out) {
     int rc = motech_physics_config_check(config);
-    if (rc != MOTECH_OK || out == nullptr || !gravity_fits(config->gravity)) {
+    if (rc != MOTECH_OK || out == nullptr || !gravity_fits(config->gravity) ||
+        !limits_fit(*config)) {
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
     }
     if (config->state_bytes == 0) {
