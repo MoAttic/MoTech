@@ -69,6 +69,17 @@ else()
     -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
     -Wnon-virtual-dtor -Woverloaded-virtual -Wcast-qual -Wformat=2 -Wundef -ffp-contract=off)
 endif()
+# The engine found 32 bit x86: SSE math, so x87 registers never change a float result.
+if(MOTECH_TARGET_X86_32)
+  target_compile_options(motech_ozz_engine PRIVATE -msse2 -mfpmath=sse)
+  target_compile_options(motech_ozz PRIVATE -msse2 -mfpmath=sse)
+  # The 32 bit heap of Windows aligns to 8 bytes only, so new must align SIMD types itself.
+  if(WIN32)
+    set(MOTECH_OZZ_NEW_ALIGN $<IF:$<CXX_COMPILER_ID:GNU>,-faligned-new=8,-fnew-alignment=8>)
+    target_compile_options(motech_ozz_engine PRIVATE ${MOTECH_OZZ_NEW_ALIGN})
+    target_compile_options(motech_ozz PRIVATE ${MOTECH_OZZ_NEW_ALIGN})
+  endif()
+endif()
 
 if(MOTECH_OZZ_BUILD_TESTS)
   enable_testing()

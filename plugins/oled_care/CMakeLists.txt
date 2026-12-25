@@ -38,6 +38,10 @@ else()
     -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wwrite-strings -Wundef
     -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough)
 endif()
+# The engine found 32 bit x86: SSE math, or the x87 registers refuse inexact constexpr floats.
+if(MOTECH_TARGET_X86_32)
+  target_compile_options(motech_oled_care_flags INTERFACE -msse2 -mfpmath=sse)
+endif()
 
 add_library(motech_oled_care STATIC src/oled_care.c)
 target_include_directories(motech_oled_care PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

@@ -1,5 +1,6 @@
 #include "motech/font.h"
 
+#include <float.h>
 #include <math.h>
 
 #include "font_data.h"
@@ -7,9 +8,12 @@
 constexpr float ASCENT_UNITS = 795.0f;
 constexpr float DESCENT_UNITS = 205.0f;
 
-/** Tells whether a font size is a normal float above 0. A subnormal one rounds metrics to 0. */
+/**
+ * Tells whether a font size is a normal float above 0. A subnormal one rounds metrics to 0.
+ * The isnormal macro of 32 bit MinGW-w64 classifies in the wider x87 format, so it passes one.
+ */
 static bool size_ok(float size) {
-    return isnormal(size) && size > 0.0f;
+    return size >= FLT_MIN && size <= FLT_MAX;
 }
 
 /** Tells whether the baked font has a glyph for a codepoint. */
