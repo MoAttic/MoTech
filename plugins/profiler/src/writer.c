@@ -49,12 +49,16 @@ const char *mp_base_name(const char *path) {
     return slash ? slash + 1 : path;
 }
 
+char mp_printed(char byte) {
+    return (unsigned char)byte < FIRST_PRINTED ? ' ' : byte;
+}
+
 void mp_write_text(FILE *out, const char *text) {
     for (const char *c = text; *c; c++) {
         if (*c == '"' || *c == '\\') {
             (void)fputc('\\', out);
         }
-        (void)fputc((unsigned char)*c < FIRST_PRINTED ? ' ' : *c, out);
+        (void)fputc(mp_printed(*c), out);
     }
 }
 

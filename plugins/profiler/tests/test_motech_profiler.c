@@ -392,6 +392,16 @@ static void test_null_marks(void) {
     api->zone_begin(api->self, &TICK);
     api->zone_begin(api->self, nullptr);
     api->arena(api->self, nullptr, 1, 2);
+    /* a site without its texts could not be written at the close */
+    static const MoTechProfileSite nameless = {
+        nullptr, "src/a.c", 7, MOTECH_PROFILE_TAG_UI, MOTECH_PROFILE_WALL, 0};
+    static const MoTechProfileSite fileless = {
+        "No File", nullptr, 8, MOTECH_PROFILE_TAG_UI, MOTECH_PROFILE_WALL, 0};
+    api->zone_begin(api->self, &nameless);
+    api->zone_begin(api->self, &fileless);
+    api->arena(api->self, &nameless, 1, 2);
+    api->zone_end(api->self, &fileless);
+    api->zone_end(api->self, &nameless);
     free(malloc(8));
     pass(10, 10);
     api->zone_end(api->self, nullptr);
@@ -493,6 +503,37 @@ static void test_twin_sites(void) {
                         "200\n");
     CHECK_ONCE(metrics, "motech_arena_capacity_bytes{zone=\"Twin Run\",owner=\"ui\","
                         "site=\"a.h:5\"} 512\n");
+    free(metrics);
+}
+
+/* Names that differ only in bytes that the files write as a space. */
+static const MoTechProfileSite TABBED = {
+    "Odd\tRun", "src/a\nb.c", 6, MOTECH_PROFILE_TAG_UI, MOTECH_PROFILE_WALL, 0};
+static const MoTechProfileSite SPACED = {
+    "Odd Run", "src/a b.c", 6, MOTECH_PROFILE_TAG_UI, MOTECH_PROFILE_WALL, 0};
+/* A name that such a byte ends is still not the shorter name. */
+static const MoTechProfileSite LONGER = {"Odd Run\t",           "src/a b.c",         6,
+                                         MOTECH_PROFILE_TAG_UI, MOTECH_PROFILE_WALL, 0};
+
+/** Labels that are written alike make one series. */
+static void test_written_twins(void) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    const MoTechProfilerApi *api = motech_profiler_api(run);
+    const MoTechProfileSite *const sites[] = {&TABBED, &SPACED, &LONGER};
+    for (size_t i = 0; i < sizeof sites / sizeof sites[0]; i++) {
+        api->zone_begin(api->self, sites[i]);
+        pass(10, 10);
+        api->zone_end(api->self, sites[i]);
+    }
+    CHECK(motech_profiler_close(run) == MOTECH_OK);
+    char *metrics = read_file(folder, "metrics.txt");
+    CHECK_ONCE(metrics,
+               "motech_zone_seconds_count{zone=\"Odd Run\",owner=\"ui\",site=\"a b.c:6\"} 2\n");
+    CHECK_ONCE(metrics,
+               "motech_zone_seconds_count{zone=\"Odd Run \",owner=\"ui\",site=\"a b.c:6\"} 1\n");
     free(metrics);
 }
 
@@ -679,6 +720,7 @@ int main(int argc, char **argv) {
     test_full_depth();
     test_full_tables();
     test_twin_sites();
+    test_written_twins();
 #if MOTECH_PROFILE
     test_seam(argv[2]); /* null without XRay, where argv ends here */
 #endif

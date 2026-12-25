@@ -117,6 +117,8 @@ void mp_writer_frame(const MpFrame *frame);
 void mp_writer_stop(void);
 /** Joins the thread, closes the files and removes them. */
 void mp_writer_abort(void);
+/** The byte that mp_write_text writes for a byte of a text, before any escape. */
+char mp_printed(char byte);
 /** Writes text with its JSON and OpenMetrics escapes. */
 void mp_write_text(FILE *out, const char *text);
 /** The file name of a path without its folders. */

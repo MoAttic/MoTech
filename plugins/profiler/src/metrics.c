@@ -30,11 +30,19 @@ static void begin_site(FILE *out, const char *name, const MoTechProfileSite *sit
 /** The rows of the sites, one for each set of labels. */
 static MpSiteTotals g_series[MP_SITES];
 
+/** True when two texts are written alike. */
+static bool same_text(const char *a, const char *b) {
+    while (*a && *b && mp_printed(*a) == mp_printed(*b)) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
 /** True when two sites write the same labels, as one zone of an inline function in two units. */
 static bool same_labels(const MoTechProfileSite *a, const MoTechProfileSite *b) {
     return a->line == b->line && strcmp(mp_tag_name(a->tag), mp_tag_name(b->tag)) == 0 &&
-           strcmp(a->name, b->name) == 0 &&
-           strcmp(mp_base_name(a->file), mp_base_name(b->file)) == 0;
+           same_text(a->name, b->name) && same_text(mp_base_name(a->file), mp_base_name(b->file));
 }
 
 /** Adds one total to another. */
