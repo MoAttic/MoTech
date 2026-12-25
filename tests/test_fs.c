@@ -5,10 +5,14 @@
 #include "motech/fs.h"
 #include "motech/pack.h"
 
+#ifdef __linux__
+#include <unistd.h>
+#endif
+
 /*
- * Symbolic link escapes against the real disk. This is the one test that needs a real file
- * system, because only a real file system has links. It works in a fresh folder below the
- * current directory and removes it at the end.
+ * Symbolic link escapes against a real file system. This is the one test that needs one, because
+ * only a real file system has links. It works in a fresh folder and removes it at the end. On Linux
+ * that folder is in memory, since a busy disk can hold one rename past the time limit of the test.
  */
 
 static const unsigned char PNG[33] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0,
@@ -277,8 +281,18 @@ static void test_remove_link(const MoTechFs *fs) {
     CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "outside/secret.png")), MOTECH_FS_FILE);
 }
 
+/* Moves to the file system in memory. Without one the test stays in the current folder. */
+static void enter_memory_folder(void) {
+#ifdef __linux__
+    if (chdir("/dev/shm") != 0) {
+        (void)fprintf(stderr, "no /dev/shm, the test uses the current folder\n");
+    }
+#endif
+}
+
 int main(void) {
     test_begin();
+    enter_memory_folder();
     if (!test_host_scratch_dir(g_root, sizeof(g_root))) {
         (void)fprintf(stderr, "cannot create the scratch folder\n");
         return 1;
