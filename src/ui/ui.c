@@ -136,7 +136,8 @@ float motech_ui_approach(float current, float target, float rate, double dt) {
     }
     double step = (double)rate * dt;
     double dist = (double)target - (double)current;
-    if (step >= fabs(dist)) {
+    /* an endless step arrives even from a NaN, whose distance no step compares with */
+    if (isinf(step) || step >= fabs(dist)) {
         return target;
     }
     return moved(current, target, (double)current + (dist > 0.0 ? step : -step));

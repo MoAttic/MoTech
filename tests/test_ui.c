@@ -516,8 +516,25 @@ static void test_far_arrival(void) {
     }
 }
 
+/* An infinite step arrives from any start, a NaN or infinite one too, at every odd rate. */
+static void test_endless_step_arrives(void) {
+    static const float starts[] = {NAN, INFINITY, -INFINITY, -FLT_MAX, FLT_TRUE_MIN};
+    static const float rates[] = {FLT_TRUE_MIN, 1.0f, 37.0f, 984.0f, INFINITY};
+    for (size_t s = 0; s < sizeof starts / sizeof starts[0]; s++) {
+        for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
+            CHECK_EQ(motech_ui_approach(starts[s], 2.0f, rates[r], (double)INFINITY), 2.0f);
+            CHECK_EQ(motech_ui_smooth(starts[s], 2.0f, rates[r], (double)INFINITY), 2.0f);
+        }
+        CHECK_EQ(motech_ui_approach(starts[s], 2.0f, INFINITY, 1.0 / 984.0), 2.0f);
+    }
+    /* without an infinite step a NaN has no way to the target and stays */
+    CHECK(isnan(motech_ui_approach(NAN, 2.0f, 37.0f, 1.0 / 37.0)));
+    CHECK_EQ(motech_ui_approach(1.0f, NAN, INFINITY, (double)INFINITY), 1.0f);
+}
+
 int main(void) {
     test_begin();
+    test_endless_step_arrives();
     test_far_arrival();
     test_adversarial_slices();
     test_hostile_origins();
