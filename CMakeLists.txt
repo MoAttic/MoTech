@@ -89,8 +89,11 @@ else()
   set(MOTECH_EXACT_FLOATS -ffp-contract=off)
 endif()
 
-# The plugin ABI, the table prefix, the tick rate and the tick state, which every module may use.
-motech_library(motech_contracts src/core/plugin.c src/core/state.c)
+# The plugin ABI, the table prefix, the tick rate, the tick state, the step clock and the frame
+# ring, which every module may use.
+motech_library(motech_contracts src/core/plugin.c src/core/state.c src/core/step.c
+               src/core/frame_ring.c)
+target_compile_options(motech_contracts PRIVATE ${MOTECH_EXACT_FLOATS})
 
 # The generator and the shared record draw the same bits on every processor.
 motech_library(motech_rng src/core/rng.c src/core/shared_random.c)

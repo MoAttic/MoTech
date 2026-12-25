@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](state.md) | [Up](../../Home.md) | [Next](../cursor/cursor.md)
+[Prev](step.md) | [Up](../../Home.md) | [Next](../cursor/cursor.md)
 
 # tick
 

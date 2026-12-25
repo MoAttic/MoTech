@@ -47,6 +47,7 @@
     * [console](src/core/console.md)
     * [cvar](src/core/cvar.md)
     * [engine](src/core/engine.md)
+    * [frame_ring](src/core/frame_ring.md)
     * [fs](src/core/fs.md)
     * [fs_posix](src/core/fs_posix.md)
     * [fs_win32](src/core/fs_win32.md)
@@ -54,6 +55,7 @@
     * [rng](src/core/rng.md)
     * [shared_random](src/core/shared_random.md)
     * [state](src/core/state.md)
+    * [step](src/core/step.md)
     * [tick](src/core/tick.md)
   * cursor
     * [cursor](src/cursor/cursor.md)

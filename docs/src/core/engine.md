@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](cvar.md) | [Up](../../Home.md) | [Next](fs.md)
+[Prev](cvar.md) | [Up](../../Home.md) | [Next](frame_ring.md)
 
 # engine
 
@@ -32,6 +32,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 - `motech_engine_contract_error`: Returns the message of the last refusal, or "" when none happened.
 - `motech_engine_shutdown`: Runs shutdown of the GameMod once.
 - `motech_engine_advance`: Runs the fixed ticks and one render for the elapsed time. While paused it only renders.
+- `motech_engine_set_frame_ring`: Records the dt, the tick count and the alpha of every later frame that renders, so the spike hook of the ring runs after the picture.
 - `motech_engine_frame`: Measures the elapsed time and advances by it.
 - `motech_engine_pump_input`: Polls every pending input event and routes it to the console. The rest goes to on_view_input at once and to on_input at the top of the next tick.
 - `motech_engine_set_tick_rate`: Accepts a valid rate, keeps the interpolation alpha, mirrors the rate into the cvar engine.tick_rate and runs the optional reconfigure hook of the GameMod. Setting the cvar engine.tick_rate has the same effect. On a booted engine the change applies in the next tick.
@@ -53,6 +54,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
   - [config](config.md)
   - [console](console.md)
   - [cvar](cvar.md)
+  - [frame_ring](frame_ring.md)
   - [fs](fs.md)
   - [plugin](plugin.md)
   - [rng](rng.md)

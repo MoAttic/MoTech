@@ -7,6 +7,7 @@
 #include "motech/config.h"
 #include "motech/console.h"
 #include "motech/cvar.h"
+#include "motech/frame_ring.h"
 #include "motech/fs.h"
 #include "motech/input.h"
 #include "motech/plugin.h"
@@ -239,6 +240,14 @@ void motech_engine_shutdown(MoTechEngine *engine);
  * status and without a render.
  */
 int motech_engine_advance(MoTechEngine *engine, double dt);
+/**
+ * Sets the timing ring of the frames. A null ring removes it.
+ * @behavior Records the dt, the tick count and the alpha of every later frame that renders, so the
+ * spike hook of the ring runs after the picture.
+ * @invariant The ring belongs to the caller and must outlive the engine or be removed. It never
+ * changes the simulation.
+ */
+void motech_engine_set_frame_ring(MoTechEngine *engine, MoTechFrameRing *ring);
 /**
  * Same as advance with the dt measured from the configured clock.
  * @behavior Measures the elapsed time and advances by it.

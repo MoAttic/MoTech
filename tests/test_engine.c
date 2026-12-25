@@ -288,8 +288,57 @@ static void test_live_reconfigure(void) {
     CHECK(make(&fake, 5000, 4) == nullptr);
 }
 
+/* Notes the number of the last frame that the ring of the engine called a spike. */
+static void note_spike(void *user, const MoTechFrameSample *sample) {
+    *(uint64_t *)user = sample->frame + 1;
+}
+
+/* Every frame that renders reaches the ring, also while paused, until the ring is removed. */
+static void test_frame_ring(void) {
+    Fake fake;
+    memset(&fake, 0, sizeof(fake));
+    MoTechEngine *e = make(&fake, 984, 8);
+    Mod mod;
+    memset(&mod, 0, sizeof(mod));
+    MoTechGameModApi api = mod_api(&mod);
+    CHECK_EQ(reg_mod(e, &api), MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+
+    MoTechFrameSample samples[3];
+    MoTechFrameRing ring;
+    uint64_t spiked = 0;
+    CHECK_EQ(motech_frame_ring_init(&ring, samples, 3, 0.025), MOTECH_OK);
+    motech_frame_ring_set_hook(&ring, note_spike, &spiked);
+    motech_engine_set_frame_ring(e, &ring);
+
+    CHECK_EQ(motech_engine_advance(e, 1.5 / 984.0), 1);
+    CHECK_EQ(spiked, 0u);
+    CHECK_EQ(motech_engine_advance(e, 1.0 / 37.0), 8); /* the step cap drops the rest */
+    CHECK_EQ(spiked, 2u);
+    motech_engine_set_paused(e, true);
+    CHECK_EQ(motech_engine_advance(e, 1.0 / 984.0), 0);
+    CHECK_EQ(ring.frames, 3u);
+    CHECK_EQ(ring.spikes, 1u);
+
+    MoTechFrameSample got;
+    CHECK_EQ(motech_frame_ring_sample(&ring, 2, &got), MOTECH_OK);
+    CHECK_EQ(got.ticks, 1u);
+    CHECK_NEAR(got.alpha, 0.5, 1e-5);
+    CHECK_EQ(motech_frame_ring_sample(&ring, 1, &got), MOTECH_OK);
+    CHECK_EQ(got.ticks, 8u);
+    CHECK_EQ(got.seconds, 1.0 / 37.0);
+    CHECK_EQ(got.alpha, 0.0);
+
+    motech_engine_set_frame_ring(e, nullptr);
+    CHECK_EQ(motech_engine_advance(e, 1.0 / 37.0), 0);
+    CHECK_EQ(ring.frames, 3u);
+    motech_engine_set_frame_ring(nullptr, &ring);
+    motech_engine_destroy(e);
+}
+
 int main(void) {
     test_begin();
+    test_frame_ring();
     test_live_reconfigure();
     test_table_refusals();
     Fake fake;

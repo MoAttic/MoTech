@@ -16,10 +16,6 @@
 /* The default rate: DEFAULT_TICKS fixed steps in every second. */
 constexpr uint64_t DEFAULT_TICKS = 60;
 constexpr uint32_t DEFAULT_MAX_STEPS = 8;
-/* A tick runs when the held time is this close to its start, which absorbs float frame times. */
-constexpr uint64_t SLACK_NS = 1;
-/* Longest time one advance adds. The step cap drops all of it far earlier. */
-constexpr double MAX_ADVANCE_SECONDS = 1e9;
 constexpr uint64_t DECIMAL_BASE = 10;
 constexpr size_t RATE_TEXT_BYTES = 48;
 #define RNG_SEED_DEFAULT "0"
@@ -222,25 +218,14 @@ static bool rate_validate(void *user, const char *value) {
     return parse_rate(value, &rate);
 }
 
-/** The start of a tick, in nanoseconds since the tick origin. */
-static uint64_t tick_start(const MoTechEngine *e, uint64_t step) {
-    return motech_tick_rate_time_ns(e->cfg.tick_rate, step);
-}
-
 /** The one place the rate changes: restarts the tick origin and keeps the interpolation alpha. */
 static void retime_loop(void *user, const MoTechCvar *cvar, const char *old_value) {
     (void)old_value;
     MoTechEngine *e = (MoTechEngine *)user;
-    double alpha = motech_engine_alpha(e);
     if (!parse_rate(cvar->string, &e->cfg.tick_rate)) {
         return; /* the validator admits valid texts only */
     }
-    e->origin_steps = 0;
-    uint64_t tick_ns = tick_start(e, 1);
-    double held = alpha * (double)tick_ns;
-    double whole = floor(held);
-    e->elapsed_ns = (uint64_t)whole;
-    e->sub_ns = held - whole;
+    (void)motech_step_clock_retime(&e->loop, e->cfg.tick_rate); /* the parsed rate is valid */
     if (e->booted && e->mod->reconfigure) {
         e->mod->reconfigure(e->mod->self, e->cfg.tick_rate);
     }
@@ -434,6 +419,10 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
         e->cfg = *config;
     }
     apply_defaults(e);
+    if (motech_step_clock_init(&e->loop, e->cfg.tick_rate) != MOTECH_OK) {
+        free(e);
+        return nullptr;
+    }
     e->plugins = motech_plugin_registry_create();
     e->cvars = motech_cvar_registry_create();
     e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
@@ -622,9 +611,7 @@ static int start_game(MoTechEngine *e, const MoTechGameModApi *mod) {
     }
     e->booted = true;
     e->paused = false;
-    e->elapsed_ns = 0;
-    e->sub_ns = 0.0;
-    e->origin_steps = 0;
+    (void)motech_step_clock_init(&e->loop, e->cfg.tick_rate); /* the rate is valid */
     e->ticks = 0;
     e->have_time = false;
     e->queued = 0;
@@ -678,34 +665,30 @@ void motech_engine_shutdown(MoTechEngine *e) {
     }
 }
 
-/** Adds frame time, carrying the part below a nanosecond so no time is lost. */
-static void hold_time(MoTechEngine *e, double dt) {
-    double seconds = dt > MAX_ADVANCE_SECONDS ? MAX_ADVANCE_SECONDS : dt;
-    double held = seconds * (double)MOTECH_NS_PER_SECOND + e->sub_ns;
-    double whole = floor(held);
-    e->elapsed_ns += (uint64_t)whole;
-    e->sub_ns = held - whole;
-}
-
 /** Runs the ticks that are due. Past the step cap the surplus time is dropped. A tick that fails
  * ends the run with its status. */
 static int run_due_ticks(MoTechEngine *e) {
     uint32_t steps = 0;
-    while (e->elapsed_ns + SLACK_NS >= tick_start(e, e->origin_steps + 1)) {
-        if (steps >= e->cfg.max_steps_per_frame) {
-            e->elapsed_ns = tick_start(e, e->origin_steps);
-            e->sub_ns = 0.0;
-            break;
-        }
-        /* consumed before the callback, so a rate change inside it keeps the right alpha */
-        e->origin_steps++;
+    /* a tick is taken before its callback, so a rate change inside it keeps the right alpha */
+    while (steps < e->cfg.max_steps_per_frame && motech_step_clock_take(&e->loop)) {
         int rc = motech_tick_run_queued(e);
         if (rc != MOTECH_OK) {
             return rc;
         }
         steps++;
     }
+    (void)motech_step_clock_drop(&e->loop);
     return (int)steps;
+}
+
+/** Draws the picture and records the frame in the timing ring of the caller. */
+static void draw_frame(MoTechEngine *e, double dt, int steps) {
+    const double alpha = motech_engine_alpha(e);
+    e->mod->render(e->mod->self, alpha);
+    if (e->frames != nullptr) {
+        /* dt and alpha are in range, so the ring takes the frame */
+        (void)motech_frame_ring_push(e->frames, dt, (uint32_t)steps, alpha);
+    }
 }
 
 int motech_engine_advance(MoTechEngine *e, double dt) {
@@ -714,14 +697,20 @@ int motech_engine_advance(MoTechEngine *e, double dt) {
     }
     int steps = 0;
     if (!e->paused) {
-        hold_time(e, dt);
-        steps = run_due_ticks(e);
+        int rc = motech_step_clock_add(&e->loop, dt);
+        steps = rc == MOTECH_OK ? run_due_ticks(e) : rc;
     }
     if (steps < 0) {
         return steps;
     }
-    e->mod->render(e->mod->self, motech_engine_alpha(e));
+    draw_frame(e, dt, steps);
     return steps;
+}
+
+void motech_engine_set_frame_ring(MoTechEngine *e, MoTechFrameRing *ring) {
+    if (e != nullptr) {
+        e->frames = ring;
+    }
 }
 
 int motech_engine_frame(MoTechEngine *e) {
@@ -770,13 +759,7 @@ double motech_engine_fixed_dt(const MoTechEngine *e) {
 }
 
 double motech_engine_alpha(const MoTechEngine *e) {
-    uint64_t start = tick_start(e, e->origin_steps);
-    if (e->elapsed_ns < start) {
-        return 0.0;
-    }
-    uint64_t length = tick_start(e, e->origin_steps + 1) - start;
-    double a = ((double)(e->elapsed_ns - start) + e->sub_ns) / (double)length;
-    return a > 1.0 ? 1.0 : a;
+    return motech_step_clock_alpha(&e->loop);
 }
 
 uint64_t motech_engine_tick_count(const MoTechEngine *e) {

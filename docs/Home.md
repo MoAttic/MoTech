@@ -54,7 +54,8 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [conformance_toy](src/core/conformance_toy.md): conformance, 0 functions, 0 types
   - [console](src/core/console.md): core, 29 functions, 1 types
   - [cvar](src/core/cvar.md): core, 15 functions, 6 types
-  - [engine](src/core/engine.md): core, 23 functions, 5 types
+  - [engine](src/core/engine.md): core, 24 functions, 5 types
+  - [frame_ring](src/core/frame_ring.md): contracts, 6 functions, 3 types
   - [fs](src/core/fs.md): contracts, 4 functions, 2 types
   - [fs_posix](src/core/fs_posix.md): contracts, 0 functions, 0 types
   - [fs_win32](src/core/fs_win32.md): contracts, 0 functions, 0 types
@@ -62,6 +63,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [rng](src/core/rng.md): rng, 11 functions, 1 types
   - [shared_random](src/core/shared_random.md): rng, 7 functions, 1 types
   - [state](src/core/state.md): contracts, 11 functions, 3 types
+  - [step](src/core/step.md): contracts, 6 functions, 1 types
   - [tick](src/core/tick.md): core, 7 functions, 4 types
 - cursor
   - [cursor](src/cursor/cursor.md): cursor, 6 functions, 5 types

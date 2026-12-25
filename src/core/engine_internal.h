@@ -2,6 +2,7 @@
 #define MOTECH_CORE_ENGINE_INTERNAL_H
 
 #include "motech/engine.h"
+#include "motech/step.h"
 
 /*
  * Private seams between the loop in engine.c and the tick in tick.c. No other file includes this
@@ -33,9 +34,8 @@ struct MoTechEngine {
     MoTechCvarRegistry *cvars;
     MoTechConsole *console;
     MoTechConfig *config;
-    uint64_t elapsed_ns;   /* simulated time since the tick origin */
-    double sub_ns;         /* the part of a nanosecond not yet in elapsed_ns */
-    uint64_t origin_steps; /* ticks consumed since the tick origin */
+    MoTechStepClock loop;    /* the simulated time of the loop */
+    MoTechFrameRing *frames; /* the timing ring of the caller, or nullptr */
     double last_time;
     bool have_time;
     bool booted;

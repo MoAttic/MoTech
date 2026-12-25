@@ -30,7 +30,7 @@ Level meshes, clips and skeletons are content. They never change after creation 
 
 ## Targets
 
-- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI, the tick rate and the tick state.
+- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the fixed step clock and the frame timing ring.
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
@@ -48,7 +48,8 @@ Level meshes, clips and skeletons are content. They never change after creation 
 - Mandatory commands: `help`, `cvarlist`, `cmdlist`, `set`, `get`, `toggle`, `echo`, `exec`, `history`, `clear`.
 - The engine adds `pause`, `step` and `rng_reset`.
 - `writeconfig`, `bind`, `unbind`, `unbindall`, `seta`, and `exec` persist archived cvars and key binds.
-- Fixed timestep loop: `tick(fixed_dt)`, `render(alpha)`. Every due tick runs before the picture.
+- Fixed timestep loop: `tick(fixed_dt)`, `render(alpha)`. Every due tick runs before the picture. The loop keeps its time in a `MoTechStepClock`, which a tool without an engine uses the same way.
+- Frame timing: `motech_engine_set_frame_ring` records each frame in a ring of the caller. A frame longer than its threshold reaches the spike hook.
 - Order inside a tick: the tick inputs in the order they arrived, game logic and animation, one physics step, reading the bodies back, then the save for rollback. A push of this tick then moves the body in this tick.
 - The picture blends the last two ticks with `motech_interp_pose`, so its rate has no limit and never changes a match. The world is drawn one tick late, and the own view angle is not. A body that appears or teleports is not blended.
 - No restarts: settings, graphics, audio, bindings, and content pack changes MUST apply live without restarting the process.
