@@ -48,6 +48,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [catalog](../../src/pack/catalog.md)
   - [vfs](../../src/pack/vfs.md)
   - [participant](../../src/participant/participant.md)
+  - [gib](../../src/physics/gib.md)
   - [physics](../../src/physics/physics.md)
   - [physics_state](../../src/physics/physics_state.md)
   - [pointer](../../src/pointer/pointer.md)

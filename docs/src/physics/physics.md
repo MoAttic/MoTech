@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../participant/replay.md) | [Up](../../Home.md) | [Next](physics_state.md)
+[Prev](gib.md) | [Up](../../Home.md) | [Next](physics_state.md)
 
 # physics
 
@@ -53,4 +53,5 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 - Used By:
   - [conformance](../core/conformance.md)
   - [conformance_proof](../core/conformance_proof.md)
+  - [gib](gib.md)
   - [physics_state](physics_state.md)

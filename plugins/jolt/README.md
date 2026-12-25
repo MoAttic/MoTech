@@ -12,6 +12,10 @@ const MoTechPhysicsApi *api = motech_jolt_api(jolt);
 
 Register the table under `MOTECH_PLUGIN_PHYSICS`. A game never includes this header anywhere else.
 
+## Gibs and ragdolls
+
+Both go through the contract, so a game needs no Jolt call. `motech/gib.h` throws debris and culls what left the level or fell asleep. The `ragdoll_*` slots of `motech/physics.h` create, pose, drive and destroy an articulated body. A game with no physics plugin has no table, and every gib call refuses it.
+
 ## Build
 
 ```sh

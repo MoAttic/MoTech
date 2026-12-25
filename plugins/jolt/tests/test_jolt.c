@@ -6,6 +6,7 @@
 
 #include "motech/conformance.h"
 #include "motech/conformance_proof.h"
+#include "motech/gib.h"
 #include "motech_jolt.h"
 
 /*
@@ -267,9 +268,9 @@ static float gap_of(const MoTechRagdollJoint joints[BONES], const MoTechPose pos
     return worst;
 }
 
-static MoTechPhysicsWorld *open_world(uint32_t threads) {
+static MoTechPhysicsWorld *open_world_at(uint32_t threads, uint64_t rate) {
     MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
-                                  .tick_rate = {RATE, MOTECH_NS_PER_SECOND},
+                                  .tick_rate = {rate, MOTECH_NS_PER_SECOND},
                                   .gravity = {0, -9.81f, 0},
                                   .max_bodies = 256,
                                   .max_ragdolls = PEOPLE + 2,
@@ -286,6 +287,10 @@ static MoTechPhysicsWorld *open_world(uint32_t threads) {
         exit(1);
     }
     return world;
+}
+
+static MoTechPhysicsWorld *open_world(uint32_t threads) {
+    return open_world_at(threads, RATE);
 }
 
 /* A floor of 20 by 20 metres in one metre squares, and a step in the middle. */
@@ -490,6 +495,105 @@ static void test_rollback(uint32_t threads) {
     g_api->world_destroy(joined);
 }
 
+constexpr size_t GIBS = 4;
+constexpr uint64_t GIB_SECONDS = 6;
+
+/* One world with a corpse, three gibs that land on the floor and one flung off its edge. */
+typedef struct Carnage {
+    MoTechPhysicsWorld *world;
+    MoTechRagdollJoint joints[BONES];
+    MoTechRagdollId corpse;
+    MoTechBodyId gibs[GIBS];
+    size_t count;
+} Carnage;
+
+/* Wide to the sides, so the flung gib goes only when it has fallen below the floor. */
+static const MoTechGibLimits IN_LEVEL = {{-40, -1, -40}, {40, 20, 40}, 0};
+
+static void open_carnage(Carnage *c, uint32_t threads, uint64_t rate) {
+    static const float at[GIBS] = {-3, -5, -7, 9};
+    static const MoTechVec3 push[GIBS] = {{-1, 3, 1}, {0, 4, -1}, {1, 2, 0}, {14, 2, 0}};
+    c->world = open_world_at(threads, rate);
+    add_level(c->world);
+    c->corpse = kill(c->world, 0, c->joints);
+    c->count = GIBS;
+    for (size_t i = 0; i < GIBS; i++) {
+        MoTechGibThrow thrown = {.body = {.shape = MOTECH_SHAPE_BOX,
+                                          .motion = MOTECH_MOTION_FREE,
+                                          .size = {0.1f, 0.08f, 0.12f},
+                                          .position = {at[i], 1, 2},
+                                          .rotation = {0, 0, 0, 1},
+                                          .mass = 1,
+                                          .friction = 0.8f,
+                                          .damping = 0.1f,
+                                          .spin_damping = 0.5f,
+                                          .group = 1,
+                                          .mask = 1,
+                                          .fast = 1},
+                                 .impulse = push[i]};
+        CHECK(motech_gib_spawn(g_api, c->world, &thrown, &c->gibs[i]) == MOTECH_OK);
+    }
+}
+
+static uint64_t carnage_tick(Carnage *c) {
+    CHECK(g_api->step(c->world) == MOTECH_OK);
+    CHECK(motech_gib_cull(g_api, c->world, &IN_LEVEL, c->gibs, &c->count) == MOTECH_OK);
+    return hash_of(c->world);
+}
+
+/* At any tick rate the gibs and the corpse give the same bits on one thread and on many, also
+ * when a rollback brings a culled gib back. The list of gibs rolls back with the world. */
+static void test_carnage(uint64_t rate) {
+    static Carnage straight;
+    static Carnage jumpy;
+    open_carnage(&straight, 1, rate);
+    open_carnage(&jumpy, THREADS, rate);
+    uint8_t *state = malloc(STATE_BYTES);
+    CHECK(state != nullptr);
+    if (state == nullptr) {
+        exit(1);
+    }
+    for (uint64_t tick = 0; tick < rate / 2; tick++) {
+        CHECK(carnage_tick(&straight) == carnage_tick(&jumpy));
+    }
+    size_t size = 0;
+    CHECK(g_api->state_save(jumpy.world, state, STATE_BYTES, &size) == MOTECH_OK);
+    Carnage saved = jumpy;
+    CHECK(saved.count == GIBS);
+    for (uint64_t tick = 0; tick < rate; tick++) {
+        (void)carnage_tick(&jumpy);
+    }
+    CHECK(jumpy.count == GIBS - 1); /* the flung gib left the level and was culled */
+    CHECK(g_api->state_restore(jumpy.world, state, size) == MOTECH_OK);
+    jumpy = saved;
+    for (uint64_t tick = rate / 2; tick < GIB_SECONDS * rate; tick++) {
+        CHECK(carnage_tick(&straight) == carnage_tick(&jumpy));
+    }
+    CHECK(straight.count == GIBS - 1 && jumpy.count == GIBS - 1);
+
+    for (size_t i = 0; i < straight.count; i++) {
+        MoTechBodyState gib = {0};
+        CHECK(g_api->body_state(straight.world, straight.gibs[i], &gib) == MOTECH_OK);
+        CHECK(gib.resting == 1 && gib.position.y > 0.0f && gib.position.y < 0.5f);
+    }
+    MoTechPose pose[BONES];
+    CHECK(g_api->ragdoll_pose(straight.world, straight.corpse, pose, BONES) == MOTECH_OK);
+    CHECK(gap_of(straight.joints, pose) < 0.2f);
+    for (size_t i = 0; i < BONES; i++) {
+        CHECK(pose[i].position.y > 0.0f && pose[i].position.y < 2.0f);
+    }
+    MoTechGibLimits sleepy = IN_LEVEL;
+    sleepy.cull_resting = 1;
+    CHECK(motech_gib_cull(g_api, straight.world, &sleepy, straight.gibs, &straight.count) ==
+          MOTECH_OK);
+    CHECK(straight.count == 0);
+    (void)printf("carnage: %" PRIu64 " Hz, saved %zu bytes, hash %016" PRIx64 "\n", rate, size,
+                 hash_of(jumpy.world));
+    free(state);
+    g_api->world_destroy(straight.world);
+    g_api->world_destroy(jumpy.world);
+}
+
 static void print_line(void *user, const char *line) {
     (void)user;
     (void)fprintf(stderr, "%s\n", line);
@@ -531,6 +635,8 @@ int main(void) {
     test_rollback(1);
     test_rollback(THREADS);
     test_proof();
+    test_carnage(37);
+    test_carnage(984);
     motech_jolt_destroy(plugin);
     (void)printf("test_jolt: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -94,6 +94,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [participant](src/participant/participant.md): participant, 14 functions, 8 types
   - [replay](src/participant/replay.md): participant, 0 functions, 0 types
 - physics
+  - [gib](src/physics/gib.md): physics, 2 functions, 2 types
   - [physics](src/physics/physics.md): physics, 8 functions, 18 types
   - [physics_state](src/physics/physics_state.md): physics, 1 functions, 1 types
 - pointer

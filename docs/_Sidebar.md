@@ -86,6 +86,7 @@
     * [participant](src/participant/participant.md)
     * [replay](src/participant/replay.md)
   * physics
+    * [gib](src/physics/gib.md)
     * [physics](src/physics/physics.md)
     * [physics_state](src/physics/physics_state.md)
   * pointer
