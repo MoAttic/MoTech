@@ -160,7 +160,10 @@ int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t tick
     if (!out || !rate_ok(fixed_hz) || !rate_ok(authored_hz) || ticks > MAX_EXACT_COUNT) {
         return MOTECH_ERR_INVALID;
     }
-    double total = floor((double)ticks * authored_hz / fixed_hz);
+    /* the product is exact for whole rates, and huge rates divide first so it cannot overflow */
+    double product = (double)ticks * authored_hz;
+    double total = floor(finite_double(product) ? product / fixed_hz
+                                                : (double)ticks * (authored_hz / fixed_hz));
     if (!(total < (double)MAX_EXACT_COUNT) || (double)last_frame > total) {
         return MOTECH_ERR_INVALID;
     }

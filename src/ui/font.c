@@ -7,9 +7,9 @@
 constexpr float ASCENT_UNITS = 795.0f;
 constexpr float DESCENT_UNITS = 205.0f;
 
-/** Tells whether a font size is finite and above 0. */
+/** Tells whether a font size is a normal float above 0. A subnormal one rounds metrics to 0. */
 static bool size_ok(float size) {
-    return isfinite(size) && size > 0.0f;
+    return isnormal(size) && size > 0.0f;
 }
 
 /** Tells whether the baked font has a glyph for a codepoint. */

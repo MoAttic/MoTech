@@ -418,13 +418,33 @@ static bool flag_ok(int flag) {
     return flag == 0 || flag == 1;
 }
 
+/** Tells whether an earlier binding of an action has the source of binding i. */
+static bool action_source_repeats(const Action *a, size_t i) {
+    for (size_t k = 0; k < i; k++) {
+        if (same_source(a->bindings[k].source, a->bindings[i].source)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Tells whether an earlier binding of an axis has the source of binding i. */
+static bool axis_source_repeats(const Axis *a, size_t i) {
+    for (size_t k = 0; k < i; k++) {
+        if (same_source(a->bindings[k].source, a->bindings[i].source)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Tells whether an action could have come from a map: flags, sources and values. */
 static bool action_state_ok(const Action *a) {
     bool ok = flag_ok(a->down) && flag_ok(a->pressed) && flag_ok(a->released);
     for (size_t i = 0; i < a->binding_count; i++) {
         const ActionBinding *b = &a->bindings[i];
         ok = ok && source_ok(b->source) && b->source.type != MOTECH_INPUT_MOTION &&
-             isfinite(b->value);
+             isfinite(b->value) && !action_source_repeats(a, i);
     }
     return ok;
 }
@@ -434,7 +454,8 @@ static bool axis_state_ok(const Axis *a) {
     bool ok = true;
     for (size_t i = 0; i < a->binding_count; i++) {
         const AxisBinding *b = &a->bindings[i];
-        ok = ok && axis_args_ok(b->source, b->scale, b->dead_zone) && isfinite(b->value);
+        ok = ok && axis_args_ok(b->source, b->scale, b->dead_zone) && isfinite(b->value) &&
+             !axis_source_repeats(a, i);
     }
     return ok;
 }

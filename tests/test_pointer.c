@@ -538,6 +538,36 @@ static void test_other_buttons(void) {
     }
 }
 
+/* Two boxes with one id are refused, so a drag can never follow another box than the press. */
+static void test_duplicate_ids(void) {
+    Rig rig;
+    rig_make(&rig, WEIRD_MID_W, WEIRD_MID_H, WEIRD_MID_W, WEIRD_MID_H);
+    MoTechPointerGesture g = {MOTECH_GESTURE_NONE, 0, 0, 0};
+    MoTechPointerEvent event = {1, MOTECH_POINTER_PRESS, MOTECH_POINTER_PRIMARY,
+                                target_of(&rig, 0.3, 0.35), 0};
+    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &event, &g), MOTECH_OK);
+    CHECK_EQ(g.kind, MOTECH_GESTURE_SET_LEVEL);
+
+    /* the glass takes no focus, and still may not share an id with any other box */
+    MoTechPointerBox twice[BOX_COUNT];
+    memcpy(twice, rig.boxes, sizeof twice);
+    twice[BOX_COUNT - 1].id = ID_SLIDER;
+    size_t at = 99;
+    CHECK_EQ(motech_pointer_hit(twice, BOX_COUNT, event.point, &at), MOTECH_ERR_INVALID);
+    CHECK_EQ(at, 99U);
+    static const MoTechPointerEventKind kinds[] = {MOTECH_POINTER_MOVE, MOTECH_POINTER_PRESS,
+                                                   MOTECH_POINTER_RELEASE, MOTECH_POINTER_BACK};
+    event.serial = 2;
+    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+        event.kind = kinds[i];
+        CHECK_EQ(motech_pointer_step(&rig.state, twice, BOX_COUNT, &event, &g), MOTECH_ERR_INVALID);
+    }
+    /* the drag survives the refusals */
+    event.kind = MOTECH_POINTER_MOVE;
+    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &event, &g), MOTECH_OK);
+    expect(g, MOTECH_GESTURE_SET_LEVEL, ID_SLIDER, 0);
+}
+
 int main(void) {
     test_begin();
     test_thin_targets();
@@ -552,5 +582,6 @@ int main(void) {
     test_overflowed_fraction();
     test_non_finite_rect();
     test_extreme_tracks();
+    test_duplicate_ids();
     return test_finish();
 }

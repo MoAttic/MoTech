@@ -3,7 +3,7 @@
 
 # font
 
-Built in default font: a prebaked single channel signed distance field atlas of Metropolis SemiBold for printable ASCII 32 through 126. It has proportional metrics, kerning, measure and quad layout. The atlas is static read only data and needs no font file at run time. Text MUST stay inside that range, or the call returns MOTECH_ERR_NOT_FOUND.
+Built in default font: a prebaked single channel signed distance field atlas of Metropolis SemiBold for printable ASCII 32 through 126. It has proportional metrics, kerning, measure and quad layout. The atlas is static read only data and needs no font file at run time. Text MUST stay inside that range, or the call returns MOTECH_ERR_NOT_FOUND. A pixel size is valid when it is finite and at least FLT_MIN, so a subnormal size is refused like 0.
 
 - Module: `ui`
 - Header: `include/motech/font.h`

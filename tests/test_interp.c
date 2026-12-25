@@ -386,6 +386,9 @@ static void test_rate_limits(void) {
              MOTECH_ERR_INVALID);
     CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_HIGH, WEIRD_HZ_LOW, exact + 1, 0, &due),
              MOTECH_ERR_INVALID);
+    /* two equal huge rates owe one frame a tick, though ticks times the rate is past the range */
+    CHECK_EQ(motech_interp_cadence_due(1e308, 1e308, 37, 0, &due), MOTECH_OK);
+    CHECK_EQ(due, 37u);
     static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
     for (size_t i = 0; i < 2; i++) {
         const double step = 1.0 / rates[i];

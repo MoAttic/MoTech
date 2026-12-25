@@ -56,7 +56,19 @@ static float level_at(MoTechViewportRect track, MoTechPointerPoint p) {
     return clamp_unit((p.x - track.x) / track.w);
 }
 
-/** Finds the first box with an id, or returns null. */
+/** True when no two boxes share an id, so a press, a drag and a release name one box. */
+static bool ids_unique(const MoTechPointerBox *boxes, size_t count) {
+    for (size_t i = 1; i < count; i++) {
+        for (size_t k = 0; k < i; k++) {
+            if (boxes[k].id == boxes[i].id) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/** Finds the box with an id, or returns null. */
 static const MoTechPointerBox *find_id(const MoTechPointerBox *boxes, size_t count, uint32_t id) {
     for (size_t i = 0; i < count; i++) {
         if (boxes[i].id == id) {
@@ -96,7 +108,7 @@ int motech_pointer_map(MoTechPointerSurface surface, MoTechPointerPoint window,
 
 int motech_pointer_hit(const MoTechPointerBox *boxes, size_t count, MoTechPointerPoint point,
                        size_t *out) {
-    if ((!boxes && count > 0) || !out || !point_ok(point)) {
+    if ((!boxes && count > 0) || !out || !point_ok(point) || !ids_unique(boxes, count)) {
         return MOTECH_ERR_INVALID;
     }
     bool found = false;
@@ -280,7 +292,8 @@ static bool event_ok(const MoTechPointerEvent *e) {
 
 int motech_pointer_step(MoTechPointerState *state, const MoTechPointerBox *boxes, size_t count,
                         const MoTechPointerEvent *event, MoTechPointerGesture *out) {
-    if (!state || (!boxes && count > 0) || !event || !out || !event_ok(event)) {
+    if (!state || (!boxes && count > 0) || !event || !out || !event_ok(event) ||
+        !ids_unique(boxes, count)) {
         return MOTECH_ERR_INVALID;
     }
     if (event->serial <= state->last_serial) {

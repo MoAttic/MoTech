@@ -10,7 +10,8 @@
  * @module Built in default font: a prebaked single channel signed distance field atlas of
  * Metropolis SemiBold for printable ASCII 32 through 126. It has proportional metrics, kerning,
  * measure and quad layout. The atlas is static read only data and needs no font file at run time.
- * Text MUST stay inside that range, or the call returns MOTECH_ERR_NOT_FOUND.
+ * Text MUST stay inside that range, or the call returns MOTECH_ERR_NOT_FOUND. A pixel size is valid
+ * when it is finite and at least FLT_MIN, so a subnormal size is refused like 0.
  */
 
 #define MOTECH_FONT_FIRST 32u
@@ -73,13 +74,13 @@ typedef struct MoTechFontQuad {
 /**
  * Reads the vertical metrics.
  * @behavior Returns the distance from the baseline up to the line top at the pixel size.
- * @invariant The value is positive for a finite positive size and 0 for a size that is not.
+ * @invariant The value is positive for a valid size and 0 for any other.
  */
 [[nodiscard]] float motech_font_ascent(float size);
 /**
  * Reads the vertical metrics.
  * @behavior Returns the distance from the baseline down to the line bottom at the pixel size.
- * @invariant The value is positive for a finite positive size and 0 for a size that is not.
+ * @invariant The value is positive for a valid size and 0 for any other.
  */
 [[nodiscard]] float motech_font_descent(float size);
 /**
@@ -94,7 +95,7 @@ typedef struct MoTechFontQuad {
  * @behavior Returns the number of screen pixels from the glyph edge to the end of the field at the
  * pixel size.
  * @invariant A shader smooths the edge over this range around the value 128. A size that is not
- * finite and positive gives 0.
+ * valid gives 0.
  */
 [[nodiscard]] float motech_font_sdf_range(float size);
 
@@ -103,8 +104,8 @@ typedef struct MoTechFontQuad {
  * @behavior Stores the advance width of the NUL terminated string at the pixel size, kerning
  * included.
  * @invariant Returns MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126 and
- * MOTECH_ERR_INVALID for a null argument, a size that is not finite and positive or a width beyond
- * the float range, and writes nothing then.
+ * MOTECH_ERR_INVALID for a null argument, a size that is not valid or a width beyond the float
+ * range, and writes nothing then.
  */
 [[nodiscard]] int motech_font_measure(const char *text, float size, float *width);
 
@@ -115,8 +116,8 @@ typedef struct MoTechFontQuad {
  * @invariant On success and on MOTECH_ERR_FULL, which means cap is too small, count receives the
  * quads needed, and FULL writes no quad. out may be null when cap is 0. Returns
  * MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126. Returns MOTECH_ERR_INVALID for a null
- * text or count, a null out with a cap, a size that is not finite and positive, an origin that is
- * not finite, or a corner or an advance beyond the float range. Both write nothing.
+ * text or count, a null out with a cap, a size that is not valid, an origin that is not finite, or
+ * a corner or an advance beyond the float range. Both write nothing.
  */
 [[nodiscard]] int motech_font_layout(const char *text, float size, float x, float baseline_y,
                                      MoTechFontQuad *out, size_t cap, size_t *count);

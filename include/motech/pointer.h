@@ -50,6 +50,7 @@ typedef enum MoTechPointerBoxKind {
  * @behavior Holds the id, the kind, the box rectangle, whether it takes focus and, for a slider,
  * the track rectangle. A slider MUST have a track with a positive size, other kinds ignore it.
  * @invariant Boxes are ordered from back to front, so a later box is deeper than an earlier one.
+ * Every box of a list has its own id, focusable or not.
  */
 typedef struct MoTechPointerBox {
     uint32_t id;
@@ -162,7 +163,8 @@ int motech_pointer_map(MoTechPointerSurface surface, MoTechPointerPoint window,
  * @behavior Writes the index of the last focusable box whose rectangle holds the point. A box holds
  * its left and top edge and not its right and bottom edge.
  * @invariant Returns MOTECH_ERR_INVALID for a null list with a count, a null out, a non finite
- * point or a box with a bad kind, and MOTECH_ERR_NOT_FOUND when no focusable box holds the point.
+ * point, a box with a bad kind or an id used twice, and MOTECH_ERR_NOT_FOUND when no focusable box
+ * holds the point.
  * Out is unchanged on any failure.
  */
 int motech_pointer_hit(const MoTechPointerBox *boxes, size_t count, MoTechPointerPoint point,
@@ -177,8 +179,8 @@ int motech_pointer_hit(const MoTechPointerBox *boxes, size_t count, MoTechPointe
  * pending press or drag. A wheel over a box gives a wheel turn by the sign of the wheel. Back
  * gives a back gesture. Anything else gives MOTECH_GESTURE_NONE.
  * @invariant Every serial is consumed once. Returns MOTECH_ERR_INVALID for a null argument, a bad
- * event, serial 0, a bad box kind met while looking under the pointer or a pressed or dragged
- * slider without a track, and MOTECH_ERR_EXISTS for a serial that is not
+ * event, serial 0, a box id used twice, a bad box kind met while looking under the pointer or a
+ * pressed or dragged slider without a track, and MOTECH_ERR_EXISTS for a serial that is not
  * greater than the last consumed one. A dragged slider that left the list returns
  * MOTECH_ERR_NOT_FOUND and ends the drag. Out is unchanged on a refusal, and MOTECH_ERR_INVALID
  * also leaves the state unchanged.

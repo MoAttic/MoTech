@@ -363,6 +363,30 @@ static void test_unknown_surface_flags(void) {
     CHECK_EQ(g_api->set_geometry(g_api->self, &geometry), MOTECH_ERR_INVALID);
 }
 
+/* Multiplies every texture coordinate of the floor by 2 to the power. */
+static void scale_coordinates(int power) {
+    for (size_t i = 0; i < 4; i++) {
+        g_floor[i].u = ldexpf(g_floor[i].u, power);
+        g_floor[i].v = ldexpf(g_floor[i].v, power);
+    }
+}
+
+/* A normal map reads the same frame whatever power of two scales the texture coordinates. */
+static void test_scaled_coordinates(void) {
+    static const int powers[] = {-100, -80, 80, 100};
+    const MoTechSceneGeometry geometry = {g_meshes, 2};
+    tilt(38, 128, 218);
+    build_scene(2);
+    uint64_t plain = frame_hash(ALL);
+    for (size_t p = 0; p < sizeof powers / sizeof powers[0]; p++) {
+        scale_coordinates(powers[p]);
+        CHECK_EQ(g_api->set_geometry(g_api->self, &geometry), MOTECH_OK);
+        CHECK_EQ(g_api->set_baked_light(g_api->self, &g_bake), MOTECH_OK);
+        CHECK_EQ(frame_hash(ALL), plain);
+        scale_coordinates(-powers[p]);
+    }
+}
+
 int main(void) {
     test_begin();
     MoTechSoftScene *scene = motech_soft_scene_create();
@@ -376,6 +400,7 @@ int main(void) {
     test_refusals();
     test_full_cutoff_has_no_holes();
     test_unknown_surface_flags();
+    test_scaled_coordinates();
     motech_soft_scene_destroy(scene);
     return test_finish();
 }

@@ -316,8 +316,34 @@ static void test_hostile_sizes(void) {
     CHECK(isfinite(motech_font_sdf_range(FLT_MAX)));
 }
 
+/* A subnormal size is refused everywhere. The smallest normal one still has positive metrics. */
+static void test_subnormal_sizes(void) {
+    const float bad[] = {FLT_TRUE_MIN, FLT_MIN / 2.0f, nextafterf(FLT_MIN, 0.0f)};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        float out = -1.0f;
+        size_t n = 37;
+        CHECK_EQ(motech_font_measure("AV", bad[i], &out), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_kerning('A', 'V', bad[i], &out), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("AV", bad[i], 0, 0, nullptr, 0, &n), MOTECH_ERR_INVALID);
+        CHECK_EQ(out, -1.0f);
+        CHECK_EQ(n, 37u);
+        CHECK_EQ(motech_font_ascent(bad[i]), 0.0f);
+        CHECK_EQ(motech_font_descent(bad[i]), 0.0f);
+        CHECK_EQ(motech_font_line_height(bad[i]), 0.0f);
+        CHECK_EQ(motech_font_sdf_range(bad[i]), 0.0f);
+    }
+    CHECK(motech_font_ascent(FLT_MIN) > 0.0f);
+    CHECK(motech_font_descent(FLT_MIN) > 0.0f);
+    CHECK(motech_font_line_height(FLT_MIN) > 0.0f);
+    CHECK(motech_font_sdf_range(FLT_MIN) > 0.0f);
+    float width = 0.0f;
+    CHECK_EQ(motech_font_measure("AV", FLT_MIN, &width), MOTECH_OK);
+    CHECK(width > 0.0f);
+}
+
 int main(void) {
     test_begin();
+    test_subnormal_sizes();
     test_hostile_sizes();
     test_overflow();
     test_weird_sizes();

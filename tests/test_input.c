@@ -504,8 +504,35 @@ static void test_spoiled_restore(void) {
     motech_input_destroy(m);
 }
 
+/* A saved state that binds one source twice is one that no map could hold. */
+static void test_repeated_source_restore(void) {
+    MoTechInputMap *m = motech_input_create();
+    int fire = motech_input_define_action(m, "fire");
+    int look = motech_input_define_axis(m, "look", 0);
+    const uint32_t keys[] = {1337, 777};
+    const uint32_t sticks[] = {419, 1999};
+    for (size_t i = 0; i < 2; i++) {
+        CHECK_EQ(motech_input_bind_action(
+                     m, fire, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, keys[i])),
+                 MOTECH_OK);
+        CHECK_EQ(motech_input_bind_axis(
+                     m, look, src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, sticks[i]), 1.0f, 0.0f),
+                 MOTECH_OK);
+    }
+    MoTechStatePart part;
+    CHECK_EQ(motech_input_state_part(m, &part), MOTECH_OK);
+    static uint8_t saved[4096];
+    size_t size = 0;
+    CHECK_EQ(part.save(part.self, saved, sizeof(saved), &size), MOTECH_OK);
+    expect_refused(&part, saved, size, 777, 1337);
+    expect_refused(&part, saved, size, 1999, 419);
+    CHECK_EQ(part.restore(part.self, saved, size), MOTECH_OK);
+    motech_input_destroy(m);
+}
+
 int main(void) {
     test_begin();
+    test_repeated_source_restore();
     test_state_part();
     test_actions();
     test_axes();
