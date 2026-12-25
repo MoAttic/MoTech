@@ -3,7 +3,7 @@
 
 # conformance_timing
 
-Checks the fixed loop at derived render cadences and the viewport math at generated sizes. The engine alpha MUST stay from 0 to 1.
+Checks what reaches the screen: the fixed loop at derived render cadences, the viewport math at generated sizes, Renderer frames and Scene lighting. The engine alpha MUST stay from 0 to 1.
 
 - Module: `conformance`
 - Source: `src/core/conformance_timing.c`
@@ -16,5 +16,7 @@ Checks the fixed loop at derived render cadences and the viewport math at genera
 - Uses:
   - [conformance](conformance.md)
   - [interp](../interp/interp.md)
+  - [render](../render/render.md)
+  - [scene](../render/scene.md)
   - [viewport](../viewport/viewport.md)
 - Used By: none
