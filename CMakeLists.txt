@@ -141,8 +141,8 @@ if(MOTECH_BUILD_VIEWPORT)
   list(APPEND MOTECH_MODULES motech_viewport)
 endif()
 if(MOTECH_BUILD_UI)
-  motech_library(motech_ui src/ui/ui.c src/ui/ui_region.c src/ui/font.c src/ui/font_data.c
-                 src/ui/rom_screen.c)
+  motech_library(motech_ui src/ui/ui.c src/ui/ui_region.c src/ui/ui_screen.c src/ui/font.c
+                 src/ui/font_data.c src/ui/rom_screen.c)
   target_link_libraries(motech_ui PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_ui)
 endif()

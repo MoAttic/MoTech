@@ -37,6 +37,16 @@ Stretching UI to fit an aspect ratio is a forbidden anti-pattern. A wider or tal
 - `MoTechUiStack` holds nested subpages. Push and pop move the child. The parent slides or fades by `motech_ui_stack_cover`.
 - Draw from `motech_ui_page_value`. It is the crossfade alpha. `motech_ui_slide_rect`, `motech_ui_door_rects` and `motech_ui_expand_rect` turn it into motion without scaling art. `motech_ui_stage` runs motions one after another.
 
+## Screen Types
+
+`motech/ui_screen.h` states each kind of screen as constant data, a `MoTechUiScreenType`. Every screen type MUST declare:
+
+- How it cuts into nine: the framing (surface, safe zone or center column) and its borders.
+- Its content slots. Each has an id, a region, a padding, a natural size and `FIXED`, `FILL` or `REPEAT`. `STRETCH` is refused.
+- Its enter and exit durations and sound cue ids. A cue id of 0 is silent.
+
+Borders, paddings and sizes are fractions of the frame's shorter side, so no screen shape stretches them. Open and close pages with `motech_ui_screen_open` and `motech_ui_screen_close` and play the cue they return. For a stack, ask `motech_ui_screen_cue` with the phases before and after. A silent type, such as a boot screen, returns no cue on any change.
+
 ## Widening Grid
 
 `motech_ui_region_grid` centers a grid of equal slots in any rectangle. It starts at `min_columns` by `min_rows` and adds one column on each side at once, so the grid stays symmetric and its column parity never changes. Rows grow the same way. When the fewest slots do not fit, slots and gaps shrink evenly.

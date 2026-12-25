@@ -3,7 +3,6 @@
 Spec index for the MoTech ISO C23 micro game engine framework.
 
 ## Specs
-
 - [Architecture](Architecture)
 - [Guardrails](Guardrails)
 - [PluginAbi](PluginAbi)
@@ -145,6 +144,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [rom_screen](src/ui/rom_screen.md): ui, 6 functions, 6 types
   - [ui](src/ui/ui.md): ui, 24 functions, 11 types
   - [ui_region](src/ui/ui_region.md): ui, 4 functions, 5 types
+  - [ui_screen](src/ui/ui_screen.md): ui, 6 functions, 4 types
 - viewport
   - [viewport](src/viewport/viewport.md): viewport, 11 functions, 6 types
 <!-- motech:modules:end -->
