@@ -27,6 +27,13 @@ A single `FIXED` or `FILL` copy hugs the screen edge of its region: the top left
 
 `motech_ui_region_slot` reads one rectangle of a grid or of a placement.
 
+## Screen Input And Text
+
+- [pointer](src/pointer/pointer.md): every box of a list has its own id, focusable or not. A repeated id is `MOTECH_ERR_INVALID`.
+- [viewport](src/viewport/viewport.md): `motech_viewport_inset` refuses insets that leave no area, also when float rounding removes it on a tiny surface.
+- [font](src/ui/font.md): a pixel size is finite and at least `FLT_MIN`.
+- [interp](src/interp/interp.md): `motech_interp_cadence_due` refuses a rate that is not finite and above 0, a tick count above 2 to the 53rd power, a total that reaches it and a `last_frame` ahead of the frames due.
+
 ## Refusals
 
-Every call returns a status and leaves its output unchanged on failure. A size that is not finite or not usable is `MOTECH_ERR_INVALID`. More than `MOTECH_UI_REGION_MAX_SLOTS` slots on one axis is `MOTECH_ERR_FULL`. An empty region is not a failure: it gives a run of 0 columns and 0 rows.
+Every `motech/ui_region.h` call returns a status and leaves its output unchanged on failure. A size that is not finite or not usable is `MOTECH_ERR_INVALID`. More than `MOTECH_UI_REGION_MAX_SLOTS` slots on one axis is `MOTECH_ERR_FULL`. An empty region is not a failure: it gives a run of 0 columns and 0 rows.

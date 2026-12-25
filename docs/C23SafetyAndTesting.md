@@ -32,7 +32,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 
 - The `sanitize` preset of `CMakePresets.json` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`. The guard and its unit tests run under it like every other target.
 - `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors over `src/`, `tests/`, and `tools/`.
-- `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, `tests/`, and `tools/`.
+- `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, `tests/`, `tools/`, and `plugins/` outside `vendor/`.
 - `motech_guard` enforces the module DAG, banned C APIs, symbol prefixes, the clean code rules, public hygiene, and 1:1 `docs/src/` and `docs/include/` parity. See [Guardrails](Guardrails).
 
 ## Test Contract

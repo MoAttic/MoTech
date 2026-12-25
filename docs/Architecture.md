@@ -30,7 +30,7 @@ Level meshes, clips and skeletons are content. They never change after creation 
 
 ## Targets
 
-- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the fixed step clock and the frame timing ring.
+- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the fixed step clock, the frame timing ring and, with `MOTECH_PROFILE`, the profiler seam.
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
@@ -59,9 +59,10 @@ Level meshes, clips and skeletons are content. They never change after creation 
 
 - Mount order: `base/`, then `mods/<name>/` in load order.
 - Additive mods: `MOTECH_MOD_ADDITIVE` lets mods extend base with new files and catalog entries. A collision is refused: the boot gate masks the mod and `motech_catalog_merge` refuses the merge. See [GameModConformance](GameModConformance).
-- Overrides are explicit opt in. A catalog entry needs `MOTECH_MOD_OVERRIDE` on the game and `MOTECH_ENTRY_OVERRIDE` on the mod entry. Replacing a pack file needs `MOTECH_MOD_ASSETS_OVERRIDE`, and a file the boot catalog lists also needs `allow_mod_override`.
+- Overrides are explicit opt in. A catalog entry needs `MOTECH_MOD_OVERRIDE` on the game and `MOTECH_ENTRY_OVERRIDE` on the mod entry. Replacing a pack file needs `MOTECH_MOD_ASSETS_OVERRIDE`, and a file the boot catalog lists also needs `allow_mod_override` and an open folder.
+- The boot gate mounts no mod for a game that declares neither `MOTECH_MOD_ADDITIVE` nor `MOTECH_MOD_ASSETS_OVERRIDE`. A mod name is 1 to 64 bytes of `a` to `z`, `0` to `9`, `_` and `-`. Any other name refuses the gate.
 - Validated asset kinds: `images/*.png`, `textures/*.png`, `textures/*.txt`, `fonts/*.png`, `audio/*.wav`, `music/*.mid`, `models/*.glb`, `data/*.json`, text, binary.
 - Boot asset catalog: a game declares a `MoTechModpackDecl` with its capabilities, its allowed folders and one `MoTechEditionCatalog` per recognized ROM edition. Each catalog lists the exact files, formats and geometry rules. See [catalog](src/pack/catalog.md).
-- Integrity gate: `MoTechBootGate` detects the edition from the pack manifest and checks one file per step. A host worker or a headless test drives the scan. A bad base file is fatal and blocks Continue. A bad mod file is never fatal and masks that mod back to base on Continue. Re-extract runs the game callback and scans again without a restart.
+- Integrity gate: `MoTechBootGate` detects the edition from the pack manifest and checks as many catalog files per step as the caller asks. A host worker or a headless test drives the scan. An unknown edition is fatal. A bad base file blocks Continue when its catalog entry sets `fatal_if_missing`. A bad mod is never fatal: a bad file, a non canonical path or a folder that cannot be listed masks that whole mod back to base on Continue. Re-extract runs the game callback and scans again without a restart.
 - HD overrides: a `MoTechAssetRule` states a design size in logical units. Any 2x, 4x or 8x image passes when it keeps the aspect ratio and stays under `max_dim`. A font grid also divides evenly into its columns and rows. The game declares `MOTECH_MOD_HD_TEXTURES` or `MOTECH_MOD_HD_FONTS` to accept oversized overrides.
 - Content isolation: user and mod packs are data-only and read-only through `MoTechPackApi`. Native binaries, path traversal, and host filesystem escapes are forbidden.
