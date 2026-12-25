@@ -108,7 +108,8 @@ typedef struct MoTechRomScreen {
  * @behavior Fills out with the lines at the largest font size that keeps all of them inside the
  * safe rectangle of the surface, aligned to its top left corner.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a width or a height that is
- * not finite and positive, a surface too small for a font size above 0, or a null out.
+ * not finite and positive, a surface so small that the font units lose float precision, or a null
+ * out.
  */
 [[nodiscard]] int motech_rom_screen_layout(float width, float height, MoTechRomScreen *out);
 

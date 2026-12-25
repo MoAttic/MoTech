@@ -294,6 +294,54 @@ static void check_hostile_shows(MoTechOledHealthFilter *filter, Mock *mock) {
     CHECK(strcmp(api->error(api->self), "device") == 0);
 }
 
+/** A scale of 1 keeps every color, and the overlay is refused as at any other scale. */
+static void check_full_overlay_scale(MoTechOledHealthFilter *filter, Mock *mock) {
+    MoTechOledCareConfig config = preset(MOTECH_OLED_CARE_GENTLE);
+    config.overlay_scale = 1.0f;
+    use(filter, config);
+    const MoTechGpuShow good = hud_show(SIZE_LIST[1][0], SIZE_LIST[1][1]);
+    CHECK(show_at(filter, 0, &good) == MOTECH_OK);
+    check_cared(mock, &good, config);
+    MoTechGpuShow show = good;
+    show.overlay = nullptr;
+    refused(filter, mock, show, MOTECH_ERR_INVALID);
+    show = good;
+    show.overlay_count = RUNS + 1;
+    refused(filter, mock, show, MOTECH_ERR_FULL);
+    MoTechGpuOverlayQuad quad = HUD[0];
+    quad.color[0] = NAN;
+    MoTechGpuOverlayRun run = {.quads = &quad, .quad_count = 1};
+    show.overlay = &run;
+    show.overlay_count = 1;
+    refused(filter, mock, show, MOTECH_ERR_INVALID);
+    run = (MoTechGpuOverlayRun){.quads = HUD, .quad_count = QUADS + 1};
+    refused(filter, mock, show, MOTECH_ERR_FULL);
+}
+
+/** After ten million seconds the orbit still steps on time, and empty surfaces stay put. */
+static void check_long_run(MoTechOledHealthFilter *filter, Mock *mock) {
+    MoTechOledCareConfig config = preset(MOTECH_OLED_CARE_STRONG);
+    config.step_ns = STEP_NS;
+    use(filter, config);
+    const MoTechGpuShow show = hud_show(SIZE_LIST[2][0], SIZE_LIST[2][1]);
+    const uint64_t late = 10000000ull * NS_PER_SECOND;
+    CHECK(show_at(filter, late, &show) == MOTECH_OK);
+    MoTechGpuRect last = mock->show.dest;
+    for (size_t i = 0; i < RATES; i++) {
+        /* one step later the picture has moved by exactly one pixel */
+        CHECK(show_at(filter, late + STEP_NS * (i + 1), &show) == MOTECH_OK);
+        MoTechGpuRect at = mock->show.dest;
+        CHECK(abs(at.x - last.x) + abs(at.y - last.y) == 1);
+        last = at;
+    }
+    const int32_t empty[][2] = {{0, 0}, {1, 1}, {-SIDE, SIDE}};
+    for (size_t i = 0; i < sizeof empty / sizeof empty[0]; i++) {
+        MoTechGpuShow small = hud_show(empty[i][0], empty[i][1]);
+        CHECK(show_at(filter, late, &small) == MOTECH_OK);
+        CHECK(mock->show.dest.x == 0 && mock->show.dest.y == 0);
+    }
+}
+
 static void refused_config(MoTechOledHealthFilter *filter, MoTechOledCareConfig config) {
     CHECK(motech_oled_care_set_config(filter, &config) == MOTECH_ERR_INVALID);
 }
@@ -393,6 +441,8 @@ int main(void) {
     check_modes(filter, &mock);
     check_rates(filter, &mock);
     check_hostile_shows(filter, &mock);
+    check_full_overlay_scale(filter, &mock);
+    check_long_run(filter, &mock);
     check_hostile_setup(filter, &inner);
     CHECK(heap_calls == made);
     motech_oled_care_destroy(filter);

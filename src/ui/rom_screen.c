@@ -1,5 +1,6 @@
 #include "motech/rom_screen.h"
 
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -8,6 +9,8 @@
 constexpr float SAFE_PERCENT = 5.0f;
 constexpr float LOGO_SCALE = 2.5f;
 constexpr float TEXT_SCALE = 1.0f;
+/* Below this size the pixels per font unit are subnormal, too coarse to keep lines apart. */
+constexpr float MIN_FONT_SIZE = FLT_MIN * (float)MOTECH_FONT_UNITS_PER_EM;
 /* The distance between two baselines as a multiple of the line height. */
 constexpr float LINE_SPACING = 1.4f;
 constexpr double BLINK_PERIOD_SECONDS = 1.0;
@@ -255,7 +258,7 @@ int motech_rom_screen_layout(float width, float height, MoTechRomScreen *out) {
         return rc;
     }
     float size = fminf(screen.safe.w / extent.width, screen.safe.h / extent.height);
-    if (!(size > 0.0f)) {
+    if (!(size >= MIN_FONT_SIZE)) {
         return MOTECH_ERR_INVALID;
     }
     place(&screen, &extent, size);

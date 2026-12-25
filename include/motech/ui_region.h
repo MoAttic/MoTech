@@ -83,9 +83,10 @@ typedef struct MoTechUiRegionSlots {
  * Cuts a screen into its nine regions.
  * @behavior Writes the nine rectangles that the borders cut from a width by height surface, so
  * the edges and the center take all the room that a wider or taller surface adds.
- * @invariant Borders that do not fit shrink together. Returns MOTECH_ERR_INVALID and leaves out
- * unchanged for a size that is not finite and positive, a border that is not finite or below 0 or
- * a null out.
+ * @invariant Borders that do not fit shrink together. Every region is a cell that
+ * motech_ui_region_place accepts, up to the largest float. Returns MOTECH_ERR_INVALID and leaves
+ * out unchanged for a size that is not finite and positive, a border that is not finite or below 0
+ * or a null out.
  */
 [[nodiscard]] int motech_ui_region_layout(float width, float height, MoTechInsets borders,
                                           MoTechRect out[MOTECH_UI_REGION_COUNT]);

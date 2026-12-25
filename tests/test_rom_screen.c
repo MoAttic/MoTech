@@ -148,6 +148,33 @@ static void test_odd_viewports(void) {
     check_fit(FLT_MAX, FLT_MAX);
     check_fit(FLT_MAX, WEIRD_MID_H);
     check_fit(WEIRD_MID_W, FLT_MAX);
+    check_fit(1.0f, 1.0f);
+    check_fit(1e-30f, 1e-30f);
+    check_fit(FLT_MAX, 1e-30f);
+}
+
+/* Sizes whose font units would be subnormal are refused, never laid out as a collapsed block. */
+static void test_collapsing_surfaces(void) {
+    static const float small[] = {1e-37f, 1e-40f, 1e-43f};
+    MoTechRomScreen s = {.safe = {.w = 3.0f}};
+    for (size_t i = 0; i < sizeof small / sizeof small[0]; i++) {
+        CHECK_EQ(motech_rom_screen_layout(small[i], small[i], &s), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_rom_screen_layout(WEIRD_MID_W, small[i], &s), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_rom_screen_layout(small[i], WEIRD_MID_H, &s), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(s.safe.w, 3.0f);
+}
+
+/* After ten million seconds a frame still moves the phase at any refresh rate. */
+static void test_long_blink(void) {
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
+        MoTechRomBlink blink = {0};
+        CHECK_EQ(motech_rom_blink_advance(&blink, 1e7 + 0.25), MOTECH_OK);
+        CHECK_NEAR(blink.phase, 0.25, 1e-8);
+        CHECK_EQ(motech_rom_blink_advance(&blink, 1.0 / rates[r]), MOTECH_OK);
+        CHECK_NEAR(blink.phase, 0.25 + 1.0 / rates[r], 1e-8);
+    }
 }
 
 static void test_hostile_surfaces(void) {
@@ -212,5 +239,7 @@ int main(void) {
     test_hostile_surfaces();
     test_blink_rates();
     test_hostile_blink();
+    test_collapsing_surfaces();
+    test_long_blink();
     return test_finish();
 }

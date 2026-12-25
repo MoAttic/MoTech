@@ -223,6 +223,57 @@ static void test_grid_refusals(void) {
     check_rect(out, 7, 7, 7, 7);
 }
 
+/* Every slot of a run reads back. */
+static void check_readable(const MoTechUiRegionSlots *s) {
+    CHECK(s->columns >= 1 && s->rows >= 1);
+    for (int column = 0; column < s->columns; column++) {
+        for (int row = 0; row < s->rows; row++) {
+            MoTechRect r = {0};
+            CHECK_EQ(motech_ui_region_slot(s, column, row, &r), MOTECH_OK);
+        }
+    }
+}
+
+/* At the largest float, rounding must not make the module refuse its own cells and slots. */
+static void test_largest_float(void) {
+    /* just under half a float step of FLT_MAX, so the center width rounds up to all of it */
+    static const float borders[] = {0.0f, 1e31f, 3e31f, FLT_MAX / 3.0f};
+    MoTechUiRegionContent dot = {MOTECH_UI_REGION_FIXED, 10, 10};
+    for (size_t i = 0; i < sizeof borders / sizeof borders[0]; i++) {
+        MoTechRect r[MOTECH_UI_REGION_COUNT];
+        MoTechInsets in = {borders[i], borders[i], 0, 0};
+        CHECK_EQ(motech_ui_region_layout(FLT_MAX, FLT_MAX, in, r), MOTECH_OK);
+        for (int id = 0; id < MOTECH_UI_REGION_COUNT; id++) {
+            MoTechUiRegionSlots s = {0};
+            CHECK_EQ(motech_ui_region_place((MoTechUiRegion)id, r[id], dot, &s), MOTECH_OK);
+        }
+    }
+    MoTechRect all = {0, 0, FLT_MAX, FLT_MAX};
+    MoTechUiRegionSlots s =
+        place(MOTECH_UI_REGION_BOTTOM_RIGHT, all, MOTECH_UI_REGION_FIXED, 10, 10);
+    check_readable(&s);
+    for (int parts = 1; parts <= 24; parts++) {
+        float side = FLT_MAX / (float)parts;
+        s = place(MOTECH_UI_REGION_CENTER, all, MOTECH_UI_REGION_REPEAT, side, side);
+        check_readable(&s);
+        MoTechUiRegionGrid grid = {side, side, side / 7.0f, 1, 1};
+        CHECK_EQ(motech_ui_region_grid(all, grid, &s), MOTECH_OK);
+        check_readable(&s);
+    }
+}
+
+/* The smallest surfaces still cut and place, and an empty one holds nothing. */
+static void test_smallest_surfaces(void) {
+    MoTechRect r[MOTECH_UI_REGION_COUNT];
+    CHECK_EQ(motech_ui_region_layout(1, 1, (MoTechInsets){5, 5, 5, 5}, r), MOTECH_OK);
+    MoTechUiRegionSlots s =
+        place(MOTECH_UI_REGION_CENTER, r[MOTECH_UI_REGION_CENTER], MOTECH_UI_REGION_FILL, 4, 4);
+    CHECK_EQ(s.columns, 0);
+    s = place(MOTECH_UI_REGION_TOP_LEFT, r[MOTECH_UI_REGION_TOP_LEFT], MOTECH_UI_REGION_FILL, 4, 4);
+    check_rect(s.first, 0, 0, 0.5f, 0.5f);
+    CHECK_EQ(motech_ui_region_layout(0, 0, (MoTechInsets){0, 0, 0, 0}, r), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
     test_fixed();
@@ -234,5 +285,7 @@ int main(void) {
     test_layout_refusals();
     test_place_refusals();
     test_grid_refusals();
+    test_largest_float();
+    test_smallest_surfaces();
     return test_finish();
 }

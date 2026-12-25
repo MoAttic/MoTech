@@ -206,8 +206,8 @@ static int care_for(MoTechOledHealthFilter *filter, const MoTechGpuShow *show, M
     Offset offset = orbit_offset(radius, filter->now_ns / filter->config.step_ns);
     out->dest.x = shifted(show->dest.x, offset.x);
     out->dest.y = shifted(show->dest.y, offset.y);
-    bool dims = show->overlay_count > 0 && filter->config.overlay_scale < 1.0f;
-    return dims ? dim_overlay(filter, out) : MOTECH_OK;
+    /* also at a scale of 1, so that an overlay is checked the same at every setting */
+    return show->overlay_count > 0 ? dim_overlay(filter, out) : MOTECH_OK;
 }
 
 /** The show callback. */

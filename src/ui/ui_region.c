@@ -51,6 +51,21 @@ static bool narrow(double v, float *out) {
     return true;
 }
 
+/** Gives v one float lower when rounding to nearest took v plus other past the float range. */
+static float step_back(float v, float other) {
+    return (double)v + (double)other > (double)FLT_MAX ? nextafterf(v, -FLT_MAX) : v;
+}
+
+/** Rounds one axis of a run down when its last slot would end past the float range. */
+static void hold_axis(float *first, float *step, float *size, int count) {
+    double end = (double)*first + (double)*step * (double)(count - 1) + (double)*size;
+    if (end > (double)FLT_MAX) {
+        *first = nextafterf(*first, -FLT_MAX);
+        *step = nextafterf(*step, 0.0f);
+        *size = nextafterf(*size, 0.0f);
+    }
+}
+
 /** Counts the slots of one axis: the fewest, plus a stride for each time it still fits. */
 static int axis_count(double room, double span, double advance, int base, int stride) {
     if (stride == SINGLE_STRIDE) {
@@ -82,9 +97,14 @@ static int region_run(MoTechRect cell, RegionTile tile, RegionRun run, MoTechUiR
         (double)cell.x + ((double)cell.w - run_span(tile.w, tile.gap, columns)) * run.align_x;
     double y = (double)cell.y + ((double)cell.h - run_span(tile.h, tile.gap, rows)) * run.align_y;
     MoTechUiRegionSlots s = {.columns = columns, .rows = rows};
+    /* two slots that fit a cell are less than a float apart, so only an unused step is cut */
+    double step_x = fmin(tile.w + tile.gap, (double)FLT_MAX);
+    double step_y = fmin(tile.h + tile.gap, (double)FLT_MAX);
     bool held = narrow(x, &s.first.x) && narrow(y, &s.first.y) && narrow(tile.w, &s.first.w) &&
-                narrow(tile.h, &s.first.h) && narrow(tile.w + tile.gap, &s.step_x) &&
-                narrow(tile.h + tile.gap, &s.step_y);
+                narrow(tile.h, &s.first.h) && narrow(step_x, &s.step_x) &&
+                narrow(step_y, &s.step_y);
+    hold_axis(&s.first.x, &s.step_x, &s.first.w, columns);
+    hold_axis(&s.first.y, &s.step_y, &s.first.h, rows);
     if (!held || !(s.first.w > 0.0f) || !(s.first.h > 0.0f)) {
         return MOTECH_ERR_INVALID;
     }
@@ -111,6 +131,11 @@ int motech_ui_region_layout(float width, float height, MoTechInsets borders,
         return MOTECH_ERR_INVALID;
     }
     motech_ui_nine_slice((MoTechRect){0.0f, 0.0f, width, height}, borders, out);
+    /* a side taken as the difference of two cuts may round past a surface as wide as a float */
+    for (int i = 0; i < MOTECH_UI_REGION_COUNT; i++) {
+        out[i].w = step_back(out[i].w, out[i].x);
+        out[i].h = step_back(out[i].h, out[i].y);
+    }
     return MOTECH_OK;
 }
 
@@ -190,7 +215,12 @@ int motech_ui_region_slot(const MoTechUiRegionSlots *slots, int column, int row,
     MoTechRect r = slots->first;
     double x = (double)r.x + (double)column * (double)slots->step_x;
     double y = (double)r.y + (double)row * (double)slots->step_y;
-    if (!narrow(x, &r.x) || !narrow(y, &r.y) || !cell_valid(r)) {
+    if (!narrow(x, &r.x) || !narrow(y, &r.y)) {
+        return MOTECH_ERR_INVALID;
+    }
+    r.x = step_back(r.x, r.w);
+    r.y = step_back(r.y, r.h);
+    if (!cell_valid(r)) {
         return MOTECH_ERR_INVALID;
     }
     *out = r;
