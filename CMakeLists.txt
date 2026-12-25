@@ -265,6 +265,15 @@ if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET mo
   list(APPEND MOTECH_MODULES motech_conformance)
 endif()
 
+# The reader of baked navigation meshes. Equal meshes and places give equal paths everywhere.
+option(MOTECH_BUILD_NAV "Build motech_nav" ON)
+if(MOTECH_BUILD_NAV AND TARGET motech_pack)
+  motech_library(motech_nav src/nav/nav.c src/nav/nav_path.c)
+  target_link_libraries(motech_nav PUBLIC ${MOTECH_LIBM} motech_contracts motech_pack)
+  target_compile_options(motech_nav PRIVATE ${MOTECH_EXACT_FLOATS})
+  list(APPEND MOTECH_MODULES motech_nav)
+endif()
+
 # Umbrella target: links every enabled module.
 add_library(motech INTERFACE)
 target_link_libraries(motech INTERFACE ${MOTECH_MODULES})
