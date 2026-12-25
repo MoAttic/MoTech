@@ -137,8 +137,24 @@ static void test_refused_result(void) {
     CHECK(result.hash == 0 && result.tick == 0 && result.pass[0] == 0 && result.part[0] == 0);
 }
 
+/* A table with a missing slot fails the report before the game calls through it. */
+static void test_incomplete_tables(void) {
+    const MoTechPhysicsApi physics = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsApi),
+                                      .capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE};
+    const MoTechAnimationApi animation = {.table = MOTECH_TABLE_HEADER(MoTechAnimationApi)};
+    const MoTechReferenceProof plans[] = {plan(&physics, nullptr), plan(nullptr, &animation)};
+    for (size_t i = 0; i < sizeof plans / sizeof plans[0]; i++) {
+        MoTechConformance report;
+        motech_conformance_init(&report, nullptr, nullptr);
+        CHECK_EQ(motech_conformance_reference_proof(&report, &plans[i], nullptr),
+                 MOTECH_ERR_CONTRACT);
+        CHECK_EQ(report.failed, 1u);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_incomplete_tables();
     test_passes();
     test_names_the_part();
     test_refusals();

@@ -209,8 +209,51 @@ static void test_state_limits(void) {
     CHECK_EQ(motech_animation_state_part(&state, nullptr), MOTECH_ERR_INVALID);
 }
 
+/* A saved word that no pose or cursor can hold is refused, and nothing is written. */
+static void refused_restore(MoTechClipCursor cursor, float pose_x) {
+    MoTechClipCursor live = cursor;
+    MoTechTransform pose = REST;
+    pose.position.x = pose_x;
+    MoTechAnimationState state = {&live, &pose, 1, 1};
+    MoTechStatePart part;
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_OK);
+    uint8_t bytes[sizeof live + sizeof pose];
+    size_t size = 0;
+    CHECK_EQ(part.save(part.self, bytes, sizeof bytes, &size), MOTECH_OK);
+    live = (MoTechClipCursor){7, 0.5f, 0.5f, 0};
+    pose = REST;
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_ERR_FORMAT);
+    CHECK(live.clip == 7 && live.seconds == 0.5f && pose.position.x == 0.0f);
+}
+
+static void test_restore_refusals(void) {
+    static const float refused[] = {NAN, INFINITY, -INFINITY, -1.0f};
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        refused_restore((MoTechClipCursor){1, refused[i], 1.0f, 0}, 0.0f);
+        refused_restore((MoTechClipCursor){1, 0.0f, refused[i], 0}, 0.0f);
+    }
+    for (size_t i = 0; i < 3; i++) {
+        refused_restore((MoTechClipCursor){1, 0.0f, 1.0f, 0}, refused[i]);
+    }
+    refused_restore((MoTechClipCursor){1, 0.0f, 1.0f, 2}, 0.0f);
+
+    /* a pose that no tick has sampled yet is all zero and still comes back */
+    MoTechClipCursor cursor = {UINT32_MAX, -0.0f, 0.0f, 1};
+    MoTechTransform pose = {0};
+    MoTechAnimationState state = {&cursor, &pose, 1, 1};
+    MoTechStatePart part;
+    CHECK_EQ(motech_animation_state_part(&state, &part), MOTECH_OK);
+    uint8_t bytes[sizeof cursor + sizeof pose];
+    size_t size = 0;
+    CHECK_EQ(part.save(part.self, bytes, sizeof bytes, &size), MOTECH_OK);
+    pose = REST;
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_OK);
+    CHECK(pose.rotation.w == 0.0f && cursor.clip == UINT32_MAX);
+}
+
 int main(void) {
     test_begin();
+    test_restore_refusals();
     test_rates();
     test_non_finite();
     test_state_limits();

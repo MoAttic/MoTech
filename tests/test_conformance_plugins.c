@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/conformance.h"
+#include "motech/fs.h"
 #include "ref_animation.h"
 #include "ref_physics.h"
 
@@ -123,11 +124,89 @@ static void test_one_clip(void) {
     ref_animation_destroy(animation);
 }
 
+/* A world of one counter whose step refuses one chosen call. */
+typedef struct Counter {
+    uint32_t value;
+    uint32_t calls;
+    uint32_t refused_call;
+} Counter;
+
+static int counter_step(void *self, const MoTechSimInput *input) {
+    (void)input;
+    Counter *counter = self;
+    counter->value++;
+    return ++counter->calls == counter->refused_call ? MOTECH_ERR_FULL : MOTECH_OK;
+}
+
+static int counter_save(void *self, void *bytes, size_t capacity, size_t *size) {
+    if (capacity < sizeof(uint32_t)) {
+        return MOTECH_ERR_FULL;
+    }
+    motech_state_put_u32(bytes, ((const Counter *)self)->value);
+    *size = sizeof(uint32_t);
+    return MOTECH_OK;
+}
+
+static int counter_restore(void *self, const void *bytes, size_t size) {
+    if (size != sizeof(uint32_t)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    ((Counter *)self)->value = motech_state_get_u32(bytes);
+    return MOTECH_OK;
+}
+
+static int counter_hash(void *self, uint64_t *out) {
+    *out = ((const Counter *)self)->value + 1u;
+    return MOTECH_OK;
+}
+
+/* A second pass that stops early is one failure. Its unwritten ticks are never compared. */
+static void test_stopped_pass(void) {
+    enum { TICKS = 8 };
+    Counter counter = {.refused_call = TICKS + 3};
+    const MoTechStatePart part = {"counter",    &counter,        sizeof(uint32_t),
+                                  counter_save, counter_restore, counter_hash};
+    const MoTechSimOps ops = {.table = MOTECH_TABLE_HEADER(MoTechSimOps),
+                              .self = &counter,
+                              .capabilities =
+                                  MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_WORLD_STATE,
+                              .state = {.parts = &part, .count = 1},
+                              .step_world = counter_step};
+    static MoTechMoveCmd cmds[TICKS * MOTECH_PARTICIPANT_MAX];
+    MoTechConformance report;
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_sim(&report, &ops, MOTECH_SIM_TIER_LOCKSTEP, cmds, TICKS),
+             MOTECH_ERR_CONTRACT);
+    CHECK_EQ(report.failed, 1u);
+    CHECK_EQ(counter.value, 0u);
+}
+
+/* A file system with a missing call fails the report before the check calls through it. */
+static void test_incomplete_fs(void) {
+    const MoTechFs *host = motech_fs_host();
+    MoTechFs broken[] = {*host, *host, *host, *host, *host, *host};
+    broken[0].kind = nullptr;
+    broken[1].read = nullptr;
+    broken[2].write = nullptr;
+    broken[3].mkdir = nullptr;
+    broken[4].list = nullptr;
+    broken[5].remove_all = nullptr;
+    for (size_t i = 0; i < sizeof broken / sizeof broken[0]; i++) {
+        MoTechConformance report;
+        motech_conformance_init(&report, nullptr, nullptr);
+        CHECK_EQ(motech_conformance_pack(&report, &broken[i], "/nowhere/scratch"),
+                 MOTECH_ERR_CONTRACT);
+        CHECK_EQ(report.failed, 1u);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_stopped_pass();
     test_physics();
     test_animation();
     test_failed_save();
     test_one_clip();
+    test_incomplete_fs();
     return test_finish();
 }

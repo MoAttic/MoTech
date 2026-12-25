@@ -202,11 +202,16 @@ static void check_world(const SimRun *run) {
     if (run->start == nullptr) {
         return;
     }
-    MOTECH_TOY_EXPECT(r, run_pass(run, run->trace) == MOTECH_OK);
+    const bool first_ran = run_pass(run, run->trace) == MOTECH_OK;
+    MOTECH_TOY_EXPECT(r, first_ran);
     MOTECH_TOY_EXPECT(r,
                       motech_state_restore(&ops->state, run->start, run->start_bytes) == MOTECH_OK);
-    MOTECH_TOY_EXPECT(r, run_pass(run, run->again) == MOTECH_OK);
-    compare_passes(run);
+    const bool second_ran = run_pass(run, run->again) == MOTECH_OK;
+    MOTECH_TOY_EXPECT(r, second_ran);
+    /* a pass that stopped early left the rest of its trace unwritten */
+    if (first_ran && second_ran) {
+        compare_passes(run);
+    }
     MOTECH_TOY_EXPECT(r,
                       motech_state_restore(&ops->state, run->start, run->start_bytes) == MOTECH_OK);
 }

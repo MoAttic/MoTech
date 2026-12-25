@@ -117,9 +117,9 @@ int motech_clip_validate(const MoTechClipDesc *desc, size_t joint_count) {
     return MOTECH_OK;
 }
 
-/** True when a weight is finite and not below 0. */
-static bool weight_ok(float weight) {
-    return isfinite(weight) && weight >= 0.0f;
+/** True when a weight or a time is finite and not below 0. */
+static bool from_zero(float value) {
+    return isfinite(value) && value >= 0.0f;
 }
 
 int motech_blend_validate(const MoTechBlendLayer *layers, size_t layer_count, size_t joint_count) {
@@ -128,10 +128,10 @@ int motech_blend_validate(const MoTechBlendLayer *layers, size_t layer_count, si
     }
     for (size_t i = 0; i < layer_count; i++) {
         const MoTechBlendLayer *layer = &layers[i];
-        bool ok = weight_ok(layer->weight) && layer->additive <= 1 &&
+        bool ok = from_zero(layer->weight) && layer->additive <= 1 &&
                   motech_transforms_valid(layer->pose, joint_count);
         for (size_t j = 0; ok && layer->joint_weights && j < joint_count; j++) {
-            ok = weight_ok(layer->joint_weights[j]);
+            ok = from_zero(layer->joint_weights[j]);
         }
         if (!ok) {
             return MOTECH_ERR_INVALID;
@@ -183,14 +183,41 @@ static int save_animation(void *self, void *bytes, size_t capacity, size_t *size
     return MOTECH_OK;
 }
 
-/** Restores every word. */
+/** The float in a word of a saved form. */
+static float saved_float(const uint8_t *in, size_t index) {
+    const uint32_t word = motech_state_get_u32(in + index * WORD);
+    float value = 0.0f;
+    memcpy(&value, &word, WORD);
+    return value;
+}
+
+/** True when every saved word is one that its cursor or its joint can hold. */
+static bool saved_ok(const MoTechAnimationState *state, const uint8_t *in) {
+    for (size_t first = 0; first < cursor_words(state); first += sizeof(MoTechClipCursor) / WORD) {
+        const size_t seconds = first + offsetof(MoTechClipCursor, seconds) / WORD;
+        const size_t weight = first + offsetof(MoTechClipCursor, weight) / WORD;
+        const size_t additive = first + offsetof(MoTechClipCursor, additive) / WORD;
+        if (!from_zero(saved_float(in, seconds)) || !from_zero(saved_float(in, weight)) ||
+            motech_state_get_u32(in + additive * WORD) > 1) {
+            return false;
+        }
+    }
+    for (size_t i = cursor_words(state); i < state_words(state); i++) {
+        if (!isfinite(saved_float(in, i))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Restores every word, or none when one of them cannot be held. */
 static int restore_animation(void *self, const void *bytes, size_t size) {
     const MoTechAnimationState *state = self;
     const size_t words = state_words(state);
-    if (words * WORD != size) {
+    const uint8_t *in = bytes;
+    if (words * WORD != size || !saved_ok(state, in)) {
         return MOTECH_ERR_FORMAT;
     }
-    const uint8_t *in = bytes;
     for (size_t i = 0; i < words; i++) {
         const uint32_t word = motech_state_get_u32(in + i * WORD);
         memcpy(word_place(state, i), &word, WORD);

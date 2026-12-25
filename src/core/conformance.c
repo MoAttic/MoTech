@@ -275,6 +275,11 @@ static bool scratch_dir_safe(const char *dir) {
     return named;
 }
 
+/** Tells whether a file system table has every call. */
+static bool fs_complete(const MoTechFs *fs) {
+    return fs && fs->kind && fs->read && fs->write && fs->mkdir && fs->list && fs->remove_all;
+}
+
 /** Fills the scratch folder with a base layer and one mod layer. */
 static void pack_write_layers(MoTechConformance *r, const MoTechFs *fs, const char *dir) {
     EXPECT(r, fs->remove_all(fs->self, dir) == MOTECH_OK);
@@ -328,9 +333,9 @@ int motech_conformance_pack(MoTechConformance *r, const MoTechFs *fs, const char
     if (!r) {
         return MOTECH_ERR_INVALID;
     }
-    EXPECT(r, fs != nullptr);
+    EXPECT(r, fs_complete(fs));
     EXPECT(r, scratch_dir_safe(scratch_dir));
-    if (!fs || !scratch_dir_safe(scratch_dir)) {
+    if (!fs_complete(fs) || !scratch_dir_safe(scratch_dir)) {
         return motech_toy_verdict(r);
     }
     pack_write_layers(r, fs, scratch_dir);

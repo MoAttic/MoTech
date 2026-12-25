@@ -256,8 +256,10 @@ typedef struct MoTechAnimationState {
  * Makes the part "animation" of the tick state.
  * @behavior Fills a part that saves, restores and hashes every cursor and every joint.
  * @invariant Returns MOTECH_ERR_INVALID on a null argument, a null array with a count, two counts
- * of 0 or a saved form past MOTECH_STATE_PART_MAX_BYTES. A saved form of another size returns
- * MOTECH_ERR_FORMAT.
+ * of 0 or a saved form past MOTECH_STATE_PART_MAX_BYTES. A restore returns MOTECH_ERR_FORMAT and
+ * writes nothing for a saved form of another size, a pose number that is not finite, a cursor time
+ * or weight that is not finite or below 0, or an additive above 1. A rotation of another length
+ * than 1 is restored as saved, so a pose that no tick has sampled yet comes back.
  */
 [[nodiscard]] int motech_animation_state_part(MoTechAnimationState *state, MoTechStatePart *out);
 

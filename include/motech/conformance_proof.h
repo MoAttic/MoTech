@@ -91,7 +91,8 @@ typedef struct MoTechReferenceProof {
  * Runs the proof with the built in reference GameMod over the plugins.
  * @behavior The game creates and removes bodies and ragdolls, changes their mask and matter, drives
  * joints, samples a clip and takes keys, commands and cvars as inputs.
- * @invariant The refusals and the result are those of motech_conformance_proof.
+ * @invariant The refusals and the result are those of motech_conformance_proof. A named table
+ * that fails its api check is a failure with MOTECH_ERR_CONTRACT, and nothing is called through it.
  */
 int motech_conformance_reference_proof(MoTechConformance *report,
                                        const MoTechReferenceProof *reference,

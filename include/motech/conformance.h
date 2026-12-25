@@ -65,7 +65,8 @@ int motech_conformance_engine(MoTechConformance *report, MoTechEngine *engine);
  * Layered base/ plus mods/ override. `scratch_dir` is an absolute path on `fs`,
  * it is created, filled and removed. run_all uses the engine's file system seam.
  * @behavior Checks pack layering on a scratch folder.
- * @invariant The scratch folder is removed when the check ends.
+ * @invariant The scratch folder is removed when the check ends. A table with a missing call is a
+ * failure and nothing is called through it.
  */
 int motech_conformance_pack(MoTechConformance *report, const MoTechFs *fs, const char *scratch_dir);
 /**

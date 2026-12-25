@@ -543,6 +543,15 @@ static size_t script(void *, uint64_t tick, MoTechTickInput *out, size_t capacit
     return count;
 }
 
+/** True when a spec names a plugin and every table that it names has all its slots. */
+static bool spec_usable(const MoTechReferenceProof *spec) {
+    if (spec == nullptr || (!spec->physics && !spec->animation)) {
+        return false;
+    }
+    return (!spec->physics || motech_physics_api_check(spec->physics) == MOTECH_OK) &&
+           (!spec->animation || motech_animation_api_check(spec->animation) == MOTECH_OK);
+}
+
 int motech_conformance_reference_proof(MoTechConformance *report, const MoTechReferenceProof *spec,
                                        MoTechProofResult *result) {
     if (!report) {
@@ -551,7 +560,7 @@ int motech_conformance_reference_proof(MoTechConformance *report, const MoTechRe
     if (result) {
         *result = (MoTechProofResult){0};
     }
-    const bool usable = spec != nullptr && (spec->physics || spec->animation);
+    const bool usable = spec_usable(spec);
     MOTECH_TOY_EXPECT(report, usable);
     if (!usable) {
         return MOTECH_ERR_CONTRACT;
