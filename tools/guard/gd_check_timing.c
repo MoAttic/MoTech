@@ -175,27 +175,14 @@ static size_t gd_find_clamp(GdSpan text, size_t from) {
     return text.len;
 }
 
-/** Returns the end of the statement that holds offset from, the next semicolon or the end. */
-static size_t gd_statement_end(GdSpan text, size_t from) {
-    while (from < text.len && text.ptr[from] != ';') {
-        from++;
-    }
-    return from;
-}
-
 /** Matches a clamp call and a retrace word in one statement, in either order. */
-static bool gd_retrace_clamp(GdSpan lower, GdSpan *match) {
-    size_t paren = gd_find_clamp(lower, 0);
-    size_t word = gd_find_text(lower, GD_RETRACE);
-    if (paren < lower.len && word < lower.len) {
-        bool after = word > paren && word < gd_statement_end(lower, paren);
-        bool before = word < paren && gd_statement_end(lower, word) > paren;
-        if (after || before) {
-            *match = (GdSpan){.ptr = lower.ptr + (word < paren ? word : paren), .len = 1};
-            return true;
-        }
+static bool gd_retrace_clamp(GdSpan statement, GdSpan *match) {
+    size_t word = gd_find_text(statement, GD_RETRACE);
+    if (word == statement.len || gd_find_clamp(statement, 0) == statement.len) {
+        return false;
     }
-    return false;
+    *match = (GdSpan){.ptr = statement.ptr + word, .len = strlen(GD_RETRACE)};
+    return true;
 }
 
 /** Reads a comparison operator at pos and returns its width, or zero. */
@@ -256,21 +243,26 @@ static bool gd_compare_retrace(GdSpan lower, GdSpan *match) {
 static bool gd_retrace_floor(GdSpan lower, GdSpan *match) {
     static const char *const names[] = {"vi_floor", "vifloor"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
-        size_t at = gd_find_text(lower, names[i]);
-        if (at < lower.len && (at == 0 || !gd_is_word(lower.ptr[at - 1]))) {
-            *match = (GdSpan){.ptr = lower.ptr + at, .len = strlen(names[i])};
-            return true;
+        for (size_t from = 0; from < lower.len; from++) {
+            GdSpan rest = {.ptr = lower.ptr + from, .len = lower.len - from};
+            if (gd_span_starts(rest, names[i]) && (from == 0 || !gd_is_word(lower.ptr[from - 1]))) {
+                *match = (GdSpan){.ptr = rest.ptr, .len = strlen(names[i])};
+                return true;
+            }
         }
     }
     return false;
 }
 
-/** Matches every form of a retrace floor clamp. */
+/** Matches a retrace floor by name. The forms that span a statement are judged apart. */
 static bool gd_match_retrace(GdSpan line, GdSpan lower, GdSpan *match) {
     (void)line;
-    return gd_retrace_clamp(lower, match) || gd_retrace_compare(lower, match) ||
-           gd_compare_retrace(lower, match) || gd_retrace_floor(lower, match);
+    return gd_retrace_floor(lower, match);
 }
+
+/** The advice for every form of a retrace floor clamp. */
+static const char *const GD_RETRACE_ADVICE =
+    "bare VI retrace floor clamp, pace by engine alpha not by a retrace count";
 
 /** The timing rule families, which index the table of rule ids. */
 enum { GD_FAMILY_HZ, GD_FAMILY_RESOLUTION, GD_FAMILY_ASPECT };
@@ -286,8 +278,7 @@ static const GdTimingRule GD_TIMING_RULES[] = {
      "bare 1000/60 frame time, read the step from the engine (motech_engine_fixed_dt)"},
     {GD_FAMILY_HZ, gd_match_frame_time,
      "bare frame time in milliseconds, read the step from the engine"},
-    {GD_FAMILY_HZ, gd_match_retrace,
-     "bare VI retrace floor clamp, pace by engine alpha not by a retrace count"},
+    {GD_FAMILY_HZ, gd_match_retrace, "bare VI retrace floor, pace by engine alpha"},
     {GD_FAMILY_RESOLUTION, gd_match_resolution,
      "bare pixel resolution, derive sizes from the surface (motech/viewport.h)"},
     {GD_FAMILY_ASPECT, gd_match_aspect, "bare aspect ratio, derive it with motech_viewport_aspect"},
@@ -303,28 +294,88 @@ static bool gd_line_interesting(GdSpan low) {
     return gd_find_text(low, GD_RETRACE) < low.len || gd_find_text(low, "floor") < low.len;
 }
 
-/** Scans the lines of one file for bare timing and resolution numbers. */
+/** Ends each preprocessor directive with a semicolon on both sides, so it joins no statement. */
+static void gd_fence_directives(char *text, size_t len) {
+    size_t pos = 0;
+    GdSpan line;
+    bool continued = false;
+    while (gd_next_line(text, len, &pos, &line)) {
+        size_t start = (size_t)(line.ptr - text);
+        size_t end = start + line.len;
+        GdSpan body = gd_span_trim(line);
+        bool opens = !continued && body.len > 0 && body.ptr[0] == '#';
+        bool directive = continued || opens;
+        continued = directive && body.len > 0 && body.ptr[body.len - 1] == '\\';
+        if (opens && start > 0) {
+            text[start - 1] = ';';
+        }
+        if (directive && !continued && end < len) {
+            text[end] = ';';
+        }
+    }
+}
+
+/** Marks the lines where a statement, over as many lines as it takes, clamps a retrace count. */
+static void gd_retrace_lines(const char *lower, size_t len, const GdLines *lines, bool *hit) {
+    char *text = gd_xalloc(len + 1);
+    memcpy(text, lower, len + 1);
+    gd_fence_directives(text, len);
+    size_t start = 0;
+    for (size_t i = 0; i <= len; i++) {
+        if (i < len && text[i] != ';' && text[i] != '{' && text[i] != '}') {
+            continue;
+        }
+        GdSpan statement = {.ptr = text + start, .len = i - start};
+        GdSpan match;
+        if (gd_retrace_clamp(statement, &match) || gd_retrace_compare(statement, &match) ||
+            gd_compare_retrace(statement, &match)) {
+            hit[gd_lines_of(lines, (size_t)(match.ptr - text)) - 1] = true;
+        }
+        start = i + 1;
+    }
+    free(text);
+}
+
+/** Reports the first line rule that a line matches and says whether one did. */
+static bool gd_timing_line(GdSpan line, GdSpan low, GdSite site, GdVec *out) {
+    if (!gd_line_interesting(low)) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof GD_TIMING_RULES / sizeof GD_TIMING_RULES[0]; i++) {
+        GdSpan match;
+        if (GD_TIMING_RULES[i].match(line, low, &match)) {
+            site.rule = GD_FAMILY_IDS[GD_TIMING_RULES[i].family];
+            gd_report(out, site, "\"%.*s\": %s", (int)match.len, match.ptr,
+                      GD_TIMING_RULES[i].advice);
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Scans one file for bare timing and resolution numbers, one finding per line. */
 static void gd_timing_file(const GdFile *file, GdVec *out) {
     char *code = gd_strip_comments(file->text, file->len);
     gd_blank_literals(code, file->len);
-    char *lower = gd_lower(code, file->len);
+    size_t len = gd_drop_separators(code, file->len);
+    char *lower = gd_lower(code, len);
+    GdLines lines = gd_lines_build(lower, len);
+    bool *retrace = gd_xalloc(lines.count * sizeof(bool));
+    memset(retrace, 0, lines.count * sizeof(bool));
+    gd_retrace_lines(lower, len, &lines, retrace);
     size_t pos = 0;
     GdSpan line;
-    int number = 0;
-    while (gd_next_line(code, file->len, &pos, &line)) {
-        number++;
+    GdSite site = {.path = file->path, .line = 0};
+    while (gd_next_line(code, len, &pos, &line)) {
+        site.line++;
         GdSpan low = {.ptr = lower + (line.ptr - code), .len = line.len};
-        bool wanted = gd_line_interesting(low);
-        for (size_t i = 0; wanted && i < sizeof GD_TIMING_RULES / sizeof GD_TIMING_RULES[0]; i++) {
-            GdSpan match;
-            if (GD_TIMING_RULES[i].match(line, low, &match)) {
-                const char *rule = GD_FAMILY_IDS[GD_TIMING_RULES[i].family];
-                gd_report(out, (GdSite){.rule = rule, .path = file->path, .line = number},
-                          "\"%.*s\": %s", (int)match.len, match.ptr, GD_TIMING_RULES[i].advice);
-                break;
-            }
+        if (!gd_timing_line(line, low, site, out) && retrace[site.line - 1]) {
+            site.rule = GD_FAMILY_IDS[GD_FAMILY_HZ];
+            gd_report(out, site, "\"%s\": %s", GD_RETRACE, GD_RETRACE_ADVICE);
         }
     }
+    free(retrace);
+    gd_lines_free(&lines);
     free(lower);
     free(code);
 }

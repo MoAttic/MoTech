@@ -4,8 +4,8 @@
 
 #include "gd_text.h"
 
-/** Most path segments one normalised path may hold. */
-enum { GD_SEGMENT_CAP = 48 };
+/** Most segments a path can hold, one for every other byte, so none is ever dropped. */
+enum { GD_SEGMENT_CAP = GD_PATH_CAP / 2 };
 
 /** Folder names whose files are test fixtures. */
 static const char *const GD_FIXTURE_DIRS[] = {"tests", "test", "fixtures", "fixture"};

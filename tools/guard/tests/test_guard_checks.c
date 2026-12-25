@@ -35,6 +35,21 @@ static void test_timing_rejects_bare_numbers(void) {
     CHECK_EQ(fx_rule_in("app/game.c", "double a = 2.666;", "magic.aspect"), 1);
 }
 
+/* A statement may span lines and hold several clamps, and a number may hold digit separators. */
+static void test_timing_reads_whole_statements(void) {
+    const char *bad[] = {"n = max(x,\n        retrace_count);",
+                         "n = max(x, 1); m = max(retrace, 2);",
+                         "if (retrace_count <\n    2) n = 2;", "int xvi_floor = vi_floor;"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(fx_rule_in("app/game.c", bad[i], "magic.hz"), 1);
+    }
+    CHECK_EQ(fx_rule_in("app/game.c", "int w = 1'920;", "magic.resolution"), 1);
+    CHECK_EQ(fx_rule_in("app/game.c", "double hz = 6'0.0;", "magic.hz"), 1);
+    CHECK_EQ(timing("n = max(a, b);\nint retrace_count = 0;"), 0);
+    CHECK_EQ(timing("#include \"retrace.h\"\nn = max(a, b);"), 0);
+    CHECK_EQ(timing("n = max(a, b)\n#define R retrace\n;"), 0);
+}
+
 static void test_timing_accepts_lookalikes(void) {
     const char *fine[] = {"int a = 3200;",          "int a = 1920000;",
                           "float a = 0.240f;",      "float a = 160.0f;",
@@ -356,6 +371,7 @@ int main(void) {
     test_colocated_accepts_a_pair();
     test_colocated_rejects();
     test_timing_rejects_bare_numbers();
+    test_timing_reads_whole_statements();
     test_timing_accepts_lookalikes();
     test_timing_reports_the_line();
     test_timing_exemptions();

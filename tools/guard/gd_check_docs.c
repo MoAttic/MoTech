@@ -163,16 +163,29 @@ static bool gd_is_external(const char *target) {
            gd_starts_with(target, "#") || gd_starts_with(target, "mailto:");
 }
 
-/** Reads the next markdown link target of a line and moves pos past the link. */
+/** Finds the bracket that closes the one at open, counting the pairs between, or the length. */
+static size_t gd_label_end(GdSpan line, size_t open) {
+    int depth = 0;
+    for (size_t i = open; i < line.len; i++) {
+        depth += line.ptr[i] == '[' ? 1 : 0;
+        depth -= line.ptr[i] == ']' ? 1 : 0;
+        if (depth == 0) {
+            return i;
+        }
+    }
+    return line.len;
+}
+
+/**
+ * Reads the next markdown link target of a line and moves pos into the link, so a link inside the
+ * label, such as a badge image, is read too.
+ */
 static bool gd_next_link(GdSpan line, size_t *pos, GdSpan *target) {
     for (size_t i = *pos; i < line.len; i++) {
         if (line.ptr[i] != '[') {
             continue;
         }
-        size_t close = i + 1;
-        while (close < line.len && line.ptr[close] != ']') {
-            close++;
-        }
+        size_t close = gd_label_end(line, i);
         bool linked = close > i + 1 && close + 1 < line.len && line.ptr[close + 1] == '(';
         size_t end = close + 2;
         while (linked && end < line.len && line.ptr[end] != ')') {
@@ -180,7 +193,7 @@ static bool gd_next_link(GdSpan line, size_t *pos, GdSpan *target) {
         }
         if (linked && end < line.len && end > close + 2) {
             *target = (GdSpan){.ptr = line.ptr + close + 2, .len = end - close - 2};
-            *pos = end + 1;
+            *pos = i + 1;
             return true;
         }
     }
@@ -211,6 +224,11 @@ static void gd_check_link_target(const GdPageUnit *unit, GdSpan target, int numb
     if (gd_is_external(text) || text[0] == '\0') {
         return;
     }
+    GdSite site = {.rule = RULE_DEAD, .path = file->path, .line = number};
+    if (hash == nullptr && target.len > n) {
+        gd_report(out, site, "Link target is longer than %zu bytes", sizeof text - 1);
+        return;
+    }
     const char *docs = gd_cfg_one(ctx->cfg, GD_KEY_DOCS_DIR);
     char here[GD_PATH_CAP];
     char joined[GD_PATH_CAP];
@@ -218,7 +236,6 @@ static void gd_check_link_target(const GdPageUnit *unit, GdSpan target, int numb
     gd_dirname(file->path + strlen(docs) + 1, here, sizeof here);
     gd_join(here, text, joined, sizeof joined);
     gd_normpath(joined, resolved, sizeof resolved);
-    GdSite site = {.rule = RULE_DEAD, .path = file->path, .line = number};
     if (gd_ends_with(text, ".svg") || gd_ends_with(text, ".png")) {
         char asset[GD_PATH_CAP];
         gd_join(docs, resolved, asset, sizeof asset);

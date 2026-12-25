@@ -138,6 +138,38 @@ static bool gd_check_needs(const GdConfig *cfg, GdVec *out) {
     return ok;
 }
 
+/** Keys whose values are matched against tree paths as they are written. */
+static const GdKey GD_PATH_KEYS[] = {
+    GD_KEY_HEADER_DIRS,  GD_KEY_SOURCE_DIRS,    GD_KEY_SUPPRESS_DIRS, GD_KEY_CLEAN_DIRS,
+    GD_KEY_HYGIENE_DIRS, GD_KEY_COLOCATED_DIRS, GD_KEY_DOCS_DIR,      GD_KEY_INCLUDE_ROOT,
+    GD_KEY_PLUGIN_DIR,   GD_KEY_ENV_ALLOW,
+};
+
+/** True when a value is written the way tree paths are, so it can match one. */
+static bool gd_is_tree_path(const char *value) {
+    return value[0] != '/' && strcmp(value, ".") != 0 && !gd_starts_with(value, "./") &&
+           !gd_ends_with(value, "/");
+}
+
+/** Reports every path that could match nothing and so would switch its check off in silence. */
+static bool gd_check_paths(const GdConfig *cfg, GdVec *out) {
+    bool ok = true;
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    for (size_t i = 0; i < sizeof GD_PATH_KEYS / sizeof GD_PATH_KEYS[0]; i++) {
+        const GdVec *values = &cfg->lists[GD_PATH_KEYS[i]];
+        for (size_t v = 0; v < values->count; v++) {
+            if (!gd_is_tree_path(gd_list_get(values, v))) {
+                gd_report(out, site,
+                          "%s needs a path from the root with no slash at its ends, "
+                          "not %s",
+                          GD_KEYS[GD_PATH_KEYS[i]].name, gd_list_get(values, v));
+                ok = false;
+            }
+        }
+    }
+    return ok;
+}
+
 /** Reports every required key that no line set. */
 static bool gd_check_required(const GdConfig *cfg, GdVec *out) {
     bool ok = gd_check_needs(cfg, out);
@@ -175,6 +207,7 @@ bool gd_config_parse(GdConfig *cfg, const char *path, const char *text, GdVec *o
         }
         ok = gd_parse_line(cfg, body, number, out) && ok;
     }
+    ok = gd_check_paths(cfg, out) && ok;
     return gd_check_required(cfg, out) && ok;
 }
 

@@ -49,10 +49,13 @@ static int gd_mode_check(const GdCtx *ctx) {
 static int gd_mode_baseline(const GdCtx *ctx) {
     GdBuf text = {.data = nullptr, .len = 0, .cap = 0};
     gd_baseline_text(ctx, &text);
-    if (text.len > 0) {
-        (void)fputs(text.data, stdout);
-    }
+    bool written = text.len == 0 || fputs(text.data, stdout) != EOF;
+    written = fflush(stdout) == 0 && written;
     gd_buf_free(&text);
+    if (!written) {
+        (void)fputs("guard: cannot write the baseline\n", stderr);
+        return GD_EXIT_FINDINGS;
+    }
     return GD_EXIT_OK;
 }
 

@@ -140,6 +140,10 @@ static bool gd_param_mismatch(const GdParsed *parsed, const GdFunc *fn, size_t b
         }
         GdSpan rest =
             gd_span_trim((GdSpan){.ptr = text.ptr + GD_PARAM_TAG, .len = text.len - GD_PARAM_TAG});
+        size_t way = gd_span_starts(rest, "[") ? gd_find_text(rest, "]") : rest.len;
+        if (way < rest.len) { /* a direction such as [in] comes before the name */
+            rest = gd_span_trim((GdSpan){.ptr = rest.ptr + way + 1, .len = rest.len - way - 1});
+        }
         size_t n = 0;
         while (n < rest.len && gd_is_word(rest.ptr[n])) {
             n++;

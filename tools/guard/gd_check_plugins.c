@@ -113,12 +113,13 @@ static void gd_plugin_include(const GdPlugins *p, const GdPluginInclude *inc, Gd
     }
 }
 
-/** Checks every include of one plugin file. */
+/** Checks every include of one plugin file, with comments blanked so none hides a directive. */
 static void gd_plugin_file(const GdPlugins *p, const char *root, const GdFile *file, GdVec *out) {
+    char *code = gd_strip_comments(file->text, file->len);
     size_t pos = 0;
     GdSpan line;
     GdSite site = {.path = file->path, .line = 0};
-    while (gd_next_line(file->text, file->len, &pos, &line)) {
+    while (gd_next_line(code, file->len, &pos, &line)) {
         char name[GD_PATH_CAP];
         bool quoted = false;
         site.line++;
@@ -126,6 +127,35 @@ static void gd_plugin_file(const GdPlugins *p, const char *root, const GdFile *f
             GdPluginInclude inc = {.root = root, .name = name, .quoted = quoted};
             gd_plugin_include(p, &inc, site, out);
         }
+    }
+    free(code);
+}
+
+/** Returns the part of a build file line before its comment. */
+static GdSpan gd_build_code(GdSpan line) {
+    const char *comment = memchr(line.ptr, '#', line.len);
+    if (comment != nullptr) {
+        line.len = (size_t)(comment - line.ptr);
+    }
+    return line;
+}
+
+/** Checks that the build file of a plugin takes the engine as input and stays in its folder. */
+static void gd_plugin_build(const GdFile *build, GdSite site, GdVec *out) {
+    bool takes_input = false;
+    bool reaches_out = false;
+    size_t pos = 0;
+    GdSpan line;
+    while (gd_next_line(build->text, build->len, &pos, &line)) {
+        GdSpan code = gd_build_code(line);
+        takes_input = takes_input || gd_find_word(code, GD_BUILD_INPUT) < code.len;
+        reaches_out = reaches_out || gd_find_text(code, "../") < code.len;
+    }
+    if (!takes_input) {
+        gd_report(out, site, "the build file must take the engine from %s", GD_BUILD_INPUT);
+    }
+    if (reaches_out) {
+        gd_report(out, site, "the build file must not reach outside its folder");
     }
 }
 
@@ -144,13 +174,7 @@ static void gd_plugin_folder(const GdPlugins *p, const char *root, GdVec *out) {
     if (build == nullptr) {
         gd_report(out, site, "a plugin folder needs its own %s", GD_BUILD_FILE);
     } else {
-        GdSpan text = {.ptr = build->text, .len = build->len};
-        if (gd_find_word(text, GD_BUILD_INPUT) == text.len) {
-            gd_report(out, site, "the build file must take the engine from %s", GD_BUILD_INPUT);
-        }
-        if (gd_find_text(text, "../") < text.len) {
-            gd_report(out, site, "the build file must not reach outside its folder");
-        }
+        gd_plugin_build(build, site, out);
     }
     GdBuf header = {.data = nullptr, .len = 0, .cap = 0};
     gd_plugin_header(p, root, &header);
@@ -178,10 +202,11 @@ static bool gd_is_plugin_header(const GdPlugins *p, const char *name) {
 
 /** Checks that an engine file includes no header of a plugin. */
 static void gd_engine_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
+    char *code = gd_strip_comments(file->text, file->len);
     size_t pos = 0;
     GdSpan line;
     GdSite site = {.rule = RULE_NAMED, .path = file->path, .line = 0};
-    while (gd_next_line(file->text, file->len, &pos, &line)) {
+    while (gd_next_line(code, file->len, &pos, &line)) {
         char name[GD_PATH_CAP];
         bool quoted = false;
         site.line++;
@@ -190,6 +215,7 @@ static void gd_engine_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
             gd_report(out, site, "the engine must not include the plugin header \"%s\"", name);
         }
     }
+    free(code);
 }
 
 /** Checks that no code line of the engine build file names the plugin folder. */
@@ -204,9 +230,7 @@ static void gd_engine_build(const GdPlugins *p, GdVec *out) {
     GdSite site = {.rule = RULE_NAMED, .path = file->path, .line = 0};
     while (gd_next_line(file->text, file->len, &pos, &line)) {
         site.line++;
-        const char *comment = memchr(line.ptr, '#', line.len);
-        GdSpan code = {.ptr = line.ptr,
-                       .len = comment != nullptr ? (size_t)(comment - line.ptr) : line.len};
+        GdSpan code = gd_build_code(line);
         if (gd_find_word(code, p->dir) < code.len) {
             gd_report(out, site, "the engine build must not name the folder \"%s\"", p->dir);
         }

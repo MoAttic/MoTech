@@ -89,7 +89,16 @@ size_t gd_quote_end(const char *text, size_t len, size_t open, bool *closed);
 /** Finds the next string literal at or after pos, quotes included, skipping character literals. */
 bool gd_next_string(const char *text, size_t len, size_t *pos, GdSpan *literal);
 
-/** Finds the next number token that starts on a token boundary and moves pos past it. */
+/**
+ * Removes the digit separators of a code text in place and returns its new length. Line breaks
+ * stay, so line numbers are kept.
+ */
+size_t gd_drop_separators(char *code, size_t len);
+
+/**
+ * Finds the next number token that starts on a token boundary and moves pos past it. A digit
+ * separator stays inside its token.
+ */
 bool gd_next_number(GdSpan code, size_t *pos, GdSpan *token);
 
 /** Returns a lower case copy of the text. */

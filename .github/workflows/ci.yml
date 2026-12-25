@@ -1,4 +1,4 @@
-# ci-blocks: generator MoTech ci/render@9ebdd91c44a5  assembly ci/Assembly@d1b764aedea0
+# ci-blocks: generator MoTech ci/render@59ead2ea3722  assembly ci/Assembly@d1b764aedea0
 # ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@21d58f0905f4 ClangTidy@92b7e752af5d GccBuild@e828dd736f26 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
 # ci-blocks: body sha256 fdb7b2180268  edit ci/Assembly or the block, never this file
 name: ci

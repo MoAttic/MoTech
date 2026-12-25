@@ -30,7 +30,8 @@ esac
 [ -f ci/Assembly ] || fail "ci/Assembly is missing"
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT HUP INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
 
 hash12() {
   sha256sum "$1" | cut -c1-12
@@ -166,7 +167,7 @@ FILENAME == inputs {
     close_at = index(rest, "}}")
     name = ""
     if (close_at > at) name = substr(rest, at + 2, close_at - at - 2)
-    if (name !~ /^[a-z][a-z0-9_]*$/) refuse("stray {{ on body line " ++lines0 ": " $0)
+    if (name !~ /^[a-z][a-z0-9_]*$/) refuse("stray {{ on line " FNR ": " $0)
     if (!(name in declared)) refuse("placeholder {{" name "}} has no declared input")
     used[name] = 1
     out = out substr(rest, 1, at - 1) val[name]
@@ -257,6 +258,13 @@ indoc && /^#/ {
     if (FILENAME in requires) bad(FILENAME " has two requires lines")
     requires[FILENAME] = substr($0, 12)
   }
+  next
+}
+# A comment line installs nothing and repeats no pin, and it ends a continued command.
+/^[ \t]*#/ {
+  indoc = 0
+  command(joined)
+  joined = ""
   next
 }
 {
@@ -384,7 +392,7 @@ done < "$work/names"
 
 for dir in .github/workflows; do
   [ -d "$dir" ] || continue
-  find "$dir" -type f | sort > "$work/found"
+  find "$dir" ! -type d | sort > "$work/found"
   while IFS= read -r path; do
     path=${path#./}
     grep -qxF "$path" "$work/names" || { echo "ci/render: $path is not named by ci/Assembly" >&2; bad=1; }

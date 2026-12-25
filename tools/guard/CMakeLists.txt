@@ -27,4 +27,11 @@ if(MOTECH_BUILD_TESTS)
   motech_guard_test(test_guard_plugins)
   motech_guard_test(test_guard_docs)
   motech_guard_test(test_guard_host)
+  if(UNIX)
+    add_test(NAME test_guard_ci_render
+      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_ci_render.sh ${PROJECT_SOURCE_DIR})
+    add_test(NAME test_guard_main
+      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_main.sh $<TARGET_FILE:motech_guard>)
+    set_tests_properties(test_guard_ci_render test_guard_main PROPERTIES TIMEOUT 0.1 LABELS unit)
+  endif()
 endif()

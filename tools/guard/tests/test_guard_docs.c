@@ -147,6 +147,25 @@ static void test_page_rules(void) {
     gd_tree_free(&tree);
 }
 
+/* Badges, brackets inside a label and targets too long to hold are all checked. */
+static void test_link_edges(void) {
+    GdTree tree = generated(HEADER);
+    fx_add(&tree, "docs/Nested.md",
+           "[![b](https://example.com/b.svg)](Missing)\n[`a[0]` item](Gone)\n[ [x](Lost)\n");
+    CHECK_EQ(count_rule(&tree, "docs.dead-link"), 3);
+    gd_tree_free(&tree);
+    tree = generated(HEADER);
+    /* The first 511 bytes of this target name the home page. */
+    char page[600] = "[long](";
+    for (int i = 0; i < 506; i++) {
+        test_append(page, sizeof page, "x");
+    }
+    test_append(page, sizeof page, "/Home/Missing)\n");
+    fx_add(&tree, "docs/Deep.md", page);
+    CHECK_EQ(count_rule(&tree, "docs.dead-link"), 1);
+    gd_tree_free(&tree);
+}
+
 static void test_docblock_coverage(void) {
     GdTree tree = generated(HEADER);
     CHECK_EQ(count_rule(&tree, "docs.missing-behavior-tag"), 0);
@@ -173,5 +192,6 @@ int main(void) {
     test_parity_failures();
     test_page_rules();
     test_docblock_coverage();
+    test_link_edges();
     return test_finish();
 }

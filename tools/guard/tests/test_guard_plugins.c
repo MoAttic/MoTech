@@ -92,8 +92,26 @@ static void test_builds_alone(void) {
     CHECK_EQ(count((Change){"plugins/new/CMakeLists.txt", BUILD}, rule), 1); /* no header */
 }
 
+/* A comment neither hides an include line nor satisfies or breaks the build file rule. */
+static void test_comments_hide_nothing(void) {
+    const char *const path = "plugins/udp/src/udp.c";
+    CHECK_EQ(count((Change){path, "/* x */ #include \"motech/internal.h\"\n"},
+                   "plugin.public-headers-only"),
+             1);
+    CHECK_EQ(count((Change){path, "#include /* x */ \"internal.h\"\n"}, "plugin.own-folder"), 1);
+    CHECK_EQ(count((Change){"src/net.c", "/* x */ #include <motech_udp.h>\n"},
+                   "plugin.engine-names-plugin"),
+             1);
+    const char *const build = "plugins/udp/CMakeLists.txt";
+    CHECK_EQ(count((Change){build, "project(P) # MOTECH_SOURCE_DIR\n"}, "plugin.builds-alone"), 1);
+    CHECK_EQ(count((Change){build, "# not ../x\nadd_subdirectory(${MOTECH_SOURCE_DIR} motech)\n"},
+                   "plugin.builds-alone"),
+             0);
+}
+
 int main(void) {
     test_begin();
+    test_comments_hide_nothing();
     test_good_plugin();
     test_public_headers_only();
     test_own_folder();

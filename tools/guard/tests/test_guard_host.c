@@ -3,6 +3,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "gd_docs.h"
 #include "gd_host.h"
 
 /*
@@ -66,6 +67,27 @@ static void test_unreadable_file(void) {
     CHECK(text == nullptr);
 }
 
+/* A leftover page that cannot be removed fails the generate run. */
+static void test_generate_reports_a_kept_leftover(void) {
+    CHECK(gd_host_write_file(g_root, "docs/src/core/old.md/keep", "", 0));
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    GdConfig cfg;
+    CHECK(gd_config_parse(&cfg, "t.cfg",
+                          "root = .\nprofile = c23\nboundary_marker = m\nbaseline = b\n"
+                          "clean_dirs = src\nsource_dirs = src\nsymbol_prefix = m_\n"
+                          "docs_dir = docs\ninclude_root = include\n",
+                          &found));
+    GdTree tree = gd_tree_make();
+    gd_tree_add(&tree, "docs/src/core/old.md", "old\n", 4);
+    GdCtx ctx = {.tree = &tree, .cfg = &cfg};
+    CHECK_EQ(gd_generate_docs(&ctx, g_root), -1);
+    gd_tree_free(&tree);
+    gd_config_free(&cfg);
+    gd_vec_free(&found);
+    CHECK(gd_host_remove_file(g_root, "docs/src/core/old.md/keep"));
+    (void)gd_host_remove_file(g_root, "docs/PointerHazards.md");
+}
+
 int main(void) {
     test_begin();
     (void)snprintf(g_root, sizeof(g_root), "motech_guard_XXXXXX");
@@ -95,6 +117,7 @@ int main(void) {
     CHECK(gd_host_remove_file(g_root, "src/a.c"));
     test_long_paths();
     test_unreadable_file();
+    test_generate_reports_a_kept_leftover();
     CHECK_EQ(rmdir(g_root), 0);
     CHECK(!load(&files));
     return test_finish();

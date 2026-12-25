@@ -148,6 +148,12 @@ static void test_doc_signature(void) {
     const char *good = "/**\n * Adds two numbers together.\n * @param a the first one.\n */\n"
                        "int add(int a, int b) {\n    return a + b;\n}\n";
     CHECK_EQ(judged(good, nullptr, false, "clean.doc-signature"), 0);
+    const char *way =
+        "/**\n * Adds two numbers together.\n * @param[in] zzz the missing one.\n */\n"
+        "int add(int a, int b) {\n    return a + b;\n}\n";
+    CHECK_EQ(judged(way, nullptr, false, "clean.doc-signature"), 1);
+    CHECK_EQ(
+        judged(DOC "int f(void) {\n    return 1'0;\n}\n", nullptr, false, "clean.magic-number"), 1);
     CHECK_EQ(judged("/** A struct. */\nstruct S {\n    int a;\n};\n", nullptr, false,
                     "clean.doc-signature"),
              1);

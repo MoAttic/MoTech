@@ -4,14 +4,18 @@
 #include "gd_docs.h"
 #include "gd_host.h"
 
-/** Removes the generated pages that no source unit owns any more. */
-static void gd_remove_leftovers(const GdCtx *ctx, const GdTree *expected, const char *root) {
+/** Removes the generated pages that no source unit owns any more, naming each that stays. */
+static bool gd_remove_leftovers(const GdCtx *ctx, const GdTree *expected, const char *root) {
+    bool ok = true;
     for (size_t i = 0; i < ctx->tree->files.count; i++) {
         const GdFile *file = gd_tree_at(ctx->tree, i);
-        if (gd_docs_is_mirrored(ctx, file->path) && gd_tree_find(expected, file->path) == nullptr) {
-            (void)gd_host_remove_file(root, file->path);
+        if (gd_docs_is_mirrored(ctx, file->path) && gd_tree_find(expected, file->path) == nullptr &&
+            !gd_host_remove_file(root, file->path)) {
+            (void)fprintf(stderr, "guard: cannot remove %s\n", file->path);
+            ok = false;
         }
     }
+    return ok;
 }
 
 int gd_generate_docs(const GdCtx *ctx, const char *root) {
@@ -23,17 +27,22 @@ int gd_generate_docs(const GdCtx *ctx, const char *root) {
         const GdFinding *item = gd_vec_at(&problems, i);
         (void)fprintf(stderr, "%s: %s: %s\n", item->path, item->rule, item->message);
     }
-    if (written == 0) {
-        gd_remove_leftovers(ctx, &expected, root);
+    if (written == 0 && !gd_remove_leftovers(ctx, &expected, root)) {
+        written = -1;
     }
     for (size_t i = 0; written >= 0 && i < expected.files.count; i++) {
         const GdFile *want = gd_tree_at(&expected, i);
         const GdFile *have = gd_tree_find(ctx->tree, want->path);
         bool same = have != nullptr && have->len == want->len &&
                     memcmp(have->text, want->text, want->len) == 0;
-        if (!same) {
-            written =
-                gd_host_write_file(root, want->path, want->text, want->len) ? written + 1 : -1;
+        if (same) {
+            continue;
+        }
+        if (gd_host_write_file(root, want->path, want->text, want->len)) {
+            written++;
+        } else {
+            (void)fprintf(stderr, "guard: cannot write %s\n", want->path);
+            written = -1;
         }
     }
     gd_vec_free(&problems);

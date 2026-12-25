@@ -345,6 +345,23 @@ static bool gd_exponent_sign(GdSpan code, size_t start, size_t i) {
     return strchr("eEpP", code.ptr[i - 1]) != nullptr;
 }
 
+/** True when the quote at index i separates two digits of one number. */
+static bool gd_is_separator(const char *text, size_t len, size_t i) {
+    return text[i] == '\'' && i > 0 && gd_is_word(text[i - 1]) && i + 1 < len &&
+           gd_is_word(text[i + 1]);
+}
+
+size_t gd_drop_separators(char *code, size_t len) {
+    size_t kept = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (!gd_is_separator(code, len, i)) {
+            code[kept++] = code[i];
+        }
+    }
+    code[kept] = '\0';
+    return kept;
+}
+
 bool gd_next_number(GdSpan code, size_t *pos, GdSpan *token) {
     for (size_t i = *pos; i < code.len; i++) {
         bool boundary = i == 0 || (!gd_is_word(code.ptr[i - 1]) && code.ptr[i - 1] != '.');
@@ -352,8 +369,9 @@ bool gd_next_number(GdSpan code, size_t *pos, GdSpan *token) {
             continue;
         }
         size_t end = i;
-        while (end < code.len && (gd_is_word(code.ptr[end]) || code.ptr[end] == '.' ||
-                                  gd_exponent_sign(code, i, end))) {
+        while (end < code.len &&
+               (gd_is_word(code.ptr[end]) || code.ptr[end] == '.' ||
+                gd_exponent_sign(code, i, end) || gd_is_separator(code.ptr, code.len, end))) {
             end++;
         }
         token->ptr = code.ptr + i;

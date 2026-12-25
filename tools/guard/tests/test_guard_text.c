@@ -65,6 +65,13 @@ static void test_paths(void) {
     CHECK_STR(out, "cvar.md");
     gd_relpath("src/core", "src/pack/vfs.md", out, sizeof out);
     CHECK_STR(out, "../pack/vfs.md");
+    char deep[GD_PATH_CAP] = "";
+    for (int i = 0; i < 60; i++) {
+        test_append(deep, sizeof deep, "a/../");
+    }
+    test_append(deep, sizeof deep, "end.md");
+    gd_normpath(deep, out, sizeof out);
+    CHECK_STR(out, "end.md");
     gd_stem("a/b/test_x.c", out, sizeof out);
     CHECK_STR(out, "test_x");
     CHECK(gd_is_fixture("tests/a.c") && gd_is_fixture("src/test_a.c") &&
@@ -110,6 +117,22 @@ static void test_config_needs_partner_keys(void) {
     gd_vec_free(&found);
 }
 
+/* A folder value that can match no file of the tree would switch its check off. */
+static void test_config_refuses_unmatchable_folders(void) {
+    const char *const bad[] = {"hygiene_dirs = docs/\n", "colocated_dirs = ./lib\n",
+                               "env_allow = /src/a.c\n", "plugin_dir = .\n"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        GdVec found = gd_vec_make(sizeof(GdFinding));
+        GdConfig cfg;
+        char text[1024] = FX_CFG_BASE "include_prefix = motech/\nheader = a b\n";
+        test_append(text, sizeof text, bad[i]);
+        CHECK(!gd_config_parse(&cfg, "t.cfg", text, &found));
+        CHECK_EQ((int)found.count, 1);
+        gd_config_free(&cfg);
+        gd_vec_free(&found);
+    }
+}
+
 static void test_prefixed_literals_and_attributes(void) {
     char text[] = "a = L'{'; b = u8'}'; c = 1'000; d = '{';";
     gd_blank_literals(text, strlen(text));
@@ -133,5 +156,6 @@ int main(void) {
     test_paths();
     test_config_fails_fast();
     test_config_needs_partner_keys();
+    test_config_refuses_unmatchable_folders();
     return test_finish();
 }
