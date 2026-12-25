@@ -3,6 +3,7 @@
 #include <math.h>
 
 constexpr float SLACK = 1e-5f;
+constexpr float RATIO_PER_PERCENT = 0.01f;
 
 static bool positive(float v) {
     return isfinite(v) && v > 0.0f;
@@ -123,7 +124,7 @@ int motech_viewport_safe_insets(float percent, MoTechNormInsets *out) {
         percent > MOTECH_VIEWPORT_MAX_SAFE_PERCENT) {
         return MOTECH_ERR_INVALID;
     }
-    float f = percent * 0.01f;
+    float f = percent * RATIO_PER_PERCENT;
     *out = (MoTechNormInsets){f, f, f, f};
     return MOTECH_OK;
 }

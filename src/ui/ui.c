@@ -3,6 +3,13 @@
 #include <float.h>
 #include <math.h>
 
+/* A 9 slice cuts each axis into three parts between four lines. */
+constexpr int UI_SLICES_PER_AXIS = 3;
+constexpr int UI_CUT_LINES = UI_SLICES_PER_AXIS + 1;
+constexpr int UI_SLICE_COUNT = UI_SLICES_PER_AXIS * UI_SLICES_PER_AXIS;
+constexpr float PERCENT_PER_WHOLE = 100.0f;
+constexpr double SMOOTHSTEP_SLOPE_RATIO = 3.0;
+
 /** A side or an inset: 0 for one that is not above 0, and never past the largest float. */
 static float extent(float v) {
     return v > 0.0f ? (v < FLT_MAX ? v : FLT_MAX) : 0.0f;
@@ -19,7 +26,7 @@ static void fit_insets(float *low, float *high, float room) {
     }
 }
 
-void motech_ui_nine_slice(MoTechRect dst, MoTechInsets in, MoTechRect out[9]) {
+void motech_ui_nine_slice(MoTechRect dst, MoTechInsets in, MoTechRect out[UI_SLICE_COUNT]) {
     float w = extent(dst.w);
     float h = extent(dst.h);
     float l = extent(in.left), r = extent(in.right);
@@ -27,11 +34,11 @@ void motech_ui_nine_slice(MoTechRect dst, MoTechInsets in, MoTechRect out[9]) {
     fit_insets(&l, &r, w);
     fit_insets(&t, &b, h);
     /* rounding must not put the far cut before the near one */
-    float xs[4] = {dst.x, dst.x + l, fmaxf(dst.x + l, dst.x + w - r), dst.x + w};
-    float ys[4] = {dst.y, dst.y + t, fmaxf(dst.y + t, dst.y + h - b), dst.y + h};
-    for (int row = 0; row < 3; row++) {
-        for (int col = 0; col < 3; col++) {
-            MoTechRect *o = &out[row * 3 + col];
+    float xs[UI_CUT_LINES] = {dst.x, dst.x + l, fmaxf(dst.x + l, dst.x + w - r), dst.x + w};
+    float ys[UI_CUT_LINES] = {dst.y, dst.y + t, fmaxf(dst.y + t, dst.y + h - b), dst.y + h};
+    for (int row = 0; row < UI_SLICES_PER_AXIS; row++) {
+        for (int col = 0; col < UI_SLICES_PER_AXIS; col++) {
+            MoTechRect *o = &out[row * UI_SLICES_PER_AXIS + col];
             o->x = xs[col];
             o->y = ys[row];
             o->w = xs[col + 1] - xs[col];
@@ -44,8 +51,8 @@ MoTechRect motech_ui_safe_rect(float width, float height, float percent) {
     float w = extent(width);
     float h = extent(height);
     float limited = extent(percent);
-    float p =
-        (limited < MOTECH_UI_MAX_SAFE_PERCENT ? limited : MOTECH_UI_MAX_SAFE_PERCENT) / 100.0f;
+    float p = (limited < MOTECH_UI_MAX_SAFE_PERCENT ? limited : MOTECH_UI_MAX_SAFE_PERCENT) /
+              PERCENT_PER_WHOLE;
     MoTechRect r = {w * p, h * p, w * (1.0f - 2.0f * p), h * (1.0f - 2.0f * p)};
     return r;
 }
@@ -148,7 +155,7 @@ float motech_ui_transition_value(const MoTechUiTransition *t) {
         return t->from;
     }
     double x = (double)t->elapsed / (double)t->duration;
-    double eased = x * x * (3.0 - 2.0 * x);
+    double eased = x * x * (SMOOTHSTEP_SLOPE_RATIO - 2.0 * x);
     /* in double, since the way between two floats may not fit a float */
     return (float)((double)t->from + ((double)t->to - (double)t->from) * eased);
 }

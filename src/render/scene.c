@@ -8,84 +8,85 @@
 #include "lighting.h"
 #include "surface.h"
 
-constexpr float PI_F = 3.14159265358979f;
-constexpr float FAR_DISTANCE = 1.0e30f;
-constexpr float MIN_ROUGHNESS = 0.04f;
-constexpr float SHADOW_BIAS = 2.0e-3f;
-constexpr float SHADOW_EPSILON = 1.0e-4f;
-constexpr float MIN_ATTENUATION_DENOM = 1.0e-4f;
+constexpr float PI_F = 3.14159265358979f, FAR_DISTANCE = 1.0e30f, MIN_ROUGHNESS = 0.04f;
+constexpr float SHADOW_BIAS = 2.0e-3f, SHADOW_EPSILON = 1.0e-4f, MIN_ATTENUATION_DENOM = 1.0e-4f;
 /* The least sine of the angle between forward and up. Rounding noise lies far below it. */
 constexpr float MIN_UP_SINE = 1.0e-5f;
 constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
+constexpr size_t RGB_CHANNELS = 3, RGBA_BYTES_PER_PIXEL = 4, CLIP_CAPACITY_VERTICES = 6;
 /* Bytes held per pixel by the three buffers: RGBA8, three float channels and one float depth. */
-constexpr size_t BYTES_PER_PIXEL = 4 + 3 * sizeof(float) + sizeof(float);
-constexpr uint32_t MAX_MESHES = 1u << 16;
-constexpr size_t MAX_TRIANGLES = (size_t)1 << 20;
-constexpr size_t ALPHA = 3; /* the last channel of a color */
-constexpr size_t CORNERS = 3;
+constexpr size_t BYTES_PER_PIXEL = RGBA_BYTES_PER_PIXEL + (RGB_CHANNELS + 1) * sizeof(float);
+constexpr size_t MAX_MESHES = (size_t)1 << 16, MAX_TRIANGLES = (size_t)1 << 20;
+constexpr size_t CORNERS = 3, ALPHA = 3; /* alpha is the last channel of a color */
+constexpr uint8_t MAX_CHANNEL_LEVEL = 255;
+constexpr MoTechColor OPAQUE_WHITE = {255, 255, 255, 255};
+/* A matrix is column major. CELL_XY is the cell of row x and column y, T is the translation. */
+constexpr size_t MAT4_SIDE_CELLS = 4, MAT4_CELLS = 16, CELL_WT = 15;
+constexpr size_t CELL_XX = 0, CELL_YX = 1, CELL_ZX = 2, CELL_XY = 4, CELL_YY = 5, CELL_ZY = 6;
+constexpr size_t CELL_XZ = 8, CELL_YZ = 9, CELL_ZZ = 10, CELL_XT = 12, CELL_YT = 13, CELL_ZT = 14;
+/* Below these a vector gives no direction, a light no distance and a cone no soft edge. */
+constexpr float MIN_DIRECTION_LENGTH_UNITS = 1.0e-6f, MIN_LIGHT_DISTANCE_UNITS = 1.0e-6f;
+constexpr float MIN_CONE_SPAN_COSINE = 1.0e-6f, MIN_VIEW_COSINE = 1.0e-4f;
+constexpr float SMOOTHSTEP_SLOPE_RATIO = 3.0f, SPECULAR_DENOM_RATIO = 4.0f;
+/* The Schlick k of direct light over (roughness + 1) squared, and a dielectric seen head on. */
+constexpr float SCHLICK_K_RATIO = 0.125f, DIELECTRIC_REFLECTANCE_RATIO = 0.04f;
+constexpr float MIN_DETERMINANT_UNITS3 = 1.0e-12f, MIN_TRIANGLE_AREA_PIXELS2 = 1.0e-6f;
+constexpr float MIN_VISIBLE_RATIO = 0.001f;
 
 /* Vectors and matrices. */
 
 MoTechMat4 motech_mat4_identity(void) {
-    MoTechMat4 r = {{0}};
-    r.m[0] = 1.0f;
-    r.m[5] = 1.0f;
-    r.m[10] = 1.0f;
-    r.m[15] = 1.0f;
-    return r;
+    return (MoTechMat4){{[CELL_XX] = 1.0f, [CELL_YY] = 1.0f, [CELL_ZZ] = 1.0f, [CELL_WT] = 1.0f}};
 }
 
 MoTechMat4 motech_mat4_translation(MoTechVec3 offset) {
     MoTechMat4 r = motech_mat4_identity();
-    r.m[12] = offset.x;
-    r.m[13] = offset.y;
-    r.m[14] = offset.z;
+    r.m[CELL_XT] = offset.x;
+    r.m[CELL_YT] = offset.y;
+    r.m[CELL_ZT] = offset.z;
     return r;
 }
 
 MoTechMat4 motech_mat4_scaling(MoTechVec3 factors) {
-    MoTechMat4 r = motech_mat4_identity();
-    r.m[0] = factors.x;
-    r.m[5] = factors.y;
-    r.m[10] = factors.z;
-    return r;
+    return (MoTechMat4){
+        {[CELL_XX] = factors.x, [CELL_YY] = factors.y, [CELL_ZZ] = factors.z, [CELL_WT] = 1.0f}};
 }
 
 MoTechMat4 motech_mat4_rotation_y(float radians) {
-    MoTechMat4 r = motech_mat4_identity();
     float c = cosf(radians);
     float s = sinf(radians);
-    r.m[0] = c;
-    r.m[2] = -s;
-    r.m[8] = s;
-    r.m[10] = c;
+    MoTechMat4 r = motech_mat4_scaling((MoTechVec3){c, 1.0f, c});
+    r.m[CELL_ZX] = -s;
+    r.m[CELL_XZ] = s;
     return r;
 }
 
 MoTechMat4 motech_mat4_mul(const MoTechMat4 *a, const MoTechMat4 *b) {
     MoTechMat4 r = {{0}};
-    for (size_t col = 0; col < 4; col++) {
-        for (size_t row = 0; row < 4; row++) {
+    for (size_t col = 0; col < MAT4_SIDE_CELLS; col++) {
+        for (size_t row = 0; row < MAT4_SIDE_CELLS; row++) {
             float sum = 0.0f;
-            for (size_t k = 0; k < 4; k++) {
-                sum += a->m[k * 4 + row] * b->m[col * 4 + k];
+            for (size_t k = 0; k < MAT4_SIDE_CELLS; k++) {
+                sum += a->m[k * MAT4_SIDE_CELLS + row] * b->m[col * MAT4_SIDE_CELLS + k];
             }
-            r.m[col * 4 + row] = sum;
+            r.m[col * MAT4_SIDE_CELLS + row] = sum;
         }
     }
     return r;
 }
 
 MoTechVec3 motech_mat4_point(const MoTechMat4 *m, MoTechVec3 p) {
-    return (MoTechVec3){m->m[0] * p.x + m->m[4] * p.y + m->m[8] * p.z + m->m[12],
-                        m->m[1] * p.x + m->m[5] * p.y + m->m[9] * p.z + m->m[13],
-                        m->m[2] * p.x + m->m[6] * p.y + m->m[10] * p.z + m->m[14]};
+    const float *c = m->m;
+    return (MoTechVec3){c[CELL_XX] * p.x + c[CELL_XY] * p.y + c[CELL_XZ] * p.z + c[CELL_XT],
+                        c[CELL_YX] * p.x + c[CELL_YY] * p.y + c[CELL_YZ] * p.z + c[CELL_YT],
+                        c[CELL_ZX] * p.x + c[CELL_ZY] * p.y + c[CELL_ZZ] * p.z + c[CELL_ZT]};
 }
 
 MoTechVec3 motech_mat4_direction(const MoTechMat4 *m, MoTechVec3 d) {
-    return (MoTechVec3){m->m[0] * d.x + m->m[4] * d.y + m->m[8] * d.z,
-                        m->m[1] * d.x + m->m[5] * d.y + m->m[9] * d.z,
-                        m->m[2] * d.x + m->m[6] * d.y + m->m[10] * d.z};
+    const float *c = m->m;
+    return (MoTechVec3){c[CELL_XX] * d.x + c[CELL_XY] * d.y + c[CELL_XZ] * d.z,
+                        c[CELL_YX] * d.x + c[CELL_YY] * d.y + c[CELL_YZ] * d.z,
+                        c[CELL_ZX] * d.x + c[CELL_ZY] * d.y + c[CELL_ZZ] * d.z};
 }
 
 static float clampf(float v, float lo, float hi) {
@@ -143,7 +144,7 @@ bool motech_light_valid(const MoTechLight *l) {
     }
     if (l->type == MOTECH_LIGHT_DIRECTIONAL) {
         /* a direction too long to normalize would be valid but never light anything */
-        return motech_vec3_length(l->direction) > 1.0e-6f &&
+        return motech_vec3_length(l->direction) > MIN_DIRECTION_LENGTH_UNITS &&
                motech_vec3_length(motech_vec3_normalize(l->direction)) > 0.5f;
     }
     if (!attenuation_valid(&l->attenuation)) {
@@ -211,7 +212,7 @@ bool motech_light_sample(const MoTechLight *l, MoTechVec3 point, MoTechLightSamp
     }
     MoTechVec3 delta = motech_vec3_sub(source, point);
     float dist = motech_vec3_length(delta);
-    if (!isfinite(dist) || !(dist > 1.0e-6f)) {
+    if (!isfinite(dist) || !(dist > MIN_LIGHT_DISTANCE_UNITS)) {
         return false;
     }
     MoTechVec3 to = motech_vec3_scale(delta, 1.0f / dist);
@@ -222,9 +223,10 @@ bool motech_light_sample(const MoTechLight *l, MoTechVec3 point, MoTechLightSamp
         if (!(emitted > outer)) {
             return false;
         }
-        float t = inner - outer > 1.0e-6f ? clampf((emitted - outer) / (inner - outer), 0.0f, 1.0f)
-                                          : 1.0f;
-        scale = t * t * (3.0f - 2.0f * t);
+        float t = inner - outer > MIN_CONE_SPAN_COSINE
+                      ? clampf((emitted - outer) / (inner - outer), 0.0f, 1.0f)
+                      : 1.0f;
+        scale = t * t * (SMOOTHSTEP_SLOPE_RATIO - 2.0f * t);
     } else if (l->type == MOTECH_LIGHT_AREA) {
         scale = clampf(emitted, 0.0f, 1.0f);
     }
@@ -256,7 +258,7 @@ MoTechVec3 motech_pbr_shade(const MoTechMaterial *m, MoTechVec3 n, MoTechVec3 v,
     if (!(motech_vec3_length(h) > 0.5f)) {
         h = n;
     }
-    float ndv = maxf(motech_vec3_dot(n, v), 1.0e-4f);
+    float ndv = maxf(motech_vec3_dot(n, v), MIN_VIEW_COSINE);
     float ndh = maxf(motech_vec3_dot(n, h), 0.0f);
     float vdh = maxf(motech_vec3_dot(v, h), 0.0f);
     float rough = maxf(m->roughness, MIN_ROUGHNESS);
@@ -264,18 +266,18 @@ MoTechVec3 motech_pbr_shade(const MoTechMaterial *m, MoTechVec3 n, MoTechVec3 v,
     float a2 = a * a;
     float denom = ndh * ndh * (a2 - 1.0f) + 1.0f;
     float dist = a2 / (PI_F * denom * denom);
-    float k = (rough + 1.0f) * (rough + 1.0f) * 0.125f;
+    float k = (rough + 1.0f) * (rough + 1.0f) * SCHLICK_K_RATIO;
     float geo = geometry_schlick(ndl, k) * geometry_schlick(ndv, k);
     float fw = 1.0f - vdh;
     float fw2 = fw * fw;
     float fresnel_weight = fw2 * fw2 * fw;
-    float lin[3];
-    const float base[3] = {m->base_color.x, m->base_color.y, m->base_color.z};
-    const float rad[3] = {s->radiance.x, s->radiance.y, s->radiance.z};
-    for (size_t i = 0; i < 3; i++) {
-        float f0 = 0.04f * (1.0f - m->metallic) + base[i] * m->metallic;
+    float lin[RGB_CHANNELS];
+    const float base[RGB_CHANNELS] = {m->base_color.x, m->base_color.y, m->base_color.z};
+    const float rad[RGB_CHANNELS] = {s->radiance.x, s->radiance.y, s->radiance.z};
+    for (size_t i = 0; i < RGB_CHANNELS; i++) {
+        float f0 = DIELECTRIC_REFLECTANCE_RATIO * (1.0f - m->metallic) + base[i] * m->metallic;
         float f = f0 + (1.0f - f0) * fresnel_weight;
-        float spec = dist * geo * f / (4.0f * ndv * ndl);
+        float spec = dist * geo * f / (SPECULAR_DENOM_RATIO * ndv * ndl);
         float diffuse = (1.0f - f) * (1.0f - m->metallic) * base[i] / PI_F;
         lin[i] = maxf((diffuse + spec) * rad[i] * ndl, 0.0f);
     }
@@ -285,9 +287,9 @@ MoTechVec3 motech_pbr_shade(const MoTechMaterial *m, MoTechVec3 n, MoTechVec3 v,
 /* Scene state. */
 
 typedef struct SceneTri {
-    MoTechVec3 p[3];
-    MoTechVec3 n[3];
-    const MoTechSceneVertex *vertex[3]; /* for the coordinates and the color */
+    MoTechVec3 p[CORNERS];
+    MoTechVec3 n[CORNERS];
+    const MoTechSceneVertex *vertex[CORNERS]; /* for the coordinates and the color */
     const MoTechMaterial *material;
     MoTechVec3 baked[CORNERS]; /* baked irradiance, zero without any */
     MoTechTangentFrame frame;  /* for the normal map */
@@ -320,7 +322,7 @@ struct MoTechSoftScene {
 };
 
 static size_t mesh_triangles(const MoTechSceneMesh *mesh) {
-    return (mesh->indices ? mesh->index_count : mesh->vertex_count) / 3u;
+    return (mesh->indices ? mesh->index_count : mesh->vertex_count) / CORNERS;
 }
 
 /** True when every field of a vertex is finite and its color is in range. */
@@ -337,7 +339,7 @@ static bool mesh_valid(const MoTechSceneMesh *mesh) {
         return false;
     }
     uint32_t count = mesh->indices ? mesh->index_count : mesh->vertex_count;
-    if (count % 3u != 0) {
+    if (count % CORNERS != 0) {
         return false;
     }
     if (mesh->indices) {
@@ -415,12 +417,12 @@ static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
     }
     size_t need = (size_t)wanted;
     if (need > s->buffer_pixels) {
-        uint8_t *p = (uint8_t *)realloc(s->pixels, need * 4u);
+        uint8_t *p = (uint8_t *)realloc(s->pixels, need * RGBA_BYTES_PER_PIXEL);
         if (!p) {
             return MOTECH_ERR_NOMEM;
         }
         s->pixels = p;
-        float *c = (float *)realloc(s->color, need * 3u * sizeof(float));
+        float *c = (float *)realloc(s->color, need * RGB_CHANNELS * sizeof(float));
         if (!c) {
             return MOTECH_ERR_NOMEM;
         }
@@ -490,7 +492,7 @@ static int ss_submit_instance(void *self, const MoTechSceneInstance *inst) {
         (inst->material_override && !motech_material_valid(inst->material_override))) {
         return MOTECH_ERR_INVALID;
     }
-    for (size_t i = 0; i < 16; i++) {
+    for (size_t i = 0; i < MAT4_CELLS; i++) {
         if (!isfinite(inst->transform.m[i])) {
             return MOTECH_ERR_INVALID;
         }
@@ -506,7 +508,7 @@ static int ss_submit_instance(void *self, const MoTechSceneInstance *inst) {
 static void place_triangle(SceneTri *out, const MoTechSceneMesh *mesh, size_t number,
                            const MoTechMat4 *xf, const MoTechVec3 *baked) {
     for (size_t k = 0; k < CORNERS; k++) {
-        size_t idx = mesh->indices ? mesh->indices[number * 3 + k] : number * 3 + k;
+        size_t idx = mesh->indices ? mesh->indices[number * CORNERS + k] : number * CORNERS + k;
         const MoTechSceneVertex *vtx = &mesh->vertices[idx];
         out->p[k] = motech_mat4_point(xf, vtx->position);
         out->n[k] = motech_vec3_normalize(motech_mat4_direction(xf, vtx->normal));
@@ -606,7 +608,7 @@ static float shadow_transmittance(const MoTechSoftScene *s, size_t count, MoTech
         MoTechVec3 e2 = motech_vec3_sub(t->p[2], t->p[0]);
         MoTechVec3 pv = motech_vec3_cross(dir, e2);
         float det = motech_vec3_dot(e1, pv);
-        if (fabsf(det) < 1.0e-12f) {
+        if (fabsf(det) < MIN_DETERMINANT_UNITS3) {
             continue;
         }
         float inv = 1.0f / det;
@@ -623,7 +625,7 @@ static float shadow_transmittance(const MoTechSoftScene *s, size_t count, MoTech
         float hit = motech_vec3_dot(e2, qv) * inv;
         if (hit > SHADOW_EPSILON && hit < dist - SHADOW_EPSILON) {
             visible *= 1.0f - opacity_at(&s->srgb, t, u, v);
-            if (visible <= 0.001f) {
+            if (visible <= MIN_VISIBLE_RATIO) {
                 return 0.0f;
             }
         }
@@ -792,7 +794,7 @@ static void draw_pixel(MoTechSoftScene *s, const Patch *patch, const float w[COR
         return;
     }
     MoTechVec3 c = held_radiance3(light_patch(s, patch, w, z, &point, surface.color));
-    float *dst = &s->color[at * 3u];
+    float *dst = &s->color[at * RGB_CHANNELS];
     if (patch->material->alpha_mode == MOTECH_SCENE_ALPHA_BLEND) {
         dst[0] += (c.x - dst[0]) * surface.opacity;
         dst[1] += (c.y - dst[1]) * surface.opacity;
@@ -818,7 +820,7 @@ static void draw_clipped(MoTechSoftScene *s, const Patch *patch) {
         }
     }
     float area = edge_fn(sp[0], sp[1], sp[2].x, sp[2].y);
-    if (!(fabsf(area) > 1.0e-6f)) {
+    if (!(fabsf(area) > MIN_TRIANGLE_AREA_PIXELS2)) {
         return;
     }
     float inv_area = 1.0f / area;
@@ -892,7 +894,7 @@ static void draw_triangle(MoTechSoftScene *s, const Projection *pr, size_t tri_c
                             corner_point(tri, i)};
     }
     /* clip against the near plane, a triangle becomes a polygon of at most four corners */
-    CamVertex poly[6];
+    CamVertex poly[CLIP_CAPACITY_VERTICES];
     size_t n = 0;
     float near_plane = s->camera.near_plane;
     for (size_t i = 0; i < CORNERS; i++) {
@@ -927,7 +929,7 @@ static void draw_triangles(MoTechSoftScene *s, const Projection *pr, size_t tri_
 
 static uint8_t encode(float linear) {
     float v = linear > 0.0f ? sqrtf(clampf(linear, 0.0f, 1.0f)) : 0.0f;
-    return (uint8_t)(v * 255.0f + 0.5f);
+    return (uint8_t)(v * (float)MAX_CHANNEL_LEVEL + 0.5f);
 }
 
 static int ss_end_scene(void *self) {
@@ -945,9 +947,9 @@ static int ss_end_scene(void *self) {
     }
     size_t pixels = (size_t)s->width * s->height;
     for (size_t i = 0; i < pixels; i++) {
-        s->color[i * 3u] = s->environment.background.x;
-        s->color[i * 3u + 1u] = s->environment.background.y;
-        s->color[i * 3u + 2u] = s->environment.background.z;
+        s->color[i * RGB_CHANNELS] = s->environment.background.x;
+        s->color[i * RGB_CHANNELS + 1u] = s->environment.background.y;
+        s->color[i * RGB_CHANNELS + 2u] = s->environment.background.z;
         s->depth[i] = FAR_DISTANCE;
     }
     Projection pr;
@@ -964,10 +966,10 @@ static int ss_end_scene(void *self) {
     draw_triangles(s, &pr, tri_count, false);
     draw_triangles(s, &pr, tri_count, true);
     for (size_t i = 0; i < pixels; i++) {
-        s->pixels[i * 4u] = encode(s->color[i * 3u]);
-        s->pixels[i * 4u + 1u] = encode(s->color[i * 3u + 1u]);
-        s->pixels[i * 4u + 2u] = encode(s->color[i * 3u + 2u]);
-        s->pixels[i * 4u + 3u] = 255;
+        s->pixels[i * RGBA_BYTES_PER_PIXEL] = encode(s->color[i * RGB_CHANNELS]);
+        s->pixels[i * RGBA_BYTES_PER_PIXEL + 1u] = encode(s->color[i * RGB_CHANNELS + 1u]);
+        s->pixels[i * RGBA_BYTES_PER_PIXEL + 2u] = encode(s->color[i * RGB_CHANNELS + 2u]);
+        s->pixels[i * RGBA_BYTES_PER_PIXEL + ALPHA] = MAX_CHANNEL_LEVEL;
     }
     s->in_scene = false;
     s->have_frame = true;
@@ -986,7 +988,7 @@ static int ss_readback(void *self, uint8_t *out, size_t capacity, uint32_t *widt
     if (height) {
         *height = s->height;
     }
-    size_t need = (size_t)s->width * s->height * 4u;
+    size_t need = (size_t)s->width * s->height * RGBA_BYTES_PER_PIXEL;
     if (!out || capacity < need) {
         return MOTECH_ERR_FULL;
     }
@@ -1043,6 +1045,6 @@ int motech_soft_scene_present(const MoTechSoftScene *s, const MoTechRendererApi 
     MoTechQuad quad = {{0.0f, 0.0f, (float)s->width, (float)s->height},
                        {0.0f, 0.0f, 0.0f, 0.0f},
                        &image,
-                       {255, 255, 255, 255}};
+                       OPAQUE_WHITE};
     return renderer->draw_quad(renderer->self, &quad);
 }

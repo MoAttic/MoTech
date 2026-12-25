@@ -18,7 +18,6 @@ clean.function-size src/audio/audio.c 1
 clean.function-size src/core/conformance.c 9
 clean.function-size src/core/conformance_timing.c 1
 clean.function-size src/render/render.c 1
-clean.magic-number src/audio/audio.c 31
 clean.magic-number src/core/config.c 41
 clean.magic-number src/core/conformance.c 398
 clean.magic-number src/core/conformance_timing.c 10
@@ -29,9 +28,6 @@ clean.magic-number src/core/plugin.c 1
 clean.magic-number src/pack/catalog.c 5
 clean.magic-number src/pack/manifest.c 66
 clean.magic-number src/pack/vfs.c 2
-clean.magic-number src/render/scene.c 74
-clean.magic-number src/ui/ui.c 8
-clean.magic-number src/viewport/viewport.c 1
 clean.parameters src/render/scene.c 1
 clean.parameters src/ui/font.c 2
 clean.parameters src/ui/ui.c 1
