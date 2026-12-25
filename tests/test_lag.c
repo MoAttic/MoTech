@@ -1,6 +1,7 @@
 #include "check.h"
 #include "motech/rollback.h"
 #include "motech/shared_random.h"
+#include "weird.h"
 
 enum {
     TOY_PLAYERS = 4,
@@ -12,7 +13,9 @@ enum {
     TOY_WARMUP = 10
 };
 
-typedef struct Toy {
+typedef struct Toy Toy;
+
+struct Toy {
     int32_t pos[TOY_PLAYERS];
     int32_t volume[TOY_PLAYERS]; /* the hit volume that a rewind moves */
     int32_t seen[TOY_PLAYERS];
@@ -20,12 +23,15 @@ typedef struct Toy {
     MoTechRollback *ring;
     MoTechTickTime view;
     MoTechTickTime used;
-    bool shoot;
+    void (*act)(Toy *toy); /* runs inside step_world */
+    MoTechParticipantId shooter;
+    uint64_t hz; /* 0 for the usual rate */
+    int shift_status, restore_status;
     bool forget_restore;
-} Toy;
+};
 
 static void shoot(Toy *toy) {
-    CHECK_EQ(motech_rollback_rewind(toy->ring, 0, &toy->view, &toy->used), MOTECH_OK);
+    CHECK_EQ(motech_rollback_rewind(toy->ring, toy->shooter, &toy->view, &toy->used), MOTECH_OK);
     memcpy(toy->seen, toy->volume, sizeof(toy->seen));
     MoTechTickTime again = {0};
     CHECK_EQ(motech_rollback_rewind(toy->ring, 0, &toy->view, &again), MOTECH_ERR_EXISTS);
@@ -43,8 +49,8 @@ static int step_world(void *self, const MoTechSimInput *input) {
             toy->volume[p] = toy->pos[p];
         }
     }
-    if (toy->shoot) {
-        shoot(toy);
+    if (toy->act) {
+        toy->act(toy);
     }
     return MOTECH_OK;
 }
@@ -90,17 +96,24 @@ static int shift(void *self, MoTechParticipantId participant, const void *older,
     memcpy(&to, newer, sizeof(to));
     toy->volume[participant] =
         from + (to - from) * (int32_t)fraction / (int32_t)MOTECH_TICK_FRACTIONS;
-    return MOTECH_OK;
+    return toy->shift_status;
 }
 
 static int restore(void *self, MoTechParticipantId participant, const void *present) {
     Toy *toy = self;
     memcpy(&toy->volume[participant], present, sizeof(toy->volume[0]));
-    return MOTECH_OK;
+    return toy->restore_status;
 }
 
-static MoTechRollback *toy_create(Toy *toy, bool with_lag) {
-    MoTechSimOps sim = {
+/* The tables of a toy and the config that names them. */
+typedef struct Setup {
+    MoTechSimOps sim;
+    MoTechLagOps lag;
+    MoTechRollbackConfig config;
+} Setup;
+
+static void toy_setup(Toy *toy, bool with_lag, Setup *setup) {
+    setup->sim = (MoTechSimOps){
         .table = MOTECH_TABLE_HEADER(MoTechSimOps),
         .self = toy,
         .capabilities = MOTECH_SIM_CAP_STEP_WORLD | MOTECH_SIM_CAP_STEP_MOVE |
@@ -112,25 +125,30 @@ static MoTechRollback *toy_create(Toy *toy, bool with_lag) {
         .participant_load = participant_load,
         .shared_random = shared_random,
     };
-    MoTechLagOps lag = {.table = MOTECH_TABLE_HEADER(MoTechLagOps),
-                        .self = toy,
-                        .pose_bytes = sizeof(toy->volume[0]),
-                        .capture = capture,
-                        .shift = shift,
-                        .restore = restore};
-    MoTechRollbackConfig config = {
+    setup->lag = (MoTechLagOps){.table = MOTECH_TABLE_HEADER(MoTechLagOps),
+                                .self = toy,
+                                .pose_bytes = sizeof(toy->volume[0]),
+                                .capture = capture,
+                                .shift = shift,
+                                .restore = restore};
+    setup->config = (MoTechRollbackConfig){
         .table = MOTECH_TABLE_HEADER(MoTechRollbackConfig),
         .tier = MOTECH_SIM_TIER_PREDICT,
         .authority = 1,
-        .tick_rate = {TOY_TICKS_PER_SECOND, MOTECH_NS_PER_SECOND},
-        .sim = &sim,
-        .lag = with_lag ? &lag : nullptr,
+        .tick_rate = {toy->hz ? toy->hz : TOY_TICKS_PER_SECOND, MOTECH_NS_PER_SECOND},
+        .sim = &setup->sim,
+        .lag = with_lag ? &setup->lag : nullptr,
         .history_ticks = TOY_HISTORY,
         .lag_ticks = with_lag ? TOY_LAG : 0,
         .lag_cap_us = with_lag ? TOY_CAP_US : 0,
     };
+}
+
+static MoTechRollback *toy_create(Toy *toy, bool with_lag) {
+    Setup setup;
+    toy_setup(toy, with_lag, &setup);
     MoTechRollback *ring = nullptr;
-    CHECK_EQ(motech_rollback_create(&config, &ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_create(&setup.config, &ring), MOTECH_OK);
     return ring;
 }
 
@@ -150,7 +168,7 @@ static void toy_start(Toy *toy) {
     for (int i = 0; i < TOY_WARMUP; i++) {
         CHECK_EQ(step(toy), 1);
     }
-    toy->shoot = true;
+    toy->act = shoot;
 }
 
 static void fire(Toy *toy, uint64_t tick, uint32_t fraction) {
@@ -219,6 +237,123 @@ static void test_refusals(void) {
     motech_rollback_destroy(plain);
 }
 
+/* The cap is a time, so the ticks it spans follow the rate until the pose ring ends. */
+static void test_weird_rates(void) {
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    constexpr uint64_t us_per_second = 1000000;
+    for (size_t i = 0; i < sizeof rates / sizeof rates[0]; i++) {
+        Toy toy = {.hz = (uint64_t)rates[i]};
+        toy_start(&toy);
+        fire(&toy, 0, 0);
+        uint64_t cap = (uint64_t)TOY_CAP_US * toy.hz * MOTECH_TICK_FRACTIONS / us_per_second;
+        uint64_t ring = (uint64_t)TOY_LAG * MOTECH_TICK_FRACTIONS;
+        uint64_t window = cap < ring ? cap : ring;
+        uint64_t at = (uint64_t)(TOY_WARMUP - 1) * MOTECH_TICK_FRACTIONS - window;
+        CHECK_EQ(toy.used.tick, at / MOTECH_TICK_FRACTIONS);
+        CHECK_EQ(toy.used.fraction, (uint32_t)(at % MOTECH_TICK_FRACTIONS));
+        CHECK_EQ(toy.seen[1], (int32_t)at + TOY_STRIDE);
+        CHECK_EQ(toy.volume[1], TOY_STRIDE * (TOY_WARMUP + 1));
+        motech_rollback_destroy(toy.ring);
+    }
+}
+
+/* The shooter stays put, and the farthest views give the two ends of what was captured. */
+static void test_hostile_views(void) {
+    Toy toy = {.shooter = 1};
+    toy_start(&toy);
+    fire(&toy, TOY_WARMUP - 2, 0);
+    CHECK_EQ(toy.seen[1], TOY_STRIDE * (TOY_WARMUP + 1));
+    toy.shooter = 0;
+    fire(&toy, UINT64_MAX, MOTECH_TICK_FRACTIONS - 1);
+    CHECK_EQ(toy.used.tick, (uint64_t)TOY_WARMUP);
+    CHECK_EQ(toy.used.fraction, 0u);
+    CHECK_EQ(motech_rollback_reset(toy.ring, 0), MOTECH_OK);
+    toy.act = nullptr;
+    CHECK_EQ(step(&toy), 1);
+    toy.act = shoot;
+    fire(&toy, 0, 0);
+    CHECK_EQ(toy.used.tick, 0u);
+    CHECK_EQ(toy.used.fraction, 0u);
+    motech_rollback_destroy(toy.ring);
+}
+
+/* Bad arguments inside a step open no rewind. */
+static void probe_arguments(Toy *toy) {
+    MoTechTickTime view = {0};
+    MoTechTickTime used = {0};
+    CHECK_EQ(motech_rollback_rewind(toy->ring, MOTECH_PARTICIPANT_MAX, &view, &used),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_rewind(toy->ring, 0, nullptr, &used), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_rewind(toy->ring, 0, &view, nullptr), MOTECH_ERR_INVALID);
+    view.fraction = MOTECH_TICK_FRACTIONS;
+    CHECK_EQ(motech_rollback_rewind(toy->ring, 0, &view, &used), MOTECH_ERR_INVALID);
+    view = (MoTechTickTime){.reserved = 1};
+    CHECK_EQ(motech_rollback_rewind(toy->ring, 0, &view, &used), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_restore(toy->ring), MOTECH_ERR_INVALID);
+}
+
+/* A failed shift puts everyone back and a failed restore still closes the rewind. */
+static void probe_failures(Toy *toy) {
+    MoTechTickTime view = {.tick = TOY_WARMUP - 2};
+    MoTechTickTime used = {0};
+    int32_t present = toy->volume[1];
+    toy->shift_status = MOTECH_ERR_IO;
+    CHECK_EQ(motech_rollback_rewind(toy->ring, 0, &view, &used), MOTECH_ERR_IO);
+    CHECK_EQ(toy->volume[1], present);
+    CHECK_EQ(motech_rollback_restore(toy->ring), MOTECH_ERR_INVALID);
+    toy->shift_status = MOTECH_OK;
+    CHECK_EQ(motech_rollback_rewind(toy->ring, 0, &view, &used), MOTECH_OK);
+    toy->restore_status = MOTECH_ERR_IO;
+    CHECK_EQ(motech_rollback_restore(toy->ring), MOTECH_ERR_IO);
+    CHECK_EQ(toy->volume[1], present);
+    CHECK_EQ(motech_rollback_restore(toy->ring), MOTECH_ERR_INVALID);
+    toy->restore_status = MOTECH_OK;
+}
+
+static void test_inside_step(void) {
+    static void (*const probes[])(Toy *) = {probe_arguments, probe_failures};
+    for (size_t i = 0; i < sizeof probes / sizeof probes[0]; i++) {
+        Toy toy = {0};
+        toy_start(&toy);
+        toy.act = probes[i];
+        CHECK_EQ(step(&toy), 1);
+        motech_rollback_destroy(toy.ring);
+    }
+}
+
+/* A lag setting outside its bounds or a broken table writes no ring. */
+static void test_refused_configs(void) {
+    Toy toy = {0};
+    Setup setup;
+    MoTechRollback *ring = nullptr;
+    static const uint32_t ticks[] = {0, MOTECH_ROLLBACK_LAG_MAX_TICKS + 1, UINT32_MAX};
+    static const uint32_t caps[] = {0, MOTECH_ROLLBACK_LAG_CAP_MAX_US + 1, UINT32_MAX};
+    for (size_t i = 0; i < sizeof ticks / sizeof ticks[0]; i++) {
+        toy_setup(&toy, true, &setup);
+        setup.config.lag_ticks = ticks[i];
+        CHECK_EQ(motech_rollback_create(&setup.config, &ring), MOTECH_ERR_INVALID);
+        toy_setup(&toy, true, &setup);
+        setup.config.lag_cap_us = caps[i];
+        CHECK_EQ(motech_rollback_create(&setup.config, &ring), MOTECH_ERR_INVALID);
+    }
+    static const uint32_t poses[] = {0, MOTECH_SIM_POSE_MAX_BYTES + 1, UINT32_MAX};
+    for (size_t i = 0; i < sizeof poses / sizeof poses[0]; i++) {
+        toy_setup(&toy, true, &setup);
+        setup.lag.pose_bytes = poses[i];
+        CHECK_EQ(motech_rollback_create(&setup.config, &ring), MOTECH_ERR_CONTRACT);
+    }
+    toy_setup(&toy, true, &setup);
+    setup.lag.shift = nullptr;
+    CHECK_EQ(motech_rollback_create(&setup.config, &ring), MOTECH_ERR_CONTRACT);
+    CHECK(ring == nullptr);
+    CHECK_EQ(motech_rollback_create(nullptr, &ring), MOTECH_ERR_INVALID);
+    toy_setup(&toy, true, &setup);
+    CHECK_EQ(motech_rollback_create(&setup.config, nullptr), MOTECH_ERR_INVALID);
+    MoTechTickTime view = {0};
+    CHECK_EQ(motech_rollback_rewind(nullptr, 0, &view, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_restore(nullptr), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
     test_blend();
@@ -226,5 +361,9 @@ int main(void) {
     test_missing_pose_stays();
     test_open_rewind();
     test_refusals();
+    test_weird_rates();
+    test_hostile_views();
+    test_inside_step();
+    test_refused_configs();
     return test_finish();
 }

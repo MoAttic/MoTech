@@ -1,5 +1,8 @@
+#include <math.h>
+
 #include "check.h"
 #include "motech/gpu.h"
+#include "weird.h"
 
 /*
  * The GL device on a fake driver that counts calls and fails on demand. It proves the paths a real
@@ -23,9 +26,13 @@ typedef struct Fake {
     bool late;         /* a query is ready only after a newer one has begun */
     uint32_t begins;   /* queries begun */
     uint32_t began[2]; /* the number of the last begin of each query */
+    int32_t side;      /* every size limit of the driver, or 0 for the usual small ones */
+    bool stuck;        /* glGetError never runs out of errors, as on a lost context */
 } Fake;
 
 static Fake g_fake;
+
+constexpr uint32_t CONTEXT_LOST = 0x0507; /* what a lost context answers */
 
 static void touch(void) {
     g_fake.calls++;
@@ -75,7 +82,7 @@ static void f_clear(uint32_t plane, int32_t index, const float *value) {
     f_u(plane);
 }
 static uint32_t f_get_error(void) {
-    uint32_t error = g_fake.error;
+    uint32_t error = g_fake.stuck ? CONTEXT_LOST : g_fake.error;
     g_fake.error = 0;
     touch();
     return error;
@@ -87,6 +94,12 @@ static void f_get_integer(uint32_t name, int32_t *out) {
     out[0] = name == disjoint ? 0 : 64;
     if (name == view) {
         out[1] = 48;
+    }
+    if (g_fake.side != 0 && name != disjoint) {
+        out[0] = g_fake.side;
+        if (name == view) {
+            out[1] = g_fake.side;
+        }
     }
 }
 static const uint8_t *f_get_string(uint32_t name) {
@@ -524,6 +537,99 @@ static void test_timer(void) {
     motech_gpu_gl_destroy(gl);
 }
 
+/* Bad numbers are refused by the core before the driver sees a call. */
+static void test_hostile_input(void) {
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    uint32_t pixel = 0;
+    const MoTechGpuReadback capture = {0, {0, 0, 1, 1}, &pixel, 1, done, nullptr};
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow), .capture = &capture};
+    uint32_t calls = g_fake.calls;
+    static const int32_t sides[] = {0, -1, INT32_MIN};
+    for (size_t i = 0; i < sizeof sides / sizeof sides[0]; i++) {
+        g_fake.width = sides[i];
+        CHECK_EQ(api->show(api->self, &show), MOTECH_ERR_INVALID);
+    }
+    g_fake.width = INT32_MAX;
+    CHECK_EQ(api->show(api->self, &show), MOTECH_ERR_FULL);
+
+    MoTechGpuVertex v[3] = {{.w = 1.0f}, {.w = 1.0f}, {.w = 1.0f}};
+    v[2].x = NAN;
+    MoTechGpuCommand read = {.kind = MOTECH_GPU_READBACK, .as.readback = capture};
+    MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), &read, 1, v, 3};
+    g_calls = 0;
+    CHECK_EQ(api->replay(api->self, &list), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_calls, 1);
+    CHECK_EQ(api->replay(api->self, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->show(api->self, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->limits(api->self, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->gpu_time(api->self, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_fake.calls, calls);
+    CHECK_EQ(g_fake.swaps, 0u);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
+/* The capture at the far corner of a weird output is turned over by its own height. */
+static void test_weird_outputs(void) {
+    MoTechGlHost h = host();
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float tall = 0.0f;
+        weird_surface(i, &w, &tall);
+        const int32_t width = (int32_t)w;
+        const int32_t height = (int32_t)tall;
+        MoTechGpuGl *gl = nullptr;
+        g_fake = (Fake){.width = width, .height = height, .side = (int32_t)WEIRD_MAX_W};
+        CHECK_EQ(motech_gpu_gl_create(&h, &gl, nullptr, 0), MOTECH_OK);
+        const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+        uint32_t pixels[4] = {0};
+        const MoTechGpuReadback capture = {0,      {width - 2, height - 2, 2, 2}, pixels, 4, done,
+                                           nullptr};
+        MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow), .capture = &capture};
+        CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+        CHECK_EQ(pixels[0], 0xff000000u | 1u); /* GL counts this row as 1 from the bottom */
+        CHECK_EQ(pixels[3], 0xff000000u);
+        motech_gpu_gl_destroy(gl);
+        CHECK_EQ(g_fake.live_objects, 0);
+    }
+}
+
+/* A context that reports errors without end hangs nothing: every call still returns. */
+static void test_endless_errors(void) {
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow)};
+    g_fake.stuck = true;
+    CHECK_EQ(api->show(api->self, &show), MOTECH_ERR_IO);
+    CHECK(strstr(api->error(api->self), "0x0507") != nullptr);
+    CHECK_EQ(g_fake.swaps, 0u);
+    motech_gpu_gl_destroy(gl);
+
+    MoTechGlHost h = host();
+    char error[64] = {0};
+    gl = nullptr;
+    g_fake = (Fake){.stuck = true};
+    CHECK_EQ(motech_gpu_gl_create(&h, &gl, error, sizeof error), MOTECH_ERR_IO);
+    CHECK(gl == nullptr);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
+/* A short error buffer takes what fits and keeps its end. */
+static void test_short_error(void) {
+    MoTechGlHost h = host();
+    MoTechGpuGl *gl = nullptr;
+    char error[8];
+    g_fake = (Fake){.bad_shader = true};
+    memset(error, 'x', sizeof error);
+    CHECK_EQ(motech_gpu_gl_create(&h, &gl, error, sizeof error), MOTECH_ERR_IO);
+    CHECK_STR(error, "line 1:");
+    memset(error, 'x', sizeof error);
+    CHECK_EQ(motech_gpu_gl_create(&h, &gl, error, 1), MOTECH_ERR_IO);
+    CHECK_STR(error, "");
+    CHECK_EQ(error[1], 'x');
+}
+
 int main(void) {
     test_begin();
     test_refused_creation();
@@ -532,5 +638,9 @@ int main(void) {
     test_show_and_limits();
     test_forget();
     test_timer();
+    test_hostile_input();
+    test_weird_outputs();
+    test_endless_errors();
+    test_short_error();
     return test_finish();
 }

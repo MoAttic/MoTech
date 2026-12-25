@@ -3,6 +3,7 @@
 #include "net/siphash.h"
 
 #include "check.h"
+#include "weird.h"
 
 /** One published SipHash 2-4 128 bit result for the message 0, 1, 2 up to its length. */
 typedef struct SipVector {
@@ -82,10 +83,80 @@ static void verify_window(void) {
     CHECK(!motech_net_cookie_verify(secret, &address, made, cookie));
 }
 
+/* Every byte of the secret, the address and the cookie counts. */
+static void every_byte_counts(void) {
+    uint8_t secret[MOTECH_NET_COOKIE_SECRET_BYTES] = {0};
+    MoTechNetAddress address = {.family = MOTECH_NET_FAMILY_IPV6, .port = 1, .scope = 2};
+    uint8_t cookie[MOTECH_NET_COOKIE_BYTES];
+    motech_net_cookie_make(secret, &address, 0, cookie);
+    CHECK(motech_net_cookie_verify(secret, &address, 0, cookie));
+    for (size_t i = 0; i < sizeof(cookie); i++) {
+        cookie[i] ^= 0x80u;
+        CHECK(!motech_net_cookie_verify(secret, &address, 0, cookie));
+        cookie[i] ^= 0x80u;
+        secret[i] ^= 1u;
+        CHECK(!motech_net_cookie_verify(secret, &address, 0, cookie));
+        secret[i] ^= 1u;
+        address.bytes[i] ^= 1u;
+        CHECK(!motech_net_cookie_verify(secret, &address, 0, cookie));
+        address.bytes[i] ^= 1u;
+    }
+    MoTechNetAddress other = address;
+    other.family = MOTECH_NET_FAMILY_IPV4;
+    CHECK(!motech_net_cookie_verify(secret, &other, 0, cookie));
+    other = address;
+    other.reserved = UINT8_MAX;
+    CHECK(!motech_net_cookie_verify(secret, &other, 0, cookie));
+    other = address;
+    other.port = UINT16_MAX;
+    CHECK(!motech_net_cookie_verify(secret, &other, 0, cookie));
+    other = address;
+    other.scope = UINT32_MAX;
+    CHECK(!motech_net_cookie_verify(secret, &other, 0, cookie));
+}
+
+/* A cookie of a later epoch is refused, and the ends of the clock do not wrap. */
+static void clock_ends(void) {
+    const uint8_t secret[MOTECH_NET_COOKIE_SECRET_BYTES] = {7};
+    const MoTechNetAddress address = {.family = MOTECH_NET_FAMILY_IPV4, .port = UINT16_MAX};
+    uint8_t cookie[MOTECH_NET_COOKIE_BYTES];
+    motech_net_cookie_make(secret, &address, MOTECH_NET_COOKIE_EPOCH_NS, cookie);
+    CHECK(!motech_net_cookie_verify(secret, &address, MOTECH_NET_COOKIE_EPOCH_NS - 1u, cookie));
+    motech_net_cookie_make(secret, &address, UINT64_MAX, cookie);
+    CHECK(motech_net_cookie_verify(secret, &address, UINT64_MAX, cookie));
+    CHECK(!motech_net_cookie_verify(secret, &address, 0, cookie));
+}
+
+/* A host that reads its clock once per tick sees the window turn on the tick past the epoch. */
+static void weird_tick_clocks(void) {
+    const uint8_t secret[MOTECH_NET_COOKIE_SECRET_BYTES] = {9};
+    const MoTechNetAddress address = {.family = MOTECH_NET_FAMILY_IPV4, .port = 2};
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    constexpr uint64_t second_ns = 1000000000ull;
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        uint64_t hz = (uint64_t)rates[i];
+        uint64_t first_past = (MOTECH_NET_COOKIE_EPOCH_NS * hz + second_ns - 1u) / second_ns;
+        uint64_t before_ns = (first_past - 1u) * second_ns / hz;
+        uint64_t past_ns = first_past * second_ns / hz;
+        uint8_t early[MOTECH_NET_COOKIE_BYTES];
+        uint8_t late[MOTECH_NET_COOKIE_BYTES];
+        motech_net_cookie_make(secret, &address, before_ns, early);
+        motech_net_cookie_make(secret, &address, past_ns, late);
+        CHECK(memcmp(early, late, sizeof(early)) != 0);
+        CHECK(motech_net_cookie_verify(secret, &address, past_ns, early));
+        CHECK(!motech_net_cookie_verify(secret, &address, before_ns, late));
+        CHECK(!motech_net_cookie_verify(secret, &address, past_ns + MOTECH_NET_COOKIE_EPOCH_NS,
+                                        early));
+    }
+}
+
 int main(void) {
     test_begin();
     published_vectors();
     canonical_message();
     verify_window();
+    every_byte_counts();
+    clock_ends();
+    weird_tick_clocks();
     return test_finish();
 }

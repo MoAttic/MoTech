@@ -174,6 +174,8 @@ static void test_field(void) {
 constexpr int32_t BLOCK = 8;
 constexpr size_t BLOCK_PIXELS = 64; /* BLOCK by BLOCK */
 constexpr uint32_t RED = 0xff0000ffu;
+constexpr uint32_t GREEN = 0xff00ff00u;
+constexpr uint32_t BLACK = 0xff000000u;
 
 /* A draw of one constant red triangle that covers a target of the given sides. */
 static void red_triangle(MoTechGpuVertex v[3], int32_t width, int32_t height) {
@@ -305,6 +307,321 @@ static void test_hostile_vertices(void) {
     CHECK_EQ(draw_red(1, v, whole), MOTECH_OK);
 }
 
+/* Replays one command over three good vertices and gives its status. */
+static int run_one(MoTechGpuCommand c) {
+    MoTechGpuVertex v[3];
+    red_triangle(v, BLOCK, BLOCK);
+    MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), &c, 1, v, 3};
+    return g_api->replay(g_api->self, &list);
+}
+
+/* Bad names, sides, kinds and levels are refused. Leaves texture 2 with four levels. */
+static void test_hostile_surfaces(void) {
+    g_api->forget(g_api->self);
+    CHECK_EQ(run_one(create(0, 1, 1)), MOTECH_ERR_INVALID);
+    CHECK_EQ(run_one(create(1, 0, 1)), MOTECH_ERR_INVALID);
+    CHECK_EQ(run_one(create(1, 1, -1)), MOTECH_ERR_INVALID);
+    CHECK_EQ(run_one(create(1, INT32_MIN, 1)), MOTECH_ERR_INVALID);
+    MoTechGpuCommand c = create(1, 1, 1);
+    c.kind = MOTECH_GPU_RESIZE_TARGET;
+    CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
+    c.kind = MOTECH_GPU_DESTROY_TEXTURE;
+    CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
+    static const uint32_t kinds[] = {0, MOTECH_GPU_READBACK + 1, UINT32_MAX};
+    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+        c.kind = kinds[i];
+        CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
+        CHECK(strstr(g_api->error(g_api->self), "kind is unknown") != nullptr);
+    }
+    /* 8 by 2 texels halve down to 1 by 1 in four levels */
+    static const uint32_t levels[] = {0, 5, UINT32_MAX};
+    c = (MoTechGpuCommand){.kind = MOTECH_GPU_CREATE_TEXTURE, .as.texture = {2, 8, 2, 0}};
+    for (size_t i = 0; i < sizeof levels / sizeof levels[0]; i++) {
+        c.as.texture.levels = levels[i];
+        CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
+    }
+    c.as.texture.levels = 4;
+    CHECK_EQ(run_one(c), MOTECH_OK);
+}
+
+/* Uploads, copies and readbacks with wrong pixels or places are refused. Needs texture 2. */
+static void test_hostile_transfers(void) {
+    uint32_t pixels[BLOCK_PIXELS] = {0};
+    CHECK_EQ(run_one(create(1, BLOCK, BLOCK)), MOTECH_OK);
+    MoTechGpuCommand up = {.kind = MOTECH_GPU_UPLOAD_TEXTURE};
+    up.as.upload = (MoTechGpuUploadCommand){
+        .name = 2, .level = 3, .rect = {0, 0, 1, 1}, .pixels = pixels, .pixel_count = 1};
+    CHECK_EQ(run_one(up), MOTECH_OK);
+    up.as.upload.level = 4;
+    CHECK_EQ(run_one(up), MOTECH_ERR_INVALID);
+    up.as.upload.level = UINT32_MAX;
+    CHECK_EQ(run_one(up), MOTECH_ERR_INVALID);
+    up.as.upload.level = 0;
+    up.as.upload.pixel_count = SIZE_MAX;
+    CHECK_EQ(run_one(up), MOTECH_ERR_INVALID);
+    up.as.upload.pixel_count = 1;
+    up.as.upload.pixels = nullptr;
+    CHECK_EQ(run_one(up), MOTECH_ERR_INVALID);
+
+    up.kind = MOTECH_GPU_UPLOAD_TARGET;
+    up.as.upload.name = 1;
+    up.as.upload.pixels = pixels;
+    static const int32_t grids[] = {0, -1, INT32_MIN, INT32_MAX};
+    for (size_t i = 0; i < sizeof grids / sizeof grids[0]; i++) {
+        up.as.upload.grid_width = grids[i];
+        up.as.upload.grid_height = grids[i];
+        CHECK_EQ(run_one(up), MOTECH_ERR_INVALID);
+    }
+
+    MoTechGpuCommand copy = {.kind = MOTECH_GPU_COPY_TARGET, .as.copy = {9, 2, {0, 0, 1, 1}}};
+    CHECK_EQ(run_one(copy), MOTECH_ERR_NOT_FOUND);
+    copy.as.copy = (MoTechGpuCopyCommand){1, 9, {0, 0, 1, 1}};
+    CHECK_EQ(run_one(copy), MOTECH_ERR_NOT_FOUND);
+    copy.as.copy = (MoTechGpuCopyCommand){1, 2, {0, 0, BLOCK, BLOCK}}; /* texture 2 is 2 high */
+    CHECK_EQ(run_one(copy), MOTECH_ERR_INVALID);
+
+    MoTechGpuCommand read = {.kind = MOTECH_GPU_READBACK};
+    read.as.readback = (MoTechGpuReadback){1, {0, 0, 1, 1}, pixels, 1, nullptr, nullptr};
+    CHECK_EQ(run_one(read), MOTECH_ERR_INVALID);
+    read.as.readback.done = done;
+    read.as.readback.pixels = nullptr;
+    CHECK_EQ(run_one(read), MOTECH_ERR_INVALID);
+    read.as.readback.pixels = pixels;
+    read.as.readback.pixel_count = 0;
+    CHECK_EQ(run_one(read), MOTECH_ERR_INVALID);
+}
+
+/* One pass over target 1 with one draw. */
+static int draw_with(const MoTechGpuPipeline *pipeline, uint32_t first, uint32_t count) {
+    MoTechGpuDraw draw = {*pipeline, first, count};
+    MoTechGpuCommand c = {.kind = MOTECH_GPU_PASS};
+    c.as.pass = (MoTechGpuPassCommand){.color = 1, .draws = &draw, .draw_count = 1};
+    return run_one(c);
+}
+
+/* A pipeline float that is not finite and a cut triangle are refused. Needs the transfers. */
+static void test_hostile_draws(void) {
+    const MoTechGpuPipeline good = {
+        .one = 1.0f, .color_mask = 0xf, .textured = 1, .sampler = {.texture = 2, .uv_scale = 1.0f}};
+    CHECK_EQ(draw_with(&good, 0, 3), MOTECH_OK);
+    CHECK_EQ(draw_with(&good, 0, 2), MOTECH_ERR_INVALID);
+    CHECK_EQ(draw_with(&good, UINT32_MAX, 3), MOTECH_ERR_INVALID);
+    CHECK_EQ(draw_with(&good, 0, UINT32_MAX), MOTECH_ERR_INVALID);
+
+    static const float broken[] = {NAN, INFINITY, -INFINITY};
+    MoTechGpuPipeline p = good;
+    float *const fields[] = {&p.one,
+                             &p.alpha_reference,
+                             &p.fog_color[0],
+                             &p.fog_color[1],
+                             &p.fog_color[2],
+                             &p.blend.constant,
+                             &p.blend.source_scale,
+                             &p.sampler.lod_bias,
+                             &p.sampler.uv_scale};
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        for (size_t k = 0; k < sizeof broken / sizeof broken[0]; k++) {
+            p = good;
+            *fields[i] = broken[k];
+            CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
+        }
+    }
+    p = good;
+    p.scissor.width = -1;
+    CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
+    p = good;
+    p.sampler.texture = 9;
+    CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_NOT_FOUND);
+    p = good;
+    p.depth_write = 1;
+    CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
+}
+
+/* A pass with a bad depth target or depth clear is refused. Needs target 1. */
+static void test_hostile_depth(void) {
+    MoTechGpuCommand c = {.kind = MOTECH_GPU_PASS};
+    c.as.pass = (MoTechGpuPassCommand){.color = 1, .draw_count = 1};
+    CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
+    c.as.pass = (MoTechGpuPassCommand){.color = 1, .clears_depth = 1};
+    CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
+    c.as.pass.depth = 9;
+    CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
+    MoTechGpuCommand flat = create(5, BLOCK, BLOCK);
+    flat.as.target.with_depth = 0;
+    CHECK_EQ(run_one(flat), MOTECH_OK);
+    c.as.pass.depth = 5; /* made without a depth plane */
+    CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
+    MoTechGpuCommand deep = create(3, BLOCK, BLOCK);
+    CHECK_EQ(run_one(deep), MOTECH_OK);
+    c.as.pass.color = 3;
+    c.as.pass.depth = 3;
+    static const float depths[] = {NAN, INFINITY, -INFINITY, -0.5f, 1.5f};
+    for (size_t i = 0; i < sizeof depths / sizeof depths[0]; i++) {
+        c.as.pass.clear_depth = depths[i];
+        CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
+    }
+    deep = create(4, BLOCK + 1, BLOCK);
+    CHECK_EQ(run_one(deep), MOTECH_OK);
+    c.as.pass = (MoTechGpuPassCommand){.color = 1, .depth = 4};
+    CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
+}
+
+/* A list that lies about its arrays is refused, and every readback it holds still wakes. */
+static void test_hostile_lists(void) {
+    uint32_t pixel = 0;
+    MoTechGpuVertex v[3];
+    red_triangle(v, BLOCK, BLOCK);
+    MoTechGpuCommand commands[2] = {{.kind = MOTECH_GPU_DESTROY_TARGET},
+                                    {.kind = MOTECH_GPU_READBACK}};
+    commands[0].as.target.target = 9;
+    commands[1].as.readback = (MoTechGpuReadback){1, {0, 0, 1, 1}, &pixel, 1, done, nullptr};
+    g_calls = 0;
+    CHECK_EQ(replay(commands, 2), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(g_calls, 1);
+    CHECK_EQ(g_status, MOTECH_ERR_NOT_FOUND);
+
+    MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), commands + 1, 1, nullptr, 3};
+    CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_calls, 2);
+    list.vertices = v;
+    list.vertex_count = SIZE_MAX; /* refused before a vertex is read */
+    CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_ERR_FULL);
+    CHECK_EQ(g_calls, 3);
+    CHECK_EQ(g_status, MOTECH_ERR_FULL);
+    list = (MoTechGpuList){MOTECH_TABLE_HEADER(MoTechGpuList), nullptr, 1, nullptr, 0};
+    CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_ERR_INVALID);
+    list.command_count = 0;
+    list.table.struct_size--;
+    CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_ERR_CONTRACT);
+    list.table.abi_version = 0;
+    CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_ERR_VERSION);
+    CHECK_EQ(g_calls, 3);
+}
+
+/* A show of target 1 with a bad number or place is refused and calls its capture back. */
+static void test_hostile_show(void) {
+    uint32_t pixel = 0;
+    const MoTechGpuReadback capture = {0, {0, 0, 1, 1}, &pixel, 1, done, nullptr};
+    const MoTechGpuShow good = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                                .target = 1,
+                                .source = {0, 0, BLOCK, BLOCK},
+                                .dest = {0, 0, BLOCK, BLOCK},
+                                .brightness = 1.0f,
+                                .capture = &capture};
+    CHECK_EQ(motech_gpu_soft_set_output(g_soft, BLOCK, BLOCK), MOTECH_OK);
+    CHECK_EQ(motech_gpu_soft_set_output(g_soft, -1, BLOCK), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_gpu_soft_set_output(g_soft, BLOCK, INT32_MIN), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->show(g_api->self, &good), MOTECH_OK);
+
+    static const float levels[] = {NAN, INFINITY, -INFINITY, -0.5f, 1.5f};
+    MoTechGpuShow show = good;
+    for (size_t i = 0; i < sizeof levels / sizeof levels[0]; i++) {
+        show.brightness = levels[i];
+        g_calls = 0;
+        CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+        CHECK_EQ(g_calls, 1);
+        CHECK_EQ(g_status, MOTECH_ERR_INVALID);
+    }
+    show = good;
+    show.parity = 2;
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+    show = good;
+    show.source.width = BLOCK + 1;
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+    show = good;
+    show.dest.width = 0;
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+    show = good;
+    show.other_field = 9;
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_NOT_FOUND);
+    show = good;
+    show.dest = (MoTechGpuRect){INT32_MIN, INT32_MIN, INT32_MAX, INT32_MAX};
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_OK);
+    CHECK_EQ(pixel, BLACK);
+    show = good;
+    show.table.struct_size = 0;
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_CONTRACT);
+}
+
+/* Overlay quads that are not finite are refused and the largest finite ones draw without harm. */
+static void test_hostile_overlay(void) {
+    uint32_t pixel = 0;
+    MoTechGpuOverlayQuad q = {0};
+    MoTechGpuOverlayRun run = {.quads = &q, .quad_count = 1};
+    const MoTechGpuReadback capture = {0, {0, 0, 1, 1}, &pixel, 1, done, nullptr};
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                          .dest = {0, 0, BLOCK, BLOCK},
+                          .design_width = 1,
+                          .design_height = 1,
+                          .overlay = &run,
+                          .overlay_count = 1,
+                          .capture = &capture};
+    static const float broken[] = {NAN, INFINITY, -INFINITY};
+    float *const fields[] = {&q.x,  &q.y,  &q.width,    &q.height,   &q.u0,       &q.v0,
+                             &q.u1, &q.v1, &q.color[0], &q.color[1], &q.color[2], &q.color[3]};
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        for (size_t k = 0; k < sizeof broken / sizeof broken[0]; k++) {
+            q = (MoTechGpuOverlayQuad){0};
+            *fields[i] = broken[k];
+            CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+        }
+    }
+    q = (MoTechGpuOverlayQuad){.width = -1.0f};
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+    q = (MoTechGpuOverlayQuad){.height = -FLT_MIN};
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+    q = (MoTechGpuOverlayQuad){.x = -FLT_MAX,
+                               .y = -FLT_MAX,
+                               .width = FLT_MAX,
+                               .height = FLT_MAX,
+                               .u0 = -FLT_MAX,
+                               .v0 = -FLT_MAX,
+                               .u1 = FLT_MAX,
+                               .v1 = FLT_MAX,
+                               .color = {FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX}};
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_OK);
+    q = (MoTechGpuOverlayQuad){0};
+    show.design_width = 0;
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+    show.design_width = 1;
+    run.quads = nullptr;
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+    show.overlay = nullptr;
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_ERR_INVALID);
+}
+
+/* The last design unit of an overlay lands on the last pixel of every weird output. */
+static void test_weird_overlay(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        const int32_t width = (int32_t)w;
+        const int32_t height = (int32_t)h;
+        MoTechGpuOverlayQuad q = {.x = w - 1.0f,
+                                  .y = h - 1.0f,
+                                  .width = 1.0f,
+                                  .height = 1.0f,
+                                  .color = {0.0f, 1.0f, 0.0f, 1.0f}};
+        MoTechGpuOverlayRun run = {.quads = &q, .quad_count = 1};
+        uint32_t shown[4] = {0};
+        MoTechGpuReadback capture = {0, {width - 2, height - 2, 2, 2}, shown, 4, done, nullptr};
+        MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                              .dest = {0, 0, width, height},
+                              .design_width = width,
+                              .design_height = height,
+                              .overlay = &run,
+                              .overlay_count = 1,
+                              .capture = &capture};
+        CHECK_EQ(motech_gpu_soft_set_output(g_soft, width, height), MOTECH_OK);
+        CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_OK);
+        CHECK_EQ(shown[0], BLACK);
+        CHECK_EQ(shown[1], BLACK);
+        CHECK_EQ(shown[2], BLACK);
+        CHECK_EQ(shown[3], GREEN);
+    }
+}
+
 static void test_null(void) {
     uint64_t ns = 0;
     MoTechGpuLimits limits = {.table = MOTECH_TABLE_HEADER(MoTechGpuLimits)};
@@ -332,6 +649,14 @@ int main(void) {
     test_weird_sizes();
     test_hostile_rects();
     test_hostile_vertices();
+    test_hostile_surfaces();
+    test_hostile_transfers();
+    test_hostile_draws();
+    test_hostile_depth();
+    test_hostile_lists();
+    test_hostile_show();
+    test_hostile_overlay();
+    test_weird_overlay();
     test_null();
     motech_gpu_soft_destroy(g_soft);
     return test_finish();
