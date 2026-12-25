@@ -22,6 +22,7 @@ constexpr uint64_t FNV1A64_PRIME_HASH = 0x100000001b3ull;
 constexpr float SCREEN_LIMIT = 2097152.0f;
 constexpr unsigned FIX_SHIFT = 8;
 constexpr int64_t FIX_ONE = (int64_t)(1u << FIX_SHIFT);
+constexpr int64_t FIX_HALF = FIX_ONE / 2; /* from the corner of a pixel to its center */
 
 struct MoTechSoftRenderer {
     MoTechRendererApi api;
@@ -126,24 +127,35 @@ static int need_frame(const MoTechSoftRenderer *r) {
     return r && r->in_frame ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
+/** Tells whether a frame of this size is inside the accepted range. */
+static bool frame_size_ok(uint32_t width, uint32_t height) {
+    return width > 0 && height > 0 && width <= MAX_DIMENSION && height <= MAX_DIMENSION &&
+           (uint64_t)width * height <= SIZE_MAX / BYTES_PER_PIXEL;
+}
+
+/** Grows the pixel buffer to hold need bytes. A failure keeps the old buffer. */
+static int reserve_pixels(MoTechSoftRenderer *r, size_t need) {
+    if (need <= r->capacity) {
+        return MOTECH_OK;
+    }
+    uint8_t *p = (uint8_t *)realloc(r->pixels, need);
+    if (!p) {
+        return MOTECH_ERR_NOMEM;
+    }
+    r->pixels = p;
+    r->capacity = need;
+    return MOTECH_OK;
+}
+
 static int sr_begin_frame(void *self, uint32_t width, uint32_t height) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
-    if (!r || r->in_frame || width == 0 || height == 0 || width > MAX_DIMENSION ||
-        height > MAX_DIMENSION) {
+    if (!r || r->in_frame || !frame_size_ok(width, height)) {
         return MOTECH_ERR_INVALID;
     }
-    uint64_t pixels = (uint64_t)width * height;
-    if (pixels > SIZE_MAX / BYTES_PER_PIXEL) {
-        return MOTECH_ERR_INVALID;
-    }
-    size_t need = (size_t)pixels * BYTES_PER_PIXEL;
-    if (need > r->capacity) {
-        uint8_t *p = (uint8_t *)realloc(r->pixels, need);
-        if (!p) {
-            return MOTECH_ERR_NOMEM;
-        }
-        r->pixels = p;
-        r->capacity = need;
+    size_t need = (size_t)width * height * BYTES_PER_PIXEL;
+    int rc = reserve_pixels(r, need);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
     if (width != r->width || height != r->height) {
         memset(r->pixels, 0, need);
@@ -203,69 +215,138 @@ static int sr_set_camera(void *self, const MoTechCamera *cam) {
     return MOTECH_OK;
 }
 
+/** A half open box of target pixels. */
+typedef struct Span {
+    int32_t x0, y0, x1, y1;
+} Span;
+
+/** A quad on the screen, before it is cut to the clip rectangle. */
+typedef struct ScreenQuad {
+    float x0, y0, x1, y1;
+} ScreenQuad;
+
+/** Returns the address of a target pixel inside the clip rectangle. */
+static uint8_t *pixel_at(const MoTechSoftRenderer *r, int64_t x, int64_t y) {
+    return r->pixels + ((size_t)y * r->width + (size_t)x) * BYTES_PER_PIXEL;
+}
+
+/** Tells whether a quad is finite and has a finite source when it has an image. */
+static bool quad_valid(const MoTechQuad *q) {
+    return q && rect_finite(&q->dst) &&
+           (!q->image || (image_valid(q->image) && rect_finite(&q->src)));
+}
+
+/** Places a rectangle on the screen. A result beyond the float range is infinite. */
+static ScreenQuad screen_quad(const MoTechSoftRenderer *r, const MoTechRect *dst) {
+    ScreenQuad s;
+    s.x0 = to_screen_x(r, dst->x);
+    s.y0 = to_screen_y(r, dst->y);
+    s.x1 = s.x0 + dst->w * r->camera.zoom;
+    s.y1 = s.y0 + dst->h * r->camera.zoom;
+    return s;
+}
+
+/** Cuts a screen quad to the pixels whose centers it covers. False when it covers none. */
+static bool covered_span(const MoTechSoftRenderer *r, ScreenQuad s, Span *out) {
+    Clip c = clip_of(r);
+    float x0 = fmaxf(ceilf(s.x0 - 0.5f), (float)c.x0);
+    float y0 = fmaxf(ceilf(s.y0 - 0.5f), (float)c.y0);
+    float x1 = fminf(ceilf(s.x1 - 0.5f), (float)c.x1);
+    float y1 = fminf(ceilf(s.y1 - 0.5f), (float)c.y1);
+    if (!(x0 < x1) || !(y0 < y1)) {
+        return false;
+    }
+    *out = (Span){(int32_t)x0, (int32_t)y0, (int32_t)x1, (int32_t)y1};
+    return true;
+}
+
+/** Blends one color over every pixel of a span. */
+static void fill_span(MoTechSoftRenderer *r, Span span, MoTechColor col) {
+    for (int32_t y = span.y0; y < span.y1; y++) {
+        for (int32_t x = span.x0; x < span.x1; x++) {
+            blend(pixel_at(r, x, y), col.r, col.g, col.b, col.a);
+        }
+    }
+}
+
+/** The part of the image a quad samples. An empty source selects all of the image. */
+static MoTechRect source_rect(const MoTechQuad *q) {
+    if (q->src.w > 0.0f && q->src.h > 0.0f) {
+        return q->src;
+    }
+    return (MoTechRect){0.0f, 0.0f, (float)q->image->width, (float)q->image->height};
+}
+
+/** Blends one texel, tinted by a color, over a target pixel. */
+static void blend_texel(uint8_t *dst, const uint8_t *t, MoTechColor tint) {
+    blend(dst, (uint8_t)mul255(t[0], tint.r), (uint8_t)mul255(t[1], tint.g),
+          (uint8_t)mul255(t[2], tint.b), mul255(t[ALPHA_OFFSET_BYTES], tint.a));
+}
+
+/** Samples the image of a quad at every pixel center of a span. */
+static void texture_span(MoTechSoftRenderer *r, const MoTechQuad *q, ScreenQuad s, Span span) {
+    const MoTechImage *img = q->image;
+    MoTechRect src = source_rect(q);
+    float inv_w = src.w / (s.x1 - s.x0);
+    float inv_h = src.h / (s.y1 - s.y0);
+    for (int32_t y = span.y0; y < span.y1; y++) {
+        float v = src.y + ((float)y + 0.5f - s.y0) * inv_h;
+        size_t ty = texel_at(v, img->height);
+        for (int32_t x = span.x0; x < span.x1; x++) {
+            float u = src.x + ((float)x + 0.5f - s.x0) * inv_w;
+            size_t at = (ty * img->width + texel_at(u, img->width)) * BYTES_PER_PIXEL;
+            blend_texel(pixel_at(r, x, y), img->rgba + at, q->color);
+        }
+    }
+}
+
 static int sr_draw_quad(void *self, const MoTechQuad *q) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!q || !rect_finite(&q->dst) ||
-        (q->image && (!image_valid(q->image) || !rect_finite(&q->src)))) {
+    if (!quad_valid(q)) {
         return MOTECH_ERR_INVALID;
     }
     if (!(q->dst.w > 0.0f) || !(q->dst.h > 0.0f)) {
         return MOTECH_OK;
     }
-    float sx0 = to_screen_x(r, q->dst.x);
-    float sy0 = to_screen_y(r, q->dst.y);
-    float sx1 = sx0 + q->dst.w * r->camera.zoom;
-    float sy1 = sy0 + q->dst.h * r->camera.zoom;
-    if (!isfinite(sx0) || !isfinite(sy0)) {
+    ScreenQuad s = screen_quad(r, &q->dst);
+    if (!isfinite(s.x0) || !isfinite(s.y0)) {
         return MOTECH_ERR_INVALID; /* the camera moves the quad out of the float range */
     }
-    Clip c = clip_of(r);
-    float fx0 = fmaxf(ceilf(sx0 - 0.5f), (float)c.x0);
-    float fy0 = fmaxf(ceilf(sy0 - 0.5f), (float)c.y0);
-    float fx1 = fminf(ceilf(sx1 - 0.5f), (float)c.x1);
-    float fy1 = fminf(ceilf(sy1 - 0.5f), (float)c.y1);
-    if (!(fx0 < fx1) || !(fy0 < fy1)) {
+    Span span;
+    if (!covered_span(r, s, &span)) {
         return MOTECH_OK;
     }
-    int32_t px0 = (int32_t)fx0, py0 = (int32_t)fy0, px1 = (int32_t)fx1, py1 = (int32_t)fy1;
-
-    if (!q->image) {
-        for (int32_t y = py0; y < py1; y++) {
-            for (int32_t x = px0; x < px1; x++) {
-                blend(r->pixels + ((size_t)y * r->width + (size_t)x) * BYTES_PER_PIXEL, q->color.r,
-                      q->color.g, q->color.b, q->color.a);
-            }
-        }
-        return MOTECH_OK;
-    }
-
-    const MoTechImage *img = q->image;
-    float src_x = q->src.x, src_y = q->src.y, src_w = q->src.w, src_h = q->src.h;
-    if (!(src_w > 0.0f) || !(src_h > 0.0f)) {
-        src_x = 0.0f;
-        src_y = 0.0f;
-        src_w = (float)img->width;
-        src_h = (float)img->height;
-    }
-    float inv_w = src_w / (sx1 - sx0);
-    float inv_h = src_h / (sy1 - sy0);
-    for (int32_t y = py0; y < py1; y++) {
-        float v = src_y + ((float)y + 0.5f - sy0) * inv_h;
-        size_t ty = texel_at(v, img->height);
-        for (int32_t x = px0; x < px1; x++) {
-            float u = src_x + ((float)x + 0.5f - sx0) * inv_w;
-            const uint8_t *t =
-                img->rgba + (ty * img->width + texel_at(u, img->width)) * BYTES_PER_PIXEL;
-            blend(r->pixels + ((size_t)y * r->width + (size_t)x) * BYTES_PER_PIXEL,
-                  (uint8_t)mul255(t[0], q->color.r), (uint8_t)mul255(t[1], q->color.g),
-                  (uint8_t)mul255(t[2], q->color.b), mul255(t[ALPHA_OFFSET_BYTES], q->color.a));
-        }
+    if (q->image) {
+        texture_span(r, q, s, span);
+    } else {
+        fill_span(r, span, q->color);
     }
     return MOTECH_OK;
+}
+
+/** Tells whether a part of a panel has pixels both in the image and on the target. */
+static bool part_shows(const MoTechRect *dst, const MoTechRect *src) {
+    return src->w > 0.0f && src->h > 0.0f && dst->w > 0.0f && dst->h > 0.0f;
+}
+
+/** Tells whether a part of a panel can be drawn: finite, and on the screen in the float range. */
+static bool part_placeable(const MoTechSoftRenderer *r, const MoTechRect *dst) {
+    return rect_finite(dst) && isfinite(to_screen_x(r, dst->x)) && isfinite(to_screen_y(r, dst->y));
+}
+
+/** Tells whether every part that shows can be drawn, so that a panel is refused whole. */
+static bool parts_placeable(const MoTechSoftRenderer *r, const MoTechRect *dst,
+                            const MoTechRect *src) {
+    for (int i = 0; i < NINE_SLICE_PARTS; i++) {
+        if (part_shows(&dst[i], &src[i]) && !part_placeable(r, &dst[i])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static int sr_draw_9slice(void *self, const MoTech9Slice *s) {
@@ -282,17 +363,16 @@ static int sr_draw_9slice(void *self, const MoTech9Slice *s) {
     motech_ui_nine_slice(s->dst, s->dst_border, dst);
     motech_ui_nine_slice((MoTechRect){0.0f, 0.0f, (float)s->image->width, (float)s->image->height},
                          s->src_border, src);
-    for (int i = 0; i < NINE_SLICE_PARTS; i++) {
-        if (!(src[i].w > 0.0f) || !(src[i].h > 0.0f) || !(dst[i].w > 0.0f) || !(dst[i].h > 0.0f)) {
-            continue;
-        }
-        MoTechQuad q = {dst[i], src[i], s->image, s->color};
-        rc = sr_draw_quad(self, &q);
-        if (rc != MOTECH_OK) {
-            return rc;
+    if (!parts_placeable(r, dst, src)) {
+        return MOTECH_ERR_INVALID;
+    }
+    for (int i = 0; i < NINE_SLICE_PARTS && rc == MOTECH_OK; i++) {
+        if (part_shows(&dst[i], &src[i])) {
+            MoTechQuad q = {dst[i], src[i], s->image, s->color};
+            rc = sr_draw_quad(self, &q);
         }
     }
-    return MOTECH_OK;
+    return rc;
 }
 
 typedef struct FixPoint {
@@ -325,6 +405,45 @@ static bool inside(int64_t e, bool tl) {
     return e > 0 || (e == 0 && tl);
 }
 
+/** The smallest of three fixed point coordinates. */
+static int64_t min3(int64_t a, int64_t b, int64_t c) {
+    int64_t ab = a < b ? a : b;
+    return ab < c ? ab : c;
+}
+
+/** The largest of three fixed point coordinates. */
+static int64_t max3(int64_t a, int64_t b, int64_t c) {
+    int64_t ab = a > b ? a : b;
+    return ab > c ? ab : c;
+}
+
+/** The pixels a triangle can touch inside the clip rectangle. It may be empty. */
+static Span triangle_span(const MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoint c) {
+    Clip cl = clip_of(r);
+    int64_t x0 = fix_floor(min3(a.x, b.x, c.x)) - 1;
+    int64_t y0 = fix_floor(min3(a.y, b.y, c.y)) - 1;
+    int64_t x1 = fix_floor(max3(a.x, b.x, c.x)) + 2; /* half open */
+    int64_t y1 = fix_floor(max3(a.y, b.y, c.y)) + 2;
+    Span s;
+    s.x0 = (int32_t)(x0 < cl.x0 ? cl.x0 : x0);
+    s.y0 = (int32_t)(y0 < cl.y0 ? cl.y0 : y0);
+    s.x1 = (int32_t)(x1 > cl.x1 ? cl.x1 : x1);
+    s.y1 = (int32_t)(y1 > cl.y1 ? cl.y1 : y1);
+    return s;
+}
+
+/** A triangle wound so that its inside has positive edge values, with its top left edges. */
+typedef struct Triangle {
+    FixPoint a, b, c;
+    bool tl_ab, tl_bc, tl_ca;
+} Triangle;
+
+/** Tells whether a pixel center belongs to a triangle. */
+static bool covers(const Triangle *t, int64_t px, int64_t py) {
+    return inside(edge(t->a, t->b, px, py), t->tl_ab) &&
+           inside(edge(t->b, t->c, px, py), t->tl_bc) && inside(edge(t->c, t->a, px, py), t->tl_ca);
+}
+
 static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoint c,
                           MoTechColor col) {
     int64_t area = edge(a, b, c.x, c.y);
@@ -332,43 +451,31 @@ static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoin
         return;
     }
     if (area < 0) {
-        FixPoint t = b;
+        FixPoint swap = b;
         b = c;
-        c = t;
+        c = swap;
     }
-    Clip cl = clip_of(r);
-    int64_t minx = a.x < b.x ? (a.x < c.x ? a.x : c.x) : (b.x < c.x ? b.x : c.x);
-    int64_t maxx = a.x > b.x ? (a.x > c.x ? a.x : c.x) : (b.x > c.x ? b.x : c.x);
-    int64_t miny = a.y < b.y ? (a.y < c.y ? a.y : c.y) : (b.y < c.y ? b.y : c.y);
-    int64_t maxy = a.y > b.y ? (a.y > c.y ? a.y : c.y) : (b.y > c.y ? b.y : c.y);
-    int64_t x0 = fix_floor(minx) - 1, x1 = fix_floor(maxx) + 1;
-    int64_t y0 = fix_floor(miny) - 1, y1 = fix_floor(maxy) + 1;
-    if (x0 < cl.x0) {
-        x0 = cl.x0;
-    }
-    if (y0 < cl.y0) {
-        y0 = cl.y0;
-    }
-    if (x1 > cl.x1 - 1) {
-        x1 = cl.x1 - 1;
-    }
-    if (y1 > cl.y1 - 1) {
-        y1 = cl.y1 - 1;
-    }
-    bool tl_ab = top_left(a, b), tl_bc = top_left(b, c), tl_ca = top_left(c, a);
-    constexpr int64_t HALF = FIX_ONE / 2;
-    constexpr int64_t ONE = FIX_ONE;
-    for (int64_t y = y0; y <= y1; y++) {
-        int64_t py = y * ONE + HALF;
-        for (int64_t x = x0; x <= x1; x++) {
-            int64_t px = x * ONE + HALF;
-            if (inside(edge(a, b, px, py), tl_ab) && inside(edge(b, c, px, py), tl_bc) &&
-                inside(edge(c, a, px, py), tl_ca)) {
-                blend(r->pixels + ((size_t)y * r->width + (size_t)x) * BYTES_PER_PIXEL, col.r,
-                      col.g, col.b, col.a);
+    const Triangle t = {a, b, c, top_left(a, b), top_left(b, c), top_left(c, a)};
+    Span s = triangle_span(r, a, b, c);
+    for (int32_t y = s.y0; y < s.y1; y++) {
+        int64_t py = y * FIX_ONE + FIX_HALF;
+        for (int32_t x = s.x0; x < s.x1; x++) {
+            if (covers(&t, x * FIX_ONE + FIX_HALF, py)) {
+                blend(pixel_at(r, x, y), col.r, col.g, col.b, col.a);
             }
         }
     }
+}
+
+/** The vertex that the i-th place of the triangle list names. */
+static uint32_t vertex_of(const MoTechMesh *m, uint32_t i) {
+    return m->indices ? m->indices[i] : i;
+}
+
+/** Tells whether a vertex lands within SCREEN_LIMIT pixels of the origin. */
+static bool vertex_near(const MoTechSoftRenderer *r, const MoTechVertex *v) {
+    return fabsf(to_screen_x(r, v->x)) <= SCREEN_LIMIT &&
+           fabsf(to_screen_y(r, v->y)) <= SCREEN_LIMIT;
 }
 
 /**
@@ -379,18 +486,20 @@ static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoin
  */
 static bool mesh_drawable(const MoTechSoftRenderer *r, const MoTechMesh *m, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
-        if (m->indices && m->indices[i] >= m->vertex_count) {
-            return false;
-        }
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        const MoTechVertex *v = &m->vertices[m->indices ? m->indices[i] : i];
-        if (!(fabsf(to_screen_x(r, v->x)) <= SCREEN_LIMIT) ||
-            !(fabsf(to_screen_y(r, v->y)) <= SCREEN_LIMIT)) {
+        uint32_t at = vertex_of(m, i);
+        if (at >= m->vertex_count || !vertex_near(r, &m->vertices[at])) {
             return false;
         }
     }
     return true;
+}
+
+/** Draws the triangle that starts at the i-th place of the list. */
+static void draw_triangle(MoTechSoftRenderer *r, const MoTechMesh *m, uint32_t i) {
+    const MoTechVertex *v0 = &m->vertices[vertex_of(m, i)];
+    const MoTechVertex *v1 = &m->vertices[vertex_of(m, i + 1)];
+    const MoTechVertex *v2 = &m->vertices[vertex_of(m, i + 2)];
+    fill_triangle(r, to_fix(r, v0), to_fix(r, v1), to_fix(r, v2), v0->color);
 }
 
 static int sr_draw_mesh(void *self, const MoTechMesh *m) {
@@ -407,11 +516,7 @@ static int sr_draw_mesh(void *self, const MoTechMesh *m) {
         return MOTECH_ERR_INVALID; /* refused whole: nothing is drawn */
     }
     for (uint32_t i = 0; i < count; i += INDICES_PER_TRIANGLE) {
-        uint32_t i0 = m->indices ? m->indices[i] : i;
-        uint32_t i1 = m->indices ? m->indices[i + 1] : i + 1;
-        uint32_t i2 = m->indices ? m->indices[i + 2] : i + 2;
-        fill_triangle(r, to_fix(r, &m->vertices[i0]), to_fix(r, &m->vertices[i1]),
-                      to_fix(r, &m->vertices[i2]), m->vertices[i0].color);
+        draw_triangle(r, m, i);
     }
     return MOTECH_OK;
 }

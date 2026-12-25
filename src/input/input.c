@@ -240,6 +240,15 @@ int motech_input_rebind_axis(MoTechInputMap *map, int id, MoTechInputSource sour
     return motech_input_bind_axis(map, id, source, scale, dead_zone);
 }
 
+/** Drops the motion summed on an axis in the frame that ends. */
+static void reset_motion(Axis *a) {
+    for (size_t j = 0; j < a->binding_count; j++) {
+        if (a->bindings[j].source.type == MOTECH_INPUT_MOTION) {
+            a->bindings[j].value = 0.0f;
+        }
+    }
+}
+
 void motech_input_begin_frame(MoTechInputMap *map) {
     if (!map) {
         return;
@@ -249,17 +258,52 @@ void motech_input_begin_frame(MoTechInputMap *map) {
         map->actions[i].released = 0;
     }
     for (int i = 0; i < MOTECH_INPUT_MAX_AXES; i++) {
-        Axis *a = &map->axes[i];
-        for (size_t j = 0; j < a->binding_count; j++) {
-            if (a->bindings[j].source.type == MOTECH_INPUT_MOTION) {
-                a->bindings[j].value = 0.0f;
-            }
-        }
+        reset_motion(&map->axes[i]);
     }
 }
 
 static int is_active(float v) {
     return fabsf(v) >= 0.5f;
+}
+
+/** Stores the value on every binding of the action that the event names. */
+static void store_action_value(Action *a, const MoTechInputEvent *ev, float value) {
+    const MoTechInputSource from = {ev->device, ev->type, ev->code};
+    for (size_t j = 0; j < a->binding_count; j++) {
+        if (same_source(a->bindings[j].source, from)) {
+            a->bindings[j].value = value;
+        }
+    }
+}
+
+/** Sets the held state from the bindings and records the press or release edge. */
+static void update_edges(Action *a) {
+    int down = 0;
+    for (size_t j = 0; j < a->binding_count; j++) {
+        down = down || is_active(a->bindings[j].value);
+    }
+    if (down && !a->down) {
+        a->pressed = 1;
+    } else if (!down && a->down) {
+        a->released = 1;
+    }
+    a->down = down;
+}
+
+/** Feeds one event to one axis. Motion adds up, a button or an axis keeps the last value. */
+static void apply_to_axis(Axis *a, const MoTechInputEvent *ev, float value) {
+    for (size_t j = 0; j < a->binding_count; j++) {
+        AxisBinding *b = &a->bindings[j];
+        if (b->source.device != ev->device || b->source.type != ev->type) {
+            continue;
+        }
+        if (ev->type == MOTECH_INPUT_MOTION) {
+            float delta = b->source.code == MOTECH_MOTION_X ? ev->dx : ev->dy;
+            b->value = saturated(b->value + finite_or_rest(delta));
+        } else if (b->source.code == ev->code) {
+            b->value = value;
+        }
+    }
 }
 
 void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *ev) {
@@ -269,42 +313,15 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *ev) 
     const float value = finite_or_rest(ev->value);
     for (int i = 0; i < MOTECH_INPUT_MAX_ACTIONS; i++) {
         Action *a = &map->actions[i];
-        if (!a->used) {
-            continue;
+        if (a->used) {
+            store_action_value(a, ev, value);
+            update_edges(a);
         }
-        for (size_t j = 0; j < a->binding_count; j++) {
-            MoTechInputSource s = a->bindings[j].source;
-            if (s.device == ev->device && s.type == ev->type && s.code == ev->code) {
-                a->bindings[j].value = value;
-            }
-        }
-        int down = 0;
-        for (size_t j = 0; j < a->binding_count; j++) {
-            down = down || is_active(a->bindings[j].value);
-        }
-        if (down && !a->down) {
-            a->pressed = 1;
-        } else if (!down && a->down) {
-            a->released = 1;
-        }
-        a->down = down;
     }
     for (int i = 0; i < MOTECH_INPUT_MAX_AXES; i++) {
         Axis *a = &map->axes[i];
-        if (!a->used) {
-            continue;
-        }
-        for (size_t j = 0; j < a->binding_count; j++) {
-            AxisBinding *b = &a->bindings[j];
-            if (b->source.device != ev->device || b->source.type != ev->type) {
-                continue;
-            }
-            if (ev->type == MOTECH_INPUT_MOTION) {
-                float delta = b->source.code == MOTECH_MOTION_X ? ev->dx : ev->dy;
-                b->value = saturated(b->value + finite_or_rest(delta));
-            } else if (b->source.code == ev->code) {
-                b->value = value;
-            }
+        if (a->used) {
+            apply_to_axis(a, ev, value);
         }
     }
 }
@@ -387,6 +404,32 @@ static void walk_source(Walk *w, MoTechInputSource *source) {
     walk_word(w, &source->code);
 }
 
+/** Tells whether a flag word is 0 or 1. */
+static bool flag_ok(int flag) {
+    return flag == 0 || flag == 1;
+}
+
+/** Tells whether an action could have come from a map: flags, sources and values. */
+static bool action_state_ok(const Action *a) {
+    bool ok = flag_ok(a->down) && flag_ok(a->pressed) && flag_ok(a->released);
+    for (size_t i = 0; i < a->binding_count; i++) {
+        const ActionBinding *b = &a->bindings[i];
+        ok = ok && source_ok(b->source) && b->source.type != MOTECH_INPUT_MOTION &&
+             isfinite(b->value);
+    }
+    return ok;
+}
+
+/** Tells whether the bindings of an axis pass the checks of motech_input_bind_axis. */
+static bool axis_state_ok(const Axis *a) {
+    bool ok = true;
+    for (size_t i = 0; i < a->binding_count; i++) {
+        const AxisBinding *b = &a->bindings[i];
+        ok = ok && axis_args_ok(b->source, b->scale, b->dead_zone) && isfinite(b->value);
+    }
+    return ok;
+}
+
 /** Handles one action. A place without a binding counts as zero. */
 static void walk_action(Walk *w, Action *a) {
     walk_count(w, &a->binding_count);
@@ -401,6 +444,7 @@ static void walk_action(Walk *w, Action *a) {
         walk_source(w, &b->source);
         walk_word(w, &b->value);
     }
+    w->bad = w->bad || (w->mode == WALK_RESTORE && !action_state_ok(a));
 }
 
 /** Handles one axis. A place without a binding counts as zero. */
@@ -416,6 +460,7 @@ static void walk_axis(Walk *w, Axis *a) {
         walk_word(w, &b->dead_zone);
         walk_word(w, &b->value);
     }
+    w->bad = w->bad || (w->mode == WALK_RESTORE && !axis_state_ok(a));
 }
 
 /** Handles every action and axis that is defined. */

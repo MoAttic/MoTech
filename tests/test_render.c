@@ -1,4 +1,5 @@
 #include <float.h>
+#include <string.h>
 
 #include "check.h"
 #include "motech/conformance.h"
@@ -586,6 +587,25 @@ static void test_weird_9slice(void) {
     CHECK(is_color(px(4, 0, 0), 7, 7, 7, 255));
 }
 
+/* A panel whose far column the zoom throws out of the float range draws no part at all. */
+static void test_overflowing_9slice(void) {
+    uint8_t texels[3 * 3 * 4];
+    memset(texels, 255, sizeof(texels));
+    MoTechImage image = {3, 3, texels};
+    MoTech9Slice s = {.dst = {0, 0, FLT_MAX, 419},
+                      .dst_border = {.left = 37, .right = FLT_MAX / 4},
+                      .image = &image,
+                      .src_border = {.left = 1, .right = 1},
+                      .color = {255, 255, 255, 255}};
+    MoTechCamera two = {0, 0, 2.0f};
+    begin(1337, 777);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){7, 7, 7, 255}), MOTECH_OK);
+    CHECK_EQ(g_api->set_camera(g_api->self, &two), MOTECH_OK);
+    CHECK_EQ(g_api->draw_9slice(g_api->self, &s), MOTECH_ERR_INVALID);
+    big_finish(1337, 777);
+    CHECK_EQ(count_red(1337, 777, 7), 1337u * 777u);
+}
+
 static void test_live_reload(void) {
     begin(4, 4);
     CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){1, 2, 3, 255}), MOTECH_OK);
@@ -633,6 +653,7 @@ int main(void) {
     test_weird_quads();
     test_far_coordinates();
     test_weird_9slice();
+    test_overflowing_9slice();
     test_conformance();
     motech_soft_renderer_destroy(r);
     return test_finish();

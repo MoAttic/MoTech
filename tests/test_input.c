@@ -1,4 +1,5 @@
 #include <float.h>
+#include <string.h>
 
 #include "check.h"
 #include "motech/input.h"
@@ -434,6 +435,75 @@ static void test_refused_restore(void) {
     motech_input_destroy(m);
 }
 
+/* Rewrites the only word of a saved state that holds `from`, and expects a refusal. */
+static void expect_refused(MoTechStatePart *part, const uint8_t *saved, size_t size, uint32_t from,
+                           uint32_t to) {
+    static uint8_t bytes[4096];
+    size_t found = 0;
+    memcpy(bytes, saved, size);
+    for (size_t at = 0; at + 4 <= size; at += 4) {
+        if (motech_state_get_u32(saved + at) == from) {
+            motech_state_put_u32(bytes + at, to);
+            found++;
+        }
+    }
+    uint64_t before = 0;
+    uint64_t after = 0;
+    CHECK_EQ(found, 1u);
+    CHECK_EQ(part->hash(part->self, &before), MOTECH_OK);
+    CHECK_EQ(part->restore(part->self, bytes, size), MOTECH_ERR_FORMAT);
+    CHECK_EQ(part->hash(part->self, &after), MOTECH_OK);
+    CHECK_EQ(after, before);
+}
+
+static uint32_t bits_of(float v) {
+    uint32_t word = 0;
+    memcpy(&word, &v, sizeof(word));
+    return word;
+}
+
+/* A saved value that no bind or event could leave behind is refused and changes nothing. */
+static void test_spoiled_restore(void) {
+    MoTechInputMap *m = motech_input_create();
+    int look = motech_input_define_axis(m, "look", 0);
+    CHECK_EQ(motech_input_bind_axis(m, look,
+                                    src(MOTECH_DEVICE_MOUSE, MOTECH_INPUT_MOTION, MOTECH_MOTION_Y),
+                                    37.0f, 984.0f),
+             MOTECH_OK);
+    MoTechInputEvent e = motion(0, 419.0f);
+    motech_input_handle_event(m, &e);
+    MoTechStatePart part;
+    CHECK_EQ(motech_input_state_part(m, &part), MOTECH_OK);
+    static uint8_t saved[4096];
+    size_t size = 0;
+    CHECK_EQ(part.save(part.self, saved, sizeof(saved), &size), MOTECH_OK);
+    expect_refused(&part, saved, size, bits_of(37.0f), bits_of(NAN));
+    expect_refused(&part, saved, size, bits_of(37.0f), bits_of(INFINITY));
+    expect_refused(&part, saved, size, bits_of(984.0f), bits_of(-1.0f));
+    expect_refused(&part, saved, size, bits_of(419.0f), bits_of(-INFINITY));
+    expect_refused(&part, saved, size, MOTECH_DEVICE_MOUSE, 0);
+    expect_refused(&part, saved, size, MOTECH_INPUT_MOTION, 37);
+    CHECK_EQ(part.restore(part.self, saved, size), MOTECH_OK);
+    motech_input_destroy(m);
+
+    m = motech_input_create();
+    int fire = motech_input_define_action(m, "fire");
+    CHECK_EQ(
+        motech_input_bind_action(m, fire, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_W)),
+        MOTECH_OK);
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 984.0f);
+    motech_input_handle_event(m, &e);
+    motech_input_begin_frame(m);
+    CHECK_EQ(motech_input_state_part(m, &part), MOTECH_OK);
+    CHECK_EQ(part.save(part.self, saved, sizeof(saved), &size), MOTECH_OK);
+    expect_refused(&part, saved, size, bits_of(984.0f), bits_of(NAN));
+    /* the held flag follows the binding count, and only 0 and 1 are flags */
+    motech_state_put_u32(saved + 4, 37);
+    CHECK_EQ(part.restore(part.self, saved, size), MOTECH_ERR_FORMAT);
+    CHECK(motech_input_action_down(m, fire));
+    motech_input_destroy(m);
+}
+
 int main(void) {
     test_begin();
     test_state_part();
@@ -443,5 +513,6 @@ int main(void) {
     test_weird_rates();
     test_weird_values();
     test_refused_restore();
+    test_spoiled_restore();
     return test_finish();
 }
