@@ -45,6 +45,7 @@ Console variables: named values with defaults, flags and change tracking. A vali
   - [status](../../include/motech/status.md)
 - Used By:
   - [audio](../audio/audio.md)
+  - [audio_options](../audio/audio_options.md)
   - [config](config.md)
   - [console](console.md)
   - [engine](engine.md)

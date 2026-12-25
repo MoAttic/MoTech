@@ -47,11 +47,20 @@ typedef struct Voice {
     uint64_t step; /* source frames per output frame, 32.32 */
 } Voice;
 
+constexpr size_t CLASS_COUNT = MOTECH_AUDIO_VOICE + 1;
+
+/* The volume cvar of each voice class, in class order, and its default. */
+static const char *const CLASS_CVARS[CLASS_COUNT][2] = {
+    {MOTECH_CVAR_S_SFXVOLUME, "1"},
+    {MOTECH_CVAR_S_MUSICVOLUME, "0.25"},
+    {MOTECH_CVAR_S_VOICEVOLUME, "1"},
+};
+
 struct MoTechSoftMixer {
     MoTechAudioApi api;
     uint32_t rate;
     const MoTechCvar *volume;
-    const MoTechCvar *music;
+    const MoTechCvar *buses[CLASS_COUNT];
     Voice voices[MOTECH_AUDIO_MAX_VOICES];
     int next_id;
 };
@@ -87,7 +96,7 @@ static int sm_play_pcm(void *self, const MoTechPlayDesc *d) {
     if (!m || !d || !d->pcm || !d->pcm->samples || d->pcm->frames == 0 ||
         d->pcm->frames >= MAX_FRAMES || (d->pcm->channels != 1 && d->pcm->channels != 2) ||
         d->pcm->sample_rate == 0 || d->pcm->sample_rate > MAX_SOURCE_RATE_HZ ||
-        d->audio_class > MOTECH_AUDIO_MUSIC || !isfinite(d->gain) || !isfinite(d->pan)) {
+        d->audio_class > MOTECH_AUDIO_VOICE || !isfinite(d->gain) || !isfinite(d->pan)) {
         return MOTECH_ERR_INVALID;
     }
     if (m->next_id == INT_MAX) {
@@ -143,11 +152,8 @@ static int16_t clip16(int32_t v) {
 }
 
 /** Adds the next frames of one voice to the sum and frees a one shot that ended. */
-static void mix_voice(Voice *v, int32_t *acc, size_t frames, int64_t master, int64_t music) {
-    int64_t g = v->gain * master / UNITY;
-    if (v->audio_class == MOTECH_AUDIO_MUSIC) {
-        g = g * music / UNITY;
-    }
+static void mix_voice(Voice *v, int32_t *acc, size_t frames, int64_t master, const int64_t *bus) {
+    int64_t g = v->gain * master / UNITY * bus[v->audio_class] / UNITY;
     int64_t wl = g * v->pan_l / UNITY;
     int64_t wr = g * v->pan_r / UNITY;
     const MoTechPcm *p = v->pcm;
@@ -177,13 +183,21 @@ static void mix_voice(Voice *v, int32_t *acc, size_t frames, int64_t master, int
     }
 }
 
+/** The Q12 gain of a volume cvar. A mixer without a registry has none and plays at 1. */
+static int64_t volume_gain(const MoTechCvar *cvar) {
+    return cvar ? to_q12(cvar->value) : UNITY;
+}
+
 static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
     if (!m || frames > (size_t)INT_MAX || (frames > 0 && !out)) {
         return MOTECH_ERR_INVALID;
     }
-    int64_t master = m->volume ? to_q12(m->volume->value) : UNITY;
-    int64_t music = m->music ? to_q12(m->music->value) : UNITY;
+    int64_t master = volume_gain(m->volume);
+    int64_t bus[CLASS_COUNT];
+    for (size_t c = 0; c < CLASS_COUNT; c++) {
+        bus[c] = volume_gain(m->buses[c]);
+    }
     int32_t acc[MIX_BLOCK_FRAMES * 2u];
     MOTECH_PROFILE_BEGIN(mix_zone, "Audio Mix", MOTECH_PROFILE_TAG_AUDIO, MOTECH_PROFILE_CPU);
     for (size_t done = 0; done < frames;) {
@@ -191,7 +205,7 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
         memset(acc, 0, sizeof(acc));
         for (size_t vi = 0; vi < MOTECH_AUDIO_MAX_VOICES; vi++) {
             if (m->voices[vi].id != 0) {
-                mix_voice(&m->voices[vi], acc, block, master, music);
+                mix_voice(&m->voices[vi], acc, block, master, bus);
             }
         }
         for (size_t i = 0; i < block * 2u; i++) {
@@ -203,6 +217,18 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     return (int)frames;
 }
 
+/** Registers the archived volume cvars of the mixer, or returns false without memory. */
+static bool register_volumes(MoTechSoftMixer *m, MoTechCvarRegistry *cvars) {
+    m->volume = motech_cvar_register(cvars, MOTECH_CVAR_S_VOLUME, "0.8", MOTECH_CVAR_ARCHIVE);
+    bool registered = m->volume != nullptr;
+    for (size_t c = 0; c < CLASS_COUNT; c++) {
+        m->buses[c] =
+            motech_cvar_register(cvars, CLASS_CVARS[c][0], CLASS_CVARS[c][1], MOTECH_CVAR_ARCHIVE);
+        registered = registered && m->buses[c] != nullptr;
+    }
+    return registered;
+}
+
 MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegistry *cvars) {
     if (sample_rate < MIN_RATE_HZ || sample_rate > MAX_RATE_HZ) {
         return nullptr;
@@ -212,14 +238,9 @@ MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegist
         return nullptr;
     }
     m->rate = sample_rate;
-    if (cvars) {
-        m->volume = motech_cvar_register(cvars, MOTECH_CVAR_S_VOLUME, "0.8", MOTECH_CVAR_ARCHIVE);
-        m->music =
-            motech_cvar_register(cvars, MOTECH_CVAR_S_MUSICVOLUME, "0.25", MOTECH_CVAR_ARCHIVE);
-        if (!m->volume || !m->music) {
-            free(m);
-            return nullptr;
-        }
+    if (cvars && !register_volumes(m, cvars)) {
+        free(m);
+        return nullptr;
     }
     m->api = (MoTechAudioApi){m, sm_play_pcm, sm_stop_voice, sm_set_gain, sm_mix_frames};
     return m;

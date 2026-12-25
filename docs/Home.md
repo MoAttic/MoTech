@@ -3,17 +3,10 @@
 Spec index for the MoTech ISO C23 micro game engine framework.
 
 ## Specs
-- [Architecture](Architecture)
-- [Guardrails](Guardrails)
-- [PluginAbi](PluginAbi)
-- [Netplay](Netplay)
-- [UI](UI)
-- [Tenets](Tenets)
-- [C23SafetyAndTesting](C23SafetyAndTesting)
-- [GameModConformance](GameModConformance)
-- [ParityAndPhases](ParityAndPhases)
-- [ParityCapture](ParityCapture)
-- [Meta](Meta)
+- Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [UI](UI)
+- Rules: [Tenets](Tenets), [Guardrails](Guardrails), [C23SafetyAndTesting](C23SafetyAndTesting)
+- Games: [GameModConformance](GameModConformance), [Meta](Meta)
+- Parity: [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
 
 <!-- motech:modules:begin -->
 ## Source Modules
@@ -35,6 +28,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [animation](src/animation/animation.md): animation, 6 functions, 14 types
 - audio
   - [audio](src/audio/audio.md): audio, 11 functions, 8 types
+  - [audio_options](src/audio/audio_options.md): audio, 11 functions, 12 types
 - character_blend
   - [character_blend](src/character_blend/character_blend.md): character_blend, 16 functions, 9 types
 - core

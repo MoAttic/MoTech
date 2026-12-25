@@ -187,8 +187,8 @@ int motech_conformance_lighting_size(MoTechConformance *report, const MoTechScen
                                      uint32_t width, uint32_t height);
 /**
  * Audio plugin hook: complete table, play, loop, stop, gain, voice ends and
- * invalid input. With `cvars` it also checks that s_volume and s_musicvolume
- * exist, are archived and scale the output. `cvars` may be nullptr.
+ * invalid input. With `cvars` it also checks that the four volume cvars of
+ * motech/audio.h exist, are archived and scale the output. `cvars` may be nullptr.
  * @behavior Checks an Audio plugin table.
  * @invariant The volume cvars are checked only when `cvars` is set.
  */

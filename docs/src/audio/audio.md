@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../animation/animation.md) | [Up](../../Home.md) | [Next](../character_blend/character_blend.md)
+[Prev](../animation/animation.md) | [Up](../../Home.md) | [Next](audio_options.md)
 
 # audio
 
@@ -44,4 +44,5 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader. 
   - [cvar](../core/cvar.md)
   - [profiler](../core/profiler.md)
 - Used By:
+  - [audio_options](audio_options.md)
   - [conformance](../core/conformance.md)

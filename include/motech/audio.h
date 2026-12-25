@@ -12,9 +12,11 @@
  * samples MUST outlive every voice that plays them.
  */
 
-/* Archived cvars every Audio plugin honors. Both run from 0 to 1. */
+/* Archived cvars every Audio plugin honors. All run from 0 to 1. */
 #define MOTECH_CVAR_S_VOLUME "s_volume"           /* master, default 0.8 */
+#define MOTECH_CVAR_S_SFXVOLUME "s_sfxvolume"     /* effect voices only, default 1 */
 #define MOTECH_CVAR_S_MUSICVOLUME "s_musicvolume" /* music voices only, default 0.25 */
+#define MOTECH_CVAR_S_VOICEVOLUME "s_voicevolume" /* speech voices only, default 1 */
 
 /**
  * 16 bit signed PCM, interleaved. One or two channels.
@@ -34,8 +36,9 @@ typedef struct MoTechPcm {
  * @invariant MOTECH_AUDIO_SFX is 0.
  */
 typedef enum MoTechAudioClass {
-    MOTECH_AUDIO_SFX = 0, /* scaled by s_volume */
-    MOTECH_AUDIO_MUSIC    /* scaled by s_volume and s_musicvolume */
+    MOTECH_AUDIO_SFX = 0, /* scaled by s_volume and s_sfxvolume */
+    MOTECH_AUDIO_MUSIC,   /* scaled by s_volume and s_musicvolume */
+    MOTECH_AUDIO_VOICE    /* scaled by s_volume and s_voicevolume */
 } MoTechAudioClass;
 
 /**
@@ -86,9 +89,9 @@ constexpr size_t MOTECH_AUDIO_MAX_VOICES = 32;
  * position (a 32.32 step, rounded down), gains are Q12, the sum is clipped to
  * 16 bit. The same calls produce the same bytes everywhere.
  *
- * It registers s_volume and s_musicvolume (archived) in `cvars` and reads them
- * at every mix, so a console change is heard at once. Both are clamped to 0
- * through 1. `cvars` may be nullptr: both volumes then stay at 1.
+ * It registers s_volume, s_sfxvolume, s_musicvolume and s_voicevolume (archived)
+ * in `cvars` and reads them at every mix, so a change is heard at once. All are
+ * clamped to 0 through 1. `cvars` may be nullptr: every volume then stays at 1.
  *
  * play_pcm returns MOTECH_ERR_INVALID for a missing desc, pcm or samples, a
  * frame count of 0 or of 2^30 and more, channels other than 1 or 2, a source
@@ -108,7 +111,7 @@ typedef struct MoTechSoftMixer MoTechSoftMixer;
  * Creates a mixer.
  * @behavior Returns a mixer for the sample rate, or nullptr on failure.
  * @invariant A sample rate outside 8000 through 192000 gives nullptr. The cvars registry, when
- * set, holds s_volume and s_musicvolume afterwards and must outlive the mixer.
+ * set, holds the four volume cvars afterwards and must outlive the mixer.
  */
 [[nodiscard]] MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate,
                                                         MoTechCvarRegistry *cvars);

@@ -626,9 +626,27 @@ static void set_cvar_value(MoTechCvarRegistry *cvars, const char *name, const ch
     (void)motech_cvar_set(cvars, name, value);
 }
 
-/** Checks that the two volume cvars scale a sound voice and a music voice. */
+/** Checks that one class volume silences a voice of its class and that 1 brings it back. */
+static void audio_class_volume(MoTechConformance *r, const MoTechAudioApi *api,
+                               MoTechCvarRegistry *cvars, const MoTechPlayDesc *voice) {
+    const char *name = voice->audio_class == MOTECH_AUDIO_SFX ? MOTECH_CVAR_S_SFXVOLUME
+                                                              : MOTECH_CVAR_S_VOICEVOLUME;
+    int id = api->play_pcm(api->self, voice);
+    set_cvar_value(cvars, name, "0");
+    EXPECT(r, !audible(api, PROBE_FRAMES));
+    set_cvar_value(cvars, name, "1");
+    EXPECT(r, audible(api, PROBE_FRAMES));
+    api->stop_voice(api->self, id);
+}
+
+/** Checks that the volume cvars scale the voices of their classes. */
 static void audio_volume_mix(MoTechConformance *r, const MoTechAudioApi *api,
                              MoTechCvarRegistry *cvars, const MoTechPlayDesc *loop_sfx) {
+    set_cvar_value(cvars, MOTECH_CVAR_S_VOLUME, "1");
+    audio_class_volume(r, api, cvars, loop_sfx);
+    MoTechPlayDesc speech = *loop_sfx;
+    speech.audio_class = MOTECH_AUDIO_VOICE;
+    audio_class_volume(r, api, cvars, &speech);
     MoTechPlayDesc song = *loop_sfx;
     song.audio_class = MOTECH_AUDIO_MUSIC;
     int sfx_id = api->play_pcm(api->self, loop_sfx);
@@ -659,24 +677,27 @@ static char *copy_text(const char *text) {
 /** Checks that the volume cvars are archived and scale the output, then restores them. */
 static void audio_volume(MoTechConformance *r, const MoTechAudioApi *api, MoTechCvarRegistry *cvars,
                          const MoTechPlayDesc *loop_sfx) {
-    const MoTechCvar *vol = motech_cvar_find(cvars, MOTECH_CVAR_S_VOLUME);
-    const MoTechCvar *mus = motech_cvar_find(cvars, MOTECH_CVAR_S_MUSICVOLUME);
-    EXPECT(r, vol != nullptr && (vol->flags & MOTECH_CVAR_ARCHIVE) != 0);
-    EXPECT(r, mus != nullptr && (mus->flags & MOTECH_CVAR_ARCHIVE) != 0);
-    if (!vol || !mus) {
-        return;
+    static const char *const names[] = {MOTECH_CVAR_S_VOLUME, MOTECH_CVAR_S_SFXVOLUME,
+                                        MOTECH_CVAR_S_MUSICVOLUME, MOTECH_CVAR_S_VOICEVOLUME};
+    constexpr size_t count = sizeof(names) / sizeof(names[0]);
+    char *saved[count] = {nullptr};
+    bool ready = true;
+    for (size_t i = 0; i < count; i++) {
+        const MoTechCvar *cvar = motech_cvar_find(cvars, names[i]);
+        EXPECT(r, cvar != nullptr && (cvar->flags & MOTECH_CVAR_ARCHIVE) != 0);
+        saved[i] = cvar ? copy_text(cvar->string) : nullptr;
+        ready = ready && saved[i] != nullptr;
     }
-    char *vol_saved = copy_text(vol->string);
-    char *mus_saved = copy_text(mus->string);
-    if (vol_saved && mus_saved) {
+    EXPECT(r, ready);
+    if (ready) {
         audio_volume_mix(r, api, cvars, loop_sfx);
-        set_cvar_value(cvars, MOTECH_CVAR_S_VOLUME, vol_saved);
-        set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, mus_saved);
-    } else {
-        EXPECT(r, vol_saved && mus_saved);
     }
-    free(vol_saved);
-    free(mus_saved);
+    for (size_t i = 0; i < count; i++) {
+        if (ready) {
+            set_cvar_value(cvars, names[i], saved[i]);
+        }
+        free(saved[i]);
+    }
 }
 
 int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
