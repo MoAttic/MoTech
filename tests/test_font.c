@@ -359,9 +359,10 @@ static void test_whole_range(void) {
     constexpr size_t inked = MOTECH_FONT_GLYPH_COUNT - 1u;
     static MoTechFontQuad quads[inked + 1];
     size_t n = 0;
-    CHECK_EQ(motech_font_layout(all, 984.0f, -0.0f, -0.0f, nullptr, 0, &n), MOTECH_ERR_FULL);
+    const MoTechFontPen origin = {984.0f, -0.0f, -0.0f};
+    CHECK_EQ(motech_font_layout(all, origin, nullptr, 0, &n), MOTECH_ERR_FULL);
     CHECK_EQ(n, inked);
-    CHECK_EQ(motech_font_layout(all, 984.0f, -0.0f, -0.0f, quads, inked + 1, &n), MOTECH_OK);
+    CHECK_EQ(motech_font_layout(all, origin, quads, inked + 1, &n), MOTECH_OK);
     CHECK_EQ(n, inked);
     CHECK_EQ(quads[inked].x1, 0.0f);
     CHECK(quads[inked - 1].x1 > quads[0].x1);
@@ -376,7 +377,8 @@ static void test_hostile_bytes(void) {
         float w = -1.0f;
         size_t n = 37;
         CHECK_EQ(motech_font_measure(text, 37.0f, &w), MOTECH_ERR_NOT_FOUND);
-        CHECK_EQ(motech_font_layout(text, 37.0f, 0, 0, nullptr, 0, &n), MOTECH_ERR_NOT_FOUND);
+        CHECK_EQ(motech_font_layout(text, (MoTechFontPen){37.0f, 0, 0}, nullptr, 0, &n),
+                 MOTECH_ERR_NOT_FOUND);
         CHECK_EQ(w, -1.0f);
         CHECK_EQ(n, 37u);
     }
