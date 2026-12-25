@@ -120,6 +120,13 @@ static void test_names_and_paths(void) {
     CHECK(!motech_pack_path_valid("images\\a.png"));
     CHECK(!motech_pack_path_valid("images/A.png"));
     CHECK(!motech_pack_path_valid("images/a b.png"));
+    /* Windows drops a trailing dot, so such a name would shadow another file there */
+    CHECK(!motech_pack_path_valid("images./a.png"));
+    CHECK(!motech_pack_path_valid("images/sub./a.png"));
+    CHECK(!motech_pack_path_valid("images/a.png."));
+    CHECK(motech_pack_path_valid("images/a..png"));
+    CHECK(!motech_pack_path_valid("images/a\n.png"));
+    CHECK(!motech_pack_path_valid("images/a\x7f.png"));
 
     CHECK_EQ(motech_pack_classify("images/a.png"), MOTECH_ASSET_IMAGE);
     CHECK_EQ(motech_pack_classify("images/world/index.txt"), MOTECH_ASSET_TEXT);

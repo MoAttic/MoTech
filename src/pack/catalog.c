@@ -14,7 +14,6 @@ constexpr size_t WAV_TAG_OFFSET = 20;
 constexpr size_t WAV_BITS_OFFSET = 34;
 constexpr size_t PNG_WIDTH_OFFSET = 16;
 constexpr size_t PNG_HEIGHT_OFFSET = 20;
-constexpr size_t PATH_BUFFER = 256;
 constexpr size_t PATH_MOD_DIR = 4096;
 constexpr unsigned char PNG_COLOR_INDEXED = 3;
 constexpr unsigned char PNG_COLOR_RGBA = 6;
@@ -214,7 +213,9 @@ static bool table_declared(const MoTechAssetExpect *table, size_t count) {
 static bool edition_declared(const MoTechEditionCatalog *ed) {
     bool manifest =
         ed->manifest_path == nullptr || motech_pack_validate_path(ed->manifest_path) == MOTECH_OK;
-    return ed->edition_id != nullptr && ed->edition_id[0] != 0 && manifest &&
+    /* a longer id could never equal the manifest value */
+    return ed->edition_id != nullptr && ed->edition_id[0] != 0 &&
+           strlen(ed->edition_id) < MOTECH_BOOT_DETAIL_MAX && manifest &&
            table_declared(ed->common, ed->common_count) &&
            table_declared(ed->extras, ed->extras_count);
 }
@@ -351,6 +352,11 @@ static void add_issue(MoTechBootGate *g, const char *path, const Probe *p, bool 
     }
     MoTechBootIssue *out = &g->issues[g->issue_total - 1];
     (void)snprintf(out->path, sizeof(out->path), "%s", path);
+    for (char *c = out->path; *c != 0; c++) {
+        if (*c < ' ' || *c > '~') {
+            *c = '?'; /* a mod chose the file name and the recovery screen prints it */
+        }
+    }
     (void)snprintf(out->layer, sizeof(out->layer), "%s", layer);
     (void)snprintf(out->detail, sizeof(out->detail), "%s", p->detail);
     out->reason = p->reason;
@@ -371,29 +377,53 @@ static const char *skip_space(const char *p) {
     return p;
 }
 
-/** Finds the value of a key in flat JSON text and steps over a value that equals the key. */
-static const char *json_member(const char *text, const char *key) {
-    char needle[PATH_BUFFER];
-    (void)snprintf(needle, sizeof(needle), "\"%s\"", key);
-    const char *p = strstr(text, needle);
-    while (p != nullptr) {
-        p = skip_space(p + strlen(needle));
-        if (*p == ':') {
-            return skip_space(p + 1);
+/** Returns the closing quote of the string that opens at p in valid JSON. */
+static const char *closing_quote(const char *p) {
+    for (p++; *p != '"'; p++) {
+        if (*p == '\\') {
+            p++;
         }
-        p = strstr(p, needle);
     }
-    return nullptr;
+    return p;
 }
 
-/** Copies the string value of a key in flat JSON text into out. */
+/** Returns the value of the member when the string from p to end is the key, else null. */
+static const char *value_of(const char *p, const char *end, const char *key) {
+    const char *after = skip_space(end + 1);
+    size_t len = strlen(key);
+    bool named = *after == ':' && (size_t)(end - p - 1) == len && memcmp(p + 1, key, len) == 0;
+    return named ? skip_space(after + 1) : nullptr;
+}
+
+/** Finds the value of a key of the top object of valid JSON. A repeated key gives null. */
+static const char *json_member(const char *p, const char *key) {
+    const char *found = nullptr;
+    size_t hits = 0;
+    int depth = 0;
+    for (; *p != 0; p++) {
+        depth += (*p == '{' || *p == '[') - (*p == '}' || *p == ']');
+        if (*p != '"') {
+            continue;
+        }
+        const char *end = closing_quote(p);
+        const char *value = depth == 1 ? value_of(p, end, key) : nullptr;
+        if (value != nullptr) {
+            found = value;
+            hits++;
+        }
+        p = end;
+    }
+    return hits == 1 ? found : nullptr;
+}
+
+/** Copies the string value of a key of the top object of valid JSON into out. */
 static bool json_string(const char *text, const char *key, char *out, size_t cap) {
     const char *p = json_member(text, key);
-    if (p == nullptr) {
+    if (p == nullptr || *p != '"') {
         return false;
     }
-    const char *end = *p == '"' ? strchr(p + 1, '"') : nullptr;
-    if (end == nullptr || (size_t)(end - p - 1) >= cap) {
+    const char *end = closing_quote(p);
+    if ((size_t)(end - p - 1) >= cap) {
         return false;
     }
     memcpy(out, p + 1, (size_t)(end - p - 1));
@@ -412,7 +442,9 @@ static bool edition_matches(const MoTechBootGate *g, const MoTechEditionCatalog 
         return false;
     }
     char id[MOTECH_BOOT_DETAIL_MAX];
-    bool same = json_string((const char *)data, kEditionKey, id, sizeof(id)) &&
+    /* the manifest path may name a kind that the read did not check as JSON */
+    bool same = motech_pack_validate_data(MOTECH_ASSET_DATA, data, size) == MOTECH_OK &&
+                json_string((const char *)data, kEditionKey, id, sizeof(id)) &&
                 strcmp(id, ed->edition_id) == 0;
     motech_vfs_free(data);
     return same;
@@ -473,26 +505,41 @@ static bool additive_only(const MoTechModpackDecl *d) {
            MOTECH_MOD_ADDITIVE;
 }
 
-/** What the listing of one additive mod is judged against. */
+/** What the listing of one mod is judged against. */
 typedef struct Claim {
     MoTechBootGate *gate;
-    const MoTechVfs *held; /* base and every earlier clean mod */
+    const MoTechVfs *held; /* base and every earlier clean mod, null when mods may replace files */
     size_t mod;
 } Claim;
 
-/** Flags one file of an additive mod that is already held or lies outside the open folders. */
-static void judge_addition(void *user, const char *path, size_t layer) {
+/** Masks one mod and records why. */
+static void refuse_mod(MoTechBootGate *g, size_t mod, const char *path, MoTechBootReason reason,
+                       const char *detail) {
+    Probe p = {0, ""};
+    (void)probe_fail(&p, reason, detail);
+    mask_mod(g, mod);
+    add_issue(g, path, &p, false, g->cfg.mods[mod]);
+}
+
+/**
+ * Refuses a mod for a file with a path no pack may hold, and an additive mod for a file that is
+ * already held or lies outside the open folders. One issue names the mod.
+ */
+static void judge_file(void *user, const char *path, size_t layer) {
     (void)layer;
     const Claim *c = (const Claim *)user;
-    Probe p = {MOTECH_BOOT_COLLISION, "an earlier layer already holds this file"};
-    if (!motech_vfs_exists(c->held, path)) {
-        if (prefix_allowed(c->gate->cfg.decl, path)) {
-            return;
-        }
-        p = (Probe){MOTECH_BOOT_INVALID_OVERRIDE, "the folder is not open to mods"};
+    MoTechBootGate *g = c->gate;
+    if (g->mod_bad[c->mod]) {
+        return;
     }
-    mask_mod(c->gate, c->mod);
-    add_issue(c->gate, path, &p, false, c->gate->cfg.mods[c->mod]);
+    if (motech_pack_validate_path(path) != MOTECH_OK) {
+        refuse_mod(g, c->mod, path, MOTECH_BOOT_INVALID_OVERRIDE, "not a canonical asset path");
+    } else if (c->held != nullptr && motech_vfs_exists(c->held, path)) {
+        refuse_mod(g, c->mod, path, MOTECH_BOOT_COLLISION,
+                   "an earlier layer already holds this file");
+    } else if (c->held != nullptr && !prefix_allowed(g->cfg.decl, path)) {
+        refuse_mod(g, c->mod, path, MOTECH_BOOT_INVALID_OVERRIDE, "the folder is not open to mods");
+    }
 }
 
 /** Writes the folder of one mod into dir. */
@@ -518,27 +565,40 @@ static int mount_mod(MoTechBootGate *g, size_t mod) {
     return motech_vfs_add_layer(vfs, name, dir);
 }
 
-/** Judges the files of one mod and, when all pass, adds it to the held view. */
-static int claim_mod(MoTechBootGate *g, MoTechVfs *held, size_t mod) {
-    char dir[PATH_MOD_DIR];
-    Claim claim = {g, held, mod};
-    int rc = motech_vfs_list(g->views[mod], nullptr, judge_addition, &claim);
-    if (rc == MOTECH_OK && !g->mod_bad[mod]) {
-        rc = mod_folder(&g->cfg, mod, dir);
-        if (rc == MOTECH_OK) {
-            rc = motech_vfs_add_layer(held, g->cfg.mods[mod], dir);
-        }
-    }
-    return rc;
+/** Refuses a mod whose folders cannot be listed, naming the mod folder. */
+static void refuse_unlisted(MoTechBootGate *g, size_t mod, int status) {
+    char folder[MOTECH_BOOT_PATH_MAX];
+    (void)snprintf(folder, sizeof(folder), "%s/%s", MOTECH_PACK_MODS_DIR, g->cfg.mods[mod]);
+    const char *detail =
+        status == MOTECH_ERR_INVALID ? "a path in the mod is too long" : motech_status_name(status);
+    refuse_mod(g, mod, folder, MOTECH_BOOT_CORRUPT, detail);
 }
 
-/** Refuses the collisions of additive mods in load order, so the first holder of a file keeps it.
- */
-static int refuse_collisions(MoTechBootGate *g) {
+/** Judges the files of one mod and, when all pass, adds it to the held view if there is one. */
+static int screen_mod(MoTechBootGate *g, MoTechVfs *held, size_t mod) {
+    Claim claim = {g, held, mod};
+    int rc = motech_vfs_list(g->views[mod], nullptr, judge_file, &claim);
+    if (rc == MOTECH_ERR_NOMEM) {
+        return rc;
+    }
+    if (rc != MOTECH_OK) {
+        refuse_unlisted(g, mod, rc);
+        return MOTECH_OK;
+    }
+    if (held == nullptr || g->mod_bad[mod]) {
+        return MOTECH_OK;
+    }
+    char dir[PATH_MOD_DIR];
+    rc = mod_folder(&g->cfg, mod, dir);
+    return rc == MOTECH_OK ? motech_vfs_add_layer(held, g->cfg.mods[mod], dir) : rc;
+}
+
+/** Screens every mod in load order, so the first holder of an added file keeps it. */
+static int screen_mods(MoTechBootGate *g) {
     MoTechVfs *held = nullptr;
-    int rc = mount_base(&g->cfg, &held);
+    int rc = additive_only(g->cfg.decl) ? mount_base(&g->cfg, &held) : MOTECH_OK;
     for (size_t i = 0; rc == MOTECH_OK && i < g->view_count; i++) {
-        rc = claim_mod(g, held, i);
+        rc = screen_mod(g, held, i);
     }
     motech_vfs_destroy(held);
     return rc;
@@ -559,10 +619,7 @@ static int build_views(MoTechBootGate *g) {
     g->fatal = false;
     g->masked = 0;
     memset(g->mod_bad, 0, sizeof(g->mod_bad));
-    if (rc == MOTECH_OK && additive_only(c->decl)) {
-        rc = refuse_collisions(g);
-    }
-    return rc;
+    return rc == MOTECH_OK ? screen_mods(g) : rc;
 }
 
 /** Frees every view. */

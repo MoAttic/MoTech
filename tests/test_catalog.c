@@ -856,6 +856,154 @@ static void test_merge_override_of_a_mod_entry(void) {
     CHECK(merged_is(&out[4], longest, 1));
 }
 
+constexpr size_t LONG_NAME = 130; /* two such folders pass the 255 byte limit */
+
+/** A memory disk where the folder of one mod holds folders nested too deep, or fails to list. */
+typedef struct BrokenFs {
+    MoTechFs api;
+    MemFs *mem;
+    const char *folder; /* the mod folder that is broken */
+    int status;         /* MOTECH_OK nests long folders, else the listing returns it */
+    char name[LONG_NAME + 1];
+} BrokenFs;
+
+static MoTechFsKind broken_kind(void *self, const char *path) {
+    BrokenFs *b = (BrokenFs *)self;
+    return strstr(path, b->name) != nullptr ? MOTECH_FS_DIR : memfs_kind(b->mem, path);
+}
+
+static int broken_read(void *self, const char *path, size_t max, void **data, size_t *size) {
+    return memfs_read(((BrokenFs *)self)->mem, path, max, data, size);
+}
+
+static int broken_list(void *self, const char *dir, MoTechFsNameFn fn, void *user) {
+    BrokenFs *b = (BrokenFs *)self;
+    if (strncmp(dir, b->folder, strlen(b->folder)) != 0) {
+        return memfs_list(b->mem, dir, fn, user);
+    }
+    if (b->status != MOTECH_OK) {
+        return b->status;
+    }
+    int rc = strstr(dir, b->name) == nullptr ? memfs_list(b->mem, dir, fn, user) : MOTECH_OK;
+    return rc == MOTECH_OK ? fn(user, b->name) : rc;
+}
+
+static void broken_init(BrokenFs *b, MemFs *mem, const char *folder, int status) {
+    *b = (BrokenFs){.mem = mem, .folder = folder, .status = status};
+    b->api = (MoTechFs){.self = b, .kind = broken_kind, .read = broken_read, .list = broken_list};
+    memset(b->name, 'z', LONG_NAME);
+}
+
+/* One mod that cannot be listed is dropped alone, whether or not mods may replace files. */
+static void test_unlisted_mod_is_dropped_alone(void) {
+    static const char *const mods[] = {"m1", "deep", "m2"};
+    static const uint32_t caps[] = {MOTECH_MOD_ADDITIVE, MOTECH_MOD_ASSETS_OVERRIDE};
+    static const int failures[] = {MOTECH_OK, MOTECH_ERR_IO};
+    MemFs mem;
+    memfs_init(&mem);
+    put_base(&mem);
+    put_png(&mem, "pack/mods/m1", "images/m1.png", SKIN_W, SKIN_H, 6);
+    put_png(&mem, "pack/mods/deep", "images/deep.png", SKIN_W, SKIN_H, 6);
+    put_png(&mem, "pack/mods/m2", "images/m2.png", SKIN_W, SKIN_H, 6);
+    for (size_t i = 0; i < 4; i++) {
+        BrokenFs fs;
+        broken_init(&fs, &mem, "pack/mods/deep", failures[i / 2]);
+        MoTechModpackDecl decl = decl_with(caps[i % 2]);
+        MoTechBootConfig cfg = {&fs.api, ROOT, mods, 3, &decl};
+        MoTechBootGate *gate = nullptr;
+        CHECK_EQ(motech_boot_gate_create(&cfg, &gate), MOTECH_OK);
+        CHECK_EQ(motech_boot_gate_step(gate, 100), 0u);
+        CHECK_EQ(motech_boot_gate_issue_count(gate), 1u);
+        CHECK(issue_is(gate, 0, "deep", "mods/deep", MOTECH_BOOT_CORRUPT));
+        MoTechVfs *target = motech_vfs_create();
+        motech_vfs_set_fs(target, &fs.api);
+        CHECK_EQ(motech_boot_gate_continue(gate, target), MOTECH_OK);
+        CHECK_EQ(motech_vfs_layer_count(target), 3u);
+        MoTechDigest digest;
+        CHECK_EQ(motech_vfs_manifest(target, &digest), MOTECH_OK);
+        motech_vfs_destroy(target);
+        motech_boot_gate_destroy(gate);
+    }
+    /* running out of memory is not the fault of the mod and leaves no gate */
+    BrokenFs fs;
+    broken_init(&fs, &mem, "pack/mods/deep", MOTECH_ERR_NOMEM);
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ADDITIVE);
+    MoTechBootConfig cfg = {&fs.api, ROOT, mods, 3, &decl};
+    MoTechBootGate *gate = nullptr;
+    CHECK_EQ(motech_boot_gate_create(&cfg, &gate), MOTECH_ERR_NOMEM);
+    CHECK(gate == nullptr);
+    memfs_free(&mem);
+}
+
+/* A file no pack may hold drops its mod, and many such files still take one issue. */
+static void test_non_canonical_files_drop_their_mod(void) {
+    static const char *const mods[] = {"junk", "upper", "clean"};
+    static const uint32_t caps[] = {MOTECH_MOD_ADDITIVE, MOTECH_MOD_ASSETS_OVERRIDE};
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    for (size_t i = 0; i < MOTECH_BOOT_ISSUES_MAX + 1; i++) {
+        char file[32];
+        (void)snprintf(file, sizeof(file), "images/A%02zu.png", i);
+        put_png(&fs, "pack/mods/junk", file, SKIN_W, SKIN_H, 6);
+    }
+    put_png(&fs, "pack/mods/upper", "images/a\x1b.png", SKIN_W, SKIN_H, 6);
+    put_png(&fs, "pack/mods/clean", "images/fine.png", SKIN_W, SKIN_H, 6);
+    for (size_t i = 0; i < 2; i++) {
+        MoTechModpackDecl decl = decl_with(caps[i]);
+        decl.allowed_prefix_count = 0; /* every folder is open, so only the path is at fault */
+        MoTechBootGate *gate = scan(&fs, &decl, mods, 3);
+        CHECK_EQ(motech_boot_gate_issue_count(gate), 2u);
+        CHECK(issue_is(gate, 0, "junk", "images/A00.png", MOTECH_BOOT_INVALID_OVERRIDE));
+        CHECK(issue_is(gate, 1, "upper", "images/a?.png", MOTECH_BOOT_INVALID_OVERRIDE));
+        static const char *const kept[] = {"base", "clean"};
+        CHECK(continued_as(&fs, gate, kept, 2));
+        motech_boot_gate_destroy(gate);
+    }
+    memfs_free(&fs);
+}
+
+/* Only one "edition" member of the top object names the edition. */
+static void test_hostile_edition_manifest(void) {
+    static const char *const bad[] = {
+        "{\"edition\": \"us\", \"edition\": \"eu\"}",
+        "{\"edition\": \"us\", \"edition\": \"us\"}",
+        "{\"meta\": {\"edition\": \"us\"}}",
+        "[{\"edition\": \"us\"}]",
+        "{\"edition\": \"us\"",
+        "{\"edition\": [\"us\"]}",
+        "{\"edition\": \"us\\\"x\"}",
+        "{\"edition\": \"\"}",
+        "{\"edition\": \" us \"}",
+        "   ",
+    };
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    MoTechModpackDecl decl = decl_with(0);
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memfs_text(&fs, BASE, kManifest, bad[i]);
+        MoTechBootGate *gate = scan(&fs, &decl, nullptr, 0);
+        CHECK(motech_boot_gate_edition(gate) == nullptr);
+        CHECK(!motech_boot_gate_action_enabled(gate, MOTECH_BOOT_ACTION_CONTINUE));
+        motech_boot_gate_destroy(gate);
+    }
+    memfs_text(&fs, BASE, kManifest,
+               "{\"a\": {\"edition\": \"eu\"}, \"n\": \"}\\\"{\", \"edition\": \"us\"}");
+    MoTechBootGate *gate = scan(&fs, &decl, nullptr, 0);
+    CHECK_STR(motech_boot_gate_edition(gate), "us");
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+
+    char id[MOTECH_BOOT_DETAIL_MAX + 1] = {};
+    memset(id, 'a', MOTECH_BOOT_DETAIL_MAX);
+    MoTechEditionCatalog ed = {id, "x", nullptr, kCommon, 1, nullptr, 0};
+    MoTechModpackDecl longest = {0, nullptr, 0, &ed, 1, nullptr};
+    CHECK_EQ(motech_modpack_decl_validate(&longest, false), MOTECH_ERR_CONTRACT);
+    id[MOTECH_BOOT_DETAIL_MAX - 1] = 0;
+    CHECK_EQ(motech_modpack_decl_validate(&longest, false), MOTECH_OK);
+}
+
 static void test_create_refuses_bad_input(void) {
     MemFs fs;
     memfs_init(&fs);
@@ -903,6 +1051,9 @@ int main(void) {
     test_merge_stacks_eight_mods();
     test_merge_collision_is_atomic();
     test_merge_override_of_a_mod_entry();
+    test_unlisted_mod_is_dropped_alone();
+    test_non_canonical_files_drop_their_mod();
+    test_hostile_edition_manifest();
     test_create_refuses_bad_input();
     return test_finish();
 }

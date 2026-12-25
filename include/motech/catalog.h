@@ -139,8 +139,9 @@ typedef struct MoTechAssetExpect {
 /**
  * The files of one recognized ROM pack edition.
  * @behavior Holds a shared table and an edition table so editions never repeat shared paths.
- * @invariant The edition is detected when the string under "edition" in manifest_path equals
- * edition_id. A nullptr manifest_path matches any pack.
+ * @invariant The edition is detected when the top object of the JSON in manifest_path holds one
+ * "edition" member, a string equal to edition_id. A nullptr manifest_path matches any pack. An
+ * edition_id has fewer than MOTECH_BOOT_DETAIL_MAX bytes.
  */
 typedef struct MoTechEditionCatalog {
     const char *edition_id;
@@ -249,10 +250,13 @@ typedef struct MoTechBootGate MoTechBootGate;
 /**
  * Creates a gate and detects the edition.
  * @behavior Validates the declaration, mounts a base view and one view per mod, and queues the
- * scan. With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, a mod file that base or an
- * earlier mod holds, or that lies outside the open folders, is an issue that masks its whole mod.
- * @invariant A refused call leaves no gate. More than MOTECH_BOOT_MODS_MAX mods is refused. The
- * caller checks the live reload flag against its reload hook through motech_modpack_decl_validate.
+ * scan. A mod that holds a path motech_pack_validate_path refuses, or that cannot be listed, as
+ * with a folder path over 255 bytes, is an issue that masks its whole mod. With
+ * MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, so is a mod file that base or an earlier
+ * mod holds, or that lies outside the open folders.
+ * @invariant A refused call leaves no gate. More than MOTECH_BOOT_MODS_MAX mods is refused. These
+ * checks record one issue for each mod they mask. The caller checks the live reload flag against
+ * its reload hook through motech_modpack_decl_validate.
  */
 [[nodiscard]] int motech_boot_gate_create(const MoTechBootConfig *config, MoTechBootGate **out);
 /**

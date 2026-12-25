@@ -64,8 +64,8 @@ bool motech_pack_path_valid(const char *path) {
     size_t seg = 0;
     for (const char *p = path; *p; p++) {
         if (*p == '/') {
-            if (seg == 0) {
-                return false; /* empty segment or leading slash */
+            if (seg == 0 || p[-1] == '.') {
+                return false; /* empty segment, leading slash or a dot that Windows drops */
             }
             seg = 0;
         } else if (segment_char(*p, seg)) {
@@ -74,7 +74,7 @@ bool motech_pack_path_valid(const char *path) {
             return false;
         }
     }
-    return seg > 0; /* no trailing slash */
+    return seg > 0 && path[strlen(path) - 1] != '.'; /* no trailing slash or dot */
 }
 
 const char *motech_pack_asset_dir(MoTechAssetKind kind) {

@@ -37,7 +37,7 @@ The boot asset catalog, the integrity gate and the additive modpack rules, where
 - `motech_asset_rule_scale`: Writes pixels per design unit on each axis, so 9 slice insets scale by the same factors.
 - `motech_asset_rule_cell`: Writes the pixel width and height of a single glyph cell of the size.
 - `motech_modpack_decl_validate`: Returns MOTECH_OK for a sound declaration. Returns MOTECH_ERR_CONTRACT for a live reload flag without a reload hook, an unknown capability bit, a non canonical prefix, an invalid path or an invalid rule.
-- `motech_boot_gate_create`: Validates the declaration, mounts a base view and one view per mod, and queues the scan. With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, a mod file that base or an earlier mod holds, or that lies outside the open folders, is an issue that masks its whole mod.
+- `motech_boot_gate_create`: Validates the declaration, mounts a base view and one view per mod, and queues the scan. A mod that holds a path motech_pack_validate_path refuses, or that cannot be listed, as with a folder path over 255 bytes, is an issue that masks its whole mod. With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, so is a mod file that base or an earlier mod holds, or that lies outside the open folders.
 - `motech_boot_gate_destroy`: Frees every view and the gate.
 - `motech_boot_gate_step`: Checks up to max_items files and returns how many remain. When a mod gets masked, the earlier files it shadowed are judged again, so no unchecked copy is ever mounted.
 - `motech_boot_gate_progress`: Writes how many files were checked and how many exist in total.
