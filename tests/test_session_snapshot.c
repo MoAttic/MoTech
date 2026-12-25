@@ -385,10 +385,31 @@ static void test_sequence_wraps(void) {
     link_close(&link);
 }
 
+/** Checks the last ticks and acks that name snapshots no sender has sent. */
+static void test_last_ticks(void) {
+    Link link;
+    link_open(&link, 1);
+    motech_snapshot_anchor(link.receiver, UINT64_MAX - 100);
+    deliver(&link, UINT64_MAX - 3);
+    CHECK_EQ(link.head.tick, UINT64_MAX - 3);
+    motech_snapshot_ack(link.sender, 1, UINT32_MAX, UINT32_MAX);
+    motech_snapshot_ack(link.sender, 1, 0, UINT32_MAX);
+    g_world.things[0].health = 1;
+    deliver(&link, UINT64_MAX);
+    CHECK_EQ(link.head.tick, UINT64_MAX);
+    MoTechEntityView views[SLOTS];
+    CHECK_EQ(views_at(&link, UINT64_MAX - 1, 0, views), 1);
+    CHECK_EQ(((const Thing *)views[0].older)->health, 100);
+    CHECK_EQ(((const Thing *)views[0].newer)->health, 1);
+    CHECK(views[0].blend > 0.0F && views[0].blend < 1.0F);
+    link_close(&link);
+}
+
 /** Runs the snapshot tests. */
 int main(void) {
     test_begin();
     test_sequence_wraps();
+    test_last_ticks();
     test_late_join_past_wrap();
     test_round_trip();
     test_delta();

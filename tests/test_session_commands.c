@@ -282,8 +282,65 @@ static void test_store_forget_far_tick(void) {
     motech_command_store_destroy(store);
 }
 
+/* The last ticks cross the wire whole, and a bundle reaching before tick 0 is refused. */
+static void test_tick_limits(void) {
+    MoTechBundle bundle = make_bundle(0x01u, 3, UINT64_MAX);
+    check_round_trip(&bundle, UINT64_MAX - 3u);
+    check_round_trip(&bundle, UINT64_MAX);
+
+    uint8_t wire[MOTECH_NET_MAX_PAYLOAD_BYTES] = {0};
+    size_t size = 0;
+    bundle = make_bundle(0x01u, 3, 100);
+    CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), &size), MOTECH_OK);
+    memset(wire + 3, 0, 4); /* the newest tick follows kind, mask and count */
+    wire[3] = 1;
+    MoTechBundle got = {0};
+    CHECK_EQ(motech_bundle_decode(wire, size, 0, &got), MOTECH_ERR_FORMAT);
+
+    MoTechCommandSet set = {.tick = UINT64_MAX, .mask = 1};
+    set.cmds[0] = make_cmd(1);
+    set.cmds[0].tick = UINT32_MAX;
+    MoTechCommandSet back = {0};
+    CHECK_EQ(motech_command_set_encode(&set, wire, sizeof(wire), &size), MOTECH_OK);
+    CHECK_EQ(motech_command_set_decode(wire, size, &back), MOTECH_OK);
+    CHECK_EQ(back.tick, UINT64_MAX);
+    CHECK_EQ(back.cmds[0].tick, UINT32_MAX);
+
+    MoTechCommandStore *store = motech_command_store_create();
+    CHECK(store != nullptr);
+    if (store == nullptr) {
+        return;
+    }
+    MoTechStoredCommand command = {.cmd = make_cmd(2)};
+    CHECK_EQ(motech_command_store_put(store, 0, UINT64_MAX - 1u, &command), MOTECH_OK);
+    CHECK_EQ(motech_command_store_put(store, 0, UINT64_MAX, &command), MOTECH_OK);
+    motech_command_store_forget(store, 0, UINT64_MAX);
+    CHECK(motech_command_store_find(store, 0, UINT64_MAX) == nullptr);
+    CHECK(motech_command_store_find(store, 0, UINT64_MAX - 1u) != nullptr);
+    motech_command_store_destroy(store);
+}
+
+/* Odd rates such as 1, 37 and 984 Hz match however the fraction is written, and only themselves. */
+static void test_odd_rates(void) {
+    static const uint64_t hz[] = {1, 37, 984};
+    constexpr uint64_t second_ns = UINT64_C(1000000000);
+    uint8_t digests[3][MOTECH_SESSION_DIGEST_BYTES];
+    for (size_t i = 0; i < 3; i++) {
+        MoTechMatchRules rules = {.tick_rate = {hz[i], second_ns}};
+        motech_match_digest(&rules, nullptr, digests[i]);
+        rules.tick_rate = (MoTechTickRate){hz[i] * 3u, second_ns * 3u};
+        uint8_t scaled[MOTECH_SESSION_DIGEST_BYTES];
+        motech_match_digest(&rules, nullptr, scaled);
+        CHECK(memcmp(scaled, digests[i], sizeof(scaled)) == 0);
+    }
+    CHECK(memcmp(digests[0], digests[1], sizeof(digests[0])) != 0);
+    CHECK(memcmp(digests[1], digests[2], sizeof(digests[0])) != 0);
+}
+
 int main(void) {
     test_begin();
+    test_tick_limits();
+    test_odd_rates();
     test_store_forget();
     test_store_forget_far_tick();
     test_bundle_round_trip();

@@ -339,8 +339,32 @@ static void test_hostile_sizes(void) {
     motech_world_log_destroy(nullptr);
 }
 
+/** A later chunk that covers other entries and an empty baseline with a byte are refused. */
+static void test_chunk_mismatch(void) {
+    Pair pair;
+    if (!pair_open(&pair)) {
+        return;
+    }
+    pair.host_world.size = (size_t)MOTECH_BASELINE_CHUNK_BYTES + 1;
+    CHECK_EQ(motech_world_log_welcome(pair.host, 1), MOTECH_OK);
+    CHECK_EQ(deliver(&pair, 0), 0);
+    pair.wire.messages[1].data[1] ^= 1; /* the covered number follows the kind byte */
+    CHECK_EQ(deliver(&pair, 1), MOTECH_ERR_FORMAT);
+    CHECK_EQ(pair.client_world.loads, 0u);
+    pair_close(&pair);
+
+    if (!pair_open(&pair)) {
+        return;
+    }
+    uint8_t chunk[BASELINE_HEAD_BYTES + 1] = {MOTECH_WIRE_BASELINE};
+    CHECK_EQ(motech_world_log_receive(pair.client, chunk, sizeof(chunk)), MOTECH_ERR_FORMAT);
+    CHECK_EQ(pair.client_world.loads, 0u);
+    pair_close(&pair);
+}
+
 int main(void) {
     test_begin();
+    test_chunk_mismatch();
     test_empty_log();
     test_largest_baseline();
     test_baseline_above_maximum();
