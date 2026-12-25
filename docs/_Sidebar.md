@@ -5,6 +5,8 @@
 * [Guardrails](Guardrails)
 * [PluginAbi](PluginAbi)
 * [Netplay](Netplay)
+* [UI](UI)
+* [Tenets](Tenets)
 * [C23SafetyAndTesting](C23SafetyAndTesting)
 * [GameModConformance](GameModConformance)
 * [ParityAndPhases](ParityAndPhases)

@@ -36,6 +36,7 @@ Level meshes, clips and skeletons are content. They never change after creation 
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
 - GPU: `motech_gpu` holds the device contract with a software and an OpenGL backend. It includes no GL header and links no GL library.
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
+- Screen and input leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_seat`, `motech_prompt`.
 - Conformance: `motech_conformance`. Umbrella target: `motech`.
 
 ## Boot Contract
