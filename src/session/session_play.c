@@ -1,4 +1,5 @@
 /* The commands, snapshots, view time and log forwards of a running match. */
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -432,7 +433,7 @@ static int send_snapshot(MoTechSession *session, uint32_t slot, uint64_t tick) {
 /** Paces every ready peer and gives the mask of those that are due. */
 static int due_peers(MoTechSession *session, uint64_t tick, uint32_t *due) {
     double now = session->config.clock(session->config.clock_user);
-    if (!isfinite(now)) {
+    if (!(fabs(now) <= DBL_MAX)) {
         return MOTECH_OK; /* it would poison the credit of every link for good */
     }
     for (uint32_t slot = 1; slot < MOTECH_SESSION_SLOTS; slot++) {

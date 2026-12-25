@@ -1,5 +1,6 @@
 #include "internal.h"
 
+#include <float.h>
 #include <math.h>
 
 /**
@@ -14,7 +15,7 @@ static constexpr double STEER_PER = 1000.0;
 
 double motech_steered_clock_at(MoTechSteeredClock *clock, double base) {
     /* A reading that is not finite changes nothing, so it cannot start or poison the clock. */
-    if (!isfinite(base)) {
+    if (!(fabs(base) <= DBL_MAX)) {
         return clock->value;
     }
     if (!clock->started) {
@@ -30,7 +31,7 @@ double motech_steered_clock_at(MoTechSteeredClock *clock, double base) {
     if (elapsed > 0.0) {
         /* Two finite readings can still lie too far apart for a finite time. */
         double value = clock->value + elapsed * clock->rate;
-        if (isfinite(value)) {
+        if (fabs(value) <= DBL_MAX) {
             clock->value = value;
             clock->base = base;
         }

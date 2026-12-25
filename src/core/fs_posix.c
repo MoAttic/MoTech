@@ -155,9 +155,12 @@ static int posix_write([[maybe_unused]] void *self, const char *path, const void
     if (!has_name(path) || (data == nullptr && size > 0)) {
         return MOTECH_ERR_INVALID;
     }
-    if (snprintf(tmp, sizeof(tmp), "%s%s", path, TMP_SUFFIX) >= (int)sizeof(tmp)) {
+    size_t len = strlen(path);
+    if (len > sizeof(tmp) - sizeof(TMP_SUFFIX)) {
         return MOTECH_ERR_INVALID;
     }
+    memcpy(tmp, path, len);
+    memcpy(tmp + len, TMP_SUFFIX, sizeof(TMP_SUFFIX));
     if (posix_kind(nullptr, path) == MOTECH_FS_SYMLINK ||
         posix_kind(nullptr, tmp) == MOTECH_FS_SYMLINK) {
         return MOTECH_ERR_INVALID;

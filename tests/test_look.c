@@ -173,10 +173,15 @@ static void test_large_counts(void) {
     }
 }
 
+/* MinGW-w64 warns on a double given to isfinite, so the range is tested in its place. */
+static bool finite_value(double v) {
+    return fabs(v) <= DBL_MAX;
+}
+
 static bool latch_finite(const MoTechLook *look) {
-    return isfinite(look->pending.yaw) && isfinite(look->pending.pitch) &&
-           isfinite(look->shown.yaw) && isfinite(look->shown.pitch) && isfinite(look->carry.yaw) &&
-           isfinite(look->carry.pitch);
+    return finite_value(look->pending.yaw) && finite_value(look->pending.pitch) &&
+           finite_value(look->shown.yaw) && finite_value(look->shown.pitch) &&
+           finite_value(look->carry.yaw) && finite_value(look->carry.pitch);
 }
 
 /* No run of finite counts takes the latch to infinity, at the slow and at the fast rate. */
@@ -196,7 +201,7 @@ static void test_overflow(void) {
         CHECK_EQ(motech_look_add(&look, &tune, 0.0, -DBL_MAX), MOTECH_OK);
         CHECK_EQ(motech_look_add(&look, &tune, 0.0, -DBL_MAX), MOTECH_ERR_INVALID);
         CHECK_EQ(motech_look_picture(&look, (double)INFINITY, &out), MOTECH_OK);
-        CHECK(isfinite(out.yaw) && isfinite(out.pitch));
+        CHECK(finite_value(out.yaw) && finite_value(out.pitch));
         motech_look_tick(&look);
         CHECK(latch_finite(&look));
     }
@@ -262,7 +267,7 @@ static void test_rounding_overflow(void) {
             CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
             CHECK_EQ(out.yaw, sign * DBL_MAX);
             CHECK_EQ(motech_look_picture(&look, 1.0 / rates[r], &out), MOTECH_OK);
-            CHECK(isfinite(out.yaw));
+            CHECK(finite_value(out.yaw));
             motech_look_tick(&look);
             CHECK(latch_finite(&look));
         }

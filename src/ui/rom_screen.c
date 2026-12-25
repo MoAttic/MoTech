@@ -272,7 +272,7 @@ static bool phase_ok(double phase) {
 }
 
 int motech_rom_blink_advance(MoTechRomBlink *blink, double dt) {
-    if (blink == nullptr || !phase_ok(blink->phase) || !isfinite(dt) || dt < 0.0) {
+    if (blink == nullptr || !phase_ok(blink->phase) || !(dt >= 0.0 && dt <= DBL_MAX)) {
         return MOTECH_ERR_INVALID;
     }
     /* each term is wrapped first, so a huge dt never swallows the phase */

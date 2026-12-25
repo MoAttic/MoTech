@@ -476,6 +476,15 @@ static void test_fs_failures(const MoTechFs *fs) {
     CHECK_EQ(seen, 0);
     CHECK_EQ(fs->list(fs->self, at(p, sizeof(p), "cfg"), stop_at_first, &seen), MOTECH_ERR_FULL);
     CHECK_EQ(seen, 1);
+#ifndef _WIN32
+    /* 4096 bytes still reach the disk, which refuses the name. One more byte is refused first */
+    char longest[4098];
+    memset(longest, 'n', sizeof(longest) - 1);
+    longest[sizeof(longest) - 1] = 0;
+    CHECK_EQ(fs->write(fs->self, longest, "x", 1), MOTECH_ERR_INVALID);
+    longest[sizeof(longest) - 2] = 0;
+    CHECK_EQ(fs->write(fs->self, longest, "x", 1), MOTECH_ERR_IO);
+#endif
 }
 
 static void test_vfs_links(const MoTechFs *fs) {

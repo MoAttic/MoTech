@@ -405,7 +405,7 @@ static void check_second_at(double hz) {
         flips += next != down;
         down = next;
     }
-    CHECK(isfinite(yaw));
+    CHECK(fabs(yaw) <= DBL_MAX); /* MinGW-w64 warns on a double given to isfinite */
     CHECK_EQ(flips, 2);
     CHECK(!down);
 }
