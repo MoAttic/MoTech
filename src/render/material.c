@@ -12,7 +12,8 @@ constexpr float SRGB_KNEE = 0.04045f;
 constexpr float SRGB_SLOPE = 12.92f;
 constexpr float SRGB_OFFSET = 0.055f;
 constexpr float SRGB_GAMMA = 2.4f;
-/* What mixing across a triangle may round off an opacity, far under one step of a byte. */
+/* The share of a cutoff that mixing across a triangle may round off an opacity, far under one step
+ * of a byte. A share, so that even the smallest cutoff still drops a clear pixel. */
 constexpr float MASK_SLACK = 1.0f / 65536.0f;
 constexpr uint32_t KNOWN_FLAGS = MOTECH_SURFACE_CAST_SHADOW | MOTECH_SURFACE_RECEIVE_SHADOW |
                                  MOTECH_SURFACE_DOUBLE_SIDED | MOTECH_SURFACE_RT_REFLECT |
@@ -163,7 +164,7 @@ MoTechSurfaceColor motech_surface_color(const MoTechMaterial *m, const MoTechSrg
     if (m->alpha_mode == MOTECH_SCENE_ALPHA_OPAQUE) {
         opacity = 1.0f;
     } else if (m->alpha_mode == MOTECH_SCENE_ALPHA_MASK) {
-        opacity = opacity < m->alpha_cutoff - MASK_SLACK ? 0.0f : 1.0f;
+        opacity = opacity < m->alpha_cutoff * (1.0f - MASK_SLACK) ? 0.0f : 1.0f;
     }
     return (MoTechSurfaceColor){{m->base_color.x * t.channel[0], m->base_color.y * t.channel[1],
                                  m->base_color.z * t.channel[2]},

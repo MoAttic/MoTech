@@ -186,6 +186,26 @@ static void test_limits(void) {
         (MoTechFieldDef){.offset = 4, .kind = MOTECH_FIELD_RANGE, .bits = 8, .min = NAN, .max = 1});
 }
 
+/** Zero and negative zero are the same bound, so they give the same digest. */
+static void test_digest_signed_zero(void) {
+    static const float bounds[][4] = {{0.0F, 1.0F, -0.0F, 1.0F}, {-1.0F, 0.0F, -1.0F, -0.0F}};
+    for (size_t i = 0; i < sizeof(bounds) / sizeof(bounds[0]); i++) {
+        uint8_t digest[2][32];
+        for (size_t side = 0; side < 2; side++) {
+            const MoTechFieldDef field = {.offset = 0,
+                                          .kind = MOTECH_FIELD_RANGE,
+                                          .bits = 8,
+                                          .min = bounds[i][2 * side],
+                                          .max = bounds[i][2 * side + 1]};
+            MoTechEntityClass entry = {.fields = &field, .field_count = 1, .state_bytes = 4};
+            MoTechReplicationOps ops = make_ops(&entry);
+            CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_OK);
+            motech_replication_digest(&ops, digest[side]);
+        }
+        CHECK(memcmp(digest[0], digest[1], sizeof(digest[0])) == 0);
+    }
+}
+
 /** Refuses each missing callback, infinite range bounds and counts far past the limits. */
 static void test_hostile(void) {
     MoTechEntityClass entry = {.fields = FIELDS, .field_count = 2, .state_bytes = 8};
@@ -220,6 +240,7 @@ int main(void) {
     test_table();
     test_schema();
     test_digest();
+    test_digest_signed_zero();
     test_limits();
     test_hostile();
     return test_finish();

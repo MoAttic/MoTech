@@ -803,6 +803,9 @@ static void test_live_reload(void) {
              MOTECH_ERR_INVALID); /* the old frame is gone */
     begin(4, 4);
     finish(4, 4);
+    /* none of the old pixels come back, at the same size */
+    CHECK(is_color(px(4, 0, 0), 0, 0, 0, 0));
+    CHECK(is_color(px(4, 3, 3), 0, 0, 0, 0));
 
     /* a table without the optional hook says so, an incomplete table is a contract error */
     MoTechRendererApi plain = *g_api;

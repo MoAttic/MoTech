@@ -102,13 +102,21 @@ static size_t form_put(uint8_t *form, size_t at, uint32_t value, size_t bytes) {
     return at + bytes;
 }
 
+/** The bits of a bound, with the one zero that both signs of zero stand for. */
+static uint32_t bound_bits(float bound) {
+    float canonical = bound == 0.0F ? 0.0F : bound;
+    uint32_t bits = 0;
+    memcpy(&bits, &canonical, sizeof(bits));
+    return bits;
+}
+
 /** Appends the canonical form of one field and returns the new end. */
 static size_t form_field(uint8_t *form, size_t at, const MoTechFieldDef *field) {
     uint32_t low = 0;
     uint32_t high = 0;
     if (field->kind == MOTECH_FIELD_RANGE) {
-        memcpy(&low, &field->min, sizeof(low));
-        memcpy(&high, &field->max, sizeof(high));
+        low = bound_bits(field->min);
+        high = bound_bits(field->max);
     }
     at = form_put(form, at, field->offset, sizeof(field->offset));
     at = form_put(form, at, field->kind, sizeof(field->kind));

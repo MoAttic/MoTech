@@ -254,6 +254,7 @@ int main(void) {
     world = open_world(api, 4);
     test_faults(api, world);
     api->world_destroy(world);
+    test_rate(api, 1);
     test_rate(api, 37);
     test_rate(api, 984);
     return test_finish();

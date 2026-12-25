@@ -5,15 +5,22 @@
 /** A direction shorter than this carries no usable axis. A unit one is well above it. */
 constexpr float USABLE_LENGTH = 0.5f;
 
+/** What is left of a unit direction along the axis is shorter than this: it is only rounding. */
+constexpr float PARALLEL_LENGTH = 1.0e-4f;
+
 /** True when the vector is long enough to stand for a direction. */
 static bool usable(MoTechVec3 v) {
     return motech_vec3_length(v) > USABLE_LENGTH;
 }
 
-/** Removes from v what points along the unit axis and normalizes the rest. */
+/** Removes from the unit v what points along the unit axis and normalizes the rest, zero when
+ * the two are parallel. */
 static MoTechVec3 square_to(MoTechVec3 v, MoTechVec3 axis) {
-    return motech_vec3_normalize(
-        motech_vec3_sub(v, motech_vec3_scale(axis, motech_vec3_dot(axis, v))));
+    MoTechVec3 rest = motech_vec3_sub(v, motech_vec3_scale(axis, motech_vec3_dot(axis, v)));
+    if (!(motech_vec3_length(rest) > PARALLEL_LENGTH)) {
+        return motech_vec3(0.0f, 0.0f, 0.0f);
+    }
+    return motech_vec3_normalize(rest);
 }
 
 /** True when every baked value of one mesh is finite and not negative. */

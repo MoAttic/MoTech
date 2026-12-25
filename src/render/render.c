@@ -583,6 +583,8 @@ static int sr_reload(void *self) {
         return MOTECH_ERR_INVALID;
     }
     r->have_frame = false; /* the finished frame came from the old content */
+    r->width = 0;          /* so the next frame starts clear at any size */
+    r->height = 0;
     return MOTECH_OK;
 }
 

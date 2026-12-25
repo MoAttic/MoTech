@@ -1,3 +1,6 @@
+#include <float.h>
+
+#include "../src/render/lighting.h"
 #include "check.h"
 #include "motech/scene.h"
 
@@ -387,6 +390,51 @@ static void test_scaled_coordinates(void) {
     }
 }
 
+/* A cutoff below the rounding slack of the mask still drops a pixel that is fully clear. */
+static void test_tiny_cutoff_drops_clear_pixels(void) {
+    static const float cutoffs[] = {FLT_TRUE_MIN, FLT_MIN, 1.0e-6f};
+    quad(g_floor, 0.0f, 4.0f);
+    for (size_t c = 0; c < sizeof cutoffs / sizeof cutoffs[0]; c++) {
+        for (int alpha = 0; alpha <= 1; alpha++) {
+            MoTechMaterial mask = motech_material_default();
+            mask.alpha_mode = MOTECH_SCENE_ALPHA_MASK;
+            mask.alpha_cutoff = cutoffs[c];
+            mask.flags = MOTECH_SURFACE_UNLIT;
+            const MoTechSceneMesh mesh = {g_floor, g_quad, 4, 6, mask};
+            const MoTechSceneGeometry geometry = {&mesh, 1};
+            for (size_t i = 0; i < 4; i++) {
+                g_floor[i].color[3] = (float)alpha;
+            }
+            CHECK_EQ(g_api->set_geometry(g_api->self, &geometry), MOTECH_OK);
+            open_scene(SIZE, SIZE);
+            close_scene(SIZE, SIZE);
+            CHECK_EQ(g_frame[((size_t)PROBE_Y * SIZE + PROBE_X) * 4u], alpha * 255);
+        }
+    }
+    CHECK_EQ(g_api->set_geometry(g_api->self, nullptr), MOTECH_OK);
+}
+
+static void check_kept(MoTechVec3 tangent, MoTechVec3 bitangent, MoTechVec3 normal) {
+    const MoTechTangentFrame frame = {tangent, bitangent};
+    const MoTechVec3 map = {0.48f, 0.64f, 0.6f};
+    MoTechVec3 out = motech_lighting_bump(&frame, normal, map);
+    CHECK(out.x == normal.x && out.y == normal.y && out.z == normal.z);
+}
+
+/* A frame axis along the normal, or two equal axes, leaves only rounding noise: no frame. */
+static void test_frame_without_two_axes(void) {
+    for (uint32_t i = 0; i < 64; i++) {
+        const uint32_t digits[3] = {i % 4u, i / 4u % 4u, i / 16u};
+        const MoTechVec3 n = motech_vec3_normalize(
+            motech_vec3((float)digits[0] + 1.0f, (float)digits[1] + 1.0f, (float)digits[2] + 1.0f));
+        const MoTechVec3 side =
+            motech_vec3_normalize(motech_vec3_cross(n, motech_vec3(0.0f, 0.0f, 1.0f)));
+        check_kept(n, side, n);
+        check_kept(side, n, n);
+        check_kept(side, side, n);
+    }
+}
+
 int main(void) {
     test_begin();
     MoTechSoftScene *scene = motech_soft_scene_create();
@@ -401,6 +449,8 @@ int main(void) {
     test_full_cutoff_has_no_holes();
     test_unknown_surface_flags();
     test_scaled_coordinates();
+    test_tiny_cutoff_drops_clear_pixels();
+    test_frame_without_two_axes();
     motech_soft_scene_destroy(scene);
     return test_finish();
 }
