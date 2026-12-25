@@ -228,8 +228,9 @@ static int posix_remove_all([[maybe_unused]] void *self, const char *path) {
         return MOTECH_ERR_INVALID;
     }
     const char *slash = strrchr(trimmed, '/');
-    if (strcmp(slash != nullptr ? slash + 1 : trimmed, "..") == 0) {
-        return MOTECH_ERR_INVALID; /* it names a folder above the one the caller walked into */
+    const char *last = slash != nullptr ? slash + 1 : trimmed;
+    if (strcmp(last, ".") == 0 || strcmp(last, "..") == 0) {
+        return MOTECH_ERR_INVALID; /* it names the current folder or one above, and no entry */
     }
     struct stat st;
     if (lstat(trimmed, &st) != 0) {

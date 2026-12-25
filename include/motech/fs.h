@@ -27,7 +27,10 @@ typedef int (*MoTechFsNameFn)(void *user, const char *name);
 
 /**
  * File system seam. A test can lend an in memory table and never touch the disk.
- * motech_fs_host is the real one. Paths are UTF-8 and use '/' on every system.
+ * motech_fs_host is the real one. Paths are UTF-8 and use '/' on every system. On Windows the real
+ * one refuses a path that names an alternate data stream, so kind gives MOTECH_FS_MISSING and the
+ * other calls MOTECH_ERR_IO. Its write and mkdir also refuse a last name that ends in a dot or a
+ * space, which Windows would drop.
  * @behavior Bundles the file operations of the engine behind one function table.
  * @invariant Every disk access of the engine goes through a table of this type.
  */
@@ -46,10 +49,13 @@ typedef struct MoTechFs {
     int (*write)(void *self, const char *path, const void *data, size_t size);
     /* Creates one folder. The parent must exist. An existing folder is success. */
     int (*mkdir)(void *self, const char *path);
-    /* Lists the names of a folder, without "." and "..". MOTECH_ERR_NOT_FOUND when absent and
-     * MOTECH_ERR_IO when the folder cannot be read to its end. */
+    /* Lists the names of a folder, without "." and "..". MOTECH_ERR_NOT_FOUND when absent,
+     * MOTECH_ERR_IO when the folder cannot be read to its end and MOTECH_ERR_INVALID when the
+     * path is a symbolic link, which is never followed. */
     int (*list)(void *self, const char *dir, MoTechFsNameFn fn, void *user);
-    /* Removes a file or a folder with everything below it. A missing path is success. */
+    /* Removes a file or a folder with everything below it. A missing path is success. A path that
+     * names the current folder or one above, such as "." or "a/..", returns MOTECH_ERR_INVALID and
+     * removes nothing. */
     int (*remove_all)(void *self, const char *path);
 } MoTechFs;
 
@@ -65,7 +71,8 @@ typedef struct MoTechFs {
  * @behavior Returns true when every existing component of `<root>/<rel>` below the root is not
  * a link. A component that does not exist yet passes. The root itself is not checked.
  * @invariant A link at any component below the root, a ".." component and an empty root give
- * false, so a path cannot leave the root. A backslash ends a component too.
+ * false, so a path cannot leave the root. A backslash ends a component too. So does a `rel` that
+ * would make the path start with two separators the root does not have.
  */
 bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel);
 /**
@@ -80,7 +87,9 @@ int motech_fs_mkdirs(const MoTechFs *fs, const char *path);
  * @behavior Stores the bytes in one file below the root.
  * @invariant The file is replaced in one step through the table, never appended. An empty `root`,
  * a `rel` that ends in no file name, a ".." component and null data with a size return
- * MOTECH_ERR_INVALID and touch nothing.
+ * MOTECH_ERR_INVALID and touch nothing. A `root` that ends in '/' gets no second one, and a `rel`
+ * that would make the path start with two separators the root does not have is refused the same
+ * way, since Windows would read them as a server name.
  */
 int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, const void *data,
                          size_t size);

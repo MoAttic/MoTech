@@ -83,19 +83,21 @@ static bool has_name(const char *path) {
 }
 
 /**
- * Tells whether a path ends in "..", past the separators and "." components after it. The system
- * resolves it by the text alone, so it would name the folder above.
+ * Tells whether a path names no entry of its own: a drive alone, or a last component of only dots
+ * and spaces, past the separators and "." components after it. The system resolves those by the
+ * text alone, so they would name the current folder or one above.
  */
-static bool ends_above(const char *path) {
+static bool names_no_entry(const char *path) {
     size_t len = strlen(path);
+    if (len == DRIVE_LEN && path[1] == ':') {
+        return true;
+    }
     while (len > 0 && (is_separator(path[len - 1]) ||
                        (path[len - 1] == '.' && len > 1 && is_separator(path[len - 2])))) {
         len--;
     }
     size_t start = part_start(path, len);
-    const char *part = path + start;
-    size_t n = len - start;
-    return n > 1 && part[0] == '.' && part[1] == '.' && nameless(part, n);
+    return len > start && nameless(path + start, len - start);
 }
 
 /**
@@ -487,8 +489,8 @@ static bool remove_tree(WidePath *path) {
 
 /** Removes a file, a link or a whole folder and never enters the target of a link. */
 static int win32_remove_all([[maybe_unused]] void *self, const char *path) {
-    if (ends_above(path)) {
-        return MOTECH_ERR_INVALID; /* it names a folder above the one the caller walked into */
+    if (names_no_entry(path)) {
+        return MOTECH_ERR_INVALID; /* it would empty the current folder or one above */
     }
     WidePath wide;
     DWORD error = widen(path, &wide);

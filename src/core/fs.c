@@ -13,6 +13,25 @@ static bool has_drive(const char *path) {
     return letter && path[1] == ':' && (path[DRIVE_LEN] == 0 || path[DRIVE_LEN] == '/');
 }
 
+/** Tells whether a byte of a path separates two components. */
+static bool is_separator(char c) {
+    return c == '/' || c == '\\';
+}
+
+/**
+ * Writes `<root>/<rel>` of a root that is not empty, with no second slash after a root that ends in
+ * one. Returns false when the path does not fit, or when the join makes it start with two
+ * separators that the root does not have, which Windows reads as the name of a server.
+ */
+static bool join(const char *root, const char *rel, char out[PATH_CAP]) {
+    const char *slash = root[strlen(root) - 1] == '/' ? "" : "/";
+    if (snprintf(out, PATH_CAP, "%s%s%s", root, slash, rel) >= (int)PATH_CAP) {
+        return false;
+    }
+    bool server = is_separator(out[0]) && is_separator(out[1]);
+    return !server || (is_separator(root[0]) && is_separator(root[1]));
+}
+
 /** Tells whether a relative path has a ".." component, which would climb out of its root. */
 static bool climbs(const char *rel) {
     for (const char *p = rel; *p != 0;) {
@@ -39,14 +58,12 @@ static bool names_file(const char *rel) {
 
 bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) {
     /* an empty root would turn "<root>/<rel>" into a path from the root of the disk */
-    if (fs == nullptr || root == nullptr || rel == nullptr || root[0] == 0 ||
-        strlen(root) + strlen(rel) + 2 >= PATH_CAP || climbs(rel)) {
+    char buf[PATH_CAP];
+    if (fs == nullptr || root == nullptr || rel == nullptr || root[0] == 0 || climbs(rel) ||
+        !join(root, rel, buf)) {
         return false;
     }
-    char buf[PATH_CAP];
-    size_t used = strlen(root);
-    memcpy(buf, root, used + 1);
-    buf[used++] = '/';
+    size_t used = strlen(buf) - strlen(rel);
     /*
      * Look at the path up to every separator. A backslash separates on Windows and is part of a
      * name elsewhere, so the bytes stay as given and both readings are checked.
@@ -97,7 +114,7 @@ int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, 
         return MOTECH_ERR_INVALID;
     }
     char path[PATH_CAP];
-    if (snprintf(path, sizeof(path), "%s/%s", root, rel) >= (int)sizeof(path)) {
+    if (!join(root, rel, path)) {
         return MOTECH_ERR_INVALID;
     }
     char dir[PATH_CAP];

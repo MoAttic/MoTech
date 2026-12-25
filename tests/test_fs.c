@@ -5,9 +5,13 @@
 #include "motech/fs.h"
 #include "motech/pack.h"
 
+#include <unistd.h>
+
 #ifdef __linux__
 #include <sys/stat.h>
-#include <unistd.h>
+#endif
+#ifdef _WIN32
+#include <direct.h>
 #endif
 
 /*
@@ -72,6 +76,14 @@ static int count_write(void *self, const char *, const void *, size_t) {
     return MOTECH_OK;
 }
 
+static int any_mkdir(void *, const char *) {
+    return MOTECH_OK;
+}
+
+static int record_write(void *self, const char *path, const void *, size_t) {
+    return record_mkdir(self, path);
+}
+
 /* No relative path climbs out of its root, and a refused write reaches no table function. */
 static void test_climbing_paths(void) {
     int writes = 0;
@@ -123,6 +135,72 @@ static int stop_at_first(void *user, const char *name) {
     (void)name;
     (*(int *)user)++;
     return MOTECH_ERR_FULL;
+}
+
+/* A root that ends in a slash gets no second one, which Windows would read as a server name. */
+static void test_slash_roots(void) {
+    static const struct {
+        const char *root;
+        const char *rel;
+        const char *asked;
+    } cases[] = {{"/", "a", "/a|"}, {"/", "a/b", "/a|/a/b|"}, {"r/", "a", "r/a|"}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char asked[256] = "";
+        const MoTechFs spy = {.self = asked, .kind = record_kind};
+        CHECK(motech_fs_contained(&spy, cases[i].root, cases[i].rel));
+        CHECK_STR(asked, cases[i].asked);
+    }
+    char made[256] = "";
+    int writes = 0;
+    const MoTechFs maker = {.self = made, .mkdir = record_mkdir, .write = record_write};
+    CHECK_EQ(motech_fs_write_file(&maker, "/", "x", "x", 1), MOTECH_OK);
+    CHECK_EQ(motech_fs_write_file(&maker, "/", "a/x", "x", 1), MOTECH_OK);
+    CHECK_EQ(motech_fs_write_file(&maker, "r/", "x", "x", 1), MOTECH_OK);
+    CHECK_STR(made, "/x|/a|/a/x|r|r/x|");
+
+    /* a relative path that starts with a separator would double the one of the root */
+    const MoTechFs fake = {
+        .self = &writes, .kind = all_missing, .mkdir = any_mkdir, .write = count_write};
+    static const char *const bad[] = {"/x", "\\x"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK(!motech_fs_contained(&fake, "/", bad[i]));
+        CHECK_EQ(motech_fs_write_file(&fake, "/", bad[i], "x", 1), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(writes, 0);
+}
+
+static bool change_folder(const char *path) {
+#ifdef _WIN32
+    return _chdir(path) == 0;
+#else
+    return chdir(path) == 0;
+#endif
+}
+
+/* A removal of the current folder or the one above is refused before anything is deleted. */
+static void test_remove_dots(const MoTechFs *fs) {
+    char p[256];
+    put(fs, "here/inner/keep", "keep", 4);
+    if (!change_folder(at(p, sizeof(p), "here/inner"))) {
+        CHECK(false); /* never remove "." from a folder the test does not own */
+        return;
+    }
+    static const char *const dots[] = {".", "./", "./.", ".//.", "..", "../", "../."};
+    for (size_t i = 0; i < sizeof(dots) / sizeof(dots[0]); i++) {
+        CHECK_EQ(fs->remove_all(fs->self, dots[i]), MOTECH_ERR_INVALID);
+        CHECK_EQ(fs->kind(fs->self, "keep"), MOTECH_FS_FILE);
+    }
+#ifdef _WIN32
+    /* the system drops dots and spaces, and a drive alone names its current folder */
+    char drive[] = "?:";
+    drive[0] = (char)('A' + _getdrive() - 1);
+    const char *const windows[] = {".\\", "...", ". ", drive};
+    for (size_t i = 0; i < sizeof(windows) / sizeof(windows[0]); i++) {
+        CHECK_EQ(fs->remove_all(fs->self, windows[i]), MOTECH_ERR_INVALID);
+        CHECK_EQ(fs->kind(fs->self, "keep"), MOTECH_FS_FILE);
+    }
+#endif
+    CHECK(change_folder("../../.."));
 }
 
 /* A listing never goes through a link, and a path ending in dots takes no other file with it. */
@@ -447,6 +525,8 @@ int main(void) {
     test_mkdirs_roots();
     test_climbing_paths();
     test_edge_names();
+    test_slash_roots();
+    test_remove_dots(fs);
     test_fs_edges(fs);
     test_links_and_dots(fs);
 #ifdef _WIN32
