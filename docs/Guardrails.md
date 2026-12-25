@@ -2,7 +2,7 @@
 
 # Guardrails
 
-All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers. The guard is pure ISO C23 with no scripting language. It builds like the engine, runs under the sanitizers and passes its own rules.
+All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers. The guard is pure ISO C23, no scripts. It builds like the engine, runs under the sanitizers and passes its own rules.
 
 ## How the Guard Runs
 
@@ -10,7 +10,7 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 - `motech_guard <config>` checks. `motech_guard --baseline <config>` prints the baseline for the current debt. `motech_guard --generate-docs <config>` rewrites the generated docs.
 - `motech_enable_guardrails(CONFIG <file>)` in `cmake/MoTechGuardrails.cmake` registers CTest `motech_guard`. A game that fetches MoTech passes its own tracked config.
 - An unreadable file or folder fails the run and is named.
-- Profile `c23` bans `#pragma once` and compiler extensions. `cpp` allows `#pragma once` and reads C++ too.
+- Profile `c23` bans `#pragma once` and compiler extensions. `cpp` allows `#pragma once` and reads `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp` and `.inl` files.
 - `checks` limits runs and `--baseline` to `graph plugins c23 docblocks docs hygiene colocated timing`, `clean` or a rule id. Absent runs all. Unknown fails.
 
 ## Module Dependency Graph
@@ -36,16 +36,16 @@ Dependencies MUST flow downward only.
 - Public headers `include/motech/<name>.h` MUST start with `#ifndef MOTECH_<NAME>_H`.
 - Non `static` functions in `src/` MUST start with `motech_`.
 - Library code in `src/` MUST NOT call the stdio calls of the config, and only the `stdio_allow` file MAY call `fprintf`.
-- Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `sys/*`, `dirent.h`, `ftw.h`, `windows.h`, `android/*`) or platform `#ifdef` checks. The `os_allow` files `src/core/fs_posix.c` and `src/core/fs_win32.c` are the sole host adapters. CMake builds the one of the target system.
+- Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `dlfcn.h`, `fcntl.h`, `dirent.h`, `ftw.h`, `windows.h`, `winsock2.h`, `sys/*`, `mach/*`, `android/*`) or platform `#ifdef` checks. The `os_allow` files `src/core/fs_posix.c` and `src/core/fs_win32.c` are the sole host adapters, one per target system.
 
 ## Plugins
 
 The `plugin_dir` of the config holds one folder for each default plugin.
 
 - `plugin.public-headers-only`: a plugin includes a `motech/` header only when the config declares it.
-- `plugin.own-folder`: a quoted include names a file of the same plugin and never climbs out. Outside code uses angle brackets.
+- `plugin.own-folder`: a quoted include names a file of the same plugin and never climbs out. Others use angle brackets.
 - `plugin.engine-names-plugin`: no file in `include` or `src` includes a plugin header, and the engine build never names the folder.
-- `plugin.builds-alone`: each folder has a build file that takes `MOTECH_SOURCE_DIR`, and a public header `include/motech_<name>.h`.
+- `plugin.builds-alone`: each folder has a build file that takes `MOTECH_SOURCE_DIR` and never reaches `../`, and a public header `include/motech_<name>.h`.
 
 ## Bans and Bounds
 
@@ -55,34 +55,34 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 - Banned escape hatches: `__attribute__`, `__extension__`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`.
 - Bounds: headers `<= 400` lines, sources `<= 1050` lines, docs `<= 150` lines and `<= 8 KiB`.
 - Public headers MUST carry `@module`. Public functions MUST carry `@behavior`.
-- Docs: every source unit and header has a generated page under `docs/src/` or `docs/include/`. A stale, missing, or leftover page fails.
+- Docs: every source unit, and every header without one, has a generated page under `docs/src/` or `docs/include/`. A stale, missing, or leftover page fails.
 - Public hygiene: no internal token, ruling citation, or game name in public files.
-- Timing and resolution: code MUST NOT hold bare rates (`30.0`, `60.0`, `1000.0 / 60`, `16.66`, `33.33`), VI retrace floor clamps, bare pixel sizes (`284`, `222`, `320`, `240`, `480`, `360`, `640`, `1920`, `1080`) or bare aspects (`1.333`, `1.777`, `2.666`). Read the step from the engine and derive sizes with `motech/viewport.h`. A file that owns such a number on purpose declares the `boundary_marker` comment. Test fixtures are exempt.
+- Timing and resolution: code MUST NOT hold bare rates (`30.0`, `60.0`, `1000.0 / 60`, `16.66`, `33.33`), VI retrace floor clamps, bare pixel sizes (`284`, `222`, `320`, `240`, `480`, `360`, `640`, `1920`, `1080`) or bare aspects (`1.333`, `1.777`, `2.666`). Read the step from the engine and derive sizes with `motech/viewport.h`. A file that owns one declares the `boundary_marker` comment. Test fixtures are exempt.
 
 ## Clean Code Rules
 
-One parse of every file under `clean_dirs` feeds a registry of rules. A new rule is one judge and one registry entry.
+One parse of every file under `clean_dirs` feeds a registry of rules. A rule is one judge and one entry.
 
 - `clean.function-size`: at most 60 lines and 40 statements.
 - `clean.function-complexity`: cyclomatic complexity at most 15 and nesting at most 4.
 - `clean.cognitive-complexity`: at most 15.
 - `clean.parameters`: at most 5.
-- `clean.undocumented`: a `/** */` docblock on every function and every `struct`, `union`, or `enum` definition. A docblocked prototype in a header counts.
+- `clean.undocumented`: a `/** */` docblock on every function and every `struct`, `union`, or `enum` definition. A header prototype's counts.
 - `clean.doc-signature`: the first sentence has at least 3 words, never restates the name, and every `@param` names a real parameter.
 - `clean.repeated-literal`: a string of 4 or more characters repeats at most twice per file.
-- `clean.magic-number`: a number other than 0, 1, 2, and the float forms of those lives in a named `constexpr`, file scope `const`, or `enum`.
+- `clean.magic-number`: a number other than 0, 1, 2, their float forms and 0.5 lives in a named `constexpr`, file scope `const`, or `enum`.
 - `clean.env-forbidden`: the process environment is read only in the `env_allow` folders.
 - `clean.commented-code`: no disabled code in comments.
 - `clean.no-void-error-discard`: no `(void)` or `static_cast<void>` on a C library call that reports an error or a cut. It reads `suppress_dirs` too, tests included.
-- Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered.
+- Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, as does a line above the real count.
 
 ## Colocated Tests
 
-Each folder of `colocated_dirs`, with its subfolders, keeps every test beside its unit. The test of `name.c` is `name_test.c`. A `.cpp` unit has a `.cpp` test.
+Each folder of `colocated_dirs`, with its subfolders, keeps every test beside its unit. The test of `name.c` is `name_test.c`. A test has the extension of its unit.
 
 - `test.colocated-missing`: a source has no test beside it. A header alone needs none.
 - `test.colocated-orphan`: a test has no source or header of its name beside it.
-- `test.colocated-unlinked`: a test never includes `name.h`, `name.hpp`, `name.c` or `name.cpp`.
+- `test.colocated-unlinked`: a test never includes its unit, such as `name.h` or `name.c`.
 - `test.colocated-empty`: a configured folder holds no source.
 
 ## Content and Runtime

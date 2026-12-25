@@ -31,14 +31,14 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 ## Sanitizers and Static Analysis
 
 - The `sanitize` preset of `CMakePresets.json` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`. The guard and its unit tests run under it like every other target.
-- `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors over `src/`, `tests/`, and `tools/`.
+- `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors over the `.c` files of `src/`, `tests/`, and `tools/` except `*_win32.c`. `.clang-tidy` excludes two checks and says why.
 - `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, `tests/`, `tools/`, and `plugins/` outside `vendor/`.
 - `motech_guard` enforces the module DAG, banned C APIs, symbol prefixes, the clean code rules, public hygiene, and 1:1 `docs/src/` and `docs/include/` parity. See [Guardrails](Guardrails).
 
 ## Test Contract
 
 - Every module MUST have a unit test in `tests/`. The guard has its own unit tests in `tools/guard/tests/`.
-- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms. CTest stops a unit test after `0.1` seconds, and after `5` on Windows, where the CPU budget is the same. Only `determinism_proof` runs longer, with the label `proof` and a bound of its own.
+- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. CTest stops a unit test after `0.1` seconds, and after `5` on Windows, where the CPU budget is the same. `determinism_proof` (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
 - `tests/fake_game.h` holds a fake GameMod on `tests/ref_physics.c`. `tests/test_e2e.c` plays it, `tests/test_e2e_conformance.c` runs `motech_conformance_run_all` on it and `tests/test_e2e_rates.c` runs it at odd rates.
 - `tests/test_host.h` holds the CPU limit, the scratch folder and the links of the tests. CMake builds `host_posix.c` or `host_win32.c` for it.
 - The CTest entry `motech_guard` runs the real guard binary against `tools/motech_guard.cfg`, beside the mocked unit tests.
