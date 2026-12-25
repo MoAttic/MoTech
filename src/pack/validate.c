@@ -36,8 +36,10 @@ static int name_char(char c) {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
 }
 
+constexpr size_t PACK_NAME_MAX_BYTES = 64;
+
 bool motech_pack_name_valid(const char *name) {
-    if (!name || !*name || strlen(name) > 64) {
+    if (!name || !*name || strlen(name) > PACK_NAME_MAX_BYTES) {
         return false;
     }
     for (const char *p = name; *p; p++) {
@@ -113,70 +115,127 @@ int motech_pack_validate_path(const char *path) {
     return motech_pack_classify(path) == MOTECH_ASSET_UNKNOWN ? MOTECH_ERR_FORMAT : MOTECH_OK;
 }
 
-constexpr size_t MIB = (size_t)1 << 20;
+constexpr size_t MIB_BYTES = (size_t)1 << 20;
+constexpr size_t IMAGE_MAX_BYTES = 32 * MIB_BYTES;
+constexpr size_t SOUND_MAX_BYTES = 64 * MIB_BYTES;
+constexpr size_t MUSIC_MAX_BYTES = 4 * MIB_BYTES;
+constexpr size_t DATA_MAX_BYTES = 8 * MIB_BYTES;
+constexpr size_t MODEL_MAX_BYTES = 64 * MIB_BYTES;
+constexpr size_t TEXT_MAX_BYTES = MIB_BYTES;
+constexpr size_t BINARY_MAX_BYTES = 32 * MIB_BYTES;
 
 size_t motech_pack_max_bytes(MoTechAssetKind kind) {
     switch (kind) {
     case MOTECH_ASSET_IMAGE:
-        return 32 * MIB;
+        return IMAGE_MAX_BYTES;
     case MOTECH_ASSET_SOUND:
-        return 64 * MIB;
+        return SOUND_MAX_BYTES;
     case MOTECH_ASSET_MUSIC:
-        return 4 * MIB;
+        return MUSIC_MAX_BYTES;
     case MOTECH_ASSET_DATA:
-        return 8 * MIB;
+        return DATA_MAX_BYTES;
     case MOTECH_ASSET_MODEL:
-        return 64 * MIB;
+        return MODEL_MAX_BYTES;
     case MOTECH_ASSET_TEXT:
-        return 1 * MIB;
+        return TEXT_MAX_BYTES;
     case MOTECH_ASSET_BINARY:
-        return 32 * MIB;
+        return BINARY_MAX_BYTES;
     case MOTECH_ASSET_UNKNOWN:
     default:
         return 0;
     }
 }
 
+constexpr unsigned BYTE_BITS = 8;
+constexpr unsigned HALF_WORD_BITS = 16;
+constexpr unsigned TOP_BYTE_BITS = 24;
+constexpr size_t TOP_BYTE_OFF = 3;
+constexpr size_t U32_BYTES = 4;
+constexpr size_t TAG_BYTES = 4;
+
 static uint32_t be32(const unsigned char *p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+    return ((uint32_t)p[0] << TOP_BYTE_BITS) | ((uint32_t)p[1] << HALF_WORD_BITS) |
+           ((uint32_t)p[2] << BYTE_BITS) | (uint32_t)p[TOP_BYTE_OFF];
 }
 
 /** Reads a little endian 32 bit value. */
 static uint32_t le32(const unsigned char *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    return (uint32_t)p[0] | ((uint32_t)p[1] << BYTE_BITS) | ((uint32_t)p[2] << HALF_WORD_BITS) |
+           ((uint32_t)p[TOP_BYTE_OFF] << TOP_BYTE_BITS);
 }
+
+/* PNG: the signature, then the header chunk as length, tag, data and checksum. */
+constexpr size_t PNG_SIG_BYTES = 8;
+constexpr size_t PNG_IHDR_TAG_OFF = PNG_SIG_BYTES + U32_BYTES;
+constexpr size_t PNG_WIDTH_OFF = PNG_IHDR_TAG_OFF + TAG_BYTES;
+constexpr size_t PNG_HEIGHT_OFF = PNG_WIDTH_OFF + U32_BYTES;
+constexpr uint32_t PNG_IHDR_DATA_BYTES = 13;
+constexpr size_t PNG_MIN_BYTES = PNG_WIDTH_OFF + PNG_IHDR_DATA_BYTES + U32_BYTES;
 
 static int check_png(const unsigned char *d, size_t n) {
-    static const unsigned char sig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-    if (n < 33 || memcmp(d, sig, 8) != 0 || be32(d + 8) != 13 || memcmp(d + 12, "IHDR", 4) != 0) {
+    static const unsigned char sig[PNG_SIG_BYTES] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    if (n < PNG_MIN_BYTES || memcmp(d, sig, PNG_SIG_BYTES) != 0 ||
+        be32(d + PNG_SIG_BYTES) != PNG_IHDR_DATA_BYTES ||
+        memcmp(d + PNG_IHDR_TAG_OFF, "IHDR", TAG_BYTES) != 0) {
         return MOTECH_ERR_FORMAT;
     }
-    return be32(d + 16) > 0 && be32(d + 20) > 0 ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    return be32(d + PNG_WIDTH_OFF) > 0 && be32(d + PNG_HEIGHT_OFF) > 0 ? MOTECH_OK
+                                                                       : MOTECH_ERR_FORMAT;
 }
 
-/* The format chunk comes first, holds its 16 bytes and ends inside the file. */
+/* WAV: the RIFF tag and size, the WAVE tag, then the format chunk. */
+constexpr size_t WAV_FORM_OFF = TAG_BYTES + U32_BYTES;
+constexpr size_t WAV_FMT_TAG_OFF = WAV_FORM_OFF + TAG_BYTES;
+constexpr size_t WAV_FMT_LEN_OFF = WAV_FMT_TAG_OFF + TAG_BYTES;
+constexpr size_t WAV_FMT_BODY_OFF = WAV_FMT_LEN_OFF + U32_BYTES;
+constexpr size_t WAV_FMT_MIN_BYTES = 16;
+constexpr size_t WAV_MIN_BYTES = WAV_FMT_BODY_OFF + WAV_FMT_MIN_BYTES;
+
+/* The format chunk comes first, holds its minimum size and ends inside the file. */
 static int check_wav(const unsigned char *d, size_t n) {
-    if (n < 36 || memcmp(d, "RIFF", 4) != 0 || memcmp(d + 8, "WAVE", 4) != 0 ||
-        memcmp(d + 12, "fmt ", 4) != 0) {
+    if (n < WAV_MIN_BYTES || memcmp(d, "RIFF", TAG_BYTES) != 0 ||
+        memcmp(d + WAV_FORM_OFF, "WAVE", TAG_BYTES) != 0 ||
+        memcmp(d + WAV_FMT_TAG_OFF, "fmt ", TAG_BYTES) != 0) {
         return MOTECH_ERR_FORMAT;
     }
-    uint32_t chunk = le32(d + 16);
-    return chunk >= 16 && (size_t)chunk <= n - 20 ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    uint32_t chunk = le32(d + WAV_FMT_LEN_OFF);
+    return chunk >= WAV_FMT_MIN_BYTES && (size_t)chunk <= n - WAV_FMT_BODY_OFF ? MOTECH_OK
+                                                                               : MOTECH_ERR_FORMAT;
 }
+
+/* MIDI: the header tag, its length, then the header body. */
+constexpr size_t MID_LEN_OFF = TAG_BYTES;
+constexpr uint32_t MID_HEADER_BODY_BYTES = 6;
+constexpr size_t MID_MIN_BYTES = MID_LEN_OFF + U32_BYTES + MID_HEADER_BODY_BYTES;
 
 static int check_mid(const unsigned char *d, size_t n) {
-    return n >= 14 && memcmp(d, "MThd", 4) == 0 && be32(d + 4) == 6 ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    return n >= MID_MIN_BYTES && memcmp(d, "MThd", TAG_BYTES) == 0 &&
+                   be32(d + MID_LEN_OFF) == MID_HEADER_BODY_BYTES
+               ? MOTECH_OK
+               : MOTECH_ERR_FORMAT;
 }
 
-/* Binary glTF 2: a 12 byte header whose length is the file size, then a JSON chunk first. */
+/* Binary glTF: tag, version and file size, then the length and tag of the first chunk. */
+constexpr uint32_t GLB_VERSION = 2;
+constexpr size_t GLB_VERSION_OFF = TAG_BYTES;
+constexpr size_t GLB_SIZE_OFF = GLB_VERSION_OFF + U32_BYTES;
+constexpr size_t GLB_CHUNK_LEN_OFF = GLB_SIZE_OFF + U32_BYTES;
+constexpr size_t GLB_CHUNK_TAG_OFF = GLB_CHUNK_LEN_OFF + U32_BYTES;
+constexpr size_t GLB_CHUNK_BODY_OFF = GLB_CHUNK_TAG_OFF + TAG_BYTES;
+
+/* The header length is the file size and a JSON chunk comes first. */
 static int check_glb(const unsigned char *d, size_t n) {
-    if (n < 20 || memcmp(d, "glTF", 4) != 0 || le32(d + 4) != 2 || le32(d + 8) != n ||
-        memcmp(d + 16, "JSON", 4) != 0) {
+    if (n < GLB_CHUNK_BODY_OFF || memcmp(d, "glTF", TAG_BYTES) != 0 ||
+        le32(d + GLB_VERSION_OFF) != GLB_VERSION || le32(d + GLB_SIZE_OFF) != n ||
+        memcmp(d + GLB_CHUNK_TAG_OFF, "JSON", TAG_BYTES) != 0) {
         return MOTECH_ERR_FORMAT;
     }
-    uint32_t chunk = le32(d + 12);
-    return chunk > 0 && (size_t)chunk <= n - 20 ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    uint32_t chunk = le32(d + GLB_CHUNK_LEN_OFF);
+    return chunk > 0 && (size_t)chunk <= n - GLB_CHUNK_BODY_OFF ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
+
+constexpr unsigned char JSON_FIRST_PRINTABLE_BYTE = 0x20;
+constexpr int JSON_UNICODE_ESCAPE_DIGITS = 4;
 
 typedef struct Json {
     const unsigned char *p;
@@ -207,7 +266,7 @@ static int json_string(Json *j) {
         if (c == '"') {
             return 1;
         }
-        if (c < 0x20) {
+        if (c < JSON_FIRST_PRINTABLE_BYTE) {
             return 0;
         }
         if (c == '\\') {
@@ -216,7 +275,7 @@ static int json_string(Json *j) {
             }
             unsigned char e = *j->p++;
             if (e == 'u') {
-                for (int i = 0; i < 4; i++) {
+                for (int i = 0; i < JSON_UNICODE_ESCAPE_DIGITS; i++) {
                     if (j->p >= j->end || !isxdigit(*j->p)) {
                         return 0;
                     }
