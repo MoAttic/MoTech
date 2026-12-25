@@ -664,8 +664,85 @@ static void malformed_packets_drop_their_peer(void) {
     }
 }
 
+/* A host clock that gives no number for a while holds snapshots back and does not end them. */
+static void a_bad_clock_reading_does_not_stop_snapshots(double bad, bool while_joining) {
+    network_up();
+    for (uint32_t i = 0; i < 2; i++) {
+        MoTechSessionConfig config = config_of(i, MOTECH_SIM_TIER_PREDICT);
+        start(i, &config);
+    }
+    g_now = while_joining ? bad : g_now;
+    join(1);
+    g_now = 2.0;
+    CHECK_EQ(motech_session_publish(g_sides[0].session, 5), MOTECH_OK);
+    run();
+    g_now = bad;
+    CHECK_EQ(motech_session_publish(g_sides[0].session, 6), MOTECH_OK);
+    g_now = 3.0;
+    CHECK_EQ(motech_session_publish(g_sides[0].session, 7), MOTECH_OK);
+    run();
+    uint64_t tick = 0;
+    uint32_t state = 0;
+    CHECK_EQ(motech_session_owner_state(g_sides[1].session, 0, &tick, &state), MOTECH_OK);
+    CHECK_EQ(tick, 7u);
+    network_down();
+}
+
+/* The last tick has no successor, so a host refuses it and keeps its count. */
+static void the_last_tick_is_refused(void) {
+    const uint32_t tiers[] = {MOTECH_SIM_TIER_LOCKSTEP, MOTECH_SIM_TIER_PREDICT};
+    for (size_t i = 0; i < sizeof(tiers) / sizeof(tiers[0]); i++) {
+        network_up();
+        MoTechSessionConfig config = config_of(0, tiers[i]);
+        start(0, &config);
+        MoTechSession *host = g_sides[0].session;
+        MoTechMoveCmd cmd = {0};
+        CHECK_EQ(motech_session_flush(host, UINT64_MAX), MOTECH_ERR_INVALID);
+        if (tiers[i] == MOTECH_SIM_TIER_PREDICT) {
+            CHECK_EQ(motech_session_publish(host, UINT64_MAX), MOTECH_ERR_INVALID);
+        }
+        CHECK_EQ(motech_session_flush(host, 1), MOTECH_OK);
+        CHECK_EQ(motech_session_provide(host, 0, 0, &cmd), MOTECH_ERR_INVALID);
+        network_down();
+    }
+}
+
+/* Any machine can send a LAN answer, so one with counts or flags out of range reports no host. */
+static void hostile_answers_report_no_host(void) {
+    enum { ANSWER_KIND = 12, ANSWER_BYTES = 1 + MOTECH_SESSION_NAME_BYTES + 4 };
+    static const uint8_t tails[][4] = {
+        {0, 0, 1, 0}, {0, MOTECH_PARTICIPANT_MAX + 1u, 1, 0},
+        {5, 4, 1, 0}, {0, 4, 2, 0},
+        {0, 4, 1, 2}, {4, 4, 1, 1}, /* the only one in range */
+    };
+    network_up();
+    MoTechSessionConfig config = config_of(1, MOTECH_SIM_TIER_LOCKSTEP);
+    start(1, &config);
+    CHECK_EQ(motech_session_query_lan(g_sides[1].session, HOST_PORT), MOTECH_OK);
+    motech_net_loopback_advance(g_network, 1000000);
+    const MoTechNetApi *raw = &g_sides[0].api;
+    MoTechNetEvent query = {0};
+    CHECK_EQ(raw->poll(raw->self, &query), 1);
+    const MoTechNetAddress guest = query.address;
+    for (size_t i = 0; i < sizeof(tails) / sizeof(tails[0]); i++) {
+        uint8_t answer[ANSWER_BYTES] = {ANSWER_KIND, 'h'};
+        memcpy(answer + ANSWER_BYTES - sizeof(tails[i]), tails[i], sizeof(tails[i]));
+        CHECK_EQ(raw->send_unconnected(raw->self, &guest, answer, sizeof(answer)), MOTECH_OK);
+    }
+    run();
+    CHECK_EQ(g_sides[1].count, 1u);
+    const MoTechSessionEvent *found = find_event(1, MOTECH_SESSION_EVENT_HOST_FOUND);
+    CHECK(found != nullptr && found->host.participants == 4);
+    network_down();
+}
+
 int main(void) {
     test_begin();
+    hostile_answers_report_no_host();
+    the_last_tick_is_refused();
+    a_bad_clock_reading_does_not_stop_snapshots((double)NAN, false);
+    a_bad_clock_reading_does_not_stop_snapshots((double)INFINITY, false);
+    a_bad_clock_reading_does_not_stop_snapshots((double)NAN, true);
     unsendable_commands_are_refused();
     a_new_driver_starts_clean();
     late_join_follows_tick_rate(984, 100.0f, 101, 4); /* 98.4 ticks, rounded up, and 2 */

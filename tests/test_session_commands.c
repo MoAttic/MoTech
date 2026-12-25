@@ -263,9 +263,29 @@ static void test_hostile(void) {
     motech_command_store_destroy(nullptr);
 }
 
+/* A far command that was forgotten no longer pushes the near ticks out of the store. */
+static void test_store_forget_far_tick(void) {
+    MoTechCommandStore *store = motech_command_store_create();
+    CHECK(store != nullptr);
+    if (store == nullptr) {
+        return;
+    }
+    MoTechStoredCommand command = {.cmd = make_cmd(2)};
+    CHECK_EQ(motech_command_store_put(store, 0, 5, &command), MOTECH_OK);
+    CHECK_EQ(motech_command_store_put(store, 0, WRAP, &command), MOTECH_OK);
+    CHECK_EQ(motech_command_store_put(store, 0, 6, &command), MOTECH_ERR_READONLY);
+    motech_command_store_forget(store, 0, 6);
+    CHECK(motech_command_store_find(store, 0, 5) != nullptr);
+    CHECK_EQ(motech_command_store_put(store, 0, 6, &command), MOTECH_OK);
+    motech_command_store_forget(store, 0, 0);
+    CHECK_EQ(motech_command_store_put(store, 0, 0, &command), MOTECH_OK);
+    motech_command_store_destroy(store);
+}
+
 int main(void) {
     test_begin();
     test_store_forget();
+    test_store_forget_far_tick();
     test_bundle_round_trip();
     test_bundle_lowers_count();
     test_bundle_refuses_input();

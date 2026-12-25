@@ -512,6 +512,13 @@ void motech_session_on_query(MoTechSession *session, uint32_t transport,
     (void)api->send_unconnected(api->self, &event->address, payload, sizeof(payload));
 }
 
+/** Tests the counts and flags of an answer, which any machine on the LAN can send. */
+static bool host_in_range(const MoTechHostInfo *host) {
+    return host->max_participants >= 1 && host->max_participants <= MOTECH_PARTICIPANT_MAX &&
+           host->participants <= host->max_participants && host->same_rules <= 1 &&
+           host->needs_passphrase <= 1;
+}
+
 void motech_session_on_answer(MoTechSession *session, const MoTechNetEvent *event) {
     const uint8_t *data = event->data;
     if (!session->client.queried || data == nullptr || event->size != ANSWER_BYTES ||
@@ -527,5 +534,7 @@ void motech_session_on_answer(MoTechSession *session, const MoTechNetEvent *even
     found.host.max_participants = (uint32_t)get_uint(&at, U8_BYTES);
     found.host.same_rules = (uint32_t)get_uint(&at, U8_BYTES);
     found.host.needs_passphrase = (uint32_t)get_uint(&at, U8_BYTES);
-    motech_session_emit(session, &found);
+    if (host_in_range(&found.host)) {
+        motech_session_emit(session, &found);
+    }
 }

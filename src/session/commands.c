@@ -398,12 +398,18 @@ void motech_command_store_forget(MoTechCommandStore *store, MoTechParticipantId 
     if (store == nullptr || participant >= MOTECH_PARTICIPANT_MAX) {
         return;
     }
+    /* The window moves back with the drop, so a far command that left cannot block near ones. */
+    uint64_t newest = 0;
     for (size_t i = 0; i < STORE_TICKS; i++) {
         StoreSlot *slot = &store->slots[participant][i];
         if (slot->used && slot->tick >= from) {
             slot->used = false;
         }
+        if (slot->used && slot->tick > newest) {
+            newest = slot->tick;
+        }
     }
+    store->newest[participant] = newest;
 }
 
 const MoTechStoredCommand *motech_command_store_find(const MoTechCommandStore *store,

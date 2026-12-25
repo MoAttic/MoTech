@@ -1,4 +1,5 @@
 /* The commands, snapshots, view time and log forwards of a running match. */
+#include <math.h>
 #include <string.h>
 
 #include "session_state.h"
@@ -166,6 +167,9 @@ static void mark_sent(MoTechSession *session, uint64_t tick) {
  * ones it has and relays the others when they arrive, so no machine gets an invented command.
  */
 static int host_flush(MoTechSession *session, uint64_t tick) {
+    if (tick == UINT64_MAX) {
+        return MOTECH_ERR_INVALID; /* no next tick could follow it */
+    }
     session->started = true;
     if (tier_predicts(session)) {
         mark_sent(session, tick);
@@ -385,7 +389,9 @@ static int pace_link(MoTechSession *session, uint32_t slot, double now) {
     double most = window > MOTECH_NET_MAX_PACKET_BYTES ? window : MOTECH_NET_MAX_PACKET_BYTES;
     /* A large reliable message delays snapshots by one window at most. */
     link->credit = link->credit < -most ? -most : link->credit;
-    link->credit += (now - link->credit_time) * rate;
+    double elapsed = now - link->credit_time;
+    elapsed = elapsed > 0.0 ? elapsed : 0.0; /* also a link opened while the clock gave no number */
+    link->credit += elapsed * rate;
     link->credit = link->credit > most ? most : link->credit;
     link->credit_time = now;
     if (now < link->loss_time) {
@@ -425,6 +431,9 @@ static int send_snapshot(MoTechSession *session, uint32_t slot, uint64_t tick) {
 /** Paces every ready peer and gives the mask of those that are due. */
 static int due_peers(MoTechSession *session, uint64_t tick, uint32_t *due) {
     double now = session->config.clock(session->config.clock_user);
+    if (!isfinite(now)) {
+        return MOTECH_OK; /* it would poison the credit of every link for good */
+    }
     for (uint32_t slot = 1; slot < MOTECH_SESSION_SLOTS; slot++) {
         const MoTechLink *link = &session->links[slot];
         if (link->state != MOTECH_LINK_READY || link->doomed) {
@@ -442,7 +451,7 @@ static int due_peers(MoTechSession *session, uint64_t tick, uint32_t *due) {
 }
 
 int motech_session_publish(MoTechSession *session, uint64_t tick) {
-    if (session == nullptr || session->config.role != MOTECH_NET_HOST) {
+    if (session == nullptr || session->config.role != MOTECH_NET_HOST || tick == UINT64_MAX) {
         return MOTECH_ERR_INVALID;
     }
     if (!tier_predicts(session)) {
