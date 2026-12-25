@@ -112,6 +112,15 @@ static void test_format_refusals(void) {
     v4.scope = 1;
     CHECK_EQ(motech_net_address_format(&v4, text, sizeof(text)), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_net_address_format(nullptr, text, sizeof(text)), MOTECH_ERR_INVALID);
+
+    /* the longest address there is fits its exact size and not one byte less */
+    static const char longest[] = "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295]:65535";
+    MoTechNetAddress wide;
+    CHECK_EQ(motech_net_address_parse(longest, 1, &wide), MOTECH_OK);
+    char room[sizeof(longest)] = "";
+    CHECK_EQ(motech_net_address_format(&wide, room, sizeof(room) - 1u), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_net_address_format(&wide, room, sizeof(room)), MOTECH_OK);
+    CHECK_STR(room, longest);
 }
 
 static void test_api_check(MoTechNetApi api) {

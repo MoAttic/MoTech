@@ -511,6 +511,17 @@ static void test_hostile_wav(void) {
     put32(wav + 16, 15);
     CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
     CHECK_EQ(motech_audio_wav_load(wav, 0, &pcm), MOTECH_ERR_FORMAT);
+
+    /* a data chunk of odd size may end the file without its pad byte, and half a frame is cut */
+    n = make_wav(wav, 1, 1, 8000, 16, s16, sizeof(s16), false);
+    wav[n] = 0x55;
+    put32(wav + 40, sizeof(s16) + 1u);
+    CHECK_EQ(motech_audio_wav_load(wav, n + 1u, &pcm), MOTECH_OK);
+    CHECK_EQ(pcm.frames, 1u);
+    CHECK_EQ(pcm.samples[0], 1000);
+    motech_pcm_release(&pcm);
+    put32(wav + 40, 1); /* less than one frame */
+    CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
 }
 
 /* Counts beyond any buffer, and finite samples whose sum leaves the float range. */

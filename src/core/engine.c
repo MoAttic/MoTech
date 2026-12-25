@@ -115,7 +115,9 @@ static uint64_t host_tick(const MoTechHost *host) {
 
 static const MoTechPackApi *pack_api(const MoTechHost *host) {
     const MoTechPluginInfo *info = motech_plugin_find(self_of(host)->plugins, MOTECH_PLUGIN_PACK);
-    return info ? (const MoTechPackApi *)info->api : nullptr;
+    /* a table that ends before its last callback is never read, so it serves no pack */
+    bool whole = info && info->api_size >= MOTECH_TABLE_BYTES_THROUGH(MoTechPackApi, release);
+    return whole ? (const MoTechPackApi *)info->api : nullptr;
 }
 
 static int host_pack_exists(const MoTechHost *host, const char *path) {
@@ -169,7 +171,9 @@ static int console_read(void *user, const char *path, char **text) {
         host_pack_free(&e->host, data);
         return MOTECH_ERR_NOMEM;
     }
-    memcpy(copy, data, size);
+    if (size > 0) {
+        memcpy(copy, data, size); /* an empty file may come without a buffer */
+    }
     copy[size] = 0;
     host_pack_free(&e->host, data);
     *text = copy;
@@ -751,6 +755,9 @@ int motech_engine_pump_input(MoTechEngine *e) {
     const MoTechPluginInfo *info = motech_plugin_find(e->plugins, MOTECH_PLUGIN_INPUT);
     if (!info) {
         return 0;
+    }
+    if (info->api_size < MOTECH_TABLE_BYTES_THROUGH(MoTechInputApi, poll)) {
+        return MOTECH_ERR_CONTRACT;
     }
     const MoTechInputApi *api = (const MoTechInputApi *)info->api;
     MoTechInputEvent event;

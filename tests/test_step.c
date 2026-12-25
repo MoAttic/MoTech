@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "matrix.h"
 #include "motech/interp.h"
@@ -101,6 +103,11 @@ static void test_refusals(void) {
     CHECK_EQ(motech_step_clock_add(&clock, (double)NAN), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_step_clock_add(&clock, (double)INFINITY), MOTECH_ERR_INVALID);
     CHECK(clock.elapsed_ns == 0 && clock.rate.ticks == (uint64_t)WEIRD_HZ_LOW);
+    /* a negative zero and the smallest subnormal are times too, and neither makes a tick due */
+    CHECK_EQ(motech_step_clock_add(&clock, -0.0), MOTECH_OK);
+    CHECK_EQ(motech_step_clock_add(&clock, DBL_TRUE_MIN), MOTECH_OK);
+    CHECK(!motech_step_clock_take(&clock));
+    CHECK(clock.elapsed_ns == 0 && motech_step_clock_alpha(&clock) >= 0.0);
     /* a caller that never takes a tick is refused at the end of the range, never wrapped */
     int status = MOTECH_OK;
     for (int i = 0; status == MOTECH_OK && i < 32; i++) {

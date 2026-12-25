@@ -345,6 +345,60 @@ static void test_live_reconfigure(void) {
     CHECK(make(&fake, 5000, 4) == nullptr);
 }
 
+/* A Pack that answers an empty script with no buffer at all. */
+static int empty_read(void *self, const char *path, void **data, size_t *size) {
+    (void)self;
+    (void)path;
+    *data = nullptr;
+    *size = 0;
+    return MOTECH_OK;
+}
+
+/* A table whose api_size ends before a callback is never called through, and an empty file runs. */
+static void test_plugin_seams(void) {
+    Fake fake;
+    memset(&fake, 0, sizeof(fake));
+    MoTechEngine *e = make(&fake, 37, 8);
+    Mod mod;
+    memset(&mod, 0, sizeof(mod));
+    MoTechGameModApi api = mod_api(&mod);
+    CHECK_EQ(reg_mod(e, &api), MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    const MoTechHost *h = motech_engine_host(e);
+
+    MoTechPackApi pack = {nullptr, pack_exists, pack_read, pack_release};
+    MoTechPluginInfo pinfo =
+        plugin_of(MOTECH_PLUGIN_PACK, "short", &pack, offsetof(MoTechPackApi, release));
+    CHECK_EQ(motech_engine_register_plugin(e, &pinfo), MOTECH_OK);
+    void *data = nullptr;
+    size_t size = 0;
+    CHECK_EQ(h->pack_exists(h, "data/x.json"), 0);
+    int read = h->pack_read(h, "data/x.json", &data, &size);
+    CHECK_EQ(read, MOTECH_ERR_NOT_FOUND);
+    if (read == MOTECH_OK) {
+        pack_release(nullptr, data);
+    }
+
+    Feed feed;
+    memset(&feed, 0, sizeof(feed));
+    feed.count = 1;
+    MoTechInputApi input = {&feed, feed_poll};
+    MoTechPluginInfo iinfo =
+        plugin_of(MOTECH_PLUGIN_INPUT, "short", &input, offsetof(MoTechInputApi, poll));
+    CHECK_EQ(motech_engine_register_plugin(e, &iinfo), MOTECH_OK);
+    CHECK_EQ(motech_engine_pump_input(e), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(feed.next, 0);
+
+    CHECK_EQ(motech_plugin_unregister(motech_engine_plugins(e), MOTECH_PLUGIN_PACK), MOTECH_OK);
+    pack.read = empty_read;
+    pinfo = plugin_of(MOTECH_PLUGIN_PACK, "empty", &pack, sizeof(pack));
+    CHECK_EQ(motech_engine_register_plugin(e, &pinfo), MOTECH_OK);
+    fake.log[0] = 0;
+    CHECK_EQ(h->cmd_exec(h, "exec data/empty.cfg"), MOTECH_OK);
+    CHECK_STR(fake.log, "");
+    motech_engine_destroy(e);
+}
+
 /* Notes the number of the last frame that the ring of the engine called a spike. */
 static void note_spike(void *user, const MoTechFrameSample *sample) {
     *(uint64_t *)user = sample->frame + 1;
@@ -400,6 +454,7 @@ int main(void) {
     test_table_refusals();
     test_null_engine();
     test_hostile_clock();
+    test_plugin_seams();
     Fake fake;
     memset(&fake, 0, sizeof(fake));
 
