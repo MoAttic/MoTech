@@ -805,6 +805,63 @@ static void test_numeric_limits(void) {
     CHECK(is_rgb(8, 8, 255, 255, 255, 0));
 }
 
+/* A floor that reaches far behind the eye keeps the part in front of the near plane. */
+static void test_long_floor_near_clip(void) {
+    const float reach = 1.0e7f;
+    MoTechSceneMesh *floor = make_quad(0, -1.0f, 4.0f, true, glow(1, 1, 1));
+    g_verts[0][0].position.z = -reach;
+    g_verts[0][1].position.z = reach;
+    g_verts[0][2].position.z = reach;
+    g_verts[0][3].position.z = -reach;
+    MoTechSceneCamera cam = {{0, 0, 0}, {0, 0, -1}, {0, 1, 0}, 1.5707964f, 0.1f, 100.0f};
+    MoTechSceneEnvironment env = {{0, 0, 0}, {0, 0, 0}};
+    CHECK_EQ(g_api->begin_scene(g_api->self, SIZE, SIZE), MOTECH_OK);
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
+    put(floor, motech_mat4_identity(), nullptr);
+    finish();
+    CHECK(is_rgb(8, 15, 255, 255, 255, 0)); /* the floor at the feet */
+    CHECK(is_rgb(8, 0, 0, 0, 0, 0));        /* the sky */
+}
+
+/* A vector so short that normalizing it gives no unit vector is no direction. */
+static void test_garbled_directions(void) {
+    const float tiny = 3.0e-23f; /* its square rounds to the smallest subnormal */
+    MoTechLight spot = bulb_light(0, 2, 0, 4.0f, 0.0f);
+    spot.type = MOTECH_LIGHT_SPOT;
+    spot.outer_cone = 0.6f;
+    spot.direction = (MoTechVec3){0, -tiny, 0};
+    CHECK(!motech_light_valid(&spot));
+
+    CHECK_EQ(g_api->begin_scene(g_api->self, 1, 1), MOTECH_OK);
+    MoTechSceneCamera cam = top_down(4.0f);
+    cam.forward = (MoTechVec3){0, -tiny, 0};
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_ERR_INVALID);
+    cam = top_down(4.0f);
+    cam.up = (MoTechVec3){0, 0, -tiny};
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_ERR_INVALID);
+    cam = top_down(4.0f);
+    MoTechSceneEnvironment env = {{0, 0, 0}, {0, 0, 0}};
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
+}
+
+/* An area light whose right axis runs along its normal has no rectangle, however it rounds. */
+static void test_area_right_along_normal(void) {
+    MoTechLight panel = bulb_light(0, 2, 0, 4.0f, 0.0f);
+    panel.type = MOTECH_LIGHT_AREA;
+    panel.half_width = 1.0f;
+    panel.half_height = 1.0f;
+    panel.direction = (MoTechVec3){0.1f, 0.2f, 0.3f};
+    for (int i = 1; i <= 16; i++) {
+        panel.right = motech_vec3_scale(panel.direction, (float)i * 0.7f);
+        CHECK(!motech_light_valid(&panel));
+    }
+    panel.right = (MoTechVec3){0.1f, 0.201f, 0.3f}; /* close, but a real angle */
+    CHECK(motech_light_valid(&panel));
+}
+
 static void test_conformance(void) {
     MoTechConformance report;
     motech_conformance_init(&report, nullptr, nullptr);
@@ -1065,6 +1122,9 @@ int main(void) {
     test_translucent();
     test_shadows();
     test_near_clip();
+    test_long_floor_near_clip();
+    test_garbled_directions();
+    test_area_right_along_normal();
     test_limits();
     test_triangle_limit();
     test_weird_sizes();

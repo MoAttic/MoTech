@@ -76,7 +76,8 @@ typedef struct MoTechQuad {
 /**
  * A 9 slice panel. The borders cut the image (src_border, in image pixels) and
  * the destination (dst_border, in world units). Borders that do not fit shrink
- * together, the same rule as motech_ui_nine_slice.
+ * together, the same rule as motech_ui_nine_slice. So a border that is not above
+ * 0, NaN too, counts as 0 and is not refused.
  * @behavior Describes a panel drawn as nine parts around its borders.
  * @invariant The image is required and borders that do not fit shrink together.
  */

@@ -14,8 +14,10 @@ constexpr float MIN_ROUGHNESS = 0.04f;
 constexpr float SHADOW_BIAS = 2.0e-3f;
 constexpr float SHADOW_EPSILON = 1.0e-4f;
 constexpr float MIN_ATTENUATION_DENOM = 1.0e-4f;
-/* The least sine of the angle between forward and up. Rounding noise lies far below it. */
-constexpr float MIN_UP_SINE = 1.0e-5f;
+/* The least sine of the angle between two axes that span a plane. Rounding noise lies below it. */
+constexpr float MIN_AXIS_SINE = 1.0e-5f;
+/* What a normalized vector may be off unit length. A tiny one loses far more to underflow. */
+constexpr float UNIT_SLACK = 1.0e-3f;
 constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
 constexpr uint64_t MAX_PIXELS = MOTECH_RENDER_MAX_PIXELS;
 constexpr size_t RGB_CHANNELS = 3;

@@ -81,6 +81,11 @@ static bool nonneg3(MoTechVec3 v) {
     return finite3(v) && v.x >= 0.0f && v.y >= 0.0f && v.z >= 0.0f;
 }
 
+/** True when normalizing gave a unit vector, not zero and not the garble of an underflow. */
+static bool unit3(MoTechVec3 v) {
+    return fabsf(motech_vec3_length(v) - 1.0f) < UNIT_SLACK;
+}
+
 /** Holds radiance in the float range, so that no blend subtracts infinity. A lost one gives 0. */
 static float held_radiance(float v) {
     return v > 0.0f ? fminf(v, FLT_MAX) : 0.0f;
@@ -121,7 +126,7 @@ bool motech_light_valid(const MoTechLight *l) {
     if (l->type == MOTECH_LIGHT_DIRECTIONAL) {
         /* a direction too long to normalize would be valid but never light anything */
         return motech_vec3_length(l->direction) > MIN_DIRECTION_LENGTH_UNITS &&
-               motech_vec3_length(motech_vec3_normalize(l->direction)) > 0.5f;
+               unit3(motech_vec3_normalize(l->direction));
     }
     if (!attenuation_valid(&l->attenuation)) {
         return false;
@@ -130,7 +135,7 @@ bool motech_light_valid(const MoTechLight *l) {
         return true;
     }
     MoTechVec3 n = motech_vec3_normalize(l->direction);
-    if (!(motech_vec3_length(n) > 0.5f)) {
+    if (!unit3(n)) {
         return false;
     }
     if (l->type == MOTECH_LIGHT_SPOT) {
@@ -139,8 +144,10 @@ bool motech_light_valid(const MoTechLight *l) {
     }
     MoTechVec3 r;
     (void)area_up(l, n, &r);
+    /* along the normal, what is left of `right` is rounding noise that still normalizes */
+    MoTechVec3 across = motech_vec3_cross(n, motech_vec3_normalize(l->right));
     return isfinite(l->half_width) && isfinite(l->half_height) && l->half_width >= 0.0f &&
-           l->half_height >= 0.0f && motech_vec3_length(r) > 0.5f;
+           l->half_height >= 0.0f && motech_vec3_length(across) > MIN_AXIS_SINE && unit3(r);
 }
 
 static float attenuate(const MoTechAttenuation *a, float d) {
@@ -431,8 +438,7 @@ static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
     MoTechVec3 f = motech_vec3_normalize(cam->forward);
     MoTechVec3 r = motech_vec3_normalize(motech_vec3_cross(f, cam->up));
     float up_sine = motech_vec3_length(motech_vec3_cross(f, motech_vec3_normalize(cam->up)));
-    if (!(motech_vec3_length(f) > 0.5f) || !(motech_vec3_length(r) > 0.5f) ||
-        !(up_sine > MIN_UP_SINE)) {
+    if (!unit3(f) || !unit3(r) || !(up_sine > MIN_AXIS_SINE)) {
         return MOTECH_ERR_INVALID;
     }
     s->camera = *cam;
@@ -494,15 +500,21 @@ static void place_triangle(SceneTri *out, const MoTechSceneMesh *mesh, size_t nu
     out->frame = motech_lighting_frame(out->p, out->vertex);
 }
 
-/* Triangles in world space, static map first and instances after it in submission order. */
-static int build_triangles(MoTechSoftScene *s, size_t *count_out) {
+/** The triangles of the scene. It stops past the limit, so that a 32 bit count cannot wrap. */
+static size_t scene_triangles(const MoTechSoftScene *s) {
     size_t count = 0;
     for (uint32_t i = 0; i < s->geometry.mesh_count; i++) {
         count += mesh_triangles(&s->geometry.meshes[i]);
     }
-    for (uint32_t i = 0; i < s->instance_count; i++) {
+    for (uint32_t i = 0; i < s->instance_count && count <= MAX_TRIANGLES; i++) {
         count += mesh_triangles(s->instances[i].mesh);
     }
+    return count;
+}
+
+/* Triangles in world space, static map first and instances after it in submission order. */
+static int build_triangles(MoTechSoftScene *s, size_t *count_out) {
+    size_t count = scene_triangles(s);
     if (count > MAX_TRIANGLES) {
         return MOTECH_ERR_FULL;
     }
@@ -882,7 +894,9 @@ static void draw_triangle(MoTechSoftScene *s, const Projection *pr, size_t tri_c
             poly[n++] = *cur;
         }
         if (in_cur != in_nxt) {
-            poly[n++] = lerp_vertex(cur, nxt, (near_plane - cur->z) / (nxt->z - cur->z));
+            poly[n] = lerp_vertex(cur, nxt, (near_plane - cur->z) / (nxt->z - cur->z));
+            /* rounding along a long edge must not leave the cut at or behind the eye */
+            poly[n++].z = near_plane;
         }
     }
     for (size_t i = 1; i + 1 < n; i++) {
