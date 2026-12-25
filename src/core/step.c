@@ -12,9 +12,13 @@ static uint64_t tick_start(const MoTechStepClock *clock, uint64_t step) {
     return motech_tick_rate_time_ns(clock->rate, step);
 }
 
-/** True when the held time reaches the start of the next tick. */
+/**
+ * True when the held time reaches the start of the next tick. A start past the range of the clock
+ * reads as UINT64_MAX, and such a tick is never due, or the slack would make every later one due.
+ */
 static bool tick_due(const MoTechStepClock *clock) {
-    return clock->elapsed_ns + SLACK_NS >= tick_start(clock, clock->steps + 1);
+    const uint64_t start = tick_start(clock, clock->steps + 1);
+    return start != UINT64_MAX && clock->elapsed_ns + SLACK_NS >= start;
 }
 
 int motech_step_clock_init(MoTechStepClock *clock, MoTechTickRate rate) {

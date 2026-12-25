@@ -102,8 +102,20 @@ static void test_refusals(void) {
     CHECK_EQ(motech_frame_ring_sample(&ring, 0, nullptr), MOTECH_ERR_INVALID);
 }
 
+/* A ring that was never started holds nothing and refuses a frame of any rate. */
+static void test_zeroed_ring(void) {
+    MoTechFrameRing ring = {0};
+    MoTechFrameSample got = {.ticks = 7};
+    CHECK_EQ(motech_frame_ring_push(&ring, 1.0 / WEIRD_HZ_LOW, 1, 0.5), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_frame_ring_push(&ring, 1.0 / WEIRD_HZ_HIGH, 1, 0.5), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_frame_ring_count(&ring), 0u);
+    CHECK_EQ(motech_frame_ring_sample(&ring, 0, &got), MOTECH_ERR_NOT_FOUND);
+    CHECK(ring.frames == 0 && ring.spikes == 0 && got.ticks == 7u);
+}
+
 int main(void) {
     test_begin();
+    test_zeroed_ring();
     check_wrap(1);
     check_wrap((size_t)WEIRD_HZ_LOW);
     check_wrap(ROOM);

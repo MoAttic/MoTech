@@ -109,8 +109,38 @@ static void test_refusals(void) {
     CHECK_EQ(status, MOTECH_ERR_FULL);
 }
 
+/* A tick is due 1 ns before its start and no earlier. */
+static void check_due_edge(double hz) {
+    MoTechStepClock clock;
+    CHECK_EQ(motech_step_clock_init(&clock, per_second(hz)), MOTECH_OK);
+    const uint64_t start = motech_tick_rate_time_ns(per_second(hz), 1);
+    clock.elapsed_ns = start - 2;
+    CHECK(!motech_step_clock_take(&clock));
+    clock.elapsed_ns = start - 1;
+    CHECK(motech_step_clock_take(&clock));
+    CHECK(!motech_step_clock_take(&clock));
+    CHECK_EQ(motech_step_clock_alpha(&clock), 0.0);
+}
+
+/* A tick that starts past the range of the clock is never due, however full the clock is. */
+static void check_end_of_range(double hz) {
+    MoTechStepClock clock;
+    CHECK_EQ(motech_step_clock_init(&clock, per_second(hz)), MOTECH_OK);
+    clock.steps = UINT64_MAX / 2;
+    clock.elapsed_ns = UINT64_MAX - 1;
+    CHECK(!motech_step_clock_take(&clock));
+    CHECK(!motech_step_clock_drop(&clock));
+    CHECK(clock.steps == UINT64_MAX / 2 && clock.elapsed_ns == UINT64_MAX - 1);
+    CHECK_EQ(motech_step_clock_alpha(&clock), 0.0);
+    CHECK_EQ(motech_step_clock_add(&clock, 1.0), MOTECH_ERR_FULL);
+}
+
 int main(void) {
     test_begin();
+    check_due_edge(WEIRD_HZ_LOW);
+    check_due_edge(WEIRD_HZ_HIGH);
+    check_end_of_range(WEIRD_HZ_LOW);
+    check_end_of_range(WEIRD_HZ_HIGH);
     test_weird_rates();
     test_drop_and_retime();
     test_refusals();

@@ -77,8 +77,8 @@ void motech_frame_ring_set_hook(MoTechFrameRing *ring, MoTechFrameSpikeFn fn, vo
  * Records one frame.
  * @behavior Stores the sample over the oldest one once the ring is full. A frame strictly longer
  * than the threshold counts as a spike and reaches the hook.
- * @invariant Returns MOTECH_ERR_INVALID and records nothing on a null ring, seconds that are
- * negative or not finite or an alpha outside 0 to 1.
+ * @invariant Returns MOTECH_ERR_INVALID and records nothing on a null or zeroed ring, seconds
+ * that are negative or not finite or an alpha outside 0 to 1.
  */
 int motech_frame_ring_push(MoTechFrameRing *ring, double seconds, uint32_t ticks, double alpha);
 /**

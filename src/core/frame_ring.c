@@ -31,8 +31,9 @@ void motech_frame_ring_set_hook(MoTechFrameRing *ring, MoTechFrameSpikeFn fn, vo
 }
 
 int motech_frame_ring_push(MoTechFrameRing *ring, double seconds, uint32_t ticks, double alpha) {
-    if (ring == nullptr || !(seconds >= 0.0) || seconds > DBL_MAX || !(alpha >= 0.0) ||
-        alpha > 1.0) {
+    /* a zeroed ring was never started, and its capacity of 0 must not reach the division */
+    if (ring == nullptr || ring->capacity == 0 || !(seconds >= 0.0) || seconds > DBL_MAX ||
+        !(alpha >= 0.0) || alpha > 1.0) {
         return MOTECH_ERR_INVALID;
     }
     const MoTechFrameSample sample = {

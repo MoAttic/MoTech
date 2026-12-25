@@ -44,8 +44,8 @@ typedef struct MoTechStepClock {
 /**
  * Takes the next tick when it is due.
  * @behavior Returns true and counts one tick when the held time reaches its start.
- * @invariant A tick within 1 nanosecond of its start is due, which absorbs float frame times. The
- * clock must not be null.
+ * @invariant A tick within 1 nanosecond of its start is due, which absorbs float frame times. A
+ * tick that starts past the range of the clock is never due. The clock must not be null.
  */
 [[nodiscard]] bool motech_step_clock_take(MoTechStepClock *clock);
 /**

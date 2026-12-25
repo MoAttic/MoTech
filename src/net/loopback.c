@@ -1,5 +1,6 @@
 #include "motech/net.h"
 #include "motech/rng.h"
+#include "window.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,6 @@ constexpr uint32_t LOOP_PEERS_MAX = 256;
 constexpr uint32_t LOOP_WIRE_MAX = 8192;    /* entries in flight on the whole network */
 constexpr uint32_t LOOP_INBOX_MAX = 1024;   /* unreliable payloads waiting on one endpoint */
 constexpr uint32_t LOOP_PENDING_MAX = 8192; /* reliable chunks of one peer not yet polled */
-constexpr uint32_t LOOP_SEEN = 1024;        /* reach of the duplicate filter */
 constexpr uint32_t LOOP_ODDS = 10000;
 constexpr uint32_t LOOP_FAULT_STREAM = 0;
 constexpr uint16_t LOOP_CLIENT_PORT_BASE = 49152;
@@ -81,14 +81,14 @@ typedef struct LoopPeer {
     uint32_t conn;
     uint16_t remote_port;
     bool up;
+    bool stalled;             /* a reliable chunk never passed, so nothing reliable follows it */
     uint64_t deadline_ns;     /* TIMEOUT at this time, 0 for none */
     uint64_t reliable_due_ns; /* due time of the newest reliable entry sent */
     uint32_t pending_chunks;
     uint32_t unreliable_sent;
     uint32_t sequenced_sent;
-    uint32_t unreliable_newest;
     uint32_t sequenced_newest;
-    bool seen[LOOP_SEEN];
+    MoTechNetWindow unreliable;
     uint64_t last_receive_ns;
     uint64_t last_transit_ns;
     double transit_ns; /* smoothed */
@@ -306,7 +306,8 @@ static bool chunk_arrival(LoopEndpoint *from, LoopPeer *peer, size_t size, uint6
 
 /**
  * Sends an entry that arrives once and in order, and owns it from here. When a chunk never passes,
- * the peer is given up after the timeout.
+ * the peer is given up after the timeout. Later entries are dropped, so none overtakes the gap and
+ * none moves that time.
  */
 static int send_reliable(LoopEndpoint *from, LoopPeer *peer, LoopDatagram *datagram) {
     if (datagram == nullptr) {
@@ -317,6 +318,10 @@ static int send_reliable(LoopEndpoint *from, LoopPeer *peer, LoopDatagram *datag
         free(datagram);
         return MOTECH_ERR_FULL;
     }
+    if (peer->stalled) {
+        free(datagram);
+        return MOTECH_OK;
+    }
     address_datagram(from, peer, datagram);
     uint64_t latest = 0;
     size_t left = datagram->size;
@@ -324,6 +329,7 @@ static int send_reliable(LoopEndpoint *from, LoopPeer *peer, LoopDatagram *datag
         size_t take = left < MOTECH_NET_MAX_PAYLOAD_BYTES ? left : MOTECH_NET_MAX_PAYLOAD_BYTES;
         uint64_t after = 0;
         if (!chunk_arrival(from, peer, take, &after)) {
+            peer->stalled = true;
             peer->deadline_ns = later_ns(network->now_ns, timeout_ns(network));
             free(datagram);
             return MOTECH_OK;
@@ -482,30 +488,14 @@ static void accept_join(LoopEndpoint *host, const LoopDatagram *open) {
     }
 }
 
-/** Lets each unreliable number pass once. */
-static bool first_arrival(LoopPeer *peer, uint32_t seq) {
-    if (seq > peer->unreliable_newest) {
-        uint32_t step = seq - peer->unreliable_newest;
-        uint32_t clear = step < LOOP_SEEN ? step : LOOP_SEEN;
-        for (uint32_t i = 0; i < clear; i++) {
-            peer->seen[(seq - i) % LOOP_SEEN] = false;
-        }
-        peer->unreliable_newest = seq;
-    } else if (peer->unreliable_newest - seq >= LOOP_SEEN || peer->seen[seq % LOOP_SEEN]) {
-        return false;
-    }
-    peer->seen[seq % LOOP_SEEN] = true;
-    return true;
-}
-
 /** Delivers a datagram of the unreliable or sequenced channel. */
 static void receive_data(LoopEndpoint *owner, LoopPeer *peer, const LoopDatagram *datagram) {
     bool fresh = false;
     if (datagram->type == MOTECH_NET_SEQUENCED) {
-        fresh = datagram->seq > peer->sequenced_newest;
+        fresh = motech_net_serial_newer(datagram->seq, peer->sequenced_newest);
         peer->sequenced_newest = fresh ? datagram->seq : peer->sequenced_newest;
     } else {
-        fresh = first_arrival(peer, datagram->seq);
+        fresh = motech_net_window_take(&peer->unreliable, datagram->seq);
     }
     if (!fresh) {
         owner->counters.packets_refused++;
