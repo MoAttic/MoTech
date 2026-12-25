@@ -1,6 +1,9 @@
 #include "motech/prompt.h"
 
 #include <limits.h>
+#include <math.h>
+
+#include "motech/seat.h"
 
 #include "check.h"
 #include "weird.h"
@@ -245,6 +248,19 @@ static void test_rates(void) {
     }
 }
 
+/* Covers src/seat/seat.c. A travel exactly one tenth of full travel below the threshold has not
+ * fallen below it, so a held trigger stays down there. */
+static void test_trigger_release_edge(void) {
+    MoTechSeatTuning t = motech_seat_defaults();
+    for (int pct = 11; pct <= MOTECH_SEAT_MAX_TRIGGER; pct++) {
+        t.trigger_threshold = pct;
+        const float edge = (float)(pct - 10) / 100.0f;
+        CHECK(motech_seat_trigger_down(&t, edge, true));
+        CHECK(!motech_seat_trigger_down(&t, nextafterf(edge, 0.0f), true));
+        CHECK(!motech_seat_trigger_down(&t, edge, false));
+    }
+}
+
 int main(void) {
     test_begin();
     test_extremes();
@@ -260,5 +276,6 @@ int main(void) {
     test_glyph_matches_physical();
     test_physical_pads();
     test_generic_numbering();
+    test_trigger_release_edge();
     return test_finish();
 }

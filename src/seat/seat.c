@@ -9,7 +9,7 @@ constexpr int DEAD_FACTORY_RAW = 8000;
 constexpr float AXIS_FULL_RAW = 32767.0f;
 constexpr float PERCENT_FULL = 100.0f;
 constexpr int VERTICAL_RATIO_FACTORY_PERCENT = 100;
-constexpr float HYSTERESIS_TRAVEL = 0.1f;
+constexpr int HYSTERESIS_PERCENT = 10;
 constexpr float DYNAMIC_KNEE = 0.6f;
 constexpr float DYNAMIC_KNEE_VALUE = 0.36f;
 constexpr float DYNAMIC_SLOPE = 1.6f;
@@ -214,7 +214,8 @@ MoTechSeatVec motech_seat_look_scale(const MoTechSeatTuning *t, MoTechSeatVec v)
 
 bool motech_seat_trigger_down(const MoTechSeatTuning *t, float travel, bool was_down) {
     const float press = (float)t->trigger_threshold / PERCENT_FULL;
-    const float release = fmaxf(press - HYSTERESIS_TRAVEL, 0.0f);
+    /* Subtracted in whole percent, so the release edge is the same float a caller gets for it. */
+    const float release = (float)(t->trigger_threshold - HYSTERESIS_PERCENT) / PERCENT_FULL;
     if (was_down) {
         return travel > 0.0f && travel >= release;
     }
