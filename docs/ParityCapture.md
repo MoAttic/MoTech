@@ -44,7 +44,7 @@ The seed fixes chance. A save fixture fixes progress, so badges, statistics, unl
 - A missing, damaged or unreadable fixture stops the run. The harness never falls back to an empty save.
 - A fixture holds invented profiles only and never the save of a real player.
 
-Save data and host config are separate stores. The fixture never holds graphics, audio, window or input settings. `config.cfg` and a `settings.json` of the game never hold progress. Loading a fixture MUST leave the host config unchanged, and a change of the host config MUST leave the save unchanged. The seed stays in the host config or the harness, never in the fixture.
+Save data and host config are separate stores. The fixture never holds graphics, audio, window or input settings. `config.cfg` never holds progress. Loading a fixture MUST leave the host config unchanged, and a change of the host config MUST leave the save unchanged. The seed stays in the host config or the harness, never in the fixture.
 
 ## Frozen baseline
 
