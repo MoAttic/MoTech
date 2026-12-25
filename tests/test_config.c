@@ -97,6 +97,48 @@ static void test_keys(void) {
     CHECK_EQ(name[0], 0);
 }
 
+static void test_modifier_keys(void) {
+    static const struct {
+        const char *name;
+        const char *upper;
+        uint32_t code;
+    } keys[] = {{"lshift", "LSHIFT", 0x130}, {"lctrl", "LCtrl", 0x131}, {"lalt", "LAlt", 0x132},
+                {"rshift", "RShift", 0x133}, {"rctrl", "RCTRL", 0x134}, {"ralt", "RAlt", 0x135}};
+    MoTechInputSource s;
+    char name[16];
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        CHECK_EQ(motech_config_key_parse(keys[i].name, &s), MOTECH_OK);
+        CHECK_EQ(s.device, (uint32_t)MOTECH_DEVICE_KEYBOARD);
+        CHECK_EQ(s.type, (uint32_t)MOTECH_INPUT_BUTTON);
+        CHECK_EQ(s.code, keys[i].code);
+        CHECK(motech_config_key_format(s, name));
+        CHECK_STR(name, keys[i].name);
+        CHECK_EQ(motech_config_key_parse(keys[i].upper, &s), MOTECH_OK);
+        CHECK_EQ(s.code, keys[i].code);
+    }
+
+    static const char *const bad[] = {"shift",   "ctrl",     "alt",   "lshif",
+                                      "lshift1", "lcontrol", "l alt", "ralt "};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK_EQ(motech_config_key_parse(bad[i], &s), MOTECH_ERR_INVALID);
+    }
+
+    MoTechInputSource past = {MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, 0x136};
+    MoTechInputSource mouse = {MOTECH_DEVICE_MOUSE, MOTECH_INPUT_BUTTON, 0x130};
+    CHECK(!motech_config_key_format(past, name));
+    CHECK(!motech_config_key_format(mouse, name));
+
+    /* a modifier bind renders under the name that binds it again */
+    Rig r;
+    rig_open(&r, nullptr);
+    CHECK_EQ(motech_config_bind(r.cfg, "LShift", "+sprint"), MOTECH_OK);
+    char *text = nullptr;
+    CHECK_EQ(motech_config_render(r.cfg, &text), MOTECH_OK);
+    CHECK(text != nullptr && strstr(text, "bind lshift \"+sprint\"") != nullptr);
+    free(text);
+    rig_close(&r);
+}
+
 static void test_commands(void) {
     Rig r;
     rig_open(&r, nullptr);
@@ -625,6 +667,7 @@ static void test_engine_config_failures(const char *scratch) {
 int main(void) {
     test_begin();
     test_keys();
+    test_modifier_keys();
     test_commands();
     test_seta();
     test_render_and_roundtrip(SCRATCH);

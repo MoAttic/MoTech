@@ -13,6 +13,12 @@ constexpr size_t MAX_PATH = 200;
 constexpr size_t MAX_FILE = 1u << 20;
 constexpr uint32_t KEY_UP = 0x111;
 constexpr uint32_t KEY_F1 = 0x121;
+constexpr uint32_t KEY_LSHIFT = 0x130;
+constexpr uint32_t KEY_LCTRL = 0x131;
+constexpr uint32_t KEY_LALT = 0x132;
+constexpr uint32_t KEY_RSHIFT = 0x133;
+constexpr uint32_t KEY_RCTRL = 0x134;
+constexpr uint32_t KEY_RALT = 0x135;
 
 typedef struct Bind {
     MoTechInputSource source;
@@ -34,10 +40,12 @@ struct MoTechConfig {
 static const struct {
     const char *name;
     uint32_t code;
-} named_keys[] = {{"space", 0x20},      {"enter", 13},        {"tab", 9},
-                  {"escape", 27},       {"backspace", 8},     {"delete", 127},
-                  {"semicolon", ';'},   {"quote", '"'},       {"up", KEY_UP},
-                  {"down", KEY_UP + 1}, {"left", KEY_UP + 2}, {"right", KEY_UP + 3}};
+} named_keys[] = {{"space", 0x20},        {"enter", 13},        {"tab", 9},
+                  {"escape", 27},         {"backspace", 8},     {"delete", 127},
+                  {"semicolon", ';'},     {"quote", '"'},       {"up", KEY_UP},
+                  {"down", KEY_UP + 1},   {"left", KEY_UP + 2}, {"right", KEY_UP + 3},
+                  {"lshift", KEY_LSHIFT}, {"lctrl", KEY_LCTRL}, {"lalt", KEY_LALT},
+                  {"rshift", KEY_RSHIFT}, {"rctrl", KEY_RCTRL}, {"ralt", KEY_RALT}};
 
 static bool parse_index(const char *s, uint32_t max, uint32_t *out) {
     if (!s[0] || strlen(s) > 2) {

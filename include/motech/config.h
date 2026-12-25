@@ -33,9 +33,12 @@
  * script. Command paths must be relative and must not contain "..".
  *
  * Key names are lowercase: a single letter, digit or symbol, or space, enter,
- * tab, escape, backspace, delete, up, down, left, right, f1 to f12, semicolon,
- * quote, mouse1 to mouse8 and pad0 to pad31. Keyboard codes are ASCII for the
- * printable keys, which matches the default console toggle code.
+ * tab, escape, backspace, delete, up, down, left, right, f1 to f12, lshift,
+ * lctrl, lalt, rshift, rctrl, ralt, semicolon, quote, mouse1 to mouse8 and pad0
+ * to pad31. Keyboard codes are ASCII for the printable keys, which matches the
+ * default console toggle code. Up, down, left and right are 0x111 to 0x114, f1
+ * to f12 are 0x121 to 0x12c, and lshift, lctrl, lalt, rshift, rctrl and ralt are
+ * 0x130 to 0x135.
  * @behavior Stores archived cvars and key binds and saves or loads them as a console script.
  * @invariant The config does not own the console or the registry, and both outlive it.
  */
