@@ -486,12 +486,11 @@ static void ui_slices_and_safe(MoTechConformance *r) {
 static void ui_anchors(MoTechConformance *r) {
     MoTechUiLayout layout;
     motech_ui_layout_compute(&layout, UI_WIDTH, UI_HEIGHT, UI_SAFE_PERCENT, 0);
-    MoTechRect tl =
-        motech_ui_anchor_rect(&layout, MOTECH_ANCHOR_TOP_LEFT, ANCHOR_WIDTH, ANCHOR_HEIGHT, 0, 0);
+    const MoTechUiBox box = {ANCHOR_WIDTH, ANCHOR_HEIGHT, 0, 0};
+    MoTechRect tl = motech_ui_anchor_rect(&layout, MOTECH_ANCHOR_TOP_LEFT, box);
     const MoTechRect want = {layout.safe.x, layout.safe.y, ANCHOR_WIDTH, ANCHOR_HEIGHT};
     EXPECT(r, rect_is(tl, want));
-    MoTechRect br = motech_ui_anchor_rect(&layout, MOTECH_ANCHOR_BOTTOM_RIGHT, ANCHOR_WIDTH,
-                                          ANCHOR_HEIGHT, 0, 0);
+    MoTechRect br = motech_ui_anchor_rect(&layout, MOTECH_ANCHOR_BOTTOM_RIGHT, box);
     EXPECT(r, near_eq(br.x + br.w, layout.safe.x + layout.safe.w, PIXEL_EPS));
     EXPECT(r, near_eq(br.y + br.h, layout.safe.y + layout.safe.h, PIXEL_EPS));
     motech_ui_layout_compute(&layout, UI_ULTRAWIDE_WIDTH, UI_HEIGHT, UI_SAFE_PERCENT,

@@ -36,6 +36,7 @@ constexpr size_t MIX_BLOCK_FRAMES = 256; /* the mixer sums on the stack in block
 constexpr uint32_t MS_PER_SECOND = 1000;
 constexpr float FULL_SCALE = 1.0f;
 
+/** One playing sound of the mixer with its gains and its place in the source. */
 typedef struct Voice {
     int id; /* 0 when free */
     const MoTechPcm *pcm;
@@ -56,6 +57,7 @@ static const char *const CLASS_CVARS[CLASS_COUNT][2] = {
     {MOTECH_CVAR_S_VOICEVOLUME, "1"},
 };
 
+/** The software mixer: its plugin table, its volume cvars and its voices. */
 struct MoTechSoftMixer {
     MoTechAudioApi api;
     uint32_t rate;
@@ -69,6 +71,7 @@ bool motech_audio_api_complete(const MoTechAudioApi *a) {
     return a && a->play_pcm && a->stop_voice && a->set_gain && a->mix_frames;
 }
 
+/** Turns a gain from 0 to 1 into Q12, holding a value outside the range or not a number. */
 static int64_t to_q12(float v) {
     if (!(v > 0.0f)) {
         return 0;
@@ -79,6 +82,7 @@ static int64_t to_q12(float v) {
     return (int64_t)lroundf(v * (float)UNITY);
 }
 
+/** Returns the playing voice of an id, or nullptr. */
 static Voice *find_voice(MoTechSoftMixer *m, int id) {
     if (id <= 0) {
         return nullptr;
@@ -91,23 +95,36 @@ static Voice *find_voice(MoTechSoftMixer *m, int id) {
     return nullptr;
 }
 
-static int sm_play_pcm(void *self, const MoTechPlayDesc *d) {
-    MoTechSoftMixer *m = (MoTechSoftMixer *)self;
-    if (!m || !d || !d->pcm || !d->pcm->samples || d->pcm->frames == 0 ||
-        d->pcm->frames >= MAX_FRAMES || (d->pcm->channels != 1 && d->pcm->channels != 2) ||
-        d->pcm->sample_rate == 0 || d->pcm->sample_rate > MAX_SOURCE_RATE_HZ ||
-        d->audio_class > MOTECH_AUDIO_VOICE || !isfinite(d->gain) || !isfinite(d->pan)) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (m->next_id == INT_MAX) {
-        return MOTECH_ERR_FULL;
-    }
-    Voice *v = nullptr;
-    for (size_t i = 0; i < MOTECH_AUDIO_MAX_VOICES && !v; i++) {
+/** True when the mixer can play the sound as it stands. */
+static bool pcm_playable(const MoTechPcm *p) {
+    return p && p->samples && p->frames != 0 && p->frames < MAX_FRAMES &&
+           (p->channels == 1 || p->channels == 2) && p->sample_rate != 0 &&
+           p->sample_rate <= MAX_SOURCE_RATE_HZ;
+}
+
+/** True when every field of a play request is in range. */
+static bool play_valid(const MoTechPlayDesc *d) {
+    return d && pcm_playable(d->pcm) && d->audio_class <= MOTECH_AUDIO_VOICE && isfinite(d->gain) &&
+           isfinite(d->pan);
+}
+
+/** Returns a voice that plays nothing, or nullptr. */
+static Voice *free_voice(MoTechSoftMixer *m) {
+    for (size_t i = 0; i < MOTECH_AUDIO_MAX_VOICES; i++) {
         if (m->voices[i].id == 0) {
-            v = &m->voices[i];
+            return &m->voices[i];
         }
     }
+    return nullptr;
+}
+
+/** Starts a sound on a free voice and returns its id. */
+static int sm_play_pcm(void *self, const MoTechPlayDesc *d) {
+    MoTechSoftMixer *m = (MoTechSoftMixer *)self;
+    if (!m || !play_valid(d)) {
+        return MOTECH_ERR_INVALID;
+    }
+    Voice *v = m->next_id == INT_MAX ? nullptr : free_voice(m);
     if (!v) {
         return MOTECH_ERR_FULL;
     }
@@ -124,6 +141,7 @@ static int sm_play_pcm(void *self, const MoTechPlayDesc *d) {
     return v->id;
 }
 
+/** Frees the voice of an id at once. */
 static int sm_stop_voice(void *self, int voice) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
     Voice *v = m ? find_voice(m, voice) : nullptr;
@@ -134,6 +152,7 @@ static int sm_stop_voice(void *self, int voice) {
     return MOTECH_OK;
 }
 
+/** Changes the gain of a playing voice. */
 static int sm_set_gain(void *self, int voice, float gain) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
     if (!isfinite(gain)) {
@@ -147,6 +166,7 @@ static int sm_set_gain(void *self, int voice, float gain) {
     return MOTECH_OK;
 }
 
+/** Holds a mixed sample in the 16 bit range. */
 static int16_t clip16(int32_t v) {
     return (int16_t)(v > INT16_MAX ? INT16_MAX : (v < INT16_MIN ? INT16_MIN : v));
 }
@@ -188,6 +208,7 @@ static int64_t volume_gain(const MoTechCvar *cvar) {
     return cvar ? to_q12(cvar->value) : UNITY;
 }
 
+/** Writes the next stereo frames of every playing voice. */
 static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
     if (!m || frames > (size_t)INT_MAX || (frames > 0 && !out)) {
@@ -398,12 +419,66 @@ int motech_audio_dry_fade_apply(MoTechAudioDryFade *fade, float *block, size_t f
     return (int)frames;
 }
 
+/** Reads a 16 bit little endian number. */
 static uint32_t le16(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << BYTE_BITS);
 }
 
+/** Reads a 32 bit little endian number. */
 static uint32_t le32(const uint8_t *p) {
     return le16(p) | (le16(p + 2) << HALF_WORD_BITS);
+}
+
+/** The sample layout that the format chunk of a WAVE file names. */
+typedef struct WavFormat {
+    uint32_t channels;
+    uint32_t rate;
+    uint32_t bits; /* 0 until a format chunk was read */
+} WavFormat;
+
+/** Reads a format chunk and accepts 8 or 16 bit PCM in mono or stereo. */
+static int wav_format(const uint8_t *body, uint32_t len, WavFormat *fmt) {
+    if (len < FMT_MIN_BYTES || le16(body) != 1) {
+        return MOTECH_ERR_FORMAT;
+    }
+    uint32_t channels = le16(body + 2);
+    uint32_t rate = le32(body + FMT_RATE_OFFSET_BYTES);
+    uint32_t bits = le16(body + FMT_DEPTH_OFFSET_BYTES);
+    if ((channels != 1 && channels != 2) || (bits != PCM8_DEPTH_BITS && bits != PCM16_DEPTH_BITS) ||
+        rate == 0) {
+        return MOTECH_ERR_FORMAT;
+    }
+    *fmt = (WavFormat){channels, rate, bits};
+    return MOTECH_OK;
+}
+
+/** Decodes a data chunk into 16 bit samples that the caller releases. */
+static int wav_samples(const uint8_t *body, uint32_t len, const WavFormat *fmt, MoTechPcm *out) {
+    if (fmt->bits == 0) {
+        return MOTECH_ERR_FORMAT;
+    }
+    size_t width = (size_t)(fmt->bits / BYTE_BITS) * fmt->channels;
+    size_t frames = len / width;
+    if (frames == 0 || frames >= MAX_FRAMES) {
+        return MOTECH_ERR_FORMAT;
+    }
+    size_t count = frames * fmt->channels;
+    int16_t *samples = (int16_t *)malloc(count * sizeof(int16_t));
+    if (!samples) {
+        return MOTECH_ERR_NOMEM;
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (fmt->bits == PCM16_DEPTH_BITS) {
+            samples[i] = (int16_t)(uint16_t)le16(body + i * 2u);
+        } else {
+            samples[i] = (int16_t)(((int)body[i] - PCM8_SILENCE_LEVEL) * PCM8_TO_PCM16_RATIO);
+        }
+    }
+    out->samples = samples;
+    out->frames = frames;
+    out->channels = fmt->channels;
+    out->sample_rate = fmt->rate;
+    return MOTECH_OK;
 }
 
 int motech_audio_wav_load(const void *data, size_t size, MoTechPcm *out) {
@@ -417,8 +492,7 @@ int motech_audio_wav_load(const void *data, size_t size, MoTechPcm *out) {
         return MOTECH_ERR_FORMAT;
     }
     size_t pos = RIFF_HEADER_BYTES;
-    bool have_fmt = false;
-    uint32_t channels = 0, rate = 0, bits = 0;
+    WavFormat fmt = {0};
     while (pos + CHUNK_HEADER_BYTES <= size) {
         uint32_t len = le32(b + pos + CHUNK_LENGTH_OFFSET_BYTES);
         const uint8_t *body = b + pos + CHUNK_HEADER_BYTES;
@@ -426,45 +500,12 @@ int motech_audio_wav_load(const void *data, size_t size, MoTechPcm *out) {
         if (len > room) {
             return MOTECH_ERR_FORMAT;
         }
-        if (memcmp(b + pos, "fmt ", RIFF_ID_BYTES) == 0) {
-            if (len < FMT_MIN_BYTES || le16(body) != 1) {
-                return MOTECH_ERR_FORMAT;
-            }
-            channels = le16(body + 2);
-            rate = le32(body + FMT_RATE_OFFSET_BYTES);
-            bits = le16(body + FMT_DEPTH_OFFSET_BYTES);
-            if ((channels != 1 && channels != 2) ||
-                (bits != PCM8_DEPTH_BITS && bits != PCM16_DEPTH_BITS) || rate == 0) {
-                return MOTECH_ERR_FORMAT;
-            }
-            have_fmt = true;
-        } else if (memcmp(b + pos, "data", RIFF_ID_BYTES) == 0) {
-            if (!have_fmt) {
-                return MOTECH_ERR_FORMAT;
-            }
-            size_t width = (size_t)(bits / BYTE_BITS) * channels;
-            size_t frames = len / width;
-            if (frames == 0 || frames >= MAX_FRAMES) {
-                return MOTECH_ERR_FORMAT;
-            }
-            size_t count = frames * channels;
-            int16_t *samples = (int16_t *)malloc(count * sizeof(int16_t));
-            if (!samples) {
-                return MOTECH_ERR_NOMEM;
-            }
-            for (size_t i = 0; i < count; i++) {
-                if (bits == PCM16_DEPTH_BITS) {
-                    samples[i] = (int16_t)(uint16_t)le16(body + i * 2u);
-                } else {
-                    samples[i] =
-                        (int16_t)(((int)body[i] - PCM8_SILENCE_LEVEL) * PCM8_TO_PCM16_RATIO);
-                }
-            }
-            out->samples = samples;
-            out->frames = frames;
-            out->channels = channels;
-            out->sample_rate = rate;
-            return MOTECH_OK;
+        if (memcmp(b + pos, "data", RIFF_ID_BYTES) == 0) {
+            return wav_samples(body, len, &fmt, out);
+        }
+        if (memcmp(b + pos, "fmt ", RIFF_ID_BYTES) == 0 &&
+            wav_format(body, len, &fmt) != MOTECH_OK) {
+            return MOTECH_ERR_FORMAT;
         }
         pos += CHUNK_HEADER_BYTES + (size_t)len + (len & 1u);
     }

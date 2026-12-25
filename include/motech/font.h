@@ -48,6 +48,16 @@ typedef struct MoTechFontQuad {
 } MoTechFontQuad;
 
 /**
+ * Where and how large a string is laid out.
+ * @behavior Holds the pixel size, the x of the pen and the y of the baseline.
+ * @invariant The values are checked by the call that reads them.
+ */
+typedef struct MoTechFontPen {
+    float size;
+    float x, baseline_y;
+} MoTechFontPen;
+
+/**
  * Reads the atlas.
  * @behavior Returns the single channel 8 bit pixels, MOTECH_FONT_ATLAS_W by MOTECH_FONT_ATLAS_H,
  * row by row.
@@ -111,15 +121,15 @@ typedef struct MoTechFontQuad {
 
 /**
  * Lays out a string.
- * @behavior Writes one quad per glyph with ink for the string with the pen starting at x on the
- * baseline y.
+ * @behavior Writes one quad per glyph with ink for the string with the pen starting at pen.x on
+ * the baseline pen.baseline_y.
  * @invariant On success and on MOTECH_ERR_FULL, which means cap is too small, count receives the
  * quads needed, and FULL writes no quad. out may be null when cap is 0. Returns
  * MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126. Returns MOTECH_ERR_INVALID for a null
  * text or count, a null out with a cap, a size that is not valid, an origin that is not finite, or
  * a corner or an advance beyond the float range. Both write nothing.
  */
-[[nodiscard]] int motech_font_layout(const char *text, float size, float x, float baseline_y,
-                                     MoTechFontQuad *out, size_t cap, size_t *count);
+[[nodiscard]] int motech_font_layout(const char *text, MoTechFontPen pen, MoTechFontQuad *out,
+                                     size_t cap, size_t *count);
 
 #endif

@@ -47,7 +47,8 @@ static void check_hud(float w, float h) {
     CHECK(on_screen(layout.center, w, h));
     for (int anchor = MOTECH_ANCHOR_TOP_LEFT; anchor <= MOTECH_ANCHOR_CENTER; anchor++) {
         float side = unit * 0.2f;
-        MoTechRect r = motech_ui_anchor_rect(&layout, (MoTechAnchor)anchor, side, side, 0, 0);
+        MoTechRect r =
+            motech_ui_anchor_rect(&layout, (MoTechAnchor)anchor, (MoTechUiBox){side, side, 0, 0});
         CHECK(on_screen(r, w, h));
     }
     MoTechViewportRect fit = {0};

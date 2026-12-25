@@ -159,7 +159,7 @@ static void test_kerning_and_measure(void) {
 static void test_layout(void) {
     MoTechFontQuad q[8];
     size_t n = 99;
-    CHECK_EQ(motech_font_layout("A B", 20.0f, 100.0f, 50.0f, q, 8, &n), MOTECH_OK);
+    CHECK_EQ(motech_font_layout("A B", (MoTechFontPen){20.0f, 100.0f, 50.0f}, q, 8, &n), MOTECH_OK);
     CHECK_EQ(n, 2); /* the space has no quad */
 
     /* at the baked size the quad is the atlas rectangle at the pen plus the offset */
@@ -181,7 +181,7 @@ static void test_layout(void) {
     /* double the size doubles every length and keeps the texture corners */
     MoTechFontQuad q2[8];
     size_t n2 = 0;
-    CHECK_EQ(motech_font_layout("A B", 40.0f, 0.0f, 0.0f, q2, 8, &n2), MOTECH_OK);
+    CHECK_EQ(motech_font_layout("A B", (MoTechFontPen){40.0f, 0.0f, 0.0f}, q2, 8, &n2), MOTECH_OK);
     CHECK_EQ(n2, 2);
     CHECK_NEAR(q2[1].x1 - q2[1].x0, 2.0f * (q[1].x1 - q[1].x0), 1e-3);
     CHECK_NEAR(q2[1].u0, q[1].u0, 1e-6);
@@ -190,25 +190,27 @@ static void test_layout(void) {
     float w = 0;
     CHECK_EQ(motech_font_measure("AV", 20.0f, &w), MOTECH_OK);
     MoTechFontQuad av[2];
-    CHECK_EQ(motech_font_layout("AV", 20.0f, 0.0f, 0.0f, av, 2, &n), MOTECH_OK);
+    CHECK_EQ(motech_font_layout("AV", (MoTechFontPen){20.0f, 0.0f, 0.0f}, av, 2, &n), MOTECH_OK);
     MoTechFontGlyph v = glyph('V');
     CHECK_NEAR(av[1].x0, glyph('A').advance * 0.02 - 124.0 * 0.02 + v.xoff, 1e-3);
     CHECK(w > 0.0f);
 
     /* count only call and capacity failure write nothing */
-    CHECK_EQ(motech_font_layout("A B", 20.0f, 0.0f, 0.0f, nullptr, 0, &n), MOTECH_ERR_FULL);
+    const MoTechFontPen at = {20.0f, 0.0f, 0.0f};
+    CHECK_EQ(motech_font_layout("A B", at, nullptr, 0, &n), MOTECH_ERR_FULL);
     CHECK_EQ(n, 2);
     MoTechFontQuad one[1] = {{0}};
-    CHECK_EQ(motech_font_layout("A B", 20.0f, 0.0f, 0.0f, one, 1, &n), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_font_layout("A B", at, one, 1, &n), MOTECH_ERR_FULL);
     CHECK_EQ(n, 2);
     CHECK_NEAR(one[0].x1, 0.0, 0.0);
-    CHECK_EQ(motech_font_layout("   ", 20.0f, 0.0f, 0.0f, nullptr, 0, &n), MOTECH_OK);
+    CHECK_EQ(motech_font_layout("   ", at, nullptr, 0, &n), MOTECH_OK);
     CHECK_EQ(n, 0);
 
-    CHECK_EQ(motech_font_layout("A\nB", 20.0f, 0.0f, 0.0f, q, 8, &n), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(motech_font_layout(nullptr, 20.0f, 0.0f, 0.0f, q, 8, &n), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_font_layout("A", -1.0f, 0.0f, 0.0f, q, 8, &n), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_font_layout("A", 20.0f, 0.0f, 0.0f, nullptr, 1, &n), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_layout("A\nB", at, q, 8, &n), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_font_layout(nullptr, at, q, 8, &n), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_layout("A", (MoTechFontPen){-1.0f, 0.0f, 0.0f}, q, 8, &n),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_layout("A", at, nullptr, 1, &n), MOTECH_ERR_INVALID);
 }
 
 /* Text sizes of every kind: every length scales by size / baked size, with no stored answers. */
@@ -262,7 +264,7 @@ static void test_weird_sizes(void) {
         size_t n = 0;
         float x = (float)(weird_fraction(i + 200) * 20000.0);
         float y = (float)(weird_fraction(i + 300) * 10984.0);
-        CHECK_EQ(motech_font_layout(text, size, x, y, q, 40, &n), MOTECH_OK);
+        CHECK_EQ(motech_font_layout(text, (MoTechFontPen){size, x, y}, q, 40, &n), MOTECH_OK);
         CHECK(n > 20);
         MoTechFontGlyph first = glyph('H');
         double px = (double)size / (double)MOTECH_FONT_BAKE_PX;
@@ -283,15 +285,20 @@ static void test_overflow(void) {
     MoTechFontQuad q[2] = {{0}};
     size_t n = 37;
     for (size_t i = 0; i < sizeof(lost) / sizeof(lost[0]); i++) {
-        CHECK_EQ(motech_font_layout("AV", 984.0f, lost[i], 0, q, 2, &n), MOTECH_ERR_INVALID);
-        CHECK_EQ(motech_font_layout("AV", 984.0f, 0, lost[i], q, 2, &n), MOTECH_ERR_INVALID);
-        CHECK_EQ(motech_font_layout("", 37.0f, lost[i], 0, q, 2, &n), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("AV", (MoTechFontPen){984.0f, lost[i], 0}, q, 2, &n),
+                 MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("AV", (MoTechFontPen){984.0f, 0, lost[i]}, q, 2, &n),
+                 MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("", (MoTechFontPen){37.0f, lost[i], 0}, q, 2, &n),
+                 MOTECH_ERR_INVALID);
     }
     float w = -1.0f;
     CHECK_EQ(motech_font_measure("WWWW", FLT_MAX, &w), MOTECH_ERR_INVALID);
     CHECK_EQ(w, -1.0f);
-    CHECK_EQ(motech_font_layout("WW", FLT_MAX, 0, 0, q, 2, &n), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_font_layout("A", 1.0e38f, FLT_MAX, 0, q, 2, &n), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_layout("WW", (MoTechFontPen){FLT_MAX, 0, 0}, q, 2, &n),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_layout("A", (MoTechFontPen){1.0e38f, FLT_MAX, 0}, q, 2, &n),
+             MOTECH_ERR_INVALID);
     CHECK_EQ(n, 37u);
     CHECK_EQ(q[0].x1, 0.0f);
 }
@@ -304,7 +311,8 @@ static void test_hostile_sizes(void) {
         size_t n = 37;
         CHECK_EQ(motech_font_measure("AV", bad[i], &out), MOTECH_ERR_INVALID);
         CHECK_EQ(motech_font_kerning('A', 'V', bad[i], &out), MOTECH_ERR_INVALID);
-        CHECK_EQ(motech_font_layout("AV", bad[i], 0, 0, nullptr, 0, &n), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("AV", (MoTechFontPen){bad[i], 0, 0}, nullptr, 0, &n),
+                 MOTECH_ERR_INVALID);
         CHECK_EQ(out, -1.0f);
         CHECK_EQ(n, 37u);
         CHECK_EQ(motech_font_ascent(bad[i]), 0.0f);
@@ -324,7 +332,8 @@ static void test_subnormal_sizes(void) {
         size_t n = 37;
         CHECK_EQ(motech_font_measure("AV", bad[i], &out), MOTECH_ERR_INVALID);
         CHECK_EQ(motech_font_kerning('A', 'V', bad[i], &out), MOTECH_ERR_INVALID);
-        CHECK_EQ(motech_font_layout("AV", bad[i], 0, 0, nullptr, 0, &n), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("AV", (MoTechFontPen){bad[i], 0, 0}, nullptr, 0, &n),
+                 MOTECH_ERR_INVALID);
         CHECK_EQ(out, -1.0f);
         CHECK_EQ(n, 37u);
         CHECK_EQ(motech_font_ascent(bad[i]), 0.0f);

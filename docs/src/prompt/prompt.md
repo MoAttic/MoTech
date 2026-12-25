@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](controller_types.md) | [Up](../../Home.md) | [Next](../render/lighting.md)
+[Prev](controller_types.md) | [Up](../../Home.md) | [Next](../render/light.md)
 
 # prompt
 

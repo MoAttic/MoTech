@@ -168,13 +168,13 @@ int motech_font_measure(const char *text, float size, float *width) {
     return MOTECH_OK;
 }
 
-int motech_font_layout(const char *text, float size, float x, float baseline_y, MoTechFontQuad *out,
-                       size_t cap, size_t *count) {
-    if (text == nullptr || count == nullptr || !size_ok(size) || (out == nullptr && cap != 0) ||
-        !isfinite(x) || !isfinite(baseline_y)) {
+int motech_font_layout(const char *text, MoTechFontPen pen, MoTechFontQuad *out, size_t cap,
+                       size_t *count) {
+    if (text == nullptr || count == nullptr || !size_ok(pen.size) || (out == nullptr && cap != 0) ||
+        !isfinite(pen.x) || !isfinite(pen.baseline_y)) {
         return MOTECH_ERR_INVALID;
     }
-    Line line = {.size = size, .x = x, .y = baseline_y, .placed = true};
+    Line line = {.size = pen.size, .x = pen.x, .y = pen.baseline_y, .placed = true};
     int rc = walk(text, &line);
     if (rc != MOTECH_OK) {
         return rc;

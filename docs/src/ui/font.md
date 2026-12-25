@@ -13,6 +13,7 @@ Built in default font: a prebaked single channel signed distance field atlas of 
 
 - `MoTechFontGlyph`: Holds the atlas rectangle x, y, w, h in pixels and the advance in em units of MOTECH_FONT_UNITS_PER_EM. The offset xoff, yoff places the rectangle from the pen on the baseline in baked pixels (y grows down).
 - `MoTechFontQuad`: Holds the screen corners x0, y0, x1, y1 and the atlas texture corners u0, v0, u1, v1.
+- `MoTechFontPen`: Holds the pixel size, the x of the pen and the y of the baseline.
 
 ## Functions
 
@@ -24,7 +25,7 @@ Built in default font: a prebaked single channel signed distance field atlas of 
 - `motech_font_line_height`: Returns the distance between two baselines at the pixel size.
 - `motech_font_sdf_range`: Returns the number of screen pixels from the glyph edge to the end of the field at the pixel size.
 - `motech_font_measure`: Stores the advance width of the NUL terminated string at the pixel size, kerning included.
-- `motech_font_layout`: Writes one quad per glyph with ink for the string with the pen starting at x on the baseline y.
+- `motech_font_layout`: Writes one quad per glyph with ink for the string with the pen starting at pen.x on the baseline pen.baseline_y.
 
 ---
 

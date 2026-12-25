@@ -25,6 +25,8 @@ constexpr size_t RATE_TEXT_BYTES = 48;
 constexpr unsigned SEED_WORD_BITS = 32;
 constexpr size_t SEED_LOG_BYTES = 48;
 
+constexpr double SECONDS_PER_NANOSECOND = 1e-9;
+
 /** Reads the monotonic clock, which a change of the wall clock never moves. */
 static double system_clock(void *user) {
     (void)user;
@@ -32,7 +34,7 @@ static double system_clock(void *user) {
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
         abort(); /* the header promises a monotonic clock, so no other one stands in */
     }
-    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+    return (double)ts.tv_sec + (double)ts.tv_nsec * SECONDS_PER_NANOSECOND;
 }
 
 /** Folds the time of one clock into 64 bits. */
@@ -52,6 +54,7 @@ static uint64_t system_entropy(void *user) {
     return (high << SEED_WORD_BITS) | low;
 }
 
+/** Writes one log line to standard error, the sink of an engine without its own. */
 static void stderr_log(void *user, int level, const char *message) {
     static const char *const names[] = {"debug", "info", "warn", "error"};
     (void)user;
@@ -61,10 +64,12 @@ static void stderr_log(void *user, int level, const char *message) {
     (void)fprintf(stderr, "[%s] %s\n", names[level], message);
 }
 
+/** The engine behind a host table. */
 static MoTechEngine *self_of(const MoTechHost *host) {
     return (MoTechEngine *)host->engine;
 }
 
+/** Sends a plugin message to the console and the log sink. */
 static void host_log(const MoTechHost *host, int level, const char *message) {
     MoTechEngine *e = self_of(host);
     const char *text = message ? message : "";
@@ -72,15 +77,18 @@ static void host_log(const MoTechHost *host, int level, const char *message) {
     e->cfg.log(e->cfg.log_user, level, text);
 }
 
+/** Registers a cvar for a plugin. */
 static const MoTechCvar *host_cvar_register(const MoTechHost *host, const char *name,
                                             const char *def, uint32_t flags) {
     return motech_cvar_register(self_of(host)->cvars, name, def, flags);
 }
 
+/** Sets a cvar for a plugin. */
 static int host_cvar_set(const MoTechHost *host, const char *name, const char *value) {
     return motech_cvar_set(self_of(host)->cvars, name, value);
 }
 
+/** Registers a console command for a plugin. */
 static int host_cmd_register(const MoTechHost *host, const char *name, MoTechCmdFn fn, void *user,
                              const char *help) {
     return motech_console_register(self_of(host)->console, name, fn, user, help);
@@ -94,6 +102,7 @@ static int host_cmd_register_simulation(const MoTechHost *host, const char *name
     return rc == MOTECH_OK ? motech_console_mark_simulation(console, name) : rc;
 }
 
+/** Runs a console line for a plugin. */
 static int host_cmd_exec(const MoTechHost *host, const char *line) {
     return motech_console_exec(self_of(host)->console, line);
 }
@@ -113,6 +122,7 @@ static uint64_t host_tick(const MoTechHost *host) {
     return self_of(host)->ticks;
 }
 
+/** The table of the registered Pack plugin, or nullptr. */
 static const MoTechPackApi *pack_api(const MoTechHost *host) {
     const MoTechPluginInfo *info = motech_plugin_find(self_of(host)->plugins, MOTECH_PLUGIN_PACK);
     /* a table that ends before its last callback is never read, so it serves no pack */
@@ -120,11 +130,13 @@ static const MoTechPackApi *pack_api(const MoTechHost *host) {
     return whole ? (const MoTechPackApi *)info->api : nullptr;
 }
 
+/** True when the Pack plugin holds the path. */
 static int host_pack_exists(const MoTechHost *host, const char *path) {
     const MoTechPackApi *api = pack_api(host);
     return api && api->exists ? api->exists(api->self, path) : 0;
 }
 
+/** Reads a file through the Pack plugin. */
 static int host_pack_read(const MoTechHost *host, const char *path, void **data, size_t *size) {
     const MoTechPackApi *api = pack_api(host);
     if (!api || !api->read) {
@@ -133,6 +145,7 @@ static int host_pack_read(const MoTechHost *host, const char *path, void **data,
     return api->read(api->self, path, data, size);
 }
 
+/** Gives a read file back to the Pack plugin. */
 static void host_pack_free(const MoTechHost *host, void *data) {
     const MoTechPackApi *api = pack_api(host);
     if (api && api->release) {
@@ -140,20 +153,23 @@ static void host_pack_free(const MoTechHost *host, void *data) {
     }
 }
 
+/** Finds the registered plugin of a kind. */
 static const MoTechPluginInfo *host_query_plugin(const MoTechHost *host, uint32_t kind) {
     return motech_plugin_find(self_of(host)->plugins, kind);
 }
 
+/** The fixed rate of the simulation. */
 static MoTechTickRate host_tick_rate(const MoTechHost *host) {
     return self_of(host)->cfg.tick_rate;
 }
 
+/** Sends console output to the log sink. */
 static void console_to_log(void *user, const char *text) {
     MoTechEngine *e = (MoTechEngine *)user;
     e->cfg.log(e->cfg.log_user, MOTECH_LOG_INFO, text);
 }
 
-/* Console exec reads scripts through the Pack plugin. */
+/** Reads a console script through the Pack plugin. */
 static int console_read(void *user, const char *path, char **text) {
     MoTechEngine *e = (MoTechEngine *)user;
     void *data = nullptr;
@@ -371,7 +387,7 @@ static bool config_acceptable(const MoTechEngineConfig *config) {
            (rate_unset(config->tick_rate) || motech_tick_rate_valid(config->tick_rate));
 }
 
-/* Every zero or nullptr field of the config selects its documented default. */
+/** Every zero or nullptr field of the config selects its documented default. */
 static void apply_defaults(MoTechEngine *e) {
     if (rate_unset(e->cfg.tick_rate)) {
         e->cfg.tick_rate = (MoTechTickRate){DEFAULT_TICKS, MOTECH_NS_PER_SECOND};
@@ -502,6 +518,7 @@ int motech_engine_register_plugin(MoTechEngine *e, const MoTechPluginInfo *info)
     return e ? motech_plugin_register(e->plugins, info) : MOTECH_ERR_INVALID;
 }
 
+/** Keeps and logs why a call failed and returns its status. */
 static int refuse(MoTechEngine *e, int status, const char *what) {
     motech_text_message(e->error, sizeof(e->error), "%s: %s", motech_status_name(status), what);
     e->cfg.log(e->cfg.log_user, MOTECH_LOG_ERROR, e->error);
@@ -513,7 +530,7 @@ static bool tick_services_complete(const MoTechHost *h) {
     return h->tick_rate && h->cmd_register_simulation && h->tick && h->emit;
 }
 
-/* Every host service a plugin may call must be wired. */
+/** Every host service a plugin may call must be wired. */
 static bool host_complete(const MoTechHost *h) {
     return h->table.abi_version == MOTECH_ABI_VERSION && h->table.struct_size == sizeof(*h) &&
            h->engine && h->log && h->cvar_register && h->cvar_set && h->cmd_register &&

@@ -110,6 +110,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [controller_types](src/prompt/controller_types.md): prompt, 4 functions, 6 types
   - [prompt](src/prompt/prompt.md): prompt, 6 functions, 3 types
 - render
+  - [light](src/render/light.md): render, 0 functions, 0 types
   - [lighting](src/render/lighting.md): render, 0 functions, 0 types
   - [material](src/render/material.md): render, 2 functions, 6 types
   - [render](src/render/render.md): render, 6 functions, 10 types
@@ -134,10 +135,10 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - touch
   - [touch](src/touch/touch.md): touch, 3 functions, 7 types
 - ui
-  - [font](src/ui/font.md): ui, 9 functions, 2 types
+  - [font](src/ui/font.md): ui, 9 functions, 3 types
   - [font_data](src/ui/font_data.md): ui, 0 functions, 0 types
   - [rom_screen](src/ui/rom_screen.md): ui, 6 functions, 6 types
-  - [ui](src/ui/ui.md): ui, 24 functions, 11 types
+  - [ui](src/ui/ui.md): ui, 24 functions, 12 types
   - [ui_region](src/ui/ui_region.md): ui, 4 functions, 5 types
   - [ui_screen](src/ui/ui_screen.md): ui, 6 functions, 4 types
 - viewport

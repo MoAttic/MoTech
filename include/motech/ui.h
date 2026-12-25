@@ -83,13 +83,23 @@ void motech_ui_layout_compute(MoTechUiLayout *layout, float width, float height,
                               float max_aspect);
 
 /**
+ * The size of one anchored element and how far it stands from its anchor.
+ * @behavior Holds the width, the height and the two offsets.
+ * @invariant The values are used as they stand.
+ */
+typedef struct MoTechUiBox {
+    float w, h;
+    float off_x, off_y;
+} MoTechUiBox;
+
+/**
  * Places an element. Offsets move the element inward from its corner. For the center they move
  * right and down.
- * @behavior Returns the rectangle of an element of size w by h at the anchor.
+ * @behavior Returns the rectangle of an element of the box size at the anchor.
  * @invariant The offsets move inward from the corner. An unknown anchor places it at 0, 0.
  */
-MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anchor, float w,
-                                 float h, float off_x, float off_y);
+MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anchor,
+                                 MoTechUiBox box);
 
 /**
  * Transition helpers take any delta time. A dt or a rate that is not above 0

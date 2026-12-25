@@ -110,6 +110,7 @@
     * [controller_types](src/prompt/controller_types.md)
     * [prompt](src/prompt/prompt.md)
   * render
+    * [light](src/render/light.md)
     * [lighting](src/render/lighting.md)
     * [material](src/render/material.md)
     * [render](src/render/render.md)

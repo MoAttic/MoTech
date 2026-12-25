@@ -94,8 +94,9 @@ void motech_ui_layout_compute(MoTechUiLayout *layout, float width, float height,
     }
 }
 
-MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anchor, float w,
-                                 float h, float off_x, float off_y) {
+MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anchor,
+                                 MoTechUiBox box) {
+    const float w = box.w, h = box.h, off_x = box.off_x, off_y = box.off_y;
     const MoTechRect *s = &layout->safe;
     MoTechRect r = {0.0f, 0.0f, w, h};
     switch (anchor) {

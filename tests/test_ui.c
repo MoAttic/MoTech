@@ -73,15 +73,15 @@ static void test_layout(void) {
 
     /* corners follow the safe zone with inward offsets */
     motech_ui_layout_compute(&l, 1000, 500, 10, 0);
-    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_LEFT, 50, 20, 5, 6), 105, 56, 50, 20);
-    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_RIGHT, 50, 20, 5, 6), 845, 56, 50, 20);
-    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_LEFT, 50, 20, 5, 6), 105, 424, 50,
-               20);
-    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_RIGHT, 50, 20, 5, 6), 845, 424, 50,
-               20);
-    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, 100, 40, 0, 0), 450, 230, 100, 40);
-    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, 100, 40, 10, -10), 460, 220, 100,
-               40);
+    const MoTechUiBox corner = {50, 20, 5, 6};
+    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_LEFT, corner), 105, 56, 50, 20);
+    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_RIGHT, corner), 845, 56, 50, 20);
+    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_LEFT, corner), 105, 424, 50, 20);
+    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_RIGHT, corner), 845, 424, 50, 20);
+    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, (MoTechUiBox){100, 40, 0, 0}), 450,
+               230, 100, 40);
+    check_rect(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, (MoTechUiBox){100, 40, 10, -10}),
+               460, 220, 100, 40);
 
     /* ultrawide 21:9 with a 16:9 center column: corners stay wide, the center stays narrow */
     float aspect = 16.0f / 9.0f;
@@ -89,9 +89,10 @@ static void test_layout(void) {
     CHECK_NEAR(l.center.h, 1440, 1e-3);
     CHECK_NEAR(l.center.w, 1440 * aspect, 1e-2);
     CHECK_NEAR(l.center.x + l.center.w * 0.5f, 1720, 1e-2);
-    MoTechRect tr = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_RIGHT, 100, 50, 0, 0);
+    MoTechRect tr =
+        motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_RIGHT, (MoTechUiBox){100, 50, 0, 0});
     CHECK_NEAR(tr.x + tr.w, 3440, 1e-3);
-    MoTechRect c = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, 200, 100, 0, 0);
+    MoTechRect c = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, (MoTechUiBox){200, 100, 0, 0});
     CHECK_NEAR(c.x + c.w * 0.5f, 1720, 1e-2);
 
     /* a narrow screen is not widened by the limit */
@@ -205,9 +206,10 @@ static void check_weird_layout(float w, float h) {
         /* every anchor keeps a box of an arbitrary size inside the safe rect */
         float bw = (float)(weird_fraction(n + 61) * wd(l.safe.w) * 0.5);
         float bh = (float)(weird_fraction(n + 71) * wd(l.safe.h) * 0.5);
-        MoTechRect tl = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_LEFT, bw, bh, 0, 0);
-        MoTechRect br = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_RIGHT, bw, bh, 0, 0);
-        MoTechRect c = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, bw, bh, 0, 0);
+        const MoTechUiBox box = {bw, bh, 0, 0};
+        MoTechRect tl = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_LEFT, box);
+        MoTechRect br = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_RIGHT, box);
+        MoTechRect c = motech_ui_anchor_rect(&l, MOTECH_ANCHOR_CENTER, box);
         CHECK_REL(tl.x, l.safe.x, 3e-5);
         CHECK_REL(wd(br.x) + wd(br.w), wd(l.safe.x) + wd(l.safe.w), 3e-5);
         CHECK_REL(wd(br.y) + wd(br.h), wd(l.safe.y) + wd(l.safe.h), 3e-5);
@@ -474,10 +476,11 @@ static void test_anchor_offsets(void) {
         float bh = h * 0.25f;
         float ox = w * 0.125f;
         float oy = h * 0.125f;
-        check_rect_rel(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_RIGHT, bw, bh, ox, oy),
-                       wd(w) * 0.625, wd(h) * 0.125, wd(bw), wd(bh));
-        check_rect_rel(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_LEFT, bw, bh, ox, oy),
-                       wd(w) * 0.125, wd(h) * 0.625, wd(bw), wd(bh));
+        const MoTechUiBox box = {bw, bh, ox, oy};
+        check_rect_rel(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_RIGHT, box), wd(w) * 0.625,
+                       wd(h) * 0.125, wd(bw), wd(bh));
+        check_rect_rel(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_LEFT, box), wd(w) * 0.125,
+                       wd(h) * 0.625, wd(bw), wd(bh));
     }
 }
 
@@ -496,7 +499,8 @@ static void test_adversarial_font(void) {
     CHECK_EQ(motech_font_measure("a", NAN, &out), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_font_kerning('A', 'V', INFINITY, &out), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_font_kerning(UINT32_MAX, 'V', 12, &out), MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(motech_font_layout("a", 12, 0, 0, nullptr, 1, &count), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_layout("a", (MoTechFontPen){12, 0, 0}, nullptr, 1, &count),
+             MOTECH_ERR_INVALID);
     CHECK_EQ(out, 3.0f);
 }
 

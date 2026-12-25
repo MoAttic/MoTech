@@ -8,6 +8,7 @@
 #include "lighting.h"
 #include "surface.h"
 #include "scene_const.h"
+#include "scene_math.h"
 
 /* Vectors and matrices. */
 
@@ -65,22 +66,6 @@ MoTechVec3 motech_mat4_direction(const MoTechMat4 *m, MoTechVec3 d) {
                         c[CELL_ZX] * d.x + c[CELL_ZY] * d.y + c[CELL_ZZ] * d.z};
 }
 
-static float clampf(float v, float lo, float hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
-static float maxf(float a, float b) {
-    return a > b ? a : b;
-}
-
-static bool finite3(MoTechVec3 v) {
-    return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
-}
-
-static bool nonneg3(MoTechVec3 v) {
-    return finite3(v) && v.x >= 0.0f && v.y >= 0.0f && v.z >= 0.0f;
-}
-
 /** Holds radiance in the float range, so that no blend subtracts infinity. A lost one gives 0. */
 static float held_radiance(float v) {
     return v > 0.0f ? fminf(v, FLT_MAX) : 0.0f;
@@ -91,180 +76,9 @@ static MoTechVec3 held_radiance3(MoTechVec3 v) {
     return (MoTechVec3){held_radiance(v.x), held_radiance(v.y), held_radiance(v.z)};
 }
 
-/* Lights. */
-
-MoTechAttenuation motech_attenuation_inverse_square(float range) {
-    return (MoTechAttenuation){0.0f, 0.0f, 1.0f, range};
-}
-
-static bool attenuation_valid(const MoTechAttenuation *a) {
-    return isfinite(a->constant) && isfinite(a->linear) && isfinite(a->quadratic) &&
-           isfinite(a->range) && a->constant >= 0.0f && a->linear >= 0.0f && a->quadratic >= 0.0f &&
-           a->range >= 0.0f && (a->constant + a->linear + a->quadratic) > 0.0f;
-}
-
-/* The rectangle's up axis, perpendicular to both the normal and `right`. */
-static MoTechVec3 area_up(const MoTechLight *l, MoTechVec3 normal, MoTechVec3 *right) {
-    MoTechVec3 r =
-        motech_vec3_sub(l->right, motech_vec3_scale(normal, motech_vec3_dot(l->right, normal)));
-    *right = motech_vec3_normalize(r);
-    return motech_vec3_cross(normal, *right);
-}
-
-bool motech_light_valid(const MoTechLight *l) {
-    if (!l || (int)l->type < MOTECH_LIGHT_DIRECTIONAL || (int)l->type > MOTECH_LIGHT_AREA ||
-        !nonneg3(l->color) || !isfinite(l->intensity) || l->intensity < 0.0f ||
-        !finite3(l->position) || !finite3(l->direction) || !finite3(l->right) ||
-        !finite3(motech_vec3_scale(l->color, l->intensity))) {
-        return false;
-    }
-    if (l->type == MOTECH_LIGHT_DIRECTIONAL) {
-        /* a direction too long to normalize would be valid but never light anything */
-        return motech_vec3_length(l->direction) > MIN_DIRECTION_LENGTH_UNITS &&
-               motech_vec3_length(motech_vec3_normalize(l->direction)) > 0.5f;
-    }
-    if (!attenuation_valid(&l->attenuation)) {
-        return false;
-    }
-    if (l->type == MOTECH_LIGHT_POINT) {
-        return true;
-    }
-    MoTechVec3 n = motech_vec3_normalize(l->direction);
-    if (!(motech_vec3_length(n) > 0.5f)) {
-        return false;
-    }
-    if (l->type == MOTECH_LIGHT_SPOT) {
-        return isfinite(l->inner_cone) && isfinite(l->outer_cone) && l->inner_cone >= 0.0f &&
-               l->inner_cone <= l->outer_cone && l->outer_cone <= PI_F * 0.5f;
-    }
-    MoTechVec3 r;
-    (void)area_up(l, n, &r);
-    /* along the normal, what is left of `right` is rounding noise that still normalizes */
-    MoTechVec3 across = motech_vec3_cross(n, motech_vec3_normalize(l->right));
-    return isfinite(l->half_width) && isfinite(l->half_height) && l->half_width >= 0.0f &&
-           l->half_height >= 0.0f && motech_vec3_length(across) > MIN_AXIS_SINE &&
-           motech_vec3_length(r) > 0.5f;
-}
-
-static float attenuate(const MoTechAttenuation *a, float d) {
-    float denom = maxf(a->constant + a->linear * d + a->quadratic * d * d, MIN_ATTENUATION_DENOM);
-    float att = 1.0f / denom;
-    if (a->range > 0.0f) {
-        if (d >= a->range) {
-            return 0.0f;
-        }
-        float x = d / a->range;
-        float x2 = x * x;
-        float window = 1.0f - x2 * x2;
-        att *= window * window;
-    }
-    return att;
-}
-
-bool motech_light_sample(const MoTechLight *l, MoTechVec3 point, MoTechLightSample *out) {
-    if (!l || !out || (l->flags & MOTECH_LIGHT_DISABLED) != 0) {
-        return false;
-    }
-    MoTechVec3 base = motech_vec3_scale(l->color, l->intensity);
-    if (l->type == MOTECH_LIGHT_DIRECTIONAL) {
-        MoTechVec3 to = motech_vec3_scale(motech_vec3_normalize(l->direction), -1.0f);
-        if (!(motech_vec3_length(to) > 0.5f)) {
-            return false;
-        }
-        *out = (MoTechLightSample){to, FAR_DISTANCE, base};
-        return true;
-    }
-    MoTechVec3 source = l->position;
-    MoTechVec3 axis = motech_vec3_normalize(l->direction);
-    float scale = 1.0f;
-    if (l->type == MOTECH_LIGHT_AREA) {
-        MoTechVec3 right;
-        MoTechVec3 up = area_up(l, axis, &right);
-        MoTechVec3 rel = motech_vec3_sub(point, l->position);
-        if (!(motech_vec3_dot(rel, axis) > 0.0f)) {
-            return false; /* behind the emitting side */
-        }
-        float a = clampf(motech_vec3_dot(rel, right), -l->half_width, l->half_width);
-        float b = clampf(motech_vec3_dot(rel, up), -l->half_height, l->half_height);
-        source = motech_vec3_add(
-            l->position, motech_vec3_add(motech_vec3_scale(right, a), motech_vec3_scale(up, b)));
-    }
-    MoTechVec3 delta = motech_vec3_sub(source, point);
-    float dist = motech_vec3_length(delta);
-    if (!isfinite(dist) || !(dist > MIN_LIGHT_DISTANCE_UNITS)) {
-        return false;
-    }
-    MoTechVec3 to = motech_vec3_scale(delta, 1.0f / dist);
-    float emitted = -motech_vec3_dot(axis, to); /* cosine from the light axis */
-    if (l->type == MOTECH_LIGHT_SPOT) {
-        float outer = cosf(l->outer_cone);
-        float inner = cosf(l->inner_cone);
-        if (!(emitted > outer)) {
-            return false;
-        }
-        float t = inner - outer > MIN_CONE_SPAN_COSINE
-                      ? clampf((emitted - outer) / (inner - outer), 0.0f, 1.0f)
-                      : 1.0f;
-        scale = t * t * (SMOOTHSTEP_SLOPE_RATIO - 2.0f * t);
-    } else if (l->type == MOTECH_LIGHT_AREA) {
-        scale = clampf(emitted, 0.0f, 1.0f);
-    }
-    float att = attenuate(&l->attenuation, dist) * scale;
-    if (!(att > 0.0f)) {
-        return false;
-    }
-    *out = (MoTechLightSample){to, dist, motech_vec3_scale(base, att)};
-    return true;
-}
-
-/* PBR. */
-
-static float geometry_schlick(float x, float k) {
-    return x / (x * (1.0f - k) + k);
-}
-
-MoTechVec3 motech_pbr_shade(const MoTechMaterial *m, MoTechVec3 n, MoTechVec3 v,
-                            const MoTechLightSample *s) {
-    MoTechVec3 zero = {0.0f, 0.0f, 0.0f};
-    if (!m || !s) {
-        return zero;
-    }
-    float ndl = motech_vec3_dot(n, s->to_light);
-    if (!(ndl > 0.0f)) {
-        return zero;
-    }
-    MoTechVec3 h = motech_vec3_normalize(motech_vec3_add(v, s->to_light));
-    if (!(motech_vec3_length(h) > 0.5f)) {
-        h = n;
-    }
-    float ndv = maxf(motech_vec3_dot(n, v), MIN_VIEW_COSINE);
-    float ndh = maxf(motech_vec3_dot(n, h), 0.0f);
-    float vdh = maxf(motech_vec3_dot(v, h), 0.0f);
-    float rough = maxf(m->roughness, MIN_ROUGHNESS);
-    float a = rough * rough;
-    float a2 = a * a;
-    float denom = ndh * ndh * (a2 - 1.0f) + 1.0f;
-    float dist = a2 / (PI_F * denom * denom);
-    float k = (rough + 1.0f) * (rough + 1.0f) * SCHLICK_K_RATIO;
-    float geo = geometry_schlick(ndl, k) * geometry_schlick(ndv, k);
-    float fw = 1.0f - vdh;
-    float fw2 = fw * fw;
-    float fresnel_weight = fw2 * fw2 * fw;
-    float lin[RGB_CHANNELS];
-    const float base[RGB_CHANNELS] = {m->base_color.x, m->base_color.y, m->base_color.z};
-    const float rad[RGB_CHANNELS] = {s->radiance.x, s->radiance.y, s->radiance.z};
-    for (size_t i = 0; i < RGB_CHANNELS; i++) {
-        float f0 = DIELECTRIC_REFLECTANCE_RATIO * (1.0f - m->metallic) + base[i] * m->metallic;
-        float f = f0 + (1.0f - f0) * fresnel_weight;
-        float spec = dist * geo * f / (SPECULAR_DENOM_RATIO * ndv * ndl);
-        float diffuse = (1.0f - f) * (1.0f - m->metallic) * base[i] / PI_F;
-        lin[i] = maxf((diffuse + spec) * rad[i] * ndl, 0.0f);
-    }
-    return (MoTechVec3){lin[0], lin[1], lin[2]};
-}
-
 /* Scene state. */
 
+/** One triangle of the scene in world space with what it needs to be shaded. */
 typedef struct SceneTri {
     MoTechVec3 p[CORNERS];
     MoTechVec3 n[CORNERS];
@@ -274,6 +88,7 @@ typedef struct SceneTri {
     MoTechTangentFrame frame;  /* for the normal map */
 } SceneTri;
 
+/** The software scene renderer: its buffers, its triangles and what was submitted. */
 struct MoTechSoftScene {
     MoTechSceneApi api;
     MoTechSrgbTable srgb;
@@ -300,6 +115,7 @@ struct MoTechSoftScene {
     MoTechSceneInstance instances[MOTECH_SCENE_MAX_INSTANCES];
 };
 
+/** The triangles of a mesh, indexed or not. */
 static size_t mesh_triangles(const MoTechSceneMesh *mesh) {
     return (mesh->indices ? mesh->index_count : mesh->vertex_count) / CORNERS;
 }
@@ -312,6 +128,7 @@ static bool vertex_valid(const MoTechSceneVertex *v) {
            nonneg3(rgb) && alpha >= 0.0f && alpha <= 1.0f;
 }
 
+/** True when the material, the indices and every vertex of a mesh can be drawn. */
 static bool mesh_valid(const MoTechSceneMesh *mesh) {
     if (!mesh || (mesh->vertex_count > 0 && !mesh->vertices) ||
         !motech_material_valid(&mesh->material)) {
@@ -336,6 +153,7 @@ static bool mesh_valid(const MoTechSceneMesh *mesh) {
     return true;
 }
 
+/** Takes the static geometry of the frames that follow, or drops it. */
 static int ss_set_geometry(void *self, const MoTechSceneGeometry *geo) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
     if (!s || s->in_scene) {
@@ -384,6 +202,7 @@ static int ss_set_lighting(void *self, uint32_t toggles) {
     return MOTECH_OK;
 }
 
+/** Opens a frame of the size and grows the buffers to it. */
 static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
     if (!s || s->in_scene || width == 0 || height == 0 || width > MAX_DIMENSION ||
@@ -423,19 +242,26 @@ static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
     return MOTECH_OK;
 }
 
-static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
-    MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || !s->in_scene || !cam || !finite3(cam->position) || !finite3(cam->forward) ||
-        !finite3(cam->up) || !isfinite(cam->fov_y) || !(cam->fov_y > 0.0f) ||
-        !(cam->fov_y < PI_F) || !isfinite(cam->near_plane) || !(cam->near_plane > 0.0f) ||
-        !isfinite(cam->far_plane) || !(cam->far_plane > cam->near_plane)) {
-        return MOTECH_ERR_INVALID;
-    }
+/** True when the camera is finite and its field of view and planes are in order. */
+static bool camera_values_valid(const MoTechSceneCamera *cam) {
+    return finite3(cam->position) && finite3(cam->forward) && finite3(cam->up) &&
+           isfinite(cam->fov_y) && cam->fov_y > 0.0f && cam->fov_y < PI_F &&
+           isfinite(cam->near_plane) && cam->near_plane > 0.0f && isfinite(cam->far_plane) &&
+           cam->far_plane > cam->near_plane;
+}
+
+/** True when the forward and up directions span a view. */
+static bool camera_basis_valid(const MoTechSceneCamera *cam) {
     MoTechVec3 f = motech_vec3_normalize(cam->forward);
     MoTechVec3 r = motech_vec3_normalize(motech_vec3_cross(f, cam->up));
     float up_sine = motech_vec3_length(motech_vec3_cross(f, motech_vec3_normalize(cam->up)));
-    if (!(motech_vec3_length(f) > 0.5f) || !(motech_vec3_length(r) > 0.5f) ||
-        !(up_sine > MIN_AXIS_SINE)) {
+    return motech_vec3_length(f) > 0.5f && motech_vec3_length(r) > 0.5f && up_sine > MIN_AXIS_SINE;
+}
+
+/** Sets the camera of the open frame. */
+static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || !s->in_scene || !cam || !camera_values_valid(cam) || !camera_basis_valid(cam)) {
         return MOTECH_ERR_INVALID;
     }
     s->camera = *cam;
@@ -443,6 +269,7 @@ static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
     return MOTECH_OK;
 }
 
+/** Sets the ambient light and the background of the open frame. */
 static int ss_set_environment(void *self, const MoTechSceneEnvironment *env) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
     if (!s || !s->in_scene || !env || !nonneg3(env->ambient) || !nonneg3(env->background)) {
@@ -453,6 +280,7 @@ static int ss_set_environment(void *self, const MoTechSceneEnvironment *env) {
     return MOTECH_OK;
 }
 
+/** Adds a light to the open frame. */
 static int ss_submit_light(void *self, const MoTechLight *light) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
     if (!s || !s->in_scene || !motech_light_valid(light)) {
@@ -465,6 +293,7 @@ static int ss_submit_light(void *self, const MoTechLight *light) {
     return MOTECH_OK;
 }
 
+/** Adds a mesh with its transform to the open frame. */
 static int ss_submit_instance(void *self, const MoTechSceneInstance *inst) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
     if (!s || !s->in_scene || !inst || !mesh_valid(inst->mesh) ||
@@ -509,7 +338,27 @@ static size_t scene_triangles(const MoTechSoftScene *s) {
     return count;
 }
 
-/* Triangles in world space, static map first and instances after it in submission order. */
+/** Places mesh `m` of the frame, static meshes first, and returns the triangles it wrote. */
+static size_t place_mesh(const MoTechSoftScene *s, uint32_t m, SceneTri *out) {
+    bool is_instance = m >= s->geometry.mesh_count;
+    const MoTechSceneInstance *inst =
+        is_instance ? &s->instances[m - s->geometry.mesh_count] : nullptr;
+    const MoTechSceneMesh *mesh = is_instance ? inst->mesh : &s->geometry.meshes[m];
+    const MoTechMaterial *mat =
+        inst && inst->material_override ? inst->material_override : &mesh->material;
+    MoTechMat4 identity = motech_mat4_identity();
+    const MoTechMat4 *xf = inst ? &inst->transform : &identity;
+    const MoTechVec3 *baked =
+        !is_instance && s->bake.mesh_count > 0 ? s->bake.mesh_light[m] : nullptr;
+    size_t tri_count = mesh_triangles(mesh);
+    for (size_t t = 0; t < tri_count; t++) {
+        place_triangle(&out[t], mesh, t, xf, baked);
+        out[t].material = mat;
+    }
+    return tri_count;
+}
+
+/** Puts the triangles in world space, static map first and instances in submission order. */
 static int build_triangles(MoTechSoftScene *s, size_t *count_out) {
     size_t count = scene_triangles(s);
     if (count > MAX_TRIANGLES) {
@@ -526,22 +375,7 @@ static int build_triangles(MoTechSoftScene *s, size_t *count_out) {
     size_t at = 0;
     uint32_t total = s->geometry.mesh_count + s->instance_count;
     for (uint32_t m = 0; m < total; m++) {
-        bool is_instance = m >= s->geometry.mesh_count;
-        const MoTechSceneInstance *inst =
-            is_instance ? &s->instances[m - s->geometry.mesh_count] : nullptr;
-        const MoTechSceneMesh *mesh = is_instance ? inst->mesh : &s->geometry.meshes[m];
-        const MoTechMaterial *mat =
-            inst && inst->material_override ? inst->material_override : &mesh->material;
-        MoTechMat4 identity = motech_mat4_identity();
-        const MoTechMat4 *xf = inst ? &inst->transform : &identity;
-        const MoTechVec3 *baked =
-            !is_instance && s->bake.mesh_count > 0 ? s->bake.mesh_light[m] : nullptr;
-        size_t tri_count = mesh_triangles(mesh);
-        for (size_t t = 0; t < tri_count; t++) {
-            SceneTri *out = &s->tris[at++];
-            place_triangle(out, mesh, t, xf, baked);
-            out->material = mat;
-        }
+        at += place_mesh(s, m, s->tris + at);
     }
     *count_out = at;
     return MOTECH_OK;
@@ -580,36 +414,48 @@ static float opacity_at(const MoTechSrgbTable *srgb, const SceneTri *t, float u,
     return motech_surface_color(t->material, srgb, &point).opacity;
 }
 
-/* Fraction of the light that reaches `origin` along `dir` for `dist`, from 0 to 1. */
+/** Where a ray meets a triangle: the distance and the weights of corners 1 and 2. */
+typedef struct RayHit {
+    float distance, u, v;
+} RayHit;
+
+/** Finds where the line of a ray crosses a triangle, false when it misses. */
+static bool ray_hit(const SceneTri *t, MoTechVec3 origin, MoTechVec3 dir, RayHit *out) {
+    MoTechVec3 e1 = motech_vec3_sub(t->p[1], t->p[0]);
+    MoTechVec3 e2 = motech_vec3_sub(t->p[2], t->p[0]);
+    MoTechVec3 pv = motech_vec3_cross(dir, e2);
+    float det = motech_vec3_dot(e1, pv);
+    if (fabsf(det) < MIN_DETERMINANT_UNITS3) {
+        return false;
+    }
+    float inv = 1.0f / det;
+    MoTechVec3 tv = motech_vec3_sub(origin, t->p[0]);
+    float u = motech_vec3_dot(tv, pv) * inv;
+    if (u < 0.0f || u > 1.0f) {
+        return false;
+    }
+    MoTechVec3 qv = motech_vec3_cross(tv, e1);
+    float v = motech_vec3_dot(dir, qv) * inv;
+    if (v < 0.0f || u + v > 1.0f) {
+        return false;
+    }
+    *out = (RayHit){motech_vec3_dot(e2, qv) * inv, u, v};
+    return true;
+}
+
+/** The fraction of the light that reaches `origin` along `dir` for `dist`, from 0 to 1. */
 static float shadow_transmittance(const MoTechSoftScene *s, size_t count, MoTechVec3 origin,
                                   MoTechVec3 dir, float dist) {
     float visible = 1.0f;
     for (size_t i = 0; i < count; i++) {
         const SceneTri *t = &s->tris[i];
-        if ((t->material->flags & MOTECH_SURFACE_CAST_SHADOW) == 0) {
+        RayHit hit;
+        if ((t->material->flags & MOTECH_SURFACE_CAST_SHADOW) == 0 ||
+            !ray_hit(t, origin, dir, &hit)) {
             continue;
         }
-        MoTechVec3 e1 = motech_vec3_sub(t->p[1], t->p[0]);
-        MoTechVec3 e2 = motech_vec3_sub(t->p[2], t->p[0]);
-        MoTechVec3 pv = motech_vec3_cross(dir, e2);
-        float det = motech_vec3_dot(e1, pv);
-        if (fabsf(det) < MIN_DETERMINANT_UNITS3) {
-            continue;
-        }
-        float inv = 1.0f / det;
-        MoTechVec3 tv = motech_vec3_sub(origin, t->p[0]);
-        float u = motech_vec3_dot(tv, pv) * inv;
-        if (u < 0.0f || u > 1.0f) {
-            continue;
-        }
-        MoTechVec3 qv = motech_vec3_cross(tv, e1);
-        float v = motech_vec3_dot(dir, qv) * inv;
-        if (v < 0.0f || u + v > 1.0f) {
-            continue;
-        }
-        float hit = motech_vec3_dot(e2, qv) * inv;
-        if (hit > SHADOW_EPSILON && hit < dist - SHADOW_EPSILON) {
-            visible *= 1.0f - opacity_at(&s->srgb, t, u, v);
+        if (hit.distance > SHADOW_EPSILON && hit.distance < dist - SHADOW_EPSILON) {
+            visible *= 1.0f - opacity_at(&s->srgb, t, hit.u, hit.v);
             if (visible <= MIN_VISIBLE_RATIO) {
                 return 0.0f;
             }
@@ -627,6 +473,7 @@ typedef struct ShadePoint {
     MoTechVec3 baked;
 } ShadePoint;
 
+/** The radiance of a point: its own glow, the ambient and baked reach and every light. */
 static MoTechVec3 shade_point(const MoTechSoftScene *s, size_t tri_count, const MoTechMaterial *mat,
                               const ShadePoint *at) {
     MoTechVec3 p = at->position;
@@ -661,7 +508,7 @@ static MoTechVec3 shade_point(const MoTechSoftScene *s, size_t tri_count, const 
     return out;
 }
 
-/* A vertex in camera space with the attributes the shader needs. */
+/** A vertex in camera space with the attributes the shader needs. */
 typedef struct CamVertex {
     float x, y, z; /* z is the distance along the view direction */
     MoTechVec3 world;
@@ -670,12 +517,14 @@ typedef struct CamVertex {
     MoTechSurfacePoint surface;
 } CamVertex;
 
+/** How a frame maps camera space onto its pixels. */
 typedef struct Projection {
     MoTechVec3 eye, right, up, forward;
     float scale_x, scale_y; /* pixels per unit of x / z and y / z */
     float half_w, half_h;
 } Projection;
 
+/** The vertex the share t of the way from a to b. */
 static CamVertex lerp_vertex(const CamVertex *a, const CamVertex *b, float t) {
     CamVertex r;
     r.x = a->x + (b->x - a->x) * t;
@@ -691,6 +540,7 @@ static CamVertex lerp_vertex(const CamVertex *a, const CamVertex *b, float t) {
     return r;
 }
 
+/** A point on the screen in pixels. */
 typedef struct ScreenPoint {
     float x, y;
 } ScreenPoint;
@@ -700,7 +550,7 @@ static float edge_directed(ScreenPoint a, ScreenPoint b, float px, float py) {
     return (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
 }
 
-/*
+/**
  * The edge function is always evaluated from the lower endpoint to the higher one, then negated
  * for the other direction. Two triangles that share an edge walk it in opposite directions, so
  * they now read exactly opposite values at every pixel: no pixel on the edge is lost to rounding
@@ -711,6 +561,7 @@ static float edge_fn(ScreenPoint a, ScreenPoint b, float px, float py) {
     return forward ? edge_directed(a, b, px, py) : -edge_directed(b, a, px, py);
 }
 
+/** Blends one vector attribute of the corners with perspective correct weights. */
 static MoTechVec3 attr3(const MoTechVec3 a[CORNERS], const CamVertex *v, const float w[CORNERS],
                         float z) {
     MoTechVec3 sum = {0.0f, 0.0f, 0.0f};
@@ -741,9 +592,18 @@ static MoTechVec3 bump_normal(const MoTechSoftScene *s, const Patch *patch, MoTe
     return motech_lighting_bump(&patch->tri->frame, n, map);
 }
 
+/** One covered pixel of a patch: its corner weights, its depth and its surface point. */
+typedef struct Fragment {
+    const float *weight; /* three of them */
+    float z;
+    const MoTechSurfacePoint *point;
+} Fragment;
+
 /** The light a point of a patch sends to the eye. */
-static MoTechVec3 light_patch(const MoTechSoftScene *s, const Patch *patch, const float w[CORNERS],
-                              float z, const MoTechSurfacePoint *point, MoTechVec3 color) {
+static MoTechVec3 light_patch(const MoTechSoftScene *s, const Patch *patch,
+                              const Fragment *fragment, MoTechVec3 color) {
+    const float *w = fragment->weight;
+    float z = fragment->z;
     if ((patch->material->flags & MOTECH_SURFACE_UNLIT) != 0) {
         return color;
     }
@@ -760,7 +620,7 @@ static MoTechVec3 light_patch(const MoTechSoftScene *s, const Patch *patch, cons
     if (!(motech_vec3_length(at.normal) > 0.5f)) {
         at.normal = patch->face;
     }
-    at.bumped = bump_normal(s, patch, at.normal, point);
+    at.bumped = bump_normal(s, patch, at.normal, fragment->point);
     at.view = motech_vec3_normalize(motech_vec3_sub(patch->projection->eye, at.position));
     MoTechMaterial surface = *patch->material;
     surface.base_color = color;
@@ -778,7 +638,8 @@ static void draw_pixel(MoTechSoftScene *s, const Patch *patch, const float w[COR
     if (!(surface.opacity > 0.0f)) {
         return;
     }
-    MoTechVec3 c = held_radiance3(light_patch(s, patch, w, z, &point, surface.color));
+    const Fragment fragment = {w, z, &point};
+    MoTechVec3 c = held_radiance3(light_patch(s, patch, &fragment, surface.color));
     float *dst = &s->color[at * RGB_CHANNELS];
     if (patch->material->alpha_mode == MOTECH_SCENE_ALPHA_BLEND) {
         dst[0] += (c.x - dst[0]) * surface.opacity;
@@ -792,29 +653,30 @@ static void draw_pixel(MoTechSoftScene *s, const Patch *patch, const float w[COR
     s->depth[at] = z;
 }
 
-/** Draws the pixels a patch covers in front of what is there. */
-static void draw_clipped(MoTechSoftScene *s, const Patch *patch) {
+/** A patch as it lies on the screen, ready to be walked pixel by pixel. */
+typedef struct Raster {
+    ScreenPoint sp[CORNERS];
+    float inv_area;
+    bool owns[CORNERS]; /* a pixel center on this edge belongs to this triangle */
+} Raster;
+
+/** Projects the corners and finds which edges the triangle owns, false when it covers nothing. */
+static bool raster_of(const Patch *patch, Raster *out) {
     const Projection *pr = patch->projection;
     const CamVertex *v = patch->corner;
-    ScreenPoint sp[CORNERS];
+    ScreenPoint *sp = out->sp;
     for (size_t i = 0; i < CORNERS; i++) {
         sp[i].x = pr->half_w + v[i].x / v[i].z * pr->scale_x;
         sp[i].y = pr->half_h - v[i].y / v[i].z * pr->scale_y;
         if (!isfinite(sp[i].x) || !isfinite(sp[i].y)) {
-            return;
+            return false;
         }
     }
     float area = edge_fn(sp[0], sp[1], sp[2].x, sp[2].y);
     if (!(fabsf(area) > MIN_TRIANGLE_AREA_PIXELS2)) {
-        return;
+        return false;
     }
-    float inv_area = 1.0f / area;
-    float fw = (float)s->width, fh = (float)s->height;
-    float minx = clampf(floorf(fminf(sp[0].x, fminf(sp[1].x, sp[2].x))), 0.0f, fw);
-    float maxx = clampf(ceilf(fmaxf(sp[0].x, fmaxf(sp[1].x, sp[2].x))), 0.0f, fw);
-    float miny = clampf(floorf(fminf(sp[0].y, fminf(sp[1].y, sp[2].y))), 0.0f, fh);
-    float maxy = clampf(ceilf(fmaxf(sp[0].y, fmaxf(sp[1].y, sp[2].y))), 0.0f, fh);
-    bool owns[CORNERS];
+    out->inv_area = 1.0f / area;
     for (size_t i = 0; i < CORNERS; i++) {
         ScreenPoint a = sp[(i + 1) % CORNERS];
         ScreenPoint b = sp[(i + 2) % CORNERS];
@@ -823,32 +685,57 @@ static void draw_clipped(MoTechSoftScene *s, const Patch *patch) {
             a = b;
             b = t;
         }
-        owns[i] = b.y < a.y || (b.y == a.y && b.x > a.x);
+        out->owns[i] = b.y < a.y || (b.y == a.y && b.x > a.x);
     }
+    return true;
+}
+
+/** Weighs a pixel center, false outside. A center on a shared edge belongs to one triangle. */
+static bool covers(const Raster *r, float px, float py, float w[CORNERS]) {
+    bool inside = true;
+    for (size_t i = 0; i < CORNERS; i++) {
+        w[i] = edge_fn(r->sp[(i + 1) % CORNERS], r->sp[(i + 2) % CORNERS], px, py) * r->inv_area;
+        inside = inside && (w[i] > 0.0f || (w[i] == 0.0f && r->owns[i]));
+    }
+    return inside;
+}
+
+/** Draws the pixel at x and y when the patch covers it in front of what is there. */
+static void draw_covered(MoTechSoftScene *s, const Patch *patch, const Raster *r, uint32_t x,
+                         uint32_t y) {
+    float w[CORNERS];
+    if (!covers(r, (float)x + 0.5f, (float)y + 0.5f, w)) {
+        return;
+    }
+    const CamVertex *v = patch->corner;
+    float inv_z = w[0] / v[0].z + w[1] / v[1].z + w[2] / v[2].z;
+    float z = 1.0f / inv_z;
+    size_t at = (size_t)y * s->width + x;
+    if (z < s->depth[at] && !(z > s->camera.far_plane)) {
+        draw_pixel(s, patch, w, z, at);
+    }
+}
+
+/** Draws the pixels a patch covers in front of what is there. */
+static void draw_clipped(MoTechSoftScene *s, const Patch *patch) {
+    Raster r;
+    if (!raster_of(patch, &r)) {
+        return;
+    }
+    const ScreenPoint *sp = r.sp;
+    float fw = (float)s->width, fh = (float)s->height;
+    float minx = clampf(floorf(fminf(sp[0].x, fminf(sp[1].x, sp[2].x))), 0.0f, fw);
+    float maxx = clampf(ceilf(fmaxf(sp[0].x, fmaxf(sp[1].x, sp[2].x))), 0.0f, fw);
+    float miny = clampf(floorf(fminf(sp[0].y, fminf(sp[1].y, sp[2].y))), 0.0f, fh);
+    float maxy = clampf(ceilf(fmaxf(sp[0].y, fmaxf(sp[1].y, sp[2].y))), 0.0f, fh);
     for (uint32_t y = (uint32_t)miny; y < (uint32_t)maxy; y++) {
-        float py = (float)y + 0.5f;
         for (uint32_t x = (uint32_t)minx; x < (uint32_t)maxx; x++) {
-            float px = (float)x + 0.5f;
-            float w[CORNERS] = {edge_fn(sp[1], sp[2], px, py) * inv_area,
-                                edge_fn(sp[2], sp[0], px, py) * inv_area,
-                                edge_fn(sp[0], sp[1], px, py) * inv_area};
-            /* a pixel center on a shared edge belongs to one of the two triangles only */
-            if (!(w[0] > 0.0f || (w[0] == 0.0f && owns[0])) ||
-                !(w[1] > 0.0f || (w[1] == 0.0f && owns[1])) ||
-                !(w[2] > 0.0f || (w[2] == 0.0f && owns[2]))) {
-                continue;
-            }
-            float inv_z = w[0] / v[0].z + w[1] / v[1].z + w[2] / v[2].z;
-            float z = 1.0f / inv_z;
-            size_t at = (size_t)y * s->width + x;
-            if (!(z < s->depth[at]) || z > s->camera.far_plane) {
-                continue;
-            }
-            draw_pixel(s, patch, w, z, at);
+            draw_covered(s, patch, &r, x, y);
         }
     }
 }
 
+/** Culls, clips and draws one triangle of the scene. */
 static void draw_triangle(MoTechSoftScene *s, const Projection *pr, size_t tri_count,
                           const SceneTri *tri) {
     MoTechVec3 gn = motech_vec3_cross(motech_vec3_sub(tri->p[1], tri->p[0]),
@@ -914,11 +801,13 @@ static void draw_triangles(MoTechSoftScene *s, const Projection *pr, size_t tri_
     }
 }
 
+/** Encodes a linear channel as a display byte. */
 static uint8_t encode(float linear) {
     float v = linear > 0.0f ? sqrtf(clampf(linear, 0.0f, 1.0f)) : 0.0f;
     return (uint8_t)(v * (float)MAX_CHANNEL_LEVEL + 0.5f);
 }
 
+/** Draws the frame, the opaque triangles first and the blended ones after them. */
 static int ss_end_scene(void *self) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
     if (!s || !s->in_scene || !s->have_camera || !s->have_environment) {
@@ -963,6 +852,7 @@ static int ss_end_scene(void *self) {
     return MOTECH_OK;
 }
 
+/** Copies the pixels of the last drawn frame. */
 static int ss_readback(void *self, uint8_t *out, size_t capacity, uint32_t *width,
                        uint32_t *height) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
