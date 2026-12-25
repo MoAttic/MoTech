@@ -225,10 +225,33 @@ int motech_ragdoll_drive_validate(const MoTechRagdollDrive *drive, size_t joint_
     return MOTECH_OK;
 }
 
+/** The unit vector along a finite one, also when its square leaves the float range. */
+static MoTechVec3 direction_of(MoTechVec3 v) {
+    float largest = fmaxf(fabsf(v.x), fmaxf(fabsf(v.y), fabsf(v.z)));
+    if (!finite3(v) || !(largest > 0.0f)) {
+        return motech_vec3(0.0f, 0.0f, 0.0f);
+    }
+    return motech_vec3_normalize(motech_vec3(v.x / largest, v.y / largest, v.z / largest));
+}
+
 /** Shortens a vector to a length and keeps its direction. */
 static MoTechVec3 limited(MoTechVec3 v, float most) {
     float length = motech_vec3_length(v);
+    if (!isfinite(length)) {
+        return motech_vec3_scale(direction_of(v), most);
+    }
     return length > most ? motech_vec3_scale(v, most / length) : v;
+}
+
+/** The velocity from one position to the next, limited to the entry speed of a ragdoll. */
+static MoTechVec3 entry_velocity(MoTechVec3 from, MoTechVec3 to, float per_second) {
+    MoTechVec3 velocity = motech_vec3_scale(motech_vec3_sub(to, from), per_second);
+    if (finite3(velocity)) {
+        return limited(velocity, MOTECH_RAGDOLL_ENTRY_SPEED);
+    }
+    /* far beyond the limit, so only the direction counts, taken from halves that cannot overflow */
+    MoTechVec3 half = motech_vec3_sub(motech_vec3_scale(to, 0.5f), motech_vec3_scale(from, 0.5f));
+    return motech_vec3_scale(direction_of(half), MOTECH_RAGDOLL_ENTRY_SPEED);
 }
 
 /** The spin that turns one rotation into another within one tick. The sine of the half angle
@@ -260,11 +283,10 @@ int motech_ragdoll_enter(const MoTechRagdollEntry *entry, MoTechRagdollJoint *jo
     for (size_t i = 0; i < joint_count; i++) {
         const MoTechPose *from = &entry->previous[i];
         const MoTechPose *to = &entry->current[i];
-        MoTechVec3 moved = motech_vec3_sub(to->position, from->position);
         MoTechBodyDesc *body = &joints[i].body;
         body->position = to->position;
         body->rotation = to->rotation;
-        body->velocity = limited(motech_vec3_scale(moved, per_second), MOTECH_RAGDOLL_ENTRY_SPEED);
+        body->velocity = entry_velocity(from->position, to->position, per_second);
         body->spin =
             limited(spin_between(from->rotation, to->rotation, per_second), entry->max_spin);
     }
@@ -278,6 +300,9 @@ int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *
     }
     MoTechRay unit = *ray;
     unit.direction = motech_vec3_normalize(ray->direction);
+    if (!(fabsf(motech_vec3_length(unit.direction) - 1.0f) <= UNIT_TOLERANCE)) {
+        unit.direction = direction_of(ray->direction); /* too long or short to square */
+    }
     if (motech_vec3_length(unit.direction) == 0.0f) {
         return MOTECH_ERR_INVALID;
     }

@@ -1,5 +1,6 @@
 #include "motech/scene.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,8 @@ constexpr float MIN_ROUGHNESS = 0.04f;
 constexpr float SHADOW_BIAS = 2.0e-3f;
 constexpr float SHADOW_EPSILON = 1.0e-4f;
 constexpr float MIN_ATTENUATION_DENOM = 1.0e-4f;
+/* The least sine of the angle between forward and up. Rounding noise lies far below it. */
+constexpr float MIN_UP_SINE = 1.0e-5f;
 constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
 /* Bytes held per pixel by the three buffers: RGBA8, three float channels and one float depth. */
 constexpr size_t BYTES_PER_PIXEL = 4 + 3 * sizeof(float) + sizeof(float);
@@ -101,6 +104,16 @@ static bool nonneg3(MoTechVec3 v) {
     return finite3(v) && v.x >= 0.0f && v.y >= 0.0f && v.z >= 0.0f;
 }
 
+/** Holds radiance in the float range, so that no blend subtracts infinity. A lost one gives 0. */
+static float held_radiance(float v) {
+    return v > 0.0f ? fminf(v, FLT_MAX) : 0.0f;
+}
+
+/** Holds every channel of a radiance in the float range. */
+static MoTechVec3 held_radiance3(MoTechVec3 v) {
+    return (MoTechVec3){held_radiance(v.x), held_radiance(v.y), held_radiance(v.z)};
+}
+
 /* Lights. */
 
 MoTechAttenuation motech_attenuation_inverse_square(float range) {
@@ -124,11 +137,14 @@ static MoTechVec3 area_up(const MoTechLight *l, MoTechVec3 normal, MoTechVec3 *r
 bool motech_light_valid(const MoTechLight *l) {
     if (!l || (int)l->type < MOTECH_LIGHT_DIRECTIONAL || (int)l->type > MOTECH_LIGHT_AREA ||
         !nonneg3(l->color) || !isfinite(l->intensity) || l->intensity < 0.0f ||
-        !finite3(l->position) || !finite3(l->direction) || !finite3(l->right)) {
+        !finite3(l->position) || !finite3(l->direction) || !finite3(l->right) ||
+        !finite3(motech_vec3_scale(l->color, l->intensity))) {
         return false;
     }
     if (l->type == MOTECH_LIGHT_DIRECTIONAL) {
-        return motech_vec3_length(l->direction) > 1.0e-6f;
+        /* a direction too long to normalize would be valid but never light anything */
+        return motech_vec3_length(l->direction) > 1.0e-6f &&
+               motech_vec3_length(motech_vec3_normalize(l->direction)) > 0.5f;
     }
     if (!attenuation_valid(&l->attenuation)) {
         return false;
@@ -436,7 +452,9 @@ static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
     }
     MoTechVec3 f = motech_vec3_normalize(cam->forward);
     MoTechVec3 r = motech_vec3_normalize(motech_vec3_cross(f, cam->up));
-    if (!(motech_vec3_length(f) > 0.5f) || !(motech_vec3_length(r) > 0.5f)) {
+    float up_sine = motech_vec3_length(motech_vec3_cross(f, motech_vec3_normalize(cam->up)));
+    if (!(motech_vec3_length(f) > 0.5f) || !(motech_vec3_length(r) > 0.5f) ||
+        !(up_sine > MIN_UP_SINE)) {
         return MOTECH_ERR_INVALID;
     }
     s->camera = *cam;
@@ -630,6 +648,7 @@ static MoTechVec3 shade_point(const MoTechSoftScene *s, size_t tri_count, const 
     if ((s->lighting & MOTECH_LIGHTING_BAKED) != 0) {
         reach = motech_vec3_add(reach, at->baked);
     }
+    reach = held_radiance3(reach); /* infinity times a black base would be lost */
     MoTechVec3 out = {mat->emissive.x + reach.x * mat->base_color.x,
                       mat->emissive.y + reach.y * mat->base_color.y,
                       mat->emissive.z + reach.z * mat->base_color.z};
@@ -772,7 +791,7 @@ static void draw_pixel(MoTechSoftScene *s, const Patch *patch, const float w[COR
     if (!(surface.opacity > 0.0f)) {
         return;
     }
-    MoTechVec3 c = light_patch(s, patch, w, z, &point, surface.color);
+    MoTechVec3 c = held_radiance3(light_patch(s, patch, w, z, &point, surface.color));
     float *dst = &s->color[at * 3u];
     if (patch->material->alpha_mode == MOTECH_SCENE_ALPHA_BLEND) {
         dst[0] += (c.x - dst[0]) * surface.opacity;

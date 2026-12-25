@@ -1,5 +1,6 @@
 #include "motech/input.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -141,7 +142,18 @@ static int source_ok(MoTechInputSource s) {
 
 /** Tells whether an axis can bind the source with this scale and dead zone. */
 static bool axis_args_ok(MoTechInputSource source, float scale, float dead_zone) {
-    return source_ok(source) && isfinite(scale) && dead_zone >= 0.0f;
+    return source_ok(source) && isfinite(scale) && dead_zone >= 0.0f &&
+           (source.type != MOTECH_INPUT_MOTION || source.code <= MOTECH_MOTION_Y);
+}
+
+/** A value that a backend lost, a NaN or an infinity, reads as rest. */
+static float finite_or_rest(float v) {
+    return isfinite(v) ? v : 0.0f;
+}
+
+/** Holds a sum or a product of finite values in the float range. */
+static float saturated(float v) {
+    return fminf(fmaxf(v, -FLT_MAX), FLT_MAX);
 }
 
 static int same_source(MoTechInputSource a, MoTechInputSource b) {
@@ -254,6 +266,7 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *ev) 
     if (!map || !ev) {
         return;
     }
+    const float value = finite_or_rest(ev->value);
     for (int i = 0; i < MOTECH_INPUT_MAX_ACTIONS; i++) {
         Action *a = &map->actions[i];
         if (!a->used) {
@@ -262,7 +275,7 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *ev) 
         for (size_t j = 0; j < a->binding_count; j++) {
             MoTechInputSource s = a->bindings[j].source;
             if (s.device == ev->device && s.type == ev->type && s.code == ev->code) {
-                a->bindings[j].value = ev->value;
+                a->bindings[j].value = value;
             }
         }
         int down = 0;
@@ -287,9 +300,10 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *ev) 
                 continue;
             }
             if (ev->type == MOTECH_INPUT_MOTION) {
-                b->value += b->source.code == MOTECH_MOTION_X ? ev->dx : ev->dy;
+                float delta = b->source.code == MOTECH_MOTION_X ? ev->dx : ev->dy;
+                b->value = saturated(b->value + finite_or_rest(delta));
             } else if (b->source.code == ev->code) {
-                b->value = ev->value;
+                b->value = value;
             }
         }
     }
@@ -318,7 +332,7 @@ float motech_input_axis_value(const MoTechInputMap *map, int id) {
         if (b->source.type != MOTECH_INPUT_MOTION && fabsf(b->value) < b->dead_zone) {
             continue;
         }
-        sum += b->value * b->scale;
+        sum = saturated(sum + saturated(b->value * b->scale));
     }
     if (a->clamp_unit) {
         sum = sum < -1.0f ? -1.0f : (sum > 1.0f ? 1.0f : sum);
@@ -441,9 +455,15 @@ static int restore_map(void *self, const void *bytes, size_t size) {
     if (map_bytes(self) != size) {
         return MOTECH_ERR_FORMAT;
     }
+    /* restored into a copy, so that a refused state changes nothing */
+    MoTechInputMap next = *(const MoTechInputMap *)self;
     Walk w = {.mode = WALK_RESTORE, .in = bytes};
-    walk_map(&w, self);
-    return w.bad ? MOTECH_ERR_FORMAT : MOTECH_OK;
+    walk_map(&w, &next);
+    if (w.bad) {
+        return MOTECH_ERR_FORMAT;
+    }
+    *(MoTechInputMap *)self = next;
+    return MOTECH_OK;
 }
 
 /** Digests the values and the bindings of a map. */

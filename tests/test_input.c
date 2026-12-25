@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/input.h"
 
@@ -346,11 +348,100 @@ static void test_state_part(void) {
     motech_input_destroy(m);
 }
 
+/* Motion summed over one second of frames gives the same total at any frame rate. */
+static void test_weird_rates(void) {
+    MoTechInputMap *m = motech_input_create();
+    int look = motech_input_define_axis(m, "look", 0);
+    CHECK_EQ(motech_input_bind_axis(
+                 m, look, src(MOTECH_DEVICE_MOUSE, MOTECH_INPUT_MOTION, MOTECH_MOTION_X), 1.0f, 0),
+             MOTECH_OK);
+    static const unsigned rates[] = {37, 984};
+    for (size_t r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+        double total = 0.0;
+        for (unsigned frame = 0; frame < rates[r]; frame++) {
+            motech_input_begin_frame(m);
+            MoTechInputEvent e = motion(20000.0f / (float)rates[r], 0);
+            motech_input_handle_event(m, &e);
+            total += (double)motech_input_axis_value(m, look);
+        }
+        CHECK_NEAR(total, 20000.0, 0.01);
+    }
+    motech_input_destroy(m);
+}
+
+/* Lost and huge values never leave an axis that is not finite. */
+static void test_weird_values(void) {
+    MoTechInputMap *m = motech_input_create();
+    int fire = motech_input_define_action(m, "fire");
+    int move = motech_input_define_axis(m, "move", 0);
+    int unit = motech_input_define_axis(m, "unit", 1);
+    const MoTechInputSource stick = src(MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_AXIS, PAD_LX);
+    const MoTechInputSource mouse = src(MOTECH_DEVICE_MOUSE, MOTECH_INPUT_MOTION, MOTECH_MOTION_X);
+    CHECK_EQ(motech_input_bind_action(m, fire, stick), MOTECH_OK);
+    CHECK_EQ(motech_input_bind_axis(m, move, stick, FLT_MAX, 0), MOTECH_OK);
+    CHECK_EQ(motech_input_bind_axis(m, move, mouse, -FLT_MAX, 0), MOTECH_OK);
+    CHECK_EQ(motech_input_bind_axis(m, unit, stick, 1.0f, 0), MOTECH_OK);
+    CHECK_EQ(
+        motech_input_bind_axis(m, unit, src(MOTECH_DEVICE_MOUSE, MOTECH_INPUT_MOTION, 2), 1.0f, 0),
+        MOTECH_ERR_INVALID); /* motion has an x and a y only */
+
+    static const float lost[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof(lost) / sizeof(lost[0]); i++) {
+        MoTechInputEvent e = analog(MOTECH_DEVICE_GAMEPAD, PAD_LX, 1.0f);
+        motech_input_handle_event(m, &e);
+        CHECK(motech_input_action_down(m, fire));
+        e.value = lost[i];
+        motech_input_handle_event(m, &e);
+        CHECK(!motech_input_action_down(m, fire));
+        CHECK_EQ(motech_input_axis_value(m, unit), 0.0f);
+        e = motion(lost[i], lost[i]);
+        motech_input_handle_event(m, &e);
+        CHECK_EQ(motech_input_axis_value(m, move), 0.0f);
+    }
+    MoTechInputEvent e = analog(MOTECH_DEVICE_GAMEPAD, PAD_LX, FLT_MAX);
+    motech_input_handle_event(m, &e);
+    e = motion(FLT_MAX, 0);
+    motech_input_handle_event(m, &e);
+    motech_input_handle_event(m, &e);
+    CHECK(isfinite(motech_input_axis_value(m, move)));
+    CHECK_EQ(motech_input_axis_value(m, unit), 1.0f);
+    motech_input_destroy(m);
+}
+
+/* A saved state with a bad binding count is refused and leaves the whole map alone. */
+static void test_refused_restore(void) {
+    MoTechInputMap *m = motech_input_create();
+    int first = motech_input_define_action(m, "first");
+    int second = motech_input_define_action(m, "second");
+    const MoTechInputSource key = src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_W);
+    CHECK_EQ(motech_input_bind_action(m, first, key), MOTECH_OK);
+    CHECK_EQ(motech_input_bind_action(m, second, key), MOTECH_OK);
+    MoTechStatePart part;
+    CHECK_EQ(motech_input_state_part(m, &part), MOTECH_OK);
+    static uint8_t bytes[4096];
+    size_t size = 0;
+    CHECK_EQ(part.save(part.self, bytes, sizeof(bytes), &size), MOTECH_OK);
+    MoTechInputEvent e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1);
+    motech_input_handle_event(m, &e);
+    uint64_t before = 0;
+    uint64_t after = 0;
+    CHECK_EQ(part.hash(part.self, &before), MOTECH_OK);
+    bytes[size / 2] = 0xff; /* the count of the second action */
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_ERR_FORMAT);
+    CHECK_EQ(part.hash(part.self, &after), MOTECH_OK);
+    CHECK_EQ(after, before);
+    CHECK(motech_input_action_down(m, first) && motech_input_action_down(m, second));
+    motech_input_destroy(m);
+}
+
 int main(void) {
     test_begin();
     test_state_part();
     test_actions();
     test_axes();
     test_touch_device();
+    test_weird_rates();
+    test_weird_values();
+    test_refused_restore();
     return test_finish();
 }

@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/conformance.h"
 #include "motech/render.h"
@@ -758,6 +760,50 @@ static void test_determinism_and_present(void) {
     CHECK_EQ(g_api->set_geometry(g_api->self, nullptr), MOTECH_OK);
 }
 
+static void test_numeric_limits(void) {
+    /* lights that would be accepted and then light nothing or infinitely are refused */
+    MoTechLight sun = sun_light(0, -1.0e30f, 0, 1.0f);
+    CHECK(!motech_light_valid(&sun));
+    sun = sun_light(0, -984.0f, 37.0f, 1.0f);
+    CHECK(motech_light_valid(&sun));
+    sun.intensity = 1.0e30f;
+    sun.color = (MoTechVec3){1.0e30f, 0, 0};
+    CHECK(!motech_light_valid(&sun));
+
+    /* an up vector along forward is refused even when rounding leaves a cross product */
+    CHECK_EQ(g_api->begin_scene(g_api->self, 37, 1), MOTECH_OK);
+    MoTechSceneCamera cam = top_down(4.0f);
+    cam.forward = (MoTechVec3){0.1f, 0.2f, 0.3f};
+    for (int i = 1; i <= 16; i++) {
+        float k = (float)i * 0.7f;
+        cam.up = motech_vec3_scale(cam.forward, k);
+        CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_ERR_INVALID);
+    }
+    cam.up = (MoTechVec3){0.1f, 0.201f, 0.3f}; /* close, but a real angle */
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    cam = top_down(4.0f);
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    MoTechSceneEnvironment env = {{0, 0, 0}, {0, 0, 0}};
+    CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
+
+    /* light past the float range saturates to white, also under a blended pane */
+    MoTechMaterial hot = motech_material_default();
+    hot.emissive = (MoTechVec3){FLT_MAX, FLT_MAX, FLT_MAX};
+    MoTechMaterial glass = glow(1, 1, 1);
+    glass.opacity = 0.5f;
+    glass.alpha_mode = MOTECH_SCENE_ALPHA_BLEND;
+    MoTechSceneMesh *floor = make_quad(0, 0.0f, 4.0f, true, hot);
+    MoTechSceneMesh *pane = make_quad(1, 1.0f, 4.0f, true, glass);
+    MoTechMat4 aside = motech_mat4_translation(motech_vec3(0.1f, 0.0f, 0.3f));
+    begin_top_down(4.0f, FLT_MAX, 0.0f);
+    put(floor, aside, nullptr);
+    put(pane, aside, nullptr);
+    put(pane, aside, nullptr);
+    finish();
+    CHECK(is_rgb(8, 8, 255, 255, 255, 0));
+}
+
 static void test_conformance(void) {
     MoTechConformance report;
     motech_conformance_init(&report, nullptr, nullptr);
@@ -1028,6 +1074,7 @@ int main(void) {
     test_perspective_coordinates();
     test_alpha_modes();
     test_masked_shadow();
+    test_numeric_limits();
     test_conformance();
     motech_soft_scene_destroy(scene);
     return test_finish();

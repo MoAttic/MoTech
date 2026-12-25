@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/font.h"
 #include "weird.h"
@@ -275,8 +277,28 @@ static void test_weird_sizes(void) {
     }
 }
 
+/* An origin or a size that leaves the float range is refused and writes nothing. */
+static void test_overflow(void) {
+    static const float lost[] = {NAN, INFINITY, -INFINITY};
+    MoTechFontQuad q[2] = {{0}};
+    size_t n = 37;
+    for (size_t i = 0; i < sizeof(lost) / sizeof(lost[0]); i++) {
+        CHECK_EQ(motech_font_layout("AV", 984.0f, lost[i], 0, q, 2, &n), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("AV", 984.0f, 0, lost[i], q, 2, &n), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_font_layout("", 37.0f, lost[i], 0, q, 2, &n), MOTECH_ERR_INVALID);
+    }
+    float w = -1.0f;
+    CHECK_EQ(motech_font_measure("WWWW", FLT_MAX, &w), MOTECH_ERR_INVALID);
+    CHECK_EQ(w, -1.0f);
+    CHECK_EQ(motech_font_layout("WW", FLT_MAX, 0, 0, q, 2, &n), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_font_layout("A", 1.0e38f, FLT_MAX, 0, q, 2, &n), MOTECH_ERR_INVALID);
+    CHECK_EQ(n, 37u);
+    CHECK_EQ(q[0].x1, 0.0f);
+}
+
 int main(void) {
     test_begin();
+    test_overflow();
     test_weird_sizes();
     test_atlas_dimensions();
     test_sdf_coverage();

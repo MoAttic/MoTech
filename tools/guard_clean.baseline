@@ -52,7 +52,7 @@ clean.undocumented src/interp/interp.c 3
 clean.undocumented src/pack/manifest.c 8
 clean.undocumented src/pack/validate.c 17
 clean.undocumented src/pack/vfs.c 19
-clean.undocumented src/render/render.c 27
+clean.undocumented src/render/render.c 26
 clean.undocumented src/render/scene.c 31
 clean.undocumented src/ui/font.c 5
 clean.undocumented src/ui/font_data.h 1

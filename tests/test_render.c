@@ -537,6 +537,55 @@ static void test_weird_quads(void) {
     CHECK(is_color(px(4, 3, 3), 7, 7, 7, 255));
 }
 
+/* A shape far from the origin stays where it is: nothing moves it onto or off the target. */
+static void test_far_coordinates(void) {
+    MoTechColor red = {200, 0, 0, 255};
+    begin(20000, 1);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){100, 0, 0, 255}), MOTECH_OK);
+    MoTechQuad left = solid(-3.0e6f, 0, 1.5e6f, 1, red);
+    MoTechQuad right = solid(2.0e6f, 0, 1.5e6f, 1, red);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &left), MOTECH_OK);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &right), MOTECH_OK);
+    big_finish(20000, 1);
+    CHECK_EQ(count_red(20000, 1, 200), 0u);
+
+    /* a camera that is just as far brings a far quad and a far mesh to the origin */
+    begin(1, 10984);
+    MoTechCamera there = {0, 4.0e6f, 1.0f};
+    CHECK_EQ(g_api->set_camera(g_api->self, &there), MOTECH_OK);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){100, 0, 0, 255}), MOTECH_OK);
+    MoTechQuad column = solid(0, 4.0e6f, 1, 984, red);
+    CHECK_EQ(g_api->draw_quad(g_api->self, &column), MOTECH_OK);
+    const MoTechVertex tri[3] = {{0, 4002000.0f, red}, {8, 4002000.0f, red}, {0, 4002037.0f, red}};
+    MoTechMesh mesh = {tri, 3, nullptr, 0};
+    CHECK_EQ(g_api->draw_mesh(g_api->self, &mesh), MOTECH_OK);
+    big_finish(1, 10984);
+    CHECK_EQ(g_big[(size_t)983 * 4u], 200);
+    CHECK_EQ(g_big[(size_t)984 * 4u], 100);
+    CHECK_EQ(g_big[(size_t)2000 * 4u], 200);
+    CHECK_EQ(g_big[(size_t)2037 * 4u], 100);
+}
+
+/* A panel that is not finite is refused whole, as a quad is. */
+static void test_weird_9slice(void) {
+    static const uint8_t texel[4] = {9, 9, 9, 255};
+    MoTechImage image = {1, 1, texel};
+    static const float bad[] = {NAN, INFINITY, -INFINITY};
+    begin(4, 4);
+    CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){7, 7, 7, 255}), MOTECH_OK);
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        for (size_t member = 0; member < 4; member++) {
+            MoTech9Slice s = {
+                {0, 0, 4, 4}, {1, 1, 1, 1}, &image, {0, 0, 0, 0}, {255, 255, 255, 255}};
+            float *slots[4] = {&s.dst.x, &s.dst.y, &s.dst.w, &s.dst.h};
+            *slots[member] = bad[i];
+            CHECK_EQ(g_api->draw_9slice(g_api->self, &s), MOTECH_ERR_INVALID);
+        }
+    }
+    finish(4, 4);
+    CHECK(is_color(px(4, 0, 0), 7, 7, 7, 255));
+}
+
 static void test_live_reload(void) {
     begin(4, 4);
     CHECK_EQ(g_api->clear(g_api->self, (MoTechColor){1, 2, 3, 255}), MOTECH_OK);
@@ -582,6 +631,8 @@ int main(void) {
     test_weird_frames();
     test_weird_mesh();
     test_weird_quads();
+    test_far_coordinates();
+    test_weird_9slice();
     test_conformance();
     motech_soft_renderer_destroy(r);
     return test_finish();

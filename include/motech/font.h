@@ -101,8 +101,8 @@ typedef struct MoTechFontQuad {
  * Measures a string.
  * @behavior Stores the advance width of the NUL terminated string at the pixel size, kerning
  * included.
- * @invariant Returns MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126 and writes nothing
- * then.
+ * @invariant Returns MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126 and
+ * MOTECH_ERR_INVALID for a width beyond the float range, and writes nothing then.
  */
 [[nodiscard]] int motech_font_measure(const char *text, float size, float *width);
 
@@ -112,6 +112,8 @@ typedef struct MoTechFontQuad {
  * baseline y.
  * @invariant count always receives the quads needed. Returns MOTECH_ERR_FULL when cap is too small
  * and MOTECH_ERR_NOT_FOUND for a byte outside 32 through 126, and writes nothing in both cases.
+ * An origin that is not finite, or a corner or an advance beyond the float range, returns
+ * MOTECH_ERR_INVALID and writes nothing.
  */
 [[nodiscard]] int motech_font_layout(const char *text, float size, float x, float baseline_y,
                                      MoTechFontQuad *out, size_t cap, size_t *count);

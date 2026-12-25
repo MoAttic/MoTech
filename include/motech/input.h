@@ -153,7 +153,8 @@ int motech_input_clear_action(MoTechInputMap *map, int action);
  * sources, or 0 when |value| < dead_zone. Contributions add up. With clamp_unit
  * the total is limited to -1..1.
  * @behavior Adds a source to an axis with a scale and a dead zone.
- * @invariant Contributions add up.
+ * @invariant Contributions add up and stay finite. A motion source has the code MOTECH_MOTION_X
+ * or MOTECH_MOTION_Y, any other returns MOTECH_ERR_INVALID.
  */
 int motech_input_bind_axis(MoTechInputMap *map, int axis, MoTechInputSource source, float scale,
                            float dead_zone);
@@ -180,7 +181,8 @@ void motech_input_begin_frame(MoTechInputMap *map);
 /**
  * Feeds one event.
  * @behavior Updates the actions and axes bound to the source of the event.
- * @invariant An event with no binding changes nothing.
+ * @invariant An event with no binding changes nothing. A value or a delta that is not finite
+ * reads as 0.
  */
 void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *event);
 

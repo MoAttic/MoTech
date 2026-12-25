@@ -84,9 +84,9 @@ float motech_font_sdf_range(float size) {
 }
 
 /* Walks the string once. Counts the quads and the pen advance, and writes the quads when out is
- * set. */
+ * set. Clears placed when a corner leaves the float range. */
 static int walk(const char *text, float size, float x, float y, MoTechFontQuad *out, size_t cap,
-                size_t *quads, float *end_x) {
+                size_t *quads, float *end_x, bool *placed) {
     float em = em_scale(size);
     float px = size / (float)MOTECH_FONT_BAKE_PX;
     float pen = x;
@@ -102,14 +102,17 @@ static int walk(const char *text, float size, float x, float y, MoTechFontQuad *
         }
         const MoTechFontGlyph *g = &motech_font_glyph_data[cp - MOTECH_FONT_FIRST];
         if (g->w != 0 && g->h != 0) {
+            float x0 = pen + (float)g->xoff * px;
+            float y0 = y + (float)g->yoff * px;
+            float x1 = x0 + (float)g->w * px;
+            float y1 = y0 + (float)g->h * px;
+            *placed = *placed && isfinite(x0) && isfinite(y0) && isfinite(x1) && isfinite(y1);
             if (out != nullptr && n < cap) {
-                float x0 = pen + (float)g->xoff * px;
-                float y0 = y + (float)g->yoff * px;
                 out[n] = (MoTechFontQuad){
                     x0,
                     y0,
-                    x0 + (float)g->w * px,
-                    y0 + (float)g->h * px,
+                    x1,
+                    y1,
                     (float)g->x / (float)MOTECH_FONT_ATLAS_W,
                     (float)g->y / (float)MOTECH_FONT_ATLAS_H,
                     (float)(g->x + g->w) / (float)MOTECH_FONT_ATLAS_W,
@@ -132,9 +135,13 @@ int motech_font_measure(const char *text, float size, float *width) {
     }
     size_t quads = 0;
     float end = 0.0f;
-    int rc = walk(text, size, 0.0f, 0.0f, nullptr, 0, &quads, &end);
+    bool placed = true; /* a measure reads the pen only */
+    int rc = walk(text, size, 0.0f, 0.0f, nullptr, 0, &quads, &end, &placed);
     if (rc != MOTECH_OK) {
         return rc;
+    }
+    if (!isfinite(end)) {
+        return MOTECH_ERR_INVALID;
     }
     *width = end;
     return MOTECH_OK;
@@ -142,18 +149,23 @@ int motech_font_measure(const char *text, float size, float *width) {
 
 int motech_font_layout(const char *text, float size, float x, float baseline_y, MoTechFontQuad *out,
                        size_t cap, size_t *count) {
-    if (text == nullptr || count == nullptr || !size_ok(size) || (out == nullptr && cap != 0)) {
+    if (text == nullptr || count == nullptr || !size_ok(size) || (out == nullptr && cap != 0) ||
+        !isfinite(x) || !isfinite(baseline_y)) {
         return MOTECH_ERR_INVALID;
     }
     size_t quads = 0;
     float end = 0.0f;
-    int rc = walk(text, size, x, baseline_y, nullptr, 0, &quads, &end);
+    bool placed = true;
+    int rc = walk(text, size, x, baseline_y, nullptr, 0, &quads, &end, &placed);
     if (rc != MOTECH_OK) {
         return rc;
+    }
+    if (!placed || !isfinite(end)) {
+        return MOTECH_ERR_INVALID;
     }
     *count = quads;
     if (quads > cap) {
         return MOTECH_ERR_FULL;
     }
-    return walk(text, size, x, baseline_y, out, cap, &quads, &end);
+    return walk(text, size, x, baseline_y, out, cap, &quads, &end, &placed);
 }

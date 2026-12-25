@@ -6,7 +6,6 @@
 
 constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
 constexpr size_t BYTES_PER_PIXEL = 4;
-constexpr float COORD_LIMIT = 1.0e6f;
 /*
  * A mesh vertex must land within this many pixels (2^21) of the origin. With 8 fractional bits
  * the span of two vertices is then at most 2^30, each product in the edge function at most 2^60
@@ -54,10 +53,6 @@ static uint32_t mul255(uint32_t a, uint32_t b) {
     return (a * b + 127u) / 255u;
 }
 
-static float clampf(float v, float lo, float hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
 /* Source over blend of one pixel. */
 static void blend(uint8_t *dst, uint8_t r, uint8_t g, uint8_t b, uint32_t a) {
     if (a == 0) {
@@ -94,14 +89,14 @@ static Clip clip_of(const MoTechSoftRenderer *r) {
     return c;
 }
 
+/* World coordinates are not clamped, or a shape far off the target would move onto it. A result
+ * beyond the float range is infinite and the callers refuse it. */
 static float to_screen_x(const MoTechSoftRenderer *r, float wx) {
-    return (float)r->viewport.x +
-           (clampf(wx, -COORD_LIMIT, COORD_LIMIT) - r->camera.x) * r->camera.zoom;
+    return (float)r->viewport.x + (wx - r->camera.x) * r->camera.zoom;
 }
 
 static float to_screen_y(const MoTechSoftRenderer *r, float wy) {
-    return (float)r->viewport.y +
-           (clampf(wy, -COORD_LIMIT, COORD_LIMIT) - r->camera.y) * r->camera.zoom;
+    return (float)r->viewport.y + (wy - r->camera.y) * r->camera.zoom;
 }
 
 static bool image_valid(const MoTechImage *img) {
@@ -271,7 +266,7 @@ static int sr_draw_9slice(void *self, const MoTech9Slice *s) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!s || !image_valid(s->image)) {
+    if (!s || !image_valid(s->image) || !rect_finite(&s->dst)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechRect dst[9];

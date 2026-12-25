@@ -341,6 +341,74 @@ static void test_world(void) {
     api->world_destroy(w);
 }
 
+/* One second of free fall ends at the same speed at any exact rate. */
+static void test_weird_rates(void) {
+    const MoTechPhysicsApi *api = ref_physics_api();
+    static const uint32_t rates[] = {37, 984};
+    for (size_t r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+        MoTechPhysicsConfig c = config();
+        c.tick_rate = (MoTechTickRate){rates[r], MOTECH_NS_PER_SECOND};
+        CHECK_EQ(motech_physics_config_check(&c), MOTECH_OK);
+        MoTechPhysicsWorld *w = nullptr;
+        CHECK_EQ(api->world_create(api->self, &c, &w), MOTECH_OK);
+        MoTechBodyDesc d = sphere(0, 1999, 0, 1, 2);
+        MoTechBodyId id = 0;
+        CHECK_EQ(api->body_create(w, &d, &id), MOTECH_OK);
+        for (uint32_t i = 0; i < rates[r]; i++) {
+            CHECK_EQ(api->step(w), MOTECH_OK);
+        }
+        MoTechBodyState st;
+        CHECK_EQ(api->body_state(w, id, &st), MOTECH_OK);
+        CHECK_NEAR(st.velocity.y, -10.0, 1e-2);
+        api->world_destroy(w);
+
+        /* one unit in one tick is as fast as the rate, up to the entry speed */
+        MoTechRagdollJoint joints[] = {bone("hips", -1, sphere(0, 0, 0, 1, 1))};
+        MoTechPose from = {{0, 0, 0}, {0, 0, 0, 1}};
+        MoTechPose to = {{0.001f, 0, 0}, {0, 0, 0, 1}};
+        MoTechRagdollEntry entry = {&from, &to, 1, c.tick_rate, 25};
+        CHECK_EQ(motech_ragdoll_enter(&entry, joints, 1), MOTECH_OK);
+        CHECK_NEAR(joints[0].body.velocity.x, 0.001 * (double)rates[r], 1e-5);
+
+        /* positions so far apart that the step overflows keep their direction */
+        from.position = motech_vec3(-3.0e38f, 0, 0);
+        to.position = motech_vec3(3.0e38f, 0, 0);
+        CHECK_EQ(motech_ragdoll_enter(&entry, joints, 1), MOTECH_OK);
+        CHECK_NEAR(joints[0].body.velocity.x, MOTECH_RAGDOLL_ENTRY_SPEED, 1e-4);
+        CHECK_EQ(joints[0].body.velocity.y, 0.0f);
+        CHECK_EQ(validate(joints, 1), MOTECH_OK);
+        from.position = motech_vec3(0, 0, 0);
+        to.position = motech_vec3(1.0e30f, -1.0e30f, 0);
+        CHECK_EQ(motech_ragdoll_enter(&entry, joints, 1), MOTECH_OK);
+        const double diagonal = (double)MOTECH_RAGDOLL_ENTRY_SPEED * 0.70710678;
+        CHECK_NEAR(joints[0].body.velocity.x, diagonal, 1e-4);
+        CHECK_NEAR(joints[0].body.velocity.y, -diagonal, 1e-4);
+    }
+}
+
+/* A ray direction of any finite length is a direction. */
+static void test_weird_ray_lengths(void) {
+    const MoTechPhysicsApi *api = ref_physics_api();
+    MoTechPhysicsConfig c = config();
+    MoTechPhysicsWorld *w = nullptr;
+    CHECK_EQ(api->world_create(api->self, &c, &w), MOTECH_OK);
+    MoTechBodyDesc d = sphere(0, 0, 5, 1, 2);
+    MoTechBodyId id = 0;
+    CHECK_EQ(api->body_create(w, &d, &id), MOTECH_OK);
+    static const float lengths[] = {1.0e-44f, 1.0e-23f, 1.0e30f, 3.0e38f};
+    MoTechRayHit hit;
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        MoTechRay ray = {{0, 0, 0}, {0, 0, lengths[i]}, 50, 1};
+        CHECK_EQ(motech_physics_hit_impulse(api, w, &ray, 0.0f, &hit), 1);
+        CHECK_NEAR(hit.distance, 4.0, 1e-5);
+    }
+    MoTechRay lost = {{0, 0, 0}, {0, NAN, 1}, 50, 1};
+    CHECK_EQ(motech_physics_hit_impulse(api, w, &lost, 8, &hit), MOTECH_ERR_INVALID);
+    lost.direction = motech_vec3(INFINITY, 0, 0);
+    CHECK_EQ(motech_physics_hit_impulse(api, w, &lost, 8, &hit), MOTECH_ERR_INVALID);
+    api->world_destroy(w);
+}
+
 int main(void) {
     test_begin();
     test_vec3();
@@ -353,5 +421,7 @@ int main(void) {
     test_table();
     test_state_part();
     test_world();
+    test_weird_rates();
+    test_weird_ray_lengths();
     return test_finish();
 }
