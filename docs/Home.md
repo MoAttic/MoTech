@@ -22,6 +22,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 
 - motech
   - [gpu_draw](include/motech/gpu_draw.md): gpu, 0 functions, 12 types
+  - [oled_care](include/motech/oled_care.md): gpu, 0 functions, 2 types
   - [sim](include/motech/sim.md): sim, 4 functions, 10 types
   - [status](include/motech/status.md): contracts, 1 functions, 1 types
   - [vec3](include/motech/vec3.md): contracts, 15 functions, 3 types
