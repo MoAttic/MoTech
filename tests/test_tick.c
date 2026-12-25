@@ -535,6 +535,30 @@ static void test_repeated_cvar(void) {
     motech_engine_destroy(r.engine);
 }
 
+/* A saved cvar text that ends before its length is corrupt, never a shorter value. */
+static void test_cut_cvar_value(void) {
+    static Rig r;
+    rig_open(&r, 5, MOTECH_OK);
+    MoTechCvarRegistry *cvars = motech_engine_cvars(r.engine);
+    CHECK(motech_cvar_register(cvars, "g_aa", "100", MOTECH_CVAR_SIMULATION) != nullptr);
+    const size_t size = save_to(r.engine, g_block, sizeof(g_block));
+    CHECK_EQ(motech_cvar_set_force(cvars, "g_aa", "5"), MOTECH_OK);
+    CHECK_EQ(motech_engine_step(r.engine), MOTECH_OK);
+    const uint64_t before = hash_of(r.engine);
+    bool cut = false;
+    for (size_t at = 0; at + 9 <= size && !cut; at++) {
+        if (memcmp(g_block + at, "g_aa\000100", 9) == 0) {
+            g_block[at + 6] = 0; /* the value "100" now ends after its first digit */
+            cut = true;
+        }
+    }
+    CHECK(cut);
+    CHECK_EQ(restore_from(r.engine, g_block, size), MOTECH_ERR_FORMAT);
+    CHECK_STR(motech_cvar_find(cvars, "g_aa")->string, "5");
+    CHECK_EQ(hash_of(r.engine), before);
+    motech_engine_destroy(r.engine);
+}
+
 /* A tick number holds 64 events and one tick run holds 256 new events. */
 static void test_event_limits(void) {
     static Rig r;
@@ -611,6 +635,7 @@ int main(void) {
     test_rates();
     test_hostile_events();
     test_repeated_cvar();
+    test_cut_cvar_value();
     test_event_limits();
     test_null_and_huge();
     return test_finish();

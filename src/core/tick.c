@@ -395,7 +395,12 @@ typedef struct SavedCvar {
     const char *value;
 } SavedCvar;
 
-/** Reads the cvar at `at` and moves past it. False when its texts do not end inside the part. */
+/** True when the only NUL of a text is its last byte. The length is not 0. */
+static bool ends_once(const uint8_t *text, size_t length) {
+    return memchr(text, 0, length) == text + length - 1;
+}
+
+/** Reads the cvar at `at` and moves past it. False when a text does not end at its length. */
 static bool read_cvar(const uint8_t *bytes, size_t size, size_t *at, SavedCvar *out) {
     if (size - *at < CVAR_HEAD_BYTES) {
         return false;
@@ -407,7 +412,7 @@ static bool read_cvar(const uint8_t *bytes, size_t size, size_t *at, SavedCvar *
         return false;
     }
     const uint8_t *texts = bytes + *at + CVAR_HEAD_BYTES;
-    if (texts[name - 1] != 0 || texts[name + value - 1] != 0) {
+    if (!ends_once(texts, name) || !ends_once(texts + name, value)) {
         return false;
     }
     *out = (SavedCvar){(const char *)texts, (const char *)texts + name};
