@@ -277,10 +277,34 @@ static void test_unrepresentable(void) {
     CHECK_EQ(n.w, 1.0f);
 }
 
+/* Surfaces whose side ratio leaves the float range still fit, resolve and inset. */
+static void test_extreme_ratios(void) {
+    MoTechViewportRect r = {0, 0, 0, 0};
+    CHECK_EQ(motech_viewport_fit(FLT_MAX, FLT_MIN, 1.0f, &r), MOTECH_OK);
+    CHECK(r.w == FLT_MIN && r.h == FLT_MIN && r.y == 0.0f);
+    CHECK_REL(r.x, wd(FLT_MAX) * 0.5, 1e-6);
+    CHECK_EQ(motech_viewport_fit(FLT_MIN, FLT_MAX, 1.0f, &r), MOTECH_OK);
+    CHECK(r.w == FLT_MIN && r.h == FLT_MIN && r.x == 0.0f);
+    CHECK_REL(r.y, wd(FLT_MAX) * 0.5, 1e-6);
+
+    MoTechNormRect whole = {0, 0, 1, 1};
+    MoTechNormRect back = {0, 0, 0, 0};
+    CHECK_EQ(motech_viewport_resolve(FLT_MAX, FLT_MAX, whole, &r), MOTECH_OK);
+    CHECK_EQ(motech_viewport_normalize(FLT_MAX, FLT_MAX, r, &back), MOTECH_OK);
+    CHECK(back.w == 1.0f && back.h == 1.0f);
+
+    MoTechNormInsets ins = {0, 0, 0, 0};
+    CHECK_EQ(motech_viewport_safe_insets(MOTECH_VIEWPORT_MAX_SAFE_PERCENT, &ins), MOTECH_OK);
+    CHECK_EQ(motech_viewport_inset(FLT_MAX, FLT_MAX, ins, &r), MOTECH_OK);
+    CHECK(isfinite(r.x) && isfinite(r.y) && isfinite(r.w) && isfinite(r.h));
+    CHECK(r.w > 0.0f && r.h > 0.0f);
+}
+
 int main(void) {
     test_begin();
     test_fit_rounding();
     test_unrepresentable();
+    test_extreme_ratios();
     test_aspect();
     test_fit();
     test_normalized();

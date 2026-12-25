@@ -374,6 +374,63 @@ static void test_adversarial_timing(void) {
     CHECK_EQ(motech_ui_transition_value(&t), 2.0f);
 }
 
+/* An origin that is no number, or a far edge past a float, never leaks into a slice. */
+static void test_hostile_origins(void) {
+    static const float origins[] = {NAN, INFINITY, -INFINITY, FLT_MAX, -FLT_MAX};
+    static const float sides[] = {0.0f, WEIRD_MAX_W, FLT_MAX};
+    MoTechInsets in = {8, 6, 12, 4};
+    MoTechRect out[9];
+    for (size_t i = 0; i < sizeof origins / sizeof origins[0]; i++) {
+        for (size_t k = 0; k < sizeof sides / sizeof sides[0]; k++) {
+            MoTechRect dst = {origins[i], origins[i], sides[k], sides[k]};
+            motech_ui_nine_slice(dst, in, out);
+            check_slices_sane(out);
+            motech_ui_nine_slice(dst, (MoTechInsets){0, 0, 0, 0}, out);
+            check_slices_sane(out);
+        }
+    }
+    /* a non finite origin counts as 0 */
+    motech_ui_nine_slice((MoTechRect){NAN, -INFINITY, WEIRD_TALL_W, WEIRD_TALL_H}, in, out);
+    check_rect(out[0], 0, 0, 8, 6);
+    check_rect_rel(out[8], wd(WEIRD_TALL_W) - 12.0, wd(WEIRD_TALL_H) - 4.0, 12, 4);
+}
+
+/* An infinite endpoint never reads as no number part way through a transition. */
+static void test_infinite_transition(void) {
+    static const float ends[][2] = {{INFINITY, 0},         {-INFINITY, 0}, {INFINITY, INFINITY},
+                                    {INFINITY, -INFINITY}, {0, INFINITY},  {0, -INFINITY}};
+    static const int rates[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
+    for (size_t i = 0; i < sizeof ends / sizeof ends[0]; i++) {
+        for (size_t k = 0; k < sizeof rates / sizeof rates[0]; k++) {
+            MoTechUiTransition t;
+            motech_ui_transition_start(&t, ends[i][0], ends[i][1], 1.0f);
+            motech_ui_transition_advance(&t, 1.0 / (double)rates[k]);
+            CHECK_EQ(motech_ui_transition_value(&t), isinf(ends[i][0]) ? ends[i][0] : ends[i][1]);
+            motech_ui_transition_advance(&t, 1.0);
+            CHECK_EQ(motech_ui_transition_value(&t), ends[i][1]);
+        }
+    }
+}
+
+/* The right and bottom corners take their offsets inward on any surface. */
+static void test_anchor_offsets(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        MoTechUiLayout l;
+        motech_ui_layout_compute(&l, w, h, 0, 0);
+        float bw = w * 0.25f;
+        float bh = h * 0.25f;
+        float ox = w * 0.125f;
+        float oy = h * 0.125f;
+        check_rect_rel(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_TOP_RIGHT, bw, bh, ox, oy),
+                       wd(w) * 0.625, wd(h) * 0.125, wd(bw), wd(bh));
+        check_rect_rel(motech_ui_anchor_rect(&l, MOTECH_ANCHOR_BOTTOM_LEFT, bw, bh, ox, oy),
+                       wd(w) * 0.125, wd(h) * 0.625, wd(bw), wd(bh));
+    }
+}
+
 /* The font shares the module, so its refusals and its largest size are checked here too. */
 static void test_adversarial_font(void) {
     float out = 3.0f;
@@ -396,6 +453,9 @@ static void test_adversarial_font(void) {
 int main(void) {
     test_begin();
     test_adversarial_slices();
+    test_hostile_origins();
+    test_infinite_transition();
+    test_anchor_offsets();
     test_adversarial_layout();
     test_adversarial_timing();
     test_adversarial_font();

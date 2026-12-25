@@ -15,6 +15,16 @@ static float extent(float v) {
     return v > 0.0f ? (v < FLT_MAX ? v : FLT_MAX) : 0.0f;
 }
 
+/** An origin that is no finite number counts as 0. */
+static float origin(float v) {
+    return isfinite(v) ? v : 0.0f;
+}
+
+/** The point a length past a finite origin, never past the largest float. */
+static float past(float from, float length) {
+    return fminf(from + length, FLT_MAX);
+}
+
 /** Shrinks two opposite insets together until they fit the room. The sum is taken in double, so
  *  two large insets never add up to infinity. */
 static void fit_insets(float *low, float *high, float room) {
@@ -33,9 +43,13 @@ void motech_ui_nine_slice(MoTechRect dst, MoTechInsets in, MoTechRect out[UI_SLI
     float t = extent(in.top), b = extent(in.bottom);
     fit_insets(&l, &r, w);
     fit_insets(&t, &b, h);
+    float x = origin(dst.x);
+    float y = origin(dst.y);
+    float left_cut = past(x, l), far_x = past(x, w);
+    float top_cut = past(y, t), far_y = past(y, h);
     /* rounding must not put the far cut before the near one */
-    float xs[UI_CUT_LINES] = {dst.x, dst.x + l, fmaxf(dst.x + l, dst.x + w - r), dst.x + w};
-    float ys[UI_CUT_LINES] = {dst.y, dst.y + t, fmaxf(dst.y + t, dst.y + h - b), dst.y + h};
+    float xs[UI_CUT_LINES] = {x, left_cut, fmaxf(left_cut, far_x - r), far_x};
+    float ys[UI_CUT_LINES] = {y, top_cut, fmaxf(top_cut, far_y - b), far_y};
     for (int row = 0; row < UI_SLICES_PER_AXIS; row++) {
         for (int col = 0; col < UI_SLICES_PER_AXIS; col++) {
             MoTechRect *o = &out[row * UI_SLICES_PER_AXIS + col];
@@ -151,7 +165,8 @@ float motech_ui_transition_value(const MoTechUiTransition *t) {
     if (motech_ui_transition_done(t)) {
         return t->to;
     }
-    if (!(t->elapsed > 0.0f)) {
+    /* an infinite start leaves no way to take a part of, so it holds until the end */
+    if (!(t->elapsed > 0.0f) || isinf(t->from)) {
         return t->from;
     }
     double x = (double)t->elapsed / (double)t->duration;

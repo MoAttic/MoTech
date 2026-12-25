@@ -474,11 +474,48 @@ static void test_non_finite_rect(void) {
     CHECK_EQ(at, 0U);
 }
 
+/* A press of another button cancels a pending primary press or drag, its release does not. */
+static void check_other_button(Rig *rig, MoTechPointerButton other) {
+    constexpr MoTechPointerEventKind PRESS = MOTECH_POINTER_PRESS;
+    constexpr MoTechPointerEventKind RELEASE = MOTECH_POINTER_RELEASE;
+    constexpr MoTechPointerEventKind MOVE = MOTECH_POINTER_MOVE;
+    constexpr MoTechPointerButton PRIMARY = MOTECH_POINTER_PRIMARY;
+    expect(feed(rig, PRESS, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, RELEASE, other, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, RELEASE, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_ACTIVATE, ID_BUTTON, 0);
+
+    expect(feed(rig, PRESS, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, PRESS, other, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, RELEASE, other, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, RELEASE, PRIMARY, 0.15, 0.15, 0), MOTECH_GESTURE_NONE, 0, 0);
+
+    expect(feed(rig, PRESS, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_SET_LEVEL, ID_SLIDER, 0);
+    expect(feed(rig, RELEASE, other, 0.3, 0.35, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, MOVE, PRIMARY, 0.4, 0.35, 0), MOTECH_GESTURE_SET_LEVEL, ID_SLIDER, 0);
+    /* even a press off every box ends the drag */
+    expect(feed(rig, PRESS, other, 0.95, 0.95, 0), MOTECH_GESTURE_NONE, 0, 0);
+    expect(feed(rig, MOVE, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_HOVER, ID_SLIDER, 0);
+    expect(feed(rig, RELEASE, PRIMARY, 0.3, 0.35, 0), MOTECH_GESTURE_NONE, 0, 0);
+}
+
+static void test_other_buttons(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        Rig rig;
+        rig_make(&rig, w, h, w, h);
+        check_other_button(&rig, MOTECH_POINTER_SECONDARY);
+        check_other_button(&rig, MOTECH_POINTER_MIDDLE);
+    }
+}
+
 int main(void) {
     test_begin();
     test_thin_targets();
     test_rates();
     test_refusal_keeps_press();
+    test_other_buttons();
     test_sweep();
     test_hit();
     test_map_refusals();
