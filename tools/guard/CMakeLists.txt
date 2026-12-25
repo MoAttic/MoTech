@@ -34,5 +34,11 @@ if(MOTECH_BUILD_TESTS)
     add_test(NAME test_guard_main
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_main.sh $<TARGET_FILE:motech_guard>)
     set_tests_properties(test_guard_ci_render test_guard_main PROPERTIES TIMEOUT 0.1 LABELS unit)
+    foreach(case all one several group unknown)
+      add_test(NAME test_guard_select_${case}
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_select.sh
+          $<TARGET_FILE:motech_guard> ${case})
+      set_tests_properties(test_guard_select_${case} PROPERTIES TIMEOUT 0.1 LABELS unit)
+    endforeach()
   endif()
 endif()

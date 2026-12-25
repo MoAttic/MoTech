@@ -42,10 +42,13 @@ void gd_check_colocated(const GdCtx *ctx, GdVec *out);
 /** Checks for bare rates, pixel sizes and aspects and returns how many files were scanned. */
 size_t gd_check_timing(const GdCtx *ctx, GdVec *out);
 
-/** Runs every check, applies the clean code baseline and fills the statistics. */
+/** Makes the list of every name the checks key of a config accepts. */
+GdVec gd_check_names(void);
+
+/** Runs the selected checks, applies the clean code baseline and fills the statistics. */
 void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats);
 
-/** Writes the baseline text that would allow the current clean code debt. */
+/** Writes the baseline text that would allow the current debt of the selected clean rules. */
 void gd_baseline_text(const GdCtx *ctx, GdBuf *text);
 
 /** Builds the expected generated documentation tree, updating index files that exist. */

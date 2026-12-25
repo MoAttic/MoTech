@@ -286,8 +286,123 @@ static void test_discard_baseline_only_shrinks(void) {
     gd_tree_free(&tree);
 }
 
+/* One source that breaks the timing, c23 and clean checks. */
+static const char *const DIRTY = "int w = 1920;\ndouble hz = 60.0;\n// NOLINT\n"
+                                 "void f(void) {\n    (void)fclose(g);\n}\n";
+
+/* Runs the dirty source under the base config plus some checks lines. */
+static GdVec selected(const char *lines) {
+    char cfg[1024] = FX_CFG_BASE;
+    test_append(cfg, sizeof cfg, lines);
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "src/a.c", DIRTY);
+    fx_add(&tree, "base.txt", "");
+    GdVec found = fx_run(cfg, &tree);
+    gd_tree_free(&tree);
+    return found;
+}
+
+static void test_omitted_checks_run_everything(void) {
+    GdVec found = selected("");
+    CHECK_EQ(fx_count(&found, "magic.resolution"), 1);
+    CHECK_EQ(fx_count(&found, "magic.hz"), 1);
+    CHECK_EQ(fx_count(&found, "c23.no-warning-suppression"), 1);
+    CHECK_EQ(fx_count(&found, "clean.undocumented"), 1);
+    CHECK_EQ(fx_count(&found, DISCARD), 1);
+    gd_vec_free(&found);
+}
+
+static void test_one_clean_rule_runs_alone(void) {
+    GdVec found = selected("checks = " DISCARD "\n");
+    CHECK_EQ((int)found.count, 1);
+    CHECK_EQ(fx_count(&found, DISCARD), 1);
+    gd_vec_free(&found);
+}
+
+static void test_several_checks_add_up(void) {
+    GdVec found = selected("checks = " DISCARD " clean.undocumented\n");
+    CHECK_EQ((int)found.count, 2);
+    CHECK_EQ(fx_count(&found, "clean.undocumented"), 1);
+    gd_vec_free(&found);
+    found = selected("checks = timing\nchecks = " DISCARD "\n");
+    CHECK_EQ((int)found.count, 3);
+    CHECK_EQ(fx_count_prefix(&found, "magic."), 2);
+    CHECK_EQ(fx_count(&found, DISCARD), 1);
+    gd_vec_free(&found);
+}
+
+static void test_clean_selects_every_clean_rule(void) {
+    GdVec all = selected("");
+    GdVec found = selected("checks = clean\n");
+    CHECK_EQ((int)found.count, fx_count_prefix(&all, "clean."));
+    CHECK_EQ(fx_count_prefix(&found, "clean."), (int)found.count);
+    gd_vec_free(&found);
+    gd_vec_free(&all);
+}
+
+/* A baseline line of a rule that does not run is stale, and no clean rule means no baseline. */
+static void test_baseline_follows_the_selection(void) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "src/a.c", DIRTY);
+    fx_add(&tree, "base.txt", "clean.undocumented src/a.c 1\n" DISCARD " src/a.c 1\n");
+    GdVec found = fx_run(FX_CFG_BASE "checks = " DISCARD "\n", &tree);
+    CHECK_EQ((int)found.count, 1);
+    CHECK_EQ(fx_count(&found, "clean.baseline-stale"), 1);
+    gd_vec_free(&found);
+    found = fx_run(FX_CFG_BASE "checks = hygiene\n", &tree);
+    CHECK_EQ((int)found.count, 0);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+}
+
+/* Writes the baseline of the dirty source under one checks line. */
+static GdBuf baseline_of(const char *cfg_text) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "src/a.c", DIRTY);
+    GdVec problems = gd_vec_make(sizeof(GdFinding));
+    GdConfig cfg;
+    CHECK(gd_config_parse(&cfg, "test.cfg", cfg_text, &problems));
+    GdCtx ctx = {.tree = &tree, .cfg = &cfg};
+    GdBuf text = {.data = nullptr, .len = 0, .cap = 0};
+    gd_baseline_text(&ctx, &text);
+    gd_config_free(&cfg);
+    gd_vec_free(&problems);
+    gd_tree_free(&tree);
+    return text;
+}
+
+static void test_baseline_text_holds_selected_rules(void) {
+    GdBuf text = baseline_of(FX_CFG_BASE "checks = " DISCARD "\n");
+    CHECK_STR(text.data, DISCARD " src/a.c 1\n");
+    gd_buf_free(&text);
+    text = baseline_of(FX_CFG_BASE "checks = timing c23\n");
+    CHECK_EQ((int)text.len, 0);
+    gd_buf_free(&text);
+}
+
+static void test_unknown_checks_fail_the_config(void) {
+    GdVec found = selected("checks = timing clean.nope\n");
+    CHECK_EQ((int)found.count, 1);
+    CHECK_EQ(fx_count(&found, "config.invalid"), 1);
+    const GdFinding *item = gd_vec_at(&found, 0);
+    CHECK(strstr(item->message, "\"clean.nope\"") != nullptr);
+    CHECK(strstr(item->message, " graph ") != nullptr);
+    CHECK(strstr(item->message, DISCARD) != nullptr);
+    gd_vec_free(&found);
+    found = selected("checks =\n");
+    CHECK_EQ(fx_count(&found, "config.invalid"), 1);
+    gd_vec_free(&found);
+}
+
 int main(void) {
     test_begin();
+    test_omitted_checks_run_everything();
+    test_one_clean_rule_runs_alone();
+    test_several_checks_add_up();
+    test_clean_selects_every_clean_rule();
+    test_baseline_follows_the_selection();
+    test_baseline_text_holds_selected_rules();
+    test_unknown_checks_fail_the_config();
     test_clean_function_passes_every_rule();
     test_undocumented();
     test_parameters_and_size();

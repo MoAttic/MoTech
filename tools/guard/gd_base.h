@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 /** Fixed capacities for names, paths and one finding message. */
-enum { GD_NAME_CAP = 96, GD_PATH_CAP = 512, GD_RULE_CAP = 48, GD_MSG_CAP = 384 };
+enum { GD_NAME_CAP = 96, GD_PATH_CAP = 512, GD_RULE_CAP = 48, GD_MSG_CAP = 768 };
 
 /** A growable byte buffer that always keeps a terminating NUL once it holds data. */
 typedef struct GdBuf {

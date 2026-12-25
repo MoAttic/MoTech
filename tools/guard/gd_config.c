@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gd_checks.h"
 #include "gd_text.h"
 
 /** How a key stores its values. */
@@ -54,6 +55,7 @@ static const GdKeyInfo GD_KEYS[] = {
     {"doc_pair", GD_KEY_DOC_PAIR, GD_MODE_RECORD, false},
     {"plugin_dir", GD_KEY_PLUGIN_DIR, GD_MODE_ONE, false},
     {"colocated_dirs", GD_KEY_COLOCATED_DIRS, GD_MODE_WORDS, false},
+    {"checks", GD_KEY_CHECKS, GD_MODE_WORDS, false},
 };
 
 /** Number of rows in the key table. */
@@ -87,6 +89,32 @@ static bool gd_store(GdConfig *cfg, const GdKeyInfo *info, GdSpan value) {
     return ok;
 }
 
+/**
+ * Reports a checks line that names nothing, and every name on it that selects no check. The
+ * names of this line start at index first.
+ */
+static bool gd_check_selection(const GdVec *checks, size_t first, GdSite site, GdVec *out) {
+    GdVec names = gd_check_names();
+    GdBuf valid = {.data = nullptr, .len = 0, .cap = 0};
+    for (size_t i = 0; i < names.count; i++) {
+        gd_buf_addf(&valid, " %s", gd_list_get(&names, i));
+    }
+    bool ok = checks->count > first;
+    if (!ok) {
+        gd_report(out, site, "checks needs a name, valid checks are%s", valid.data);
+    }
+    for (size_t i = first; i < checks->count; i++) {
+        if (!gd_list_has(&names, gd_list_get(checks, i))) {
+            gd_report(out, site, "unknown check \"%s\", valid checks are%s", gd_list_get(checks, i),
+                      valid.data);
+            ok = false;
+        }
+    }
+    gd_buf_free(&valid);
+    gd_list_free(&names);
+    return ok;
+}
+
 /** Parses one non comment line of the form key = value. */
 static bool gd_parse_line(GdConfig *cfg, GdSpan line, int number, GdVec *out) {
     GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = number};
@@ -103,11 +131,13 @@ static bool gd_parse_line(GdConfig *cfg, GdSpan line, int number, GdVec *out) {
         gd_report(out, site, "unknown key \"%.*s\"", (int)name.len, name.ptr);
         return false;
     }
+    size_t before = cfg->lists[info->key].count;
     if (!gd_store(cfg, info, value)) {
         gd_report(out, site, "key %s needs exactly one value and may appear once", info->name);
         return false;
     }
-    return true;
+    return info->key != GD_KEY_CHECKS ||
+           gd_check_selection(&cfg->lists[info->key], before, site, out);
 }
 
 /** A key that only makes sense when another key is present. */

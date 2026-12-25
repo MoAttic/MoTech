@@ -1,34 +1,101 @@
 #include "gd_checks.h"
 #include "gd_clean.h"
 
-void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
-    gd_check_graph(ctx, out);
-    gd_check_plugins(ctx, out);
-    gd_check_c23(ctx, out);
-    gd_check_docblocks(ctx, out);
-    gd_check_docs(ctx, out);
-    gd_check_hygiene(ctx, out);
-    gd_check_colocated(ctx, out);
-    stats->files_linted = gd_check_timing(ctx, out);
-    stats->modules = gd_cfg_list(ctx->cfg, GD_KEY_MODULE)->count;
-    stats->headers = gd_cfg_list(ctx->cfg, GD_KEY_HEADER)->count;
-    GdVec found = gd_vec_make(sizeof(GdFinding));
+/** One top level check: the name the checks key selects it by and the function that runs it. */
+typedef struct GdCheck {
+    const char *name;
+    void (*run)(const GdCtx *ctx, GdVec *out);
+} GdCheck;
+
+static const GdCheck GD_CHECKS[] = {
+    {"graph", gd_check_graph},         {"plugins", gd_check_plugins}, {"c23", gd_check_c23},
+    {"docblocks", gd_check_docblocks}, {"docs", gd_check_docs},       {"hygiene", gd_check_hygiene},
+    {"colocated", gd_check_colocated},
+};
+
+/** Number of rows in the check table. */
+static const size_t GD_CHECK_ROWS = sizeof GD_CHECKS / sizeof GD_CHECKS[0];
+
+/** Name of the timing check, which also counts the files it scans. */
+static const char *const GD_TIMING = "timing";
+
+/** Name that selects every built in clean rule. */
+static const char *const GD_CLEAN = "clean";
+
+/** True when the config runs this name. A config without the checks key runs every name. */
+static bool gd_selected(const GdConfig *cfg, const char *name) {
+    const GdVec *checks = gd_cfg_list(cfg, GD_KEY_CHECKS);
+    return checks->count == 0 || gd_list_has(checks, name);
+}
+
+/** Makes the registry of the clean rules the config runs. */
+static GdVec gd_selected_rules(const GdConfig *cfg) {
+    GdVec all = gd_registry_default();
+    GdVec chosen = gd_registry_make();
+    bool group = gd_selected(cfg, GD_CLEAN);
+    for (size_t i = 0; i < all.count; i++) {
+        const GdRule *rule = gd_vec_at(&all, i);
+        if (group || gd_selected(cfg, rule->id)) {
+            (void)gd_registry_add(&chosen, rule->id, rule->judge, rule->reach);
+        }
+    }
+    gd_vec_free(&all);
+    return chosen;
+}
+
+GdVec gd_check_names(void) {
+    GdVec names = gd_list_make();
+    for (size_t i = 0; i < GD_CHECK_ROWS; i++) {
+        gd_list_add(&names, GD_CHECKS[i].name);
+    }
+    gd_list_add(&names, GD_TIMING);
+    gd_list_add(&names, GD_CLEAN);
     GdVec registry = gd_registry_default();
-    stats->functions_judged = gd_run_clean(ctx->tree, ctx->cfg, &registry, &found);
+    for (size_t i = 0; i < registry.count; i++) {
+        const GdRule *rule = gd_vec_at(&registry, i);
+        gd_list_add(&names, rule->id);
+    }
+    gd_vec_free(&registry);
+    return names;
+}
+
+/** Runs the chosen clean rules and holds their findings against the baseline. */
+static void gd_check_clean(const GdCtx *ctx, const GdVec *registry, GdVec *out, GdStats *stats) {
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    stats->functions_judged = gd_run_clean(ctx->tree, ctx->cfg, registry, &found);
     GdVec allowed = gd_vec_make(sizeof(GdBaseEntry));
     if (gd_baseline_load(ctx->tree, ctx->cfg, &allowed, out)) {
         gd_baseline_apply(&found, &allowed, gd_cfg_one(ctx->cfg, GD_KEY_BASELINE), out);
     }
     gd_vec_free(&allowed);
-    gd_vec_free(&registry);
     gd_vec_free(&found);
 }
 
-void gd_baseline_text(const GdCtx *ctx, GdBuf *text) {
-    GdVec found = gd_vec_make(sizeof(GdFinding));
-    GdVec registry = gd_registry_default();
-    (void)gd_run_clean(ctx->tree, ctx->cfg, &registry, &found);
-    gd_baseline_render(&found, text);
+void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
+    for (size_t i = 0; i < GD_CHECK_ROWS; i++) {
+        if (gd_selected(ctx->cfg, GD_CHECKS[i].name)) {
+            GD_CHECKS[i].run(ctx, out);
+        }
+    }
+    if (gd_selected(ctx->cfg, GD_TIMING)) {
+        stats->files_linted = gd_check_timing(ctx, out);
+    }
+    stats->modules = gd_cfg_list(ctx->cfg, GD_KEY_MODULE)->count;
+    stats->headers = gd_cfg_list(ctx->cfg, GD_KEY_HEADER)->count;
+    GdVec registry = gd_selected_rules(ctx->cfg);
+    if (registry.count > 0) {
+        gd_check_clean(ctx, &registry, out, stats);
+    }
     gd_vec_free(&registry);
-    gd_vec_free(&found);
+}
+
+void gd_baseline_text(const GdCtx *ctx, GdBuf *text) {
+    GdVec registry = gd_selected_rules(ctx->cfg);
+    if (registry.count > 0) {
+        GdVec found = gd_vec_make(sizeof(GdFinding));
+        (void)gd_run_clean(ctx->tree, ctx->cfg, &registry, &found);
+        gd_baseline_render(&found, text);
+        gd_vec_free(&found);
+    }
+    gd_vec_free(&registry);
 }

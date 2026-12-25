@@ -34,6 +34,7 @@ static inline GdVec fx_run(const char *cfg_text, GdTree *tree) {
     GdConfig cfg;
     GdStats stats = {0};
     if (!gd_config_parse(&cfg, "test.cfg", cfg_text, &found)) {
+        gd_config_free(&cfg);
         return found;
     }
     gd_tree_sort(tree);
