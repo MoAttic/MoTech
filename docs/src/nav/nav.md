@@ -15,7 +15,7 @@ Reads one baked navigation mesh file and answers snap and path queries over its 
 - `MoTechNavLinkKind`: Names the move a bot makes, with the area numbers of the file. NONE is plain travel.
 - `MoTechNavPoly`: Holds the corners and, for the edge from corner i to the next, the polygon behind it.
 - `MoTechNavLink`: Holds both ends, the kind and the polygon under each end.
-- `MoTechNavMesh`: A loaded mesh, which no query changes.
+- `MoTechNavMesh`: Holds the decoded polygons and links.
 - `MoTechNavSource`: Holds the navigation file and the collision file it must have been baked for.
 - `MoTechNavReach`: Holds the largest move sideways, down to a floor below and up to a floor above.
 - `MoTechNavPoint`: Holds a polygon and a position on it.

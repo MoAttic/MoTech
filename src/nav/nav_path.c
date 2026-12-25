@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <math.h>
 #include <stdlib.h>
 
@@ -151,8 +152,15 @@ static MoTechVec3 edge_middle(const MoTechNavPoly *poly, int edge) {
     return motech_vec3_scale(sum, 1.0F / 2.0F);
 }
 
+/** Tells whether an index names a polygon, which loading proves for every index a mesh holds. */
+static bool within(const MoTechNavMesh *mesh, int poly) {
+    return poly >= 0 && poly < mesh->poly_count;
+}
+
 /** Offers a polygon a cheaper way in, over an edge or a link. */
-static void offer(Node *nodes, const MoTechNavPoint *goal, int to, const Node *step) {
+static void offer(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint *goal, int to,
+                  const Node *step) {
+    assert(within(mesh, to));
     Node *n = &nodes[to];
     float cost = step->cost;
     MoTechVec3 position = step->position;
@@ -175,7 +183,7 @@ static void expand(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint 
         if (poly->neighbours[i] >= 0) {
             MoTechVec3 mid = edge_middle(poly, i);
             Node step = {mid, here->cost + distance(here->position, mid), 0.0F, from, -1, -1, OPEN};
-            offer(nodes, goal, poly->neighbours[i], &step);
+            offer(mesh, nodes, goal, poly->neighbours[i], &step);
         }
     }
     for (int i = 0; i < mesh->link_count; i++) {
@@ -188,7 +196,7 @@ static void expand(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint 
         MoTechVec3 far = forward ? link->end : link->start;
         float cost = here->cost + distance(here->position, near) + distance(near, far);
         Node step = {far, cost, 0.0F, from, i, -1, OPEN};
-        offer(nodes, goal, forward ? link->end_poly : link->start_poly, &step);
+        offer(mesh, nodes, goal, forward ? link->end_poly : link->start_poly, &step);
     }
 }
 
@@ -210,10 +218,12 @@ static bool search(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint 
         nodes[best].state = CLOSED;
         expand(mesh, nodes, to, best);
     }
+    assert(within(mesh, to->poly));
     if (nodes[to->poly].state == UNSEEN) {
         return false;
     }
     for (int i = to->poly; i != from->poly; i = nodes[i].parent) {
+        assert(within(mesh, i) && within(mesh, nodes[i].parent));
         nodes[nodes[i].parent].next = i;
     }
     return true;
@@ -280,6 +290,7 @@ static void begin(Writer *w, MoTechVec3 start, MoTechNavArea area) {
 static void cross_edge(Writer *w, const MoTechNavMesh *mesh, int from, int to) {
     const MoTechNavPoly *poly = &mesh->polys[from];
     int edge = edge_to(poly, to);
+    assert(edge >= 0);
     MoTechVec3 mid = edge_middle(poly, edge);
     if (mesh->polys[to].area != w->area) {
         pull(w, mid);
@@ -313,6 +324,7 @@ static void write_path(Writer *w, const MoTechNavMesh *mesh, const Node *nodes,
     begin(w, from->position, mesh->polys[from->poly].area);
     for (int p = from->poly; p != to->poly && !w->full; p = nodes[p].next) {
         int q = nodes[p].next;
+        assert(within(mesh, q));
         if (nodes[q].via >= 0) {
             take_link(w, mesh, p, &nodes[q], q);
         } else {
@@ -325,7 +337,7 @@ static void write_path(Writer *w, const MoTechNavMesh *mesh, const Node *nodes,
 
 /** Tells whether a place names a polygon of the mesh. */
 static bool on_mesh(const MoTechNavMesh *mesh, const MoTechNavPoint *point) {
-    return point && motech_nav_poly(mesh, point->poly);
+    return mesh && point && within(mesh, point->poly);
 }
 
 int motech_nav_find_path(const MoTechNavMesh *mesh, const MoTechNavPoint *from,
