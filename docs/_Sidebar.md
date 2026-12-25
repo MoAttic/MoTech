@@ -121,6 +121,7 @@
   * ui
     * [font](src/ui/font.md)
     * [font_data](src/ui/font_data.md)
+    * [rom_screen](src/ui/rom_screen.md)
     * [ui](src/ui/ui.md)
   * viewport
     * [viewport](src/viewport/viewport.md)
