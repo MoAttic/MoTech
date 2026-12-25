@@ -15,6 +15,7 @@ constexpr size_t WAV_BITS_OFFSET = 34;
 constexpr size_t PNG_WIDTH_OFFSET = 16;
 constexpr size_t PNG_HEIGHT_OFFSET = 20;
 constexpr size_t PATH_BUFFER = 256;
+constexpr size_t PATH_MOD_DIR = 4096;
 constexpr unsigned char PNG_COLOR_INDEXED = 3;
 constexpr unsigned char PNG_COLOR_RGBA = 6;
 constexpr unsigned char PNG_DEPTH_8 = 8;
@@ -222,7 +223,8 @@ int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload)
     if (decl == nullptr || decl->editions == nullptr || decl->edition_count == 0) {
         return MOTECH_ERR_CONTRACT;
     }
-    if ((decl->capabilities & MOTECH_MOD_LIVE_RELOAD) != 0 && !has_reload) {
+    if ((decl->capabilities & ~MOTECH_MOD_ALL) != 0 ||
+        ((decl->capabilities & MOTECH_MOD_LIVE_RELOAD) != 0 && !has_reload)) {
         return MOTECH_ERR_CONTRACT;
     }
     if (decl->allowed_prefix_count != 0 && decl->allowed_prefixes == nullptr) {
@@ -423,6 +425,19 @@ static const MoTechAssetExpect *expect_at(const MoTechEditionCatalog *ed, size_t
     return i < ed->common_count ? &ed->common[i] : &ed->extras[i - ed->common_count];
 }
 
+/** Tells whether the path starts with one of the folders a mod may touch. */
+static bool prefix_allowed(const MoTechModpackDecl *d, const char *path) {
+    if (d->allowed_prefix_count == 0) {
+        return true;
+    }
+    for (size_t i = 0; i < d->allowed_prefix_count; i++) {
+        if (strncmp(path, d->allowed_prefixes[i], strlen(d->allowed_prefixes[i])) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Mounts a fresh vfs on the root with the given mods. */
 static int mount_view(const MoTechBootConfig *c, const char *const *mods, size_t n,
                       MoTechVfs **out) {
@@ -440,13 +455,82 @@ static int mount_view(const MoTechBootConfig *c, const char *const *mods, size_t
     return MOTECH_OK;
 }
 
+/** Tells whether the game mounts mods at all. */
+static bool mods_mounted(const MoTechModpackDecl *d) {
+    return (d->capabilities & (MOTECH_MOD_ASSETS_OVERRIDE | MOTECH_MOD_ADDITIVE)) != 0;
+}
+
+/** Tells whether mods may only add files, so a file that is already held is a collision. */
+static bool additive_only(const MoTechModpackDecl *d) {
+    return (d->capabilities & (MOTECH_MOD_ASSETS_OVERRIDE | MOTECH_MOD_ADDITIVE)) ==
+           MOTECH_MOD_ADDITIVE;
+}
+
+/** What the listing of one additive mod is judged against. */
+typedef struct Claim {
+    MoTechBootGate *gate;
+    const MoTechVfs *held; /* base and every earlier clean mod */
+    size_t mod;
+} Claim;
+
+/** Flags one file of an additive mod that is already held or lies outside the open folders. */
+static void judge_addition(void *user, const char *path, size_t layer) {
+    (void)layer;
+    const Claim *c = (const Claim *)user;
+    Probe p = {MOTECH_BOOT_COLLISION, "an earlier layer already holds this file"};
+    if (!motech_vfs_exists(c->held, path)) {
+        if (prefix_allowed(c->gate->cfg.decl, path)) {
+            return;
+        }
+        p = (Probe){MOTECH_BOOT_INVALID_OVERRIDE, "the folder is not open to mods"};
+    }
+    c->gate->mod_bad[c->mod] = true;
+    add_issue(c->gate, path, &p, false, c->gate->cfg.mods[c->mod]);
+}
+
+/** Lists one mod alone, judges its files and, when all pass, adds it to the held view. */
+static int claim_mod(MoTechBootGate *g, MoTechVfs *held, size_t mod) {
+    char dir[PATH_MOD_DIR];
+    const char *name = g->cfg.mods[mod];
+    if (snprintf(dir, sizeof(dir), "%s/%s/%s", g->cfg.root, MOTECH_PACK_MODS_DIR, name) >=
+        (int)sizeof(dir)) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechVfs *alone = motech_vfs_create();
+    if (alone == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    motech_vfs_set_fs(alone, g->cfg.fs);
+    Claim claim = {g, held, mod};
+    int rc = motech_vfs_add_layer(alone, name, dir);
+    if (rc == MOTECH_OK) {
+        rc = motech_vfs_list(alone, nullptr, judge_addition, &claim);
+    }
+    motech_vfs_destroy(alone);
+    if (rc == MOTECH_OK && !g->mod_bad[mod]) {
+        rc = motech_vfs_add_layer(held, name, dir);
+    }
+    return rc;
+}
+
+/** Refuses the collisions of additive mods in load order, so the first holder of a file keeps it.
+ */
+static int refuse_collisions(MoTechBootGate *g) {
+    MoTechVfs *held = nullptr;
+    int rc = mount_view(&g->cfg, nullptr, 0, &held);
+    for (size_t i = 0; rc == MOTECH_OK && i < g->cfg.mod_count; i++) {
+        rc = claim_mod(g, held, i);
+    }
+    motech_vfs_destroy(held);
+    return rc;
+}
+
 /** Builds the base view and the merged view, then detects the edition and queues the scan. */
 static int build_views(MoTechBootGate *g) {
     const MoTechBootConfig *c = &g->cfg;
-    bool overrides = (c->decl->capabilities & MOTECH_MOD_ASSETS_OVERRIDE) != 0;
     int rc = mount_view(c, nullptr, 0, &g->base);
     if (rc == MOTECH_OK) {
-        rc = mount_view(c, c->mods, overrides ? c->mod_count : 0, &g->merged);
+        rc = mount_view(c, c->mods, mods_mounted(c->decl) ? c->mod_count : 0, &g->merged);
     }
     g->edition = rc == MOTECH_OK ? detect_edition(g) : nullptr;
     g->total = g->edition ? g->edition->common_count + g->edition->extras_count : 0;
@@ -454,6 +538,9 @@ static int build_views(MoTechBootGate *g) {
     g->issue_total = 0;
     g->fatal = false;
     memset(g->mod_bad, 0, sizeof(g->mod_bad));
+    if (rc == MOTECH_OK && additive_only(c->decl)) {
+        rc = refuse_collisions(g);
+    }
     return rc;
 }
 
@@ -540,19 +627,6 @@ static void check_base(MoTechBootGate *g, const MoTechAssetExpect *e) {
     motech_vfs_free(data);
 }
 
-/** Tells whether the path starts with one of the folders a mod may touch. */
-static bool prefix_allowed(const MoTechModpackDecl *d, const char *path) {
-    if (d->allowed_prefix_count == 0) {
-        return true;
-    }
-    for (size_t i = 0; i < d->allowed_prefix_count; i++) {
-        if (strncmp(path, d->allowed_prefixes[i], strlen(d->allowed_prefixes[i])) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /** Tells whether the declaration lets a mod override this file at all. */
 static bool override_permitted(const MoTechModpackDecl *d, const MoTechAssetExpect *e) {
     return (d->capabilities & MOTECH_MOD_ASSETS_OVERRIDE) != 0 && e->allow_mod_override &&
@@ -587,7 +661,9 @@ static void judge_override(MoTechBootGate *g, const MoTechAssetExpect *e, size_t
     void *data = nullptr;
     size_t size = 0;
     Probe p = {0, ""};
-    if (!override_permitted(g->cfg.decl, e)) {
+    bool adds = (g->cfg.decl->capabilities & MOTECH_MOD_ADDITIVE) != 0 &&
+                !motech_vfs_exists(g->base, e->path);
+    if (!adds && !override_permitted(g->cfg.decl, e)) {
         flag_override(g, e, layer, "the game does not allow this override");
         return;
     }
@@ -607,6 +683,9 @@ static void judge_override(MoTechBootGate *g, const MoTechAssetExpect *e, size_t
 /** Checks the winning mod override of one expected file, if a mod layer wins. */
 static void check_override(MoTechBootGate *g, const MoTechAssetExpect *e) {
     size_t layer = 0;
+    if (additive_only(g->cfg.decl) && motech_vfs_exists(g->base, e->path)) {
+        return; /* a mod copy was already refused as a collision */
+    }
     if (motech_vfs_resolve(g->merged, e->path, nullptr, 0, &layer) == MOTECH_OK && layer > 0) {
         judge_override(g, e, layer);
     }
@@ -676,8 +755,8 @@ int motech_boot_gate_continue(const MoTechBootGate *gate, MoTechVfs *target) {
     }
     const char *clean[MOTECH_BOOT_MODS_MAX];
     size_t n = 0;
-    bool overrides = (gate->cfg.decl->capabilities & MOTECH_MOD_ASSETS_OVERRIDE) != 0;
-    for (size_t i = 0; overrides && i < gate->cfg.mod_count; i++) {
+    bool mounted = mods_mounted(gate->cfg.decl);
+    for (size_t i = 0; mounted && i < gate->cfg.mod_count; i++) {
         if (!gate->mod_bad[i]) {
             clean[n++] = gate->cfg.mods[i];
         }
@@ -703,5 +782,168 @@ int motech_boot_gate_reextract(MoTechBootGate *gate, void *self) {
         return rc;
     }
     flag_unknown_edition(gate);
+    return MOTECH_OK;
+}
+
+/** Returns the table of a layer: 0 is base and i + 1 is mod i. */
+static const MoTechEntryTable *layer_table(const MoTechMergeInput *in, size_t layer) {
+    return layer == 0 ? in->base : &in->mods[layer - 1];
+}
+
+/** Tells whether the text is a nonempty id that ends inside MOTECH_ENTRY_ID_MAX bytes. */
+static bool id_bounded(const char *id) {
+    if (id == nullptr || id[0] == 0) {
+        return false;
+    }
+    for (size_t i = 1; i < MOTECH_ENTRY_ID_MAX; i++) {
+        if (id[i] == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Tells whether an entry has a known kind, a known intent and an id that fits its kind. */
+static bool entry_formed(const MoTechEntry *e) {
+    if (e->kind <= MOTECH_ENTRY_NONE || e->kind > MOTECH_ENTRY_ASSET ||
+        (unsigned)e->intent > (unsigned)MOTECH_ENTRY_OVERRIDE || !id_bounded(e->id)) {
+        return false;
+    }
+    return e->kind != MOTECH_ENTRY_ASSET || motech_pack_validate_path(e->id) == MOTECH_OK;
+}
+
+/** Tells whether two well formed entries share a kind and an id. */
+static bool same_entry(const MoTechEntry *a, const MoTechEntry *b) {
+    return a->kind == b->kind && strcmp(a->id, b->id) == 0;
+}
+
+/** Tells whether one of the first count entries of a table has the kind and id of e. */
+static bool table_holds(const MoTechEntryTable *t, size_t count, const MoTechEntry *e) {
+    for (size_t i = 0; i < count; i++) {
+        if (same_entry(&t->entries[i], e)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Tells whether a layer below this one has the kind and id of e. */
+static bool held_below(const MoTechMergeInput *in, size_t layer, const MoTechEntry *e) {
+    for (size_t l = 0; l < layer; l++) {
+        if (table_holds(layer_table(in, l), layer_table(in, l)->count, e)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Judges what a well formed mod entry asks for against the capabilities of the game. */
+static int entry_permitted(const MoTechModpackDecl *d, const MoTechEntry *e) {
+    uint32_t need = e->intent == MOTECH_ENTRY_ADD ? MOTECH_MOD_ADDITIVE : MOTECH_MOD_OVERRIDE;
+    bool open = e->kind != MOTECH_ENTRY_ASSET || prefix_allowed(d, e->id);
+    return (d->capabilities & need) != 0 && open ? MOTECH_OK : MOTECH_ERR_UNSUPPORTED;
+}
+
+/** Judges one entry against every entry before it, which has already passed. */
+static int entry_status(const MoTechMergeInput *in, size_t layer, size_t index) {
+    const MoTechEntryTable *t = layer_table(in, layer);
+    const MoTechEntry *e = &t->entries[index];
+    if (!entry_formed(e) || (layer == 0 && e->intent != MOTECH_ENTRY_ADD)) {
+        return MOTECH_ERR_INVALID;
+    }
+    int rc = layer == 0 ? MOTECH_OK : entry_permitted(in->decl, e);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (table_holds(t, index, e)) {
+        return MOTECH_ERR_EXISTS;
+    }
+    bool below = held_below(in, layer, e);
+    if (e->intent == MOTECH_ENTRY_ADD) {
+        return below ? MOTECH_ERR_EXISTS : MOTECH_OK;
+    }
+    return below ? MOTECH_OK : MOTECH_ERR_NOT_FOUND;
+}
+
+/** Tells whether the capabilities are known and the open folders are canonical. */
+static bool merge_decl_readable(const MoTechModpackDecl *d) {
+    if ((d->capabilities & ~MOTECH_MOD_ALL) != 0 ||
+        (d->allowed_prefix_count != 0 && d->allowed_prefixes == nullptr)) {
+        return false;
+    }
+    for (size_t i = 0; i < d->allowed_prefix_count; i++) {
+        if (!motech_pack_prefix_valid(d->allowed_prefixes[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Tells whether the arguments of a merge can be read at all. */
+static bool merge_readable(const MoTechMergeInput *in) {
+    if (in == nullptr || in->decl == nullptr || in->base == nullptr ||
+        in->mod_count > MOTECH_BOOT_MODS_MAX || (in->mod_count != 0 && in->mods == nullptr) ||
+        !merge_decl_readable(in->decl)) {
+        return false;
+    }
+    for (size_t l = 0; l <= in->mod_count; l++) {
+        if (layer_table(in, l)->count != 0 && layer_table(in, l)->entries == nullptr) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Judges the entries of one layer, adds its additions to total and names a refused entry. */
+static int layer_check(const MoTechMergeInput *in, size_t layer, size_t *total,
+                       MoTechMergedEntry *refused) {
+    const MoTechEntryTable *t = layer_table(in, layer);
+    for (size_t i = 0; i < t->count; i++) {
+        int rc = entry_status(in, layer, i);
+        if (rc != MOTECH_OK) {
+            if (refused != nullptr) {
+                *refused = (MoTechMergedEntry){t->entries[i], layer};
+            }
+            return rc;
+        }
+        *total += t->entries[i].intent == MOTECH_ENTRY_ADD ? 1 : 0;
+    }
+    return MOTECH_OK;
+}
+
+/** Appends an addition, or puts an override in the place of its target. */
+static void merge_one(MoTechMergedEntry *out, size_t *n, const MoTechEntry *e, size_t layer) {
+    size_t at = 0;
+    while (at < *n && !same_entry(&out[at].entry, e)) {
+        at++;
+    }
+    if (at == *n) {
+        (*n)++;
+    }
+    out[at] = (MoTechMergedEntry){*e, layer};
+}
+
+int motech_catalog_merge(const MoTechMergeInput *input, MoTechMergedEntry *out, size_t cap,
+                         size_t *count, MoTechMergedEntry *refused) {
+    if (!merge_readable(input) || count == nullptr || (cap != 0 && out == nullptr)) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t total = 0;
+    for (size_t l = 0; l <= input->mod_count; l++) {
+        int rc = layer_check(input, l, &total, refused);
+        if (rc != MOTECH_OK) {
+            return rc;
+        }
+    }
+    if (total > cap) {
+        return MOTECH_ERR_FULL;
+    }
+    size_t n = 0;
+    for (size_t l = 0; l <= input->mod_count; l++) {
+        for (size_t i = 0; i < layer_table(input, l)->count; i++) {
+            merge_one(out, &n, &layer_table(input, l)->entries[i], l);
+        }
+    }
+    *count = n;
     return MOTECH_OK;
 }

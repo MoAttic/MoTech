@@ -409,6 +409,213 @@ static void test_edition_detection(void) {
     memfs_free(&fs);
 }
 
+constexpr size_t MERGE_CAP = 16;
+constexpr size_t UNTOUCHED = 99;
+constexpr int PAST_RANGE = 99;
+
+static const MoTechEntry kBaseEntries[] = {
+    {MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_ADD, "hero", "base hero"},
+    {MOTECH_ENTRY_ARENA, MOTECH_ENTRY_ADD, "yard", "base yard"},
+    {MOTECH_ENTRY_MODE, MOTECH_ENTRY_ADD, "duel", "base duel"},
+    {MOTECH_ENTRY_ASSET, MOTECH_ENTRY_ADD, "images/skin.png", "base skin"},
+};
+static const MoTechEntryTable kBaseTable = {kBaseEntries, 4};
+
+/** Merges base and the mods under the capabilities, with the test folders open. */
+static int merge(uint32_t caps, const MoTechEntryTable *mods, size_t mod_count,
+                 MoTechMergedEntry out[MERGE_CAP], size_t *count, MoTechMergedEntry *bad) {
+    MoTechModpackDecl decl = decl_with(caps);
+    MoTechMergeInput in = {&decl, &kBaseTable, mods, mod_count};
+    return motech_catalog_merge(&in, out, MERGE_CAP, count, bad);
+}
+
+/** Tells whether the merged entry has the id and came from the layer. */
+static bool merged_is(const MoTechMergedEntry *m, const char *id, size_t layer) {
+    return strcmp(m->entry.id, id) == 0 && m->layer == layer;
+}
+
+static void test_merge_appends_in_load_order(void) {
+    static const MoTechEntry first[] = {
+        {MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_ADD, "rogue", nullptr},
+        {MOTECH_ENTRY_ARENA, MOTECH_ENTRY_ADD, "hero", nullptr}, /* ids are per kind */
+    };
+    static const MoTechEntry second[] = {
+        {MOTECH_ENTRY_MODE, MOTECH_ENTRY_ADD, "race", nullptr},
+        {MOTECH_ENTRY_ASSET, MOTECH_ENTRY_ADD, "audio/click.wav", nullptr},
+    };
+    MoTechEntryTable mods[] = {{first, 2}, {nullptr, 0}, {second, 2}};
+    MoTechMergedEntry out[MERGE_CAP] = {};
+    size_t count = 0;
+    CHECK_EQ(merge(MOTECH_MOD_ADDITIVE, mods, 3, out, &count, nullptr), MOTECH_OK);
+    CHECK_EQ(count, 8u);
+    CHECK(merged_is(&out[0], "hero", 0));
+    CHECK(merged_is(&out[3], "images/skin.png", 0));
+    CHECK(merged_is(&out[4], "rogue", 1));
+    CHECK(merged_is(&out[5], "hero", 1));
+    CHECK(merged_is(&out[6], "race", 3));
+    CHECK(merged_is(&out[7], "audio/click.wav", 3));
+}
+
+/** Expects the merge to be refused at the entry with nothing written. */
+static void refused(uint32_t caps, const MoTechEntryTable *mods, size_t mod_count, int status,
+                    size_t layer, size_t index) {
+    MoTechMergedEntry out[MERGE_CAP] = {};
+    size_t count = UNTOUCHED;
+    MoTechMergedEntry at = {{}, UNTOUCHED};
+    CHECK_EQ(merge(caps, mods, mod_count, out, &count, &at), status);
+    CHECK_EQ(count, UNTOUCHED);
+    CHECK(out[0].entry.id == nullptr);
+    CHECK_EQ(at.layer, layer);
+    if (layer != UNTOUCHED) {
+        CHECK(at.entry.id == mods[layer - 1].entries[index].id);
+        CHECK_EQ(at.entry.kind, mods[layer - 1].entries[index].kind);
+    }
+}
+
+static void test_merge_refuses_collisions(void) {
+    static const MoTechEntry taken[] = {{MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_ADD, "hero", nullptr}};
+    static const MoTechEntry fresh[] = {{MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_ADD, "rogue", nullptr}};
+    static const MoTechEntry twice[] = {
+        {MOTECH_ENTRY_ARENA, MOTECH_ENTRY_ADD, "pit", nullptr},
+        {MOTECH_ENTRY_ARENA, MOTECH_ENTRY_ADD, "pit", nullptr},
+    };
+    MoTechEntryTable with_base[] = {{taken, 1}};
+    MoTechEntryTable between_mods[] = {{fresh, 1}, {fresh, 1}};
+    MoTechEntryTable inside_one[] = {{twice, 2}};
+    uint32_t caps = MOTECH_MOD_ADDITIVE | MOTECH_MOD_OVERRIDE;
+    refused(caps, with_base, 1, MOTECH_ERR_EXISTS, 1, 0);
+    refused(caps, between_mods, 2, MOTECH_ERR_EXISTS, 2, 0);
+    refused(caps, inside_one, 1, MOTECH_ERR_EXISTS, 1, 1);
+}
+
+static void test_merge_override_is_opt_in(void) {
+    static const MoTechEntry over[] = {
+        {MOTECH_ENTRY_ARENA, MOTECH_ENTRY_OVERRIDE, "yard", "mod yard"}};
+    static const MoTechEntry later[] = {
+        {MOTECH_ENTRY_ARENA, MOTECH_ENTRY_OVERRIDE, "yard", "later yard"}};
+    static const MoTechEntry nothing[] = {
+        {MOTECH_ENTRY_ARENA, MOTECH_ENTRY_OVERRIDE, "moon", nullptr}};
+    MoTechEntryTable mods[] = {{over, 1}, {later, 1}};
+    MoTechEntryTable unknown[] = {{nothing, 1}};
+    MoTechMergedEntry out[MERGE_CAP] = {};
+    size_t count = 0;
+    CHECK_EQ(merge(MOTECH_MOD_OVERRIDE, mods, 1, out, &count, nullptr), MOTECH_OK);
+    CHECK_EQ(count, 4u);
+    CHECK(merged_is(&out[0], "hero", 0));
+    CHECK(merged_is(&out[1], "yard", 1));
+    CHECK_STR((const char *)out[1].entry.data, "mod yard");
+    CHECK(merged_is(&out[2], "duel", 0));
+    CHECK_EQ(merge(MOTECH_MOD_OVERRIDE, mods, 2, out, &count, nullptr), MOTECH_OK);
+    CHECK_STR((const char *)out[1].entry.data, "later yard");
+    refused(MOTECH_MOD_ADDITIVE, mods, 1, MOTECH_ERR_UNSUPPORTED, 1, 0);
+    refused(MOTECH_MOD_OVERRIDE, unknown, 1, MOTECH_ERR_NOT_FOUND, 1, 0);
+}
+
+static void test_merge_refuses_hostile_entries(void) {
+    char endless[MOTECH_ENTRY_ID_MAX];
+    memset(endless, 'a', sizeof(endless));
+    MoTechEntry bad = {MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_ADD, nullptr, nullptr};
+    MoTechEntryTable mods[] = {{&bad, 1}};
+    uint32_t caps = MOTECH_MOD_ADDITIVE;
+    refused(caps, mods, 1, MOTECH_ERR_INVALID, 1, 0);
+    bad.id = "";
+    refused(caps, mods, 1, MOTECH_ERR_INVALID, 1, 0);
+    bad.id = endless;
+    refused(caps, mods, 1, MOTECH_ERR_INVALID, 1, 0);
+    bad.id = "ok";
+    bad.kind = MOTECH_ENTRY_NONE;
+    refused(caps, mods, 1, MOTECH_ERR_INVALID, 1, 0);
+    memcpy(&bad.kind, &PAST_RANGE, sizeof(bad.kind));
+    refused(caps, mods, 1, MOTECH_ERR_INVALID, 1, 0);
+    bad.kind = MOTECH_ENTRY_ASSET;
+    bad.id = "../escape.png";
+    refused(caps, mods, 1, MOTECH_ERR_INVALID, 1, 0);
+    bad.id = "data/extra.json"; /* canonical, but data/ is not open to mods */
+    refused(caps, mods, 1, MOTECH_ERR_UNSUPPORTED, 1, 0);
+    bad.id = "images/new.png";
+    memcpy(&bad.intent, &PAST_RANGE, sizeof(bad.intent));
+    refused(caps, mods, 1, MOTECH_ERR_INVALID, 1, 0);
+    bad.intent = MOTECH_ENTRY_ADD;
+    refused(MOTECH_MOD_NONE, mods, 1, MOTECH_ERR_UNSUPPORTED, 1, 0);
+    refused(~MOTECH_MOD_NONE, mods, 1, MOTECH_ERR_INVALID, UNTOUCHED, UNTOUCHED);
+}
+
+static void test_merge_refuses_hostile_arguments(void) {
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ADDITIVE);
+    MoTechEntryTable hollow = {nullptr, 1};
+    MoTechMergeInput in = {&decl, &kBaseTable, nullptr, 1};
+    MoTechMergedEntry out[MERGE_CAP] = {};
+    size_t count = UNTOUCHED;
+    CHECK_EQ(motech_catalog_merge(&in, out, MERGE_CAP, &count, nullptr), MOTECH_ERR_INVALID);
+    in.mods = &hollow;
+    CHECK_EQ(motech_catalog_merge(&in, out, MERGE_CAP, &count, nullptr), MOTECH_ERR_INVALID);
+    in.mod_count = MOTECH_BOOT_MODS_MAX + 1;
+    CHECK_EQ(motech_catalog_merge(&in, out, MERGE_CAP, &count, nullptr), MOTECH_ERR_INVALID);
+    in.mod_count = 0;
+    CHECK_EQ(motech_catalog_merge(nullptr, out, MERGE_CAP, &count, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_catalog_merge(&in, nullptr, MERGE_CAP, &count, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_catalog_merge(&in, out, MERGE_CAP, nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_catalog_merge(&in, out, kBaseTable.count - 1, &count, nullptr),
+             MOTECH_ERR_FULL);
+    CHECK_EQ(count, UNTOUCHED);
+    CHECK(out[0].entry.id == nullptr);
+    MoTechEntry marked = kBaseEntries[0];
+    marked.intent = MOTECH_ENTRY_OVERRIDE;
+    MoTechEntryTable marked_base = {&marked, 1};
+    in.base = &marked_base;
+    CHECK_EQ(motech_catalog_merge(&in, out, MERGE_CAP, &count, nullptr), MOTECH_ERR_INVALID);
+    MoTechModpackDecl unknown_bit = decl_with(MOTECH_MOD_ALL + 1u);
+    CHECK_EQ(motech_modpack_decl_validate(&unknown_bit, true), MOTECH_ERR_CONTRACT);
+}
+
+/** Continues through the gate and returns how many layers the target mounted. */
+static size_t continued_layers(MemFs *fs, const MoTechBootGate *gate) {
+    MoTechVfs *target = motech_vfs_create();
+    motech_vfs_set_fs(target, &fs->api);
+    CHECK_EQ(motech_boot_gate_continue(gate, target), MOTECH_OK);
+    size_t layers = motech_vfs_layer_count(target);
+    motech_vfs_destroy(target);
+    return layers;
+}
+
+static void test_additive_pack_files(void) {
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    put_png(&fs, MOD_HD, "images/new.png", SKIN_W, SKIN_H, 6);
+    put_png(&fs, "pack/mods/more", "images/other.png", SKIN_W, SKIN_H, 6);
+    put_png(&fs, "pack/mods/clash", kSkin, SKIN_W, SKIN_H, 6);
+    put_png(&fs, "pack/mods/late", "images/new.png", SKIN_W, SKIN_H, 6);
+    const char *mods[] = {"hd", "more", "clash", "late"};
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ADDITIVE);
+    MoTechBootGate *gate = scan(&fs, &decl, mods, 4);
+    MoTechBootIssue a = first_issue(gate);
+    MoTechBootIssue b = {};
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 2u);
+    CHECK_EQ(a.reason, MOTECH_BOOT_COLLISION);
+    CHECK_STR(a.layer, "clash");
+    CHECK_STR(a.path, kSkin);
+    CHECK(!a.fatal);
+    CHECK(motech_boot_gate_issue(gate, 1, &b));
+    CHECK_STR(b.layer, "late");
+    CHECK_STR(b.path, "images/new.png");
+    CHECK_EQ(continued_layers(&fs, gate), 3u);
+    motech_boot_gate_destroy(gate);
+
+    memfs_text(&fs, MOD_HD, "data/extra.json", "{}"); /* data/ is not open to mods */
+    gate = scan(&fs, &decl, mods, 1);
+    CHECK_STR(first_issue(gate).path, "data/extra.json");
+    CHECK_EQ(continued_layers(&fs, gate), 1u);
+    motech_boot_gate_destroy(gate);
+
+    MoTechModpackDecl both = decl_with(MOTECH_MOD_ADDITIVE | MOTECH_MOD_ASSETS_OVERRIDE);
+    gate = scan(&fs, &both, mods, 3); /* the game opted in to replacing files */
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 0u);
+    CHECK_EQ(continued_layers(&fs, gate), 4u);
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
 static void test_create_refuses_bad_input(void) {
     MemFs fs;
     memfs_init(&fs);
@@ -443,6 +650,12 @@ int main(void) {
     test_override_needs_declared_capability();
     test_reextract_rescans_without_restart();
     test_edition_detection();
+    test_merge_appends_in_load_order();
+    test_merge_refuses_collisions();
+    test_merge_override_is_opt_in();
+    test_merge_refuses_hostile_entries();
+    test_merge_refuses_hostile_arguments();
+    test_additive_pack_files();
     test_create_refuses_bad_input();
     return test_finish();
 }

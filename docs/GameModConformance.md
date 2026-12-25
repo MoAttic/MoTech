@@ -52,6 +52,18 @@ A failure names the pass, the first tick and the part that differ. `MoTechProofR
 
 `tests/determinism_proof.c` runs `MOTECH_PROOF_TICKS_USUAL` ticks on the reference plugins. `motech_conformance_reference_proof` runs a built in GameMod over any Physics or Animation plugin, and the default plugins use it in their own tests.
 
+## Additive mods
+
+Additive mods are a core contract. The calls are in `motech/catalog.h`.
+
+- A GameMod MUST declare `MOTECH_MOD_ADDITIVE` to take new rosters, arenas, modes and assets from mods.
+- A GameMod MUST build its roster, arena, mode and asset entries with `motech_catalog_merge`. It lists base first, then each addition in load order.
+- An entry is named by its kind and id. An added id that is already taken refuses the merge with `MOTECH_ERR_EXISTS`.
+- An override needs both `MOTECH_MOD_OVERRIDE` on the game and `MOTECH_ENTRY_OVERRIDE` on the mod entry. It keeps the place of its target. An override of no entry is refused.
+- A refused merge changes no output and names the layer and entry. The GameMod MUST report it, and MAY merge again without that mod.
+- Pack files: with `MOTECH_MOD_ADDITIVE` alone, the boot gate masks a mod that holds a file of base or of an earlier mod, or a file outside the open folders.
+- `MOTECH_MOD_ASSETS_OVERRIDE` is the separate opt in for replacing pack files. With it, a later layer replaces an earlier file.
+
 ## Requirements
 
 - `motech_conformance` needs every module built.

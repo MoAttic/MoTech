@@ -9,8 +9,8 @@
 #include "motech/status.h"
 
 /**
- * @module The boot asset catalog, the per edition integrity gate and the resolution independent
- * modpack override rules. A declaration MUST outlive every gate built from it.
+ * @module The boot asset catalog, the integrity gate and the additive modpack rules, where a mod
+ * overrides only when opted in. A declaration MUST outlive every gate built from it.
  */
 
 /**
@@ -25,6 +25,15 @@ constexpr uint32_t MOTECH_MOD_HD_TEXTURES = 1u
 constexpr uint32_t MOTECH_MOD_HD_FONTS = 1u
                                          << 2; /* a font grid override may exceed its design size */
 constexpr uint32_t MOTECH_MOD_LIVE_RELOAD = 1u << 3; /* the game reloads assets without a restart */
+constexpr uint32_t MOTECH_MOD_ADDITIVE = 1u << 4; /* mods may add files and entries beside base */
+constexpr uint32_t MOTECH_MOD_OVERRIDE = 1u << 5; /* a marked mod entry may replace an entry */
+
+/**
+ * Every declared capability bit.
+ * @behavior Lets a declaration and a merge refuse a bit that no flag names.
+ * @invariant The value is the OR of every MOTECH_MOD flag.
+ */
+constexpr uint32_t MOTECH_MOD_ALL = (MOTECH_MOD_OVERRIDE << 1u) - 1u;
 
 /**
  * The container format an asset must have beyond its kind.
@@ -161,7 +170,8 @@ typedef struct MoTechModpackDecl {
 /**
  * Validates a declaration.
  * @behavior Returns MOTECH_OK for a sound declaration. Returns MOTECH_ERR_CONTRACT for a live
- * reload flag without a reload hook, a non canonical prefix, an invalid path or an invalid rule.
+ * reload flag without a reload hook, an unknown capability bit, a non canonical prefix, an invalid
+ * path or an invalid rule.
  * @invariant Nothing is read from disk and a refusal names no silent default.
  */
 int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload);
@@ -179,7 +189,8 @@ typedef enum MoTechBootReason {
     MOTECH_BOOT_BAD_GEOMETRY,
     MOTECH_BOOT_DIGEST_MISMATCH,
     MOTECH_BOOT_INVALID_OVERRIDE,
-    MOTECH_BOOT_UNKNOWN_EDITION
+    MOTECH_BOOT_UNKNOWN_EDITION,
+    MOTECH_BOOT_COLLISION /* an additive mod holds a file that an earlier layer holds */
 } MoTechBootReason;
 
 constexpr size_t MOTECH_BOOT_PATH_MAX = 128;
@@ -238,6 +249,8 @@ typedef struct MoTechBootGate MoTechBootGate;
 /**
  * Creates a gate and detects the edition.
  * @behavior Validates the declaration, mounts a base view and a merged view, and queues the scan.
+ * With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, a mod file that base or an earlier
+ * mod holds, or that lies outside the open folders, is an issue that masks its whole mod.
  * @invariant A refused call leaves no gate. More than MOTECH_BOOT_MODS_MAX mods is refused. The
  * caller checks the live reload flag against its reload hook through motech_modpack_decl_validate.
  */
@@ -287,7 +300,7 @@ const char *motech_boot_gate_edition(const MoTechBootGate *gate);
 bool motech_boot_gate_action_enabled(const MoTechBootGate *gate, MoTechBootAction action);
 /**
  * Continues into the game.
- * @behavior Remounts the target with the base and every mod that has no invalid override.
+ * @behavior Remounts the target with the base and, in load order, every mod that has no issue.
  * @invariant A refused call leaves the target untouched. A bad mod is masked back to base whole.
  */
 int motech_boot_gate_continue(const MoTechBootGate *gate, MoTechVfs *target);
@@ -298,5 +311,83 @@ int motech_boot_gate_continue(const MoTechBootGate *gate, MoTechVfs *target);
  * returns its status and disables the continue action until a rebuild succeeds.
  */
 int motech_boot_gate_reextract(MoTechBootGate *gate, void *self);
+
+constexpr size_t MOTECH_ENTRY_ID_MAX = 128; /* id bytes, the NUL included */
+
+/**
+ * What a game entry is.
+ * @behavior Separates the id spaces, so a roster and an arena may share one id.
+ * @invariant MOTECH_ENTRY_NONE is 0 and is refused.
+ */
+typedef enum MoTechEntryKind {
+    MOTECH_ENTRY_NONE = 0,
+    MOTECH_ENTRY_ROSTER,
+    MOTECH_ENTRY_ARENA,
+    MOTECH_ENTRY_MODE,
+    MOTECH_ENTRY_ASSET /* the id is a canonical pack path */
+} MoTechEntryKind;
+
+/**
+ * How an entry joins the merged catalog.
+ * @behavior An addition needs a new id. An override replaces the entry that already has the id.
+ * @invariant MOTECH_ENTRY_ADD is 0, so an entry overrides only when it says so.
+ */
+typedef enum MoTechEntryIntent { MOTECH_ENTRY_ADD = 0, MOTECH_ENTRY_OVERRIDE } MoTechEntryIntent;
+
+/**
+ * One roster, arena, mode or asset entry.
+ * @behavior Names the entry and carries the data of the game, which MoTech never reads.
+ * @invariant The kind and the id together identify the entry.
+ */
+typedef struct MoTechEntry {
+    MoTechEntryKind kind;
+    MoTechEntryIntent intent;
+    const char *id;
+    const void *data;
+} MoTechEntry;
+
+/**
+ * The entries of one layer, base or a mod.
+ * @behavior Lists the entries in the order the layer registers them.
+ * @invariant A zero count may have no array.
+ */
+typedef struct MoTechEntryTable {
+    const MoTechEntry *entries;
+    size_t count;
+} MoTechEntryTable;
+
+/**
+ * One entry of the merged catalog, or the entry that a merge refused.
+ * @behavior Holds an entry and the layer it came from: 0 is base and i + 1 is mod i.
+ * @invariant The id and data pointers are those of the source table.
+ */
+typedef struct MoTechMergedEntry {
+    MoTechEntry entry;
+    size_t layer;
+} MoTechMergedEntry;
+
+/**
+ * The input of one merge.
+ * @behavior Names the declaration, the base table and the mod tables in load order.
+ * @invariant Only the capabilities and the allowed folders of the declaration are read.
+ */
+typedef struct MoTechMergeInput {
+    const MoTechModpackDecl *decl;
+    const MoTechEntryTable *base;
+    const MoTechEntryTable *mods;
+    size_t mod_count;
+} MoTechMergeInput;
+
+/**
+ * Merges the entries of base and of every mod into one catalog.
+ * @behavior Writes base, then additions in load order. The last override of an id takes its place.
+ * A bad entry refuses the merge: MOTECH_ERR_INVALID if malformed or an override in base,
+ * MOTECH_ERR_EXISTS for a taken or repeated id, MOTECH_ERR_NOT_FOUND for an override of nothing
+ * and MOTECH_ERR_UNSUPPORTED for a missing capability or a closed folder. A short output gives
+ * MOTECH_ERR_FULL.
+ * @invariant A refused call writes neither out nor count, and writes refused only for a bad entry.
+ */
+[[nodiscard]] int motech_catalog_merge(const MoTechMergeInput *input, MoTechMergedEntry *out,
+                                       size_t cap, size_t *count, MoTechMergedEntry *refused);
 
 #endif
