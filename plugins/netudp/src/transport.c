@@ -6,6 +6,7 @@
 
 enum {
     END_BYTES = 4,
+    IPV4_BYTES = 4,
     SOCKET_COUNT = 2,
     RESERVED_AT = 2, /* two zero bytes of the prefix */
     JOIN_EVENTS_MAX = NETUDP_EVENTS_MAX / 2,
@@ -117,8 +118,12 @@ static bool target_valid(const MoTechNetUdp *net, const MoTechNetAddress *to) {
     if (to->family == MOTECH_NET_FAMILY_NONE || !open || to->port == 0) {
         return false;
     }
+    if (to->reserved != 0) {
+        return false; /* answers come back in the canonical form, so no other form ever matches */
+    }
     if (to->family == MOTECH_NET_FAMILY_IPV4) {
-        return true;
+        static const uint8_t unused[sizeof(to->bytes) - IPV4_BYTES];
+        return to->scope == 0 && memcmp(to->bytes + IPV4_BYTES, unused, sizeof(unused)) == 0;
     }
     bool link_local =
         to->bytes[0] == LINK_LOCAL_FIRST && (to->bytes[1] & LINK_LOCAL_MASK) == LINK_LOCAL_SECOND;

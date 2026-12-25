@@ -650,7 +650,95 @@ static void test_wiped(void) {
     side_close(&side);
 }
 
+/** Checks that another ABI, short tables, missing arguments and odd addresses are refused. */
+static void test_refusals(void) {
+    MoTechNetUdp *transport = nullptr;
+    MoTechNetApi api;
+    CHECK(motech_netudp_create(nullptr) == MOTECH_ERR_INVALID);
+    CHECK(motech_netudp_create(&transport) == MOTECH_OK);
+    CHECK(motech_netudp_api(nullptr, &api) == MOTECH_ERR_INVALID);
+    CHECK(motech_netudp_api(transport, nullptr) == MOTECH_ERR_INVALID);
+    CHECK(motech_netudp_api(transport, &api) == MOTECH_OK);
+    MoTechNetConfig config = {
+        .table = MOTECH_TABLE_HEADER(MoTechNetConfig),
+        .role = MOTECH_NET_CLIENT,
+        .options = MOTECH_NET_OPTION_IPV4 | MOTECH_NET_OPTION_OPEN_MATCH,
+        .max_peers = 1,
+    };
+    MoTechNetConfig bad = config;
+    bad.table.abi_version = (MOTECH_ABI_MAJOR + 1u) << 16;
+    CHECK(api.open(api.self, &bad) == MOTECH_ERR_VERSION);
+    bad = config;
+    bad.table.struct_size = sizeof(MoTechTableHeader);
+    CHECK(api.open(api.self, &bad) == MOTECH_ERR_CONTRACT);
+    CHECK(api.open(api.self, nullptr) == MOTECH_ERR_INVALID);
+    CHECK(api.open(api.self, &config) == MOTECH_OK);
+
+    MoTechNetStats stats = {.table = {sizeof(MoTechTableHeader), MOTECH_ABI_VERSION}};
+    CHECK(api.stats(api.self, &stats) == MOTECH_ERR_CONTRACT);
+    CHECK(api.stats(api.self, nullptr) == MOTECH_ERR_INVALID);
+    CHECK(api.poll(api.self, nullptr) == MOTECH_ERR_INVALID);
+    CHECK(api.local_address(api.self, MOTECH_NET_FAMILY_IPV4, nullptr) == MOTECH_ERR_INVALID);
+    CHECK(api.send(api.self, 7, MOTECH_NET_UNRELIABLE, MARKER, 1) == MOTECH_ERR_NOT_FOUND);
+    MoTechNetPeerId peer = 0;
+    CHECK(api.connect(api.self, nullptr, &peer) == MOTECH_ERR_INVALID);
+    MoTechNetAddress odd = local_host(MOTECH_NET_FAMILY_IPV4, 9);
+    odd.scope = 1;
+    CHECK(api.connect(api.self, &odd, &peer) == MOTECH_ERR_INVALID);
+    odd.scope = 0;
+    odd.bytes[15] = 1;
+    CHECK(api.connect(api.self, &odd, &peer) == MOTECH_ERR_INVALID);
+    odd.bytes[15] = 0;
+    odd.reserved = 1;
+    CHECK(api.connect(api.self, &odd, &peer) == MOTECH_ERR_INVALID);
+    CHECK(api.send_unconnected(api.self, &odd, MARKER, 1) == MOTECH_ERR_INVALID);
+    motech_netudp_destroy(transport);
+}
+
+/** Sends one numbered payload a tick at a rate and checks that each arrives in order. */
+static void test_tick_rate(uint64_t ticks_per_second, uint32_t ticks) {
+    const MoTechTickRate rate = {ticks_per_second, MOTECH_NS_PER_SECOND};
+    uint16_t port = free_port();
+    Side host;
+    Side client;
+    side_open(&host, MOTECH_NET_HOST, MOTECH_NET_OPTION_IPV4, port, PASSPHRASE);
+    side_open(&client, MOTECH_NET_CLIENT, MOTECH_NET_OPTION_IPV4, 0, PASSPHRASE);
+    MoTechNetAddress to = local_host(MOTECH_NET_FAMILY_IPV4, port);
+    join(&host, &client, &to, nullptr);
+    CHECK(host.connects == 1 && client.connects == 1);
+    uint64_t start = motech_netudp_clock_ns(nullptr);
+    uint32_t next = 0;
+    uint32_t wrong = 0;
+    for (uint32_t tick = 0; tick < ticks || (next < ticks && tick < ticks + STEPS_MAX); tick++) {
+        if (tick < ticks) {
+            CHECK(client.api.send(client.api.self, client.peer, MOTECH_NET_SEQUENCED, &tick,
+                                  sizeof(tick)) == MOTECH_OK);
+        }
+        uint64_t due = start + motech_tick_rate_time_ns(rate, tick + 1);
+        uint64_t now = motech_netudp_clock_ns(nullptr);
+        pause_ns(due > now ? due - now : 0);
+        MoTechNetEvent event = {0};
+        while (host.api.poll(host.api.self, &event) == 1) {
+            if (event.kind == MOTECH_NET_EVENT_PACKET) {
+                uint32_t number = 0;
+                wrong += event.size == sizeof(number) ? 0u : 1u;
+                memcpy(&number, event.data, sizeof(number));
+                wrong += number == next ? 0u : 1u;
+                next = number + 1;
+            }
+        }
+        side_drain(&client);
+    }
+    CHECK(next == ticks && wrong == 0);
+    CHECK(client.disconnects == 0);
+    side_close(&client);
+    side_close(&host);
+}
+
 int main(void) {
+    test_refusals();
+    test_tick_rate(37, 12);
+    test_tick_rate(984, 200);
     test_unknown_address();
     test_noise();
     test_plain_flood();
