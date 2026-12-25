@@ -1,3 +1,5 @@
+#include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -29,6 +31,41 @@ static bool load(size_t *files) {
     return ok;
 }
 
+/* A folder chain deeper than a path of the loader holds, so no name below it may be cut short. */
+static void test_long_paths(void) {
+    enum { PART = 200, DEEP = 3 };
+    char part[PART + 1];
+    memset(part, 'a', PART);
+    part[PART] = '\0';
+    char rel[DEEP * (PART + 1) + 1];
+    (void)snprintf(rel, sizeof(rel), "%s/%s/%s", part, part, part);
+    CHECK(!gd_host_write_file(g_root, rel, "", 0));
+    CHECK(!gd_host_remove_file(g_root, rel));
+
+    char path[sizeof(g_root) + sizeof(rel)];
+    size_t ends[DEEP];
+    size_t used = (size_t)snprintf(path, sizeof(path), "%s", g_root);
+    for (int i = 0; i < DEEP; i++) {
+        used += (size_t)snprintf(path + used, sizeof(path) - used, "/%s", part);
+        ends[i] = used;
+        CHECK_EQ(mkdir(path, 0755), 0);
+    }
+    size_t files = 0;
+    CHECK(!load(&files));
+    for (int i = DEEP - 1; i >= 0; i--) {
+        path[ends[i]] = '\0';
+        CHECK_EQ(rmdir(path), 0);
+    }
+}
+
+/* A folder opens as a file and then fails to read, and hands out nothing. */
+static void test_unreadable_file(void) {
+    char *text = nullptr;
+    size_t len = 0;
+    CHECK(!gd_host_read_file(g_root, &text, &len));
+    CHECK(text == nullptr);
+}
+
 int main(void) {
     test_begin();
     (void)snprintf(g_root, sizeof(g_root), "motech_guard_XXXXXX");
@@ -56,6 +93,8 @@ int main(void) {
     CHECK(gd_host_remove_file(g_root, "data/big.wad"));
     CHECK(gd_host_remove_file(g_root, "vendor/b.c"));
     CHECK(gd_host_remove_file(g_root, "src/a.c"));
+    test_long_paths();
+    test_unreadable_file();
     CHECK_EQ(rmdir(g_root), 0);
     CHECK(!load(&files));
     return test_finish();

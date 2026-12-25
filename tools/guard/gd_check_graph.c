@@ -278,29 +278,44 @@ typedef struct GdLink {
     int line;
 } GdLink;
 
-/** Reads a CMake link line into the target and the libraries it links, or returns false. */
-static bool gd_link_line(GdSpan line, const char *prefix, GdSpan *target, GdSpan *libs) {
+/**
+ * Reads the CMake link call that opens on a line into the target and the libraries it links, or
+ * returns false. The call may close on a later line, so stop is the end of the whole text.
+ */
+static bool gd_link_line(GdSpan line, const char *stop, const char *prefix, GdLink *link) {
     GdSpan text = gd_span_trim(line);
     static const char call[] = "target_link_libraries(";
     if (!gd_span_starts(text, call)) {
         return false;
     }
-    text = gd_span_trim(
-        (GdSpan){.ptr = text.ptr + sizeof call - 1, .len = text.len - sizeof call + 1});
+    const char *open = text.ptr + sizeof call - 1;
+    text = gd_span_trim((GdSpan){.ptr = open, .len = (size_t)(stop - open)});
     size_t end = 0;
     while (end < text.len && !gd_is_space(text.ptr[end]) && text.ptr[end] != ')') {
         end++;
     }
-    *target = (GdSpan){.ptr = text.ptr, .len = end};
+    link->target = (GdSpan){.ptr = text.ptr, .len = end};
     GdSpan rest = gd_span_trim((GdSpan){.ptr = text.ptr + end, .len = text.len - end});
     bool scoped = gd_span_starts(rest, "PUBLIC") || gd_span_starts(rest, "PRIVATE") ||
                   gd_span_starts(rest, "INTERFACE");
     const char *close = memchr(rest.ptr, ')', rest.len);
-    if (!scoped || close == nullptr || !gd_span_starts(*target, prefix)) {
+    if (!scoped || close == nullptr || !gd_span_starts(link->target, prefix)) {
         return false;
     }
-    *libs = (GdSpan){.ptr = rest.ptr, .len = (size_t)(close - rest.ptr)};
+    link->libs = (GdSpan){.ptr = rest.ptr, .len = (size_t)(close - rest.ptr)};
     return true;
+}
+
+/** Returns a copy of a CMake text with every comment blanked, so no word of one counts. */
+static char *gd_blank_cmake_comments(const char *text, size_t len) {
+    char *code = gd_xalloc(len + 1);
+    bool comment = false;
+    for (size_t i = 0; i < len; i++) {
+        comment = text[i] != '\n' && (comment || text[i] == '#');
+        code[i] = comment ? ' ' : text[i];
+    }
+    code[len] = '\0';
+    return code;
 }
 
 /** Checks one link line against the module graph. */
@@ -324,9 +339,11 @@ static void gd_check_link(const GdCtx *ctx, const GdGraph *graph, const GdLink *
     gd_split_words(text, &words);
     for (size_t i = 1; i < words.count; i++) {
         const char *dep = gd_list_get(&words, i);
+        if (!gd_starts_with(dep, prefix)) {
+            continue;
+        }
         const char *name = dep + strlen(prefix);
-        if (gd_starts_with(dep, prefix) && gd_find_module(graph, name) != nullptr &&
-            !gd_may_use(graph, from, name)) {
+        if (gd_find_module(graph, name) != nullptr && !gd_may_use(graph, from, name)) {
             gd_report(out,
                       (GdSite){.rule = RULE_LINK,
                                .path = gd_cfg_one(ctx->cfg, GD_KEY_CMAKE_FILE),
@@ -347,17 +364,19 @@ static void gd_check_cmake(const GdCtx *ctx, const GdGraph *graph, GdVec *out) {
         return;
     }
     const char *prefix = gd_cfg_one(ctx->cfg, GD_KEY_CMAKE_PREFIX);
+    char *code = gd_blank_cmake_comments(file->text, file->len);
     size_t pos = 0;
     int number = 0;
     GdSpan line;
     GdLink link = {.line = 0};
-    while (gd_next_line(file->text, file->len, &pos, &line)) {
+    while (gd_next_line(code, file->len, &pos, &line)) {
         number++;
         link.line = number;
-        if (gd_link_line(line, prefix, &link.target, &link.libs)) {
+        if (gd_link_line(line, code + file->len, prefix, &link)) {
             gd_check_link(ctx, graph, &link, out);
         }
     }
+    free(code);
 }
 
 void gd_check_graph(const GdCtx *ctx, GdVec *out) {

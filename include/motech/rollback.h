@@ -110,7 +110,8 @@ void motech_rollback_destroy(MoTechRollback *rollback);
  * local participant and never runs step_world. A `PREDICT` host captures the poses after its step.
  * @invariant No controller runs in here. A callback failure is returned as is and ends the ring
  * until the next reset. A step_move that moved the shared random record returns
- * MOTECH_ERR_CONTRACT.
+ * MOTECH_ERR_CONTRACT. A ring whose next tick is UINT64_MAX returns MOTECH_ERR_FULL instead of
+ * stepping it, since no tick could follow it. The ring stays usable.
  */
 [[nodiscard]] int motech_rollback_advance(MoTechRollback *rollback);
 /**

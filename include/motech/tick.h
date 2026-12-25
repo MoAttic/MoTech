@@ -80,8 +80,9 @@ typedef void (*MoTechTickRecorderFn)(void *user, uint64_t tick, const MoTechTick
  * The waiting inputs, the pause, the loop time and the picture stay as they are.
  * @invariant Returns MOTECH_ERR_INVALID before boot, inside a tick and for a malformed input,
  * such as an event with a number that is not finite. The queue of the engine drops such events. A
- * tick that read the host clock returns MOTECH_ERR_CONTRACT. Equal states and inputs give equal
- * states.
+ * tick that read the host clock returns MOTECH_ERR_CONTRACT. An engine at the tick count
+ * UINT64_MAX returns MOTECH_ERR_FULL and runs nothing, since no tick could follow it. Equal states
+ * and inputs give equal states.
  */
 [[nodiscard]] int motech_engine_run_tick(MoTechEngine *engine, const MoTechTickInput *inputs,
                                          size_t count);

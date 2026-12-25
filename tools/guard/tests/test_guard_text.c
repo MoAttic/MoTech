@@ -110,8 +110,22 @@ static void test_config_needs_partner_keys(void) {
     gd_vec_free(&found);
 }
 
+static void test_prefixed_literals_and_attributes(void) {
+    char text[] = "a = L'{'; b = u8'}'; c = 1'000; d = '{';";
+    gd_blank_literals(text, strlen(text));
+    CHECK(strchr(text, '{') == nullptr && strchr(text, '}') == nullptr);
+    CHECK(strstr(text, "1'000") != nullptr);
+    const char *code = "[[deprecated(\"old\")]] struct S {\n    int a;\n};\n";
+    GdParsed parsed;
+    gd_parse(&parsed, "src/a.c", code, strlen(code));
+    CHECK_EQ(parsed.funcs.count, 0u);
+    CHECK_EQ(parsed.aggs.count, 1u);
+    gd_parsed_free(&parsed);
+}
+
 int main(void) {
     test_begin();
+    test_prefixed_literals_and_attributes();
     test_strip_comments();
     test_blank_literals_and_preprocessor();
     test_words_calls_and_numbers();

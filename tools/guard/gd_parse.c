@@ -195,7 +195,7 @@ static void gd_close_top_level(GdScan *scan, size_t close) {
     GdParsed *out = scan->out;
     GdSpan header = {.ptr = out->code + scan->header_off,
                      .len = scan->body_start - scan->header_off};
-    header = gd_span_trim(header);
+    header = gd_skip_attributes(header);
     const char *open = memchr(header.ptr, '(', header.len);
     if (open == nullptr) {
         GdAggregate probe;

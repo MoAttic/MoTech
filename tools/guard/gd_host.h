@@ -3,7 +3,7 @@
 
 #include "gd_base.h"
 
-/** Reads a whole file into new memory and returns false when it cannot be read. */
+/** Reads a whole file into new memory. Returns false and hands out no memory when it cannot. */
 bool gd_host_read_file(const char *path, char **text, size_t *len);
 
 /**

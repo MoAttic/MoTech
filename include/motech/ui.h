@@ -90,16 +90,18 @@ MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anch
 /**
  * Transition helpers take any delta time. A dt or a rate that is not above 0
  * changes nothing, an infinite dt arrives at the target, and splitting dt in
- * parts gives the same result as one step, so the result does not depend on the
- * refresh rate. A NaN target changes nothing.
+ * parts gives the same result as one step up to float rounding, so the result
+ * does not depend on the refresh rate. A NaN target changes nothing.
  * @behavior Moves current toward target at the rate over dt.
- * @invariant Splitting dt in parts gives the same result as one step.
+ * @invariant A part of the way that rounds back to current takes one float step toward the target,
+ * so a far value keeps moving at a high refresh rate. Split steps match one step up to such
+ * rounding.
  */
 float motech_ui_approach(float current, float target, float rate, double dt);
 /**
  * Smooth approach, see motech_ui_approach for the dt rules.
  * @behavior Moves current toward target at the rate over dt in the smoothed variant.
- * @invariant Splitting dt in parts gives the same result as one step.
+ * @invariant Rounding is that of motech_ui_approach.
  */
 float motech_ui_smooth(float current, float target, float rate, double dt);
 

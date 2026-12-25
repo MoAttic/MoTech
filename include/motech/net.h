@@ -359,7 +359,8 @@ void motech_net_loopback_destroy(MoTechNetLoopback *network);
 /**
  * Moves the virtual clock.
  * @behavior Adds `elapsed_ns` to the time that clock_ns reports and makes due datagrams ready.
- * @invariant The clock moves only through this call.
+ * @invariant The clock moves only through this call and stops at UINT64_MAX. A datagram due at
+ * that last time still arrives.
  */
 void motech_net_loopback_advance(MoTechNetLoopback *network, uint64_t elapsed_ns);
 

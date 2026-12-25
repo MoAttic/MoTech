@@ -210,6 +210,12 @@ static void test_baseline_file_through_checks(void) {
     CHECK_EQ(fx_count(&found, "clean.baseline-invalid"), 1);
     gd_vec_free(&found);
     gd_tree_free(&tree);
+    tree = gd_tree_make();
+    fx_add(&tree, "base.txt", "clean.undocumented src/a.c 99999999999\n");
+    found = fx_run(FX_CFG_BASE, &tree);
+    CHECK_EQ(fx_count(&found, "clean.baseline-invalid"), 1);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
 }
 
 int main(void) {

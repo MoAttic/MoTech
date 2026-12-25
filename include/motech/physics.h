@@ -263,8 +263,9 @@ typedef struct MoTechPhysicsWorld MoTechPhysicsWorld;
  * @invariant Every call that fails returns a negative status and changes nothing, except a step
  * that ran out of contacts and returns MOTECH_ERR_FULL. An unknown id gives
  * MOTECH_ERR_NOT_FOUND, a full world or a state above its limit MOTECH_ERR_FULL. An overlap never
- * turns into speed. Meshes are content: they are not saved and must live as long as a state that
- * uses them.
+ * turns into speed. body_set_state also drops a body_move that still waits for its step, so the
+ * body stays where it was set. Meshes are content: they are not saved and must live as long as a
+ * state that uses them.
  */
 typedef struct MoTechPhysicsApi {
     MoTechTableHeader table;

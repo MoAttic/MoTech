@@ -27,7 +27,9 @@ bool gd_host_read_file(const char *path, char **text, size_t *len) {
     }
     bool ok = ferror(file) == 0;
     (void)fclose(file);
-    if (buf.data == nullptr) {
+    if (!ok) {
+        gd_buf_free(&buf);
+    } else if (buf.data == nullptr) {
         gd_buf_puts(&buf, "");
     }
     *text = buf.data;
@@ -87,6 +89,20 @@ static bool gd_visit(const char *abs, const char *rel, const GdVec *skip, GdTree
     return !S_ISREG(info.st_mode) || gd_load_file(abs, rel, (size_t)info.st_size, tree);
 }
 
+/**
+ * Joins two parts into a buffer of GD_PATH_CAP bytes. A path that does not fit is named and
+ * refused, since a cut path would name another file or none.
+ */
+static bool gd_join_whole(const char *left, const char *right, char *out) {
+    size_t slash = left[0] != '\0' ? 1 : 0;
+    if (strlen(left) + slash + strlen(right) >= GD_PATH_CAP) {
+        (void)fprintf(stderr, "guard: path too long: %s/%s\n", left, right);
+        return false;
+    }
+    gd_join(left, right, out, GD_PATH_CAP);
+    return true;
+}
+
 /** Walks one folder and everything below it. Goes on after a failure, to report every one. */
 static bool gd_walk(const char *abs, const char *rel, const GdVec *skip, GdTree *tree) {
     DIR *dir = opendir(abs);
@@ -94,17 +110,23 @@ static bool gd_walk(const char *abs, const char *rel, const GdVec *skip, GdTree 
         return gd_unread(abs, rel);
     }
     bool ok = true;
-    struct dirent *entry = nullptr;
-    while ((entry = readdir(dir)) != nullptr) {
+    for (;;) {
+        errno = 0;
+        const struct dirent *entry = readdir(dir);
+        if (entry == nullptr) {
+            break;
+        }
         const char *name = entry->d_name;
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
             continue;
         }
         char child_abs[GD_PATH_CAP];
         char child_rel[GD_PATH_CAP];
-        gd_join(abs, name, child_abs, sizeof child_abs);
-        gd_join(rel, name, child_rel, sizeof child_rel);
-        ok = gd_visit(child_abs, child_rel, skip, tree) && ok;
+        bool fits = gd_join_whole(abs, name, child_abs) && gd_join_whole(rel, name, child_rel);
+        ok = fits && gd_visit(child_abs, child_rel, skip, tree) && ok;
+    }
+    if (errno != 0) {
+        ok = gd_unread(abs, rel) && ok;
     }
     (void)closedir(dir);
     return ok;
@@ -139,8 +161,7 @@ static bool gd_make_dirs(const char *path) {
 
 bool gd_host_write_file(const char *root, const char *rel, const char *text, size_t len) {
     char path[GD_PATH_CAP];
-    gd_join(root, rel, path, sizeof path);
-    if (!gd_make_dirs(path)) {
+    if (!gd_join_whole(root, rel, path) || !gd_make_dirs(path)) {
         return false;
     }
     FILE *file = fopen(path, "wb");
@@ -153,8 +174,7 @@ bool gd_host_write_file(const char *root, const char *rel, const char *text, siz
 
 bool gd_host_remove_file(const char *root, const char *rel) {
     char path[GD_PATH_CAP];
-    gd_join(root, rel, path, sizeof path);
-    if (remove(path) != 0) {
+    if (!gd_join_whole(root, rel, path) || remove(path) != 0) {
         return false;
     }
     char dir[GD_PATH_CAP];

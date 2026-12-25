@@ -85,9 +85,20 @@ static bool gd_find_citation(GdSpan low) {
 
 /** True when a lower case line holds a private domain suffix followed by a word boundary. */
 static bool gd_find_domain(GdSpan low) {
-    size_t at = gd_find_text(low, GD_DOMAIN);
-    size_t end = at + strlen(GD_DOMAIN);
-    return at < low.len && (end >= low.len || !gd_is_word(low.ptr[end]));
+    size_t from = 0;
+    while (from < low.len) {
+        GdSpan rest = {.ptr = low.ptr + from, .len = low.len - from};
+        size_t at = gd_find_text(rest, GD_DOMAIN);
+        if (at == rest.len) {
+            return false;
+        }
+        size_t end = from + at + strlen(GD_DOMAIN);
+        if (end == low.len || !gd_is_word(low.ptr[end])) {
+            return true;
+        }
+        from += at + 1;
+    }
+    return false;
 }
 
 /** Names the first private token of a lower case line, or returns null. */

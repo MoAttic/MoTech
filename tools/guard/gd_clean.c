@@ -1,5 +1,6 @@
 #include "gd_clean.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -128,7 +129,7 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
     return judged;
 }
 
-/** Parses a count made only of digits, or returns minus one. */
+/** Parses a count made only of digits that fits an int, or returns minus one. */
 static int gd_parse_count(const char *text) {
     int value = 0;
     if (text[0] == '\0') {
@@ -138,7 +139,11 @@ static int gd_parse_count(const char *text) {
         if (!gd_is_digit(text[i])) {
             return -1;
         }
-        value = value * GD_DECIMAL_BASE + (text[i] - '0');
+        int digit = text[i] - '0';
+        if (value > (INT_MAX - digit) / GD_DECIMAL_BASE) {
+            return -1;
+        }
+        value = value * GD_DECIMAL_BASE + digit;
     }
     return value;
 }

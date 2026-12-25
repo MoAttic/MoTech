@@ -195,9 +195,23 @@ size_t gd_quote_end(const char *text, size_t len, size_t open, bool *closed) {
     return i;
 }
 
+/** True when the word that ends before index i is the encoding prefix of a character literal. */
+static bool gd_has_char_prefix(const char *text, size_t i) {
+    size_t start = i;
+    while (start > 0 && gd_is_word(text[start - 1])) {
+        start--;
+    }
+    GdSpan word = {.ptr = text + start, .len = i - start};
+    return gd_span_is(word, "L") || gd_span_is(word, "u") || gd_span_is(word, "U") ||
+           gd_span_is(word, "u8");
+}
+
 /** Tells whether a quote character at index i opens a literal and not a digit separator. */
 static bool gd_opens_literal(const char *text, size_t i) {
-    return text[i] == '"' || (text[i] == '\'' && (i == 0 || !gd_is_word(text[i - 1])));
+    if (text[i] == '"') {
+        return true;
+    }
+    return text[i] == '\'' && (i == 0 || !gd_is_word(text[i - 1]) || gd_has_char_prefix(text, i));
 }
 
 /** Offset of the byte that follows the three bytes of an opening docblock mark. */

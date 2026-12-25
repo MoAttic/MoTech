@@ -230,6 +230,28 @@ static int graph_rule(const char *low_src, const char *rule) {
     return count;
 }
 
+/* Counts the refused links of a build file alone. */
+static int link_count(const char *cmake) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "CMakeLists.txt", cmake);
+    fx_add(&tree, "base.txt", "");
+    GdVec found = fx_run(FX_CFG_GRAPH, &tree);
+    int count = fx_count(&found, "graph.cmake-forbidden-link");
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+    return count;
+}
+
+static void test_link_calls_over_lines(void) {
+    CHECK_EQ(link_count("\ntarget_link_libraries(motech_low PUBLIC m\n"
+                        "    PRIVATE motech_high)\n"),
+             1);
+    CHECK_EQ(link_count("target_link_libraries(motech_low\n  # (a note)\n  PUBLIC motech_high)\n"),
+             1);
+    CHECK_EQ(link_count("target_link_libraries(motech_low PUBLIC m # motech_high\n)\n"), 0);
+    CHECK_EQ(link_count("# target_link_libraries(motech_low PUBLIC motech_high)\n"), 0);
+}
+
 static void test_module_graph(void) {
     CHECK_EQ(graph_rule("#include \"motech/high.h\"\n", "graph.forbidden-edge"), 1);
     CHECK_EQ(graph_rule("#include \"motech/low.h\"\n", "graph.forbidden-edge"), 0);
@@ -269,6 +291,18 @@ static void test_public_hygiene(void) {
     CHECK_EQ(fx_count(&found, "hygiene.game-agnostic"), 1);
     gd_vec_free(&found);
     gd_tree_free(&tree);
+    /* a lookalike earlier in a line never hides a later hit */
+    tree = gd_tree_make();
+    char twice[64] = "a.mo.";
+    test_append(twice, sizeof twice, "internals b.mo.");
+    test_append(twice, sizeof twice, "internal\n");
+    fx_add(&tree, "docs/A.md", twice);
+    fx_add(&tree, "base.txt", "");
+    found = fx_run(cfg, &tree);
+    CHECK_EQ(fx_count(&found, "hygiene.clean-public"), 1);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+    CHECK_EQ(fx_rule_in("tests/t.c", "int xNOLINT; // NOLINT\n", "c23.no-warning-suppression"), 1);
 }
 
 /* A file of an in memory tree. */
@@ -332,6 +366,7 @@ int main(void) {
     test_os_isolation_and_symbols();
     test_bounds_and_header_guard();
     test_module_graph();
+    test_link_calls_over_lines();
     test_public_hygiene();
     return test_finish();
 }
