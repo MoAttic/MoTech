@@ -15,6 +15,7 @@
 #include <ozz/base/memory/unique_ptr.h>
 #include <ozz/base/span.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -111,8 +112,9 @@ SoaPose pack(const Skeleton &skeleton, const MoTechTransform *pose) {
     return out;
 }
 
-/** Unpacks a pose of the engine into the joint order of the contract. */
-void unpack(const Skeleton &skeleton, const SoaPose &pose, MoTechTransform *out) {
+/** Unpacks a pose of the engine into the joint order of the contract. Writes nothing and returns
+ * false when the math overflowed, so no caller ever gets a pose that is not finite. */
+bool unpack(const Skeleton &skeleton, const SoaPose &pose, MoTechTransform *out) {
     std::vector<Lanes> lanes(pose.size());
     for (size_t g = 0; g < pose.size(); g++) {
         const math::SoaTransform &t = pose[g];
@@ -123,10 +125,16 @@ void unpack(const Skeleton &skeleton, const SoaPose &pose, MoTechTransform *out)
             math::StorePtrU(parts[i], lanes[g].value[i]);
         }
     }
-    for (size_t i = 0; i < skeleton.place.size(); i++) {
-        out[i] = take_lane(lanes[skeleton.place[i] / LANES], skeleton.place[i] % LANES);
-        out[i].rotation = motech_quat_normalize(out[i].rotation);
+    std::vector<MoTechTransform> made(skeleton.place.size());
+    for (size_t i = 0; i < made.size(); i++) {
+        made[i] = take_lane(lanes[skeleton.place[i] / LANES], skeleton.place[i] % LANES);
+        made[i].rotation = motech_quat_normalize(made[i].rotation);
     }
+    if (!motech_transforms_valid(made.data(), made.size())) {
+        return false;
+    }
+    std::copy(made.begin(), made.end(), out);
+    return true;
 }
 
 /** Adds the children of one joint, named by their index so the new order can be read back. */
@@ -272,11 +280,16 @@ int sample(void *self, MoTechClipId id, float seconds, MoTechTransform *pose, si
     job.context = &clip->cursor;
     job.ratio = seconds / clip->seconds;
     job.output = ozz::make_span(local);
-    if (!job.Run()) {
+    if (!job.Run() || !unpack(skeleton, local, pose)) {
         return MOTECH_ERR_INVALID;
     }
-    unpack(skeleton, local, pose);
     return MOTECH_OK;
+}
+
+/** The scale that an additive layer adds. A joint without a rest scale gains nothing. */
+float scale_ratio(float now, float rest) {
+    const float ratio = now / rest;
+    return std::isfinite(ratio) ? ratio : 1.0f;
 }
 
 /** The difference between a pose and the rest pose, which is what an additive layer adds. */
@@ -287,8 +300,9 @@ std::vector<MoTechTransform> difference(const Skeleton &skeleton, const MoTechTr
         out[i].position = motech_vec3_sub(pose[i].position, rest.position);
         out[i].rotation = motech_quat_normalize(
             motech_quat_mul(pose[i].rotation, motech_quat_inverse(rest.rotation)));
-        out[i].scale = motech_vec3(pose[i].scale.x / rest.scale.x, pose[i].scale.y / rest.scale.y,
-                                   pose[i].scale.z / rest.scale.z);
+        out[i].scale = motech_vec3(scale_ratio(pose[i].scale.x, rest.scale.x),
+                                   scale_ratio(pose[i].scale.y, rest.scale.y),
+                                   scale_ratio(pose[i].scale.z, rest.scale.z));
     }
     return out;
 }
@@ -340,11 +354,20 @@ int blend(void *self, MoTechSkeletonId id, const MoTechBlendLayer *layers, size_
     job.additive_layers = ozz::make_span(added);
     job.rest_pose = ozz::make_span(skeleton->soa_rest);
     job.output = ozz::make_span(result);
-    if (!job.Run()) {
+    if (!job.Run() || !unpack(*skeleton, result, pose)) {
         return MOTECH_ERR_INVALID;
     }
-    unpack(*skeleton, result, pose);
     return MOTECH_OK;
+}
+
+/** True when every number of a matrix is finite. */
+bool finite_matrix(const math::Float4x4 &matrix) {
+    return std::all_of(std::begin(matrix.cols), std::end(matrix.cols), [](math::SimdFloat4 column) {
+        float values[LANES];
+        math::StorePtrU(column, values);
+        return std::all_of(std::begin(values), std::end(values),
+                           [](float value) { return std::isfinite(value); });
+    });
 }
 
 /** Computes the model matrix of every joint in the order of the engine. */
@@ -356,7 +379,8 @@ bool to_model(const Skeleton &skeleton, const MoTechTransform *pose,
     job.skeleton = skeleton.engine.get();
     job.input = ozz::make_span(local);
     job.output = ozz::make_span(out);
-    return job.Run();
+    /* finite joints far apart still overflow when the chain is multiplied out */
+    return job.Run() && std::all_of(out.begin(), out.end(), finite_matrix);
 }
 
 int model_matrices(void *self, MoTechSkeletonId id, const MoTechTransform *pose,
@@ -386,12 +410,14 @@ bool finite3(MoTechVec3 v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-/** Turns a joint by a correction that the solver gives in the space of the joint. */
-void turn_joint(MoTechTransform &joint, const math::SimdQuaternion &correction) {
+/** A joint turned by a correction that the solver gives in the space of the joint. */
+MoTechTransform turned(const MoTechTransform &joint, const math::SimdQuaternion &correction) {
     float q[LANES];
     math::StorePtrU(correction.xyzw, q);
-    joint.rotation =
+    MoTechTransform out = joint;
+    out.rotation =
         motech_quat_normalize(motech_quat_mul(joint.rotation, motech_quat(q[0], q[1], q[2], q[3])));
+    return out;
 }
 
 /** True when `above` is a parent of `below`, near or far. */
@@ -439,8 +465,13 @@ int two_bone_ik(void *self, MoTechSkeletonId id, const MoTechTwoBoneIk *ik, MoTe
     if (!job.Run()) {
         return MOTECH_ERR_INVALID;
     }
-    turn_joint(pose[ik->start], start);
-    turn_joint(pose[ik->middle], middle);
+    const MoTechTransform bent[] = {turned(pose[ik->start], start),
+                                    turned(pose[ik->middle], middle)};
+    if (!motech_transforms_valid(bent, 2)) {
+        return MOTECH_ERR_INVALID;
+    }
+    pose[ik->start] = bent[0];
+    pose[ik->middle] = bent[1];
     return reached ? 1 : 0;
 }
 
@@ -472,7 +503,11 @@ int aim_ik(void *self, MoTechSkeletonId id, const MoTechAimIk *ik, MoTechTransfo
     if (!job.Run()) {
         return MOTECH_ERR_INVALID;
     }
-    turn_joint(pose[ik->joint], turn);
+    const MoTechTransform aimed = turned(pose[ik->joint], turn);
+    if (!motech_transforms_valid(&aimed, 1)) {
+        return MOTECH_ERR_INVALID;
+    }
+    pose[ik->joint] = aimed;
     return reached ? 1 : 0;
 }
 

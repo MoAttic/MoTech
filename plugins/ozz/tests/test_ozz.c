@@ -1,4 +1,5 @@
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -117,6 +118,132 @@ static void test_proof(const MoTechAnimationApi *api) {
     CHECK(result.hash == PROOF_HASH);
 }
 
+enum { CHAIN = 3 };
+
+/* A chain of three joints, the root's rest flattened along z. */
+static MoTechSkeletonId make_chain(const MoTechAnimationApi *api) {
+    MoTechSkeletonJoint joints[CHAIN] = {{"root", -1, {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 0}}},
+                                         {"knee", 0, {{0, 1, 0}, {0, 0, 0, 1}, {1, 1, 1}}},
+                                         {"foot", 1, {{0, 1, 0}, {0, 0, 0, 1}, {1, 1, 1}}}};
+    MoTechSkeletonDesc desc = {joints, CHAIN};
+    MoTechSkeletonId id = 0;
+    CHECK(api->skeleton_create(api->self, &desc, &id) == MOTECH_OK);
+    return id;
+}
+
+static void rest_chain(MoTechTransform pose[CHAIN]) {
+    for (size_t i = 0; i < CHAIN; i++) {
+        pose[i] = (MoTechTransform){{0, i == 0 ? 0.0f : 1.0f, 0}, {0, 0, 0, 1}, {1, 1, 1}};
+    }
+}
+
+/* A table of another ABI and arguments that are missing are refused. */
+static void test_refusals(const MoTechAnimationApi *api) {
+    MoTechAnimationApi other = *api;
+    other.table.abi_version = (MOTECH_ABI_MAJOR + 1u) << 16;
+    CHECK(motech_animation_api_check(&other) == MOTECH_ERR_VERSION);
+    other.table.abi_version = MOTECH_ABI_VERSION + 1u;
+    CHECK(motech_animation_api_check(&other) == MOTECH_ERR_VERSION);
+    other = *api;
+    other.table.struct_size = sizeof(MoTechTableHeader);
+    CHECK(motech_animation_api_check(&other) == MOTECH_ERR_CONTRACT);
+
+    MoTechSkeletonId id = 0;
+    CHECK(api->skeleton_create(api->self, nullptr, &id) == MOTECH_ERR_INVALID);
+    CHECK(api->clip_create(api->self, nullptr, nullptr) == MOTECH_ERR_INVALID);
+    CHECK(api->clip_destroy(api->self, 0) == MOTECH_ERR_NOT_FOUND);
+    CHECK(api->skeleton_destroy(api->self, UINT32_MAX) == MOTECH_ERR_NOT_FOUND);
+    MoTechSkeletonId chain = make_chain(api);
+    CHECK(api->blend(api->self, chain, nullptr, 1, nullptr, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(api->model_matrices(api->self, chain, nullptr, nullptr, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(api->two_bone_ik(api->self, chain, nullptr, nullptr, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(api->aim_ik(api->self, chain, nullptr, nullptr, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+}
+
+/* True when no rotation differs, which is all that a solver writes. */
+static bool same_turns(const MoTechTransform a[CHAIN], const MoTechTransform b[CHAIN]) {
+    for (size_t i = 0; i < CHAIN; i++) {
+        MoTechQuat p = a[i].rotation;
+        MoTechQuat q = b[i].rotation;
+        if (p.x != q.x || p.y != q.y || p.z != q.z || p.w != q.w) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Finite inputs that overflow, and a flat rest scale, never put NaN into a caller's arrays. */
+static void test_non_finite(const MoTechAnimationApi *api) {
+    MoTechSkeletonId chain = make_chain(api);
+    MoTechTransform pose[CHAIN];
+    MoTechTransform out[CHAIN];
+    rest_chain(pose);
+    MoTechBlendLayer added[] = {{pose, nullptr, 1.0f, 0}, {pose, nullptr, 1.0f, 1}};
+    CHECK(api->blend(api->self, chain, added, 2, out, CHAIN) == MOTECH_OK);
+    CHECK(motech_transforms_valid(out, CHAIN));
+
+    MoTechTransform far[CHAIN];
+    rest_chain(far);
+    far[1].position.x = 3.0e38f;
+    far[2].position.x = 3.0e38f;
+    float matrices[CHAIN][MOTECH_MATRIX_FLOATS] = {0};
+    CHECK(api->model_matrices(api->self, chain, far, matrices, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(matrices[0][0] == 0.0f);
+
+    MoTechBlendLayer heavy[] = {{far, nullptr, 3.0e38f, 0}, {far, nullptr, 3.0e38f, 0}};
+    rest_chain(out);
+    int rc = api->blend(api->self, chain, heavy, 2, out, CHAIN);
+    CHECK(rc == MOTECH_OK || rc == MOTECH_ERR_INVALID);
+    CHECK(motech_transforms_valid(out, CHAIN));
+
+    MoTechTwoBoneIk ik = {0, 1, 2, {1, 1, 0}, {0, 0, 1}, {0, 0, 1}, 1.0f, 1.0f};
+    MoTechTransform kept[CHAIN];
+    memcpy(kept, far, sizeof(kept));
+    CHECK(api->two_bone_ik(api->self, chain, &ik, far, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(same_turns(kept, far));
+    MoTechAimIk aim = {2, {1, 1, 0}, {0, 1, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 0}, 1.0f};
+    CHECK(api->aim_ik(api->self, chain, &aim, far, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(same_turns(kept, far));
+    ik.target.x = NAN;
+    rest_chain(pose);
+    CHECK(api->two_bone_ik(api->self, chain, &ik, pose, CHAIN) == MOTECH_ERR_INVALID);
+    pose[0].rotation = (MoTechQuat){NAN, 0, 0, 1};
+    CHECK(api->model_matrices(api->self, chain, pose, matrices, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+}
+
+/* One second of a clip sampled tick by tick at an odd rate stays valid and ends on its last key. */
+static void test_rate(const MoTechAnimationApi *api, uint64_t ticks) {
+    MoTechSkeletonId chain = make_chain(api);
+    MoTechVec3Key moves[] = {{0.0f, {0, 0, 0}}, {1.0f, {2, 0, 0}}};
+    MoTechClipTrack tracks[CHAIN] = {{.positions = moves, .position_count = 2}};
+    MoTechClipDesc desc = {chain, 1.0f, tracks, CHAIN};
+    MoTechClipId clip = 0;
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_OK);
+    const MoTechTickRate rate = {ticks, MOTECH_NS_PER_SECOND};
+    MoTechTransform pose[CHAIN];
+    float last = -1.0f;
+    int bad = 0;
+    for (uint64_t tick = 0; tick <= ticks; tick++) {
+        float at =
+            (float)((double)motech_tick_rate_time_ns(rate, tick) / (double)MOTECH_NS_PER_SECOND);
+        bad += api->sample(api->self, clip, at, pose, CHAIN) == MOTECH_OK &&
+                       motech_transforms_valid(pose, CHAIN) && pose[0].position.x >= last
+                   ? 0
+                   : 1;
+        last = pose[0].position.x;
+    }
+    CHECK(bad == 0);
+    CHECK(fabsf(last - 2.0f) < 0.01f);
+    CHECK(api->sample(api->self, clip, nextafterf(1.0f, 2.0f), pose, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(api->sample(api->self, clip, NAN, pose, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(api->sample(api->self, clip, 0.0f, nullptr, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(api->sample(api->self, clip, 0.0f, pose, CHAIN - 1) == MOTECH_ERR_INVALID);
+    CHECK(api->clip_destroy(api->self, clip) == MOTECH_OK);
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+}
+
 int main(void) {
     MoTechOzz *plugin = nullptr;
     CHECK(motech_ozz_create(nullptr) == MOTECH_ERR_INVALID);
@@ -132,6 +259,10 @@ int main(void) {
     (void)printf("conformance: %u passed, %u failed\n", report.passed, report.failed);
     test_equal_bits(api);
     test_proof(api);
+    test_refusals(api);
+    test_non_finite(api);
+    test_rate(api, 37);
+    test_rate(api, 984);
     motech_ozz_destroy(plugin);
     (void)printf("test_ozz: %d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;
