@@ -186,6 +186,34 @@ static void test_limits(void) {
         (MoTechFieldDef){.offset = 4, .kind = MOTECH_FIELD_RANGE, .bits = 8, .min = NAN, .max = 1});
 }
 
+/** Refuses each missing callback, infinite range bounds and counts far past the limits. */
+static void test_hostile(void) {
+    MoTechEntityClass entry = {.fields = FIELDS, .field_count = 2, .state_bytes = 8};
+    for (uint32_t slot = 0; slot < 6; slot++) {
+        MoTechReplicationOps ops = make_ops(&entry);
+        ops.gather = slot == 0 ? nullptr : ops.gather;
+        ops.read = slot == 1 ? nullptr : ops.read;
+        ops.priority = slot == 2 ? nullptr : ops.priority;
+        ops.log_apply = slot == 3 ? nullptr : ops.log_apply;
+        ops.baseline_save = slot == 4 ? nullptr : ops.baseline_save;
+        ops.baseline_load = slot == 5 ? nullptr : ops.baseline_load;
+        CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_ERR_CONTRACT);
+    }
+    MoTechReplicationOps ops = make_ops(&entry);
+    ops.class_count = UINT32_MAX;
+    CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_ERR_CONTRACT);
+    entry.field_count = UINT16_MAX;
+    ops = make_ops(&entry);
+    CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_ERR_CONTRACT);
+    refuse_field((MoTechFieldDef){
+        .offset = 4, .kind = MOTECH_FIELD_RANGE, .bits = 8, .min = -INFINITY, .max = 1});
+    refuse_field((MoTechFieldDef){.offset = 4, .kind = MOTECH_FIELD_RANGE, .bits = 8, .max = NAN});
+    refuse_field(
+        (MoTechFieldDef){.offset = 4, .kind = MOTECH_FIELD_RANGE, .bits = 8, .min = 1, .max = 1});
+    refuse_field((MoTechFieldDef){.offset = 4, .kind = MOTECH_FIELD_UINT, .bits = 7, .min = NAN});
+    refuse_field((MoTechFieldDef){.offset = 4, .kind = MOTECH_FIELD_TURN + 1, .bits = 7});
+}
+
 /** Runs the replication table tests. */
 int main(void) {
     test_begin();
@@ -193,5 +221,6 @@ int main(void) {
     test_schema();
     test_digest();
     test_limits();
+    test_hostile();
     return test_finish();
 }

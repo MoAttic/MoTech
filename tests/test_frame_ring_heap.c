@@ -32,6 +32,16 @@ int main(void) {
         CHECK_EQ(motech_frame_ring_sample(&ring, motech_frame_ring_count(&ring) - 1, &got),
                  MOTECH_OK);
     }
+    /* a refused frame records nothing, reaches no hook and takes no heap either */
+    CHECK_EQ(motech_frame_ring_push(&ring, (double)NAN, 1, 0.5), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_frame_ring_push(&ring, (double)INFINITY, 1, 0.5), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_frame_ring_push(&ring, -1.0 / WEIRD_HZ_LOW, 1, 0.5), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_frame_ring_push(&ring, 0.0, 1, (double)NAN), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_frame_ring_push(nullptr, 0.0, 1, 0.5), MOTECH_ERR_INVALID);
+    CHECK_EQ(ring.frames, (uint64_t)FRAMES);
+    CHECK_EQ(motech_frame_ring_count(&ring), (size_t)ROOM);
+    MoTechFrameSample old;
+    CHECK_EQ(motech_frame_ring_sample(&ring, SIZE_MAX, &old), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(heap_in_use(), before);
     CHECK_EQ(seen, (uint64_t)FRAMES);
     return test_finish();

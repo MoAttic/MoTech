@@ -39,6 +39,17 @@ static void test_sizes(void) {
     CHECK(has_size(320, 240));
 }
 
+/* The odd sizes are written out, so a change of the shared numbers never drops them unseen. */
+static void test_odd_sizes(void) {
+    CHECK(has_size(20000, 10984));
+    CHECK(has_size(1337, 777));
+    CHECK(has_size(419, 1999));
+    CHECK(has_rate(37));
+    CHECK(has_rate(984));
+    CHECK(!has_size(0, 0));
+    CHECK(!has_rate(0));
+}
+
 static void test_rates(void) {
     for (size_t i = 0; i < MATRIX_RATE_COUNT; i++) {
         CHECK(MATRIX_RATES[i] > 0);
@@ -56,5 +67,6 @@ int main(void) {
     test_begin();
     test_sizes();
     test_rates();
+    test_odd_sizes();
     return test_finish();
 }

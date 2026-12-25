@@ -111,6 +111,64 @@ static void test_cull(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world) {
     CHECK_EQ(api->body_state(world, last, &state), MOTECH_OK);
 }
 
+/* NaN and infinity in any part of a throw or of the limits, and a broken table. */
+static void test_hostile(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world) {
+    static const float wild[] = {NAN, INFINITY, -INFINITY};
+    MoTechBodyId id = 7;
+    MoTechBodyId gibs[1] = {0};
+    size_t count = 1;
+    for (size_t i = 0; i < 3; i++) {
+        const MoTechVec3 point = {0, 0, wild[i]};
+        MoTechGibThrow thrown = dropped(0);
+        thrown.impulse.y = wild[i];
+        CHECK_EQ(motech_gib_spawn(api, world, &thrown, &id), MOTECH_ERR_INVALID);
+        thrown = dropped(0);
+        thrown.point = &point;
+        CHECK_EQ(motech_gib_spawn(api, world, &thrown, &id), MOTECH_ERR_INVALID);
+        thrown = dropped(wild[i]);
+        CHECK_EQ(motech_gib_spawn(api, world, &thrown, &id), MOTECH_ERR_INVALID);
+        thrown = dropped(0);
+        thrown.body.velocity.z = wild[i];
+        CHECK_EQ(motech_gib_spawn(api, world, &thrown, &id), MOTECH_ERR_INVALID);
+        thrown = dropped(0);
+        thrown.body.mass = wild[i];
+        CHECK_EQ(motech_gib_spawn(api, world, &thrown, &id), MOTECH_ERR_INVALID);
+        MoTechGibLimits bad = LIMITS;
+        bad.low.x = wild[i];
+        CHECK_EQ(motech_gib_cull(api, world, &bad, gibs, &count), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(id, 7u);
+    MoTechGibLimits bad = LIMITS;
+    bad.high.x = bad.low.x - 1;
+    CHECK_EQ(motech_gib_cull(api, world, &bad, gibs, &count), MOTECH_ERR_INVALID);
+    bad = LIMITS;
+    bad.cull_resting = UINT32_MAX;
+    CHECK_EQ(motech_gib_cull(api, world, &bad, gibs, &count), MOTECH_ERR_INVALID);
+    CHECK_EQ(count, 1u);
+    MoTechPhysicsApi old = *api;
+    old.table.abi_version = 0;
+    CHECK_EQ(motech_gib_cull(&old, world, &LIMITS, gibs, &count), MOTECH_ERR_VERSION);
+    count = 0;
+    CHECK_EQ(motech_gib_cull(api, world, &LIMITS, gibs, &count), MOTECH_OK);
+    CHECK_EQ(count, 0u);
+}
+
+/* The faces of the box are inside it. */
+static void test_faces(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world) {
+    MoTechBodyId gibs[2] = {0};
+    const float at[2] = {-10, 10};
+    for (size_t i = 0; i < 2; i++) {
+        const MoTechGibThrow thrown = dropped(at[i]);
+        CHECK_EQ(motech_gib_spawn(api, world, &thrown, &gibs[i]), MOTECH_OK);
+    }
+    size_t count = 2;
+    CHECK_EQ(motech_gib_cull(api, world, &LIMITS, gibs, &count), MOTECH_OK);
+    CHECK_EQ(count, 2u);
+    for (size_t i = 0; i < 2; i++) {
+        CHECK_EQ(api->body_destroy(world, gibs[i]), MOTECH_OK);
+    }
+}
+
 /* Faults and sleep that the reference plugin never produces. */
 static int asleep(MoTechPhysicsWorld *world, MoTechBodyId body, MoTechBodyState *out) {
     int rc = ref_physics_api()->body_state(world, body, out);
@@ -189,6 +247,8 @@ int main(void) {
     MoTechPhysicsWorld *world = open_world(api, 4);
     test_spawn_refusals(api, world);
     test_cull_refusals(api, world);
+    test_hostile(api, world);
+    test_faces(api, world);
     test_cull(api, world);
     api->world_destroy(world);
     world = open_world(api, 4);

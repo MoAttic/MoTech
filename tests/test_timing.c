@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/conformance.h"
 #include "motech/engine.h"
@@ -196,12 +198,35 @@ static void test_weird_rates(void) {
     motech_engine_destroy(e);
 }
 
+/* A wild delta changes nothing, and the largest finite one stops at the step cap. */
+static void test_hostile_deltas(void) {
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    static const double wild[] = {(double)NAN, (double)INFINITY, -(double)INFINITY, -DBL_MIN};
+    for (size_t i = 0; i < 2; i++) {
+        Mod mod = {0, 0};
+        MoTechEngine *e = boot(&mod, rate_of(rates[i]));
+        CHECK_EQ(motech_engine_advance(e, 0.5 / rates[i]), 0);
+        const double alpha = motech_engine_alpha(e);
+        for (size_t j = 0; j < sizeof(wild) / sizeof(wild[0]); j++) {
+            CHECK_EQ(motech_engine_advance(e, wild[j]), MOTECH_ERR_INVALID);
+        }
+        CHECK_EQ(motech_engine_alpha(e), alpha);
+        CHECK_EQ(mod.ticks, 0);
+        CHECK_EQ(mod.renders, 1);
+        CHECK_EQ(motech_engine_advance(e, DBL_MAX), 8);
+        CHECK_EQ(motech_engine_alpha(e), 0.0);
+        CHECK_EQ(mod.ticks, 8);
+        motech_engine_destroy(e);
+    }
+}
+
 int main(void) {
     test_begin();
     test_weird_rates();
     test_cadences();
     test_exact_rates();
     test_refusals();
+    test_hostile_deltas();
     test_viewport();
     return test_finish();
 }

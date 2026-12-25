@@ -321,6 +321,42 @@ static void test_late_join_past_wrap(void) {
     link_close(&link);
 }
 
+/** Checks floats that are not numbers, null arguments and sizes outside their range. */
+static void test_hostile(void) {
+    static const float wild[] = {NAN, INFINITY, -INFINITY};
+    Link link;
+    link_open(&link, 1);
+    for (size_t i = 0; i < 3; i++) {
+        g_world.things[0].tilt = wild[i];
+        CHECK_EQ(motech_snapshot_begin(link.sender, 1), MOTECH_ERR_CONTRACT);
+    }
+    g_world.things[0].tilt = 0;
+    CHECK(motech_snapshot_sender_create(&OPS, &SIM, 0) == nullptr);
+    CHECK(motech_snapshot_sender_create(&OPS, &SIM, MOTECH_SESSION_PEERS_MAX + 1) == nullptr);
+    CHECK(motech_snapshot_sender_create(nullptr, &SIM, 1) == nullptr);
+    CHECK(motech_snapshot_receiver_create(&OPS, nullptr) == nullptr);
+    CHECK_EQ(motech_snapshot_begin(nullptr, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_snapshot_encode(link.sender, nullptr, link.data, PAYLOAD, &link.size),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_snapshot_decode(link.receiver, nullptr, 0, &link.head), MOTECH_ERR_INVALID);
+    motech_snapshot_ack(nullptr, 1, 1, 0);
+    motech_snapshot_ack(link.sender, UINT32_MAX, 1, 0);
+    motech_snapshot_forget(link.sender, 0);
+    deliver(&link, 1);
+    MoTechEntityView views[SLOTS];
+    const MoTechTickTime time = {.tick = UINT64_MAX};
+    CHECK_EQ(motech_snapshot_entities(link.receiver, &time, views, SLOTS), 1);
+    CHECK_EQ(motech_snapshot_entities(link.receiver, nullptr, views, SLOTS), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_snapshot_entities(link.receiver, &time, nullptr, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_snapshot_entities(link.receiver, &time, nullptr, 0), MOTECH_ERR_FULL);
+    uint8_t state[OWNER_BYTES];
+    uint64_t tick = 0;
+    CHECK_EQ(motech_snapshot_owner(link.receiver, MOTECH_PARTICIPANT_MAX, &tick, state),
+             MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_snapshot_owner(link.receiver, 0, nullptr, state), MOTECH_ERR_INVALID);
+    link_close(&link);
+}
+
 /** Runs the snapshot tests. */
 int main(void) {
     test_begin();
@@ -332,5 +368,6 @@ int main(void) {
     test_budget();
     test_refusals();
     test_malformed();
+    test_hostile();
     return test_finish();
 }

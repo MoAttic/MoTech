@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/engine.h"
 #include "motech/pack.h"
@@ -195,6 +197,61 @@ static void check_refused_rates(MoTechEngine *e) {
     }
 }
 
+/* Every entry point refuses or ignores a null engine. */
+static void test_null_engine(void) {
+    CHECK_EQ(motech_engine_boot(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_advance(nullptr, 0.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_frame(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_pump_input(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_reload(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_reset_rng(nullptr), MOTECH_ERR_INVALID);
+    CHECK_STR(motech_engine_contract_error(nullptr), "");
+    motech_engine_shutdown(nullptr);
+    motech_engine_destroy(nullptr);
+}
+
+/* A clock that reads NaN or infinity runs no tick, and the loop picks up once it is sane. */
+static void test_hostile_clock(void) {
+    static const double wild[] = {(double)NAN, (double)INFINITY};
+    static const uint64_t rates[] = {37, 984};
+    for (size_t i = 0; i < 2; i++) {
+        Fake fake;
+        memset(&fake, 0, sizeof(fake));
+        MoTechEngine *e = make(&fake, rates[i], 0);
+        Mod mod;
+        memset(&mod, 0, sizeof(mod));
+        MoTechGameModApi api = mod_api(&mod);
+        CHECK_EQ(reg_mod(e, &api), MOTECH_OK);
+        CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+        CHECK_EQ(motech_engine_frame(e), 0);
+        fake.now = wild[i];
+        CHECK(motech_engine_frame(e) <= 0);
+        CHECK_EQ(mod.ticks, 0);
+        CHECK_EQ(motech_engine_alpha(e), 0.0);
+        fake.now = 1.0;
+        CHECK(motech_engine_frame(e) <= 0); /* the reading after the wild one only resyncs */
+        CHECK_EQ(mod.ticks, 0);
+        fake.now = 1.0 + 1.5 / (double)rates[i];
+        CHECK_EQ(motech_engine_frame(e), 1);
+
+        /* a step cap of 0 selects 8, and even the largest delta stops there */
+        CHECK_EQ(motech_engine_advance(e, DBL_MAX), 8);
+        CHECK_EQ(motech_engine_alpha(e), 0.0);
+        CHECK_EQ(motech_engine_tick_count(e), 9u);
+
+        /* absurd rates are refused and nothing waits for the next tick */
+        CHECK_EQ(motech_engine_set_tick_rate(e, (MoTechTickRate){984, 0}), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_engine_set_tick_rate(e, (MoTechTickRate){0, 0}), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_engine_set_tick_rate(e, (MoTechTickRate){UINT64_MAX, UINT64_MAX}),
+                 MOTECH_ERR_INVALID);
+        settle(e);
+        CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), per_second(rates[i])));
+        CHECK_EQ(motech_engine_register_plugin(e, nullptr), MOTECH_ERR_INVALID);
+        motech_engine_destroy(e);
+        CHECK(make(&fake, 0, 4) == nullptr);
+    }
+}
+
 /* A config or a GameMod table with a bad size prefix is refused. */
 static void test_table_refusals(void) {
     MoTechEngineConfig cfg;
@@ -341,6 +398,8 @@ int main(void) {
     test_frame_ring();
     test_live_reconfigure();
     test_table_refusals();
+    test_null_engine();
+    test_hostile_clock();
     Fake fake;
     memset(&fake, 0, sizeof(fake));
 

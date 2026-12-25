@@ -19,6 +19,7 @@ typedef struct Game {
     bool reads_clock;
     bool sends;
     bool sends_last; /* emit for the tick number that names no tick */
+    uint32_t burst;  /* emit this many ticks full of events, and one more event */
     int emitted;
     MoTechStatePart parts[2];
     int bad_state;
@@ -57,6 +58,20 @@ static void game_tick(void *self, double) {
         const MoTechTickEvent sound = {.tick = g->host->tick(g->host), .kind = SOUND};
         g->emitted = g->host->emit(g->host, &sound);
         CHECK_EQ(g->host->emit(g->host, &sound), MOTECH_OK); /* the same event is no new one */
+    }
+    if (g->burst > 0) {
+        MoTechTickEvent sound = {.tick = g->host->tick(g->host), .kind = SOUND};
+        for (uint32_t t = 0; t < g->burst; t++, sound.tick++) {
+            for (sound.serial = 0; sound.serial < MOTECH_TICK_EVENTS_MAX; sound.serial++) {
+                CHECK_EQ(g->host->emit(g->host, &sound), MOTECH_OK);
+            }
+        }
+        /* one more event, for the last tick when it alone is full and else for a fresh one */
+        sound.tick -= g->burst == 1 ? 1 : 0;
+        sound.serial = 0;
+        sound.entity = 1;
+        g->emitted = g->host->emit(g->host, &sound);
+        CHECK_EQ(g->host->emit(g->host, nullptr), MOTECH_ERR_INVALID);
     }
     if (g->sends_last) {
         const MoTechTickEvent sound = {.tick = UINT64_MAX, .kind = SOUND};
@@ -520,6 +535,53 @@ static void test_repeated_cvar(void) {
     motech_engine_destroy(r.engine);
 }
 
+/* A tick number holds 64 events and one tick run holds 256 new events. */
+static void test_event_limits(void) {
+    static Rig r;
+    rig_open(&r, 5, MOTECH_OK);
+    r.game.burst = 1;
+    CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_OK);
+    CHECK_EQ(r.game.emitted, MOTECH_ERR_FULL);
+    CHECK_EQ(r.game.sounds, (int)MOTECH_TICK_EVENTS_MAX);
+    motech_engine_forget_events(r.engine);
+    r.game.burst = 4;
+    CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_OK);
+    CHECK_EQ(r.game.emitted, MOTECH_ERR_FULL);
+    CHECK_EQ(r.game.sounds, 5 * (int)MOTECH_TICK_EVENTS_MAX);
+    motech_engine_destroy(r.engine);
+}
+
+/* Null engines, huge counts and unknown kinds are refused before a tick runs. */
+static void test_null_and_huge(void) {
+    MoTechStateSet set;
+    const MoTechTickInput none = {.kind = MOTECH_TICK_INPUT_COMMAND};
+    CHECK_EQ(motech_engine_run_tick(nullptr, &none, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_state(nullptr, &set), MOTECH_ERR_INVALID);
+    motech_engine_set_recorder(nullptr, tape_tick, nullptr);
+    motech_engine_set_paused(nullptr, true);
+    motech_engine_forget_events(nullptr);
+
+    static Rig r;
+    rig_open(&r, 5, MOTECH_OK);
+    CHECK_EQ(motech_engine_state(r.engine, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_run_tick(r.engine, &none, SIZE_MAX), MOTECH_ERR_INVALID);
+    MoTechTickInput bad = {.kind = MOTECH_TICK_INPUT_CVAR + 1};
+    CHECK_EQ(motech_engine_run_tick(r.engine, &bad, 1), MOTECH_ERR_INVALID);
+    bad.kind = UINT32_MAX;
+    CHECK_EQ(motech_engine_run_tick(r.engine, &bad, 1), MOTECH_ERR_INVALID);
+    bad = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_CVAR, .text = " 1"};
+    CHECK_EQ(motech_engine_run_tick(r.engine, &bad, 1), MOTECH_ERR_INVALID);
+    bad = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_CVAR, .text = "g_missing 1"};
+    CHECK(motech_engine_run_tick(r.engine, &bad, 1) != MOTECH_OK);
+    CHECK_EQ(motech_engine_tick_count(r.engine), 0u);
+    CHECK_EQ(r.game.ticks, 0);
+    motech_engine_shutdown(r.engine);
+    CHECK_EQ(motech_engine_step(r.engine), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_state(r.engine, &set), MOTECH_ERR_INVALID);
+    motech_engine_destroy(r.engine);
+}
+
 int main(void) {
     test_begin();
     test_inputs_and_replay();
@@ -531,5 +593,7 @@ int main(void) {
     test_rates();
     test_hostile_events();
     test_repeated_cvar();
+    test_event_limits();
+    test_null_and_huge();
     return test_finish();
 }

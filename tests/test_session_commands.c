@@ -220,6 +220,49 @@ static void test_store_forget(void) {
     motech_command_store_destroy(store);
 }
 
+/* Null arguments, counts past the limit and a loss that is not a number. */
+static void test_hostile(void) {
+    uint8_t wire[MOTECH_NET_MAX_PAYLOAD_BYTES] = {MOTECH_WIRE_BUNDLE};
+    size_t size = 0;
+    MoTechBundle bundle = make_bundle(0x01u, 1, 100);
+    MoTechCommandSet set = {0};
+    CHECK_EQ(motech_bundle_encode(nullptr, wire, sizeof(wire), &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_bundle_encode(&bundle, nullptr, sizeof(wire), &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_bundle_decode(nullptr, 1, 0, &bundle), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_bundle_decode(wire, 1, 0, nullptr), MOTECH_ERR_INVALID);
+    bundle.count = UINT32_MAX;
+    CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), &size), MOTECH_ERR_INVALID);
+    bundle.count = MOTECH_SESSION_COMMANDS_MAX + 1u;
+    CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_command_set_encode(nullptr, wire, sizeof(wire), &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_command_set_encode(&set, nullptr, sizeof(wire), &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_command_set_encode(&set, wire, sizeof(wire), nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_command_set_decode(nullptr, 1, &set), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_command_set_decode(wire, 1, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(size, 0u);
+    CHECK_EQ(motech_bundle_repeats(3, NAN), 3u);
+    CHECK_EQ(motech_bundle_repeats(3, INFINITY), 4u);
+    CHECK_EQ(motech_bundle_repeats(3, -INFINITY), 2u);
+    CHECK_EQ(motech_bundle_repeats(UINT32_MAX, 1.0f), MOTECH_SESSION_COMMANDS_MAX);
+
+    MoTechCommandStore *store = motech_command_store_create();
+    CHECK(store != nullptr);
+    if (store == nullptr) {
+        return;
+    }
+    MoTechStoredCommand command = {.cmd = make_cmd(1)};
+    CHECK_EQ(motech_command_store_put(nullptr, 0, 1, &command), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_command_store_put(store, 0, 1, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_command_store_put(store, 0, UINT64_MAX, &command), MOTECH_OK);
+    CHECK(motech_command_store_find(store, 0, UINT64_MAX) != nullptr);
+    CHECK(motech_command_store_find(store, MOTECH_PARTICIPANT_MAX, UINT64_MAX) == nullptr);
+    CHECK(motech_command_store_find(nullptr, 0, 0) == nullptr);
+    motech_command_store_forget(nullptr, 0, 0);
+    motech_command_store_destroy(store);
+    motech_command_store_destroy(nullptr);
+}
+
 int main(void) {
     test_begin();
     test_store_forget();
@@ -230,5 +273,6 @@ int main(void) {
     test_repeats();
     test_command_set();
     test_store();
+    test_hostile();
     return test_finish();
 }

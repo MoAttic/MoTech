@@ -77,6 +77,31 @@ static void match_digest_tells_rates_apart(void) {
     CHECK(memcmp(digest[0], digest[2], sizeof(digest[0])) != 0);
 }
 
+/* A base time that is not a number moves nothing, and the clock runs on from before it. */
+static void wild_base_adds_nothing(void) {
+    MoTechSteeredClock clock = {0};
+    (void)motech_steered_clock_at(&clock, 5.0);
+    CHECK_NEAR(motech_steered_clock_at(&clock, (double)NAN), 5.0, 0);
+    CHECK_NEAR(motech_steered_clock_at(&clock, -(double)INFINITY), 5.0, 0);
+    CHECK_NEAR(motech_steered_clock_at(&clock, 6.0), 6.0, 1e-9);
+}
+
+/* At 37 Hz and at 984 Hz a run of extreme margins stays inside 2 percent and never falls. */
+static void steering_holds_at_weird_rates(void) {
+    static const double rates[] = {37.0, 984.0};
+    for (size_t i = 0; i < 2; i++) {
+        MoTechSteeredClock clock = {0};
+        double last = motech_steered_clock_at(&clock, 0.0);
+        for (int frame = 1; frame <= 64; frame++) {
+            motech_steered_clock_steer(&clock, frame % 2 == 0 ? INT32_MIN : INT32_MAX);
+            const double now = motech_steered_clock_at(&clock, (double)frame / rates[i]);
+            CHECK(now - last >= 0.98 / rates[i] - 1e-12);
+            CHECK(now - last <= 1.02 / rates[i] + 1e-12);
+            last = now;
+        }
+    }
+}
+
 int main(void) {
     test_begin();
     steering_takes_extreme_margins();
@@ -84,6 +109,8 @@ int main(void) {
     zeroed_clock_runs_at_base_rate();
     steering_is_limited();
     time_never_falls();
+    wild_base_adds_nothing();
+    steering_holds_at_weird_rates();
     match_digest_reduces_the_rate();
     return test_finish();
 }

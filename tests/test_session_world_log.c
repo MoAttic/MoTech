@@ -317,6 +317,28 @@ static void test_chunk_order(void) {
     pair_close(&pair);
 }
 
+/** A huge size or total is refused before a byte is copied, and a null log is ignored. */
+static void test_hostile_sizes(void) {
+    Pair pair;
+    if (!pair_open(&pair)) {
+        return;
+    }
+    CHECK_EQ(motech_world_log_append(pair.host, BOTH_PEERS, KIND, g_entry, SIZE_MAX),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_world_log_newest(pair.host), 0u);
+    uint8_t chunk[BASELINE_HEAD_BYTES] = {MOTECH_WIRE_BASELINE};
+    memset(chunk + TOTAL_AT, UINT8_MAX, OFFSET_AT - TOTAL_AT);
+    CHECK_EQ(motech_world_log_receive(pair.client, chunk, sizeof(chunk)), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_world_log_receive(pair.client, chunk, BASELINE_HEAD_BYTES - 1),
+             MOTECH_ERR_FORMAT);
+    CHECK_EQ(pair.client_world.loads, 0u);
+    /* the refused total left no trace, so a good baseline still loads */
+    CHECK_EQ(motech_world_log_welcome(pair.host, 1), MOTECH_OK);
+    CHECK_EQ(deliver(&pair, 0), 1);
+    pair_close(&pair);
+    motech_world_log_destroy(nullptr);
+}
+
 int main(void) {
     test_begin();
     test_empty_log();
@@ -327,5 +349,6 @@ int main(void) {
     test_refused_peer();
     test_entry_order();
     test_chunk_order();
+    test_hostile_sizes();
     return test_finish();
 }
