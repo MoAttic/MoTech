@@ -186,7 +186,8 @@ bool motech_config_path_valid(const char *path) {
         return false; /* a drive letter leaves the config folder */
     }
     for (const char *p = path; *p; p++) {
-        if ((unsigned char)*p < ASCII_SPACE) {
+        unsigned char byte = (unsigned char)*p;
+        if (byte < ASCII_SPACE || byte == ASCII_DELETE) {
             return false;
         }
     }

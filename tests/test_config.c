@@ -713,8 +713,16 @@ static void test_hostile_edges(void) {
     CHECK(!motech_config_path_valid("C:/evil.cfg"));
     CHECK(!motech_config_path_valid("c:evil.cfg"));
 
+    /* DEL is a control byte too, and bytes above it are parts of UTF-8 names */
+    CHECK(!motech_config_path_valid("del\x7f.cfg"));
+    CHECK(!motech_config_path_valid("\x7f"));
+    CHECK(motech_config_path_valid("gr\xc3\xbc\xc3\x9f.cfg"));
+
     Rig r;
     rig_open(&r, nullptr);
+    CHECK_EQ(motech_config_save(r.cfg, "a\x7f.cfg"), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_console_exec(r.con, "writeconfig a\x7f.cfg"), MOTECH_OK);
+    CHECK_EQ(r.fs.writes, 0);
     CHECK_EQ(motech_config_bind(r.cfg, "f1", "set hit 1"), MOTECH_OK);
     MoTechInputEvent press = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, 0x121, NAN, 0, 0};
     CHECK(motech_config_handle_input(r.cfg, &press)); /* consumed, but it runs nothing */
