@@ -169,6 +169,70 @@ static void test_slash_roots(void) {
     CHECK_EQ(writes, 0);
 }
 
+/* A table whose folders or writes fail, with a count of what reached it. */
+typedef struct Failing {
+    int mkdirs, writes;
+    int fail_mkdir_at; /* the call that fails, 0 for none */
+    int write_status;
+} Failing;
+
+static int failing_mkdir(void *self, const char *) {
+    Failing *f = self;
+    return ++f->mkdirs == f->fail_mkdir_at ? MOTECH_ERR_IO : MOTECH_OK;
+}
+
+static int failing_write(void *self, const char *, const void *, size_t) {
+    Failing *f = self;
+    f->writes++;
+    return f->write_status;
+}
+
+/* The first failure of a table stops the call and is returned as it is. */
+static void test_table_failures(void) {
+    Failing f = {.fail_mkdir_at = 2};
+    const MoTechFs fake = {
+        .self = &f, .kind = all_missing, .mkdir = failing_mkdir, .write = failing_write};
+    CHECK_EQ(motech_fs_mkdirs(&fake, "a/b/c"), MOTECH_ERR_IO);
+    CHECK_EQ(f.mkdirs, 2);
+    f = (Failing){.fail_mkdir_at = 1};
+    CHECK_EQ(motech_fs_write_file(&fake, "root", "a/x", "x", 1), MOTECH_ERR_IO);
+    CHECK_EQ(f.writes, 0);
+    f = (Failing){.write_status = MOTECH_ERR_FULL};
+    CHECK_EQ(motech_fs_write_file(&fake, "root", "x", nullptr, 0), MOTECH_ERR_FULL);
+    CHECK_EQ(f.writes, 1);
+
+    f = (Failing){0};
+    CHECK_EQ(motech_fs_mkdirs(nullptr, "a"), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_fs_mkdirs(&fake, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_fs_write_file(nullptr, "root", "x", "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_fs_write_file(&fake, nullptr, "x", "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_fs_write_file(&fake, "root", nullptr, "x", 1), MOTECH_ERR_INVALID);
+    CHECK(!motech_fs_contained(&fake, nullptr, "x"));
+    CHECK(!motech_fs_contained(&fake, "root", nullptr));
+    CHECK_EQ(f.mkdirs + f.writes, 0);
+}
+
+/* The longest path has 4095 bytes. One more is refused, never cut. */
+static void test_path_limit(void) {
+    Failing f = {0};
+    const MoTechFs fake = {
+        .self = &f, .kind = all_missing, .mkdir = failing_mkdir, .write = failing_write};
+    static char rel[4097];
+    memset(rel, 'n', 4093); /* "r/" and these are 4095 bytes */
+    CHECK(motech_fs_contained(&fake, "r", rel));
+    CHECK_EQ(motech_fs_write_file(&fake, "r", rel, "x", 1), MOTECH_OK);
+    CHECK_EQ(f.writes, 1);
+    rel[4093] = 'n';
+    CHECK(!motech_fs_contained(&fake, "r", rel));
+    CHECK_EQ(motech_fs_write_file(&fake, "r", rel, "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(f.writes, 1);
+    memset(rel, 'n', 4095);
+    rel[4095] = 0;
+    CHECK_EQ(motech_fs_mkdirs(&fake, rel), MOTECH_OK);
+    rel[4095] = 'n';
+    CHECK_EQ(motech_fs_mkdirs(&fake, rel), MOTECH_ERR_INVALID);
+}
+
 /* The check behind the refusal of a root, private to the disk of each system. */
 bool motech_fs_is_root(const char *path);
 
@@ -601,6 +665,8 @@ int main(void) {
     test_climbing_paths();
     test_edge_names();
     test_slash_roots();
+    test_table_failures();
+    test_path_limit();
     test_is_root();
 #ifdef _WIN32
     test_remove_roots(fs);

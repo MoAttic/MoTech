@@ -63,10 +63,22 @@ static void test_rates(void) {
     CHECK(has_rate(240));
 }
 
+/* A sweep may allocate four bytes a pixel and boot an engine at every entry. */
+static void test_entries_are_usable(void) {
+    for (size_t i = 0; i < MATRIX_SIZE_COUNT; i++) {
+        uint64_t bytes = (uint64_t)MATRIX_SIZES[i].width * (uint64_t)MATRIX_SIZES[i].height * 4u;
+        CHECK(bytes <= (uint64_t)INT32_MAX);
+    }
+    for (size_t i = 0; i < MATRIX_RATE_COUNT; i++) {
+        CHECK(MATRIX_RATES[i] <= 1000); /* the most ticks a second that a valid rate has */
+    }
+}
+
 int main(void) {
     test_begin();
     test_sizes();
     test_rates();
     test_odd_sizes();
+    test_entries_are_usable();
     return test_finish();
 }

@@ -122,6 +122,28 @@ static void test_refusals(void) {
     CHECK_EQ(motech_conformance_viewport(nullptr), MOTECH_ERR_INVALID);
 }
 
+/* One tick a second is the slowest rate, and a rate just outside either end changes nothing. */
+static void test_rate_ends(void) {
+    const MoTechTickRate slowest = {1, MOTECH_NS_PER_SECOND};
+    check_conformance(slowest);
+    Mod mod = {0, 0};
+    MoTechEngine *e = boot(&mod, slowest);
+    CHECK_EQ(motech_conformance_timing(nullptr, e), MOTECH_ERR_INVALID);
+    static const MoTechTickRate outside[] = {
+        {0, MOTECH_NS_PER_SECOND},    {1, 0},
+        {1001, MOTECH_NS_PER_SECOND}, {1, MOTECH_NS_PER_SECOND + 1},
+        {UINT64_MAX, UINT64_MAX},
+    };
+    for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); i++) {
+        CHECK_EQ(motech_engine_set_tick_rate(e, outside[i]), MOTECH_ERR_INVALID);
+        CHECK(motech_tick_rate_equal(motech_engine_tick_rate(e), slowest));
+    }
+    /* half a second makes no tick, the other half makes one */
+    CHECK_EQ(motech_engine_advance(e, 0.5), 0);
+    CHECK_EQ(motech_engine_advance(e, 0.5), 1);
+    motech_engine_destroy(e);
+}
+
 static void test_viewport(void) {
     MoTechConformance r;
     motech_conformance_init(&r, nullptr, nullptr);
@@ -228,5 +250,6 @@ int main(void) {
     test_refusals();
     test_hostile_deltas();
     test_viewport();
+    test_rate_ends();
     return test_finish();
 }

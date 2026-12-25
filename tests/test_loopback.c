@@ -274,8 +274,143 @@ static void test_clock_end(void) {
     motech_net_loopback_destroy(net.network);
 }
 
+/* A closed endpoint takes no call, and open takes no config it cannot honor. */
+static void test_closed_and_open_refusals(Net *net) {
+    const MoTechNetApi *api = &net->api[1];
+    MoTechNetEvent event = {0};
+    MoTechNetAddress at = {0};
+    MoTechNetPeerId peer = 0;
+    MoTechNetStats stats = {.table = MOTECH_TABLE_HEADER(MoTechNetStats)};
+    CHECK_EQ(api->poll(api->self, &event), 0);
+    CHECK_EQ(api->connect(api->self, &net->host, &peer), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send_unconnected(api->self, &net->host, "q", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->local_address(api->self, MOTECH_NET_FAMILY_LOOPBACK, &at), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(api->stats(api->self, &stats), MOTECH_ERR_INVALID);
+
+    CHECK_EQ(api->open(api->self, nullptr), MOTECH_ERR_INVALID);
+    MoTechNetConfig open = open_config(MOTECH_NET_CLIENT, 0);
+    CHECK_EQ(api->open(api->self, &open), MOTECH_ERR_INVALID);
+    open = open_config(MOTECH_NET_CLIENT, 257);
+    CHECK_EQ(api->open(api->self, &open), MOTECH_ERR_INVALID);
+    open = open_config(MOTECH_NET_CLIENT, 1);
+    open.options = 1u << 31;
+    CHECK_EQ(api->open(api->self, &open), MOTECH_ERR_INVALID);
+    open = open_config(MOTECH_NET_CLIENT, 1);
+    open.table.struct_size = 8;
+    CHECK_EQ(api->open(api->self, &open), MOTECH_ERR_CONTRACT);
+}
+
+/* Hostile addresses, sizes and ids reach no queue. */
+static void test_hostile_calls(void) {
+    MoTechNetLoopbackConfig config = link_config(0);
+    Net net = net_create(&config);
+    test_closed_and_open_refusals(&net);
+    net_open(&net, 0, MOTECH_NET_HOST, 1);
+    net_open(&net, 1, MOTECH_NET_CLIENT, 1);
+    const MoTechNetApi *api = &net.api[1];
+    MoTechNetPeerId peer = 0;
+    MoTechNetAddress to = net.host;
+    CHECK_EQ(net.api[0].connect(net.api[0].self, &to, &peer), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->connect(api->self, nullptr, &peer), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->connect(api->self, &to, nullptr), MOTECH_ERR_INVALID);
+    to.family = MOTECH_NET_FAMILY_IPV4;
+    CHECK_EQ(api->connect(api->self, &to, &peer), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send_unconnected(api->self, &to, "q", 1), MOTECH_ERR_INVALID);
+    to = net.host;
+    to.bytes[0] = ENDPOINTS;
+    CHECK_EQ(api->connect(api->self, &to, &peer), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send_unconnected(api->self, &to, "q", 1), MOTECH_ERR_INVALID);
+    static const uint8_t big[MOTECH_NET_MAX_PAYLOAD_BYTES + 1];
+    CHECK_EQ(api->send_unconnected(api->self, nullptr, big, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send_unconnected(api->self, &net.host, big, sizeof(big)), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send_unconnected(api->self, &net.host, nullptr, 1), MOTECH_ERR_INVALID);
+
+    CHECK_EQ(api->send(api->self, 0, MOTECH_NET_RELIABLE, big, 1), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(api->disconnect(api->self, UINT32_MAX, 0), MOTECH_ERR_NOT_FOUND);
+    MoTechNetPeerStats stats = {.table = MOTECH_TABLE_HEADER(MoTechNetPeerStats)};
+    CHECK_EQ(api->peer_stats(api->self, UINT32_MAX, &stats), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(api->poll(api->self, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->stats(api->self, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->local_address(api->self, MOTECH_NET_FAMILY_LOOPBACK, nullptr),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(api->local_address(api->self, MOTECH_NET_FAMILY_IPV4, &to), MOTECH_ERR_UNSUPPORTED);
+    CHECK_EQ(api->local_address(api->self, MOTECH_NET_FAMILY_LOOPBACK, &to), MOTECH_OK);
+    CHECK_EQ(to.bytes[0], 1);
+    CHECK_EQ(to.port, 49153);
+
+    MoTechNetApi table = net.api[0];
+    CHECK_EQ(motech_net_loopback_api(net.network, UINT32_MAX, &table), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_net_loopback_api(net.network, 0, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_net_loopback_create(&config, nullptr), MOTECH_ERR_INVALID);
+    motech_net_loopback_advance(nullptr, UINT64_MAX);
+    motech_net_loopback_destroy(net.network);
+}
+
+/* Every channel takes its largest size and no more, and reliable bytes arrive whole and in order.
+ */
+static void test_payload_limits(void) {
+    static uint8_t big[MOTECH_NET_MAX_MESSAGE_BYTES + 1];
+    for (size_t i = 0; i < sizeof(big); i++) {
+        big[i] = (uint8_t)(i % 251);
+    }
+    static const size_t sizes[] = {0, MOTECH_NET_MAX_PAYLOAD_BYTES,
+                                   MOTECH_NET_MAX_PAYLOAD_BYTES + 1, MOTECH_NET_MAX_MESSAGE_BYTES};
+    constexpr size_t count = sizeof(sizes) / sizeof(sizes[0]);
+    MoTechNetLoopbackConfig config = link_config(0);
+    Net net = net_create(&config);
+    net_open(&net, 0, MOTECH_NET_HOST, 1);
+    net_open(&net, 1, MOTECH_NET_CLIENT, 1);
+    const MoTechNetApi *api = &net.api[1];
+    MoTechNetPeerId peer = net_join(&net, 1);
+    for (size_t i = 0; i < count; i++) {
+        CHECK_EQ(api->send(api->self, peer, MOTECH_NET_RELIABLE, big, sizes[i]), MOTECH_OK);
+    }
+    CHECK_EQ(api->send(api->self, peer, MOTECH_NET_RELIABLE, big, sizeof(big)), MOTECH_ERR_INVALID);
+    static const uint32_t lossy[] = {MOTECH_NET_UNRELIABLE, MOTECH_NET_SEQUENCED};
+    for (size_t i = 0; i < 2; i++) {
+        CHECK_EQ(api->send(api->self, peer, lossy[i], big, MOTECH_NET_MAX_PAYLOAD_BYTES),
+                 MOTECH_OK);
+        CHECK_EQ(api->send(api->self, peer, lossy[i], big, MOTECH_NET_MAX_PAYLOAD_BYTES + 1),
+                 MOTECH_ERR_INVALID);
+        CHECK_EQ(api->send(api->self, peer, lossy[i], nullptr, 0), MOTECH_OK);
+        CHECK_EQ(api->send(api->self, peer, lossy[i], nullptr, 1), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(api->send(api->self, peer, MOTECH_NET_RELIABLE + 1, big, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send(api->self, peer, UINT32_MAX, big, 1), MOTECH_ERR_INVALID);
+
+    MoTechNetEvent event = {0};
+    MoTechNetPeerId remote = 0;
+    size_t got = 0;
+    while (got < count && await(&net, 0, MOTECH_NET_EVENT_PACKET, &event)) {
+        remote = event.peer;
+        if (event.channel == MOTECH_NET_RELIABLE) {
+            CHECK_EQ(event.size, sizes[got]);
+            CHECK(event.size == 0 || memcmp(event.data, big, event.size) == 0);
+            got++;
+        }
+    }
+    CHECK_EQ(got, count);
+
+    MoTechNetPeerStats small = {.table = MOTECH_TABLE_HEADER(MoTechNetPeerStats)};
+    small.table.struct_size = 8;
+    CHECK_EQ(api->peer_stats(api->self, peer, &small), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(api->peer_stats(api->self, peer, nullptr), MOTECH_ERR_INVALID);
+
+    CHECK_EQ(api->disconnect(api->self, peer, UINT32_MAX), MOTECH_OK);
+    CHECK_EQ(api->send(api->self, peer, MOTECH_NET_RELIABLE, big, 1), MOTECH_ERR_NOT_FOUND);
+    CHECK(await(&net, 1, MOTECH_NET_EVENT_DISCONNECT, &event));
+    CHECK_EQ(event.reason, MOTECH_NET_REASON_LOCAL);
+    CHECK(await(&net, 0, MOTECH_NET_EVENT_DISCONNECT, &event));
+    CHECK_EQ(event.reason, MOTECH_NET_REASON_REMOTE);
+    CHECK_EQ(event.code, UINT32_MAX);
+    CHECK_EQ(event.peer, remote);
+    motech_net_loopback_destroy(net.network);
+}
+
 int main(void) {
     test_begin();
+    test_hostile_calls();
+    test_payload_limits();
     test_clock_end();
     check_link(0);
     check_link(1000);

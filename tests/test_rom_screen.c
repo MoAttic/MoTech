@@ -151,6 +151,60 @@ static void test_odd_viewports(void) {
     check_fit(1.0f, 1.0f);
     check_fit(1e-30f, 1e-30f);
     check_fit(FLT_MAX, 1e-30f);
+    check_fit(1.0f, WEIRD_MAX_H);
+    check_fit(WEIRD_MAX_W, 1.0f);
+}
+
+/* A surface of twice the sides holds the same block at twice the size. */
+static void test_layout_scales(void) {
+    MoTechRomScreen one = {0};
+    MoTechRomScreen two = {0};
+    CHECK_EQ(motech_rom_screen_layout(WEIRD_MID_W, WEIRD_MID_H, &one), MOTECH_OK);
+    CHECK_EQ(motech_rom_screen_layout(2.0f * WEIRD_MID_W, 2.0f * WEIRD_MID_H, &two), MOTECH_OK);
+    for (size_t i = 0; i < MOTECH_ROM_SCREEN_LINES; i++) {
+        CHECK_REL(two.lines[i].size, 2.0 * wd(one.lines[i].size), 1e-5);
+        CHECK_REL(two.lines[i].baseline_y, 2.0 * wd(one.lines[i].baseline_y), 1e-5);
+    }
+    CHECK_REL(two.cursor.x, 2.0 * wd(one.cursor.x), 1e-5);
+}
+
+/* Heap texts of their exact size: the sanitizer proves that a lookup stops at the NUL. */
+static void test_exact_buffers(void) {
+    MoTechRomCode out = {0};
+    char *empty = calloc(1, 1);
+    char *region = calloc(2, 1);
+    CHECK(empty != nullptr && region != nullptr);
+    if (empty != nullptr && region != nullptr) {
+        region[0] = 'E';
+        CHECK_EQ(motech_rom_code_find(MOTECH_ROM_REGION, empty, &out), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_rom_code_find(MOTECH_ROM_REGION, region, &out), MOTECH_OK);
+    }
+    free(empty);
+    free(region);
+    MoTechRomCode kept = out;
+    CHECK_EQ(motech_rom_code_at(MOTECH_ROM_GAME, SIZE_MAX, &out), MOTECH_ERR_NOT_FOUND);
+    CHECK(out.code == kept.code);
+}
+
+/* The cursor hides from the half of a period on, and the smallest steps are taken. */
+static void test_blink_edges(void) {
+    MoTechRomBlink half = {0.5};
+    CHECK(!motech_rom_blink_visible(&half));
+    MoTechRomBlink before = {nextafter(0.5, 0.0)};
+    CHECK(motech_rom_blink_visible(&before));
+    MoTechRomBlink last = {nextafter(1.0, 0.0)};
+    CHECK(!motech_rom_blink_visible(&last));
+    CHECK_EQ(motech_rom_blink_advance(&last, DBL_TRUE_MIN), MOTECH_OK);
+    CHECK(last.phase >= 0.0 && last.phase < 1.0);
+    MoTechRomBlink zero = {-0.0};
+    CHECK_EQ(motech_rom_blink_advance(&zero, -0.0), MOTECH_OK);
+    CHECK(motech_rom_blink_visible(&zero));
+    /* at 1 Hz every frame is a whole period and moves nothing */
+    MoTechRomBlink slow = {0.25};
+    for (int i = 0; i < 37; i++) {
+        CHECK_EQ(motech_rom_blink_advance(&slow, 1.0), MOTECH_OK);
+    }
+    CHECK_EQ(slow.phase, 0.25);
 }
 
 /* Sizes whose font units would be subnormal are refused, never laid out as a collapsed block. */
@@ -178,7 +232,7 @@ static void test_long_blink(void) {
 }
 
 static void test_hostile_surfaces(void) {
-    static const float bad[] = {0.0f, -1.0f, NAN, INFINITY, -INFINITY};
+    static const float bad[] = {0.0f, -0.0f, -1.0f, NAN, INFINITY, -INFINITY};
     MoTechRomScreen s = {.safe = {.w = 3.0f}};
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         CHECK_EQ(motech_rom_screen_layout(bad[i], WEIRD_MID_H, &s), MOTECH_ERR_INVALID);
@@ -241,5 +295,8 @@ int main(void) {
     test_hostile_blink();
     test_collapsing_surfaces();
     test_long_blink();
+    test_layout_scales();
+    test_exact_buffers();
+    test_blink_edges();
     return test_finish();
 }

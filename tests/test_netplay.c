@@ -90,9 +90,48 @@ static void check_match(uint32_t tier) {
     CHECK_EQ(motech_conformance_netplay(&report, &soak), MOTECH_ERR_INVALID);
 }
 
+/* A match the toy cannot play is refused before anything runs, so the report hears nothing. */
+static void check_refused_soaks(void) {
+    const MoTechConformanceSoak good = {
+        .tick_rate = {RATE_TICKS, MOTECH_NS_PER_SECOND},
+        .link = {.table = MOTECH_TABLE_HEADER(MoTechNetLoopbackConfig), .seed = SEED},
+        .tier = MOTECH_SIM_TIER_PREDICT,
+        .ticks = TICKS,
+        .peers = 2,
+        .seats = 2,
+        .bots = 1,
+    };
+    MoTechConformanceSoak bad[12];
+    constexpr size_t count = sizeof(bad) / sizeof(bad[0]);
+    for (size_t i = 0; i < count; i++) {
+        bad[i] = good;
+    }
+    bad[0].peers = 0;
+    bad[1].peers = UINT32_MAX;
+    bad[2].seats = 0;
+    bad[3].bots = UINT32_MAX;
+    bad[4].bots = MOTECH_TOY_PARTICIPANTS - 1; /* with four seats that is too many in all */
+    bad[5].ticks = 0;
+    bad[6].ticks = (1u << 20) + 1u;
+    bad[7].tier = MOTECH_SIM_TIER_LOCKSTEP - 1;
+    bad[8].tier = MOTECH_SIM_TIER_ROLLBACK + 1;
+    bad[9].tick_rate = (MoTechTickRate){0, 0};
+    bad[10].tick_rate = (MoTechTickRate){1001, MOTECH_NS_PER_SECOND};
+    bad[11].tick_rate = (MoTechTickRate){UINT64_MAX, MOTECH_NS_PER_SECOND};
+    MoTechConformance report;
+    motech_conformance_init(&report, print_failure, nullptr);
+    for (size_t i = 0; i < count; i++) {
+        CHECK_EQ(motech_conformance_netplay(&report, &bad[i]), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_conformance_netplay(nullptr, &good), MOTECH_ERR_INVALID);
+    CHECK_EQ(report.passed, 0u);
+    CHECK_EQ(report.failed, 0u);
+}
+
 int main(void) {
     test_begin();
     check_no_allocation();
+    check_refused_soaks();
 
     MoTechConformance report;
     motech_conformance_init(&report, print_failure, nullptr);

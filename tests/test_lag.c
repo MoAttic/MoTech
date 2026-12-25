@@ -239,7 +239,7 @@ static void test_refusals(void) {
 
 /* The cap is a time, so the ticks it spans follow the rate until the pose ring ends. */
 static void test_weird_rates(void) {
-    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    static const double rates[] = {1.0, WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
     constexpr uint64_t us_per_second = 1000000;
     for (size_t i = 0; i < sizeof rates / sizeof rates[0]; i++) {
         Toy toy = {.hz = (uint64_t)rates[i]};
@@ -275,6 +275,50 @@ static void test_hostile_views(void) {
     CHECK_EQ(toy.used.tick, 0u);
     CHECK_EQ(toy.used.fraction, 0u);
     motech_rollback_destroy(toy.ring);
+}
+
+/* Fires once and checks the view that was used. Gives the capped rewinds so far. */
+static uint64_t fire_expect(Toy *toy, MoTechTickTime view, MoTechTickTime expected) {
+    act(toy, view.tick, view.fraction);
+    CHECK_EQ(toy->used.tick, expected.tick);
+    CHECK_EQ(toy->used.fraction, expected.fraction);
+    MoTechRollbackStats stats = {.table = MOTECH_TABLE_HEADER(MoTechRollbackStats)};
+    CHECK_EQ(motech_rollback_stats(toy->ring, &stats), MOTECH_OK);
+    return stats.capped_rewinds;
+}
+
+/* The cap is three ticks here: exactly that passes whole, one fraction more is capped. */
+static void test_window_edge(void) {
+    constexpr uint32_t last = MOTECH_TICK_FRACTIONS - 1;
+    constexpr uint64_t now = TOY_WARMUP - 1; /* each shot moves the present by one tick */
+    Toy toy = {0};
+    toy_start(&toy);
+    CHECK_EQ(
+        fire_expect(&toy, (MoTechTickTime){.tick = now - 3}, (MoTechTickTime){.tick = now - 3}),
+        0u);
+    CHECK_EQ(fire_expect(&toy, (MoTechTickTime){.tick = now - 3, .fraction = last},
+                         (MoTechTickTime){.tick = now - 2}),
+             1u);
+    /* a fraction on the present tick lies in the future and shows the present */
+    CHECK_EQ(fire_expect(&toy, (MoTechTickTime){.tick = now + 2, .fraction = last},
+                         (MoTechTickTime){.tick = now + 2}),
+             1u);
+    CHECK_EQ(fire_expect(&toy, (MoTechTickTime){.tick = now + 2, .fraction = last},
+                         (MoTechTickTime){.tick = now + 2, .fraction = last}),
+             1u);
+    motech_rollback_destroy(toy.ring);
+}
+
+/* The largest lag settings build a ring. */
+static void test_largest_config(void) {
+    Toy toy = {.hz = 1000};
+    Setup setup;
+    toy_setup(&toy, true, &setup);
+    setup.config.lag_ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS;
+    setup.config.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_MAX_US;
+    MoTechRollback *ring = nullptr;
+    CHECK_EQ(motech_rollback_create(&setup.config, &ring), MOTECH_OK);
+    motech_rollback_destroy(ring);
 }
 
 /* Bad arguments inside a step open no rewind. */
@@ -365,5 +409,7 @@ int main(void) {
     test_hostile_views();
     test_inside_step();
     test_refused_configs();
+    test_window_edge();
+    test_largest_config();
     return test_finish();
 }

@@ -105,6 +105,44 @@ static const MoTechProfilerApi HEARING = {.table = MOTECH_TABLE_HEADER(MoTechPro
                                           .frame_end = on_frame_end,
                                           .stack = on_stack};
 
+/* Each callback is mandatory on its own. */
+static void test_every_callback(void) {
+    MoTechProfilerApi bad[7];
+    constexpr size_t count = sizeof(bad) / sizeof(bad[0]);
+    for (size_t i = 0; i < count; i++) {
+        bad[i] = HEARING;
+    }
+    bad[0].zone_begin = nullptr;
+    bad[1].zone_end = nullptr;
+    bad[2].count = nullptr;
+    bad[3].arena = nullptr;
+    bad[4].gpu_time = nullptr;
+    bad[5].frame_end = nullptr;
+    bad[6].stack = nullptr;
+    for (size_t i = 0; i < count; i++) {
+        CHECK_EQ(motech_profile_api_check(&bad[i]), MOTECH_ERR_CONTRACT);
+    }
+    CHECK_EQ(motech_profile_unbind(nullptr), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_profile_unbind(&HEARING), MOTECH_ERR_NOT_FOUND);
+}
+
+/* After an unbind no mark arrives, and the table binds again. */
+static void test_rebind(void) {
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_INDICES, 1);
+    MOTECH_PROFILE_GPU_TIME(1);
+    MOTECH_PROFILE_STACK(nullptr);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_INDICES], 0u);
+    CHECK_EQ(g_heard.gpu_ns, 77u);
+    CHECK(g_heard.stack == &g_heard);
+    CHECK_EQ(motech_profile_unbind(&HEARING), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_profile_bind(&HEARING), MOTECH_OK);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_INDICES, UINT64_MAX);
+    MOTECH_PROFILE_STACK(nullptr);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_INDICES], UINT64_MAX);
+    CHECK(g_heard.stack == nullptr);
+    CHECK_EQ(motech_profile_unbind(&HEARING), MOTECH_OK);
+}
+
 static void test_binding(void) {
     MoTechProfilerApi bad = HEARING;
     CHECK_EQ(motech_profile_api_check(nullptr), MOTECH_ERR_INVALID);
@@ -261,10 +299,12 @@ static void test_other_marks(void) {
 
 int main(void) {
     test_begin();
+    test_every_callback();
     test_binding();
     test_engine_zones();
     test_render_counts();
     test_other_marks();
+    test_rebind();
     return test_finish();
 }
 
@@ -285,6 +325,9 @@ int main(void) {
     CHECK_STR(EXPANDED(MOTECH_PROFILE_STACK(nullptr)), nothing);
     /* an argument that would not even compile proves that no macro evaluates one */
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, no_such_name++);
+    MOTECH_PROFILE_ARENA(no_such_name, no_such_name, no_such_name, no_such_name);
+    MOTECH_PROFILE_GPU_TIME(no_such_name);
+    MOTECH_PROFILE_STACK(no_such_name);
     return test_finish();
 }
 

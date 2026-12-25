@@ -150,8 +150,53 @@ static void weird_tick_clocks(void) {
     }
 }
 
+/* The window turns on the first nanosecond of an epoch, also in the last epoch of the clock. */
+static void epoch_edges(void) {
+    const uint8_t secret[MOTECH_NET_COOKIE_SECRET_BYTES] = {11};
+    const MoTechNetAddress address = {.family = MOTECH_NET_FAMILY_IPV4, .port = 3};
+    constexpr uint64_t epoch_ns = MOTECH_NET_COOKIE_EPOCH_NS;
+    uint8_t cookie[MOTECH_NET_COOKIE_BYTES];
+    motech_net_cookie_make(secret, &address, epoch_ns - 1u, cookie);
+    CHECK(motech_net_cookie_verify(secret, &address, 0, cookie));
+    CHECK(motech_net_cookie_verify(secret, &address, 2 * epoch_ns - 1u, cookie));
+    CHECK(!motech_net_cookie_verify(secret, &address, 2 * epoch_ns, cookie));
+    const uint64_t last = UINT64_MAX / epoch_ns * epoch_ns;
+    motech_net_cookie_make(secret, &address, last - 1u, cookie);
+    CHECK(motech_net_cookie_verify(secret, &address, UINT64_MAX, cookie));
+    motech_net_cookie_make(secret, &address, last - epoch_ns - 1u, cookie);
+    CHECK(!motech_net_cookie_verify(secret, &address, UINT64_MAX, cookie));
+}
+
+/* The hash reads at any alignment, and the length counts even when every byte is 0. */
+static void alignment_and_lengths(void) {
+    uint8_t key[16];
+    uint8_t buffer[72];
+    for (size_t i = 0; i < sizeof(key); i++) {
+        key[i] = (uint8_t)i;
+    }
+    const SipVector *longest = &VECTORS[sizeof(VECTORS) / sizeof(VECTORS[0]) - 1];
+    for (size_t offset = 1; offset < 8; offset++) {
+        for (size_t i = 0; i < longest->size; i++) {
+            buffer[offset + i] = (uint8_t)i;
+        }
+        uint8_t out[16];
+        motech_siphash128(key, buffer + offset, longest->size, out);
+        CHECK(memcmp(out, longest->out, sizeof(out)) == 0);
+    }
+    memset(buffer, 0, sizeof(buffer));
+    uint8_t outs[18][16];
+    for (size_t size = 0; size < 18; size++) {
+        motech_siphash128(key, buffer, size, outs[size]);
+        for (size_t other = 0; other < size; other++) {
+            CHECK(memcmp(outs[size], outs[other], sizeof(outs[0])) != 0);
+        }
+    }
+}
+
 int main(void) {
     test_begin();
+    epoch_edges();
+    alignment_and_lengths();
     published_vectors();
     canonical_message();
     verify_window();

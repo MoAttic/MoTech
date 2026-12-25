@@ -341,8 +341,51 @@ static void test_subnormal_sizes(void) {
     CHECK(width > 0.0f);
 }
 
+/* Every glyph lays out at an exact capacity, and nothing past the count is written. */
+static void test_whole_range(void) {
+    char all[MOTECH_FONT_GLYPH_COUNT + 1] = {0};
+    for (uint32_t i = 0; i < MOTECH_FONT_GLYPH_COUNT; i++) {
+        all[i] = (char)(MOTECH_FONT_FIRST + i);
+    }
+    constexpr size_t inked = MOTECH_FONT_GLYPH_COUNT - 1u;
+    static MoTechFontQuad quads[inked + 1];
+    size_t n = 0;
+    CHECK_EQ(motech_font_layout(all, 984.0f, -0.0f, -0.0f, nullptr, 0, &n), MOTECH_ERR_FULL);
+    CHECK_EQ(n, inked);
+    CHECK_EQ(motech_font_layout(all, 984.0f, -0.0f, -0.0f, quads, inked + 1, &n), MOTECH_OK);
+    CHECK_EQ(n, inked);
+    CHECK_EQ(quads[inked].x1, 0.0f);
+    CHECK(quads[inked - 1].x1 > quads[0].x1);
+}
+
+/* A byte outside the printable range is refused wherever it stands. */
+static void test_hostile_bytes(void) {
+    static const unsigned char bad[] = {1, 31, 127, 128, 255};
+    for (size_t i = 0; i < sizeof bad; i++) {
+        char text[3] = {'A', 0, 0};
+        memcpy(&text[1], &bad[i], 1);
+        float w = -1.0f;
+        size_t n = 37;
+        CHECK_EQ(motech_font_measure(text, 37.0f, &w), MOTECH_ERR_NOT_FOUND);
+        CHECK_EQ(motech_font_layout(text, 37.0f, 0, 0, nullptr, 0, &n), MOTECH_ERR_NOT_FOUND);
+        CHECK_EQ(w, -1.0f);
+        CHECK_EQ(n, 37u);
+    }
+    static const uint32_t far_off[] = {0, 31, 127, UINT32_MAX};
+    for (size_t i = 0; i < sizeof far_off / sizeof far_off[0]; i++) {
+        MoTechFontGlyph g;
+        float k = -1.0f;
+        CHECK_EQ(motech_font_glyph(far_off[i], &g), MOTECH_ERR_NOT_FOUND);
+        CHECK_EQ(motech_font_kerning(far_off[i], 'A', 37.0f, &k), MOTECH_ERR_NOT_FOUND);
+        CHECK_EQ(motech_font_kerning('A', far_off[i], 37.0f, &k), MOTECH_ERR_NOT_FOUND);
+        CHECK_EQ(k, -1.0f);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_whole_range();
+    test_hostile_bytes();
     test_subnormal_sizes();
     test_hostile_sizes();
     test_overflow();

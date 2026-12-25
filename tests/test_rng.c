@@ -473,8 +473,50 @@ static void test_widest_ranges(void) {
     }
 }
 
+/* The ends of the state, of the ranges and of the text all behave. */
+static void test_edges(void) {
+    MoTechRng end = {UINT64_MAX};
+    (void)motech_rng_next_u32(&end);
+    CHECK_EQ(end.state, 0x9E3779B97F4A7C15u - 1u); /* the counter wraps */
+
+    MoTechRng rng = fresh();
+    uint32_t pick = 7;
+    CHECK_EQ(motech_rng_range_u32(&rng, 0, 1, &pick), MOTECH_OK);
+    CHECK_EQ(pick, 0u);
+    CHECK_EQ(rng.state, state_after(1)); /* one value still costs a draw */
+    bool hit = false;
+    CHECK_EQ(motech_rng_chance(&rng, UINT32_MAX, UINT32_MAX, &hit), MOTECH_OK);
+    CHECK(hit);
+    CHECK_EQ(motech_rng_chance(&rng, 0, UINT32_MAX, &hit), MOTECH_OK);
+    CHECK(!hit);
+    for (int i = 0; i < 37; i++) {
+        CHECK_EQ(motech_rng_range_u32(&rng, 0, UINT32_MAX, &pick), MOTECH_OK);
+        CHECK(pick < UINT32_MAX);
+        /* a range of one subnormal step only ever gives its start */
+        float out = 3.0f;
+        CHECK_EQ(motech_rng_range_f32(&rng, 0.0f, FLT_TRUE_MIN, &out), MOTECH_OK);
+        CHECK_EQ(bits_of(out), 0u);
+    }
+    float out = 3.0f;
+    CHECK_EQ(motech_rng_range_f32(&rng, -0.0f, 0.0f, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rng_range_f32(&rng, 0.0f, -0.0f, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(out, 3.0f);
+
+    /* a byte above 127 is hashed as it stands, not sign extended */
+    CHECK_EQ(motech_rng_key("\xff"), (0xCBF29CE484222325u ^ 0xFFu) * 0x100000001B3u);
+
+    uint64_t seed = 0;
+    CHECK_EQ(motech_rng_parse_seed("000000000000000000000000984", &seed), MOTECH_OK);
+    CHECK_EQ(seed, 984u);
+    CHECK_EQ(motech_rng_parse_seed("99999999999999999999", &seed), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rng_parse_seed("184467440737095516150", &seed), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rng_parse_seed("1\xff", &seed), MOTECH_ERR_INVALID);
+    CHECK_EQ(seed, 984u);
+}
+
 int main(void) {
     test_begin();
+    test_edges();
     test_key();
     test_seed_vectors();
     test_range_u32();
