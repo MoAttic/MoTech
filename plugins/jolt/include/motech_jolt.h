@@ -6,6 +6,10 @@
 /**
  * @module The default Physics plugin, built on Jolt Physics 5.7. It offers every capability of the
  * contract: saved state, equal bits on every processor, driven ragdolls and level meshes.
+ * ragdoll_create returns MOTECH_ERR_INVALID for a bone with a mass outside 0.1 to 1000, a radius,
+ * half height or half extent outside 0.02 to 2, or a joint anchor more than 4 from the center of
+ * its bone, and state_restore returns MOTECH_ERR_FORMAT for a state with such a bone. While the
+ * two anchors of any joint of a driven ragdoll are more than 1 apart, all its motors are limp.
  */
 
 /**

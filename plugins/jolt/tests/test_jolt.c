@@ -1190,10 +1190,409 @@ static void test_spoiled_state(uint64_t rate) {
     refuse_spoiled(world, state, size, DOLL_AT, &unused, sizeof(unused));
     refuse_spoiled(world, state, size, BODY_AT + 12, &unused, sizeof(unused)); /* owner */
     refuse_spoiled(world, state, size, IDS_AT, &stray, sizeof(stray));
+    const float heavy = 1001.0f; /* a bone past the range of a joint */
+    refuse_spoiled(world, state, size, BODY_AT + 20 + offsetof(MoTechBodyDesc, mass), &heavy,
+                   sizeof(heavy));
 
     CHECK(g_api->state_restore(world, state, size) == MOTECH_OK);
     CHECK(g_api->step(world) == MOTECH_OK);
     g_api->world_destroy(world);
+}
+
+/* A world of its own size and largest kick. */
+static MoTechPhysicsWorld *open_sized(uint64_t rate, uint32_t bodies, uint32_t dolls, float kick) {
+    MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                  .tick_rate = {rate, MOTECH_NS_PER_SECOND},
+                                  .gravity = {0, -9.81f, 0},
+                                  .max_bodies = bodies,
+                                  .max_ragdolls = dolls,
+                                  .threads = 1,
+                                  .max_speed = MAX_SPEED,
+                                  .max_spin = 25,
+                                  .max_kick = kick,
+                                  .rest_speed = 0.05f,
+                                  .rest_seconds = 0.5f,
+                                  .state_bytes = STATE_BYTES};
+    MoTechPhysicsWorld *world = nullptr;
+    CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_OK);
+    if (!world) {
+        exit(1);
+    }
+    return world;
+}
+
+/* True when every bone of a ragdoll has a finite state. */
+static bool finite_doll(MoTechPhysicsWorld *world, MoTechRagdollId doll, size_t bones) {
+    bool finite = true;
+    for (size_t i = 0; i < bones; i++) {
+        MoTechBodyId bone = 0;
+        MoTechBodyState state = {0};
+        CHECK(g_api->ragdoll_bone(world, doll, PERSON[i].name, &bone) == MOTECH_OK);
+        CHECK(g_api->body_state(world, bone, &state) == MOTECH_OK);
+        finite = finite && finite_state(&state);
+    }
+    return finite;
+}
+
+/* The ends of what a bone may be. */
+constexpr float BONE_EXTENT_LOW = 0.02f;
+constexpr float BONE_EXTENT_HIGH = 2.0f;
+constexpr float BONE_MASS_LOW = 0.1f;
+constexpr float BONE_MASS_HIGH = 1000.0f;
+constexpr float ANCHOR_HIGH = 4.0f;
+
+/* A bone at one of the 8 corners of the range: two extents and the mass at an end. */
+static void corner_bone(MoTechBodyDesc *body, size_t corner, uint32_t shape) {
+    const float first = (corner & 1) != 0 ? BONE_EXTENT_HIGH : BONE_EXTENT_LOW;
+    const float second = (corner & 2) != 0 ? BONE_EXTENT_HIGH : BONE_EXTENT_LOW;
+    body->shape = shape;
+    body->size = motech_vec3(first, second, shape == MOTECH_SHAPE_BOX ? first : 0);
+    body->mass = (corner & 4) != 0 ? BONE_MASS_HIGH : BONE_MASS_LOW;
+}
+
+/* A bone or an anchor past the range of a joint is refused, since the solver turns it into NaN or
+ * never comes back from its step. */
+static void test_bone_range(uint64_t rate) {
+    MoTechPhysicsWorld *world = open_sized(rate, 8, 2, 15);
+    static MoTechRagdollJoint joints[BONES];
+    make_person(joints, motech_vec3(0, 1, 0), motech_vec3(0, 0, 0));
+    const MoTechRagdollDesc desc = {joints, 2};
+    MoTechRagdollId doll = 0;
+    const struct {
+        float *field;
+        float value;
+    } wrong[] = {
+        {&joints[1].body.size.x, 0.0199f},
+        {&joints[1].body.size.x, 2.01f},
+        {&joints[1].body.size.y, 1.0e-4f},
+        {&joints[0].body.size.y, 1.0e6f},
+        {&joints[0].body.mass, 0.099f},
+        {&joints[1].body.mass, 1001.0f},
+        {&joints[1].body.mass, 1.0e12f},
+        {&joints[1].parent_frame.position.y, 4.01f},
+        {&joints[1].child_frame.position.x, 1.0e6f},
+    };
+    for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
+        const float kept = *wrong[i].field;
+        *wrong[i].field = wrong[i].value;
+        const int rc = g_api->ragdoll_create(world, &desc, &doll);
+        CHECK(rc == MOTECH_ERR_INVALID);
+        if (rc == MOTECH_OK) {
+            CHECK(g_api->ragdoll_destroy(world, doll) == MOTECH_OK);
+        }
+        *wrong[i].field = kept;
+    }
+    g_api->world_destroy(world);
+}
+
+/* Bones at the corners of the range, with the longest anchors, the strongest motors and a joint
+ * torn far apart, stay finite at any rate, and the world can take back its own state. */
+static void test_hostile_ragdolls(uint64_t rate) {
+    static uint8_t state[SPOILED_BYTES];
+    static MoTechRagdollJoint joints[BONES];
+    make_person(joints, motech_vec3(0, 1, 0), motech_vec3(0, 0, 0));
+    MoTechPhysicsWorld *world = open_sized(rate, 8, 2, 15);
+    for (size_t c = 0; c < 64; c++) {
+        const uint32_t shape = c % 3 == 0 ? MOTECH_SHAPE_BOX : MOTECH_SHAPE_CAPSULE;
+        corner_bone(&joints[0].body, c % 8, shape);
+        corner_bone(&joints[1].body, c / 8, shape);
+        joints[1].kind = c % 2 == 0 ? MOTECH_JOINT_BALL : MOTECH_JOINT_HINGE;
+        joints[1].parent_frame.position = motech_vec3(0, ANCHOR_HIGH, 0);
+        joints[1].child_frame.position = motech_vec3(ANCHOR_HIGH, 0, 0);
+        const MoTechRagdollDesc desc = {joints, 2};
+        MoTechRagdollId doll = 0;
+        CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+        MoTechQuat targets[2] = {{0, 0, 0, 1}, {0, 0, 0, 1}};
+        float strengths[2] = {1.0f, 1.0f};
+        MoTechRagdollDrive drive = {targets, strengths, 2, 1.0e6f, 1.0e6f, 3.0e38f};
+        CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
+        MoTechBodyId bone = 0;
+        MoTechBodyState thrown = {0};
+        CHECK(g_api->ragdoll_bone(world, doll, PERSON[1].name, &bone) == MOTECH_OK);
+        CHECK(g_api->body_state(world, bone, &thrown) == MOTECH_OK);
+        thrown.position.x = 1.0e7f;
+        CHECK(g_api->body_set_state(world, bone, &thrown) == MOTECH_OK);
+        bool finite = true;
+        for (int tick = 0; tick < 8 && finite; tick++) {
+            CHECK(g_api->step(world) == MOTECH_OK);
+            finite = finite_doll(world, doll, 2);
+        }
+        size_t size = 0;
+        CHECK(g_api->state_save(world, state, sizeof(state), &size) == MOTECH_OK);
+        CHECK(finite && g_api->state_restore(world, state, size) == MOTECH_OK);
+        CHECK(g_api->ragdoll_destroy(world, doll) == MOTECH_OK);
+    }
+    g_api->world_destroy(world);
+}
+
+/* Every broken skeleton is refused and leaves nothing behind, sixteen people live at once, and
+ * churn gives every body and joint back. */
+static void test_crowd(uint64_t rate) {
+    constexpr uint32_t CROWD = 16;
+    MoTechPhysicsWorld *world = open_sized(rate, CROWD * (uint32_t)BONES, CROWD, 15);
+    static MoTechRagdollJoint joints[BONES];
+    make_person(joints, motech_vec3(0, 1, 0), motech_vec3(0, 0, 0));
+    MoTechRagdollId people[CROWD];
+    MoTechRagdollDesc desc = {joints, BONES};
+    const uint64_t empty = hash_of(world);
+
+    MoTechRagdollId none = 0;
+    const size_t counts[] = {0, MOTECH_RAGDOLL_MAX_JOINTS + 1, SIZE_MAX};
+    for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
+        const MoTechRagdollDesc wrong = {joints, counts[i]};
+        CHECK(g_api->ragdoll_create(world, &wrong, &none) == MOTECH_ERR_INVALID);
+    }
+    static const int32_t parents[] = {-2, 5, 6, 64, INT32_MAX, INT32_MIN};
+    for (size_t i = 0; i < sizeof(parents) / sizeof(parents[0]); i++) {
+        const int32_t kept = joints[5].parent;
+        joints[5].parent = parents[i];
+        CHECK(g_api->ragdoll_create(world, &desc, &none) == MOTECH_ERR_INVALID);
+        joints[5].parent = kept;
+    }
+    float *fields[] = {&joints[10].body.size.x,
+                       &joints[10].body.size.y,
+                       &joints[10].body.mass,
+                       &joints[10].body.position.x,
+                       &joints[10].body.rotation.w,
+                       &joints[10].body.velocity.y,
+                       &joints[10].body.spin.z,
+                       &joints[10].body.friction,
+                       &joints[10].body.damping,
+                       &joints[10].parent_frame.position.x,
+                       &joints[10].child_frame.rotation.w,
+                       &joints[10].swing,
+                       &joints[10].twist_min,
+                       &joints[10].twist_max,
+                       &joints[10].friction_torque};
+    static const float wrong[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        const float kept = *fields[i];
+        for (size_t k = 0; k < sizeof(wrong) / sizeof(wrong[0]); k++) {
+            *fields[i] = wrong[k];
+            CHECK(g_api->ragdoll_create(world, &desc, &none) == MOTECH_ERR_INVALID);
+        }
+        *fields[i] = kept;
+    }
+    CHECK(none == 0 && hash_of(world) == empty);
+
+    for (int round = 0; round < 3; round++) {
+        for (uint32_t p = 0; p < CROWD; p++) {
+            make_person(joints, motech_vec3(3.0f * (float)p, 1, 0), motech_vec3(0, 0, 0));
+            CHECK(g_api->ragdoll_create(world, &desc, &people[p]) == MOTECH_OK);
+        }
+        CHECK(g_api->ragdoll_create(world, &desc, &none) == MOTECH_ERR_FULL);
+        for (int tick = 0; tick < 3; tick++) {
+            CHECK(g_api->step(world) == MOTECH_OK);
+        }
+        for (uint32_t p = 0; p < CROWD; p++) {
+            CHECK(finite_doll(world, people[p], BONES));
+        }
+        for (uint32_t p = 0; p < CROWD; p++) {
+            CHECK(g_api->ragdoll_destroy(world, people[p]) == MOTECH_OK);
+            CHECK(g_api->ragdoll_pose(world, people[p], nullptr, 0) == MOTECH_ERR_NOT_FOUND);
+        }
+    }
+    g_api->world_destroy(world);
+}
+
+/* The way out of an overlap is a unit vector also where the shapes share their center, and broken
+ * rays and probes are refused. */
+static void test_hostile_queries(uint64_t rate) {
+    static const MoTechVec3 size = {0.5f, 0.5f, 0.5f};
+    for (uint32_t level = MOTECH_SHAPE_SPHERE; level <= MOTECH_SHAPE_CAPSULE; level++) {
+        for (uint32_t probe = MOTECH_SHAPE_SPHERE; probe <= MOTECH_SHAPE_CAPSULE; probe++) {
+            for (int scale = 0; scale < 3; scale++) {
+                static const float by[] = {0.1f, 1.0f, 1.0e6f};
+                MoTechPhysicsWorld *world = open_sized(rate, 4, 1, 15);
+                MoTechBodyDesc body = {.shape = level,
+                                       .motion = MOTECH_MOTION_FIXED,
+                                       .size = motech_vec3_scale(size, 2.0f * by[scale]),
+                                       .rotation = {0, 0, 0, 1},
+                                       .group = 1,
+                                       .mask = 1};
+                MoTechBodyId id = 0;
+                CHECK(g_api->body_create(world, &body, &id) == MOTECH_OK);
+                body.shape = probe;
+                body.size = motech_vec3_scale(size, by[scale]);
+                MoTechOverlap inside = {0};
+                const int rc = g_api->overlap(world, &body, &inside);
+                const float length = motech_vec3_length(inside.way_out);
+                if (rc != 1 || !(fabsf(length - 1.0f) < 0.01f) || !isfinite(inside.depth)) {
+                    (void)fprintf(stderr, "overlap %u in %u x%g: rc %d, way %g, depth %g\n", probe,
+                                  level, (double)by[scale], rc, (double)length,
+                                  (double)inside.depth);
+                }
+                CHECK(rc == 1 && fabsf(length - 1.0f) < 0.01f && isfinite(inside.depth));
+                MoTechRay ray = {{0, 0, 0}, {0, 0, 0}, 5, 1};
+                MoTechRayHit hit;
+                CHECK(g_api->raycast(world, &ray, &hit) == MOTECH_ERR_INVALID);
+                ray.direction = motech_vec3(NAN, 0, 0);
+                CHECK(g_api->raycast(world, &ray, &hit) == MOTECH_ERR_INVALID);
+                ray.direction = motech_vec3(1, 0, 0);
+                CHECK(g_api->raycast(world, &ray, &hit) == 1);
+                CHECK(isfinite(hit.distance) && isfinite(motech_vec3_length(hit.point)) &&
+                      fabsf(motech_vec3_length(hit.normal) - 1.0f) < 0.01f);
+                g_api->world_destroy(world);
+            }
+        }
+    }
+}
+
+/* A kick at a far point turns a small body no faster than the limit, and never stops its spin. */
+static void test_far_kick(uint64_t rate) {
+    MoTechPhysicsWorld *world = open_sized(rate, 2, 1, 1.0e6f);
+    const MoTechBodyDesc grain = {.shape = MOTECH_SHAPE_SPHERE,
+                                  .motion = MOTECH_MOTION_FREE,
+                                  .size = {1.0e-4f, 0, 0},
+                                  .rotation = {0, 0, 0, 1},
+                                  .spin = {0, 0, 5},
+                                  .mass = 1.0e-6f,
+                                  .group = 1,
+                                  .mask = 1};
+    MoTechBodyId id = 0;
+    CHECK(g_api->body_create(world, &grain, &id) == MOTECH_OK);
+    const MoTechVec3 point = {1.0e5f, 0, 0};
+    CHECK(g_api->body_impulse(world, id, motech_vec3(0, 3.0e38f, 0), &point) == MOTECH_OK);
+    MoTechBodyState state = {0};
+    CHECK(g_api->body_state(world, id, &state) == MOTECH_OK);
+    CHECK(fabsf(motech_vec3_length(state.spin) - 25.0f) < 0.1f);
+    g_api->world_destroy(world);
+}
+
+/* The same draws on every machine. */
+static float draw(uint64_t *seed, float low, float high) {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 7;
+    *seed ^= *seed << 17;
+    return low + (high - low) * ((float)(*seed % 100000u) / 99999.0f);
+}
+
+static MoTechQuat draw_turn(uint64_t *seed) {
+    const float x = draw(seed, -1, 1);
+    const float y = draw(seed, -1, 1);
+    const float z = draw(seed, -1, 1);
+    return motech_quat_normalize(motech_quat(x, y, z, draw(seed, 0.1f, 1)));
+}
+
+static MoTechVec3 draw_place(uint64_t *seed, float reach) {
+    const float x = draw(seed, -reach, reach);
+    const float y = draw(seed, -reach, reach);
+    return motech_vec3(x, y, draw(seed, -reach, reach));
+}
+
+/* Person sized skeletons with any joint frames, scattered so that their joints start torn, hold a
+ * gentle drive. The torn joints go limp instead of turning the bones into NaN, and a rollback gives
+ * the same bits. */
+static void test_torn_drive(uint64_t rate) {
+    static uint8_t state[STATE_BYTES];
+    static MoTechRagdollJoint joints[BONES];
+    MoTechPhysicsWorld *world = open_sized(rate, 16, 1, 15);
+    uint64_t seed = 0x9e3779b97f4a7c15u;
+    int broken = 0;
+    for (int c = 0; c < 64; c++) {
+        make_person(joints, motech_vec3(0, 1, 0), motech_vec3(0, 0, 0));
+        const float spread = c % 2 == 0 ? 0.25f : 50.0f;
+        for (size_t i = 0; i < BONES; i++) {
+            const float radius = draw(&seed, 0.05f, 0.3f);
+            const float half = draw(&seed, 0.05f, 0.3f);
+            joints[i].body.shape = 1u + (uint32_t)draw(&seed, 0, 2.99f);
+            joints[i].body.size = motech_vec3(radius, half, radius);
+            joints[i].body.mass = draw(&seed, 1, 30);
+            joints[i].body.position = draw_place(&seed, spread);
+            joints[i].body.rotation = draw_turn(&seed);
+            joints[i].parent = i == 0 ? -1 : (int32_t)draw(&seed, 0, (float)i - 0.01f);
+            joints[i].kind = draw(&seed, 0, 1) < 0.5f ? MOTECH_JOINT_BALL : MOTECH_JOINT_HINGE;
+            joints[i].friction_torque = 0;
+            joints[i].swing = 1.0f;
+            joints[i].twist_min = -0.7f;
+            joints[i].twist_max = 0.7f;
+            joints[i].parent_frame.position = draw_place(&seed, 0.2f);
+            joints[i].parent_frame.rotation = draw_turn(&seed);
+            joints[i].child_frame.position = draw_place(&seed, 0.2f);
+            joints[i].child_frame.rotation = draw_turn(&seed);
+        }
+        const MoTechRagdollDesc desc = {joints, BONES};
+        MoTechRagdollId doll = 0;
+        CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+        MoTechQuat targets[BONES];
+        float strengths[BONES];
+        for (size_t i = 0; i < BONES; i++) {
+            targets[i] = draw_turn(&seed);
+            strengths[i] = 1.0f;
+        }
+        const MoTechRagdollDrive drive = {targets, strengths, BONES, 8.0f, 1.0f, 200.0f};
+        CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
+        MoTechBodyId bone = 0;
+        MoTechBodyState thrown = {0};
+        const size_t who = (size_t)draw(&seed, 0, (float)BONES - 0.01f);
+        CHECK(g_api->ragdoll_bone(world, doll, PERSON[who].name, &bone) == MOTECH_OK);
+        CHECK(g_api->body_state(world, bone, &thrown) == MOTECH_OK);
+        thrown.position.x = c % 4 < 2 ? 10.0f : 9.0e6f;
+        CHECK(g_api->body_set_state(world, bone, &thrown) == MOTECH_OK);
+        size_t size = 0;
+        CHECK(g_api->state_save(world, state, sizeof(state), &size) == MOTECH_OK);
+        bool finite = true;
+        for (int tick = 0; tick < 64 && finite; tick++) {
+            CHECK(g_api->step(world) == MOTECH_OK);
+            finite = finite_doll(world, doll, BONES);
+        }
+        if (finite) {
+            const uint64_t first = hash_of(world);
+            CHECK(g_api->state_restore(world, state, size) == MOTECH_OK);
+            for (int tick = 0; tick < 64; tick++) {
+                CHECK(g_api->step(world) == MOTECH_OK);
+            }
+            CHECK(hash_of(world) == first);
+        }
+        broken += finite ? 0 : 1;
+        CHECK(g_api->ragdoll_destroy(world, doll) == MOTECH_OK);
+    }
+    if (broken != 0) {
+        (void)fprintf(stderr, "torn drive at %" PRIu64 " Hz: %d people broke\n", rate, broken);
+    }
+    CHECK(broken == 0);
+    g_api->world_destroy(world);
+}
+
+/* Bodies and ragdolls made and unmade with no step between, as in a long pause or a rollback, never
+ * run the engine out of room. */
+static void test_churn(uint64_t rate) {
+    MoTechPhysicsWorld *world = open_sized(rate, 8, 2, 15);
+    static MoTechRagdollJoint joints[BONES];
+    make_person(joints, motech_vec3(0, 1, 0), motech_vec3(0, 0, 0));
+    const MoTechRagdollDesc desc = {joints, 2};
+    for (int i = 0; i < 200; i++) {
+        MoTechRagdollId doll = 0;
+        MoTechBodyId body = 0;
+        CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+        CHECK(g_api->body_create(world, &joints[0].body, &body) == MOTECH_OK);
+        CHECK(g_api->body_destroy(world, body) == MOTECH_OK);
+        CHECK(g_api->ragdoll_destroy(world, doll) == MOTECH_OK);
+    }
+    CHECK(g_api->step(world) == MOTECH_OK);
+    g_api->world_destroy(world);
+}
+
+/* A step of no length, of an endless length or out of the range of the contract makes no world. */
+static void test_rates(void) {
+    static const MoTechTickRate broken[] = {
+        {0, MOTECH_NS_PER_SECOND},    {60, 0},         {1, 2 * MOTECH_NS_PER_SECOND},
+        {1001, MOTECH_NS_PER_SECOND}, {UINT64_MAX, 1}, {1, UINT64_MAX}};
+    for (size_t i = 0; i < sizeof(broken) / sizeof(broken[0]); i++) {
+        MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                      .tick_rate = broken[i],
+                                      .max_bodies = 1,
+                                      .threads = 1,
+                                      .max_speed = MAX_SPEED,
+                                      .max_spin = 25,
+                                      .max_kick = 15,
+                                      .rest_speed = 0.05f,
+                                      .rest_seconds = 0.5f,
+                                      .state_bytes = STATE_BYTES};
+        MoTechPhysicsWorld *world = nullptr;
+        CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_ERR_INVALID);
+        CHECK(world == nullptr);
+    }
 }
 
 static void print_line(void *user, const char *line) {
@@ -1252,6 +1651,17 @@ int main(void) {
     test_spoiled_state(984);
     test_engine_section(37);
     test_engine_section(984);
+    test_rates();
+    static const uint64_t odd[] = {1, 37, 984};
+    for (size_t i = 0; i < sizeof(odd) / sizeof(odd[0]); i++) {
+        test_bone_range(odd[i]);
+        test_hostile_ragdolls(odd[i]);
+        test_crowd(odd[i]);
+        test_hostile_queries(odd[i]);
+        test_far_kick(odd[i]);
+        test_churn(odd[i]);
+        test_torn_drive(odd[i]);
+    }
     motech_jolt_destroy(plugin);
     (void)printf("test_jolt: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

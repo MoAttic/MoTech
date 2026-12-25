@@ -395,6 +395,11 @@ JPH::BodyCreationSettings body_settings(const MoTechPhysicsWorld &world, const M
 JPH::Body *add_body(MoTechPhysicsWorld &world, uint32_t index,
                     const JPH::BodyCreationSettings &settings, bool awake) {
     const JPH::BodyID id = engine_id(index, world.bodies[index].generation);
+    if (world.added >= ADDS_FLOOR + world.config.max_bodies / ADDS_SHARE) {
+        world.system.OptimizeBroadPhase(); /* the tree decides no result, only its own room */
+        world.added = 0;
+    }
+    world.added++;
     JPH::Body *body = world.bodies_api().CreateBodyWithID(id, settings);
     if (body != nullptr) {
         const bool wake = awake && settings.mMotionType != JPH::EMotionType::Static;

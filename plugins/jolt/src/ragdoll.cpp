@@ -17,8 +17,22 @@ constexpr uint32_t JOINT_BITS = 8;
 constexpr float MOTOR_HERTZ_LEAST = 1.0e-3f;
 constexpr float MOTOR_HERTZ_MOST = 1.0e6f;
 constexpr float MOTOR_DAMPING_MOST = 1.0e6f;
-/** The farthest an anchor may lie from the center of its body, as for the extent of a body. */
-constexpr float ANCHOR_MOST = 1.0e6f;
+/** A joint ties two bones only in these ranges. Past them, with a joint torn apart or motors at
+ * full strength, the solver turns bones into NaN or never returns from its step. */
+constexpr float BONE_EXTENT_LEAST = 0.02f;
+constexpr float BONE_EXTENT_MOST = 2.0f;
+constexpr float BONE_MASS_LEAST = 0.1f;
+constexpr float BONE_MASS_MOST = 1000.0f;
+/** The farthest an anchor may lie from the center of its bone: the end of the longest capsule. */
+constexpr float ANCHOR_MOST = 2.0f * BONE_EXTENT_MOST;
+
+bool bone_extent_fits(float v) {
+    return v >= BONE_EXTENT_LEAST && v <= BONE_EXTENT_MOST;
+}
+
+/** A ragdoll with a joint torn farther apart than this has limp motors, since a motor that pulls
+ * on it or on a joint next to it can turn the bones into NaN. */
+constexpr float TORN_MOST = 1.0f;
 
 /** The engine settings of the joint between a bone and its parent. */
 JPH::Ref<JPH::TwoBodyConstraintSettings> joint_settings(const JointRecord &joint) {
@@ -102,7 +116,7 @@ int ragdoll_create(MoTechPhysicsWorld *world, const MoTechRagdollDesc *desc, MoT
     }
     for (size_t i = 0; i < desc->joint_count; i++) {
         const MoTechRagdollJoint &joint = desc->joints[i];
-        if (!engine_can_hold(joint.body) ||
+        if (!engine_can_hold(joint.body) || !bone_fits(joint.body) ||
             (i > 0 && !anchors_fit(joint.parent_frame.position, joint.child_frame.position))) {
             return MOTECH_ERR_INVALID;
         }
@@ -200,19 +214,37 @@ int ragdoll_pose(MoTechPhysicsWorld *world, MoTechRagdollId id, MoTechPose *out,
     return MOTECH_OK;
 }
 
-/** Turns the motors of one joint towards a rotation of the bone in the space of its parent. */
-void aim_joint(JPH::TwoBodyConstraint &joint, const MoTechQuat &target, bool on) {
+/** Switches the motors of one joint on or off. */
+void power_joint(JPH::TwoBodyConstraint &joint, bool on) {
     const JPH::EMotorState state = on ? JPH::EMotorState::Position : JPH::EMotorState::Off;
     if (joint.GetSubType() == JPH::EConstraintSubType::Hinge) {
-        auto &hinge = static_cast<JPH::HingeConstraint &>(joint);
-        hinge.SetMotorState(state);
-        hinge.SetTargetOrientationBS(to_jolt(target));
+        static_cast<JPH::HingeConstraint &>(joint).SetMotorState(state);
         return;
     }
     auto &ball = static_cast<JPH::SwingTwistConstraint &>(joint);
     ball.SetSwingMotorState(state);
     ball.SetTwistMotorState(state);
-    ball.SetTargetOrientationBS(to_jolt(target));
+}
+
+/** Turns the motors of one joint towards a rotation of the bone in the space of its parent. */
+void aim_joint(JPH::TwoBodyConstraint &joint, const MoTechQuat &target, bool on) {
+    power_joint(joint, on);
+    if (joint.GetSubType() == JPH::EConstraintSubType::Hinge) {
+        static_cast<JPH::HingeConstraint &>(joint).SetTargetOrientationBS(to_jolt(target));
+        return;
+    }
+    static_cast<JPH::SwingTwistConstraint &>(joint).SetTargetOrientationBS(to_jolt(target));
+}
+
+/** How far the two anchors of a joint have come apart. */
+float gap_of(const JPH::TwoBodyConstraint &joint, const JointRecord &record) {
+    const JPH::Body &parent = *joint.GetBody1();
+    const JPH::Body &child = *joint.GetBody2();
+    const JPH::Vec3 a = JPH::Vec3(parent.GetCenterOfMassPosition()) +
+                        parent.GetRotation() * to_jolt(record.parent_frame.position);
+    const JPH::Vec3 b = JPH::Vec3(child.GetCenterOfMassPosition()) +
+                        child.GetRotation() * to_jolt(record.child_frame.position);
+    return (a - b).Length();
 }
 
 int ragdoll_drive(MoTechPhysicsWorld *world, MoTechRagdollId id, const MoTechRagdollDrive *drive) {
@@ -282,9 +314,37 @@ void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index) {
     }
 }
 
+void slacken_torn(MoTechPhysicsWorld &world) {
+    for (RagdollSlot &slot : world.ragdolls) {
+        if (!slot.used || slot.drive.on == 0) {
+            continue;
+        }
+        /* all from the state of the engine, so a rollback finds the same motors on */
+        bool whole = true;
+        for (size_t i = 1; whole && i < slot.constraints.size(); i++) {
+            whole = gap_of(*slot.constraints[i], slot.joints[i]) <= TORN_MOST;
+        }
+        for (size_t i = 1; i < slot.constraints.size(); i++) {
+            power_joint(*slot.constraints[i], whole && slot.strengths[i] > 0.0f);
+        }
+    }
+}
+
 bool motor_fits(float hertz, float damping_ratio) {
     return hertz >= MOTOR_HERTZ_LEAST && hertz <= MOTOR_HERTZ_MOST && damping_ratio >= 0.0f &&
            damping_ratio <= MOTOR_DAMPING_MOST;
+}
+
+bool bone_fits(const MoTechBodyDesc &desc) {
+    if (!(desc.mass >= BONE_MASS_LEAST && desc.mass <= BONE_MASS_MOST) ||
+        !bone_extent_fits(desc.size.x)) {
+        return false;
+    }
+    if (desc.shape == MOTECH_SHAPE_SPHERE) {
+        return true;
+    }
+    return bone_extent_fits(desc.size.y) &&
+           (desc.shape != MOTECH_SHAPE_BOX || bone_extent_fits(desc.size.z));
 }
 
 bool anchors_fit(MoTechVec3 parent, MoTechVec3 child) {

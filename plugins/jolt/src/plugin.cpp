@@ -100,6 +100,7 @@ int step(MoTechPhysicsWorld *world) {
     if (world == nullptr) {
         return MOTECH_ERR_INVALID;
     }
+    slacken_torn(*world);
     JPH::EPhysicsUpdateError error =
         world->system.Update(world->dt, 1, &world->scratch, world->jobs.get());
     /* a moved body stands still again until the next body_move */

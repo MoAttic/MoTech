@@ -82,6 +82,13 @@ struct RagdollSlot {
     std::vector<JPH::Ref<JPH::TwoBodyConstraint>> constraints; /* the root has none */
 };
 
+/** Each body added to the broad phase may take a node of its tree, which only a rebuild gives back,
+ * and the engine aborts the process without one. A step does not always rebuild, so the plugin does
+ * after this many bodies and a share of the limit of the world, which keeps within the smallest
+ * store of nodes and grows with a larger one. */
+constexpr uint32_t ADDS_FLOOR = 64;
+constexpr uint32_t ADDS_SHARE = 8;
+
 /** The pairs of bodies and the contacts that the engine of a world can cache. */
 constexpr uint32_t PAIRS_FLOOR = 2048;
 constexpr uint32_t PAIRS_PER_BODY = 16;
@@ -168,6 +175,7 @@ struct MoTechPhysicsWorld {
 
     MoTechPhysicsConfig config;
     float dt;
+    uint32_t added = 0; /* bodies given to the broad phase since it was last rebuilt */
     motech_jolt::OneLayer layers;
     JPH::ObjectVsBroadPhaseLayerFilter broad;
     JPH::ObjectLayerPairFilterMask pairs;
@@ -264,9 +272,13 @@ void fill_body_calls(MoTechPhysicsApi &api);
 bool build_ragdoll(MoTechPhysicsWorld &world, uint32_t index, bool awake);
 /** Takes the bodies and joints of a ragdoll out of the engine and leaves the slots alone. */
 void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index);
+/** Before a step, leaves every motor of a driven ragdoll with a torn joint limp. */
+void slacken_torn(MoTechPhysicsWorld &world);
 /** True when the frequency and the damping of a motor keep its stiffness finite and above 0. */
 bool motor_fits(float hertz, float damping_ratio);
-/** True when the anchors of a joint lie within reach of any body. */
+/** True when the mass and the extents of a valid free body are ones a joint can hold. */
+bool bone_fits(const MoTechBodyDesc &desc);
+/** True when the anchors of a joint lie within reach of any bone. */
 bool anchors_fit(MoTechVec3 parent, MoTechVec3 child);
 /** Gives the motors of a ragdoll the strength in its slot. */
 void apply_drive(RagdollSlot &slot);
