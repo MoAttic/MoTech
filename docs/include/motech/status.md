@@ -26,6 +26,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [sim](sim.md)
   - [animation](../../src/animation/animation.md)
   - [audio](../../src/audio/audio.md)
+  - [character_blend](../../src/character_blend/character_blend.md)
   - [config](../../src/core/config.md)
   - [conformance](../../src/core/conformance.md)
   - [console](../../src/core/console.md)

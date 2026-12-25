@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../animation/animation.md) | [Up](../../Home.md) | [Next](../core/config.md)
+[Prev](../animation/animation.md) | [Up](../../Home.md) | [Next](../character_blend/character_blend.md)
 
 # audio
 

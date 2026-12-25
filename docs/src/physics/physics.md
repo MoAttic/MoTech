@@ -51,6 +51,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
   - [vec3](../../include/motech/vec3.md)
   - [plugin](../core/plugin.md)
 - Used By:
+  - [character_blend](../character_blend/character_blend.md)
   - [conformance](../core/conformance.md)
   - [conformance_proof](../core/conformance_proof.md)
   - [gib](gib.md)

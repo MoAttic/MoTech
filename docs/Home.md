@@ -36,6 +36,8 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [animation](src/animation/animation.md): animation, 6 functions, 14 types
 - audio
   - [audio](src/audio/audio.md): audio, 11 functions, 8 types
+- character_blend
+  - [character_blend](src/character_blend/character_blend.md): character_blend, 16 functions, 9 types
 - core
   - [config](src/core/config.md): core, 18 functions, 1 types
   - [conformance](src/core/conformance.md): conformance, 31 functions, 6 types

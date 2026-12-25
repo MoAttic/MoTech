@@ -46,5 +46,6 @@ The Animation plugin contract: skeletons, clips, layered blending, model matrice
   - [plugin](../core/plugin.md)
   - [state](../core/state.md)
 - Used By:
+  - [character_blend](../character_blend/character_blend.md)
   - [conformance](../core/conformance.md)
   - [conformance_proof](../core/conformance_proof.md)

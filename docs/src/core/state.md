@@ -39,6 +39,7 @@ The tick state: named parts behind one save, one restore and one hash. The engin
 - Used By:
   - [sim](../../include/motech/sim.md)
   - [animation](../animation/animation.md)
+  - [character_blend](../character_blend/character_blend.md)
   - [conformance_proof](conformance_proof.md)
   - [engine](engine.md)
   - [shared_random](shared_random.md)

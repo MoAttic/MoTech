@@ -24,6 +24,7 @@ Dependencies MUST flow downward only.
 - Netplay: `participant` uses contracts. `sim` uses contracts, participant and pack. `rollback` uses contracts, rng, core, participant and sim. `session` uses contracts, core, pack, net, participant and sim. `net` also uses rng for the loopback faults.
 - Animation (`motech_animation`) and GPU (`motech_gpu`): contracts only.
 - Navigation (`motech_nav`): contracts and pack, for the SHA-256 of the file it was baked for.
+- Character blend (`motech_character_blend`): contracts, core, physics and animation.
 - Leaves: `interp` and `viewport` use contracts. `look` and `seat` use contracts and input, and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render.
 - Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, subsystems, netplay and leaves downward.
 - The graph, the header and source ownership, and the CMake links are checked against the `module`, `header`, and `source` records of the config. A cycle or an unclassified file fails.

@@ -27,6 +27,8 @@
     * [animation](src/animation/animation.md)
   * audio
     * [audio](src/audio/audio.md)
+  * character_blend
+    * [character_blend](src/character_blend/character_blend.md)
   * core
     * [config](src/core/config.md)
     * [conformance](src/core/conformance.md)
