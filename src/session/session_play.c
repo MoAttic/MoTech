@@ -68,7 +68,8 @@ int motech_session_submit(MoTechSession *session, uint32_t seat, uint64_t tick,
         return MOTECH_ERR_NOT_FOUND;
     }
     MoTechSeatHistory *history = &session->client.seats[seat];
-    if (history->count > 0 && tick != history->newest + 1) {
+    /* the last tick has no successor, so tick 0 never follows it */
+    if (history->count > 0 && (history->newest == UINT64_MAX || tick != history->newest + 1)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechSeatCommands *recent = &history->recent;
@@ -396,7 +397,8 @@ static int pace_link(MoTechSession *session, uint32_t slot, double now) {
     link->credit += elapsed * rate;
     link->credit = link->credit > most ? most : link->credit;
     link->credit_time = now;
-    if (now < link->loss_time) {
+    /* a wait far above one period means that the clock stepped back, so the loss is read anew */
+    if (now < link->loss_time && link->loss_time - now < 2.0 * LOSS_PERIOD_SECONDS) {
         return MOTECH_OK;
     }
     MoTechNetPeerStats stats;
@@ -426,7 +428,8 @@ static int send_snapshot(MoTechSession *session, uint32_t slot, uint64_t tick) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    link->next_snapshot = tick + (uint64_t)session->snapshot_ticks * link->interval_scale;
+    link->next_snapshot =
+        motech_session_tick_after(tick, (uint64_t)session->snapshot_ticks * link->interval_scale);
     return motech_session_send(session, slot, MOTECH_NET_SEQUENCED, payload, size);
 }
 

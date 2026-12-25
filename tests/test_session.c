@@ -436,12 +436,14 @@ static void a_new_driver_starts_clean(void) {
 
 /* A transport that reports whatever the test puts here as its link quality. */
 static float g_rtt_ms;
+static float g_loss;
 static int (*g_real_peer_stats)(void *, MoTechNetPeerId, MoTechNetPeerStats *);
 
 static int stated_peer_stats(void *self, MoTechNetPeerId peer, MoTechNetPeerStats *out) {
     int rc = g_real_peer_stats(self, peer, out);
     out->rtt_ms = g_rtt_ms;
     out->jitter_ms = g_rtt_ms;
+    out->packet_loss = g_loss;
     return rc;
 }
 
@@ -766,6 +768,67 @@ static void hostile_answers_report_no_host(void) {
     network_down();
 }
 
+/* A clock that steps back does not freeze how a link adapts to its loss. */
+static void a_clock_that_steps_back_keeps_pacing(void) {
+    network_up();
+    g_rtt_ms = 0.0f;
+    g_real_peer_stats = g_sides[0].api.peer_stats;
+    g_sides[0].api.peer_stats = stated_peer_stats;
+    for (uint32_t i = 0; i < 2; i++) {
+        MoTechSessionConfig config = config_of(i, MOTECH_SIM_TIER_PREDICT);
+        start(i, &config);
+    }
+    join(1);
+    g_loss = 0.5f;
+    g_now = 2000.0;
+    CHECK_EQ(motech_session_publish(g_sides[0].session, 10), MOTECH_OK);
+    run();
+    g_loss = 0.0f;
+    g_now = 10.0;
+    CHECK_EQ(motech_session_publish(g_sides[0].session, 12), MOTECH_OK);
+    run();
+    CHECK_EQ(motech_session_publish(g_sides[0].session, 13), MOTECH_OK);
+    run();
+    uint64_t tick = 0;
+    uint32_t state = 0;
+    CHECK_EQ(motech_session_owner_state(g_sides[1].session, 0, &tick, &state), MOTECH_OK);
+    CHECK_EQ(tick, 13u);
+    network_down();
+}
+
+/* The next snapshot of a link stops at the last tick and does not wrap to every tick. */
+static void the_snapshot_interval_does_not_wrap(void) {
+    network_up();
+    for (uint32_t i = 0; i < 2; i++) {
+        MoTechSessionConfig config = config_of(i, MOTECH_SIM_TIER_PREDICT);
+        config.snapshot_ticks = i == 0 ? 4 : 0;
+        start(i, &config);
+    }
+    CHECK_EQ(motech_session_publish(g_sides[0].session, UINT64_MAX - 20), MOTECH_OK);
+    join(1);
+    CHECK_EQ(motech_session_publish(g_sides[0].session, UINT64_MAX - 2), MOTECH_OK);
+    run();
+    CHECK_EQ(motech_session_publish(g_sides[0].session, UINT64_MAX - 1), MOTECH_OK);
+    run();
+    uint64_t tick = 0;
+    uint32_t state = 0;
+    CHECK_EQ(motech_session_owner_state(g_sides[1].session, 0, &tick, &state), MOTECH_OK);
+    CHECK_EQ(tick, UINT64_MAX - 2);
+    network_down();
+}
+
+/* Tick 0 does not follow the last tick, so a seat cannot wrap its history. */
+static void a_seat_does_not_wrap_its_ticks(void) {
+    match_up(MOTECH_SIM_TIER_LOCKSTEP);
+    MoTechSession *guest = g_sides[1].session;
+    MoTechMoveCmd cmd = {0};
+    MoTechTickTime view = {0};
+    CHECK_EQ(motech_session_submit(guest, 0, UINT64_MAX, &cmd, &view), MOTECH_OK);
+    CHECK_EQ(motech_session_submit(guest, 0, 0, &cmd, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_flush(guest, UINT64_MAX), MOTECH_OK);
+    network_down();
+}
+
 int main(void) {
     test_begin();
     hostile_answers_report_no_host();
@@ -796,5 +859,8 @@ int main(void) {
     leaving_frees_ids_but_not_bots();
     lockstep_commands_round_trip();
     query_finds_the_host();
+    a_clock_that_steps_back_keeps_pacing();
+    the_snapshot_interval_does_not_wrap();
+    a_seat_does_not_wrap_its_ticks();
     return test_finish();
 }
