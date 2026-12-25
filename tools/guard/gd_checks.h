@@ -36,6 +36,9 @@ void gd_check_docs(const GdCtx *ctx, GdVec *out);
 /** Checks that public files hold no internal token and no game name. */
 void gd_check_hygiene(const GdCtx *ctx, GdVec *out);
 
+/** Checks that each source of the colocated folders has its test beside it, and the reverse. */
+void gd_check_colocated(const GdCtx *ctx, GdVec *out);
+
 /** Checks for bare rates, pixel sizes and aspects and returns how many files were scanned. */
 size_t gd_check_timing(const GdCtx *ctx, GdVec *out);
 

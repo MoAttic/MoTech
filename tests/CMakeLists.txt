@@ -121,6 +121,15 @@ endif()
 set(MOTECH_TEST_LIBS ${MOTECH_LIBM})
 motech_test(test_matrix)
 
+# The harness and the mocks each keep their test beside them, which the guard holds them to.
+foreach(unit param mock)
+  add_executable(${unit}_test harness/${unit}_test.c)
+  target_include_directories(${unit}_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(${unit}_test PRIVATE motech_flags motech_test_host motech_testing)
+  add_test(NAME ${unit}_test COMMAND ${unit}_test)
+  set_tests_properties(${unit}_test PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+endforeach()
+
 # One test per leaf module, registered when its test file exists next to its module. A leaf test
 # may also use the viewport and input modules when they are built.
 foreach(leaf look pointer cursor touch seat prompt)

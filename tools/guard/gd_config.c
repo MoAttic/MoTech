@@ -53,6 +53,7 @@ static const GdKeyInfo GD_KEYS[] = {
     {"abi_include", GD_KEY_ABI_INCLUDE, GD_MODE_RECORD, false},
     {"doc_pair", GD_KEY_DOC_PAIR, GD_MODE_RECORD, false},
     {"plugin_dir", GD_KEY_PLUGIN_DIR, GD_MODE_ONE, false},
+    {"colocated_dirs", GD_KEY_COLOCATED_DIRS, GD_MODE_WORDS, false},
 };
 
 /** Number of rows in the key table. */

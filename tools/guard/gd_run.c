@@ -8,6 +8,7 @@ void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
     gd_check_docblocks(ctx, out);
     gd_check_docs(ctx, out);
     gd_check_hygiene(ctx, out);
+    gd_check_colocated(ctx, out);
     stats->files_linted = gd_check_timing(ctx, out);
     stats->modules = gd_cfg_list(ctx->cfg, GD_KEY_MODULE)->count;
     stats->headers = gd_cfg_list(ctx->cfg, GD_KEY_HEADER)->count;

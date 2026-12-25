@@ -71,6 +71,15 @@ One parse of every file under `clean_dirs` feeds a registry of rules. A new rule
 - `clean.commented-code`: no disabled code in comments.
 - Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered.
 
+## Colocated Tests
+
+Each folder of `colocated_dirs`, with its subfolders, keeps every test beside its unit. The test of `name.c` is `name_test.c`. A `.cpp` unit has a `.cpp` test.
+
+- `test.colocated-missing`: a source has no test beside it. A header alone needs none.
+- `test.colocated-orphan`: a test has no source or header of its name beside it.
+- `test.colocated-unlinked`: a test never includes `name.h`, `name.hpp`, `name.c` or `name.cpp`.
+- `test.colocated-empty`: a configured folder holds no source.
+
 ## Content and Runtime
 
 - Content sandboxing: pack paths MUST reject absolute paths, `..` traversal, symlinks escaping the pack root, and non-canonical extensions. Packs MUST NOT execute native code.

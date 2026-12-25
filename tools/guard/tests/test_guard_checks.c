@@ -271,8 +271,56 @@ static void test_public_hygiene(void) {
     gd_tree_free(&tree);
 }
 
+/* A file of an in memory tree. */
+typedef struct Src {
+    const char *path;
+    const char *text;
+} Src;
+
+/* Checks the folder "lib" of up to two files. Every colocated finding must match the rule prefix.
+ */
+static void check_colocated(Src first, Src second, const char *rule, int want) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "base.txt", "");
+    fx_add(&tree, first.path, first.text);
+    if (second.path != nullptr) {
+        fx_add(&tree, second.path, second.text);
+    }
+    GdVec found = fx_run(FX_CFG_BASE "colocated_dirs = lib\n", &tree);
+    CHECK_EQ(fx_count_prefix(&found, rule), want);
+    CHECK_EQ(fx_count_prefix(&found, "test."), want);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+}
+
+static void test_colocated_accepts_a_pair(void) {
+    const Src unit = {"lib/a.c", "int x;\n"};
+    check_colocated(unit, (Src){"lib/a_test.c", "#include \"a.h\"\n"}, "test.", 0);
+    check_colocated(unit, (Src){"lib/a_test.c", "  #  include <motech/a.h>\n"}, "test.", 0);
+    check_colocated(unit, (Src){"lib/a_test.c", "#include \"a.c\"\n"}, "test.", 0);
+    /* A header alone needs no test, yet may have one. */
+    check_colocated((Src){"lib/a.h", ""}, (Src){"lib/a_test.c", "#include \"a.h\"\n"}, "test.", 0);
+}
+
+static void test_colocated_rejects(void) {
+    const Src unit = {"lib/a.c", "int x;\n"};
+    const char *const missing = "test.colocated-missing";
+    const char *const unlinked = "test.colocated-unlinked";
+    check_colocated(unit, (Src){nullptr, nullptr}, missing, 1);
+    check_colocated(unit, (Src){"lib/sub/a_test.c", "#include \"a.h\"\n"}, "test.", 2);
+    check_colocated((Src){"lib/a_test.c", "#include \"a.h\"\n"}, (Src){nullptr, nullptr},
+                    "test.colocated-orphan", 1);
+    check_colocated(unit, (Src){"lib/a_test.c", "int y;\n"}, unlinked, 1);
+    check_colocated(unit, (Src){"lib/a_test.c", "/*\n#include \"a.h\"\n*/\n"}, unlinked, 1);
+    check_colocated(unit, (Src){"lib/a_test.c", "#include \"ba.h\"\n"}, unlinked, 1);
+    check_colocated(unit, (Src){"lib/a_test.c", "#include \"a.hh\"\n"}, unlinked, 1);
+    check_colocated((Src){"other/a.c", ""}, (Src){"lib/readme.txt", ""}, "test.colocated-empty", 1);
+}
+
 int main(void) {
     test_begin();
+    test_colocated_accepts_a_pair();
+    test_colocated_rejects();
     test_timing_rejects_bare_numbers();
     test_timing_accepts_lookalikes();
     test_timing_reports_the_line();

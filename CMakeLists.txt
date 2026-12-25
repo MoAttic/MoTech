@@ -249,6 +249,12 @@ endif()
 add_library(motech INTERFACE)
 target_link_libraries(motech INTERFACE ${MOTECH_MODULES})
 
+# The parameterized test harness and the strict mocks. A repository that fetches MoTech links it
+# into its tests, also with MOTECH_BUILD_TESTS off. It is built only when a target links it.
+add_library(motech_testing STATIC EXCLUDE_FROM_ALL tests/harness/param.c tests/harness/mock.c)
+target_include_directories(motech_testing PUBLIC ${PROJECT_SOURCE_DIR}/tests/harness)
+target_link_libraries(motech_testing PRIVATE motech_flags)
+
 # The C23 guardrail binary. A repository that fetches MoTech points it at its own tracked
 # config through motech_enable_guardrails and never passes a path on a command line.
 include(cmake/MoTechGuardrails.cmake)
