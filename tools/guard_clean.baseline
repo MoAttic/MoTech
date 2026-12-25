@@ -31,7 +31,7 @@ clean.magic-number src/pack/manifest.c 66
 clean.magic-number src/pack/validate.c 45
 clean.magic-number src/pack/vfs.c 2
 clean.magic-number src/render/render.c 30
-clean.magic-number src/render/scene.c 75
+clean.magic-number src/render/scene.c 74
 clean.magic-number src/ui/ui.c 8
 clean.magic-number src/viewport/viewport.c 1
 clean.parameters src/render/scene.c 1

@@ -34,5 +34,8 @@ void motech_surface_srgb(MoTechSrgbTable *table);
 MoTechSurfaceColor motech_surface_color(const MoTechMaterial *material,
                                         const MoTechSrgbTable *table,
                                         const MoTechSurfacePoint *point);
+/** Reads the tangent space normal of the material, which has a normal map. Not normalized. */
+MoTechVec3 motech_surface_normal(const MoTechMaterial *material, const MoTechSrgbTable *table,
+                                 const MoTechSurfacePoint *point);
 
 #endif

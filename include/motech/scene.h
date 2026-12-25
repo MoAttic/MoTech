@@ -12,11 +12,12 @@
 /**
  * @module R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game
  * converts its map once into MoTechSceneGeometry and submits it with
- * set_geometry. Every frame it submits a camera, the dynamic lights and the
- * dynamic instances (doors, props, characters). No game specific lighting code
- * is needed: materials are PBR (metallic roughness) and carry flags that a
- * hardware ray tracing backend can use. The software reference evaluates the
- * same description deterministically on the CPU.
+ * set_geometry and set_baked_light. Every frame it submits a camera, the lights
+ * and the dynamic instances (doors, props, characters). set_lighting switches
+ * baked light, dynamic lights, weapon lights, shadows and bump mapping one by
+ * one. No game specific lighting code is needed: materials are PBR (metallic roughness) and carry
+ * flags that a hardware ray tracing backend can use. The software reference evaluates the same
+ * description deterministically on the CPU.
  *
  * Conventions: right handed world, +Y up, the camera looks along its forward
  * vector. Counter clockwise triangles face the viewer. Matrices are column
@@ -90,14 +91,33 @@ typedef enum MoTechLightType {
 
 /**
  * Light flags.
- * @behavior Selects shadow casting, ray traced shadows and the disabled state.
+ * @behavior Selects shadow casting, ray traced shadows, the disabled state and weapon lights.
  * @invariant Each flag is one distinct bit.
  */
 typedef enum MoTechLightFlags : uint32_t {
     MOTECH_LIGHT_CAST_SHADOW = 1u << 0, /* surfaces with CAST_SHADOW occlude this light */
     MOTECH_LIGHT_RT_SHADOW = 1u << 1,   /* a ray tracing backend may trace the shadow instead */
-    MOTECH_LIGHT_DISABLED = 1u << 2
+    MOTECH_LIGHT_DISABLED = 1u << 2,
+    MOTECH_LIGHT_WEAPON = 1u << 3 /* a weapon light: the weapon toggle switches it */
 } MoTechLightFlags;
+
+/**
+ * The lighting features of a scene renderer, each switched on its own.
+ * @behavior BAKED adds the light of set_baked_light. DYNAMIC lights the lights without
+ * MOTECH_LIGHT_WEAPON and WEAPON the lights with it. SHADOWS lets shadowed lights be occluded.
+ * BUMP applies the normal maps.
+ * @invariant Each toggle is one distinct bit and MOTECH_LIGHTING_ALL holds every one. No toggle
+ * changes the ambient light, emission or MOTECH_SURFACE_UNLIT surfaces.
+ */
+typedef enum MoTechLightingToggle : uint32_t {
+    MOTECH_LIGHTING_BAKED = 1u << 0,
+    MOTECH_LIGHTING_DYNAMIC = 1u << 1,
+    MOTECH_LIGHTING_SHADOWS = 1u << 2,
+    MOTECH_LIGHTING_BUMP = 1u << 3,
+    MOTECH_LIGHTING_WEAPON = 1u << 4,
+    MOTECH_LIGHTING_ALL = MOTECH_LIGHTING_BAKED | MOTECH_LIGHTING_DYNAMIC |
+        MOTECH_LIGHTING_SHADOWS | MOTECH_LIGHTING_BUMP | MOTECH_LIGHTING_WEAPON
+} MoTechLightingToggle;
 
 /**
  * Attenuation: 1 / (constant + linear * d + quadratic * d * d), faded to 0 at `range`
@@ -239,6 +259,19 @@ typedef struct MoTechSceneGeometry {
 } MoTechSceneGeometry;
 
 /**
+ * The baked light of the static map: one linear irradiance per vertex of its meshes, which the
+ * surface color is multiplied with.
+ * @behavior mesh_light[i] belongs to mesh i of the geometry and holds vertex_count values, or is
+ * nullptr for a mesh without baked light. The values are interpolated with perspective.
+ * @invariant mesh_count equals the mesh count of the geometry. Values are finite and never
+ * negative. The arrays are borrowed and must outlive their use.
+ */
+typedef struct MoTechSceneBake {
+    const MoTechVec3 *const *mesh_light;
+    uint32_t mesh_count;
+} MoTechSceneBake;
+
+/**
  * A dynamic object: a borrowed mesh drawn with a transform for one frame.
  * @behavior Places a mesh in the world with a transform and an optional material.
  * @invariant The transform is rigid or uniformly scaled.
@@ -261,19 +294,24 @@ enum : uint32_t { MOTECH_SCENE_MAX_LIGHTS = 64, MOTECH_SCENE_MAX_INSTANCES = 102
  * begin_scene, then set_camera, set_environment, any submit_light and
  * submit_instance, then end_scene, which renders. Submissions are valid between
  * begin_scene and end_scene only and return MOTECH_ERR_INVALID outside a scene.
- * set_geometry is valid outside a scene and stays for later frames. Submissions
- * past the limits return MOTECH_ERR_FULL. Nothing carries over from the last
- * scene and nothing has a default: end_scene returns MOTECH_ERR_INVALID when
+ * set_geometry, set_baked_light and set_lighting are valid outside a scene only
+ * and stay for later frames. An accepted set_geometry drops the baked light of
+ * the old one. A new renderer has no geometry, no baked light and every lighting
+ * toggle on. set_lighting refuses a bit outside MOTECH_LIGHTING_ALL. Submissions
+ * past the limits return MOTECH_ERR_FULL. No frame submission carries over from
+ * the last scene and none has a default: end_scene returns MOTECH_ERR_INVALID when
  * set_camera or set_environment was not called in that scene. A refused call
  * leaves the scene open. Only an end_scene that returns MOTECH_ERR_FULL for too
  * many triangles or MOTECH_ERR_NOMEM closes the scene, without a finished frame.
  * Borrowed data must outlive end_scene.
  * @behavior Renders one scene of geometry, lights and instances.
- * @invariant Nothing carries over from the last scene and nothing has a default.
+ * @invariant No frame submission carries over from the last scene and none has a default.
  */
 typedef struct MoTechSceneApi {
     void *self;
     int (*set_geometry)(void *self, const MoTechSceneGeometry *geometry); /* nullptr clears */
+    int (*set_baked_light)(void *self, const MoTechSceneBake *bake);      /* nullptr clears */
+    int (*set_lighting)(void *self, uint32_t toggles); /* MoTechLightingToggle bits */
     int (*begin_scene)(void *self, uint32_t width, uint32_t height);
     int (*set_camera)(void *self, const MoTechSceneCamera *camera);
     int (*set_environment)(void *self, const MoTechSceneEnvironment *environment);
@@ -294,9 +332,9 @@ typedef struct MoTechSceneApi {
 
 /**
  * Software reference scene renderer: depth buffer, perspective correct
- * interpolation, per pixel PBR lighting and ray traced hard shadows, all in
- * float math without threads, so one machine gives the same pixels every run.
- * It needs no window and no files.
+ * interpolation, per pixel PBR lighting, baked vertex light, normal mapping and
+ * ray traced hard shadows, all in float math without threads, so one machine gives the same pixels
+ * every run. It needs no window and no files.
  * @behavior Renders scenes on the CPU in float math.
  * @invariant One machine gives the same pixels every run.
  */

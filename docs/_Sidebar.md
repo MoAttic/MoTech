@@ -91,6 +91,7 @@
   * prompt
     * [prompt](src/prompt/prompt.md)
   * render
+    * [lighting](src/render/lighting.md)
     * [material](src/render/material.md)
     * [render](src/render/render.md)
     * [scene](src/render/scene.md)

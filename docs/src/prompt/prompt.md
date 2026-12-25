@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../pointer/pointer.md) | [Up](../../Home.md) | [Next](../render/material.md)
+[Prev](../pointer/pointer.md) | [Up](../../Home.md) | [Next](../render/lighting.md)
 
 # prompt
 

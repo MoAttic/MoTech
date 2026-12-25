@@ -48,6 +48,11 @@ static bool texture_valid(const MoTechSceneTexture *t) {
            t->wrap_u <= MOTECH_SCENE_WRAP_CLAMP && t->wrap_v <= MOTECH_SCENE_WRAP_CLAMP;
 }
 
+/** True for no normal map, or a valid texture that holds linear values. */
+static bool normal_map_valid(const MoTechSceneTexture *t) {
+    return !t || (texture_valid(t) && t->color_space == MOTECH_SCENE_LINEAR);
+}
+
 /** True for a known alpha mode with a cutoff that fits it. */
 static bool alpha_valid(const MoTechMaterial *m) {
     return in_unit(m->opacity) && m->alpha_mode <= MOTECH_SCENE_ALPHA_BLEND &&
@@ -58,7 +63,8 @@ static bool alpha_valid(const MoTechMaterial *m) {
 bool motech_material_valid(const MoTechMaterial *m) {
     return m && in_unit(m->base_color.x) && in_unit(m->base_color.y) && in_unit(m->base_color.z) &&
            in_unit(m->metallic) && in_unit(m->roughness) && radiance_valid(m->emissive) &&
-           alpha_valid(m) && (!m->texture || texture_valid(m->texture));
+           alpha_valid(m) && (!m->texture || texture_valid(m->texture)) &&
+           normal_map_valid(m->normal_map);
 }
 
 void motech_surface_srgb(MoTechSrgbTable *table) {
@@ -129,6 +135,13 @@ static Texel sample(const MoTechSceneTexture *t, const MoTechSrgbTable *table, f
     Texel top = mix(&corner[0][0], &corner[0][1], across);
     Texel low = mix(&corner[1][0], &corner[1][1], across);
     return mix(&top, &low, y - 0.5f - y0);
+}
+
+MoTechVec3 motech_surface_normal(const MoTechMaterial *m, const MoTechSrgbTable *table,
+                                 const MoTechSurfacePoint *point) {
+    Texel t = sample(m->normal_map, table, point->u, point->v);
+    return (MoTechVec3){t.channel[0] * 2.0f - 1.0f, t.channel[1] * 2.0f - 1.0f,
+                        t.channel[2] * 2.0f - 1.0f};
 }
 
 MoTechSurfaceColor motech_surface_color(const MoTechMaterial *m, const MoTechSrgbTable *table,

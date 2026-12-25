@@ -7,9 +7,9 @@
 #include "motech/vec3.h"
 
 /**
- * @module The surface of a scene mesh: a metallic roughness material with an optional texture, what
- * its opacity does and its ray tracing flags. motech/scene.h includes this header. The image of a
- * texture MUST outlive end_scene.
+ * @module The surface of a scene mesh: a metallic roughness material with an optional texture and
+ * normal map, what its opacity does and its ray tracing flags. motech/scene.h includes this header.
+ * The image of a texture MUST outlive end_scene.
  */
 
 /**
@@ -79,30 +79,34 @@ typedef struct MoTechSceneTexture {
  * @behavior The surface color is base_color times the texel times the vertex color, and the opacity
  * is opacity times the texel alpha times the vertex alpha.
  * @invariant Roughness is clamped to 0.04 on evaluation. alpha_cutoff is 0 unless the mode is MASK.
+ * A normal map is a tangent space map in MOTECH_SCENE_LINEAR, sampled with the coordinates of the
+ * vertices: red points along u, green toward the top of the image and blue along the normal. A
+ * triangle whose coordinates span no area has no tangent frame and keeps its vertex normals.
  */
 typedef struct MoTechMaterial {
-    MoTechVec3 base_color;             /* linear, 0 to 1 */
-    float metallic;                    /* 0 dielectric, 1 metal */
-    float roughness;                   /* 0 mirror, 1 fully rough */
-    MoTechVec3 emissive;               /* radiance the surface emits, linear, may exceed 1 */
-    float opacity;                     /* 1 opaque, 0 invisible */
-    uint32_t flags;                    /* MoTechSurfaceFlags */
-    const MoTechSceneTexture *texture; /* nullptr for none */
-    uint32_t alpha_mode;               /* MoTechSceneAlpha */
-    float alpha_cutoff;                /* 0 to 1 */
+    MoTechVec3 base_color;                /* linear, 0 to 1 */
+    float metallic;                       /* 0 dielectric, 1 metal */
+    float roughness;                      /* 0 mirror, 1 fully rough */
+    MoTechVec3 emissive;                  /* radiance the surface emits, linear, may exceed 1 */
+    float opacity;                        /* 1 opaque, 0 invisible */
+    uint32_t flags;                       /* MoTechSurfaceFlags */
+    const MoTechSceneTexture *texture;    /* nullptr for none */
+    uint32_t alpha_mode;                  /* MoTechSceneAlpha */
+    float alpha_cutoff;                   /* 0 to 1 */
+    const MoTechSceneTexture *normal_map; /* bump mapping, nullptr for none */
 } MoTechMaterial;
 
 /**
  * The default material.
- * @behavior Returns a white opaque dielectric without a texture, roughness 0.5, with
+ * @behavior Returns a white opaque dielectric without a texture or normal map, roughness 0.5, with
  * MOTECH_SURFACE_DEFAULT.
  * @invariant The result passes motech_material_valid.
  */
 [[nodiscard]] MoTechMaterial motech_material_default(void);
 /**
  * Checks a material.
- * @behavior Returns true when every field is finite and inside its range, and the texture, if any,
- * has an image, an id and known modes.
+ * @behavior Returns true when every field is finite and inside its range, and the texture and the
+ * normal map, if any, have an image, an id and known modes. A normal map stored as sRGB is refused.
  * @invariant The material is not changed.
  */
 [[nodiscard]] bool motech_material_valid(const MoTechMaterial *material);

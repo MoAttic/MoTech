@@ -1,9 +1,9 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../prompt/prompt.md) | [Up](../../Home.md) | [Next](render.md)
+[Prev](lighting.md) | [Up](../../Home.md) | [Next](render.md)
 
 # material
 
-The surface of a scene mesh: a metallic roughness material with an optional texture, what its opacity does and its ray tracing flags. motech/scene.h includes this header. The image of a texture MUST outlive end_scene.
+The surface of a scene mesh: a metallic roughness material with an optional texture and normal map, what its opacity does and its ray tracing flags. motech/scene.h includes this header. The image of a texture MUST outlive end_scene.
 
 - Module: `render`
 - Header: `include/motech/material.h`
@@ -20,8 +20,8 @@ The surface of a scene mesh: a metallic roughness material with an optional text
 
 ## Functions
 
-- `motech_material_default`: Returns a white opaque dielectric without a texture, roughness 0.5, with MOTECH_SURFACE_DEFAULT.
-- `motech_material_valid`: Returns true when every field is finite and inside its range, and the texture, if any, has an image, an id and known modes.
+- `motech_material_default`: Returns a white opaque dielectric without a texture or normal map, roughness 0.5, with MOTECH_SURFACE_DEFAULT.
+- `motech_material_valid`: Returns true when every field is finite and inside its range, and the texture and the normal map, if any, have an image, an id and known modes. A normal map stored as sRGB is refused.
 
 ---
 

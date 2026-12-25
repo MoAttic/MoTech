@@ -99,9 +99,10 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 - prompt
   - [prompt](src/prompt/prompt.md): prompt, 6 functions, 3 types
 - render
+  - [lighting](src/render/lighting.md): render, 0 functions, 0 types
   - [material](src/render/material.md): render, 2 functions, 6 types
   - [render](src/render/render.md): render, 6 functions, 10 types
-  - [scene](src/render/scene.md): render, 16 functions, 14 types
+  - [scene](src/render/scene.md): render, 16 functions, 16 types
 - rollback
   - [lag](src/rollback/lag.md): rollback, 0 functions, 0 types
   - [rollback](src/rollback/rollback.md): rollback, 15 functions, 4 types

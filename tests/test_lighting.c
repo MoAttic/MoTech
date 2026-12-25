@@ -1,0 +1,329 @@
+#include "check.h"
+#include "motech/scene.h"
+
+/*
+ * The lighting toggles of the scene renderer. A top down camera sees a floor. Each light source
+ * has a color channel of its own: baked light is red, the dynamic light green, the weapon light
+ * blue. A blocker shades the probe pixel from the dynamic light and a normal map tilts the floor
+ * toward that light.
+ */
+
+constexpr uint32_t SIZE = 32;
+constexpr uint32_t PROBE_X = 20; /* in the shadow of the blocker, beside it on the screen */
+constexpr uint32_t PROBE_Y = 16;
+constexpr uint32_t MASKS = (uint32_t)MOTECH_LIGHTING_ALL + 1u;
+constexpr uint32_t ALL = MOTECH_LIGHTING_ALL;
+constexpr size_t FRAME_BYTES = (size_t)SIZE * SIZE * 4;
+
+static const MoTechSceneApi *g_api;
+static uint8_t g_frame[FRAME_BYTES];
+
+static MoTechSceneVertex g_floor[4];
+static MoTechSceneVertex g_blocker[4];
+static MoTechSceneMesh g_meshes[2];
+static const uint32_t g_quad[6] = {0, 1, 2, 0, 2, 3};
+
+static uint8_t g_texel[4];
+static const MoTechImage g_image = {1, 1, g_texel};
+static MoTechSceneTexture g_map = {.image = &g_image, .id = 7};
+
+static MoTechVec3 g_floor_light[4];
+static const MoTechVec3 *g_mesh_light[2] = {g_floor_light, nullptr};
+static const MoTechSceneBake g_bake = {g_mesh_light, 2};
+
+static void quad(MoTechSceneVertex v[4], float y, float half) {
+    static const float corner[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+    for (size_t i = 0; i < 4; i++) {
+        float x = corner[i][0] * 2.0f - 1.0f;
+        float z = corner[i][1] * 2.0f - 1.0f;
+        v[i] = (MoTechSceneVertex){
+            {x * half, y, z * half}, {0, 1, 0}, corner[i][0], corner[i][1], {1, 1, 1, 1}};
+    }
+}
+
+/* Points the normal map along (x, y, z) in tangent space, 0 to 255 for -1 to 1. */
+static void tilt(uint8_t x, uint8_t y, uint8_t z) {
+    g_texel[0] = x;
+    g_texel[1] = y;
+    g_texel[2] = z;
+    g_texel[3] = 255;
+    g_map.revision++;
+}
+
+static void build_scene(uint32_t mesh_count) {
+    quad(g_floor, 0.0f, 4.0f);
+    quad(g_blocker, 1.0f, 0.5f);
+    MoTechMaterial mapped = motech_material_default();
+    mapped.normal_map = &g_map;
+    g_meshes[0] = (MoTechSceneMesh){g_floor, g_quad, 4, 6, mapped};
+    g_meshes[1] = (MoTechSceneMesh){g_blocker, g_quad, 4, 6, motech_material_default()};
+    for (size_t i = 0; i < 4; i++) {
+        g_floor_light[i] = (MoTechVec3){0.4f, 0.0f, 0.0f};
+    }
+    const MoTechSceneGeometry geometry = {g_meshes, mesh_count};
+    const MoTechSceneBake bake = {g_mesh_light, mesh_count};
+    CHECK_EQ(g_api->set_geometry(g_api->self, &geometry), MOTECH_OK);
+    CHECK_EQ(g_api->set_baked_light(g_api->self, &bake), MOTECH_OK);
+}
+
+static MoTechLight sun(float dx, float dz, MoTechVec3 color, uint32_t flags) {
+    MoTechLight light = {0};
+    light.type = MOTECH_LIGHT_DIRECTIONAL;
+    light.flags = flags;
+    light.direction = (MoTechVec3){dx, -1.0f, dz};
+    light.color = color;
+    light.intensity = 1.0f;
+    return light;
+}
+
+/* The dynamic light travels toward +x and down, so the blocker shades x from 0.5 to 1.5. */
+static MoTechLight dynamic_light(void) {
+    return sun(1.0f, 0.0f, (MoTechVec3){0, 1, 0}, MOTECH_LIGHT_CAST_SHADOW);
+}
+
+static MoTechLight weapon_light(void) {
+    return sun(0.0f, 0.0f, (MoTechVec3){0, 0, 1}, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_WEAPON);
+}
+
+static void open_scene(uint32_t w, uint32_t h) {
+    const MoTechSceneCamera camera = {{0, 4, 0}, {0, -1, 0}, {0, 0, -1}, 1.5707964f, 0.1f, 100.0f};
+    const MoTechSceneEnvironment env = {{0.1f, 0.1f, 0.1f}, {0, 0, 0}};
+    CHECK_EQ(g_api->begin_scene(g_api->self, w, h), MOTECH_OK);
+    CHECK_EQ(g_api->set_camera(g_api->self, &camera), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
+}
+
+static void close_scene(uint32_t w, uint32_t h) {
+    uint32_t got_w = 0, got_h = 0;
+    CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
+    CHECK_EQ(g_api->readback_rgba(g_api->self, g_frame, sizeof(g_frame), &got_w, &got_h),
+             MOTECH_OK);
+    CHECK_EQ(got_w, w);
+    CHECK_EQ(got_h, h);
+}
+
+/* Renders both lights with what is set and returns the pixel at (x, y) in the frame. */
+static const uint8_t *render(uint32_t w, uint32_t h, uint32_t x, uint32_t y) {
+    const MoTechLight dynamic = dynamic_light();
+    const MoTechLight weapon = weapon_light();
+    open_scene(w, h);
+    CHECK_EQ(g_api->submit_light(g_api->self, &dynamic), MOTECH_OK);
+    CHECK_EQ(g_api->submit_light(g_api->self, &weapon), MOTECH_OK);
+    close_scene(w, h);
+    return g_frame + ((size_t)y * w + x) * 4u;
+}
+
+static const uint8_t *probe(void) {
+    return render(SIZE, SIZE, PROBE_X, PROBE_Y);
+}
+
+static uint64_t frame_hash(uint32_t toggles) {
+    CHECK_EQ(g_api->set_lighting(g_api->self, toggles), MOTECH_OK);
+    (void)probe();
+    return motech_render_hash(g_frame, (size_t)SIZE * SIZE * 4u);
+}
+
+/* All 32 combinations: each channel follows its own toggles and no other one. */
+static void test_every_combination(void) {
+    static uint8_t seen[MASKS][3];
+    tilt(38, 128, 218); /* toward -u, which faces the dynamic light */
+    build_scene(2);
+    for (uint32_t mask = 0; mask < MASKS; mask++) {
+        CHECK_EQ(g_api->set_lighting(g_api->self, mask), MOTECH_OK);
+        memcpy(seen[mask], probe(), 3);
+    }
+    const uint32_t green = MOTECH_LIGHTING_DYNAMIC | MOTECH_LIGHTING_SHADOWS | MOTECH_LIGHTING_BUMP;
+    const uint32_t blue = MOTECH_LIGHTING_WEAPON | MOTECH_LIGHTING_BUMP;
+    for (uint32_t mask = 0; mask < MASKS; mask++) {
+        CHECK_EQ(seen[mask][0], seen[mask & MOTECH_LIGHTING_BAKED][0]);
+        CHECK_EQ(seen[mask][1], seen[mask & green][1]);
+        CHECK_EQ(seen[mask][2], seen[mask & blue][2]);
+    }
+    CHECK(seen[MOTECH_LIGHTING_BAKED][0] > seen[0][0]);
+    CHECK(seen[MOTECH_LIGHTING_DYNAMIC][1] > seen[0][1]);
+    CHECK(seen[MOTECH_LIGHTING_WEAPON][2] > seen[0][2]);
+    /* The blocker takes the whole dynamic light, with and without the normal map. */
+    CHECK_EQ(seen[MOTECH_LIGHTING_DYNAMIC | MOTECH_LIGHTING_SHADOWS][1], seen[0][1]);
+    CHECK_EQ(seen[ALL][1], seen[0][1]);
+    CHECK_EQ(seen[MOTECH_LIGHTING_SHADOWS][1], seen[0][1]);
+    /* The map turns the floor toward the dynamic light and away from the one overhead. */
+    CHECK(seen[MOTECH_LIGHTING_DYNAMIC | MOTECH_LIGHTING_BUMP][1] >
+          seen[MOTECH_LIGHTING_DYNAMIC][1]);
+    CHECK(seen[MOTECH_LIGHTING_WEAPON | MOTECH_LIGHTING_BUMP][2] < seen[MOTECH_LIGHTING_WEAPON][2]);
+}
+
+static void test_deterministic(void) {
+    tilt(38, 128, 218);
+    build_scene(2);
+    uint64_t all = frame_hash(ALL);
+    uint64_t none = frame_hash(0);
+    CHECK(all != none);
+    CHECK_EQ(frame_hash(ALL), all);
+    CHECK_EQ(frame_hash(0), none);
+
+    /* A new renderer starts with every toggle on and draws the same pixels. */
+    const MoTechSceneApi *first = g_api;
+    MoTechSoftScene *scene = motech_soft_scene_create();
+    CHECK(scene != nullptr);
+    g_api = motech_soft_scene_api(scene);
+    build_scene(2);
+    (void)probe();
+    CHECK_EQ(motech_render_hash(g_frame, (size_t)SIZE * SIZE * 4u), all);
+    motech_soft_scene_destroy(scene);
+    g_api = first;
+}
+
+/* The green of the floor under one light, in the middle left, clear of the blocker. */
+static int lit_floor(float dx, float dz, const MoTechMat4 *turn) {
+    const MoTechLight light = sun(dx, dz, (MoTechVec3){0, 1, 0}, 0);
+    open_scene(SIZE, SIZE);
+    if (turn) {
+        const MoTechSceneInstance floor = {&g_meshes[0], *turn, nullptr};
+        CHECK_EQ(g_api->submit_instance(g_api->self, &floor), MOTECH_OK);
+    }
+    CHECK_EQ(g_api->submit_light(g_api->self, &light), MOTECH_OK);
+    close_scene(SIZE, SIZE);
+    return g_frame[((size_t)PROBE_Y * SIZE + 6u) * 4u + 1u];
+}
+
+/* Red points along u (+x here), green toward the top of the image (-z here). */
+static void test_tangent_directions(void) {
+    CHECK_EQ(g_api->set_lighting(g_api->self, ALL), MOTECH_OK);
+    tilt(218, 128, 218);
+    build_scene(1);
+    CHECK(lit_floor(-1, 0, nullptr) > lit_floor(1, 0, nullptr));
+    tilt(128, 218, 218);
+    build_scene(1);
+    CHECK(lit_floor(0, 1, nullptr) > lit_floor(0, -1, nullptr));
+
+    /* A flat map changes next to nothing. */
+    tilt(128, 128, 255);
+    build_scene(1);
+    int flat = lit_floor(1, 0, nullptr);
+    CHECK_EQ(g_api->set_lighting(g_api->self, ALL & ~(uint32_t)MOTECH_LIGHTING_BUMP), MOTECH_OK);
+    CHECK(abs(flat - lit_floor(1, 0, nullptr)) <= 1);
+
+    /* The frame turns with an instance. */
+    tilt(218, 128, 218);
+    build_scene(1);
+    CHECK_EQ(g_api->set_lighting(g_api->self, ALL), MOTECH_OK);
+    CHECK_EQ(g_api->set_geometry(g_api->self, nullptr), MOTECH_OK);
+    const MoTechMat4 half_turn = motech_mat4_rotation_y(3.14159265f);
+    CHECK(lit_floor(1, 0, &half_turn) > lit_floor(-1, 0, &half_turn));
+
+    /* Coordinates without area give no tangent frame, so the normal stays. */
+    build_scene(1);
+    for (size_t i = 0; i < 4; i++) {
+        g_floor[i].u = 0.0f;
+        g_floor[i].v = 0.0f;
+    }
+    int kept = lit_floor(1, 0, nullptr);
+    CHECK_EQ(g_api->set_lighting(g_api->self, ALL & ~(uint32_t)MOTECH_LIGHTING_BUMP), MOTECH_OK);
+    CHECK_EQ(lit_floor(1, 0, nullptr), kept);
+}
+
+/* Baked light is mixed across a triangle, also one that the near plane cuts. */
+static void test_baked_mix(void) {
+    CHECK_EQ(g_api->set_lighting(g_api->self, MOTECH_LIGHTING_BAKED), MOTECH_OK);
+    build_scene(1);
+    for (size_t i = 0; i < 4; i++) {
+        g_floor_light[i] = (MoTechVec3){g_floor[i].u, 0, 0};
+    }
+    const uint8_t *right = render(SIZE, SIZE, 28, PROBE_Y);
+    int bright = right[0];
+    CHECK(bright > render(SIZE, SIZE, 3, PROBE_Y)[0]);
+
+    for (size_t i = 0; i < 4; i++) {
+        g_floor_light[i] = (MoTechVec3){0.4f, 0, 0};
+    }
+    int even = render(SIZE, SIZE, PROBE_X, PROBE_Y)[0];
+    const MoTechSceneCamera low = {{0, 1, 0}, {0, 0, -1}, {0, 1, 0}, 1.5707964f, 2.0f, 100.0f};
+    const MoTechSceneEnvironment env = {{0.1f, 0.1f, 0.1f}, {0, 0, 0}};
+    CHECK_EQ(g_api->begin_scene(g_api->self, SIZE, SIZE), MOTECH_OK);
+    CHECK_EQ(g_api->set_camera(g_api->self, &low), MOTECH_OK);
+    CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
+    close_scene(SIZE, SIZE);
+    CHECK_EQ(g_frame[((size_t)23 * SIZE + 16u) * 4u], even);
+}
+
+static void refused_bake(const MoTechSceneBake *bake) {
+    CHECK_EQ(g_api->set_baked_light(g_api->self, bake), MOTECH_ERR_INVALID);
+}
+
+static void test_refusals(void) {
+    tilt(38, 128, 218);
+    build_scene(2);
+    uint64_t before = frame_hash(ALL);
+    CHECK_EQ(g_api->set_lighting(g_api->self, ALL + 1u), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_lighting(g_api->self, UINT32_MAX), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_lighting(nullptr, ALL), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_baked_light(nullptr, &g_bake), MOTECH_ERR_INVALID);
+
+    const MoTechSceneBake short_count = {g_mesh_light, 1};
+    const MoTechSceneBake no_table = {nullptr, 2};
+    refused_bake(&short_count);
+    refused_bake(&no_table);
+    static const float bad[3] = {-1.0f, NAN, INFINITY};
+    static MoTechVec3 poisoned[4];
+    const MoTechVec3 *table[2] = {poisoned, nullptr};
+    const MoTechSceneBake poison = {table, 2};
+    for (size_t i = 0; i < 3; i++) {
+        poisoned[3] = (MoTechVec3){0, 0, bad[i]};
+        refused_bake(&poison);
+    }
+
+    open_scene(SIZE, SIZE);
+    CHECK_EQ(g_api->set_lighting(g_api->self, 0), MOTECH_ERR_INVALID);
+    refused_bake(&g_bake);
+    refused_bake(nullptr);
+    close_scene(SIZE, SIZE);
+    (void)probe();
+    CHECK_EQ(motech_render_hash(g_frame, (size_t)SIZE * SIZE * 4u), before);
+
+    /* A refused geometry keeps the baked light, an accepted one drops it. */
+    const MoTechSceneGeometry broken = {nullptr, 2};
+    const MoTechSceneGeometry geometry = {g_meshes, 2};
+    CHECK_EQ(g_api->set_geometry(g_api->self, &broken), MOTECH_ERR_INVALID);
+    CHECK_EQ(frame_hash(ALL), before);
+    CHECK_EQ(g_api->set_geometry(g_api->self, &geometry), MOTECH_OK);
+    CHECK(frame_hash(ALL) != before);
+    CHECK_EQ(g_api->set_baked_light(g_api->self, &g_bake), MOTECH_OK);
+    CHECK_EQ(frame_hash(ALL), before);
+    CHECK_EQ(g_api->set_baked_light(g_api->self, nullptr), MOTECH_OK);
+    CHECK(frame_hash(ALL) != before);
+    CHECK_EQ(g_api->set_geometry(g_api->self, nullptr), MOTECH_OK);
+    refused_bake(&g_bake);
+
+    MoTechMaterial mapped = motech_material_default();
+    mapped.normal_map = &g_map;
+    CHECK(motech_material_valid(&mapped));
+    MoTechSceneTexture wrong = g_map;
+    wrong.color_space = MOTECH_SCENE_SRGB;
+    mapped.normal_map = &wrong;
+    CHECK(!motech_material_valid(&mapped));
+    wrong = g_map;
+    wrong.image = nullptr;
+    CHECK(!motech_material_valid(&mapped));
+
+    MoTechSceneApi partial = *g_api;
+    partial.set_lighting = nullptr;
+    CHECK(!motech_scene_api_complete(&partial));
+    partial = *g_api;
+    partial.set_baked_light = nullptr;
+    CHECK(!motech_scene_api_complete(&partial));
+}
+
+int main(void) {
+    test_begin();
+    MoTechSoftScene *scene = motech_soft_scene_create();
+    CHECK(scene != nullptr);
+    g_api = motech_soft_scene_api(scene);
+    CHECK(motech_scene_api_complete(g_api));
+    test_every_combination();
+    test_deterministic();
+    test_tangent_directions();
+    test_baked_mix();
+    test_refusals();
+    motech_soft_scene_destroy(scene);
+    return test_finish();
+}
