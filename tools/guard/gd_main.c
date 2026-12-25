@@ -88,6 +88,11 @@ static int gd_run(GdMode mode, const char *config_path) {
         (void)fprintf(stderr, "guard: cannot read the config %s\n", config_path);
         return GD_EXIT_USAGE;
     }
+    if (strlen(text) != len) { /* the parser would stop there and skip every later key */
+        (void)fprintf(stderr, "guard: the config %s holds a NUL byte\n", config_path);
+        free(text);
+        return GD_EXIT_USAGE;
+    }
     GdVec found = gd_vec_make(sizeof(GdFinding));
     GdConfig cfg;
     int code = GD_EXIT_USAGE;

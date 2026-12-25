@@ -139,25 +139,26 @@ static bool gd_is_public(const GdFile *file, const GdConfig *cfg) {
 }
 
 /** True when the lower case text of a file holds any token worth a line by line scan. */
-static bool gd_may_leak(const char *lower, const GdVec *games) {
+static bool gd_may_leak(GdSpan low, const GdVec *games) {
     for (size_t i = 0; i < sizeof GD_PRIVATE_WORDS / sizeof GD_PRIVATE_WORDS[0]; i++) {
-        if (strstr(lower, GD_PRIVATE_WORDS[i]) != nullptr) {
+        if (gd_find_text(low, GD_PRIVATE_WORDS[i]) < low.len) {
             return true;
         }
     }
     for (size_t i = 0; i < games->count; i++) {
-        if (strstr(lower, gd_list_get(games, i)) != nullptr) {
+        if (gd_find_text(low, gd_list_get(games, i)) < low.len) {
             return true;
         }
     }
-    return strstr(lower, GD_HOST_STEM) != nullptr || strstr(lower, GD_DOMAIN) != nullptr ||
-           strstr(lower, GD_CITATION) != nullptr;
+    return gd_find_text(low, GD_HOST_STEM) < low.len || gd_find_text(low, GD_DOMAIN) < low.len ||
+           gd_find_text(low, GD_CITATION) < low.len;
 }
 
 /** Scans the lines of one public file for private tokens and game names. */
 static void gd_hygiene_file(const GdFile *file, const GdConfig *cfg, GdVec *out) {
     char *lower = gd_lower(file->text, file->len);
-    if (!gd_may_leak(lower, gd_cfg_list(cfg, GD_KEY_GAME_NAMES))) {
+    GdSpan whole = {.ptr = lower, .len = file->len}; /* a NUL byte ends no file */
+    if (!gd_may_leak(whole, gd_cfg_list(cfg, GD_KEY_GAME_NAMES))) {
         free(lower);
         return;
     }

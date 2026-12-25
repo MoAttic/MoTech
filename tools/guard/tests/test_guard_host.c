@@ -88,6 +88,39 @@ static void test_generate_reports_a_kept_leftover(void) {
     (void)gd_host_remove_file(g_root, "docs/PointerHazards.md");
 }
 
+/* A link that would hide a source or a folder from every check fails the load. */
+static void test_links_hide_nothing(void) {
+    static const struct {
+        const char *link;
+        const char *target;
+        bool loads;
+    } cases[] = {{"src/l.c", "a.c", false}, {"src/dir", ".", false}, {"src/l.bin", "a.c", true}};
+    CHECK(gd_host_write_file(g_root, "src/a.c", "int a;\n", 7));
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char path[128];
+        test_format(path, sizeof(path), "%s/%s", g_root, cases[i].link);
+        CHECK_EQ(symlink(cases[i].target, path), 0);
+        size_t files = 0;
+        CHECK(load(&files) == cases[i].loads);
+        CHECK_EQ(unlink(path), 0);
+    }
+    CHECK(gd_host_remove_file(g_root, "src/a.c"));
+}
+
+/* Only a build folder is left out, not every folder whose name starts like one. */
+static void test_build_folders(void) {
+    const char *const rel[] = {"builder/a.c", "build/b.c", "build-asan/c.c", "cmake-build-x/d.c"};
+    for (size_t i = 0; i < sizeof rel / sizeof rel[0]; i++) {
+        CHECK(gd_host_write_file(g_root, rel[i], "int a;\n", 7));
+    }
+    size_t files = 0;
+    CHECK(load(&files));
+    CHECK_EQ(files, 1u);
+    for (size_t i = 0; i < sizeof rel / sizeof rel[0]; i++) {
+        CHECK(gd_host_remove_file(g_root, rel[i]));
+    }
+}
+
 int main(void) {
     test_begin();
     test_format(g_root, sizeof(g_root), "motech_guard_XXXXXX");
@@ -112,9 +145,15 @@ int main(void) {
     CHECK_EQ(files, 1u);
 
     CHECK(gd_host_remove_file(g_root, "src/big.c"));
+    /* the hygiene scan reads build scripts too */
+    put_large("cmake/big.cmake");
+    CHECK(!load(&files));
+    CHECK(gd_host_remove_file(g_root, "cmake/big.cmake"));
     CHECK(gd_host_remove_file(g_root, "data/big.wad"));
     CHECK(gd_host_remove_file(g_root, "vendor/b.c"));
     CHECK(gd_host_remove_file(g_root, "src/a.c"));
+    test_links_hide_nothing();
+    test_build_folders();
     test_long_paths();
     test_unreadable_file();
     test_generate_reports_a_kept_leftover();

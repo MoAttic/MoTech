@@ -6,6 +6,7 @@
 #include "gd_paths.h"
 #include "gd_text.h"
 #include "gd_fixture.h"
+#include "test_host.h"
 
 static void test_strip_comments(void) {
     const char *src = "int a; // note\n/* two\nlines */ int b;\nchar *s = \"// kept\";\n";
@@ -119,8 +120,13 @@ static void test_config_needs_partner_keys(void) {
 
 /* A folder value that can match no file of the tree would switch its check off. */
 static void test_config_refuses_unmatchable_folders(void) {
-    const char *const bad[] = {"hygiene_dirs = docs/\n", "colocated_dirs = ./lib\n",
-                               "env_allow = /src/a.c\n", "plugin_dir = .\n"};
+    const char *const bad[] = {"hygiene_dirs = docs/\n",
+                               "colocated_dirs = ./lib\n",
+                               "env_allow = /src/a.c\n",
+                               "plugin_dir = .\n",
+                               "hygiene_files = ./README.md\n",
+                               "plugin_dir = plugins  # x\n",
+                               "cmake_file = ./CMakeLists.txt\ncmake_prefix = m_\n"};
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         GdVec found = gd_vec_make(sizeof(GdFinding));
         GdConfig cfg;
@@ -146,8 +152,70 @@ static void test_prefixed_literals_and_attributes(void) {
     gd_parsed_free(&parsed);
 }
 
+/* A game name is matched whatever its case, and a NUL byte hides nothing after it. */
+static void test_hygiene_sees_every_byte(void) {
+    static const char text[] = "a\0\nzzgame\n";
+    const char *const names[] = {"game_names = zzgame\n", "game_names = ZzGame\n"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        char cfg[1024] = FX_CFG_BASE "hygiene_dirs = docs\n";
+        test_append(cfg, sizeof cfg, names[i]);
+        GdTree tree = gd_tree_make();
+        fx_add(&tree, "base.txt", "");
+        gd_tree_add(&tree, "docs/a.txt", text, sizeof text - 1);
+        GdVec found = fx_run(cfg, &tree);
+        CHECK_EQ(fx_count(&found, "hygiene.game-agnostic"), 1);
+        gd_vec_free(&found);
+        gd_tree_free(&tree);
+    }
+}
+
+/* Only the header of an enum or of a constant table exempts the numbers in its braces. */
+static void test_magic_number_exemption(void) {
+    const char *const rule = "clean.magic-number";
+    CHECK_EQ(fx_rule_in("src/a.c", "static void f(enum E e) {\n    g(e, 37);\n}\n", rule), 1);
+    CHECK_EQ(fx_rule_in("src/a.c",
+                        "static void f(void) {\n    while ((c = n((const char *)p)) != 0) {\n"
+                        "        g(37);\n    }\n}\n",
+                        rule),
+             1);
+    CHECK_EQ(fx_rule_in("src/a.c", "enum E : unsigned { A = 37 };\n", rule), 0);
+    CHECK_EQ(fx_rule_in("src/a.c", "static const int T[] = {37, 38};\n", rule), 0);
+}
+
+/* The digits that end a name are no number compared with a retrace count. */
+static void test_retrace_compare_needs_a_number(void) {
+    const char *const rule = "magic.hz";
+    CHECK_EQ(fx_rule_in("src/a.c", "int f(void) {\n    return bits32 < retraces;\n}\n", rule), 0);
+    CHECK_EQ(fx_rule_in("src/a.c", "int f(void) {\n    return 10 < retraces;\n}\n", rule), 1);
+}
+
+/* A long unit name is not cut, so its test beside it is found. */
+static void test_colocated_long_names(void) {
+    char stem[101];
+    memset(stem, 'a', sizeof stem - 1);
+    stem[sizeof stem - 1] = '\0';
+    char unit[160];
+    char beside[160];
+    char body[160];
+    test_format(unit, sizeof unit, "tests/harness/%s.c", stem);
+    test_format(beside, sizeof beside, "tests/harness/%s_test.c", stem);
+    test_format(body, sizeof body, "#include \"%s.c\"\n", stem);
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "base.txt", "");
+    fx_add(&tree, unit, "");
+    fx_add(&tree, beside, body);
+    GdVec found = fx_run(FX_CFG_BASE "colocated_dirs = tests/harness\n", &tree);
+    CHECK_EQ(fx_count_prefix(&found, "test.colocated"), 0);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+}
+
 int main(void) {
     test_begin();
+    test_hygiene_sees_every_byte();
+    test_magic_number_exemption();
+    test_retrace_compare_needs_a_number();
+    test_colocated_long_names();
     test_prefixed_literals_and_attributes();
     test_strip_comments();
     test_blank_literals_and_preprocessor();

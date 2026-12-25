@@ -220,8 +220,12 @@ static bool gd_retrace_compare(GdSpan lower, GdSpan *match) {
 /** Matches a number compared with a word that holds retrace. */
 static bool gd_compare_retrace(GdSpan lower, GdSpan *match) {
     for (size_t i = 0; i < lower.len; i++) {
-        if (!gd_is_digit(lower.ptr[i])) {
-            continue;
+        size_t first = i;
+        while (first > 0 && gd_is_word(lower.ptr[first - 1])) {
+            first--;
+        }
+        if (!gd_is_digit(lower.ptr[i]) || !gd_is_digit(lower.ptr[first])) {
+            continue; /* the digits that end a name are no number */
         }
         size_t at = gd_skip_space(lower, i + 1);
         size_t width = gd_compare_at(lower, at);

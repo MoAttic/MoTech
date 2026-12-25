@@ -30,7 +30,7 @@ static const size_t GD_UNIT_EXT_COUNT = sizeof GD_UNIT_EXTS / sizeof GD_UNIT_EXT
 /** A source file taken apart into its folder, stem and extension. */
 typedef struct GdUnit {
     char dir[GD_PATH_CAP];
-    char stem[GD_NAME_CAP];
+    char stem[GD_PATH_CAP];
     const char *ext;
 } GdUnit;
 

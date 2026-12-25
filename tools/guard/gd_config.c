@@ -73,9 +73,13 @@ static const GdKeyInfo *gd_key_lookup(GdSpan name) {
 
 /** Stores one value according to the storage mode of its key. */
 static bool gd_store(GdConfig *cfg, const GdKeyInfo *info, GdSpan value) {
-    char *text = gd_xalloc(value.len + 1);
-    memcpy(text, value.ptr, value.len);
-    text[value.len] = '\0';
+    /* game names are matched against lower case text */
+    char *text =
+        info->key == GD_KEY_GAME_NAMES ? gd_lower(value.ptr, value.len) : gd_xalloc(value.len + 1);
+    if (info->key != GD_KEY_GAME_NAMES) {
+        memcpy(text, value.ptr, value.len);
+        text[value.len] = '\0';
+    }
     GdVec *list = &cfg->lists[info->key];
     bool ok = true;
     if (info->mode == GD_MODE_WORDS) {
@@ -172,13 +176,13 @@ static bool gd_check_needs(const GdConfig *cfg, GdVec *out) {
 static const GdKey GD_PATH_KEYS[] = {
     GD_KEY_HEADER_DIRS,  GD_KEY_SOURCE_DIRS,    GD_KEY_SUPPRESS_DIRS, GD_KEY_CLEAN_DIRS,
     GD_KEY_HYGIENE_DIRS, GD_KEY_COLOCATED_DIRS, GD_KEY_DOCS_DIR,      GD_KEY_INCLUDE_ROOT,
-    GD_KEY_PLUGIN_DIR,   GD_KEY_ENV_ALLOW,
+    GD_KEY_PLUGIN_DIR,   GD_KEY_ENV_ALLOW,      GD_KEY_HYGIENE_FILES, GD_KEY_CMAKE_FILE,
 };
 
 /** True when a value is written the way tree paths are, so it can match one. */
 static bool gd_is_tree_path(const char *value) {
     return value[0] != '/' && strcmp(value, ".") != 0 && !gd_starts_with(value, "./") &&
-           !gd_ends_with(value, "/");
+           !gd_ends_with(value, "/") && value[strcspn(value, " \t")] == '\0';
 }
 
 /** Reports every path that could match nothing and so would switch its check off in silence. */
@@ -190,8 +194,8 @@ static bool gd_check_paths(const GdConfig *cfg, GdVec *out) {
         for (size_t v = 0; v < values->count; v++) {
             if (!gd_is_tree_path(gd_list_get(values, v))) {
                 gd_report(out, site,
-                          "%s needs a path from the root with no slash at its ends, "
-                          "not %s",
+                          "%s needs a path from the root with no blank and no slash at its "
+                          "ends, not %s",
                           GD_KEYS[GD_PATH_KEYS[i]].name, gd_list_get(values, v));
                 ok = false;
             }

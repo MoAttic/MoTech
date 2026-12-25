@@ -73,6 +73,7 @@ static void test_own_folder(void) {
     CHECK_EQ(count((Change){path, "#include \"internal.h\"\n"}, rule), 1);
     CHECK_EQ(count((Change){path, "#include \"src/base.h\"\n"}, rule), 0);
     CHECK_EQ(count((Change){path, "#include \"ase.h\"\n"}, rule), 1); /* a tail is no name */
+    CHECK_EQ(count((Change){path, "#include </repo/src/internal.h>\n"}, rule), 1);
 }
 
 static void test_engine_names_no_plugin(void) {
@@ -81,6 +82,7 @@ static void test_engine_names_no_plugin(void) {
     CHECK_EQ(count((Change){"src/net.c", "#include <motech_udp.h>\n"}, rule), 1);
     CHECK_EQ(count((Change){"src/net.c", "#include \"plugins/udp/src/base.h\"\n"}, rule), 1);
     CHECK_EQ(count((Change){"CMakeLists.txt", "add_subdirectory(plugins/udp)\n"}, rule), 1);
+    CHECK_EQ(count((Change){"src/net.c", "#include \"../plugins/udp/src/base.h\"\n"}, rule), 1);
 }
 
 static void test_builds_alone(void) {
@@ -90,6 +92,10 @@ static void test_builds_alone(void) {
     CHECK_EQ(count((Change){build, "project(P)\n"}, rule), 1);
     CHECK_EQ(count((Change){build, "add_subdirectory(${MOTECH_SOURCE_DIR}/../x)\n"}, rule), 1);
     CHECK_EQ(count((Change){"plugins/new/CMakeLists.txt", BUILD}, rule), 1); /* no header */
+    CHECK_EQ(count((Change){build, "add_subdirectory(${MOTECH_SOURCE_DIR} m)\n"
+                                   "include_directories(${CMAKE_CURRENT_SOURCE_DIR}/..)\n"},
+                   rule),
+             1);
 }
 
 /* A comment neither hides an include line nor satisfies or breaks the build file rule. */

@@ -114,10 +114,13 @@ static bool gd_declares_constant(GdSpan segment, int depth) {
 
 /** True when the header of a brace opens an enum or a constant table. */
 static bool gd_opens_constants(GdSpan header) {
-    bool table = memchr(header.ptr, '=', header.len) != nullptr &&
-                 (gd_find_word(header, "const") < header.len ||
-                  gd_find_word(header, "constexpr") < header.len);
-    return table || gd_find_word(header, "enum") < header.len;
+    GdSpan text = gd_span_trim(header);
+    char last = text.len > 0 ? text.ptr[text.len - 1] : '\0';
+    if (last == '=') {
+        return gd_find_word(text, "const") < text.len || gd_find_word(text, "constexpr") < text.len;
+    }
+    /* a function, a condition or a cast that names an enum ends in a parenthesis */
+    return last != ')' && gd_find_word(text, "enum") < text.len;
 }
 
 /** Handles one segment boundary character at index i of the code. */

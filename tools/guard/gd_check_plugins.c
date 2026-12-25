@@ -103,7 +103,8 @@ static void gd_plugin_include(const GdPlugins *p, const GdPluginInclude *inc, Gd
         }
         return;
     }
-    bool climbs = gd_find_text(gd_span_of(inc->name), "..") < strlen(inc->name);
+    bool climbs =
+        inc->name[0] == '/' || gd_find_text(gd_span_of(inc->name), "..") < strlen(inc->name);
     if (climbs || (inc->quoted && !gd_in_plugin(p, inc->root, inc->name))) {
         site.rule = RULE_SCOPE;
         gd_report(out, site,
@@ -140,6 +141,19 @@ static GdSpan gd_build_code(GdSpan line) {
     return line;
 }
 
+/** True when a build file line holds a path part that is two dots, with or without a slash. */
+static bool gd_climbs(GdSpan code) {
+    for (size_t i = 0; i + 1 < code.len; i++) {
+        bool dots = code.ptr[i] == '.' && code.ptr[i + 1] == '.';
+        bool opens = i == 0 || strchr("/ \t\"(;=:", code.ptr[i - 1]) != nullptr;
+        bool ends = i + 2 >= code.len || strchr("/ \t\r\")>;:", code.ptr[i + 2]) != nullptr;
+        if (dots && opens && ends) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Checks that the build file of a plugin takes the engine as input and stays in its folder. */
 static void gd_plugin_build(const GdFile *build, GdSite site, GdVec *out) {
     bool takes_input = false;
@@ -149,7 +163,7 @@ static void gd_plugin_build(const GdFile *build, GdSite site, GdVec *out) {
     while (gd_next_line(build->text, build->len, &pos, &line)) {
         GdSpan code = gd_build_code(line);
         takes_input = takes_input || gd_find_word(code, GD_BUILD_INPUT) < code.len;
-        reaches_out = reaches_out || gd_find_text(code, "../") < code.len;
+        reaches_out = reaches_out || gd_climbs(code);
     }
     if (!takes_input) {
         gd_report(out, site, "the build file must take the engine from %s", GD_BUILD_INPUT);
@@ -200,6 +214,17 @@ static bool gd_is_plugin_header(const GdPlugins *p, const char *name) {
     return false;
 }
 
+/** True when an included name leads into the plugin folder, also after it climbs out first. */
+static bool gd_enters_plugins(const GdPlugins *p, const char *name) {
+    char plain[GD_PATH_CAP];
+    gd_normpath(name, plain, sizeof plain);
+    const char *at = plain;
+    while (gd_starts_with(at, "../")) {
+        at += strlen("../");
+    }
+    return gd_path_in_dir(at, p->dir);
+}
+
 /** Checks that an engine file includes no header of a plugin. */
 static void gd_engine_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
     char *code = gd_strip_comments(file->text, file->len);
@@ -211,7 +236,7 @@ static void gd_engine_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
         bool quoted = false;
         site.line++;
         if (gd_included(line, name, sizeof name, &quoted) &&
-            (gd_path_in_dir(name, p->dir) || gd_is_plugin_header(p, name))) {
+            (gd_enters_plugins(p, name) || gd_is_plugin_header(p, name))) {
             gd_report(out, site, "the engine must not include the plugin header \"%s\"", name);
         }
     }

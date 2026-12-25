@@ -99,11 +99,16 @@ target_compile_options(motech_contracts PRIVATE ${MOTECH_EXACT_FLOATS})
 # The profiler seam. Without the option no unit of it is built and its macros expand to nothing. A
 # release never carries it, so asking for both stops the configure.
 if(MOTECH_PROFILE)
-  if(CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel)$")
+  # CMake reads the build type whatever its case. A multi config generator has none at configure
+  # time, so its release configurations are left without the profiler instead.
+  string(TOUPPER "${CMAKE_BUILD_TYPE}" MOTECH_BUILD_TYPE_UPPER)
+  if(MOTECH_BUILD_TYPE_UPPER MATCHES "^(RELEASE|MINSIZEREL)$")
     message(FATAL_ERROR "MOTECH_PROFILE needs a Debug or RelWithDebInfo build, not ${CMAKE_BUILD_TYPE}")
   endif()
-  target_sources(motech_contracts PRIVATE src/core/profiler.c)
-  target_compile_definitions(motech_contracts PUBLIC MOTECH_PROFILE=1)
+  set(MOTECH_RELEASED $<CONFIG:Release,MinSizeRel>)
+  target_sources(motech_contracts PRIVATE
+                 $<$<NOT:${MOTECH_RELEASED}>:${PROJECT_SOURCE_DIR}/src/core/profiler.c>)
+  target_compile_definitions(motech_contracts PUBLIC MOTECH_PROFILE=$<IF:${MOTECH_RELEASED},0,1>)
 else()
   target_compile_definitions(motech_contracts PUBLIC MOTECH_PROFILE=0)
 endif()

@@ -40,8 +40,9 @@ bool gd_host_read_file(const char *path, char **text, size_t *len) {
 /** True when a folder name is hidden from the loader: version control or a build folder. */
 static bool gd_skip_name(const char *name, const GdVec *skip) {
     bool hidden = name[0] == '.' && strcmp(name, ".github") != 0;
-    return hidden || gd_starts_with(name, "build") || gd_starts_with(name, "cmake-build") ||
-           gd_list_has(skip, name);
+    bool build = strcmp(name, "build") == 0 || gd_starts_with(name, "build-") ||
+                 gd_starts_with(name, "build_") || gd_starts_with(name, "cmake-build");
+    return hidden || build || gd_list_has(skip, name);
 }
 
 /** Reports a path that no check saw. A path that vanished since the listing is no error. */
@@ -56,8 +57,12 @@ static bool gd_unread(const char *abs, const char *rel) {
 
 /** True for a file whose text some check reads. */
 static bool gd_is_checked_text(const char *rel) {
-    return gd_is_source_ext(rel, true) || gd_ends_with(rel, ".md") || gd_ends_with(rel, ".yml") ||
-           gd_ends_with(rel, ".txt");
+    static const char *const exts[] = {".md", ".yml", ".yaml", ".txt", ".cmake", ".sh"};
+    bool text = gd_is_source_ext(rel, true);
+    for (size_t i = 0; !text && i < sizeof exts / sizeof exts[0]; i++) {
+        text = gd_ends_with(rel, exts[i]);
+    }
+    return text;
 }
 
 /** Loads one regular file into the tree under its relative path. Large data files stay out. */
@@ -77,11 +82,28 @@ static bool gd_load_file(const char *abs, const char *rel, size_t size, GdTree *
 
 static bool gd_walk(const char *abs, const char *rel, const GdVec *skip, GdTree *tree);
 
+/**
+ * Refuses a symbolic link that stands for a folder or a checked file, since the build follows it
+ * and no check would. A link that the loader would leave out anyway passes.
+ */
+static bool gd_visit_link(const char *abs, const char *rel, const GdVec *skip) {
+    struct stat target;
+    bool folder = stat(abs, &target) == 0 && S_ISDIR(target.st_mode);
+    bool ignored = folder ? gd_skip_name(gd_basename(rel), skip) : !gd_is_checked_text(rel);
+    if (!ignored) {
+        (void)fprintf(stderr, "guard: a symbolic link is not checked: %s\n", rel);
+    }
+    return ignored;
+}
+
 /** Loads one entry of a folder and everything below it. */
 static bool gd_visit(const char *abs, const char *rel, const GdVec *skip, GdTree *tree) {
     struct stat info;
     if (lstat(abs, &info) != 0) {
         return gd_unread(abs, rel);
+    }
+    if (S_ISLNK(info.st_mode)) {
+        return gd_visit_link(abs, rel, skip);
     }
     if (S_ISDIR(info.st_mode)) {
         return gd_skip_name(gd_basename(rel), skip) || gd_walk(abs, rel, skip, tree);
