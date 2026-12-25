@@ -86,6 +86,62 @@ int motech_viewport_fit(float width, float height, float aspect, MoTechViewportR
     return MOTECH_OK;
 }
 
+/** The integer square root, rounded down. The double estimate is corrected in integers. */
+static uint64_t root_below(uint64_t value) {
+    double estimate = sqrt((double)value);
+    uint64_t root = (uint64_t)estimate;
+    while (root > 0 && root > value / root) {
+        root--;
+    }
+    while (root + 1 <= value / (root + 1)) {
+        root++;
+    }
+    return root;
+}
+
+/** The short side that keeps the shape of long_side by short_side at the length to, at least 1. */
+static uint32_t kept_side(uint32_t short_side, uint32_t long_side, uint32_t to) {
+    uint64_t side = (uint64_t)short_side * to / long_side;
+    return side > 0 ? (uint32_t)side : 1;
+}
+
+/** The longest long side whose shape stays inside the pixel budget. */
+static uint32_t budget_side(uint32_t long_side, uint32_t short_side, uint64_t max_pixels) {
+    /* the root of max_pixels * long / short, taken in double since the product may not fit */
+    double estimate = sqrt((double)max_pixels * ((double)long_side / (double)short_side));
+    uint64_t side = estimate < (double)long_side ? (uint64_t)estimate : long_side;
+    /* a short side held at 1 spends the whole budget on the long one */
+    if (kept_side(short_side, long_side, (uint32_t)side) == 1 && max_pixels < side) {
+        side = max_pixels;
+    }
+    while (side > 1 && side > max_pixels / kept_side(short_side, long_side, (uint32_t)side)) {
+        side--;
+    }
+    return side > 0 ? (uint32_t)side : 1;
+}
+
+int motech_viewport_clamp(MoTechViewportSize size, MoTechViewportLimit limit,
+                          MoTechViewportSize *out) {
+    if (!out || size.width == 0 || size.height == 0 || limit.max_side == 0 ||
+        limit.max_pixels == 0) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool wide = size.width >= size.height;
+    uint32_t long_side = wide ? size.width : size.height;
+    uint32_t short_side = wide ? size.height : size.width;
+    uint32_t to = long_side < limit.max_side ? long_side : limit.max_side;
+    uint64_t max_pixels = limit.max_pixels;
+    if ((uint64_t)to * kept_side(short_side, long_side, to) > max_pixels) {
+        uint64_t square = root_below(max_pixels);
+        uint32_t fitted = long_side == short_side ? (uint32_t)square
+                                                  : budget_side(long_side, short_side, max_pixels);
+        to = fitted < to ? fitted : to;
+    }
+    uint32_t other = kept_side(short_side, long_side, to);
+    *out = (MoTechViewportSize){wide ? to : other, wide ? other : to};
+    return MOTECH_OK;
+}
+
 /** Tells whether a rectangle is finite with no negative size. */
 static bool rect_finite(float x, float y, float w, float h) {
     return isfinite(x) && isfinite(y) && isfinite(w) && isfinite(h) && w >= 0.0f && h >= 0.0f;

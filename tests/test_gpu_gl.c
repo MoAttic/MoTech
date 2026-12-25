@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "motech/gpu.h"
+#include "motech/viewport.h"
 #include "weird.h"
 
 /*
@@ -813,6 +814,40 @@ static void test_show_and_limits(void) {
     motech_gpu_gl_destroy(gl);
 }
 
+/* A display 100000 wide on a driver of 16384: refused at full size, shown after the clamp. */
+static void test_huge_display(void) {
+    g_fake = (Fake){.width = 100000, .height = 56250, .side = 16384};
+    MoTechGpuGl *gl = nullptr;
+    char error[256] = {0};
+    MoTechGlHost h = host();
+    CHECK_EQ(motech_gpu_gl_create(&h, &gl, error, sizeof error), MOTECH_OK);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    MoTechGpuLimits limits = {.table = MOTECH_TABLE_HEADER(MoTechGpuLimits)};
+    CHECK_EQ(api->limits(api->self, &limits), MOTECH_OK);
+    MoTechGpuCommand c = {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {1, 100000, 56250, 1}};
+    CHECK_EQ(replay(api, &c, 1), MOTECH_ERR_FULL);
+    const MoTechViewportLimit limit = {(uint32_t)limits.surface_side, UINT64_MAX};
+    MoTechViewportSize fitted = {0, 0};
+    CHECK_EQ(motech_viewport_clamp((MoTechViewportSize){100000, 56250}, limit, &fitted), MOTECH_OK);
+    const uint32_t width = fitted.width;
+    const uint32_t height = fitted.height;
+    c.as.target.width = (int32_t)width;
+    c.as.target.height = (int32_t)height;
+    CHECK_EQ(replay(api, &c, 1), MOTECH_OK);
+    g_fake.width = (int32_t)width;
+    g_fake.height = (int32_t)height;
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                          .target = 1,
+                          .source = {0, 0, (int32_t)width, (int32_t)height},
+                          .dest = {0, 0, (int32_t)width, (int32_t)height},
+                          .brightness = 1.0f};
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_fake.swaps, 1u);
+    CHECK(g_fake.draws > 0);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
 /* After forget no GL call is made, not even by the destruction. */
 static void test_forget(void) {
     MoTechGpuGl *gl = open_device(true);
@@ -959,6 +994,7 @@ int main(void) {
     test_state_follows();
     test_driver_failures();
     test_show_and_limits();
+    test_huge_display();
     test_forget();
     test_timer();
     test_hostile_input();

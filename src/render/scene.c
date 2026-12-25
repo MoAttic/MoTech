@@ -388,7 +388,7 @@ static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
         return MOTECH_ERR_INVALID;
     }
     uint64_t wanted = (uint64_t)width * height;
-    if (wanted > SIZE_MAX / BYTES_PER_PIXEL) {
+    if (wanted > MAX_PIXELS) {
         return MOTECH_ERR_INVALID;
     }
     size_t need = (size_t)wanted;

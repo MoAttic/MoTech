@@ -132,7 +132,7 @@ if(TARGET motech_gpu)
   # Proves the attribution of the profiler seam, or that a build without it holds nothing of it.
   set(MOTECH_TEST_LIBS motech_gpu motech_core)
   motech_test(test_profiler)
-  set(MOTECH_TEST_LIBS motech_gpu)
+  set(MOTECH_TEST_LIBS motech_gpu motech_viewport)
   motech_test(test_gpu_gl)
 endif()
 set(MOTECH_TEST_LIBS ${MOTECH_LIBM})
@@ -205,6 +205,25 @@ if(TARGET motech_conformance)
                          PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
   endforeach()
   set(MOTECH_TEST_LIBS motech)
+
+  # Unlocked refresh rates on a fake clock, then wide, tall and 100000 pixel fake displays.
+  motech_test(test_aspects)
+  add_executable(test_unlocked_rates test_unlocked_rates.c ref_physics.c ref_animation.c)
+  add_executable(test_huge_sizes test_huge_sizes.c)
+  foreach(unit test_unlocked_rates test_huge_sizes)
+    target_include_directories(${unit} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(${unit} PRIVATE motech_flags motech_test_host ${MOTECH_TEST_LIBS})
+  endforeach()
+  foreach(hz 60 144 240 500 1000 2000)
+    add_test(NAME test_unlocked_${hz}hz COMMAND test_unlocked_rates ${hz})
+    set_tests_properties(test_unlocked_${hz}hz
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+  endforeach()
+  foreach(part clamp frame scene gpu)
+    add_test(NAME test_huge_sizes_${part} COMMAND test_huge_sizes ${part})
+    set_tests_properties(test_huge_sizes_${part}
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+  endforeach()
 
   # The full determinism proof runs some thousand ticks in six passes, so it is no unit test and has
   # a bound of its own. It is plain ISO C23 and runs on every platform.

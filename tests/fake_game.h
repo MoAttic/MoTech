@@ -315,6 +315,8 @@ typedef struct Setup {
     bool physics;
     const char *const *mods;
     size_t mod_count;
+    double (*clock)(void *user); /* nullptr keeps the system clock */
+    void *clock_user;
 } Setup;
 
 static inline void quiet_log(void *user, int level, const char *msg) {
@@ -332,6 +334,8 @@ static inline MoTechEngine *build(Env *env, const Setup *setup) {
     cfg.table = (MoTechTableHeader)MOTECH_TABLE_HEADER(MoTechEngineConfig);
     cfg.tick_rate = per_second(setup->fixed_hz);
     cfg.log = quiet_log;
+    cfg.clock = setup->clock;
+    cfg.clock_user = setup->clock_user;
     cfg.config_dir = g_config_dir;
     cfg.fs = &g_fs.api;
     env->engine = motech_engine_create(&cfg);

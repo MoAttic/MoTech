@@ -292,7 +292,8 @@ static int gl_upload(void *device, const MoTechGpuSurface *s, const MoTechGpuUpl
     uint32_t *stretched = nullptr;
     if (up->grid_width != up->rect.width || up->grid_height != up->rect.height) {
         size_t stride = (size_t)up->rect.width;
-        stretched = (uint32_t *)malloc(stride * (size_t)up->rect.height * sizeof(uint32_t));
+        /* calloc refuses a byte count past size_t, which a 32 bit product would wrap */
+        stretched = (uint32_t *)calloc(stride * (size_t)up->rect.height, sizeof(uint32_t));
         if (!stretched) {
             return motech_gpu_fail(&gl->core, MOTECH_ERR_NOMEM, "no memory to stretch the pixels");
         }

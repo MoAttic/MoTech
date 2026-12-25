@@ -17,11 +17,12 @@ constexpr float MIN_ATTENUATION_DENOM = 1.0e-4f;
 /* The least sine of the angle between forward and up. Rounding noise lies far below it. */
 constexpr float MIN_UP_SINE = 1.0e-5f;
 constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
+constexpr uint64_t MAX_PIXELS = MOTECH_RENDER_MAX_PIXELS;
 constexpr size_t RGB_CHANNELS = 3;
 constexpr size_t RGBA_BYTES_PER_PIXEL = 4;
 constexpr size_t CLIP_CAPACITY_VERTICES = 6;
-/* Bytes held per pixel by the three buffers: RGBA8, three float channels and one float depth. */
-constexpr size_t BYTES_PER_PIXEL = RGBA_BYTES_PER_PIXEL + (RGB_CHANNELS + 1) * sizeof(float);
+/* The budget keeps the largest of the three buffers, the float colors, inside a 32 bit size. */
+static_assert(MAX_PIXELS <= UINT32_MAX / (RGB_CHANNELS * sizeof(float)));
 constexpr size_t MAX_MESHES = (size_t)1 << 16;
 constexpr size_t MAX_TRIANGLES = (size_t)1 << 20;
 constexpr size_t CORNERS = 3;

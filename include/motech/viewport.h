@@ -1,6 +1,8 @@
 #ifndef MOTECH_VIEWPORT_H
 #define MOTECH_VIEWPORT_H
 
+#include <stdint.h>
+
 #include "motech/status.h"
 
 /**
@@ -94,6 +96,38 @@ int motech_viewport_unit(float width, float height, float *out);
  * fitted side too small for a float to hold or a null out.
  */
 int motech_viewport_fit(float width, float height, float aspect, MoTechViewportRect *out);
+
+/**
+ * A surface size in whole pixels.
+ * @behavior Holds the width and the height.
+ * @invariant A value is a plain copy with no hidden state.
+ */
+typedef struct MoTechViewportSize {
+    uint32_t width, height;
+} MoTechViewportSize;
+
+/**
+ * What a device takes of one surface.
+ * @behavior Holds the longest side and the most pixels.
+ * @invariant A value is a plain copy with no hidden state.
+ */
+typedef struct MoTechViewportLimit {
+    uint32_t max_side;
+    uint64_t max_pixels;
+} MoTechViewportLimit;
+
+/**
+ * Scales a surface size down to what a device takes, keeping its shape. A game sizes its targets
+ * and its drawable with the side limit of the GPU, and a software surface with a pixel budget too.
+ * @behavior Writes the size unchanged when it fits. Otherwise it writes the same shape at the
+ * largest scale, rounded down, whose sides are at most max_side and whose pixels are at most
+ * max_pixels.
+ * @invariant No product overflows for any input. Neither side of the result is below 1 or above
+ * the side asked for. Returns MOTECH_ERR_INVALID and leaves out unchanged for a size or a limit of
+ * 0 or a null out.
+ */
+int motech_viewport_clamp(MoTechViewportSize size, MoTechViewportLimit limit,
+                          MoTechViewportSize *out);
 /**
  * Turns a normalized rectangle into surface units.
  * @behavior Scales x and w by the width and y and h by the height.

@@ -14,7 +14,11 @@
 
 /** The largest width or height in pixels that the software renderer accepts for a frame or image.
  */
-#define MOTECH_RENDER_MAX_DIMENSION 65536u
+#define MOTECH_RENDER_MAX_DIMENSION 131072u
+/** The most pixels of one frame or scene of a software renderer, which bounds its memory. A game
+ * scales a larger surface down with motech_viewport_clamp.
+ */
+#define MOTECH_RENDER_MAX_PIXELS 268435456u
 
 /**
  * RGBA8, straight (not premultiplied) alpha.
@@ -167,10 +171,10 @@ int motech_renderer_reload(const MoTechRendererApi *api);
  * out = (src * a + dst * (255 - a) + 127) / 255 per color channel.
  * @behavior Renders frames on the CPU with integer math. A quad of empty size draws nothing.
  * @invariant Every compiler and machine gives the same pixels. A frame side of 0 or above
- * MOTECH_RENDER_MAX_DIMENSION is refused. A draw with a bad image, a value that is not finite or
- * a position beyond the float range returns MOTECH_ERR_INVALID and draws nothing. So does a mesh
- * whose index count is not a multiple of 3, has an index out of range or puts a vertex more than
- * 2097152 pixels from the origin.
+ * MOTECH_RENDER_MAX_DIMENSION and a frame of more than MOTECH_RENDER_MAX_PIXELS are refused. A draw
+ * with a bad image, a value that is not finite or a position beyond the float range returns
+ * MOTECH_ERR_INVALID and draws nothing. So does a mesh whose index count is not a multiple of 3,
+ * has an index out of range or puts a vertex more than 2097152 pixels from the origin.
  */
 typedef struct MoTechSoftRenderer MoTechSoftRenderer;
 

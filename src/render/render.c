@@ -6,6 +6,8 @@
 
 constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
 constexpr size_t BYTES_PER_PIXEL = 4;
+static_assert(MOTECH_RENDER_MAX_PIXELS <= UINT32_MAX / BYTES_PER_PIXEL,
+              "the largest frame fits a 32 bit size");
 constexpr size_t ALPHA_OFFSET_BYTES = 3; /* red, green and blue come first */
 constexpr uint32_t CHANNEL_MAX_LEVEL = 255;
 constexpr uint32_t CHANNEL_HALF_LEVEL = CHANNEL_MAX_LEVEL / 2; /* rounds a division */
@@ -137,7 +139,7 @@ static int need_frame(const MoTechSoftRenderer *r) {
 /** Tells whether a frame of this size is inside the accepted range. */
 static bool frame_size_ok(uint32_t width, uint32_t height) {
     return width > 0 && height > 0 && width <= MAX_DIMENSION && height <= MAX_DIMENSION &&
-           (uint64_t)width * height <= SIZE_MAX / BYTES_PER_PIXEL;
+           (uint64_t)width * height <= MOTECH_RENDER_MAX_PIXELS;
 }
 
 /** Grows the pixel buffer to hold need bytes. A failure keeps the old buffer. */
