@@ -340,8 +340,67 @@ static void test_pose(void) {
     CHECK_EQ(motech_interp_pose(&a, &b, -0.25, &p), MOTECH_ERR_INVALID);
 }
 
+/* The turn from one wrapped angle to another, along the short way. */
+static double turn_between(float from, float to) {
+    float out = 0.0f;
+    CHECK_EQ(motech_interp_wrap_angle(to - from, &out), MOTECH_OK);
+    return (double)out;
+}
+
+/* A huge yaw at either end still lands on both ends and moves evenly between them. */
+static void check_huge_yaw(float prev, float curr) {
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    float first = 0.0f;
+    float last = 0.0f;
+    CHECK_EQ(motech_interp_wrap_angle(prev, &first), MOTECH_OK);
+    CHECK_EQ(motech_interp_wrap_angle(curr, &last), MOTECH_OK);
+    const double whole = turn_between(first, last);
+    for (size_t r = 0; r < 2; r++) {
+        for (unsigned frame = 0; frame <= (unsigned)WEIRD_HZ_LOW; frame++) {
+            const double alpha = frame_alpha(rates[r], rates[1 - r], frame);
+            float out = 0.0f;
+            CHECK_EQ(motech_interp_angle(prev, curr, alpha, &out), MOTECH_OK);
+            CHECK_NEAR(turn_between(first, out), alpha * whole, 2e-6);
+        }
+    }
+    float end = 0.0f;
+    CHECK_EQ(motech_interp_angle(prev, curr, 1.0, &end), MOTECH_OK);
+    CHECK_NEAR(turn_between(last, end), 0.0, 2e-6);
+}
+
+static void test_huge_yaw(void) {
+    static const float huge[] = {FLT_MAX, -FLT_MAX, 1.0e30f, -3.0e17f};
+    for (size_t i = 0; i < sizeof(huge) / sizeof(huge[0]); i++) {
+        check_huge_yaw(huge[i], 1.0f);
+        check_huge_yaw(1.0f, huge[i]);
+    }
+}
+
+/* The last tick count a double holds exactly, and one step past a full accumulator. */
+static void test_rate_limits(void) {
+    constexpr uint64_t exact = 1ULL << 53;
+    uint64_t due = 0;
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_HIGH, WEIRD_HZ_LOW, exact, 0, &due), MOTECH_OK);
+    CHECK_REL(due, (double)exact * WEIRD_HZ_LOW / WEIRD_HZ_HIGH, 1e-12);
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_LOW, WEIRD_HZ_HIGH, exact, 0, &due),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_cadence_due(WEIRD_HZ_HIGH, WEIRD_HZ_LOW, exact + 1, 0, &due),
+             MOTECH_ERR_INVALID);
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    for (size_t i = 0; i < 2; i++) {
+        const double step = 1.0 / rates[i];
+        MoTechInterpPictureWindow w = {0.0, 0.0};
+        CHECK_EQ(motech_interp_picture_window(0.0, step, step, step, &w), MOTECH_OK);
+        CHECK_EQ(w.alpha, 1.0);
+        CHECK_EQ(motech_interp_picture_window(0.0, step, nextafter(step, 1.0), step, &w),
+                 MOTECH_ERR_INVALID);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_huge_yaw();
+    test_rate_limits();
     test_pose();
     test_weird_rates();
     test_weird_extremes();

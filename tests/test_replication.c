@@ -1,3 +1,4 @@
+#include <float.h>
 #include <math.h>
 
 #include "check.h"
@@ -142,11 +143,55 @@ static void test_digest(void) {
     CHECK(memcmp(digest, expected.bytes, sizeof(digest)) != 0);
 }
 
+/** Checks each size at its limit, with the largest schema digested whole. */
+static void test_limits(void) {
+    static MoTechFieldDef fields[MOTECH_ENTITY_FIELD_MAX];
+    static MoTechEntityClass classes[MOTECH_ENTITY_CLASS_MAX];
+    for (uint32_t f = 0; f < MOTECH_ENTITY_FIELD_MAX; f++) {
+        fields[f] = (MoTechFieldDef){.offset = MOTECH_ENTITY_STATE_MAX_BYTES - 4,
+                                     .kind = MOTECH_FIELD_RANGE,
+                                     .bits = 32,
+                                     .min = -FLT_MAX,
+                                     .max = FLT_MAX};
+    }
+    for (uint32_t c = 0; c < MOTECH_ENTITY_CLASS_MAX; c++) {
+        classes[c] = (MoTechEntityClass){.fields = fields,
+                                         .field_count = MOTECH_ENTITY_FIELD_MAX,
+                                         .state_bytes = MOTECH_ENTITY_STATE_MAX_BYTES};
+    }
+    MoTechReplicationOps ops = make_ops(classes);
+    ops.class_count = MOTECH_ENTITY_CLASS_MAX;
+    CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_OK);
+    uint8_t digest[32];
+    uint8_t again[32];
+    motech_replication_digest(&ops, digest);
+    motech_replication_digest(&ops, again);
+    CHECK(memcmp(digest, again, sizeof(digest)) == 0);
+
+    MoTechEntityClass *last = &classes[MOTECH_ENTITY_CLASS_MAX - 1];
+    last->field_count = MOTECH_ENTITY_FIELD_MAX + 1;
+    CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_ERR_CONTRACT);
+    last->field_count = 0;
+    CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_ERR_CONTRACT);
+    last->field_count = 1;
+    last->state_bytes = MOTECH_ENTITY_STATE_MAX_BYTES + 4;
+    CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_ERR_CONTRACT);
+    last->state_bytes = 0;
+    CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_ERR_CONTRACT);
+    last->state_bytes = MOTECH_ENTITY_STATE_MAX_BYTES;
+    last->fields = nullptr;
+    CHECK_EQ(motech_replication_ops_check(&ops), MOTECH_ERR_CONTRACT);
+    refuse_field((MoTechFieldDef){.offset = UINT16_MAX - 3, .kind = MOTECH_FIELD_UINT, .bits = 7});
+    refuse_field(
+        (MoTechFieldDef){.offset = 4, .kind = MOTECH_FIELD_RANGE, .bits = 8, .min = NAN, .max = 1});
+}
+
 /** Runs the replication table tests. */
 int main(void) {
     test_begin();
     test_table();
     test_schema();
     test_digest();
+    test_limits();
     return test_finish();
 }

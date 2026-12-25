@@ -78,8 +78,10 @@ int motech_interp_angle(float prev, float curr, double alpha, float *out) {
     if (!out || !motech_interp_alpha_valid(alpha) || !isfinite(prev) || !isfinite(curr)) {
         return MOTECH_ERR_INVALID;
     }
-    double delta = (double)wrap((double)curr - (double)prev);
-    *out = wrap((double)prev + delta * alpha);
+    /* Each end wraps alone first, so a huge angle cannot swallow the other in the difference. */
+    const double from = (double)wrap((double)prev);
+    double delta = (double)wrap((double)wrap((double)curr) - from);
+    *out = wrap(from + delta * alpha);
     return MOTECH_OK;
 }
 

@@ -1,5 +1,6 @@
 #include "motech/seat.h"
 
+#include <float.h>
 #include <math.h>
 
 /* A dead zone percent maps to raw axis units on one line, where the factory percent is 8000 of
@@ -150,6 +151,24 @@ static MoTechSeatVec stick(float x, float y, StickShape s) {
     return (MoTechSeatVec){x / length * m, y / length * m};
 }
 
+/** A move vector longer than the unit circle cut back to it, with its direction kept. */
+static MoTechSeatVec cut_to_circle(MoTechSeatVec v) {
+    const float length = sqrtf(v.x * v.x + v.y * v.y);
+    if (length > 1.0f) {
+        v.x /= length;
+        v.y /= length;
+    }
+    return v;
+}
+
+/** A look component: not a number reads as rest and an overflow holds the largest float. */
+static float held_component(float v) {
+    if (isnan(v)) {
+        return 0.0f;
+    }
+    return fminf(fmaxf(v, -FLT_MAX), FLT_MAX);
+}
+
 /** The outer dead zone of a tuning as a fraction of full travel. */
 static float outer_fraction(const MoTechSeatTuning *t) {
     return (float)t->outer_dead_zone / PERCENT_FULL;
@@ -163,12 +182,9 @@ MoTechSeatVec motech_seat_move(const MoTechSeatTuning *t, float x, float y) {
         const float gain = (float)t->move_sensitivity / (float)MOTECH_SEAT_FACTORY_SENSITIVITY;
         v.x *= gain;
         v.y *= gain;
-        const float length = sqrtf(v.x * v.x + v.y * v.y);
-        if (length > 1.0f) {
-            v.x /= length;
-            v.y /= length;
-        }
     }
+    /* At every sensitivity, so an axial corner is no faster at the factory one. */
+    v = cut_to_circle(v);
     if (t->move_invert_x) {
         v.x = -v.x;
     }
@@ -185,7 +201,8 @@ MoTechSeatVec motech_seat_look_shape(const MoTechSeatTuning *t, float x, float y
 }
 
 MoTechSeatVec motech_seat_look_scale(const MoTechSeatTuning *t, MoTechSeatVec v) {
-    v.y *= (float)t->look_vertical_ratio / PERCENT_FULL;
+    v.x = held_component(v.x);
+    v.y = held_component(v.y * ((float)t->look_vertical_ratio / PERCENT_FULL));
     if (t->stick_invert_x) {
         v.x = -v.x;
     }

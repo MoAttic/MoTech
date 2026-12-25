@@ -1,5 +1,8 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/seat.h"
+#include "weird.h"
 
 /* Every expected value below is derived by formula from the tuning, never read from a table. */
 
@@ -336,7 +339,7 @@ static void test_hostile_axes(void) {
                 MoTechSeatVec v = motech_seat_look_shape(&t, values[i], values[j]);
                 CHECK(isfinite(v.x) && isfinite(v.y) && len(v) <= most + EPS);
                 MoTechSeatVec m = motech_seat_move(&t, values[i], values[j]);
-                CHECK(isfinite(m.x) && isfinite(m.y));
+                CHECK(isfinite(m.x) && isfinite(m.y) && len(m) <= 1.0 + EPS);
             }
         }
     }
@@ -351,9 +354,69 @@ static void test_hostile_axes(void) {
     CHECK(!motech_seat_trigger_down(&t, NAN, true));
 }
 
+/* An axial corner stays on the unit circle at every sensitivity, the factory one included. */
+static void test_axial_corner(void) {
+    MoTechSeatTuning t = motech_seat_defaults();
+    t.shape = MOTECH_SEAT_SHAPE_AXIAL;
+    for (int sens = MOTECH_SEAT_MIN_SENSITIVITY; sens <= MOTECH_SEAT_MAX_SENSITIVITY; sens++) {
+        t.move_sensitivity = sens;
+        const double want = fmin(sqrt(2.0) * (double)sens / 16.0, 1.0);
+        const MoTechSeatVec v = motech_seat_move(&t, 1.0f, -1.0f);
+        CHECK_NEAR(len(v), want, EPS);
+        CHECK_NEAR(v.x, -dbl(v.y), EPS);
+    }
+}
+
+/* A broken or overflowing look vector never reaches the camera as a non finite number. */
+static void test_hostile_look_scale(void) {
+    MoTechSeatTuning t = motech_seat_defaults();
+    t.look_vertical_ratio = MOTECH_SEAT_MAX_VERTICAL_RATIO;
+    MoTechSeatVec v = motech_seat_look_scale(&t, (MoTechSeatVec){NAN, NAN});
+    CHECK_EQ(v.x, 0.0f);
+    CHECK_EQ(v.y, 0.0f);
+    v = motech_seat_look_scale(&t, (MoTechSeatVec){INFINITY, FLT_MAX});
+    CHECK_EQ(v.x, FLT_MAX);
+    CHECK_EQ(v.y, FLT_MAX);
+    t.stick_invert_x = 1;
+    t.stick_invert_y = 1;
+    v = motech_seat_look_scale(&t, (MoTechSeatVec){INFINITY, -INFINITY});
+    CHECK_EQ(v.x, -FLT_MAX);
+    CHECK_EQ(v.y, FLT_MAX);
+}
+
+/* One second of frames at a rate: a circling stick with a lost sample and a trigger squeeze. */
+static void check_second_at(double hz) {
+    MoTechSeatTuning t = motech_seat_defaults();
+    t.shape = MOTECH_SEAT_SHAPE_AXIAL;
+    const unsigned frames = (unsigned)hz;
+    bool down = false;
+    int flips = 0;
+    double yaw = 0.0;
+    for (unsigned f = 0; f <= frames; f++) {
+        const double phase = (double)f / hz;
+        const double turn = 2.0 * 3.14159265358979323846 * phase;
+        const float x = f == frames / 2 ? NAN : (float)cos(turn);
+        const float y = (float)sin(turn);
+        CHECK(len(motech_seat_move(&t, x, y)) <= 1.0 + EPS);
+        const MoTechSeatVec look = motech_seat_look_scale(&t, motech_seat_look_shape(&t, x, y));
+        yaw += dbl(look.x) / hz;
+        const float travel = (float)(1.0 - fabs(2.0 * phase - 1.0));
+        const bool next = motech_seat_trigger_down(&t, travel, down);
+        flips += next != down;
+        down = next;
+    }
+    CHECK(isfinite(yaw));
+    CHECK_EQ(flips, 2);
+    CHECK(!down);
+}
+
 int main(void) {
     test_begin();
     test_hostile_axes();
+    test_axial_corner();
+    test_hostile_look_scale();
+    check_second_at(WEIRD_HZ_LOW);
+    check_second_at(WEIRD_HZ_HIGH);
     test_defaults_and_validate();
     test_radial_dead_zone();
     test_axial_dead_zone();

@@ -164,8 +164,25 @@ static void test_lag_ops(void) {
     CHECK_EQ(motech_lag_ops_check(&ops), MOTECH_ERR_CONTRACT);
 }
 
+/* A pose size at each end of its range, and the tier just above the known ones. */
+static void test_size_ends(void) {
+    MoTechLagOps lag = {.table = MOTECH_TABLE_HEADER(MoTechLagOps),
+                        .pose_bytes = MOTECH_SIM_POSE_MAX_BYTES,
+                        .capture = capture,
+                        .shift = shift,
+                        .restore = restore};
+    CHECK_EQ(motech_lag_ops_check(&lag), MOTECH_OK);
+    lag.pose_bytes = 0;
+    CHECK_EQ(motech_lag_ops_check(&lag), MOTECH_ERR_CONTRACT);
+    lag.pose_bytes = UINT32_MAX;
+    CHECK_EQ(motech_lag_ops_check(&lag), MOTECH_ERR_CONTRACT);
+    const MoTechSimOps ops = full_ops();
+    CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_ROLLBACK + 1), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
+    test_size_ends();
     test_tiers();
     test_disagreement();
     test_limits();
