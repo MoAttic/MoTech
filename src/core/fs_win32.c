@@ -98,6 +98,25 @@ static bool ends_above(const char *path) {
     return n > 1 && part[0] == '.' && part[1] == '.' && nameless(part, n);
 }
 
+/**
+ * Tells whether Windows would drop dots or spaces from the end of the last component and so reach
+ * another name. The components "." and ".." are no names.
+ */
+static bool aliased(const char *path) {
+    size_t len = strlen(path);
+    while (len > 0 && is_separator(path[len - 1])) {
+        len--;
+    }
+    size_t start = part_start(path, len);
+    const char *part = path + start;
+    size_t n = len - start;
+    if (n == 0 || (part[n - 1] != '.' && part[n - 1] != ' ')) {
+        return false;
+    }
+    bool dots = n <= 2 && part[0] == '.' && part[n - 1] == '.';
+    return !dots;
+}
+
 /** Tells whether a text begins with the given prefix. */
 static bool starts_with(const wchar_t *text, const wchar_t *prefix) {
     return wcsncmp(text, prefix, wcslen(prefix)) == 0;
@@ -140,9 +159,16 @@ static void leave(WidePath *path, size_t root) {
     cut(path, len > root ? len - 1 : root);
 }
 
+/** Tells whether a full path names a stream inside a file, by a colon past its drive. */
+static bool names_stream(const wchar_t *rest) {
+    const wchar_t *names = rest[0] != 0 && rest[1] == L':' ? rest + DRIVE_LEN : rest;
+    return wcschr(names, L':') != nullptr;
+}
+
 /**
  * Turns a UTF-8 path into an absolute wide path without a length limit.
- * Returns ERROR_SUCCESS or the reason. A device name such as "con" is refused.
+ * Returns ERROR_SUCCESS or the reason. A device name such as "con" and a stream name such as
+ * "file:stream" are refused.
  */
 static DWORD widen(const char *path, WidePath *out) {
     if (path[0] == 0) {
@@ -164,6 +190,9 @@ static DWORD widen(const char *path, WidePath *out) {
     } else if (starts_with(full, SHARE_PREFIX)) {
         prefix = LONG_SHARE_PREFIX;
         rest += wcslen(SHARE_PREFIX);
+    }
+    if (names_stream(rest)) {
+        return ERROR_INVALID_NAME;
     }
     cut(out, 0);
     if (!append(out, prefix) || !append(out, rest)) {
@@ -302,7 +331,7 @@ static bool write_new(const WidePath *path, const unsigned char *bytes, size_t s
 static int win32_write([[maybe_unused]] void *self, const char *path, const void *data,
                        size_t size) {
     WidePath wide;
-    if (!has_name(path) || (data == nullptr && size > 0)) {
+    if (!has_name(path) || aliased(path) || (data == nullptr && size > 0)) {
         return MOTECH_ERR_INVALID;
     }
     if (widen(path, &wide) != ERROR_SUCCESS) {
@@ -328,11 +357,20 @@ static int win32_write([[maybe_unused]] void *self, const char *path, const void
     return MOTECH_OK;
 }
 
+/** Tells whether a path names a server alone, which holds shares and is no folder to create. */
+static bool names_server(const WidePath *path) {
+    return starts_with(path->text, LONG_SHARE_PREFIX) &&
+           wcschr(path->text + wcslen(LONG_SHARE_PREFIX), L'\\') == nullptr;
+}
+
 /** Creates one folder and accepts one that exists. */
 static int win32_mkdir([[maybe_unused]] void *self, const char *path) {
     WidePath wide;
-    if (widen(path, &wide) != ERROR_SUCCESS) {
+    if (aliased(path) || widen(path, &wide) != ERROR_SUCCESS) {
         return MOTECH_ERR_IO;
+    }
+    if (names_server(&wide)) {
+        return MOTECH_OK; /* making the folders of "//server/share" passes through it */
     }
     return CreateDirectoryW(wide.text, nullptr) != 0 || kind_of(&wide) == MOTECH_FS_DIR
                ? MOTECH_OK
@@ -363,6 +401,9 @@ static int win32_list([[maybe_unused]] void *self, const char *dir, MoTechFsName
     DWORD error = widen(dir, &wide);
     if (error != ERROR_SUCCESS) {
         return open_status(error);
+    }
+    if (kind_of(&wide) == MOTECH_FS_SYMLINK) {
+        return MOTECH_ERR_INVALID; /* the search would go through the link */
     }
     if (!enter(&wide, L"*")) {
         return MOTECH_ERR_IO;

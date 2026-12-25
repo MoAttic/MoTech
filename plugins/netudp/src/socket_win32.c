@@ -124,7 +124,9 @@ static int prepare(SOCKET handle, uint32_t family, uint16_t port) {
 
 int motech_netudp_socket_open(NetudpSocket *out, uint32_t family, uint16_t port) {
     bool wide = family == MOTECH_NET_FAMILY_IPV6;
-    SOCKET handle = socket(wide ? AF_INET6 : AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    /* a child process must not inherit the socket and keep its port bound */
+    SOCKET handle = WSASocketW(wide ? AF_INET6 : AF_INET, SOCK_DGRAM, IPPROTO_UDP, nullptr, 0,
+                               WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
     if (handle == INVALID_SOCKET) {
         return MOTECH_ERR_IO;
     }

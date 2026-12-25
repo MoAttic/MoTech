@@ -62,6 +62,7 @@ Additive mods are a core contract. The calls are in `motech/catalog.h`.
 - An override needs both `MOTECH_MOD_OVERRIDE` on the game and `MOTECH_ENTRY_OVERRIDE` on the mod entry. It keeps the place of its target. An override of no entry is refused.
 - A refused merge changes no output and names the layer and entry. The GameMod MUST report it, and MAY merge again without that mod.
 - Pack files: with `MOTECH_MOD_ADDITIVE` alone, the boot gate masks a mod that holds a file of base or of an earlier mod, or a file outside the open folders.
+- Without `MOTECH_MOD_ADDITIVE`, the boot gate masks a mod that holds a file which neither base nor the boot catalog lists.
 - A mounted mod that holds a non canonical path, or that cannot be listed, is masked whole. The other mods stay.
 - `MOTECH_MOD_ASSETS_OVERRIDE` is the separate opt in for replacing pack files. With it, a later layer replaces an earlier file. The open folder check still covers every file of a mod, files no catalog lists included.
 

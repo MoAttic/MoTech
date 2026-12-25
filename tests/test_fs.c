@@ -119,6 +119,56 @@ static void test_edge_names(void) {
     CHECK_STR(asked, "r/a|r/a\\b|r/a\\b//c|");
 }
 
+static int stop_at_first(void *user, const char *name) {
+    (void)name;
+    (*(int *)user)++;
+    return MOTECH_ERR_FULL;
+}
+
+/* A listing never goes through a link, and a path ending in dots takes no other file with it. */
+static void test_links_and_dots(const MoTechFs *fs) {
+    char p[256];
+    int seen = 0;
+    put(fs, "dots/real/..tmp", "mine", 4);
+    link_to("real", "dots/link", true);
+    static const char *const through[] = {"dots/link", "dots/link/", "dots/link/."};
+    for (size_t i = 0; i < sizeof(through) / sizeof(through[0]); i++) {
+        CHECK_EQ(fs->list(fs->self, at(p, sizeof(p), through[i]), stop_at_first, &seen),
+                 MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(seen, 0);
+    static const char *const nameless[] = {"dots/real/.", "dots/real/.."};
+    for (size_t i = 0; i < sizeof(nameless) / sizeof(nameless[0]); i++) {
+        CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), nameless[i]), "x", 1), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "dots/real/..tmp")), MOTECH_FS_FILE);
+}
+
+#ifdef _WIN32
+/* No stream and no second spelling of a name is written, and a server is passed through. */
+static void test_windows_names(const MoTechFs *fs) {
+    char p[256];
+    void *data = nullptr;
+    size_t size = 0;
+    put(fs, "win/file", "keep", 4);
+    static const char *const streams[] = {"win/file:extra", "win/file::$DATA"};
+    for (size_t i = 0; i < sizeof(streams) / sizeof(streams[0]); i++) {
+        CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), streams[i]), "x", 1), MOTECH_ERR_IO);
+        CHECK_EQ(fs->read(fs->self, p, 64, &data, &size), MOTECH_ERR_IO);
+        CHECK_EQ(fs->kind(fs->self, p), MOTECH_FS_MISSING);
+    }
+    static const char *const aliases[] = {"win/file.", "win/file "};
+    for (size_t i = 0; i < sizeof(aliases) / sizeof(aliases[0]); i++) {
+        CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), aliases[i]), "x", 1), MOTECH_ERR_INVALID);
+        CHECK_EQ(fs->mkdir(fs->self, p), MOTECH_ERR_IO);
+    }
+    CHECK_EQ(fs->read(fs->self, at(p, sizeof(p), "win/file"), 4, &data, &size), MOTECH_OK);
+    CHECK(data != nullptr && memcmp(data, "keep", 5) == 0);
+    free(data);
+    CHECK_EQ(fs->mkdir(fs->self, "//motech-no-host"), MOTECH_OK);
+}
+#endif
+
 /* A slash after a link never leads through it, and odd entries neither block nor survive. */
 static void test_fs_edges(const MoTechFs *fs) {
     char p[256];
@@ -261,12 +311,6 @@ static void test_fs_content(const MoTechFs *fs) {
     CHECK_EQ(fs->remove_all(fs->self, path), MOTECH_OK);
 }
 
-static int stop_at_first(void *user, const char *name) {
-    (void)name;
-    (*(int *)user)++;
-    return MOTECH_ERR_FULL;
-}
-
 /* Only an absent path is not found. A name the disk refuses is a failure and says so. */
 static void test_fs_failures(const MoTechFs *fs) {
     char name[400];
@@ -404,6 +448,10 @@ int main(void) {
     test_climbing_paths();
     test_edge_names();
     test_fs_edges(fs);
+    test_links_and_dots(fs);
+#ifdef _WIN32
+    test_windows_names(fs);
+#endif
     test_fs_links(fs);
     test_fs_content(fs);
     test_fs_failures(fs);

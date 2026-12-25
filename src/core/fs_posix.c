@@ -122,7 +122,7 @@ static int posix_read([[maybe_unused]] void *self, const char *path, size_t max,
         return MOTECH_ERR_INVALID;
     }
     /* a pipe with no writer would hold a blocking open for ever */
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) {
         return open_status(errno);
     }
@@ -143,8 +143,9 @@ static int posix_read([[maybe_unused]] void *self, const char *path, size_t max,
 
 /** Tells whether a path ends in a name. Without one the temporary file would be some other file. */
 static bool has_name(const char *path) {
-    size_t len = strlen(path);
-    return len > 0 && path[len - 1] != '/';
+    const char *slash = strrchr(path, '/');
+    const char *last = slash != nullptr ? slash + 1 : path;
+    return last[0] != 0 && strcmp(last, ".") != 0 && strcmp(last, "..") != 0;
 }
 
 /** Replaces a file through a temporary file beside it and one rename. */
@@ -162,7 +163,7 @@ static int posix_write([[maybe_unused]] void *self, const char *path, const void
         return MOTECH_ERR_INVALID;
     }
     (void)unlink(tmp); /* a stale temporary file never carries over, and a folder stays */
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, FILE_ACCESS);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, FILE_ACCESS);
     if (fd < 0) {
         return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_IO;
     }
@@ -191,6 +192,9 @@ static int posix_mkdir([[maybe_unused]] void *self, const char *path) {
 
 /** Gives each name of a folder to the callback until it stops the listing. */
 static int posix_list([[maybe_unused]] void *self, const char *dir, MoTechFsNameFn fn, void *user) {
+    if (posix_kind(nullptr, dir) == MOTECH_FS_SYMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
     DIR *d = opendir(dir);
     if (d == nullptr) {
         return open_status(errno);
