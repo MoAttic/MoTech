@@ -14,9 +14,9 @@ MoTech is a shape forcing micro game engine framework.
 - Layered base and mod packs.
 - Versioned C23 [plugin ABI](docs/PluginAbi.md).
 - Default plugins for [physics](plugins/jolt/README.md), [animation](plugins/ozz/README.md) and [networking](plugins/netudp/README.md), each built on its own.
-- Default Clang [profiler plugin](plugins/profiler/README.md) for debug builds, compiled out of a release.
+- Default Linux [profiler plugin](plugins/profiler/README.md) for debug builds, compiled out of a release.
 - Executable [conformance suite](docs/GameModConformance.md).
-- OS agnostic core, `-lm` only.
+- OS agnostic core with no third party library.
 
 ## Tenets
 
@@ -26,8 +26,8 @@ MoTech is a shape forcing micro game engine framework.
 - **Sandboxed content**: User and mod packs stay inside a read-only virtual file system of validated data formats only, never native code or host disk escapes ([Architecture](docs/Architecture.md), [Guardrails](docs/Guardrails.md)).
 - **One-way modules**: Every library sits in a fixed acyclic dependency stack with no back edges and no platform code in the core ([Guardrails](docs/Guardrails.md)).
 - **Fail fast**: Missing commands, callbacks, plugins, or broken assets return explicit errors on the spot instead of silent fallbacks ([Plugin ABI](docs/PluginAbi.md)).
-- **Pure C23, zero baggage**: Core code builds clean as ISO C23 linking only `-lm` under strict warnings, sanitizers, and `clang-tidy` with no warning suppressions ([C23 Safety and Testing](docs/C23SafetyAndTesting.md)).
-- **Fast, truthful checks**: Every game and plugin proves compliance through an in-memory [conformance suite](docs/GameModConformance.md) under 100 ms per test, and specs stay synced with code ([Meta](docs/Meta.md)).
+- **Pure C23, zero baggage**: Core code builds clean as ISO C23 with no third party library under strict warnings, sanitizers, and `clang-tidy` with no warning suppressions ([C23 Safety and Testing](docs/C23SafetyAndTesting.md)).
+- **Fast, truthful checks**: Each engine unit test has a 100 ms CPU budget, games and backend plugins prove compliance through the [conformance suite](docs/GameModConformance.md), and specs stay synced with code ([Meta](docs/Meta.md)).
 
 ## Projects
 
