@@ -374,7 +374,8 @@ static void check_rollback(const Bench *b, uint8_t *before, uint8_t *after) {
     EXPECT_PHYSICS(b->report, api->state_hash(b->world, &end) == MOTECH_OK);
 
     /* the dead player lives again and the removed body is back */
-    EXPECT_PHYSICS(b->report, api->state_restore(b->world, before, size - 1) != MOTECH_OK);
+    const size_t cut = size > 0 ? size - 1 : 0; /* a failed save left no size */
+    EXPECT_PHYSICS(b->report, api->state_restore(b->world, before, cut) != MOTECH_OK);
     EXPECT_PHYSICS(b->report, api->state_restore(b->world, before, size) == MOTECH_OK);
     uint64_t hash = 0;
     EXPECT_PHYSICS(b->report, api->state_hash(b->world, &hash) == MOTECH_OK && hash == start);

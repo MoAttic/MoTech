@@ -51,9 +51,30 @@ static void check_weird_math(void) {
     }
 }
 
+/* Every check refuses to run without a report instead of writing through it. */
+static void check_no_report(void) {
+    motech_conformance_init(nullptr, nullptr, nullptr);
+    const int refused[] = {
+        motech_conformance_console(nullptr, nullptr),
+        motech_conformance_engine(nullptr, nullptr),
+        motech_conformance_pack(nullptr, nullptr, nullptr),
+        motech_conformance_input(nullptr),
+        motech_conformance_ui(nullptr),
+        motech_conformance_audio(nullptr, nullptr, nullptr),
+        motech_conformance_config(nullptr, nullptr),
+        motech_conformance_render(nullptr, nullptr),
+        motech_conformance_scene(nullptr, nullptr),
+        motech_conformance_run_all(nullptr, nullptr, nullptr),
+    };
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        CHECK_EQ(refused[i], MOTECH_ERR_INVALID);
+    }
+}
+
 int main(void) {
     test_begin();
     make_game_files();
+    check_no_report();
     check_weird_math();
     run_weird_rate(WEIRD_HZ_HIGH, 419.0, 0.15);
     run_weird_rate(WEIRD_HZ_LOW, WEIRD_HZ_HIGH, 0.15);

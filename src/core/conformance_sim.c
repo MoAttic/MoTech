@@ -215,6 +215,10 @@ static int prepare(SimRun *run) {
     const MoTechSimOps *ops = run->ops;
     size_t state_bytes = (size_t)MOTECH_PARTICIPANT_MAX * ops->participant_state_bytes;
     run->record = sizeof(MoTechStateHash) + MOTECH_SHARED_RANDOM_BYTES + state_bytes;
+    /* a long run of large states passes a 32 bit address space */
+    if (run->ticks > SIZE_MAX / run->record) {
+        return MOTECH_ERR_NOMEM;
+    }
     run->trace = malloc((size_t)run->ticks * run->record);
     run->again = malloc((size_t)run->ticks * run->record);
     if (!run->trace || !run->again) {

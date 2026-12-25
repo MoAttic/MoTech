@@ -29,6 +29,9 @@ static bool near_eq(float a, float b, float eps) {
 }
 
 void motech_conformance_init(MoTechConformance *report, MoTechConformanceLogFn log, void *user) {
+    if (!report) {
+        return;
+    }
     memset(report, 0, sizeof(*report));
     report->log = log;
     report->log_user = user;
@@ -151,6 +154,9 @@ static void console_ring(MoTechConformance *r, MoTechConsole *con) {
 }
 
 int motech_conformance_console(MoTechConformance *r, MoTechEngine *engine) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     EXPECT(r, engine != nullptr);
     MoTechConsole *con = engine ? motech_engine_console(engine) : nullptr;
     MoTechCvarRegistry *cvars = engine ? motech_engine_cvars(engine) : nullptr;
@@ -197,6 +203,9 @@ static void engine_gamemod(MoTechConformance *r, const MoTechHost *host) {
 }
 
 int motech_conformance_engine(MoTechConformance *r, MoTechEngine *engine) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     EXPECT(r, engine != nullptr);
     if (!engine) {
         return motech_toy_verdict(r);
@@ -316,6 +325,9 @@ static void pack_layered(MoTechConformance *r, MoTechVfs *vfs) {
 }
 
 int motech_conformance_pack(MoTechConformance *r, const MoTechFs *fs, const char *scratch_dir) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     EXPECT(r, fs != nullptr);
     EXPECT(r, scratch_dir_safe(scratch_dir));
     if (!fs || !scratch_dir_safe(scratch_dir)) {
@@ -396,6 +408,9 @@ static void input_axis(MoTechConformance *r, MoTechInputMap *map, int move) {
 }
 
 int motech_conformance_input(MoTechConformance *r) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     MoTechInputMap *map = motech_input_create();
     EXPECT(r, map != nullptr);
     if (!map) {
@@ -499,6 +514,9 @@ static void ui_transitions(MoTechConformance *r) {
 }
 
 int motech_conformance_ui(MoTechConformance *r) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     ui_slices_and_safe(r);
     ui_anchors(r);
     ui_transitions(r);
@@ -663,6 +681,9 @@ static void audio_volume(MoTechConformance *r, const MoTechAudioApi *api, MoTech
 
 int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
                              MoTechCvarRegistry *cvars) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     EXPECT(r, api != nullptr);
     EXPECT(r, motech_audio_api_complete(api));
     if (!api || !motech_audio_api_complete(api)) {
@@ -789,6 +810,9 @@ static void config_refusals(MoTechConformance *r, MoTechConfig *cfg) {
 }
 
 int motech_conformance_config(MoTechConformance *r, MoTechEngine *engine) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     EXPECT(r, engine != nullptr);
     MoTechConfig *cfg = engine ? motech_engine_config(engine) : nullptr;
     MoTechConsole *con = engine ? motech_engine_console(engine) : nullptr;
@@ -893,6 +917,9 @@ static void run_scene(MoTechConformance *r) {
 
 int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
                                const char *scratch_dir) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     (void)motech_conformance_console(r, engine);
     (void)motech_conformance_engine(r, engine);
     (void)motech_conformance_determinism(r, engine);

@@ -308,7 +308,7 @@ static bool open_ring(Netplay *p, uint32_t node) {
 /** Sets the lead of predicting clients and creates the rings. */
 static bool open_rings(Netplay *p) {
     const MoTechNetLoopbackConfig *link = &p->soak->link;
-    double delay = (double)(link->latency_us + link->jitter_us) / (double)US_PER_SECOND;
+    double delay = ((double)link->latency_us + (double)link->jitter_us) / (double)US_PER_SECOND;
     p->lead = (uint64_t)(delay * motech_tick_rate_hz(p->soak->tick_rate)) + SEAT_LEAD + 1;
     p->seed = p->info[0].match_seed;
     bool ok = true;

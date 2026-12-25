@@ -79,7 +79,8 @@ static int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!keys_fit(desc)) {
+    /* a second clip would take over the id of the first one */
+    if (a->seconds > 0.0f || !keys_fit(desc)) {
         return MOTECH_ERR_FULL;
     }
     for (size_t i = 0; i < desc->track_count; i++) {

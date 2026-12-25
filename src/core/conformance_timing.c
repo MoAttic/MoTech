@@ -468,6 +468,9 @@ static void render_refusals(MoTechConformance *r, const MoTechRendererApi *api) 
 }
 
 int motech_conformance_render(MoTechConformance *r, const MoTechRendererApi *api) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     EXPECT(r, api != nullptr);
     EXPECT(r, motech_renderer_api_complete(api));
     if (!api || !motech_renderer_api_complete(api)) {
@@ -763,6 +766,9 @@ static void scene_environment(MoTechConformance *r, const MoTechSceneApi *api) {
 }
 
 int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     EXPECT(r, api != nullptr);
     EXPECT(r, motech_scene_api_complete(api));
     if (!api || !motech_scene_api_complete(api)) {
