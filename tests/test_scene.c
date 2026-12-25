@@ -685,8 +685,8 @@ static void weird_scene_case(uint32_t w, uint32_t h, double fraction) {
     }
     CHECK_EQ(lit, cols * rows);
     const uint8_t *mid = g_big + ((size_t)(h / 2) * w + w / 2) * 4u;
-    CHECK(abs(mid[0] - 255) <= 1);
-    CHECK(abs(mid[1] - 128) <= 1);
+    CHECK(mid[0] >= 254); /* a byte, so at most 255 */
+    CHECK(mid[1] >= 127 && mid[1] <= 129);
     CHECK_EQ(mid[2], 0);
     CHECK_EQ(mid[3], 255);
 }
