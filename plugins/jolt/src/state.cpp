@@ -9,7 +9,7 @@ namespace motech_jolt {
 
 namespace {
 
-constexpr uint32_t MAGIC = 0x344a544du; /* "MTJ4" */
+constexpr uint32_t MAGIC = 0x354a544du; /* "MTJ5" */
 constexpr uint32_t JOINT_BITS = 8;
 constexpr uint32_t JOINT_MASK = (1u << JOINT_BITS) - 1u;
 
@@ -27,7 +27,17 @@ struct Header {
     uint32_t joint_count;
     uint32_t reserved;
     uint64_t total;
+    uint64_t digest; /* of the whole state, with this field 0 */
 };
+
+/** The digest of a state of at least a header. */
+uint64_t digest_of(const uint8_t *state, size_t size) {
+    Header header;
+    std::memcpy(&header, state, sizeof(header));
+    header.digest = 0;
+    const uint64_t hash = motech_state_mix(MOTECH_STATE_HASH_START, &header, sizeof(header));
+    return motech_state_mix(hash, state + sizeof(header), size - sizeof(header));
+}
 
 /** What a state keeps of one body slot. A free slot keeps its generation for the next id. */
 struct BodyRecord {
@@ -215,6 +225,7 @@ int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *
                      slots_seen(world->ragdolls),
                      static_cast<uint32_t>(order.size()),
                      0,
+                     0,
                      0};
     w.Write(header);
     for (uint32_t i = 0; i < header.body_slots; i++) {
@@ -230,6 +241,8 @@ int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *
     }
     header.total = w.used;
     std::memcpy(state, &header, sizeof(header));
+    header.digest = digest_of(w.out, w.used);
+    std::memcpy(state, &header, sizeof(header));
     *size = w.used;
     return MOTECH_OK;
 }
@@ -241,7 +254,8 @@ bool body_fits(MoTechPhysicsWorld &world, const Saved &saved, uint32_t index) {
     if (r.used == 0) {
         return true;
     }
-    if (r.used != 1 || motech_body_validate(&r.desc) != MOTECH_OK || !engine_can_hold(r.desc) ||
+    if (r.used != 1 || r.moving > 1 || motech_body_validate(&r.desc) != MOTECH_OK ||
+        !engine_can_hold(r.desc) ||
         (r.desc.mesh != 0 && find_mesh(world, r.desc.mesh) == nullptr)) {
         return false;
     }
@@ -308,7 +322,24 @@ bool order_fits(const Saved &saved) {
     return have == want;
 }
 
-/** Reads the records of a state and checks them before the world changes. */
+/** What the engine section of a state with fitting records has to hold. */
+EngineContent content_of(const Saved &saved) {
+    EngineContent content;
+    for (uint32_t i = 0; i < saved.bodies.size(); i++) {
+        const BodyRecord &r = saved.bodies[i];
+        if (r.used != 0) {
+            content.bodies.push_back({engine_id(i, r.generation).GetIndexAndSequenceNumber(),
+                                      r.desc.motion == MOTECH_MOTION_FIXED});
+        }
+    }
+    for (uint32_t name : saved.order) {
+        const SavedRagdoll &doll = saved.ragdolls[name >> JOINT_BITS];
+        content.joint_kinds.push_back(doll.joints[name & JOINT_MASK].kind);
+    }
+    return content;
+}
+
+/** Reads the records of a state and checks all of it before the world changes. */
 int read_saved(MoTechPhysicsWorld &world, Reader &r, Saved &out) {
     Header header = {};
     r.Read(header);
@@ -317,6 +348,9 @@ int read_saved(MoTechPhysicsWorld &world, Reader &r, Saved &out) {
     }
     if (header.abi_version != MOTECH_ABI_VERSION) {
         return MOTECH_ERR_VERSION;
+    }
+    if (header.reserved != 0 || header.digest != digest_of(r.in, r.size)) {
+        return MOTECH_ERR_FORMAT;
     }
     if (header.body_slots > world.bodies.size() || header.ragdoll_slots > world.ragdolls.size()) {
         return MOTECH_ERR_FULL;
@@ -340,7 +374,9 @@ int read_saved(MoTechPhysicsWorld &world, Reader &r, Saved &out) {
     for (uint32_t i = 0; fits && i < out.ragdolls.size(); i++) {
         fits = ragdoll_fits(out, i);
     }
-    return fits && order_fits(out) ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    fits = fits && order_fits(out) &&
+           engine_state_fits(world, r.in + r.at, r.size - r.at, content_of(out));
+    return fits ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
 /** The words of a list of records, since a record with floats has more than one form of a value. */

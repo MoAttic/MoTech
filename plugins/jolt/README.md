@@ -30,6 +30,8 @@ It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. 
 
 The engine leaves the friction, bounce, damping, mass, collision mask and motor strength out of its own saved state, so the plugin saves and restores them itself. A saved state holds the engine state and the description of every body and joint. A restore removes what did not exist at that tick and builds again what did, under the same ids and in the same order. A game may go back to a tick before a death, and another machine may take the state into an empty match with the same level meshes.
 
+A restore is all or nothing. A state carries a digest of its bytes, and every record and every field of the engine section is checked before the world changes, so a cut, damaged or altered state is refused and the world keeps its bits. The digest catches damage and is no proof of who made a state.
+
 Meshes are content and are not saved. `mesh_destroy` refuses a mesh that a live body uses. A state that needs a missing mesh is refused before the world changes.
 
 ## Limits

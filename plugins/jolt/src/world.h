@@ -81,6 +81,19 @@ struct RagdollSlot {
     std::vector<JPH::Ref<JPH::TwoBodyConstraint>> constraints; /* the root has none */
 };
 
+/** The pairs of bodies and the contacts that the engine of a world can cache. */
+constexpr uint32_t PAIRS_FLOOR = 2048;
+constexpr uint32_t PAIRS_PER_BODY = 16;
+constexpr uint32_t CONTACTS_FLOOR = 1024;
+constexpr uint32_t CONTACTS_PER_BODY = 8;
+
+constexpr uint32_t pair_limit(uint32_t bodies) {
+    return PAIRS_FLOOR + PAIRS_PER_BODY * bodies;
+}
+constexpr uint32_t contact_limit(uint32_t bodies) {
+    return CONTACTS_FLOOR + CONTACTS_PER_BODY * bodies;
+}
+
 /** One place for a level mesh. */
 struct MeshSlot {
     uint32_t generation = 0;
@@ -198,6 +211,24 @@ void fill_query_calls(MoTechPhysicsApi &api);
 /* ---- state.cpp ---- */
 
 void fill_state_calls(MoTechPhysicsApi &api);
+
+/* ---- engine_state.cpp ---- */
+
+/** A body that the engine section of a state must list. */
+struct EngineBody {
+    uint32_t id; /* as the engine writes it */
+    bool fixed;
+};
+
+/** What the records of a state say its engine section holds. */
+struct EngineContent {
+    std::vector<EngineBody> bodies;    /* in the order of their slots */
+    std::vector<uint32_t> joint_kinds; /* in the order of the solver */
+};
+
+/** True when the engine can read the whole section into this world and succeed. */
+bool engine_state_fits(const MoTechPhysicsWorld &world, const uint8_t *bytes, size_t size,
+                       const EngineContent &content);
 
 } // namespace motech_jolt
 

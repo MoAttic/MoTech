@@ -714,9 +714,11 @@ static void test_extremes(uint64_t rate) {
     g_api->world_destroy(world);
 }
 
-/* The places of a saved world of one ragdoll of two bones, after the header of 32 bytes. */
+/* The places of a saved world of one ragdoll of two bones, after the header of 40 bytes. */
 enum {
-    BODY_AT = 32,
+    TOTAL_AT = 24,
+    DIGEST_AT = 32,
+    BODY_AT = 40,
     BODY_BYTES = 124,
     DOLL_AT = BODY_AT + 2 * BODY_BYTES,
     DOLL_BYTES = 28,
@@ -728,6 +730,17 @@ enum {
     SPOILED_BYTES = 4096
 };
 
+/* Gives an altered state the size and the digest that it claims, as a forger would, so the checks
+ * behind the digest are reached. */
+static void seal(uint8_t *state, size_t size) {
+    const uint64_t total = size;
+    const uint64_t zero = 0;
+    memcpy(state + TOTAL_AT, &total, sizeof(total));
+    memcpy(state + DIGEST_AT, &zero, sizeof(zero));
+    const uint64_t digest = motech_state_mix(MOTECH_STATE_HASH_START, state, size);
+    memcpy(state + DIGEST_AT, &digest, sizeof(digest));
+}
+
 /* A state with one field spoiled is refused before the world changes. */
 static void refuse_spoiled(MoTechPhysicsWorld *world, const uint8_t *state, size_t size, size_t at,
                            const void *bytes, size_t count) {
@@ -736,7 +749,197 @@ static void refuse_spoiled(MoTechPhysicsWorld *world, const uint8_t *state, size
     memcpy(copy, state, size);
     memcpy(copy + at, bytes, count);
     CHECK(g_api->state_restore(world, copy, size) == MOTECH_ERR_FORMAT);
+    seal(copy, size);
+    CHECK(g_api->state_restore(world, copy, size) == MOTECH_ERR_FORMAT);
     CHECK(hash_of(world) == before);
+}
+
+/* The engine section of the world of `test_engine_section`: a floor, a box on it and five bones
+ * with three ball joints and a hinge. */
+enum {
+    HOSTILE_BONES = 5,
+    HOSTILE_BODIES = HOSTILE_BONES + 2,
+    HOSTILE_BYTES = 16384,
+    ENGINE_AT = BODY_AT + HOSTILE_BODIES * BODY_BYTES + DOLL_BYTES +
+        HOSTILE_BONES * (4 + JOINT_BYTES + 4) + (HOSTILE_BONES - 1) * 4,
+    DELTA_AT = ENGINE_AT + 1,
+    GRAVITY_AT = DELTA_AT + 4,
+    COUNT_AT = GRAVITY_AT + 12,
+    FLOOR_AT = COUNT_AT + 4,
+    FIXED_BYTES = 33,
+    MOVING_BYTES = 134,
+    BOX_AT = FLOOR_AT + FIXED_BYTES,
+    PAIRS_AT = BOX_AT + (HOSTILE_BODIES - 1) * MOVING_BYTES,
+    PAIR_AT = PAIRS_AT + 4,
+    MANIFOLDS_AT = PAIR_AT + 8 + 24,
+    MANIFOLD_AT = MANIFOLDS_AT + 4,
+    POINTS_AT = MANIFOLD_AT + 16,
+    HINGE_BYTES = 45,
+    BALL_BYTES = 77,
+    JOINTS_BYTES = 4 + 3 * BALL_BYTES + HINGE_BYTES
+};
+
+static void add_box(MoTechPhysicsWorld *world, uint32_t motion, MoTechVec3 size, MoTechVec3 at) {
+    MoTechBodyDesc box = {.shape = MOTECH_SHAPE_BOX,
+                          .motion = motion,
+                          .size = size,
+                          .position = at,
+                          .rotation = {0, 0, 0, 1},
+                          .mass = motion == MOTECH_MOTION_FREE ? 5.0f : 0.0f,
+                          .friction = 0.5f,
+                          .group = 1,
+                          .mask = 1};
+    MoTechBodyId id = 0;
+    CHECK(g_api->body_create(world, &box, &id) == MOTECH_OK);
+}
+
+/* A refused state leaves the world as it was. */
+static void refused(MoTechPhysicsWorld *world, const uint8_t *state, size_t size, uint64_t before) {
+    CHECK(g_api->state_restore(world, state, size) == MOTECH_ERR_FORMAT);
+    CHECK(hash_of(world) == before);
+}
+
+/* No damaged, cut, stretched or forged engine section changes the world, and the world that
+ * refused them all still plays the same bits as one that never saw them. */
+static void test_engine_section(uint64_t rate) {
+    MoTechPhysicsWorld *world = open_world_at(1, rate);
+    add_box(world, MOTECH_MOTION_FIXED, motech_vec3(5, 0.5f, 5), motech_vec3(0, -0.5f, 0));
+    add_box(world, MOTECH_MOTION_FREE, motech_vec3(0.2f, 0.2f, 0.2f), motech_vec3(2, 0.2f, 0));
+    static MoTechRagdollJoint joints[BONES];
+    make_person(joints, motech_vec3(0, -0.8f, 0), motech_vec3(0, 0, 0));
+    MoTechRagdollDesc desc = {joints, HOSTILE_BONES};
+    MoTechRagdollId doll = 0;
+    CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+    MoTechQuat targets[HOSTILE_BONES];
+    float strengths[HOSTILE_BONES];
+    for (size_t i = 0; i < HOSTILE_BONES; i++) {
+        targets[i] = motech_quat_identity();
+        strengths[i] = 0.5f;
+    }
+    MoTechRagdollDrive drive = {targets, strengths, HOSTILE_BONES, 8.0f, 1.0f, 60.0f};
+    CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
+    for (uint64_t tick = 0; tick < rate / 4; tick++) {
+        CHECK(g_api->step(world) == MOTECH_OK);
+    }
+
+    static uint8_t state[HOSTILE_BYTES];
+    static uint8_t copy[HOSTILE_BYTES];
+    size_t size = 0;
+    CHECK(g_api->state_save(world, state, sizeof(state), &size) == MOTECH_OK);
+    CHECK(size > MANIFOLD_AT + JOINTS_BYTES && size < sizeof(state));
+    const size_t joints_at = size - JOINTS_BYTES;
+    uint32_t bodies = 0;
+    uint32_t pairs = 0;
+    uint32_t manifolds = 0;
+    uint32_t swept = 0;
+    uint32_t links = 0;
+    memcpy(&bodies, state + COUNT_AT, sizeof(bodies));
+    memcpy(&pairs, state + PAIRS_AT, sizeof(pairs));
+    memcpy(&manifolds, state + MANIFOLDS_AT, sizeof(manifolds));
+    memcpy(&swept, state + joints_at - 4, sizeof(swept));
+    memcpy(&links, state + joints_at, sizeof(links));
+    /* the places above match the format */
+    CHECK(bodies == HOSTILE_BODIES && pairs > 0 && manifolds > 0 && swept == 0 &&
+          links == HOSTILE_BONES - 1);
+    const uint64_t before = hash_of(world);
+
+    for (size_t cut = 0; cut < size; cut++) {
+        memcpy(copy, state, size);
+        refused(world, copy, cut, before);
+        if (cut >= BODY_AT) {
+            seal(copy, cut);
+            refused(world, copy, cut, before);
+        }
+    }
+    for (size_t bit = 0; bit < size * 8; bit++) {
+        memcpy(copy, state, size);
+        copy[bit / 8] ^= (uint8_t)(1u << (bit % 8));
+        CHECK(g_api->state_restore(world, copy, size) != MOTECH_OK);
+    }
+    CHECK(hash_of(world) == before);
+    memcpy(copy, state, size);
+    copy[size] = 0;
+    refused(world, copy, size + 1, before);
+    seal(copy, size + 1);
+    refused(world, copy, size + 1, before);
+
+    static const size_t counts[] = {COUNT_AT, PAIRS_AT, MANIFOLDS_AT};
+    const uint32_t endless = UINT32_MAX;
+    for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
+        memcpy(copy, state, size);
+        memcpy(copy + counts[i], &endless, sizeof(endless));
+        seal(copy, size);
+        refused(world, copy, size, before);
+    }
+
+    const float nothing = NAN;
+    const float other = 1.0f;
+    const float backwards = -1.0f;
+    const float flat[4] = {0, 0, 0, 0};
+    const uint8_t two = 2;
+    const uint8_t one = 1;
+    const uint8_t off = 0;
+    const uint16_t many = 5;
+    const uint32_t stray = 0xffffu;
+    const struct {
+        size_t at;
+        const void *bytes;
+        size_t count;
+    } spoils[] = {
+        {ENGINE_AT, &one, 1},
+        {DELTA_AT, &other, sizeof(other)},
+        {GRAVITY_AT, &other, sizeof(other)},
+        {COUNT_AT, &stray, sizeof(stray)},
+        {FLOOR_AT, &stray, sizeof(stray)},
+        {FLOOR_AT + 4, &one, 1},                      /* a fixed body that is awake */
+        {BOX_AT + 4, &two, 1},                        /* no boolean */
+        {BOX_AT + 5, &nothing, sizeof(nothing)},      /* position */
+        {BOX_AT + 17, flat, sizeof(flat)},            /* rotation */
+        {BOX_AT + 33, &nothing, sizeof(nothing)},     /* velocity */
+        {BOX_AT + 93, &backwards, sizeof(backwards)}, /* radius of a resting check */
+        {BOX_AT + MOVING_BYTES - 1, &off, 1},         /* a body that may not rest */
+        {PAIR_AT, &stray, sizeof(stray)},             /* a contact with no body */
+        {MANIFOLD_AT, &stray, sizeof(stray)},         /* a contact of another pair */
+        {POINTS_AT, &many, sizeof(many)},             /* more points than a manifold has */
+        {POINTS_AT + 2, &nothing, sizeof(nothing)},   /* contact normal */
+        {joints_at - 4, &stray, sizeof(stray)},       /* more swept contacts than bytes */
+        {joints_at, &stray, sizeof(stray)},           /* joint count */
+        {joints_at + 4, &stray, sizeof(stray)},       /* joint index */
+        {joints_at + 8, &off, 1},                     /* a joint that is let go */
+        {joints_at + 9, &nothing, sizeof(nothing)},   /* impulse */
+        {joints_at + 45, &stray, sizeof(stray)},      /* motor state of a ball */
+        {size - 12, &stray, sizeof(stray)},           /* motor state of the hinge */
+        {size - 4, &nothing, sizeof(nothing)},        /* target angle */
+    };
+    for (size_t i = 0; i < sizeof(spoils) / sizeof(spoils[0]); i++) {
+        memcpy(copy, state, size);
+        memcpy(copy + spoils[i].at, spoils[i].bytes, spoils[i].count);
+        seal(copy, size);
+        refused(world, copy, size, before);
+    }
+
+    /* every forged bit is either refused without a trace or is a state that can be left again */
+    for (size_t bit = (size_t)ENGINE_AT * 8; bit < size * 8; bit++) {
+        memcpy(copy, state, size);
+        copy[bit / 8] ^= (uint8_t)(1u << (bit % 8));
+        seal(copy, size);
+        const int rc = g_api->state_restore(world, copy, size);
+        if (rc == MOTECH_OK) {
+            CHECK(g_api->state_restore(world, state, size) == MOTECH_OK);
+        } else {
+            CHECK(rc == MOTECH_ERR_FORMAT);
+        }
+        CHECK(hash_of(world) == before);
+    }
+
+    MoTechPhysicsWorld *twin = open_world_at(1, rate);
+    CHECK(g_api->state_restore(twin, state, size) == MOTECH_OK);
+    for (uint64_t tick = 0; tick < rate / 4; tick++) {
+        CHECK(g_api->step(world) == MOTECH_OK && g_api->step(twin) == MOTECH_OK);
+        CHECK(hash_of(world) == hash_of(twin));
+    }
+    g_api->world_destroy(world);
+    g_api->world_destroy(twin);
 }
 
 static void test_spoiled_state(uint64_t rate) {
@@ -833,6 +1036,8 @@ int main(void) {
     test_extremes(984);
     test_spoiled_state(37);
     test_spoiled_state(984);
+    test_engine_section(37);
+    test_engine_section(984);
     motech_jolt_destroy(plugin);
     (void)printf("test_jolt: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

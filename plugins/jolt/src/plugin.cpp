@@ -16,10 +16,6 @@ namespace {
 using namespace motech_jolt;
 
 constexpr JPH::uint SCRATCH_BYTES = 4 * 1024 * 1024;
-constexpr JPH::uint PAIRS_FLOOR = 2048;
-constexpr JPH::uint PAIRS_PER_BODY = 16;
-constexpr JPH::uint CONTACTS_FLOOR = 1024;
-constexpr JPH::uint CONTACTS_PER_BODY = 8;
 constexpr float GRAVITY_MOST = 1.0e6f;
 
 /** The plugins that share the engine setup of the process. */
@@ -116,8 +112,7 @@ MoTechPhysicsWorld::MoTechPhysicsWorld(const MoTechPhysicsConfig &settings)
       scratch(SCRATCH_BYTES), jobs(make_jobs(settings.threads)), bodies(settings.max_bodies),
       ragdolls(settings.max_ragdolls) {
     const JPH::uint count = settings.max_bodies;
-    system.Init(count, 0, PAIRS_FLOOR + PAIRS_PER_BODY * count,
-                CONTACTS_FLOOR + CONTACTS_PER_BODY * count, layers, broad, pairs);
+    system.Init(count, 0, pair_limit(count), contact_limit(count), layers, broad, pairs);
     system.SetGravity(to_jolt(settings.gravity));
     JPH::PhysicsSettings physics = system.GetPhysicsSettings();
     physics.mPointVelocitySleepThreshold = settings.rest_speed;

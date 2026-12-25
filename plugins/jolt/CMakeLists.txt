@@ -50,7 +50,8 @@ FetchContent_Declare(JoltPhysics
   EXCLUDE_FROM_ALL SYSTEM)
 FetchContent_MakeAvailable(JoltPhysics)
 
-add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/ragdoll.cpp src/query.cpp src/state.cpp)
+add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/ragdoll.cpp src/query.cpp src/state.cpp
+                               src/engine_state.cpp)
 target_include_directories(motech_jolt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(motech_jolt PUBLIC motech_physics PRIVATE Jolt)
 if(MSVC)
