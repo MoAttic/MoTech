@@ -281,6 +281,17 @@ static void check_refusals(const Stage *stage) {
     check_open_scene(stage, before);
 }
 
+/** New geometry drops the baked light of the old one, so the baked toggle then lights nothing. */
+static void check_dropped_bake(const Stage *stage) {
+    const MoTechSceneApi *api = stage->api;
+    MoTechConformance *r = stage->report;
+    const MoTechSceneGeometry geometry = {stage->meshes, MESHES};
+    MOTECH_TOY_EXPECT(r, api->set_geometry(api->self, &geometry) == MOTECH_OK);
+    const Probe none = shoot(stage, 0);
+    const Probe baked = shoot(stage, MOTECH_LIGHTING_BAKED);
+    MOTECH_TOY_EXPECT(r, baked.channel[BAKED_CHANNEL] == none.channel[BAKED_CHANNEL]);
+}
+
 int motech_conformance_lighting(MoTechConformance *report, const MoTechSceneApi *api) {
     if (!report) {
         return MOTECH_ERR_INVALID;
@@ -294,6 +305,7 @@ int motech_conformance_lighting(MoTechConformance *report, const MoTechSceneApi 
     set_scene(&stage);
     check_combinations(&stage);
     check_refusals(&stage);
+    check_dropped_bake(&stage);
     clear_scene(&stage);
     return motech_toy_verdict(report);
 }

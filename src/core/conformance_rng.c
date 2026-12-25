@@ -481,6 +481,33 @@ static void check_refused_record(MoTechConformance *r) {
     EXPECT_RNG(r, bytes[0] == SENTINEL_BYTE);
 }
 
+/** The state part of the record brings it back, and refuses nulls and a cut save. */
+static void check_state_part(MoTechConformance *r) {
+    MoTechSharedRandom shared;
+    motech_shared_random_start(&shared, VECTOR_SEED);
+    MoTechStatePart part = {0};
+    EXPECT_RNG(r, motech_shared_random_state_part(nullptr, &part) == MOTECH_ERR_INVALID);
+    EXPECT_RNG(r, motech_shared_random_state_part(&shared, nullptr) == MOTECH_ERR_INVALID);
+    const int made = motech_shared_random_state_part(&shared, &part);
+    EXPECT_RNG(r, made == MOTECH_OK);
+    if (made != MOTECH_OK) {
+        return;
+    }
+    uint8_t saved[MOTECH_SHARED_RANDOM_BYTES] = {0};
+    size_t size = 0;
+    uint64_t start = 0;
+    uint64_t hash = 0;
+    EXPECT_RNG(r, part.save(part.self, saved, sizeof(saved), &size) == MOTECH_OK);
+    EXPECT_RNG(r, size == sizeof(saved) && part.hash(part.self, &start) == MOTECH_OK);
+    (void)motech_rng_next_u32(motech_shared_random_authority(&shared));
+    EXPECT_RNG(r, part.hash(part.self, &hash) == MOTECH_OK && hash != start);
+    EXPECT_RNG(r, part.restore(part.self, saved, size - 1) == MOTECH_ERR_FORMAT);
+    EXPECT_RNG(r, shared.authority.state != STARTED_AUTHORITY_STATE);
+    EXPECT_RNG(r, part.restore(part.self, saved, size) == MOTECH_OK);
+    EXPECT_RNG(r, part.hash(part.self, &hash) == MOTECH_OK && hash == start);
+    EXPECT_RNG(r, shared.authority.state == STARTED_AUTHORITY_STATE);
+}
+
 /** Every number a replayed run of the simulation draws. */
 typedef struct Trace {
     uint32_t keyed[ROLLBACK_STEPS];
@@ -539,6 +566,7 @@ int motech_conformance_shared_random(MoTechConformance *r) {
     check_keyed(r);
     check_authority(r);
     check_refused_record(r);
+    check_state_part(r);
     check_rollback(r);
     return motech_toy_verdict(r);
 }

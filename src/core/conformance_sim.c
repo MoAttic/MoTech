@@ -131,6 +131,19 @@ static bool record_is(const MoTechSimOps *ops, const uint8_t *want) {
            memcmp(now, want, sizeof(now)) == 0;
 }
 
+/** A moved state loads and saves back with the same bytes. The saved state is loaded again. */
+static void check_round_trip(const SimRun *run, uint32_t id, const uint8_t *moved) {
+    const MoTechSimOps *ops = run->ops;
+    MoTechConformance *r = run->report;
+    const MoTechParticipantId who = (MoTechParticipantId)id;
+    uint8_t back[MOTECH_SIM_PARTICIPANT_STATE_MAX_BYTES] = {0};
+    MOTECH_TOY_EXPECT(r, ops->participant_load(ops->self, who, moved) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, ops->participant_save(ops->self, who, back) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(r, memcmp(back, moved, ops->participant_state_bytes) == 0);
+    const uint8_t *saved = run->states + (size_t)id * ops->participant_state_bytes;
+    MOTECH_TOY_EXPECT(r, ops->participant_load(ops->self, who, saved) == MOTECH_OK);
+}
+
 /** The move step gives equal states twice and never moves the shared record. */
 static void check_moves(const SimRun *run) {
     const MoTechSimOps *ops = run->ops;
@@ -153,6 +166,7 @@ static void check_moves(const SimRun *run) {
         MOTECH_TOY_EXPECT(r, move_pass(run, id, first) == MOTECH_OK);
         MOTECH_TOY_EXPECT(r, move_pass(run, id, second) == MOTECH_OK);
         MOTECH_TOY_EXPECT(r, memcmp(first, second, ops->participant_state_bytes) == 0);
+        check_round_trip(run, id, first);
     }
     MOTECH_TOY_EXPECT(r, !shared || record_is(ops, before));
 }

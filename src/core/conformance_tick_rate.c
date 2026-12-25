@@ -17,9 +17,12 @@ enum {
     FAST_TICKS = 1000,
     DOUBLE_TICKS = 128,
     BASE_TICKS = 64,
+    SLOW_TICKS = 37,
+    UNEVEN_TICKS = 984,
     RATE_TEXT_BYTES = 48,
     DRIFT_SHIFT_STEP = 10,
-    DRIFT_SHIFT_MAX = 40
+    DRIFT_SHIFT_MAX = 40,
+    SLOW_SHIFT_MAX = 30 /* a later tick of a slow rate starts past the 64 bit clock */
 };
 
 static constexpr uint32_t ABI_MAJOR_SHIFT = 16;
@@ -29,6 +32,9 @@ static const MoTechTickRate DOUBLED_RATE = {DOUBLE_TICKS, 2 * MOTECH_NS_PER_SECO
 static const MoTechTickRate NTSC_RATE = {NTSC_TICKS, NTSC_SECONDS * MOTECH_NS_PER_SECOND};
 static const MoTechTickRate PAL_RATE = {PAL_TICKS, MOTECH_NS_PER_SECOND};
 static const MoTechTickRate FAST_RATE = {FAST_TICKS, MOTECH_NS_PER_SECOND};
+/* Rates whose step is no whole number of nanoseconds, far below and far above the usual ones. */
+static const MoTechTickRate SLOW_RATE = {SLOW_TICKS, MOTECH_NS_PER_SECOND};
+static const MoTechTickRate UNEVEN_RATE = {UNEVEN_TICKS, MOTECH_NS_PER_SECOND};
 
 static const MoTechTickRate BAD_RATES[] = {
     {0, MOTECH_NS_PER_SECOND},
@@ -51,6 +57,11 @@ static void check_bounds(MoTechConformance *r) {
     MOTECH_TOY_EXPECT(r, motech_tick_rate_equal(BASE_RATE, DOUBLED_RATE));
     MOTECH_TOY_EXPECT(r, !motech_tick_rate_equal(BASE_RATE, PAL_RATE));
     MOTECH_TOY_EXPECT(r, motech_tick_rate_hz(FAST_RATE) == (double)FAST_TICKS);
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_valid(SLOW_RATE));
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_valid(UNEVEN_RATE));
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_hz(SLOW_RATE) == (double)SLOW_TICKS);
+    MOTECH_TOY_EXPECT(r, motech_tick_rate_hz(UNEVEN_RATE) == (double)UNEVEN_TICKS);
+    MOTECH_TOY_EXPECT(r, !motech_tick_rate_equal(SLOW_RATE, UNEVEN_RATE));
 }
 
 /** The start of one tick is exact, rounded up, and looks up the same tick. */
@@ -71,6 +82,11 @@ static void check_drift(MoTechConformance *r) {
         check_tick_time(r, NTSC_RATE, tick);
         check_tick_time(r, NTSC_RATE, tick - 1);
         check_tick_time(r, FAST_RATE, tick + 1);
+    }
+    for (uint32_t shift = 0; shift <= SLOW_SHIFT_MAX; shift += DRIFT_SHIFT_STEP) {
+        uint64_t tick = UINT64_C(1) << shift;
+        check_tick_time(r, SLOW_RATE, tick);
+        check_tick_time(r, UNEVEN_RATE, tick + 1);
     }
 }
 
@@ -100,6 +116,18 @@ static bool engine_reports(MoTechEngine *engine, MoTechTickRate rate) {
            seen.period_ns == rate.period_ns && off == 0.0;
 }
 
+/** Changes a live engine to a slow rate by call and to an uneven one by cvar. */
+static void check_odd_rates(MoTechConformance *r, MoTechEngine *engine) {
+    MoTechCvarRegistry *cvars = motech_engine_cvars(engine);
+    MOTECH_TOY_EXPECT(r, motech_engine_set_tick_rate(engine, SLOW_RATE) == MOTECH_OK);
+    motech_toy_settle(r, engine);
+    MOTECH_TOY_EXPECT(r, engine_reports(engine, SLOW_RATE));
+    MOTECH_TOY_EXPECT(r, motech_cvar_set(cvars, MOTECH_CVAR_ENGINE_TICK_RATE, "984/1000000000") ==
+                             MOTECH_OK);
+    motech_toy_settle(r, engine);
+    MOTECH_TOY_EXPECT(r, engine_reports(engine, UNEVEN_RATE));
+}
+
 /** Changes the rate of a live engine by call and by cvar, then puts it back. Each change waits for
  * the next tick. */
 static void check_engine(MoTechConformance *r, MoTechEngine *engine) {
@@ -118,6 +146,7 @@ static void check_engine(MoTechConformance *r, MoTechEngine *engine) {
     MOTECH_TOY_EXPECT(r, engine_reports(engine, PAL_RATE));
     MOTECH_TOY_EXPECT(r, motech_cvar_set(cvars, MOTECH_CVAR_ENGINE_TICK_RATE, "50") != MOTECH_OK);
     MOTECH_TOY_EXPECT(r, engine_reports(engine, PAL_RATE));
+    check_odd_rates(r, engine);
     MOTECH_TOY_EXPECT(r, motech_engine_set_tick_rate(engine, before) == MOTECH_OK);
     motech_toy_settle(r, engine);
     MOTECH_TOY_EXPECT(r, engine_reports(engine, before));

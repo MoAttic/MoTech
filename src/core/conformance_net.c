@@ -1,5 +1,6 @@
 #include "motech/conformance.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -105,6 +106,9 @@ static void check_idle_refusals(MoTechConformance *r, const MoTechNetApi *api) {
                       MOTECH_ERR_NOT_FOUND);
     EXPECT_NET(r, api->disconnect(api->self, UNKNOWN_PEER, 0) == MOTECH_ERR_NOT_FOUND);
     EXPECT_NET(r, api->peer_stats(api->self, UNKNOWN_PEER, &stats) == MOTECH_ERR_NOT_FOUND);
+    /* 0 is the invalid peer id */
+    EXPECT_NET(r, api->send(api->self, 0, MOTECH_NET_RELIABLE, large, 1) == MOTECH_ERR_NOT_FOUND);
+    EXPECT_NET(r, api->disconnect(api->self, 0, 0) == MOTECH_ERR_NOT_FOUND);
     MoTechNetAddress lan = {.family = MOTECH_NET_FAMILY_LAN, .port = CHECK_PORT};
     EXPECT_NET(r,
                api->send_unconnected(api->self, &lan, large, sizeof(large)) == MOTECH_ERR_INVALID);
@@ -322,6 +326,9 @@ static void check_peer_stats(LinkRun *run) {
     EXPECT_NET(r, peer.bytes_sent > 0u && peer.bytes_received > 0u);
     EXPECT_NET(r, peer.packet_loss >= 0.0f && peer.packet_loss <= 1.0f);
     EXPECT_NET(r, peer.rtt_ms >= 0.0f && peer.jitter_ms >= 0.0f);
+    EXPECT_NET(r, isfinite(peer.rtt_ms) && isfinite(peer.jitter_ms));
+    MoTechNetPeerStats cut = {0};
+    EXPECT_NET(r, api->peer_stats(api->self, run->client.peer, &cut) != MOTECH_OK);
     EXPECT_NET(r, peer.last_receive_ns > 0u && peer.last_receive_ns <= api->clock_ns(api->self));
     MoTechNetStats stats = {.table = MOTECH_TABLE_HEADER(MoTechNetStats)};
     EXPECT_NET(r, api->stats(api->self, &stats) == MOTECH_OK);

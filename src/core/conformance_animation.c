@@ -132,6 +132,70 @@ static void check_sample(const Stage *s) {
     EXPECT_ANIMATION(s->report, same_bits(mid, again));
 }
 
+/** A time that is no number or lies outside the clip, and a skeleton that is no number. */
+static void check_bad_numbers(const Stage *s) {
+    const MoTechAnimationApi *api = s->api;
+    const float times[] = {NAN, INFINITY, -INFINITY, -1.0f};
+    MoTechTransform pose[JOINTS];
+    memcpy(pose, s->rest, sizeof(pose));
+    for (size_t i = 0; i < sizeof(times) / sizeof(times[0]); i++) {
+        EXPECT_ANIMATION(s->report, api->sample(api->self, s->clip, times[i], pose, JOINTS) ==
+                                        MOTECH_ERR_INVALID);
+    }
+    EXPECT_ANIMATION(s->report, same_bits(pose, s->rest));
+
+    MoTechSkeletonJoint joint = {NAMES[ROOT], -1, s->rest[ROOT]};
+    joint.rest.position.y = NAN;
+    const MoTechSkeletonDesc desc = {&joint, 1};
+    MoTechSkeletonId none = 0;
+    EXPECT_ANIMATION(s->report,
+                     api->skeleton_create(api->self, &desc, &none) == MOTECH_ERR_INVALID && !none);
+    const MoTechClipTrack still[JOINTS] = {0};
+    const MoTechClipDesc endless = {s->skeleton, NAN, still, JOINTS};
+    MoTechClipId clip = 0;
+    EXPECT_ANIMATION(s->report,
+                     api->clip_create(api->self, &endless, &clip) == MOTECH_ERR_INVALID && !clip);
+}
+
+/** A blend refuses weights and poses that are no number and a foreign joint count or skeleton. */
+static void check_bad_blends(const Stage *s) {
+    const MoTechAnimationApi *api = s->api;
+    MoTechTransform poisoned[JOINTS];
+    memcpy(poisoned, s->rest, sizeof(poisoned));
+    poisoned[ARM].position.x = NAN;
+    const float mask[JOINTS] = {1, 1, 1, 1, NAN};
+    const MoTechBlendLayer bad[] = {{s->rest, nullptr, NAN, 0},
+                                    {s->rest, nullptr, INFINITY, 0},
+                                    {s->rest, mask, 1.0f, 0},
+                                    {poisoned, nullptr, 1.0f, 0}};
+    MoTechTransform out[JOINTS];
+    memcpy(out, s->rest, sizeof(out));
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        EXPECT_ANIMATION(s->report, api->blend(api->self, s->skeleton, &bad[i], 1, out, JOINTS) ==
+                                        MOTECH_ERR_INVALID);
+    }
+    const MoTechBlendLayer good = {s->rest, nullptr, 1.0f, 0};
+    EXPECT_ANIMATION(s->report, api->blend(api->self, s->skeleton, &good, 1, out, WRONG_COUNT) ==
+                                    MOTECH_ERR_INVALID);
+    EXPECT_ANIMATION(s->report,
+                     api->blend(api->self, UNKNOWN, &good, 1, out, JOINTS) == MOTECH_ERR_NOT_FOUND);
+    EXPECT_ANIMATION(s->report, same_bits(out, s->rest));
+}
+
+/** Matrices refuse a pose that is no number and a foreign joint count, and write nothing. */
+static void check_bad_matrices(const Stage *s) {
+    const MoTechAnimationApi *api = s->api;
+    MoTechTransform pose[JOINTS];
+    memcpy(pose, s->rest, sizeof(pose));
+    float m[JOINTS][MOTECH_MATRIX_FLOATS] = {0};
+    EXPECT_ANIMATION(s->report, api->model_matrices(api->self, s->skeleton, pose, m, WRONG_COUNT) ==
+                                    MOTECH_ERR_INVALID);
+    pose[ARM].rotation.w = NAN;
+    EXPECT_ANIMATION(s->report, api->model_matrices(api->self, s->skeleton, pose, m, JOINTS) ==
+                                    MOTECH_ERR_INVALID);
+    EXPECT_ANIMATION(s->report, m[0][0] == 0.0f && m[ARM][PLACE_X] == 0.0f);
+}
+
 /** Mixes two poses, masks one joint out and adds a pose on top. */
 static void check_blend(const Stage *s) {
     const MoTechAnimationApi *api = s->api;
@@ -218,9 +282,19 @@ static void check_ik(const Stage *s) {
     aim.weight = 2.0f;
     EXPECT_ANIMATION(s->report,
                      api->aim_ik(api->self, s->skeleton, &aim, pose, JOINTS) == MOTECH_ERR_INVALID);
+    aim.weight = NAN;
+    EXPECT_ANIMATION(s->report,
+                     api->aim_ik(api->self, s->skeleton, &aim, pose, JOINTS) == MOTECH_ERR_INVALID);
+    leg.middle = SHIN;
+    leg.weight = NAN;
+    EXPECT_ANIMATION(s->report, api->two_bone_ik(api->self, s->skeleton, &leg, pose, JOINTS) ==
+                                    MOTECH_ERR_INVALID);
 }
 
 int motech_conformance_animation(MoTechConformance *r, const MoTechAnimationApi *api) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     int rc = motech_animation_api_check(api);
     EXPECT_ANIMATION(r, rc == MOTECH_OK);
     if (rc != MOTECH_OK) {
@@ -234,10 +308,13 @@ int motech_conformance_animation(MoTechConformance *r, const MoTechAnimationApi 
     make_clip(&s);
     if (s.clip != 0) {
         check_sample(&s);
+        check_bad_numbers(&s);
         EXPECT_ANIMATION(r, api->skeleton_destroy(api->self, s.skeleton) == MOTECH_ERR_READONLY);
     }
     check_blend(&s);
+    check_bad_blends(&s);
     check_matrices(&s);
+    check_bad_matrices(&s);
     if ((api->capabilities & MOTECH_ANIMATION_CAP_IK) != 0) {
         check_ik(&s);
     }

@@ -11,7 +11,9 @@
  * A plugin with a saved state MUST replay a death to the same hash.
  */
 
-constexpr uint64_t RATE = 64; /* steps per second, a power of two keeps the sums exact */
+constexpr uint64_t RATE = 64;      /* steps per second, a power of two keeps the sums exact */
+constexpr uint64_t SLOW_RATE = 37; /* a flight also runs at rates with an inexact step */
+constexpr uint64_t UNEVEN_RATE = 984;
 constexpr size_t STATE_BYTES = 1048576;
 constexpr float MASS = 2.0f;
 constexpr float RADIUS = 0.5f;
@@ -54,6 +56,7 @@ typedef struct Bench {
     MoTechConformance *report;
     const MoTechPhysicsApi *api;
     MoTechPhysicsWorld *world;
+    uint64_t rate; /* steps per second of the next world */
 } Bench;
 
 /** True when two numbers are closer than eps. */
@@ -81,6 +84,7 @@ static MoTechPhysicsConfig bench_config(const MoTechPhysicsApi *api, float gravi
 /** Opens a world, or reports the failure and returns false. */
 static bool bench_open(Bench *b, float gravity) {
     MoTechPhysicsConfig config = bench_config(b->api, gravity);
+    config.tick_rate.ticks = b->rate;
     b->world = nullptr;
     int rc = b->api->world_create(b->api->self, &config, &b->world);
     EXPECT_PHYSICS(b->report, rc == MOTECH_OK && b->world != nullptr);
@@ -131,6 +135,59 @@ static void check_refusals(const Bench *b) {
     MoTechBodyState state;
     EXPECT_PHYSICS(b->report,
                    id == 0 && api->body_state(b->world, id, &state) == MOTECH_ERR_NOT_FOUND);
+}
+
+/** A gravity, body, matter or push that is no number is refused and leaves nothing behind. */
+static void check_bad_numbers(const Bench *b) {
+    const MoTechPhysicsApi *api = b->api;
+    MoTechPhysicsConfig config = bench_config(api, NAN);
+    MoTechPhysicsWorld *none = nullptr;
+    EXPECT_PHYSICS(b->report,
+                   api->world_create(api->self, &config, &none) == MOTECH_ERR_INVALID && !none);
+    const MoTechBodyDesc good = ball(MOTECH_MOTION_FREE, motech_vec3(0, 0, 0), RADIUS);
+    enum { BAD_PLACE, BAD_SPEED, BAD_TURN, BAD_MASS, BAD_BODIES };
+    MoTechBodyDesc bad[BAD_BODIES] = {good, good, good, good};
+    bad[BAD_PLACE].position.x = NAN;
+    bad[BAD_SPEED].velocity.y = INFINITY;
+    bad[BAD_TURN].rotation.w = NAN;
+    bad[BAD_MASS].mass = NAN;
+    MoTechBodyId id = 0;
+    for (size_t i = 0; i < BAD_BODIES; i++) {
+        EXPECT_PHYSICS(b->report, api->body_create(b->world, &bad[i], &id) == MOTECH_ERR_INVALID);
+    }
+    MoTechOverlap over = {0};
+    EXPECT_PHYSICS(b->report, api->overlap(b->world, &bad[BAD_PLACE], &over) == MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report, id == 0);
+
+    EXPECT_PHYSICS(b->report, api->body_create(b->world, &good, &id) == MOTECH_OK);
+    const MoTechBodyMatter matter = {.mass = NAN};
+    EXPECT_PHYSICS(b->report, api->body_set_matter(b->world, id, &matter) == MOTECH_ERR_INVALID);
+    const MoTechRay ray = {{-RAY_START, 0, 0}, {1, 0, 0}, FAR_AWAY, 1};
+    MoTechRay lost = ray;
+    lost.origin.x = NAN;
+    MoTechRayHit hit = {0};
+    EXPECT_PHYSICS(b->report, motech_physics_hit_impulse(api, b->world, &ray, NAN, &hit) ==
+                                  MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report, motech_physics_hit_impulse(api, b->world, &lost, PUSH, &hit) ==
+                                  MOTECH_ERR_INVALID);
+    MoTechBodyState state = {0};
+    EXPECT_PHYSICS(b->report, api->body_state(b->world, id, &state) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, state.velocity.x == 0.0f);
+}
+
+/** A flight covers the way of the rate that its world was made with. */
+static void check_rate(const Bench *b) {
+    const MoTechPhysicsApi *api = b->api;
+    const MoTechBodyDesc desc = ball(MOTECH_MOTION_FREE, motech_vec3(0, 0, 0), RADIUS);
+    MoTechBodyId id = 0;
+    EXPECT_PHYSICS(b->report, api->body_create(b->world, &desc, &id) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report,
+                   api->body_impulse(b->world, id, motech_vec3(PUSH, 0, 0), nullptr) == MOTECH_OK);
+    bench_run(b, FLIGHT_STEPS);
+    MoTechBodyState state = {0};
+    EXPECT_PHYSICS(b->report, api->body_state(b->world, id, &state) == MOTECH_OK);
+    const float way = PUSH / MASS * (float)FLIGHT_STEPS / (float)b->rate;
+    EXPECT_PHYSICS(b->report, near(state.position.x, way, CLOSE));
 }
 
 /** Impulse over mass, equal bodies, the limit of a push, and a body that is gone. */
@@ -238,6 +295,10 @@ static void check_ragdoll(const Bench *b) {
     joints[1].body.velocity = motech_vec3(2.0f * MOTECH_RAGDOLL_ENTRY_SPEED, 0, 0);
     EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &rag) == MOTECH_ERR_INVALID);
     joints[1].body.velocity = motech_vec3(0, 0, 0);
+    joints[2].body.position.y = NAN;
+    EXPECT_PHYSICS(b->report,
+                   api->ragdoll_create(b->world, &desc, &rag) == MOTECH_ERR_INVALID && rag == 0);
+    joints[2].body.position.y = 2.0f * BONE_GAP;
     EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &rag) == MOTECH_OK && rag != 0);
     MoTechBodyId head = 0;
     EXPECT_PHYSICS(b->report, api->ragdoll_bone(b->world, rag, joints[2].bone, &head) == MOTECH_OK);
@@ -377,6 +438,13 @@ static void check_mesh(const Bench *b) {
     MoTechMeshId id = 0;
     EXPECT_PHYSICS(b->report, api->mesh_create(b->world, &mesh, &id) == MOTECH_ERR_INVALID);
     mesh.indices = indices;
+    static const MoTechVec3 broken[] = {{-FLOOR_HALF, 0, -FLOOR_HALF},
+                                        {FLOOR_HALF, NAN, -FLOOR_HALF},
+                                        {FLOOR_HALF, 0, FLOOR_HALF},
+                                        {-FLOOR_HALF, 0, FLOOR_HALF}};
+    mesh.vertices = broken;
+    EXPECT_PHYSICS(b->report, api->mesh_create(b->world, &mesh, &id) == MOTECH_ERR_INVALID);
+    mesh.vertices = corners;
     EXPECT_PHYSICS(b->report, api->mesh_create(b->world, &mesh, &id) == MOTECH_OK && id != 0);
     MoTechBodyDesc desc = ball(MOTECH_MOTION_FIXED, motech_vec3(0, 0, 0), 0.0f);
     desc.shape = MOTECH_SHAPE_MESH;
@@ -415,6 +483,9 @@ static void check_drive(const Bench *b) {
     MoTechRagdollDrive drive = {targets, strengths, BONES, 0.0f, 1.0f, DRIVE_TORQUE};
     EXPECT_PHYSICS(b->report, api->ragdoll_drive(b->world, rag, &drive) == MOTECH_ERR_INVALID);
     drive.hertz = DRIVE_HERTZ;
+    strengths[1] = NAN;
+    EXPECT_PHYSICS(b->report, api->ragdoll_drive(b->world, rag, &drive) == MOTECH_ERR_INVALID);
+    strengths[1] = 1.0f;
     EXPECT_PHYSICS(b->report, api->ragdoll_drive(b->world, rag, &drive) == MOTECH_OK);
     bench_run(b, DRIVE_STEPS);
     MoTechPose pose[BONES] = {0};
@@ -436,13 +507,21 @@ static void in_world(Bench *b, float gravity, void (*part)(const Bench *b)) {
 }
 
 int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
     int rc = motech_physics_api_check(api);
     EXPECT_PHYSICS(r, rc == MOTECH_OK);
     if (rc != MOTECH_OK) {
         return motech_toy_verdict(r);
     }
-    Bench b = {.report = r, .api = api};
+    Bench b = {.report = r, .api = api, .rate = SLOW_RATE};
+    in_world(&b, 0.0f, check_rate);
+    b.rate = UNEVEN_RATE;
+    in_world(&b, 0.0f, check_rate);
+    b.rate = RATE;
     in_world(&b, 0.0f, check_refusals);
+    in_world(&b, 0.0f, check_bad_numbers);
     in_world(&b, 0.0f, check_flight);
     in_world(&b, 0.0f, check_level);
     in_world(&b, 0.0f, check_ragdoll);
