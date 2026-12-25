@@ -404,7 +404,7 @@ static int shooting_step(void *self, const MoTechSimInput *input) {
 }
 
 /* The rewind reaches the cap in time or the depth of the pose ring, whichever is shorter. */
-static void test_rewind_window_follows_tick_rate(uint64_t hz, uint64_t oldest_age) {
+static void test_rewind_window_follows_tick_rate(uint64_t hz, uint64_t scale, uint64_t oldest_age) {
     constexpr uint64_t ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS + 8;
     Shooter shooter = {0};
     motech_shared_random_start(&shooter.toy.shared, 1);
@@ -418,7 +418,8 @@ static void test_rewind_window_follows_tick_rate(uint64_t hz, uint64_t oldest_ag
                         .shift = pose_shift,
                         .restore = pose_restore};
     MoTechRollbackConfig config = toy_config(&ops, MOTECH_SIM_TIER_PREDICT, 1);
-    config.tick_rate = (MoTechTickRate){hz, MOTECH_NS_PER_SECOND};
+    /* The same rate in larger terms must not overflow the window math. */
+    config.tick_rate = (MoTechTickRate){hz * scale, MOTECH_NS_PER_SECOND * scale};
     config.lag = &lag;
     config.lag_ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS;
     config.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_USUAL_US;
@@ -435,16 +436,250 @@ static void test_rewind_window_follows_tick_rate(uint64_t hz, uint64_t oldest_ag
     motech_rollback_destroy(shooter.ring);
 }
 
+/* Refuses one hostile config and writes no ring. */
+static void expect_refused(const MoTechRollbackConfig *config, int status) {
+    MoTechRollback *ring = nullptr;
+    CHECK_EQ(motech_rollback_create(config, &ring), status);
+    CHECK(ring == nullptr);
+}
+
+static void test_hostile_configs(void) {
+    Toy toy = {0};
+    MoTechSimOps ops = toy_ops(&toy);
+    MoTechRollbackConfig good = toy_config(&ops, MOTECH_SIM_TIER_ROLLBACK, 1);
+    MoTechRollback *ring = nullptr;
+    CHECK_EQ(motech_rollback_create(nullptr, &ring), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_create(&good, nullptr), MOTECH_ERR_INVALID);
+
+    const uint32_t histories[] = {0, 1, MOTECH_ROLLBACK_HISTORY_MAX_TICKS + 1u, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(histories) / sizeof(histories[0]); i++) {
+        MoTechRollbackConfig config = good;
+        config.history_ticks = histories[i];
+        expect_refused(&config, MOTECH_ERR_INVALID);
+    }
+    const uint32_t resims[] = {0, TOY_HISTORY, MOTECH_ROLLBACK_RESIM_MAX_TICKS + 1u, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(resims) / sizeof(resims[0]); i++) {
+        MoTechRollbackConfig config = good;
+        config.resim_ticks = resims[i];
+        expect_refused(&config, MOTECH_ERR_INVALID);
+    }
+    const MoTechTickRate rates[] = {
+        {0, MOTECH_NS_PER_SECOND},
+        {37, 0},
+        {1001, MOTECH_NS_PER_SECOND},
+        {MOTECH_TICK_RATE_MAX_TICKS + 1u, MOTECH_TICK_RATE_MAX_PERIOD_NS},
+        {984, MOTECH_TICK_RATE_MAX_PERIOD_NS + 1u},
+        {UINT64_MAX, UINT64_MAX}};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        MoTechRollbackConfig config = good;
+        config.tick_rate = rates[i];
+        expect_refused(&config, MOTECH_ERR_INVALID);
+    }
+    MoTechRollbackConfig config = good;
+    config.authority = 2;
+    expect_refused(&config, MOTECH_ERR_INVALID);
+    config = good;
+    config.reserved = 1;
+    expect_refused(&config, MOTECH_ERR_INVALID);
+    config = good;
+    config.lag_cap_us = 1; /* a cap without lag compensation */
+    expect_refused(&config, MOTECH_ERR_INVALID);
+    config = good;
+    config.sim = nullptr;
+    expect_refused(&config, MOTECH_ERR_INVALID);
+    config = good;
+    config.table.struct_size = 0;
+    expect_refused(&config, MOTECH_ERR_CONTRACT);
+
+    MoTechLagOps lag = {.table = MOTECH_TABLE_HEADER(MoTechLagOps),
+                        .self = &toy,
+                        .pose_bytes = sizeof(toy.pos[0]),
+                        .capture = pose_capture,
+                        .shift = pose_shift,
+                        .restore = pose_restore};
+    MoTechRollbackConfig lagged = toy_config(&ops, MOTECH_SIM_TIER_PREDICT, 1);
+    lagged.lag = &lag;
+    lagged.lag_ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS + 1u;
+    lagged.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_USUAL_US;
+    expect_refused(&lagged, MOTECH_ERR_INVALID);
+    lagged.lag_ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS;
+    lagged.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_MAX_US + 1u;
+    expect_refused(&lagged, MOTECH_ERR_INVALID);
+    lagged.lag_cap_us = UINT32_MAX;
+    expect_refused(&lagged, MOTECH_ERR_INVALID);
+}
+
+static void test_null_ring(void) {
+    MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX] = {0};
+    MoTechCorrection correction = {0};
+    MoTechRollbackStats stats = {.table = MOTECH_TABLE_HEADER(MoTechRollbackStats)};
+    MoTechTickTime view = {0};
+    uint64_t a = 0;
+    uint64_t b = 0;
+    int32_t pos = 0;
+    CHECK_EQ(motech_rollback_reset(nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_set_participants(nullptr, 1, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(store(nullptr, 0, 0, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_advance(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_tick(nullptr), 0u);
+    CHECK_EQ(motech_rollback_confirmed_tick(nullptr, &a), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_commands(nullptr, 0, cmds, &a, &b), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_reconcile(nullptr, 0, 0, &pos, sizeof(pos)), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_correction(nullptr, 0, 0.0f, &correction), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_hash(nullptr, 0, &a), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_stats(nullptr, &stats), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_rewind(nullptr, 0, &view, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_restore(nullptr), MOTECH_ERR_INVALID);
+}
+
+/* Ticks, sizes, ids and alphas far out of range on a running ring. */
+static void test_hostile_calls(void) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_PREDICT, 0, 1);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(store(ring, 0, UINT64_MAX, 1), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_rollback_store(ring, 0, 1, nullptr), MOTECH_ERR_INVALID);
+    MoTechMoveCmd other = {.tick = 2};
+    CHECK_EQ(motech_rollback_store(ring, 0, 1, &other), MOTECH_ERR_INVALID);
+
+    MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX] = {0};
+    uint64_t received = 0;
+    uint64_t repeated = 0;
+    CHECK_EQ(motech_rollback_commands(ring, UINT64_MAX, cmds, &received, &repeated),
+             MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_rollback_commands(ring, 0, nullptr, &received, &repeated), MOTECH_ERR_INVALID);
+
+    int32_t pos = 0;
+    CHECK_EQ(reconcile(ring, UINT64_MAX, 0), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_rollback_reconcile(ring, 0, 0, &pos, 0), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_rollback_reconcile(ring, 0, 0, &pos, SIZE_MAX), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_rollback_reconcile(ring, 0, 0, nullptr, sizeof(pos)), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_reconcile(ring, 1, 0, &pos, sizeof(pos)), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_reconcile(ring, MOTECH_PARTICIPANT_MAX, 0, &pos, sizeof(pos)),
+             MOTECH_ERR_INVALID);
+
+    MoTechCorrection correction = {0};
+    const float alphas[] = {-0.5f, INFINITY, -INFINITY, NAN};
+    for (size_t i = 0; i < sizeof(alphas) / sizeof(alphas[0]); i++) {
+        CHECK_EQ(motech_rollback_correction(ring, 0, alphas[i], &correction), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_rollback_correction(ring, MOTECH_PARTICIPANT_MAX, 0.0f, &correction),
+             MOTECH_ERR_INVALID);
+
+    MoTechRollbackStats stats = {.table = MOTECH_TABLE_HEADER(MoTechRollbackStats)};
+    stats.table.struct_size = 0;
+    CHECK_EQ(motech_rollback_stats(ring, &stats), MOTECH_ERR_CONTRACT);
+    MoTechTickTime view = {0};
+    CHECK_EQ(motech_rollback_rewind(ring, 0, &view, &view), MOTECH_ERR_UNSUPPORTED);
+    CHECK_EQ(motech_rollback_restore(ring), MOTECH_ERR_INVALID);
+    motech_rollback_destroy(ring);
+}
+
+/* A blend of 0 snaps at once and the longest blend barely fades in three ticks. */
+static void test_blend_extremes(uint64_t hz) {
+    const uint32_t blends[] = {0, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(blends) / sizeof(blends[0]); i++) {
+        Toy toy = {0};
+        motech_shared_random_start(&toy.shared, 1);
+        MoTechSimOps ops = toy_ops(&toy);
+        MoTechRollbackConfig config = toy_config(&ops, MOTECH_SIM_TIER_PREDICT, 0);
+        config.tick_rate = (MoTechTickRate){hz, MOTECH_NS_PER_SECOND};
+        config.blend_us = blends[i];
+        MoTechRollback *ring = nullptr;
+        CHECK_EQ(motech_rollback_create(&config, &ring), MOTECH_OK);
+        CHECK_EQ(motech_rollback_reset(ring, 0), MOTECH_OK);
+        CHECK_EQ(motech_rollback_set_participants(ring, 1, 1), MOTECH_OK);
+        CHECK_EQ(motech_rollback_advance(ring), 1);
+        CHECK_EQ(reconcile(ring, 0, 4), 1);
+        for (int tick = 0; tick < 3; tick++) {
+            CHECK_EQ(motech_rollback_advance(ring), 1);
+        }
+        MoTechCorrection correction = {0};
+        int rc = motech_rollback_correction(ring, 0, 1.0f, &correction);
+        CHECK_EQ(rc, blends[i] == 0 ? MOTECH_ERR_NOT_FOUND : MOTECH_OK);
+        if (rc == MOTECH_OK) {
+            CHECK_NEAR(correction.weight, 1.0 - 4.0 / (double)hz / ((double)blends[i] / 1e6), 1e-5);
+        }
+        motech_rollback_destroy(ring);
+    }
+}
+
+/* A title that offers hostile views before a view from the far future. */
+typedef struct Cheater {
+    Toy toy; /* first, so the toy callbacks take the same self */
+    MoTechRollback *ring;
+} Cheater;
+
+static int cheating_step(void *self, const MoTechSimInput *input) {
+    Cheater *cheater = self;
+    MoTechRollback *ring = cheater->ring;
+    MoTechTickTime used = {0};
+    const MoTechTickTime bad[] = {
+        {.fraction = MOTECH_TICK_FRACTIONS}, {.fraction = UINT32_MAX}, {.reserved = 1}};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK_EQ(motech_rollback_rewind(ring, 0, &bad[i], &used), MOTECH_ERR_INVALID);
+    }
+    MoTechTickTime future = {.tick = UINT64_MAX, .fraction = MOTECH_TICK_FRACTIONS - 1u};
+    CHECK_EQ(motech_rollback_rewind(ring, MOTECH_PARTICIPANT_MAX, &future, &used),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_rewind(ring, 0, nullptr, &used), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_rewind(ring, 0, &future, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_restore(ring), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_rewind(ring, 0, &future, &used), MOTECH_OK);
+    CHECK_EQ(used.tick, input->tick > 0 ? input->tick - 1u : 0u);
+    CHECK_EQ(used.fraction, 0u);
+    CHECK_EQ(motech_rollback_rewind(ring, 0, &future, &used), MOTECH_ERR_EXISTS);
+    CHECK_EQ(motech_rollback_restore(ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_restore(ring), MOTECH_ERR_INVALID);
+    return step_world(self, input);
+}
+
+static void test_hostile_views(uint64_t hz) {
+    Cheater cheater = {0};
+    motech_shared_random_start(&cheater.toy.shared, 1);
+    MoTechSimOps ops = toy_ops(&cheater.toy);
+    ops.self = &cheater;
+    ops.step_world = cheating_step;
+    MoTechLagOps lag = {.table = MOTECH_TABLE_HEADER(MoTechLagOps),
+                        .self = &cheater.toy,
+                        .pose_bytes = sizeof(cheater.toy.pos[0]),
+                        .capture = pose_capture,
+                        .shift = pose_shift,
+                        .restore = pose_restore};
+    MoTechRollbackConfig config = toy_config(&ops, MOTECH_SIM_TIER_PREDICT, 1);
+    config.tick_rate = (MoTechTickRate){hz, MOTECH_NS_PER_SECOND};
+    config.lag = &lag;
+    config.lag_ticks = 1;
+    config.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_MAX_US;
+    CHECK_EQ(motech_rollback_create(&config, &cheater.ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_reset(cheater.ring, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_set_participants(cheater.ring, 3, 0), MOTECH_OK);
+    for (int tick = 0; tick < 3; tick++) {
+        CHECK_EQ(motech_rollback_advance(cheater.ring), 1);
+    }
+    motech_rollback_destroy(cheater.ring);
+}
+
 int main(void) {
     test_begin();
+    test_hostile_configs();
+    test_null_ring();
+    test_hostile_calls();
+    test_blend_extremes(984);
+    test_blend_extremes(37);
+    test_hostile_views(984);
+    test_hostile_views(37);
     test_correction_follows_tick_rate(984);
     test_correction_follows_tick_rate(37);
     test_rollback_across_wire_wrap(984);
     test_rollback_across_wire_wrap(37);
     /* 150 ms is 147.6 ticks at 984 Hz, past the ring, and 5.55 ticks at 37 Hz. */
-    test_rewind_window_follows_tick_rate(984, (uint64_t)MOTECH_ROLLBACK_LAG_MAX_TICKS *
-                                                  MOTECH_TICK_FRACTIONS);
-    test_rewind_window_follows_tick_rate(37, 150ull * 37 * MOTECH_TICK_FRACTIONS / 1000);
+    const uint64_t full_ring = (uint64_t)MOTECH_ROLLBACK_LAG_MAX_TICKS * MOTECH_TICK_FRACTIONS;
+    const uint64_t capped = 150ull * 37 * MOTECH_TICK_FRACTIONS / 1000;
+    test_rewind_window_follows_tick_rate(984, 1, full_ring);
+    test_rewind_window_follows_tick_rate(984, 1000, full_ring);
+    test_rewind_window_follows_tick_rate(37, 1, capped);
+    test_rewind_window_follows_tick_rate(37, 1000, capped);
     test_refusals();
     test_lockstep();
     test_predict_host();

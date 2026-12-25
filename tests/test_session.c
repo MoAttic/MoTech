@@ -445,8 +445,12 @@ static int stated_peer_stats(void *self, MoTechNetPeerId peer, MoTechNetPeerStat
     return rc;
 }
 
-/* A late joiner starts the round trip and 2 ticks ahead, whatever a transport claims. */
-static void late_join_follows_tick_rate(uint64_t hz, float rtt_ms, uint64_t ahead) {
+/*
+ * A late joiner starts the round trip and 2 ticks ahead, whatever a transport claims. It draws
+ * `intervals` snapshots in the past, 1 to 4 by the claimed jitter.
+ */
+static void late_join_follows_tick_rate(uint64_t hz, float rtt_ms, uint64_t ahead,
+                                        uint64_t intervals) {
     constexpr uint64_t published = 100;
     network_up();
     g_rtt_ms = rtt_ms;
@@ -469,19 +473,210 @@ static void late_join_follows_tick_rate(uint64_t hz, float rtt_ms, uint64_t ahea
     run();
     MoTechTickTime view = {0};
     CHECK_EQ(motech_session_view_time(g_sides[1].session, 0.5, &view), MOTECH_OK);
-    CHECK(view.tick <= published + 1);
+    CHECK_EQ(view.tick, published + 1 - intervals);
+    CHECK_EQ(view.fraction, MOTECH_TICK_FRACTIONS / 2u);
+    const double alphas[] = {(double)NAN, (double)INFINITY, -(double)INFINITY, -0.5, 1.5};
+    for (size_t i = 0; i < sizeof(alphas) / sizeof(alphas[0]); i++) {
+        CHECK_EQ(motech_session_view_time(g_sides[1].session, alphas[i], &view),
+                 MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_session_view_time(g_sides[1].session, 0.0, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_view_time(g_sides[0].session, 0.0, &view), MOTECH_ERR_UNSUPPORTED);
     network_down();
+}
+
+/* Refuses one hostile config and writes no session. */
+static void expect_invalid(const MoTechSessionConfig *config) {
+    MoTechSession *session = nullptr;
+    CHECK_EQ(motech_session_create(config, &session), MOTECH_ERR_INVALID);
+    CHECK(session == nullptr);
+}
+
+static void hostile_configs_are_refused(void) {
+    network_up();
+    MoTechSession *session = nullptr;
+    const MoTechSessionConfig host = config_of(0, MOTECH_SIM_TIER_PREDICT);
+    CHECK_EQ(motech_session_create(nullptr, &session), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_create(&host, nullptr), MOTECH_ERR_INVALID);
+    MoTechSessionConfig config = host;
+    char unterminated[MOTECH_SESSION_NAME_BYTES];
+    memset(unterminated, 'n', sizeof(unterminated));
+    config.name = unterminated;
+    expect_invalid(&config);
+    config.name = nullptr;
+    expect_invalid(&config);
+    config = host;
+    config.clock = nullptr;
+    expect_invalid(&config);
+    config = host;
+    config.sim = nullptr;
+    expect_invalid(&config);
+    config = host;
+    config.transports = nullptr;
+    expect_invalid(&config);
+    const uint32_t transports[] = {0, MOTECH_SESSION_TRANSPORTS_MAX + 1u, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(transports) / sizeof(transports[0]); i++) {
+        config = host;
+        config.transport_count = transports[i];
+        expect_invalid(&config);
+    }
+    const uint32_t tiers[] = {0, MOTECH_SIM_TIER_ROLLBACK + 1u, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(tiers) / sizeof(tiers[0]); i++) {
+        config = host;
+        config.rules.tier = tiers[i];
+        expect_invalid(&config);
+    }
+    const MoTechTickRate rates[] = {
+        {0, MOTECH_NS_PER_SECOND}, {37, 0}, {1001, MOTECH_NS_PER_SECOND}, {UINT64_MAX, UINT64_MAX}};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        config = host;
+        config.rules.tick_rate = rates[i];
+        expect_invalid(&config);
+    }
+    const uint32_t peers[] = {0, MOTECH_SESSION_PEERS_MAX + 1u, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(peers) / sizeof(peers[0]); i++) {
+        config = host;
+        config.max_peers = peers[i];
+        expect_invalid(&config);
+    }
+    const uint32_t participants[] = {0, MOTECH_PARTICIPANT_MAX + 1u, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(participants) / sizeof(participants[0]); i++) {
+        config = host;
+        config.max_participants = participants[i];
+        expect_invalid(&config);
+    }
+    config = host;
+    config.snapshot_ticks = UINT8_MAX + 1u;
+    expect_invalid(&config);
+    config = host;
+    config.bytes_per_second = 0;
+    expect_invalid(&config);
+    config = config_of(1, MOTECH_SIM_TIER_PREDICT);
+    config.seat_mask = 1u << MOTECH_PEER_SEATS_MAX;
+    expect_invalid(&config);
+    network_down();
+}
+
+static void null_sessions_are_refused(void) {
+    MoTechSessionEvent event = {0};
+    MoTechMatchInfo info = {.table = MOTECH_TABLE_HEADER(MoTechMatchInfo)};
+    MoTechMoveCmd cmd = {0};
+    MoTechTickTime view = {0};
+    MoTechParticipant record = {0, MOTECH_CONTROLLER_BOT_AI, 0, 0};
+    MoTechController controller;
+    MoTechNetAddress address = {0};
+    uint64_t tick = 0;
+    uint32_t state = 0;
+    motech_session_destroy(nullptr);
+    CHECK_EQ(motech_session_pump(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_poll(nullptr, &event), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_match(nullptr, &info), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_join(nullptr, 0, &address), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_query_lan(nullptr, HOST_PORT), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_drop(nullptr, 0, MOTECH_SESSION_REASON_QUIT), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_assign(nullptr, &record, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_release(nullptr, 0, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_submit(nullptr, 0, 0, &cmd, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_flush(nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_command(nullptr, 0, 0, &cmd), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_provide(nullptr, 0, 0, &cmd), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_shot_view(nullptr, 0, 0, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_controller(nullptr, &controller), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_send_hash(nullptr, 0, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_publish(nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_owner_state(nullptr, 0, &tick, &state), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_view_time(nullptr, 0.0, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_entities(nullptr, &view, nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_log_append(nullptr, 0, nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_peer_stats(nullptr, 0, nullptr), MOTECH_ERR_INVALID);
+}
+
+/* Ids, seats, ticks and reasons far out of range on a running match. */
+static void hostile_ids_are_refused(void) {
+    match_up(MOTECH_SIM_TIER_LOCKSTEP);
+    MoTechSession *host = g_sides[0].session;
+    MoTechSession *guest = g_sides[1].session;
+    MoTechParticipant record = {MOTECH_PARTICIPANT_MAX, MOTECH_CONTROLLER_BOT_AI, 0, 0};
+    CHECK_EQ(motech_session_assign(host, &record, 0), MOTECH_ERR_INVALID);
+    record = (MoTechParticipant){0, UINT8_MAX, 0, 0};
+    CHECK_EQ(motech_session_assign(host, &record, 0), MOTECH_ERR_INVALID);
+    record = (MoTechParticipant){0, MOTECH_CONTROLLER_BOT_AI, 0, MOTECH_PEER_SEATS_MAX};
+    CHECK_EQ(motech_session_assign(host, &record, 0), MOTECH_ERR_INVALID);
+    record = (MoTechParticipant){0, MOTECH_CONTROLLER_BOT_AI, CLIENTS, 0};
+    CHECK_EQ(motech_session_assign(host, &record, 0), MOTECH_ERR_NOT_FOUND);
+    record = (MoTechParticipant){4, MOTECH_CONTROLLER_BOT_AI, 0, 0};
+    CHECK_EQ(motech_session_assign(host, &record, 0), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_session_release(host, UINT8_MAX, 0), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_session_drop(host, 1, MOTECH_SESSION_REASON_NONE), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_drop(host, 1, UINT32_MAX), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_drop(host, UINT32_MAX, MOTECH_SESSION_REASON_QUIT),
+             MOTECH_ERR_NOT_FOUND);
+    MoTechNetPeerStats stats = {.table = MOTECH_TABLE_HEADER(MoTechNetPeerStats)};
+    CHECK_EQ(motech_session_peer_stats(host, UINT32_MAX, &stats), MOTECH_ERR_NOT_FOUND);
+
+    MoTechMoveCmd cmd = {0};
+    MoTechTickTime view = {0};
+    CHECK_EQ(motech_session_submit(guest, UINT32_MAX, 0, &cmd, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_command(host, MOTECH_PARTICIPANT_MAX, 0, &cmd), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_command(host, 0, UINT64_MAX, &cmd), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_session_provide(host, UINT8_MAX, 0, &cmd), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_session_shot_view(host, 0, UINT64_MAX, &view), MOTECH_ERR_NOT_FOUND);
+    MoTechNetAddress address = {0};
+    CHECK_EQ(motech_session_join(guest, UINT32_MAX, &address), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_join(guest, 0, &address), MOTECH_ERR_EXISTS);
+    CHECK_EQ(motech_session_join(host, 0, &address), MOTECH_ERR_INVALID);
+    network_down();
+}
+
+/* A raw peer that sends a malformed payload is dropped with PROTOCOL and reaches no title. */
+static void malformed_packets_drop_their_peer(void) {
+    static const uint8_t unknown[] = {UINT8_MAX};
+    static const uint8_t zeros[2 * 256] = {0};
+    const struct {
+        const uint8_t *data;
+        size_t size;
+    } bad[] = {{unknown, sizeof(unknown)}, {zeros, 1}, {zeros, sizeof(zeros)}};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        network_up();
+        MoTechSessionConfig config = config_of(0, MOTECH_SIM_TIER_LOCKSTEP);
+        start(0, &config);
+        const MoTechNetApi *raw = &g_sides[2].api;
+        MoTechNetAddress address;
+        CHECK_EQ(
+            g_sides[0].api.local_address(g_sides[0].api.self, MOTECH_NET_FAMILY_LOOPBACK, &address),
+            MOTECH_OK);
+        MoTechNetPeerId peer = 0;
+        CHECK_EQ(raw->connect(raw->self, &address, &peer), MOTECH_OK);
+        run();
+        CHECK_EQ(raw->send(raw->self, peer, MOTECH_NET_RELIABLE, bad[i].data, bad[i].size),
+                 MOTECH_OK);
+        run();
+        MoTechNetEvent event = {0};
+        uint32_t code = MOTECH_SESSION_REASON_NONE;
+        while (raw->poll(raw->self, &event) == 1) {
+            if (event.kind == MOTECH_NET_EVENT_DISCONNECT) {
+                code = event.code;
+            }
+        }
+        CHECK_EQ(code, MOTECH_SESSION_REASON_PROTOCOL);
+        CHECK_EQ(g_sides[0].count, 0u);
+        network_down();
+    }
 }
 
 int main(void) {
     test_begin();
     unsendable_commands_are_refused();
     a_new_driver_starts_clean();
-    late_join_follows_tick_rate(984, 100.0f, 101); /* 98.4 ticks, rounded up, and 2 */
-    late_join_follows_tick_rate(37, 100.0f, 6);    /* 3.7 ticks, rounded up, and 2 */
-    late_join_follows_tick_rate(984, NAN, 2);
-    late_join_follows_tick_rate(37, -1e30f, 2);
-    late_join_follows_tick_rate(984, INFINITY, (1u << 20) + 2); /* the longest believed wait */
+    late_join_follows_tick_rate(984, 100.0f, 101, 4); /* 98.4 ticks, rounded up, and 2 */
+    late_join_follows_tick_rate(37, 100.0f, 6, 4);    /* 3.7 ticks, rounded up, and 2 */
+    late_join_follows_tick_rate(984, NAN, 2, 1);
+    late_join_follows_tick_rate(37, -1e30f, 2, 1);
+    late_join_follows_tick_rate(984, INFINITY, (1u << 20) + 2, 4); /* the longest believed wait */
+    hostile_configs_are_refused();
+    null_sessions_are_refused();
+    hostile_ids_are_refused();
+    malformed_packets_drop_their_peer();
     configs_are_checked();
     predict_join_and_snapshot();
     refusals_name_their_cause();
