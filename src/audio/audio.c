@@ -1,5 +1,6 @@
 #include "motech/audio.h"
 
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -282,11 +283,14 @@ int motech_audio_limit(const float *const *buses, size_t bus_count, float *out, 
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < frames * 2u; i++) {
-        float sum = 0.0f;
+        /* A float running sum of huge samples leaves the range and can end with the wrong sign. */
+        double wide = 0.0;
         for (size_t b = 0; b < bus_count; b++) {
             count_clipped(&stats->bus_clipped[b], i, buses[b][i]);
-            sum += buses[b][i] * MOTECH_AUDIO_BUS_HEADROOM;
+            wide += (double)buses[b][i] * (double)MOTECH_AUDIO_BUS_HEADROOM;
         }
+        /* Bounded before it narrows, far above full scale so the clamp below still sees it. */
+        float sum = (float)fmax(-(double)FLT_MAX, fmin(wide, (double)FLT_MAX));
         if (fabsf(sum) > FULL_SCALE) {
             stats->limiter_touches++;
             sum = copysignf(FULL_SCALE, sum);
@@ -350,11 +354,12 @@ static void fade_frame(MoTechAudioDryFade *fade, float *frame, bool real) {
     bool faded = !real || fade->rise < fade->length;
     for (size_t ch = 0; ch < 2u; ch++) {
         if (faded) {
-            float mixed = fade->from[ch] * (float)fade->tail;
+            /* In double: a huge sample times the fade position would leave the float range. */
+            double mixed = (double)fade->from[ch] * (double)fade->tail;
             if (real) {
-                mixed += frame[ch] * (float)fade->rise;
+                mixed += (double)frame[ch] * (double)fade->rise;
             }
-            frame[ch] = mixed / (float)fade->length;
+            frame[ch] = (float)(mixed / (double)fade->length);
         }
         fade->last[ch] = frame[ch];
     }

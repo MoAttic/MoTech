@@ -82,12 +82,23 @@ constexpr size_t MOTECH_AUDIO_MAX_VOICES = 32;
 
 /**
  * Deterministic software mixer, the reference Audio plugin. All mixing is
- * integer math: sources resample by nearest frame, gains are Q12, the sum is
- * clipped to 16 bit. The same calls produce the same bytes everywhere.
+ * integer math: each output frame takes the source frame at or before its
+ * position (a 32.32 step, rounded down), gains are Q12, the sum is clipped to
+ * 16 bit. The same calls produce the same bytes everywhere.
  *
  * It registers s_volume and s_musicvolume (archived) in `cvars` and reads them
- * at every mix, so a console change is heard at once. `cvars` may be nullptr:
- * both volumes then stay at 1.
+ * at every mix, so a console change is heard at once. Both are clamped to 0
+ * through 1. `cvars` may be nullptr: both volumes then stay at 1.
+ *
+ * play_pcm returns MOTECH_ERR_INVALID for a missing desc, pcm or samples, a
+ * frame count of 0 or of 2^30 and more, channels other than 1 or 2, a source
+ * rate of 0 or above 768000, an unknown class or a gain or pan that is not
+ * finite. It clamps gain to 0 through 1 and pan to -1 through 1, and returns
+ * MOTECH_ERR_FULL when all voices play or the ids are spent. A voice that does
+ * not loop is freed once its last frame is mixed. stop_voice returns
+ * MOTECH_ERR_NOT_FOUND for an id that is not playing. set_gain does the same,
+ * after MOTECH_ERR_INVALID for a gain that is not finite. mix_frames returns
+ * MOTECH_ERR_INVALID for a null out with frames or frames above INT_MAX.
  * @behavior Mixes up to MOTECH_AUDIO_MAX_VOICES voices into 16 bit stereo.
  * @invariant The same calls produce the same bytes on every machine.
  */
@@ -96,7 +107,8 @@ typedef struct MoTechSoftMixer MoTechSoftMixer;
 /**
  * Creates a mixer.
  * @behavior Returns a mixer for the sample rate, or nullptr on failure.
- * @invariant The cvars registry, when set, holds s_volume and s_musicvolume afterwards.
+ * @invariant A sample rate outside 8000 through 192000 gives nullptr. The cvars registry, when
+ * set, holds s_volume and s_musicvolume afterwards and must outlive the mixer.
  */
 [[nodiscard]] MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate,
                                                         MoTechCvarRegistry *cvars);
@@ -168,9 +180,10 @@ typedef struct MoTechAudioStats {
  * Sums the buses into the final mix through the one limiter.
  * @behavior Scales every bus by MOTECH_AUDIO_BUS_HEADROOM, sums them, clamps each sample of the
  * sum to -1.0 through 1.0, counts each clamp as a limiter touch and returns the frame count.
- * @invariant Each bus holds 2 * frames samples and out may be one of them. Returns
- * MOTECH_ERR_INVALID and changes neither out nor stats on a null argument, a bus count of 0 or
- * above MOTECH_AUDIO_MAX_BUSES or a sample that is not finite.
+ * @invariant Each bus holds 2 * frames samples and out may be one of them. Finite samples of any
+ * size give a finite output with the sign of their sum. Returns MOTECH_ERR_INVALID and changes
+ * neither out nor stats on a null argument (out may be null without frames), a bus count of 0 or
+ * above MOTECH_AUDIO_MAX_BUSES, frames above INT_MAX or a sample that is not finite.
  */
 int motech_audio_limit(const float *const *buses, size_t bus_count, float *out, size_t frames,
                        MoTechAudioStats *stats);
@@ -179,8 +192,8 @@ int motech_audio_limit(const float *const *buses, size_t bus_count, float *out, 
  * @behavior Counts the pull, an underrun when the ring ran dry, the silent frames and the longest
  * silent hole across pulls, and keeps the lowest ring fill seen.
  * @invariant The block is not changed. A host that wants the priming of its ring left out starts to
- * report once it is primed. Returns MOTECH_ERR_INVALID and records nothing on null stats or a null
- * block with frames.
+ * report once it is primed. Returns MOTECH_ERR_INVALID and records nothing on null stats, a null
+ * block with frames or frames above INT_MAX.
  */
 int motech_audio_stats_pull(MoTechAudioStats *stats, const float *block, size_t frames,
                             size_t ring_fill, bool ran_dry);
@@ -212,8 +225,9 @@ typedef struct MoTechAudioDryFade {
  * @behavior Treats the first real_frames as ring audio and the rest as dry. It fades the last
  * written frame out over the dry frames, fades returning audio in and returns the frame count.
  * @invariant The samples of a dry frame are overwritten and never read. Audio within full scale
- * stays within full scale. Returns MOTECH_ERR_INVALID and changes nothing on a null or unstarted
- * fade, a null block with frames, real_frames above frames or a real sample that is not finite.
+ * stays within full scale and finite audio of any size stays finite. Returns MOTECH_ERR_INVALID
+ * and changes nothing on a null or unstarted fade, a null block with frames, frames above INT_MAX,
+ * real_frames above frames or a real sample that is not finite.
  */
 int motech_audio_dry_fade_apply(MoTechAudioDryFade *fade, float *block, size_t frames,
                                 size_t real_frames);
@@ -223,7 +237,9 @@ int motech_audio_dry_fade_apply(MoTechAudioDryFade *fade, float *block, size_t f
  * samples are converted to 16 bit and heap allocated: release them with
  * motech_pcm_release. MOTECH_ERR_FORMAT for anything else, never reads out of bounds.
  * @behavior Decodes the WAV into 16 bit PCM or refuses with MOTECH_ERR_FORMAT.
- * @invariant No read goes past the given size.
+ * @invariant No read goes past the given size. Returns MOTECH_ERR_INVALID for null data or out and
+ * MOTECH_ERR_NOMEM when there is no memory for the samples. A refused call with data and out
+ * leaves out zeroed. Any sample rate above 0 loads, and the mixer refuses the ones it cannot play.
  */
 int motech_audio_wav_load(const void *data, size_t size, MoTechPcm *out);
 /**

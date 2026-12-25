@@ -778,8 +778,77 @@ static void test_dry_fade_refusals(void) {
     CHECK_EQ(motech_audio_dry_fade_apply(&fade, nullptr, 0, 0), 0);
 }
 
+/* The sum of finite buses keeps its sign even where a float running sum would leave the range. */
+static void test_limiter_huge_sum(void) {
+    float up[] = {FLT_MAX, -FLT_MAX};
+    float down[] = {-FLT_MAX, FLT_MAX};
+    const float *buses[] = {up, up, up, down, down, down, down, down};
+    float out[2];
+    MoTechAudioStats stats = {0};
+    CHECK_EQ(motech_audio_limit(buses, 8, out, 1, &stats), 1);
+    CHECK_EQ(out[0], -1.0f);
+    CHECK_EQ(out[1], 1.0f);
+    CHECK_EQ(stats.limiter_touches, 2u);
+
+    /* subnormal and huge samples that cancel give a finite in range mix */
+    float tiny[] = {FLT_TRUE_MIN, -FLT_TRUE_MIN};
+    const float *small[] = {up, down, tiny};
+    CHECK_EQ(motech_audio_limit(small, 3, out, 1, &stats), 1);
+    CHECK(isfinite(out[0]) && fabsf(out[0]) <= 1.0f);
+    CHECK(isfinite(out[1]) && fabsf(out[1]) <= 1.0f);
+}
+
+/* Finite samples of any size never turn into Inf or NaN inside a fade. */
+static void test_dry_fade_huge(float amplitude) {
+    MoTechAudioDryFade fade;
+    CHECK_EQ(motech_audio_dry_fade_init(&fade, 192000), MOTECH_OK);
+    static float block[2 * 1000];
+    /* fade in, a gap inside the fade out, a return, then a whole fade out */
+    const size_t real[] = {1000, 400, 1000, 0, 0};
+    for (size_t i = 0; i < sizeof(real) / sizeof(real[0]); i++) {
+        for (size_t s = 0; s < (size_t)2 * 1000; s++) {
+            block[s] = s % 2 == 0 ? amplitude : -amplitude;
+        }
+        CHECK_EQ(motech_audio_dry_fade_apply(&fade, block, 1000, real[i]), 1000);
+        bool bounded = true;
+        for (size_t s = 0; s < (size_t)2 * 1000; s++) {
+            bounded = bounded && isfinite(block[s]) && fabsf(block[s]) <= amplitude;
+        }
+        CHECK(bounded);
+    }
+    CHECK_EQ(block[(size_t)2 * 999], 0.0f);
+    CHECK_EQ(block[(size_t)2 * 999 + 1], 0.0f);
+}
+
+/* A 1 Hz source lasts a second of output, however the host slices its pulls. */
+static void test_odd_pulls(size_t pull) {
+    static int16_t out[2 * 8100];
+    int16_t tone[] = {1000};
+    MoTechPcm pcm = {tone, 1, 1, 1};
+    fresh(8000, "1", "1");
+    int id = play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false);
+    CHECK(id > 0);
+    for (size_t done = 0; done < 8100;) {
+        size_t n = 8100 - done < pull ? 8100 - done : pull;
+        mix(out + done * 2, n);
+        done += n;
+    }
+    /* the step is cut to 32.32, so the last frame is heard once more */
+    CHECK_EQ(out[(size_t)2 * 8000], 1000);
+    CHECK_EQ(out[(size_t)2 * 8001], 0);
+    /* the finished one shot leaves a stale handle */
+    CHECK_EQ(g_api->stop_voice(g_api->self, id), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(g_api->set_gain(g_api->self, id, 1.0f), MOTECH_ERR_NOT_FOUND);
+}
+
 int main(void) {
     test_begin();
+    test_limiter_huge_sum();
+    test_dry_fade_huge(1e30f);
+    test_dry_fade_huge(FLT_MAX);
+    test_odd_pulls(1);
+    test_odd_pulls(37);
+    test_odd_pulls(984);
     test_cvars();
     test_mixing_math();
     test_resampling_and_loop();
