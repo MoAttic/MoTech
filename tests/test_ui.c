@@ -500,8 +500,25 @@ static void test_adversarial_font(void) {
     CHECK_EQ(out, 3.0f);
 }
 
+/* A step under half a float step still moves, so a far value arrives at both rates. */
+static void test_far_arrival(void) {
+    static const int rates[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
+    for (size_t i = 0; i < sizeof rates / sizeof rates[0]; i++) {
+        double dt = 1.0 / (double)rates[i];
+        float eased = 0.0f;
+        float slow = 20000.0f;
+        for (int s = 0; s < rates[i] * 10; s++) {
+            eased = motech_ui_smooth(eased, 20000.0f, 6.0f, dt);
+            slow = motech_ui_approach(slow, 20001.0f, 0.5f, dt);
+        }
+        CHECK_EQ(eased, 20000.0f);
+        CHECK_EQ(slow, 20001.0f);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_far_arrival();
     test_adversarial_slices();
     test_hostile_origins();
     test_infinite_transition();

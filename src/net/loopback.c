@@ -660,7 +660,8 @@ static void pump(MoTechNetLoopback *network, uint64_t until) {
         uint64_t arrival = network->wire_count > 0 ? network->wire[0]->due_ns : UINT64_MAX;
         uint64_t tick = next_timer_ns(network);
         uint64_t next = arrival < tick ? arrival : tick;
-        if (next > until || next == UINT64_MAX) {
+        /* UINT64_MAX is also the last time of the clock, so only an empty wire ends there */
+        if (next > until || (network->wire_count == 0 && tick == UINT64_MAX)) {
             break;
         }
         network->now_ns = next;

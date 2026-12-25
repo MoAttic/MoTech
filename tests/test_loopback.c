@@ -258,8 +258,25 @@ static void test_dead_link(void) {
     motech_net_loopback_destroy(net.network);
 }
 
+/* At the last time of the clock every delay saturates, and a join still arrives. */
+static void test_clock_end(void) {
+    MoTechNetLoopbackConfig config = link_config(0);
+    Net net = net_create(&config);
+    motech_net_loopback_advance(net.network, UINT64_MAX);
+    net_open(&net, 0, MOTECH_NET_HOST, 1);
+    net_open(&net, 1, MOTECH_NET_CLIENT, 1);
+    MoTechNetPeerId peer = 0;
+    CHECK_EQ(net.api[1].connect(net.api[1].self, &net.host, &peer), MOTECH_OK);
+    MoTechNetEvent event = {0};
+    CHECK_EQ(net.api[1].poll(net.api[1].self, &event), 1);
+    CHECK_EQ(event.kind, MOTECH_NET_EVENT_CONNECT);
+    CHECK_EQ(event.receive_ns, UINT64_MAX);
+    motech_net_loopback_destroy(net.network);
+}
+
 int main(void) {
     test_begin();
+    test_clock_end();
     check_link(0);
     check_link(1000);
     test_equal_runs();

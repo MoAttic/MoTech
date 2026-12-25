@@ -115,6 +115,13 @@ MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anch
     return r;
 }
 
+/** Narrows the next value. A part under half a float step would round away on every call and stall
+ *  short of the target for ever, so it takes one float step instead. */
+static float moved(float current, float target, double next) {
+    float result = (float)next;
+    return result == current && next != (double)current ? nextafterf(current, target) : result;
+}
+
 float motech_ui_approach(float current, float target, float rate, double dt) {
     if (!(dt > 0.0) || !(rate > 0.0f) || current == target || isnan(target)) {
         return current;
@@ -124,7 +131,7 @@ float motech_ui_approach(float current, float target, float rate, double dt) {
     if (step >= fabs(dist)) {
         return target;
     }
-    return (float)((double)current + (dist > 0.0 ? step : -step));
+    return moved(current, target, (double)current + (dist > 0.0 ? step : -step));
 }
 
 float motech_ui_smooth(float current, float target, float rate, double dt) {
@@ -139,7 +146,7 @@ float motech_ui_smooth(float current, float target, float rate, double dt) {
     if (!(k > 0.0) || isinf(current)) {
         return current;
     }
-    return (float)((double)current + ((double)target - (double)current) * k);
+    return moved(current, target, (double)current + ((double)target - (double)current) * k);
 }
 
 void motech_ui_transition_start(MoTechUiTransition *t, float from, float to, float duration) {
