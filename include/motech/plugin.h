@@ -81,7 +81,7 @@ typedef struct MoTechTickRate {
  * The start time of a tick.
  * @behavior Returns the nanoseconds from tick 0 to the start of `tick`, rounded up.
  * @invariant The result comes from the tick number alone, so it never accumulates an error. The
- * rate must be valid.
+ * rate must be valid. A time past the 64 bit range gives UINT64_MAX.
  */
 [[nodiscard]] uint64_t motech_tick_rate_time_ns(MoTechTickRate rate, uint64_t tick);
 /**
@@ -172,13 +172,15 @@ void motech_plugin_registry_destroy(MoTechPluginRegistry *registry);
  * Registers a plugin.
  * @behavior Stores the plugin under its kind. Returns the refusals of motech_table_check for the
  * info, MOTECH_ERR_INVALID on an api_size of 0 and MOTECH_ERR_EXISTS when the kind is taken.
- * @invariant A refused call leaves the registry unchanged.
+ * @invariant A refused call leaves the registry unchanged. MOTECH_ERR_INVALID also refuses a null
+ * argument or api, a name that is null, empty or longer than 47 bytes and an unknown kind.
  */
 int motech_plugin_register(MoTechPluginRegistry *registry, const MoTechPluginInfo *info);
 /**
  * Removes the plugin of a kind.
  * @behavior Frees the slot of the kind.
- * @invariant Other kinds are not touched.
+ * @invariant Other kinds are not touched. A null registry or unknown kind returns
+ * MOTECH_ERR_INVALID and an empty slot MOTECH_ERR_NOT_FOUND.
  */
 int motech_plugin_unregister(MoTechPluginRegistry *registry, uint32_t kind);
 /**

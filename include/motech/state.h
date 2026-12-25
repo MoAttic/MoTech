@@ -101,7 +101,8 @@ typedef struct MoTechStateHash {
 /**
  * Names the part in which two states differ.
  * @behavior Returns the index of the first part whose digests differ.
- * @invariant Returns the higher count when no part differs. Neither argument may be null.
+ * @invariant Returns the lower of the two counts, at most MOTECH_STATE_PARTS_MAX, when no part
+ * below it differs. Neither argument may be null.
  */
 [[nodiscard]] uint32_t motech_state_diverged(const MoTechStateHash *a, const MoTechStateHash *b);
 

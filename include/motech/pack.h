@@ -64,7 +64,7 @@ bool motech_pack_path_valid(const char *path);
 /**
  * The canonical folder of an asset kind.
  * @behavior Returns the first folder name that holds files of the kind, such as images for a png.
- * @invariant The result is a read only string.
+ * @invariant The result is a read only string, or nullptr for MOTECH_ASSET_UNKNOWN.
  */
 const char *motech_pack_asset_dir(MoTechAssetKind kind);
 /**
@@ -83,13 +83,15 @@ MoTechAssetKind motech_pack_classify(const char *path);
 /**
  * Checks the file header or syntax of one asset.
  * @behavior Returns MOTECH_OK for a valid asset and MOTECH_ERR_FORMAT on failure.
- * @invariant The data is read only and never read out of bounds.
+ * @invariant The data is read only and never read out of bounds. Null data and
+ * MOTECH_ASSET_UNKNOWN return MOTECH_ERR_INVALID.
  */
 int motech_pack_validate_data(MoTechAssetKind kind, const void *data, size_t size);
 /**
  * Path rules plus a canonical directory and extension.
  * @behavior Returns MOTECH_OK for a canonical path and an error status otherwise.
- * @invariant A path that passes is classified as a known asset kind.
+ * @invariant A path that passes is classified as a known asset kind. A refused path returns
+ * MOTECH_ERR_FORMAT.
  */
 int motech_pack_validate_path(const char *path);
 /**
@@ -156,14 +158,17 @@ void motech_vfs_set_fs(MoTechVfs *vfs, const MoTechFs *fs);
 /**
  * Adds a layer. Later layers override earlier ones. `dir` must be an existing directory.
  * @behavior Appends the folder as the topmost layer under the name.
- * @invariant A refused call leaves the layer list unchanged.
+ * @invariant A refused call leaves the layer list unchanged. A null or empty argument returns
+ * MOTECH_ERR_INVALID, a `dir` that is no folder MOTECH_ERR_NOT_FOUND and no memory
+ * MOTECH_ERR_NOMEM.
  */
 int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir);
 /**
  * Adds <root>/base, then <root>/mods/<mod> for each name in order.
  * @behavior Mounts a game: the base layer and then each mod layer.
- * @invariant The order of the layers is the order of the names. A null or empty root returns
- * MOTECH_ERR_INVALID.
+ * @invariant The order of the layers is the order of the names. A null or empty root and a bad
+ * mod name return MOTECH_ERR_INVALID and a missing folder MOTECH_ERR_NOT_FOUND. A refused call
+ * adds no layer.
  */
 int motech_vfs_mount(MoTechVfs *vfs, const char *root, const char *const *mods, size_t mod_count);
 /**
@@ -214,7 +219,9 @@ const char *motech_vfs_layer_name(const MoTechVfs *vfs, size_t layer);
 /**
  * Finds the winning layer for `path` and writes its full file path when `out` is set.
  * @behavior Resolves a pack path to the file of the topmost layer that holds it.
- * @invariant The topmost layer always wins.
+ * @invariant The topmost layer always wins. A path that fails motech_pack_path_valid and an `out`
+ * that is too small return MOTECH_ERR_INVALID. A path that no layer holds returns
+ * MOTECH_ERR_NOT_FOUND.
  */
 int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t out_size,
                        size_t *layer);

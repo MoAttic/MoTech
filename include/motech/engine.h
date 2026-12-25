@@ -214,7 +214,8 @@ int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *
  * @behavior Boots the engine and the GameMod, logs the seed of the run and reseeds the GameMod from
  * it. A refusal gives a status and a message.
  * @invariant A refused boot runs no GameMod callback but init, state and shutdown. The message
- * names the missing callback, the config, the failed init or the bad state.
+ * names the missing callback, the config, the failed init or the bad state. A null engine returns
+ * MOTECH_ERR_INVALID and a booted one MOTECH_ERR_EXISTS.
  */
 [[nodiscard]] int motech_engine_boot(MoTechEngine *engine);
 /**
@@ -262,6 +263,7 @@ int motech_engine_frame(MoTechEngine *engine);
  * on_view_input at once and to on_input at the top of the next tick.
  * @invariant A captured event never reaches the GameMod. An event without room in the next tick
  * stays in the plugin. While paused, motion is dropped and only the last value of a key counts.
+ * Returns MOTECH_ERR_INVALID before boot.
  */
 int motech_engine_pump_input(MoTechEngine *engine);
 

@@ -115,7 +115,7 @@ int motech_asset_rule_scale(const MoTechAssetRule *rule, uint32_t w, uint32_t h,
 /**
  * Measures one cell of a grid atlas.
  * @behavior Writes the pixel width and height of a single glyph cell of the size.
- * @invariant A size that the grid does not divide is refused with MOTECH_ERR_FORMAT.
+ * @invariant MOTECH_ERR_FORMAT refuses a size that the grid does not divide, and a grid of 0.
  */
 int motech_asset_rule_cell(const MoTechAssetRule *rule, uint32_t w, uint32_t h, uint32_t *cell_w,
                            uint32_t *cell_h);
@@ -173,7 +173,7 @@ typedef struct MoTechModpackDecl {
  * @behavior Returns MOTECH_OK for a sound declaration. Returns MOTECH_ERR_CONTRACT for a live
  * reload flag without a reload hook, an unknown capability bit, a non canonical prefix, an invalid
  * path or an invalid rule.
- * @invariant Nothing is read from disk and a refusal names no silent default.
+ * @invariant Nothing is read from disk. A null declaration or one without editions is refused.
  */
 int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload);
 
@@ -204,7 +204,7 @@ constexpr size_t MOTECH_BOOT_MODS_MAX = 16;
  * One failed file.
  * @behavior Names the path, the reason, the layer that holds the bad file and the exact rule.
  * @invariant A mod layer issue is never fatal. A base issue is fatal when the file is fatal if
- * missing.
+ * missing, and an unknown edition is always fatal.
  */
 typedef struct MoTechBootIssue {
     char path[MOTECH_BOOT_PATH_MAX];
@@ -308,14 +308,14 @@ bool motech_boot_gate_action_enabled(const MoTechBootGate *gate, MoTechBootActio
 /**
  * Continues into the game.
  * @behavior Remounts the target with the base and, in load order, every mod that has no issue.
- * @invariant A refused call leaves the target untouched. A bad mod is masked back to base whole.
+ * @invariant A refusal, MOTECH_ERR_CONTRACT while continue is off, leaves the target untouched.
  */
 int motech_boot_gate_continue(const MoTechBootGate *gate, MoTechVfs *target);
 /**
  * Re-extracts and scans again.
  * @behavior Runs the declaration callback, rebuilds every view and queues the scan from the start.
- * @invariant A failed callback keeps the old results and returns its status. A failed rebuild
- * returns its status and disables the continue action until a rebuild succeeds.
+ * @invariant No callback gives MOTECH_ERR_CONTRACT. A failed one keeps the old results. A failed
+ * rebuild disables continue until one succeeds. Both failures return their status.
  */
 int motech_boot_gate_reextract(MoTechBootGate *gate, void *self);
 

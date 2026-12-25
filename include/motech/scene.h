@@ -362,7 +362,8 @@ void motech_soft_scene_destroy(MoTechSoftScene *scene);
  * Draws the last finished scene into an open frame of a 2D renderer as one
  * full target quad at the origin. MOTECH_ERR_INVALID without a finished scene.
  * @behavior Presents the last finished scene through the 2D renderer.
- * @invariant A call without a finished scene returns MOTECH_ERR_INVALID.
+ * @invariant A call without a finished scene, during a scene or with an incomplete renderer
+ * returns MOTECH_ERR_INVALID. A refusal of draw_quad is returned as is.
  */
 int motech_soft_scene_present(const MoTechSoftScene *scene, const MoTechRendererApi *renderer);
 

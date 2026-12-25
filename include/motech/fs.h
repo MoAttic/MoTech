@@ -40,8 +40,8 @@ typedef struct MoTechFs {
     /*
      * Reads a whole file into a heap buffer with one extra NUL byte, free() it.
      * MOTECH_ERR_NOT_FOUND when absent, MOTECH_ERR_IO when it cannot be opened or read,
-     * MOTECH_ERR_FORMAT when larger than `max` and MOTECH_ERR_INVALID when the path is a
-     * symbolic link, which is never followed.
+     * MOTECH_ERR_FORMAT when larger than `max`, MOTECH_ERR_NOMEM without memory and
+     * MOTECH_ERR_INVALID when the path is a symbolic link, which is never followed.
      */
     int (*read)(void *self, const char *path, size_t max, void **data, size_t *size);
     /* Replaces a file in one step. The parent folder must exist. A symbolic link at the path
@@ -79,7 +79,8 @@ bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel);
  * Creates `path` and every missing parent folder.
  * @behavior Makes the whole folder chain and succeeds when it already exists. A drive root such
  * as `C:/` counts as present and is never created.
- * @invariant An existing folder of the chain is left as it is.
+ * @invariant An existing folder of the chain is left as it is. A null argument, an empty path and
+ * a path of 4096 bytes or more return MOTECH_ERR_INVALID.
  */
 int motech_fs_mkdirs(const MoTechFs *fs, const char *path);
 /**

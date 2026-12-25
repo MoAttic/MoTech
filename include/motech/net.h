@@ -95,7 +95,9 @@ typedef struct MoTechNetAddress {
 /**
  * Writes an address as text.
  * @behavior Writes a terminated text that motech_net_address_parse reads back to the same record.
- * @invariant A buffer that is too small returns MOTECH_ERR_FULL and writes nothing.
+ * @invariant A buffer that is too small returns MOTECH_ERR_FULL and writes nothing. A null
+ * argument and a record that the parser cannot produce, such as a `LOOPBACK` or `LAN` one, return
+ * MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_net_address_format(const MoTechNetAddress *address, char *text,
                                             size_t size);

@@ -93,7 +93,9 @@ const MoTechCvar *motech_cvar_find(const MoTechCvarRegistry *registry, const cha
  * Sets a cvar.
  * @behavior Stores the value and marks the cvar modified. A read only cvar is refused with
  * MOTECH_ERR_READONLY and a value the validator refuses gives MOTECH_ERR_INVALID.
- * @invariant A refused call leaves the value unchanged.
+ * @invariant A refused call leaves the value unchanged. An unknown name returns
+ * MOTECH_ERR_NOT_FOUND, a null value MOTECH_ERR_INVALID and no memory MOTECH_ERR_NOMEM. A
+ * deferral may keep or refuse the change of a simulation cvar, see motech_cvar_set_deferral.
  */
 int motech_cvar_set(MoTechCvarRegistry *registry, const char *name, const char *value);
 /**
@@ -107,13 +109,16 @@ int motech_cvar_set_validator(MoTechCvarRegistry *registry, const char *name,
 /**
  * Sets a cvar and ignores the read only flag.
  * @behavior Stores the value and marks the cvar modified. The validator still applies.
- * @invariant The flags of the cvar are not changed.
+ * @invariant The flags of the cvar are not changed. The other refusals are those of
+ * motech_cvar_set.
  */
 int motech_cvar_set_force(MoTechCvarRegistry *registry, const char *name, const char *value);
 /**
  * Resets a cvar.
  * @behavior Restores the default value of the cvar. The validator still applies.
- * @invariant The default value is not changed. A refused default leaves the value unchanged.
+ * @invariant The default value is not changed. A refused default leaves the value unchanged. A
+ * read only cvar returns MOTECH_ERR_READONLY and the other refusals are those of
+ * motech_cvar_set.
  */
 int motech_cvar_reset(MoTechCvarRegistry *registry, const char *name);
 /**

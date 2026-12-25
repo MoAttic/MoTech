@@ -331,14 +331,16 @@ typedef struct MoTechPhysicsApi {
 /**
  * Checks a level mesh.
  * @behavior Checks the arrays, the counts, every index and every corner.
- * @invariant Returns MOTECH_ERR_INVALID on an index out of range or a corner that is not finite.
+ * @invariant Returns MOTECH_ERR_INVALID on a missing array, fewer than 3 corners, no triangle,
+ * an index out of range or a corner that is not finite.
  */
 [[nodiscard]] int motech_level_mesh_validate(const MoTechLevelMesh *mesh);
 /**
  * Checks a ragdoll description.
  * @behavior Checks the joint count, the parents, the bone names, the bodies and the joint limits.
  * @invariant A description that passes has valid parents, unique bone names and no limb above the
- * entry speed. A name used twice returns MOTECH_ERR_EXISTS.
+ * entry speed. A name used twice returns MOTECH_ERR_EXISTS and every other fault
+ * MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_ragdoll_validate(const MoTechRagdollDesc *desc);
 /**
@@ -377,7 +379,8 @@ typedef struct MoTechRagdollEntry {
  * @behavior Applies `magnitude` along the ray at the hit point. Returns 1 on a hit, 0 on a miss or
  * a negative status.
  * @invariant A miss applies no impulse. The direction need not have unit length. A ray origin that
- * is not finite and a max_distance that is not finite and above 0 return MOTECH_ERR_INVALID.
+ * is not finite and a max_distance that is not finite and above 0 return MOTECH_ERR_INVALID, and
+ * so do a null api, world or ray, a magnitude that is not finite and a direction of no length.
  */
 [[nodiscard]] int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
                                              const MoTechRay *ray, float magnitude,

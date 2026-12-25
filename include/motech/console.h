@@ -39,7 +39,8 @@ constexpr uint32_t MOTECH_CONSOLE_TOGGLE_CODE = 0x60;
  * echo, exec, history and clear.
  * @behavior Returns a console over the cvar registry that runs command lines, or nullptr on
  * failure.
- * @invariant The ten built in commands are always registered.
+ * @invariant A new console holds the ten built in commands. motech_console_unregister can remove
+ * one, and motech_console_is_complete then returns false.
  */
 [[nodiscard]] MoTechConsole *motech_console_create(MoTechCvarRegistry *cvars);
 /**
@@ -78,7 +79,8 @@ void motech_console_log(MoTechConsole *console, const char *text);
 /**
  * Registers a command.
  * @behavior Adds the command with its callback and help text.
- * @invariant Names ignore case.
+ * @invariant Names ignore case. A null console or function and a bad name return
+ * MOTECH_ERR_INVALID, a taken name MOTECH_ERR_EXISTS and no memory MOTECH_ERR_NOMEM.
  */
 int motech_console_register(MoTechConsole *console, const char *name, MoTechCmdFn fn, void *user,
                             const char *help);
@@ -104,7 +106,7 @@ void motech_console_set_deferral(MoTechConsole *console, MoTechConsoleDeferFn fn
 /**
  * Removes a command.
  * @behavior Drops the command of the name.
- * @invariant Other commands are not touched.
+ * @invariant Other commands are not touched. An unknown name returns MOTECH_ERR_NOT_FOUND.
  */
 int motech_console_unregister(MoTechConsole *console, const char *name);
 /**
@@ -122,7 +124,7 @@ const char *motech_console_help(const MoTechConsole *console, const char *name);
 /**
  * Counts commands.
  * @behavior Returns the number of registered commands.
- * @invariant The count includes the ten built in commands.
+ * @invariant The count includes the built in commands that are still registered.
  */
 size_t motech_console_command_count(const MoTechConsole *console);
 

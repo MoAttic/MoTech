@@ -23,8 +23,8 @@
  *   bind space "jump"
  *
  * motech_config_create registers these commands on the console:
- *   writeconfig [path]  saves every MOTECH_CVAR_ARCHIVE cvar and every bind
- *                       (default path config.cfg)
+ *   writeconfig [path]  saves every MOTECH_CVAR_ARCHIVE cvar that is not read only
+ *                       and every bind (default path config.cfg)
  *   bind <key> [command...]  binds a key, or prints its bind
  *   unbind <key>        drops one bind
  *   unbindall           drops every bind
@@ -59,14 +59,16 @@ typedef int (*MoTechConfigWriteFn)(void *user, const char *path, const char *tex
 /**
  * Destroys a config.
  * @behavior Frees the config.
- * @invariant The console and the registry are not freed.
+ * @invariant The console and the registry are not freed. The commands that the config registered
+ * leave the console.
  */
 void motech_config_destroy(MoTechConfig *config);
 
 /**
  * Sets the writer.
  * @behavior Replaces the default file writer with the callback.
- * @invariant Saving goes through the writer from then on.
+ * @invariant Saving goes through the writer from then on. A null function selects the default
+ * writer again.
  */
 void motech_config_set_writer(MoTechConfig *config, MoTechConfigWriteFn fn, void *user);
 /**
@@ -86,13 +88,15 @@ bool motech_config_is_complete(const MoTechConsole *console);
 /**
  * Binds a key.
  * @behavior Binds the key name to a console command.
- * @invariant A refused call leaves the binds unchanged.
+ * @invariant A refused call leaves the binds unchanged. A bad key or command returns
+ * MOTECH_ERR_INVALID, a bind past 256 keys MOTECH_ERR_FULL and no memory MOTECH_ERR_NOMEM.
  */
 int motech_config_bind(MoTechConfig *config, const char *key, const char *command);
 /**
  * Drops one bind.
  * @behavior Removes the bind of the key.
- * @invariant Other binds are not touched.
+ * @invariant Other binds are not touched. A bad key returns MOTECH_ERR_INVALID and a key without
+ * a bind MOTECH_ERR_NOT_FOUND.
  */
 int motech_config_unbind(MoTechConfig *config, const char *key);
 /**
@@ -137,7 +141,8 @@ bool motech_config_key_format(MoTechInputSource source, char out[16]);
 bool motech_config_handle_input(MoTechConfig *config, const MoTechInputEvent *event);
 
 /**
- * Builds the config text on the heap, free() it. Cvar values that cannot be quoted are skipped.
+ * Builds the config text on the heap, free() it. Read only cvars and cvar values that cannot be
+ * quoted are skipped.
  * @behavior Renders every archived cvar and every bind as a console script.
  * @invariant The text loads back through motech_config_load_text.
  */
