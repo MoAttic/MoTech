@@ -62,6 +62,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
   - [conformance](../core/conformance.md)
   - [engine](../core/engine.md)
   - [cursor](../cursor/cursor.md)
+  - [nav](../nav/nav.md)
   - [catalog](catalog.md)
   - [manifest](manifest.md)
   - [validate](validate.md)

@@ -6,19 +6,55 @@
 #include "motech/pack.h"
 #include "internal.h"
 
-/* The file: magic, u32 version, u32 header size, the collision digest, bake facts, u32 tile count,
- * u32 tile size and the Detour tile. All numbers are little endian. */
-enum { FILE_VERSION = 1, FILE_HEADER = 136, AT_VERSION = 4, AT_HEADER = 8, AT_DIGEST = 12 };
-enum { AT_TILES = 132, AT_TILE = 140 };
-/* The Detour tile of version 7: its header, then sections aligned to four bytes. */
-enum { TILE_MAGIC = 0x444E4156, TILE_VERSION = 7, TILE_HEADER = 100, AT_COUNTS = 24 };
-enum { VERT_BYTES = 12, POLY_BYTES = 32, CON_BYTES = 36, ALIGN = 4, AXES = 3 };
-enum { LINK_BYTES = 12, DETAIL_BYTES = 12, TRI_BYTES = 4, NODE_BYTES = 16 };
-/* Fields of one polygon record and of one off mesh connection record. */
-enum { AT_POLY_VERTS = 4, AT_POLY_NEIS = 16, AT_POLY_FLAGS = 28, AT_POLY_COUNT = 30 };
-enum { AT_POLY_AREA = 31, AT_CON_END = 12, AT_CON_POLY = 28, AT_CON_FLAGS = 30 };
-enum { AREA_MASK = 0x3F, TYPE_SHIFT = 6, EXTERNAL_EDGE = 0x8000, BOTH_WAYS = 1 };
-enum { BYTE_BITS = 8, MIN_VERTS = 3, MAX_INDEX = 0xFFFF };
+/**
+ * The file: magic, u32 version, u32 header size, the collision digest, bake facts, u32 tile count,
+ * u32 tile size and the Detour tile. All numbers are little endian.
+ */
+enum {
+    FILE_VERSION = 1,
+    FILE_HEADER = 136,
+    AT_VERSION = 4,
+    AT_HEADER = 8,
+    AT_DIGEST = 12,
+    AT_TILES = 132,
+    AT_TILE = 140
+};
+/** The Detour tile of version 7: its header, then sections aligned to four bytes. */
+enum {
+    TILE_MAGIC = 0x444E4156,
+    TILE_VERSION = 7,
+    TILE_HEADER = 100,
+    AT_COUNTS = 24,
+    ALIGN = 4,
+    VERT_BYTES = 12,
+    POLY_BYTES = 32,
+    LINK_BYTES = 12,
+    DETAIL_BYTES = 12,
+    TRI_BYTES = 4,
+    NODE_BYTES = 16,
+    CON_BYTES = 36
+};
+/** Fields and limits of one polygon record and of one off mesh connection record. */
+enum {
+    AT_POLY_VERTS = 4,
+    AT_POLY_NEIS = 16,
+    AT_POLY_FLAGS = 28,
+    AT_POLY_COUNT = 30,
+    AT_POLY_AREA = 31,
+    AT_CON_END = 12,
+    AT_CON_POLY = 28,
+    AT_CON_FLAGS = 30,
+    MIN_VERTS = 3,
+    MAX_INDEX = 0xFFFF,
+    AXES = 3
+};
+
+/* Bit fields and shifts, unsigned so that no bit operation is signed. */
+static constexpr uint32_t AREA_MASK = 0x3F;
+static constexpr uint32_t TYPE_SHIFT = 6;
+static constexpr uint32_t EXTERNAL_EDGE = 0x8000;
+static constexpr uint32_t BOTH_WAYS = 1;
+static constexpr uint32_t BYTE_BITS = 8;
 
 /** The counts of a tile header, in file order. */
 enum {

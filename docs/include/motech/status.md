@@ -45,6 +45,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [input](../../src/input/input.md)
   - [interp](../../src/interp/interp.md)
   - [look](../../src/look/look.md)
+  - [nav](../../src/nav/nav.md)
   - [net](../../src/net/net.md)
   - [catalog](../../src/pack/catalog.md)
   - [vfs](../../src/pack/vfs.md)

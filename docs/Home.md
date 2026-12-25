@@ -87,6 +87,9 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [interp](src/interp/interp.md): interp, 13 functions, 3 types
 - look
   - [look](src/look/look.md): look, 5 functions, 5 types
+- nav
+  - [nav](src/nav/nav.md): nav, 6 functions, 11 types
+  - [nav_path](src/nav/nav_path.md): nav, 0 functions, 0 types
 - net
   - [cookie](src/net/cookie.md): net, 0 functions, 0 types
   - [loopback](src/net/loopback.md): net, 0 functions, 0 types

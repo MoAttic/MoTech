@@ -104,7 +104,7 @@ static MoTechVec3 nearest(const MoTechNavPoly *poly, MoTechVec3 p) {
 /** Tells whether a snap names an area and a reach without negative values. */
 static bool sound_snap(const MoTechNavSnap *query) {
     const MoTechNavReach *reach = &query->reach;
-    return (query->areas & MOTECH_NAV_ANY_AREA) != 0 && reach->side >= 0.0F &&
+    return (query->areas & (unsigned)MOTECH_NAV_ANY_AREA) != 0 && reach->side >= 0.0F &&
            reach->down >= 0.0F && reach->up >= 0.0F;
 }
 

@@ -78,6 +78,9 @@
     * [interp](src/interp/interp.md)
   * look
     * [look](src/look/look.md)
+  * nav
+    * [nav](src/nav/nav.md)
+    * [nav_path](src/nav/nav_path.md)
   * net
     * [cookie](src/net/cookie.md)
     * [loopback](src/net/loopback.md)

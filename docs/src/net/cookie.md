@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../look/look.md) | [Up](../../Home.md) | [Next](loopback.md)
+[Prev](../nav/nav_path.md) | [Up](../../Home.md) | [Next](loopback.md)
 
 # cookie
 

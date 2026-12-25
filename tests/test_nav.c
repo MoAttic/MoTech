@@ -37,6 +37,7 @@ static const Join JOINS[LINKS] = {
     {11, 0, 15, 2, 7}, {17, 2, 21, 2, 5}, {23, 2, 27, 6, 6}, {29, 6, 33, 6, 3}, {35, 6, 39, 3, 4},
 };
 static const char COLLISION[] = "synthetic collision";
+static const uint8_t MAGIC[] = {'M', 'T', 'N', 'V'};
 static uint8_t g_file[BYTES];
 
 static void put16(size_t at, uint32_t value) {
@@ -58,14 +59,14 @@ static void put3(size_t at, float x, float y, float z) {
     }
 }
 
-static void put_poly(int index, size_t first_vert, size_t corners, int area, int type) {
+static void put_poly(int index, size_t first_vert, size_t corners, unsigned area, unsigned type) {
     size_t at = POLYS_AT + (size_t)index * POLY;
     for (size_t i = 0; i < corners; i++) {
         put16(at + 4 + i * 2, (uint32_t)(first_vert + i));
     }
-    put16(at + 28, 1U << (area - 1));
+    put16(at + 28, 1U << (area - 1U));
     g_file[at + 30] = (uint8_t)corners;
-    g_file[at + 31] = (uint8_t)(area | (type << 6));
+    g_file[at + 31] = (uint8_t)(area | (type << 6U));
 }
 
 static void build_square(int index) {
@@ -73,7 +74,7 @@ static void build_square(int index) {
     size_t first = (size_t)index * CORNERS;
     const float dx[CORNERS] = {0, 4, 4, 0};
     const float dz[CORNERS] = {0, 0, 4, 4};
-    put_poly(index, first, CORNERS, s->area, 0);
+    put_poly(index, first, CORNERS, (unsigned)s->area, 0);
     for (size_t i = 0; i < CORNERS; i++) {
         put3(VERTS_AT + (first + i) * VERT, s->x + dx[i], s->y, s->z + dz[i]);
         put16(POLYS_AT + (size_t)index * POLY + 16 + i * 2, (uint32_t)(s->behind[i] + 1));
@@ -84,7 +85,7 @@ static void build_join(int index) {
     const Join *j = &JOINS[index];
     size_t first = GROUND_VERTS + (size_t)index * 2;
     size_t con = CONS_AT + (size_t)index * CON;
-    put_poly(POLYS + index, first, 2, j->kind, 1);
+    put_poly(POLYS + index, first, 2, (unsigned)j->kind, 1);
     put3(VERTS_AT + first * VERT, j->from_x, j->from_y, 6);
     put3(VERTS_AT + (first + 1) * VERT, j->to_x, j->to_y, 6);
     put3(con, j->from_x, j->from_y, 6);
@@ -97,7 +98,7 @@ static void build(void) {
     const uint32_t counts[] = {ALL_POLYS, ALL_VERTS, SPARE, SPARE, SPARE,
                                SPARE,     SPARE,     LINKS, POLYS};
     memset(g_file, 0, sizeof(g_file));
-    memcpy(g_file, "MTNV", 4);
+    memcpy(g_file, MAGIC, sizeof(MAGIC));
     put32(4, 1);
     put32(8, 136);
     MoTechDigest digest;

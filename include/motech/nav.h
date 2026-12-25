@@ -65,7 +65,11 @@ typedef struct MoTechNavLink {
     int start_poly, end_poly;
 } MoTechNavLink;
 
-/** A loaded mesh, which no query changes. */
+/**
+ * A loaded mesh.
+ * @behavior Holds the decoded polygons and links.
+ * @invariant No query changes it.
+ */
 typedef struct MoTechNavMesh MoTechNavMesh;
 
 /**
