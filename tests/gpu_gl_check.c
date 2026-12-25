@@ -199,6 +199,7 @@ static void run_profile(Window *w, uint32_t profile) {
     (void)printf("  %u checks passed, %u failed, %u failed at the sizes and rates, %u swaps\n",
                  report.passed, report.failed, cases, w->swaps);
     (void)expect(report.failed == 0 && cases == 0 && w->swaps > 0, "the device conforms");
+    (void)expect(gpu_inverted_region(api), "an inverted region clamp reads as in software");
     check_time(api);
     motech_gpu_gl_destroy(gl);
 }

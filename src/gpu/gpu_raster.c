@@ -308,7 +308,7 @@ static float texel_step(const MoTechGpuSurface *texture, const float *a, const f
 static uint32_t pick_level(const Triangle *t, double x, double y, const float *here) {
     const MoTechGpuSurface *texture = t->job->texture;
     const MoTechGpuSampler *s = &t->job->pipeline->sampler;
-    if (!s->mip_linear || texture->levels < 2) {
+    if (!texture || !s->mip_linear || texture->levels < 2) {
         return 0;
     }
     float spread = MIN_SPREAD;

@@ -62,7 +62,8 @@ static const char *const DRAW_SAMPLE =
     "    if (kind == 3) { return clamp((i & low) | high, 0, n - 1); }\n"
     "    low = int(min(float(low) * scale.w, LIMIT));\n"
     "    high = int(min((float(high) + 1.0) * scale.w, LIMIT)) - 1;\n"
-    "    return clamp(i, clamp(low, 0, n - 1), clamp(high, 0, n - 1));\n"
+    "    low = clamp(low, 0, n - 1);\n" // low may pass high, where clamp() is undefined
+    "    return i < low ? low : min(i, clamp(high, 0, n - 1));\n"
     "}\n"
     "vec4 texel(int x, int y, ivec2 size, int level) {\n"
     "    return texelFetch(tex, ivec2(wrap_index(x, size.x, wrap.x, region.xy, level),\n"

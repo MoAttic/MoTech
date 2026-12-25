@@ -2,6 +2,7 @@
 #include <math.h>
 
 #include "check.h"
+#include "gpu_cases.h"
 #include "motech/gpu.h"
 #include "motech/plugin.h"
 #include "weird.h"
@@ -437,6 +438,15 @@ static void test_hostile_draws(void) {
     CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
 }
 
+/* The sampler of a draw without a texture is not read. Needs target 1. */
+static void test_untextured_sampler(void) {
+    const MoTechGpuPipeline p = {.one = 1.0f,
+                                 .color_mask = 0xf,
+                                 .sampler = {.texture = 9, .mip_linear = 1, .lod_bias = NAN}};
+    CHECK_EQ(draw_with(&p, 0, 3), MOTECH_OK);
+    CHECK(gpu_inverted_region(g_api));
+}
+
 /* A pass with a bad depth target or depth clear is refused. Needs target 1. */
 static void test_hostile_depth(void) {
     MoTechGpuCommand c = {.kind = MOTECH_GPU_PASS};
@@ -652,6 +662,7 @@ int main(void) {
     test_hostile_surfaces();
     test_hostile_transfers();
     test_hostile_draws();
+    test_untextured_sampler();
     test_hostile_depth();
     test_hostile_lists();
     test_hostile_show();
