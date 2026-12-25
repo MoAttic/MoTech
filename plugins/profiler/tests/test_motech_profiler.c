@@ -445,6 +445,43 @@ static void test_cadences(void) {
     free(lines);
 }
 
+/* One zone and one arena of an inline header function, as two units hold them. */
+static const MoTechProfileSite TWIN_A = {"Twin Run",          "src/a.h", 5, MOTECH_PROFILE_TAG_UI,
+                                         MOTECH_PROFILE_WALL, 0};
+static const MoTechProfileSite TWIN_B = {"Twin Run",          "src/a.h", 5, MOTECH_PROFILE_TAG_UI,
+                                         MOTECH_PROFILE_WALL, 0};
+
+/** Sites with the same labels make one series, since a metrics file may not hold one twice. */
+static void test_twin_sites(void) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    const MoTechProfilerApi *api = motech_profiler_api(run);
+    api->zone_begin(api->self, &TWIN_A);
+    pass(10, 10);
+    api->zone_end(api->self, &TWIN_A);
+    api->zone_begin(api->self, &TWIN_B);
+    pass(30, 30);
+    api->zone_end(api->self, &TWIN_B);
+    api->arena(api->self, &TWIN_A, 100, 512);
+    api->arena(api->self, &TWIN_B, 200, 256);
+    CHECK(motech_profiler_close(run) == MOTECH_OK);
+    char *metrics = read_file(folder, "metrics.txt");
+    CHECK_ONCE(metrics,
+               "motech_zone_seconds_count{zone=\"Twin Run\",owner=\"ui\",site=\"a.h:5\"} ");
+    CHECK_ONCE(metrics, "motech_zone_seconds_sum{zone=\"Twin Run\",owner=\"ui\",site=\"a.h:5\"} "
+                        "0.000000040\n");
+    CHECK_ONCE(metrics, "motech_zone_max_seconds{zone=\"Twin Run\",owner=\"ui\",site=\"a.h:5\"} "
+                        "0.000000030\n");
+    CHECK_ONCE(metrics, "motech_arena_used_bytes{zone=\"Twin Run\",owner=\"ui\",site=\"a.h:5\"} ");
+    CHECK_ONCE(metrics, "motech_arena_peak_bytes{zone=\"Twin Run\",owner=\"ui\",site=\"a.h:5\"} "
+                        "200\n");
+    CHECK_ONCE(metrics, "motech_arena_capacity_bytes{zone=\"Twin Run\",owner=\"ui\","
+                        "site=\"a.h:5\"} 512\n");
+    free(metrics);
+}
+
 /* The bounds of the plugin, so each table overflows by a known count. */
 static MoTechProfileSite g_many_sites[MP_SITES + 1];
 static const char g_many_stacks[MP_STACKS + 1];
@@ -627,6 +664,7 @@ int main(int argc, char **argv) {
     test_cadences();
     test_full_depth();
     test_full_tables();
+    test_twin_sites();
 #if MOTECH_PROFILE
     test_seam(argv[2]); /* null without XRay, where argv ends here */
 #endif

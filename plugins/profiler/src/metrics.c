@@ -1,6 +1,7 @@
 #include "internal.h"
 
 #include <inttypes.h>
+#include <string.h>
 
 constexpr uint64_t NS_PER_SECOND = 1000000000;
 
@@ -24,6 +25,66 @@ static void begin_site(FILE *out, const char *name, const MoTechProfileSite *sit
     (void)fprintf(out, "\",owner=\"%s\",site=\"", mp_tag_name(site->tag));
     mp_write_text(out, mp_base_name(site->file));
     (void)fprintf(out, ":%" PRIu32 "\"", site->line);
+}
+
+/** The rows of the sites, one for each set of labels. */
+static MpSiteTotals g_series[MP_SITES];
+
+/** True when two sites write the same labels, as one zone of an inline function in two units. */
+static bool same_labels(const MoTechProfileSite *a, const MoTechProfileSite *b) {
+    return a->line == b->line && strcmp(mp_tag_name(a->tag), mp_tag_name(b->tag)) == 0 &&
+           strcmp(a->name, b->name) == 0 &&
+           strcmp(mp_base_name(a->file), mp_base_name(b->file)) == 0;
+}
+
+/** Adds one total to another. */
+static void sum_into(_Atomic uint64_t *into, const _Atomic uint64_t *from) {
+    atomic_fetch_add(into, atomic_load(from));
+}
+
+/** Keeps the larger of two values. */
+static void larger_into(_Atomic uint64_t *into, const _Atomic uint64_t *from) {
+    uint64_t value = atomic_load(from);
+    if (value > atomic_load(into)) {
+        atomic_store(into, value);
+    }
+}
+
+/** Folds a row into a series. A gauge takes the larger value, since sites may share an arena. */
+static void fold(MpSiteTotals *into, const MpSiteTotals *from) {
+    sum_into(&into->count, &from->count);
+    sum_into(&into->wall_ns, &from->wall_ns);
+    sum_into(&into->self_ns, &from->self_ns);
+    sum_into(&into->cpu_ns, &from->cpu_ns);
+    larger_into(&into->max_ns, &from->max_ns);
+    for (uint32_t i = 0; i <= MP_BUCKETS; i++) {
+        sum_into(&into->buckets[i], &from->buckets[i]);
+    }
+    sum_into(&into->reports, &from->reports);
+    larger_into(&into->used, &from->used);
+    larger_into(&into->peak, &from->peak);
+    larger_into(&into->capacity, &from->capacity);
+}
+
+/** Builds the series from the rows of the run, in the order of the rows. */
+static void merge_sites(void) {
+    const MpSiteTotals *rows = mp_sites();
+    uint32_t series = 0;
+    memset(g_series, 0, sizeof g_series);
+    for (uint32_t i = 0; i < MP_SITES; i++) {
+        const MoTechProfileSite *site = atomic_load(&rows[i].site);
+        if (!site) {
+            continue;
+        }
+        uint32_t at = 0;
+        while (at < series && !same_labels(atomic_load(&g_series[at].site), site)) {
+            at++;
+        }
+        if (at == series) {
+            atomic_store(&g_series[series++].site, site);
+        }
+        fold(&g_series[at], &rows[i]);
+    }
 }
 
 /** One duration total of every zone. */
@@ -63,7 +124,7 @@ static void write_histogram(FILE *out, const MoTechProfileSite *site, const MpSi
 
 /** Writes the durations of every zone. */
 static void write_zones(FILE *out) {
-    const MpSiteTotals *rows = mp_sites();
+    const MpSiteTotals *rows = g_series;
     (void)fputs("# TYPE motech_zone_seconds histogram\n", out);
     for (uint32_t i = 0; i < MP_SITES; i++) {
         const MoTechProfileSite *site = atomic_load(&rows[i].site);
@@ -90,7 +151,7 @@ static void write_zones(FILE *out) {
 
 /** Writes one gauge of every arena. */
 static void write_arenas(FILE *out, const char *name, size_t offset) {
-    const MpSiteTotals *rows = mp_sites();
+    const MpSiteTotals *rows = g_series;
     (void)fprintf(out, "# TYPE %s gauge\n", name);
     for (uint32_t i = 0; i < MP_SITES; i++) {
         const MoTechProfileSite *site = atomic_load(&rows[i].site);
@@ -129,6 +190,7 @@ void mp_write_metrics(FILE *out, const char *product) {
     for (uint32_t i = 0; i < MOTECH_PROFILE_COUNTER_COUNT; i++) {
         write_counter(out, COUNTER_NAMES[i], mp_counter(i));
     }
+    merge_sites();
     write_zones(out);
     write_arenas(out, "motech_arena_used_bytes", offsetof(MpSiteTotals, used));
     write_arenas(out, "motech_arena_peak_bytes", offsetof(MpSiteTotals, peak));
