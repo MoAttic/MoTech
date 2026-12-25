@@ -66,7 +66,9 @@ void motech_toy_expect(MoTechConformance *report, bool ok, const char *expr, int
     }
     report->failed++;
     char text[sizeof(report->first_failure)];
-    motech_text_message(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
+    /* a plugin under test may have no text for its own refusal */
+    motech_text_message(text, sizeof(text), "conformance failed (line %d): %s", line,
+                        expr != nullptr ? expr : "no error text");
     if (!report->first_failure[0]) {
         motech_text_message(report->first_failure, sizeof(report->first_failure), "%s", text);
     }

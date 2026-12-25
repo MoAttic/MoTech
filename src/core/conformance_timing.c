@@ -453,13 +453,16 @@ static void render_readback(MoTechConformance *r, const MoTechRendererApi *api) 
 static void render_refusals(MoTechConformance *r, const MoTechRendererApi *api) {
     static const MoTech9Slice no_image = {
         {0, 0, 8, 8}, {1, 1, 1, 1}, nullptr, {1, 1, 1, 1}, {255, 255, 255, 255}};
-    static const MoTechCamera bad_zoom = {0, 0, 0};
+    static const MoTechCamera bad_cameras[] = {
+        {0, 0, 0}, {0, 0, NAN}, {0, 0, INFINITY}, {NAN, 0, 1}, {0, INFINITY, 1}};
     static const MoTechVertex pair[2] = {{0, 0, {1, 1, 1, 255}}, {1, 0, {1, 1, 1, 255}}};
     static const MoTechMesh odd = {pair, 2, nullptr, 0};
     EXPECT(r, api->begin_frame(api->self, SMALL_FRAME, SMALL_FRAME) == MOTECH_OK);
     EXPECT(r, api->begin_frame(api->self, SMALL_FRAME, SMALL_FRAME) != MOTECH_OK);
     EXPECT(r, api->draw_9slice(api->self, &no_image) != MOTECH_OK);
-    EXPECT(r, api->set_camera(api->self, &bad_zoom) != MOTECH_OK);
+    for (size_t i = 0; i < sizeof(bad_cameras) / sizeof(bad_cameras[0]); i++) {
+        EXPECT(r, api->set_camera(api->self, &bad_cameras[i]) != MOTECH_OK);
+    }
     EXPECT(r, api->draw_mesh(api->self, &odd) != MOTECH_OK);
     EXPECT(r, api->end_frame(api->self) == MOTECH_OK);
     uint32_t w = 0, h = 0;
@@ -740,6 +743,12 @@ static void scene_refusals(MoTechConformance *r, const MoTechSceneApi *api,
     MoTechLight negative = *bulb;
     negative.intensity = -1.0f;
     EXPECT(r, api->submit_light(api->self, &negative) != MOTECH_OK);
+    static const float lost[] = {NAN, INFINITY};
+    for (size_t i = 0; i < sizeof(lost) / sizeof(lost[0]); i++) {
+        MoTechLight broken = *bulb;
+        broken.intensity = lost[i];
+        EXPECT(r, api->submit_light(api->self, &broken) != MOTECH_OK);
+    }
     EXPECT(r, api->submit_instance(api->self, nullptr) != MOTECH_OK);
     MoTechSceneInstance no_mesh = {nullptr, motech_mat4_identity(), nullptr};
     EXPECT(r, api->submit_instance(api->self, &no_mesh) != MOTECH_OK);

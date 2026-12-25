@@ -202,6 +202,15 @@ if(TARGET motech_conformance)
   motech_test(test_conformance_proof ref_physics.c ref_animation.c)
   motech_test(test_conformance_gpu)
   motech_test(test_conformance_gpu_sizes)
+  # Broken plugins that the conformance checks must fail. Each one is a test of its own.
+  add_executable(test_conformance test_conformance.c ref_physics.c ref_animation.c)
+  target_include_directories(test_conformance PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(test_conformance PRIVATE motech_flags motech_test_host motech)
+  foreach(broken net gpu impulse move render scene animation)
+    add_test(NAME test_conformance_broken_${broken} COMMAND test_conformance ${broken})
+    set_tests_properties(test_conformance_broken_${broken}
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+  endforeach()
 
   # The lighting toggles of the scene renderer. Each weird surface is a test of its own, so that
   # every one stays inside the budget.

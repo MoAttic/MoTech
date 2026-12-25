@@ -175,6 +175,33 @@ static void check_bad_numbers(const Bench *b) {
     EXPECT_PHYSICS(b->report, state.velocity.x == 0.0f);
 }
 
+/** A push or a pose that is no number is refused and moves nothing. */
+static void check_bad_motion(const Bench *b) {
+    const MoTechPhysicsApi *api = b->api;
+    const MoTechBodyDesc free_ball = ball(MOTECH_MOTION_FREE, motech_vec3(0, 0, 0), RADIUS);
+    const MoTechBodyDesc lift_ball = ball(MOTECH_MOTION_MOVED, motech_vec3(0, FAR_AWAY, 0), RADIUS);
+    MoTechBodyId id = 0;
+    MoTechBodyId lift = 0;
+    EXPECT_PHYSICS(b->report, api->body_create(b->world, &free_ball, &id) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, api->body_create(b->world, &lift_ball, &lift) == MOTECH_OK);
+    const MoTechVec3 push = motech_vec3(PUSH, 0, 0);
+    const MoTechVec3 nowhere = motech_vec3(NAN, 0, 0);
+    const MoTechVec3 endless = motech_vec3(0, INFINITY, 0);
+    EXPECT_PHYSICS(b->report,
+                   api->body_impulse(b->world, id, nowhere, nullptr) == MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report,
+                   api->body_impulse(b->world, id, endless, nullptr) == MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report,
+                   api->body_impulse(b->world, id, push, &nowhere) == MOTECH_ERR_INVALID);
+    MoTechPose lost = {{NAN, FAR_AWAY, 0}, {0, 0, 0, 1}};
+    EXPECT_PHYSICS(b->report, api->body_move(b->world, lift, &lost) == MOTECH_ERR_INVALID);
+    lost = (MoTechPose){{0, FAR_AWAY, 0}, {0, 0, 0, NAN}};
+    EXPECT_PHYSICS(b->report, api->body_move(b->world, lift, &lost) == MOTECH_ERR_INVALID);
+    MoTechBodyState state = {0};
+    EXPECT_PHYSICS(b->report, api->body_state(b->world, id, &state) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, state.velocity.x == 0.0f && state.velocity.y == 0.0f);
+}
+
 /** A flight covers the way of the rate that its world was made with. */
 static void check_rate(const Bench *b) {
     const MoTechPhysicsApi *api = b->api;
@@ -523,6 +550,7 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     b.rate = RATE;
     in_world(&b, 0.0f, check_refusals);
     in_world(&b, 0.0f, check_bad_numbers);
+    in_world(&b, 0.0f, check_bad_motion);
     in_world(&b, 0.0f, check_flight);
     in_world(&b, 0.0f, check_level);
     in_world(&b, 0.0f, check_ragdoll);

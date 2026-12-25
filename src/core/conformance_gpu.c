@@ -741,8 +741,8 @@ static void refuse(MoTechBench *b, MoTechGpuCommand c, int status, int line) {
     motech_toy_expect(b->report, rc == status, "the refusal has its status", line);
     motech_toy_expect(b->report, b->calls == calls, "every readback calls back once", line);
     motech_toy_expect(b->report, b->status == status, "done has the status", line);
-    motech_toy_expect(b->report, b->api->error(b->api->self)[0] != 0, "the refusal has a text",
-                      line);
+    const char *text = b->api->error(b->api->self);
+    motech_toy_expect(b->report, text != nullptr && text[0] != 0, "the refusal has a text", line);
 }
 
 /** The refusals of names and sizes. */

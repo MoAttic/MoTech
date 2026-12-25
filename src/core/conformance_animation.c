@@ -285,7 +285,15 @@ static void check_ik(const Stage *s) {
     aim.weight = NAN;
     EXPECT_ANIMATION(s->report,
                      api->aim_ik(api->self, s->skeleton, &aim, pose, JOINTS) == MOTECH_ERR_INVALID);
+    aim.weight = 1.0f;
+    aim.target.x = NAN;
+    EXPECT_ANIMATION(s->report,
+                     api->aim_ik(api->self, s->skeleton, &aim, pose, JOINTS) == MOTECH_ERR_INVALID);
     leg.middle = SHIN;
+    leg.target.x = NAN;
+    EXPECT_ANIMATION(s->report, api->two_bone_ik(api->self, s->skeleton, &leg, pose, JOINTS) ==
+                                    MOTECH_ERR_INVALID);
+    leg.target.x = 0.0f;
     leg.weight = NAN;
     EXPECT_ANIMATION(s->report, api->two_bone_ik(api->self, s->skeleton, &leg, pose, JOINTS) ==
                                     MOTECH_ERR_INVALID);

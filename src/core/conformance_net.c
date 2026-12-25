@@ -167,6 +167,10 @@ static void note_packet(const LinkRun *run, LinkSide *side, const MoTechNetEvent
 /** Records one event of one side. */
 static void tally(const LinkRun *run, LinkSide *side, const MoTechNetEvent *event) {
     side->stray += event->receive_ns > side->api->clock_ns(side->api->self) ? 1u : 0u;
+    if (event->size > 0 && event->data == nullptr) {
+        side->stray++; /* a size without its bytes is never read */
+        return;
+    }
     if (event->kind == MOTECH_NET_EVENT_CONNECT) {
         side->connects++;
         side->peer = event->peer;
