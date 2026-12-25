@@ -85,8 +85,7 @@ static size_t gd_bracket_end(const char *text, size_t len, size_t hash) {
         return 0;
     }
     for (at++; at + level + 1 < len; at++) {
-        if (text[at] == ']' && text[at + level + 1] == ']' &&
-            strspn(text + at + 1, "=") >= level) {
+        if (text[at] == ']' && text[at + level + 1] == ']' && strspn(text + at + 1, "=") >= level) {
             return at + level + 2;
         }
     }
@@ -104,6 +103,13 @@ static size_t gd_cmake_comment_end(const char *text, size_t len, size_t hash) {
     return end;
 }
 
+/** Blanks a run of bytes and keeps its line breaks, so line numbers hold. */
+static void gd_blank_run(char *code, size_t from, size_t end) {
+    for (size_t i = from; i < end; i++) {
+        code[i] = code[i] == '\n' ? '\n' : ' ';
+    }
+}
+
 char *gd_strip_cmake_comments(const char *text, size_t len) {
     char *code = gd_xalloc(len + 1);
     memcpy(code, text, len);
@@ -117,9 +123,9 @@ char *gd_strip_cmake_comments(const char *text, size_t len) {
             quoted = !quoted;
             i++;
         } else if (code[i] == '#' && !quoted) {
-            for (size_t end = gd_cmake_comment_end(code, len, i); i < end; i++) {
-                code[i] = code[i] == '\n' ? '\n' : ' ';
-            }
+            size_t end = gd_cmake_comment_end(code, len, i);
+            gd_blank_run(code, i, end);
+            i = end;
         } else {
             i++;
         }

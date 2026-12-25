@@ -424,8 +424,7 @@ static void test_local_extern(void) {
     CHECK_EQ(fx_rule_in("src/a.c", "void g(void) {\n    extern int f(void);\n}\n", EXTERN), 1);
     CHECK_EQ(fx_rule_in("tests/a.c", "extern void (*signal(int s))(int);\n", EXTERN), 1);
     CHECK_EQ(fx_rule_in("src/a.c", "extern [[noreturn]] void f(void);\n", EXTERN), 1);
-    CHECK_EQ(fx_rule_in("src/a.c", "extern int count;\nextern const char *names[];\n", EXTERN),
-             0);
+    CHECK_EQ(fx_rule_in("src/a.c", "extern int count;\nextern const char *names[];\n", EXTERN), 0);
     CHECK_EQ(fx_rule_in("src/a.c", "extern void (*handler)(int);\n", EXTERN), 0);
     CHECK_EQ(fx_rule_in("src/a.c", "extern int f(void) {\n    return 1;\n}\n", EXTERN), 0);
     CHECK_EQ(fx_rule_in("include/motech/a.h", "extern void f(void);\n", EXTERN), 0);
@@ -442,8 +441,7 @@ static void test_bare_long(void) {
     CHECK_EQ(fx_rule_in("include/motech/a.h", "#define T unsigned long\n", LONG_RULE), 1);
     CHECK_EQ(fx_rule_in("src/a.c", "long long a;\nunsigned long long int b;\n", LONG_RULE), 0);
     CHECK_EQ(fx_rule_in("src/a.c", "long double a;\ndouble long b;\n", LONG_RULE), 0);
-    CHECK_EQ(fx_rule_in("src/a.c", "int longer = 1000L; // long\nchar *s = \"long\";\n",
-                        LONG_RULE),
+    CHECK_EQ(fx_rule_in("src/a.c", "int longer = 1000L; // long\nchar *s = \"long\";\n", LONG_RULE),
              0);
 }
 

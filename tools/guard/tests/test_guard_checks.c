@@ -157,13 +157,13 @@ static void test_cmake_warning_suppression(void) {
     CHECK_EQ(fx_rule_in("cmake/a.cmake", "set(F \"${F} -w\")\n", rule), 1);
     CHECK_EQ(fx_rule_in("x/CMakeLists.txt", "add_compile_options($<$<CONFIG:Debug>:-w>)\n", rule),
              1);
-    CHECK_EQ(fx_rule_in("CMakeLists.txt", "add_compile_options(-Wno-error -Wno-error=shadow)\n",
-                        rule),
-             2);
+    CHECK_EQ(
+        fx_rule_in("CMakeLists.txt", "add_compile_options(-Wno-error -Wno-error=shadow)\n", rule),
+        2);
     CHECK_EQ(fx_rule_in("CMakeLists.txt", "set(T \"a # b\" -w)\n", rule), 1);
-    CHECK_EQ(fx_rule_in("CMakeLists.txt", "# -w\n#[[\n -w\n]]\nset(a -Wall -Wno-unused -wd1)\n",
-                        rule),
-             0);
+    CHECK_EQ(
+        fx_rule_in("CMakeLists.txt", "# -w\n#[[\n -w\n]]\nset(a -Wall -Wno-unused -wd1)\n", rule),
+        0);
 }
 
 static int banned_count(const char *cfg, const char *code, const char *rule) {

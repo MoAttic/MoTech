@@ -44,6 +44,6 @@ if(MOTECH_BUILD_TESTS)
     endforeach()
     add_test(NAME test_guard_rules
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_rules.sh $<TARGET_FILE:motech_guard>)
-    set_tests_properties(test_guard_rules PROPERTIES TIMEOUT 20 LABELS guard)
+    set_tests_properties(test_guard_rules PROPERTIES TIMEOUT 0.1 LABELS unit)
   endif()
 endif()

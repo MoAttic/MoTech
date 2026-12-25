@@ -4,7 +4,7 @@ Spec index for the MoTech ISO C23 micro game engine framework.
 
 ## Specs
 - Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [UI](UI)
-- Rules: [Tenets](Tenets), [Guardrails](Guardrails), [C23SafetyAndTesting](C23SafetyAndTesting)
+- Rules: [Tenets](Tenets), [Guardrails](Guardrails), [CleanCodeRules](CleanCodeRules), [C23SafetyAndTesting](C23SafetyAndTesting)
 - Games: [GameModConformance](GameModConformance), [Meta](Meta)
 - Parity: [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
 

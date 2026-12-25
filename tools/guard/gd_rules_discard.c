@@ -13,13 +13,19 @@ static const char *const GD_CHECKED_CALLS[] = {
     "ftell",  "fwrite", "mkstemp", "remove", "rename",  "scanf",   "setvbuf",  "snprintf",
     "sscanf", "strtod", "strtof",  "strtol", "strtoll", "strtoul", "strtoull", "vsnprintf"};
 
-/** The words that can make up the type of a cast, besides the names that end in _t. */
-static const char *const GD_TYPE_WORDS[] = {"bool",  "char",   "const",  "double",   "enum",
-                                            "float", "int",    "long",   "short",    "signed",
-                                            "std",   "struct", "unsigned", "void",   "volatile"};
+/** The cast target that throws a result away. */
+static const char *const GD_VOID = "void";
+
+/** The other words that can make up the type of a cast, besides the names that end in _t. */
+static const char *const GD_TYPE_WORDS[] = {"bool",  "char",   "const",    "double",  "enum",
+                                            "float", "int",    "long",     "short",   "signed",
+                                            "std",   "struct", "unsigned", "volatile"};
 
 /** True when the word can stand inside the parentheses of a cast. */
 static bool gd_is_type_word(GdSpan word) {
+    if (gd_span_is(word, GD_VOID)) {
+        return true;
+    }
     for (size_t i = 0; i < sizeof GD_TYPE_WORDS / sizeof GD_TYPE_WORDS[0]; i++) {
         if (gd_span_is(word, GD_TYPE_WORDS[i])) {
             return true;
@@ -77,7 +83,7 @@ static bool gd_take_named_cast(GdSpan code, size_t *at) {
 /** Returns where the operand starts when the word void at this place is a cast, else zero. */
 static size_t gd_cast_operand(GdSpan code, size_t word) {
     size_t before = word;
-    size_t after = word + strlen("void");
+    size_t after = word + strlen(GD_VOID);
     if (gd_code_take_back(code, &before, "(")) {
         return gd_code_take(code, &after, ")") ? after : 0;
     }
@@ -127,7 +133,7 @@ void gd_judge_void_discard(const GdCleanFile *file, GdVec *out) {
     size_t from = 0;
     while (from < code.len) {
         GdSpan rest = {.ptr = code.ptr + from, .len = code.len - from};
-        size_t found = gd_find_word(rest, "void");
+        size_t found = gd_find_word(rest, GD_VOID);
         if (found == rest.len) {
             break;
         }

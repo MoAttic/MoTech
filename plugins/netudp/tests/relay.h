@@ -37,7 +37,8 @@ typedef struct Relay {
 
 /** Waits in real time. */
 static inline void pause_ns(uint64_t elapsed_ns) {
-    struct timespec wait = {(time_t)(elapsed_ns / 1000000000u), (int32_t)(elapsed_ns % 1000000000u)};
+    struct timespec wait = {(time_t)(elapsed_ns / 1000000000u),
+                            (int32_t)(elapsed_ns % 1000000000u)};
     (void)nanosleep(&wait, nullptr);
 }
 

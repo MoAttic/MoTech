@@ -54,7 +54,8 @@ static inline int test_finish(void) {
     int64_t used = test_host_cpu_us() - g_start_us;
     test_host_limit_cpu(0);
     if (used > TEST_BUDGET_US) {
-        (void)fprintf(stderr, "test used %" PRId64 " us, the budget is %" PRId64 " us\n", used, TEST_BUDGET_US);
+        (void)fprintf(stderr, "test used %" PRId64 " us, the budget is %" PRId64 " us\n", used,
+                      TEST_BUDGET_US);
         g_failures++;
     }
     if (g_failures) {
