@@ -34,4 +34,23 @@ void motech_jolt_destroy(MoTechJolt *plugin);
  */
 [[nodiscard]] const MoTechPhysicsApi *motech_jolt_api(const MoTechJolt *plugin);
 
+/**
+ * The use of the scratch memory of a world.
+ * @behavior Sizes are in bytes. The fallbacks count the allocations of a step that went to the
+ * heap.
+ * @invariant The peak is at most the block, and the counts never fall while the world lives.
+ */
+typedef struct MoTechJoltScratch {
+    uint64_t block_bytes;
+    uint64_t peak_bytes;
+    uint64_t heap_fallbacks;
+} MoTechJoltScratch;
+
+/**
+ * Reads the scratch use of a world of this plugin.
+ * @behavior Writes the block size, the most of it that was ever in use and the heap fallbacks.
+ * @invariant Returns MOTECH_ERR_INVALID on a null argument. Do not call it during a step.
+ */
+[[nodiscard]] int motech_jolt_scratch(const MoTechPhysicsWorld *world, MoTechJoltScratch *out);
+
 #endif

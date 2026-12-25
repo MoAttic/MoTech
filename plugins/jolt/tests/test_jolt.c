@@ -594,6 +594,86 @@ static void test_carnage(uint64_t rate) {
     g_api->world_destroy(jumpy.world);
 }
 
+constexpr uint32_t HEAVY_BODIES = 4096;
+constexpr uint32_t HEAVY_PEOPLE = 40;
+constexpr uint32_t HEAVY_BOXES = 256;
+constexpr uint32_t HEAVY_STEPS = 120;
+constexpr uint64_t OLD_SCRATCH_BYTES = 4 * 1024 * 1024;
+constexpr uint64_t SCRATCH_FLOOR = 16 * 1024 * 1024;
+
+static void add_box(MoTechPhysicsWorld *world, uint32_t motion, MoTechVec3 size, MoTechVec3 at);
+
+/* A crowd of ragdolls falls into a heap of boxes. Returns the hash at the end and writes the use of
+ * the scratch block. */
+static uint64_t play_heavy(uint32_t threads, uint64_t rate, MoTechJoltScratch *use) {
+    MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                  .tick_rate = {rate, MOTECH_NS_PER_SECOND},
+                                  .gravity = {0, -9.81f, 0},
+                                  .max_bodies = HEAVY_BODIES,
+                                  .max_ragdolls = HEAVY_PEOPLE,
+                                  .threads = threads,
+                                  .max_speed = MAX_SPEED,
+                                  .max_spin = 25,
+                                  .max_kick = 15,
+                                  .rest_speed = 0.05f,
+                                  .rest_seconds = 0.5f,
+                                  .state_bytes = STATE_BYTES};
+    MoTechPhysicsWorld *world = nullptr;
+    CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_OK);
+    if (!world) {
+        exit(1);
+    }
+    add_level(world);
+    for (uint32_t i = 0; i < HEAVY_BOXES; i++) {
+        uint32_t column = i % 8;
+        uint32_t row = i / 8 % 8;
+        uint32_t layer = i / 64;
+        add_box(world, MOTECH_MOTION_FREE, motech_vec3(0.2f, 0.2f, 0.2f),
+                motech_vec3(0.38f * (float)column - 1.3f, 0.2f + 0.38f * (float)layer,
+                            0.38f * (float)row - 1.3f));
+    }
+    static MoTechRagdollJoint joints[BONES];
+    for (uint32_t p = 0; p < HEAVY_PEOPLE; p++) {
+        uint32_t column = p % 5;
+        uint32_t layer = p / 5;
+        MoTechVec3 at = motech_vec3(0.4f * (float)column - 0.8f, 1.0f + 0.3f * (float)layer,
+                                    0.07f * (float)(p % 3));
+        make_person(joints, at, motech_vec3(0, -2, 0));
+        MoTechRagdollDesc desc = {joints, BONES};
+        MoTechRagdollId id = 0;
+        CHECK(g_api->ragdoll_create(world, &desc, &id) == MOTECH_OK);
+    }
+    for (uint32_t tick = 0; tick < HEAVY_STEPS; tick++) {
+        CHECK(g_api->step(world) == MOTECH_OK);
+    }
+    CHECK(motech_jolt_scratch(world, use) == MOTECH_OK);
+    uint64_t hash = hash_of(world);
+    g_api->world_destroy(world);
+    return hash;
+}
+
+/* Heavy steps stay inside the scratch block, also where they need more than its floor. */
+static void test_scratch(uint64_t rate) {
+    MoTechJoltScratch one = {0};
+    MoTechJoltScratch many = {0};
+    CHECK(play_heavy(1, rate, &one) == play_heavy(THREADS, rate, &many));
+    CHECK(one.heap_fallbacks == 0 && many.heap_fallbacks == 0);
+    CHECK(one.block_bytes > SCRATCH_FLOOR && many.block_bytes == one.block_bytes);
+    CHECK(one.peak_bytes > OLD_SCRATCH_BYTES && one.peak_bytes <= one.block_bytes);
+    CHECK(many.peak_bytes > OLD_SCRATCH_BYTES && many.peak_bytes <= many.block_bytes);
+    (void)printf("scratch: %" PRIu64 " Hz, block %" PRIu64 ", peak %" PRIu64 " and %" PRIu64
+                 " bytes\n",
+                 rate, one.block_bytes, one.peak_bytes, many.peak_bytes);
+
+    MoTechPhysicsWorld *world = open_world_at(1, rate);
+    MoTechJoltScratch use = {0};
+    CHECK(motech_jolt_scratch(world, &use) == MOTECH_OK);
+    CHECK(use.block_bytes == SCRATCH_FLOOR && use.peak_bytes == 0 && use.heap_fallbacks == 0);
+    CHECK(motech_jolt_scratch(nullptr, &use) == MOTECH_ERR_INVALID);
+    CHECK(motech_jolt_scratch(world, nullptr) == MOTECH_ERR_INVALID);
+    g_api->world_destroy(world);
+}
+
 /* Another ABI, a short table and missing arguments are refused. */
 static void test_refusals(void) {
     MoTechPhysicsApi other = *g_api;
@@ -1031,6 +1111,8 @@ int main(void) {
     test_proof();
     test_carnage(37);
     test_carnage(984);
+    test_scratch(37);
+    test_scratch(984);
     test_refusals();
     test_extremes(37);
     test_extremes(984);

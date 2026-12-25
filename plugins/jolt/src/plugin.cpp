@@ -15,7 +15,6 @@ namespace {
 
 using namespace motech_jolt;
 
-constexpr JPH::uint SCRATCH_BYTES = 4 * 1024 * 1024;
 constexpr float GRAVITY_MOST = 1.0e6f;
 
 /** The plugins that share the engine setup of the process. */
@@ -109,8 +108,8 @@ int step(MoTechPhysicsWorld *world) {
 
 MoTechPhysicsWorld::MoTechPhysicsWorld(const MoTechPhysicsConfig &settings)
     : config(settings), dt(static_cast<float>(1.0 / motech_tick_rate_hz(settings.tick_rate))),
-      scratch(SCRATCH_BYTES), jobs(make_jobs(settings.threads)), bodies(settings.max_bodies),
-      ragdolls(settings.max_ragdolls) {
+      scratch(scratch_limit(settings.max_bodies)), jobs(make_jobs(settings.threads)),
+      bodies(settings.max_bodies), ragdolls(settings.max_ragdolls) {
     const JPH::uint count = settings.max_bodies;
     system.Init(count, 0, pair_limit(count), contact_limit(count), layers, broad, pairs);
     system.SetGravity(to_jolt(settings.gravity));
@@ -156,6 +155,14 @@ void motech_jolt_destroy(MoTechJolt *plugin) {
         stop_engine();
         delete plugin;
     }
+}
+
+int motech_jolt_scratch(const MoTechPhysicsWorld *world, MoTechJoltScratch *out) {
+    if (world == nullptr || out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = world->scratch.use();
+    return MOTECH_OK;
 }
 
 const MoTechPhysicsApi *motech_jolt_api(const MoTechJolt *plugin) {

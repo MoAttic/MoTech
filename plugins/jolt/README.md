@@ -26,6 +26,10 @@ ctest --test-dir build-jolt --output-on-failure
 
 It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. To build offline, set `FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS` to a local copy.
 
+## Scratch memory
+
+A step works in one block that the world takes at its creation: 16 MiB, or more when `max_bodies` can ask for more, so a step within the limits never goes to the heap. `motech_jolt_scratch` reads the block size, the peak use and the count of heap fallbacks.
+
 ## Rollback
 
 The engine leaves the friction, bounce, damping, mass, collision mask and motor strength out of its own saved state, so the plugin saves and restores them itself. A saved state holds the engine state and the description of every body and joint. A restore removes what did not exist at that tick and builds again what did, under the same ids and in the same order. A game may go back to a tick before a death, and another machine may take the state into an empty match with the same level meshes.

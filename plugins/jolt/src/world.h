@@ -94,6 +94,60 @@ constexpr uint32_t contact_limit(uint32_t bodies) {
     return CONTACTS_FLOOR + CONTACTS_PER_BODY * bodies;
 }
 
+/**
+ * The scratch block of a step. The floor serves usual worlds. A world whose limits can ask for more
+ * gets a block that holds them all, at these bytes per contact and per body next to the constraint
+ * of the engine. The fixed part covers the queue of body pairs and the records of a step.
+ */
+constexpr size_t SCRATCH_FLOOR_BYTES = size_t{16} * 1024 * 1024;
+constexpr size_t SCRATCH_FIXED_BYTES = size_t{1024} * 1024;
+constexpr size_t SCRATCH_PER_CONTACT_BYTES = 48;
+constexpr size_t SCRATCH_PER_BODY_BYTES = 512;
+
+constexpr size_t scratch_limit(uint32_t bodies) {
+    const size_t per_contact =
+        size_t{JPH::ContactConstraintManager::cMaxConstraintSize} + SCRATCH_PER_CONTACT_BYTES;
+    const size_t need =
+        SCRATCH_FIXED_BYTES + SCRATCH_PER_BODY_BYTES * bodies + per_contact * contact_limit(bodies);
+    return need > SCRATCH_FLOOR_BYTES ? need : SCRATCH_FLOOR_BYTES;
+}
+
+/** A fixed block that counts each time the engine had to go to the heap instead. The engine orders
+ * its allocations by the dependencies of its jobs, so no lock is needed. */
+class Scratch final : public JPH::TempAllocator {
+  public:
+    explicit Scratch(size_t bytes) : block(bytes) {
+    }
+
+    void *Allocate(JPH::uint size) override {
+        if (!block.CanAllocate(size)) {
+            fallbacks++;
+            return heap.Allocate(size);
+        }
+        void *address = block.Allocate(size);
+        peak = block.GetUsage() > peak ? block.GetUsage() : peak;
+        return address;
+    }
+
+    void Free(void *address, JPH::uint size) override {
+        if (address == nullptr || block.OwnsMemory(address)) {
+            block.Free(address, size);
+        } else {
+            heap.Free(address, size);
+        }
+    }
+
+    MoTechJoltScratch use() const {
+        return {block.GetSize(), peak, fallbacks};
+    }
+
+  private:
+    JPH::TempAllocatorImpl block;
+    JPH::TempAllocatorMalloc heap;
+    size_t peak = 0;
+    uint64_t fallbacks = 0;
+};
+
 /** One place for a level mesh. */
 struct MeshSlot {
     uint32_t generation = 0;
@@ -116,7 +170,7 @@ struct MoTechPhysicsWorld {
     motech_jolt::OneLayer layers;
     JPH::ObjectVsBroadPhaseLayerFilter broad;
     JPH::ObjectLayerPairFilterMask pairs;
-    JPH::TempAllocatorImplWithMallocFallback scratch;
+    motech_jolt::Scratch scratch;
     std::unique_ptr<JPH::JobSystem> jobs;
     JPH::PhysicsSystem system;
     JPH::Ref<JPH::GroupFilterTable> own_bones; /* bones of one ragdoll never touch */
