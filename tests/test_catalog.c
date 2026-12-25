@@ -320,6 +320,7 @@ static void test_override_needs_declared_capability(void) {
     memfs_text(&fs, MOD_HD, kManifest, kUsManifest);
     const char *mods[] = {"hd"};
     MoTechModpackDecl no_hd = decl_with(MOTECH_MOD_ASSETS_OVERRIDE);
+    no_hd.allowed_prefix_count = 0; /* every folder is open, so only the file lock is at fault */
     MoTechBootGate *gate = scan(&fs, &no_hd, mods, 1);
     MoTechBootIssue a = first_issue(gate); /* the manifest is locked against overrides */
     MoTechBootIssue b = {};
@@ -609,9 +610,10 @@ static void test_additive_pack_files(void) {
     motech_boot_gate_destroy(gate);
 
     MoTechModpackDecl both = decl_with(MOTECH_MOD_ADDITIVE | MOTECH_MOD_ASSETS_OVERRIDE);
-    gate = scan(&fs, &both, mods, 3); /* the game opted in to replacing files */
-    CHECK_EQ(motech_boot_gate_issue_count(gate), 0u);
-    CHECK_EQ(continued_layers(&fs, gate), 4u);
+    gate = scan(&fs, &both, mods, 3); /* replacing files opens no closed folder */
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 1u);
+    CHECK_STR(first_issue(gate).path, "data/extra.json");
+    CHECK_EQ(continued_layers(&fs, gate), 3u);
     motech_boot_gate_destroy(gate);
     memfs_free(&fs);
 }
@@ -733,11 +735,36 @@ static void test_addition_needs_an_open_folder(void) {
     MoTechBootGate *gate = scan(&fs, &decl, mods, 1);
     CHECK_EQ(motech_boot_gate_issue_count(gate), 2u);
     MoTechBootIssue issue = {};
-    CHECK(motech_boot_gate_issue(gate, 1, &issue)); /* after the missing base file */
+    CHECK(motech_boot_gate_issue(gate, 0, &issue)); /* before the missing base file */
     CHECK_EQ(issue.reason, MOTECH_BOOT_INVALID_OVERRIDE);
     CHECK_STR(issue.layer, "hd");
     CHECK_STR(issue.path, kEuOnly);
     motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
+/* A mod may neither add nor replace a file of a closed folder, listed in the catalog or not. */
+static void test_override_keeps_closed_folders_shut(void) {
+    static const char *const mods[] = {"adds", "swaps", "clean"};
+    static const uint32_t caps[] = {MOTECH_MOD_ASSETS_OVERRIDE,
+                                    MOTECH_MOD_ASSETS_OVERRIDE | MOTECH_MOD_ADDITIVE};
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    memfs_text(&fs, BASE, "data/tuning.json", "{}");
+    memfs_text(&fs, "pack/mods/adds", "data/extra.json", "{}");
+    memfs_text(&fs, "pack/mods/swaps", "data/tuning.json", "{}");
+    put_png(&fs, "pack/mods/clean", kSkin, SKIN_W, SKIN_H, 6);
+    static const char *const kept[] = {"base", "clean"};
+    for (size_t i = 0; i < 2; i++) {
+        MoTechModpackDecl decl = decl_with(caps[i]);
+        MoTechBootGate *gate = scan(&fs, &decl, mods, 3);
+        CHECK_EQ(motech_boot_gate_issue_count(gate), 2u);
+        CHECK(issue_is(gate, 0, "adds", "data/extra.json", MOTECH_BOOT_INVALID_OVERRIDE));
+        CHECK(issue_is(gate, 1, "swaps", "data/tuning.json", MOTECH_BOOT_INVALID_OVERRIDE));
+        CHECK(continued_as(&fs, gate, kept, 2));
+        motech_boot_gate_destroy(gate);
+    }
     memfs_free(&fs);
 }
 
@@ -1048,6 +1075,7 @@ int main(void) {
     test_refused_mod_does_not_hide_a_bad_addition();
     test_masked_mod_uncovers_shadowed_overrides();
     test_addition_needs_an_open_folder();
+    test_override_keeps_closed_folders_shut();
     test_merge_stacks_eight_mods();
     test_merge_collision_is_atomic();
     test_merge_override_of_a_mod_entry();

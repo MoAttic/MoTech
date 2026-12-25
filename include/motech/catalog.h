@@ -250,10 +250,10 @@ typedef struct MoTechBootGate MoTechBootGate;
 /**
  * Creates a gate and detects the edition.
  * @behavior Validates the declaration, mounts a base view and one view per mod, and queues the
- * scan. A mod that holds a path motech_pack_validate_path refuses, or that cannot be listed, as
- * with a folder path over 255 bytes, is an issue that masks its whole mod. With
- * MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, so is a mod file that base or an earlier
- * mod holds, or that lies outside the open folders.
+ * scan. A mod that holds a path motech_pack_validate_path refuses or a file outside the open
+ * folders, or that cannot be listed, as with a folder path over 255 bytes, is an issue that masks
+ * its whole mod. With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, so is a mod file that
+ * base or an earlier mod holds.
  * @invariant A refused call leaves no gate. More than MOTECH_BOOT_MODS_MAX mods is refused. These
  * checks record one issue for each mod they mask. The caller checks the live reload flag against
  * its reload hook through motech_modpack_decl_validate.

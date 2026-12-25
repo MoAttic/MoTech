@@ -126,7 +126,7 @@ list(APPEND MOTECH_MODULES motech_participant)
 
 if(MOTECH_BUILD_PACK)
   motech_library(motech_pack src/pack/validate.c src/pack/vfs.c src/pack/manifest.c
-                 src/pack/catalog.c)
+                 src/pack/catalog.c src/pack/catalog_boot.c)
   target_link_libraries(motech_pack PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_pack)
 endif()
