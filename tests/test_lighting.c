@@ -313,6 +313,56 @@ static void test_refusals(void) {
     CHECK(!motech_scene_api_complete(&partial));
 }
 
+/*
+ * A surface with every alpha at 1 keeps every pixel under a mask cutoff of 1. The alpha mixed
+ * across a triangle rounds to a little under 1 at many pixels, which must not open holes.
+ */
+static void test_full_cutoff_has_no_holes(void) {
+    static const uint32_t sizes[2][2] = {{1337, 3}, {3, 1999}};
+    static uint8_t frame[(size_t)1999 * 3 * 4];
+    MoTechMaterial mask = motech_material_default();
+    mask.alpha_mode = MOTECH_SCENE_ALPHA_MASK;
+    mask.alpha_cutoff = 1.0f;
+    mask.flags = MOTECH_SURFACE_UNLIT;
+    quad(g_floor, 0.0f, 40.0f);
+    const MoTechSceneMesh mesh = {g_floor, g_quad, 4, 6, mask};
+    const MoTechSceneGeometry geometry = {&mesh, 1};
+    CHECK_EQ(g_api->set_geometry(g_api->self, &geometry), MOTECH_OK);
+    static const float fov_y[2] = {0.004f, 1.2f}; /* narrow enough to see floor only */
+    const MoTechSceneEnvironment env = {{0, 0, 0}, {0, 0, 0}};
+    for (size_t i = 0; i < 2; i++) {
+        uint32_t w = sizes[i][0], h = sizes[i][1];
+        uint32_t got_w = 0, got_h = 0;
+        const MoTechSceneCamera camera = {{0, 4, 3}, {0, -1, -0.7f}, {0, 0, -1},
+                                          fov_y[i],  0.1f,           200.0f};
+        CHECK_EQ(g_api->begin_scene(g_api->self, w, h), MOTECH_OK);
+        CHECK_EQ(g_api->set_camera(g_api->self, &camera), MOTECH_OK);
+        CHECK_EQ(g_api->set_environment(g_api->self, &env), MOTECH_OK);
+        CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_OK);
+        CHECK_EQ(g_api->readback_rgba(g_api->self, frame, sizeof(frame), &got_w, &got_h),
+                 MOTECH_OK);
+        size_t holes = 0;
+        for (size_t at = 0; at < (size_t)w * h; at++) {
+            holes += frame[at * 4u] == 0 ? 1u : 0u;
+        }
+        CHECK_EQ(holes, 0);
+    }
+    CHECK_EQ(g_api->set_geometry(g_api->self, nullptr), MOTECH_OK);
+}
+
+/* A flag bit that names nothing is refused, on the material itself and by the renderer. */
+static void test_unknown_surface_flags(void) {
+    MoTechMaterial m = motech_material_default();
+    m.flags = (uint32_t)MOTECH_SURFACE_UNLIT << 1u;
+    CHECK(!motech_material_valid(&m));
+    m.flags = UINT32_MAX;
+    CHECK(!motech_material_valid(&m));
+    quad(g_floor, 0.0f, 4.0f);
+    const MoTechSceneMesh mesh = {g_floor, g_quad, 4, 6, m};
+    const MoTechSceneGeometry geometry = {&mesh, 1};
+    CHECK_EQ(g_api->set_geometry(g_api->self, &geometry), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
     MoTechSoftScene *scene = motech_soft_scene_create();
@@ -324,6 +374,8 @@ int main(void) {
     test_tangent_directions();
     test_baked_mix();
     test_refusals();
+    test_full_cutoff_has_no_holes();
+    test_unknown_surface_flags();
     motech_soft_scene_destroy(scene);
     return test_finish();
 }

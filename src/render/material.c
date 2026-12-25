@@ -12,6 +12,12 @@ constexpr float SRGB_KNEE = 0.04045f;
 constexpr float SRGB_SLOPE = 12.92f;
 constexpr float SRGB_OFFSET = 0.055f;
 constexpr float SRGB_GAMMA = 2.4f;
+/* What mixing across a triangle may round off an opacity, far under one step of a byte. */
+constexpr float MASK_SLACK = 1.0f / 65536.0f;
+constexpr uint32_t KNOWN_FLAGS = MOTECH_SURFACE_CAST_SHADOW | MOTECH_SURFACE_RECEIVE_SHADOW |
+                                 MOTECH_SURFACE_DOUBLE_SIDED | MOTECH_SURFACE_RT_REFLECT |
+                                 MOTECH_SURFACE_RT_REFRACT | MOTECH_SURFACE_RT_EXCLUDE |
+                                 MOTECH_SURFACE_UNLIT;
 
 /** A texel in linear color. */
 typedef struct Texel {
@@ -63,8 +69,8 @@ static bool alpha_valid(const MoTechMaterial *m) {
 bool motech_material_valid(const MoTechMaterial *m) {
     return m && in_unit(m->base_color.x) && in_unit(m->base_color.y) && in_unit(m->base_color.z) &&
            in_unit(m->metallic) && in_unit(m->roughness) && radiance_valid(m->emissive) &&
-           alpha_valid(m) && (!m->texture || texture_valid(m->texture)) &&
-           normal_map_valid(m->normal_map);
+           alpha_valid(m) && (m->flags & ~KNOWN_FLAGS) == 0 &&
+           (!m->texture || texture_valid(m->texture)) && normal_map_valid(m->normal_map);
 }
 
 void motech_surface_srgb(MoTechSrgbTable *table) {
@@ -157,7 +163,7 @@ MoTechSurfaceColor motech_surface_color(const MoTechMaterial *m, const MoTechSrg
     if (m->alpha_mode == MOTECH_SCENE_ALPHA_OPAQUE) {
         opacity = 1.0f;
     } else if (m->alpha_mode == MOTECH_SCENE_ALPHA_MASK) {
-        opacity = opacity < m->alpha_cutoff ? 0.0f : 1.0f;
+        opacity = opacity < m->alpha_cutoff - MASK_SLACK ? 0.0f : 1.0f;
     }
     return (MoTechSurfaceColor){{m->base_color.x * t.channel[0], m->base_color.y * t.channel[1],
                                  m->base_color.z * t.channel[2]},

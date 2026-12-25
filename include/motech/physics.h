@@ -375,7 +375,8 @@ typedef struct MoTechRagdollEntry {
  * Casts a ray and pushes what it hits. Bones are plain bodies, so one path serves both.
  * @behavior Applies `magnitude` along the ray at the hit point. Returns 1 on a hit, 0 on a miss or
  * a negative status.
- * @invariant A miss applies no impulse. The direction need not have unit length.
+ * @invariant A miss applies no impulse. The direction need not have unit length. A ray origin that
+ * is not finite and a max_distance that is not finite and above 0 return MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
                                              const MoTechRay *ray, float magnitude,
