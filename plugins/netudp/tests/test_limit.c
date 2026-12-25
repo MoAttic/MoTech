@@ -65,7 +65,28 @@ static void test_total(void) {
     CHECK(motech_netudp_limit_reached(&limiter, &fresh, 62 * SECOND_NS));
 }
 
+/** Checks a clock that steps back and the two ends of its range. */
+static void test_clock_edges(void) {
+    const uint64_t times[] = {0, 100 * SECOND_NS, UINT64_MAX};
+    MoTechNetAddress address = ipv4(1, 1);
+    for (size_t t = 0; t < sizeof(times) / sizeof(times[0]); t++) {
+        NetudpLimiter limiter = {0};
+        for (uint32_t i = 0; i < NETUDP_LIMIT_ADDRESS; i++) {
+            motech_netudp_limit_fail(&limiter, &address, times[t]);
+        }
+        CHECK(motech_netudp_limit_reached(&limiter, &address, times[t]));
+        CHECK(motech_netudp_limit_reached(&limiter, &address, 0));
+        CHECK(motech_netudp_limit_reached(&limiter, &address, times[t] / 2));
+    }
+    NetudpLimiter limiter = {0};
+    for (uint32_t i = 0; i < NETUDP_LIMIT_ADDRESS; i++) {
+        motech_netudp_limit_fail(&limiter, &address, 0);
+    }
+    CHECK(!motech_netudp_limit_reached(&limiter, &address, UINT64_MAX));
+}
+
 int main(void) {
+    test_clock_edges();
     test_address();
     test_network();
     test_total();

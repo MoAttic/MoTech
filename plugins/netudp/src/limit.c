@@ -30,7 +30,8 @@ bool motech_netudp_limit_reached(const NetudpLimiter *limiter, const MoTechNetAd
     uint32_t same = 0;
     for (uint32_t i = 0; i < limiter->count; i++) {
         const NetudpFailure *failure = &limiter->failures[i];
-        if (now_ns - failure->time_ns >= LIMIT_PERIOD_NS) {
+        /* A failure stamped after now stays recent, so a clock that steps back frees nobody. */
+        if (now_ns > failure->time_ns && now_ns - failure->time_ns >= LIMIT_PERIOD_NS) {
             continue;
         }
         total++;

@@ -89,6 +89,22 @@ static void test_replay(void) {
     CHECK(!motech_netudp_replay_fresh(&replay, UINT64_MAX));
 }
 
+/** Checks that the window keeps what it saw up to the last counter. */
+static void test_replay_last_counters(void) {
+    NetudpReplay replay = {0};
+    static const uint64_t below[] = {200, 70, 20, 1};
+    for (size_t i = 0; i < sizeof(below) / sizeof(below[0]); i++) {
+        CHECK(motech_netudp_replay_fresh(&replay, UINT64_MAX - below[i]));
+        motech_netudp_replay_mark(&replay, UINT64_MAX - below[i]);
+        for (size_t seen = 0; seen <= i; seen++) {
+            CHECK(!motech_netudp_replay_fresh(&replay, UINT64_MAX - below[seen]));
+        }
+    }
+    CHECK(motech_netudp_replay_fresh(&replay, UINT64_MAX - 2));
+    CHECK(!motech_netudp_replay_fresh(&replay, UINT64_MAX));
+    CHECK(!motech_netudp_replay_fresh(&replay, 0));
+}
+
 /** Compares the window with a full record of a shuffled counter stream. */
 static void test_replay_model(void) {
     enum { COUNTERS = 20000, STEPS = 60000 };
@@ -118,6 +134,7 @@ int main(void) {
     test_rfc_vector();
     test_tamper();
     test_replay();
+    test_replay_last_counters();
     test_replay_model();
     return finish("test_seal");
 }

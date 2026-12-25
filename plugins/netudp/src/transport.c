@@ -12,10 +12,13 @@ enum {
     JOIN_EVENTS_MAX = NETUDP_EVENTS_MAX / 2,
     LINK_LOCAL_FIRST = 0xFE,
     LINK_LOCAL_SECOND = 0x80,
-    MULTICAST_FIRST = 0xFF
+    MULTICAST_FIRST = 0xFF,
+    IPV4_GROUP_FIRST = 0xE0, /* 224.0.0.0/4 */
+    IPV6_MAPPED_AT = 10      /* ::ffff:0:0/96 has 10 zero bytes, then two of all ones */
 };
 
 static constexpr uint32_t LINK_LOCAL_MASK = 0xC0;
+static constexpr uint32_t IPV4_GROUP_MASK = 0xF0;
 static constexpr uint64_t SERVICE_NS = 5 * NETUDP_NS_PER_MS;
 static constexpr uint64_t NS_PER_US = 1000;
 
@@ -112,6 +115,24 @@ static int udp_open(void *self, const MoTechNetConfig *config) {
     return MOTECH_OK;
 }
 
+/** True when an IPv4 address can be the source of an answer: not 0.0.0.0/8, a group or the
+ * broadcast address. */
+static bool ipv4_single_host(const uint8_t *bytes) {
+    static const uint8_t broadcast[IPV4_BYTES] = {0xFF, 0xFF, 0xFF, 0xFF};
+    bool group = (bytes[0] & IPV4_GROUP_MASK) == IPV4_GROUP_FIRST;
+    return bytes[0] != 0 && !group && memcmp(bytes, broadcast, sizeof(broadcast)) != 0;
+}
+
+/** True when an IPv6 address can be the source of an answer on a socket that takes no IPv4: not a
+ * group, not :: and not a mapped IPv4 address. */
+static bool ipv6_single_host(const uint8_t *bytes) {
+    static const uint8_t none[sizeof(((MoTechNetAddress *)nullptr)->bytes)];
+    static const uint8_t mapped[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
+    static_assert(sizeof(mapped) == IPV6_MAPPED_AT + 2);
+    return bytes[0] != MULTICAST_FIRST && memcmp(bytes, none, sizeof(none)) != 0 &&
+           memcmp(bytes, mapped, sizeof(mapped)) != 0;
+}
+
 /** True when an open socket can reach a single host at an address. */
 static bool target_valid(const MoTechNetUdp *net, const MoTechNetAddress *to) {
     bool open = to->family == net->sockets[0].family || to->family == net->sockets[1].family;
@@ -123,12 +144,13 @@ static bool target_valid(const MoTechNetUdp *net, const MoTechNetAddress *to) {
     }
     if (to->family == MOTECH_NET_FAMILY_IPV4) {
         static const uint8_t unused[sizeof(to->bytes) - IPV4_BYTES];
-        return to->scope == 0 && memcmp(to->bytes + IPV4_BYTES, unused, sizeof(unused)) == 0;
+        return to->scope == 0 && memcmp(to->bytes + IPV4_BYTES, unused, sizeof(unused)) == 0 &&
+               ipv4_single_host(to->bytes);
     }
     bool link_local =
         to->bytes[0] == LINK_LOCAL_FIRST && (to->bytes[1] & LINK_LOCAL_MASK) == LINK_LOCAL_SECOND;
     /* Answers carry a scope only for link local addresses, so any other form never matches. */
-    return to->bytes[0] != MULTICAST_FIRST && link_local == (to->scope != 0);
+    return ipv6_single_host(to->bytes) && link_local == (to->scope != 0);
 }
 
 /** Counts the peers that have not ended, with those that still join. */
@@ -317,6 +339,11 @@ static int take_datagram(MoTechNetUdp *net, NetudpDatagram *datagram, MoTechNetE
         return motech_netudp_peer_receive(net, datagram, out);
     }
     if (current && kind == NETUDP_PLAIN) {
+        /* The prefix is shorter than the seal, so a whole datagram could carry too much. */
+        if (datagram->size - NETUDP_PREFIX_BYTES > MOTECH_NET_MAX_PAYLOAD_BYTES) {
+            net->counters.packets_refused++;
+            return 0;
+        }
         *out = (MoTechNetEvent){
             .kind = MOTECH_NET_EVENT_UNCONNECTED,
             .receive_ns = datagram->now_ns,

@@ -11,6 +11,7 @@ static const char WRONG[] = "wrong horse";
 static const char MARKER[] = "a very visible payload";
 
 static constexpr uint64_t STEP_NS = 2 * NETUDP_NS_PER_MS;
+static constexpr uint64_t SECOND_NS = 1000 * NETUDP_NS_PER_MS;
 
 enum { STEPS_MAX = 5000, SETTLE_STEPS = 50, END_CODE = 1234 };
 
@@ -350,6 +351,197 @@ static void test_bad_frames(void) {
     check_bad_frames(&filled_ping, 1);
     check_bad_frames(&flagged_payload, 1);
     check_bad_frames(stray_end, 2);
+
+    static const uint8_t map[NETUDP_ACK_BYTES];
+    const NetudpFrame single[] = {
+        {.kind = NETUDP_FRAME_ACK, .body = {map, sizeof(map) - 1}},
+        {.kind = NETUDP_FRAME_ACK, .value = 1000, .body = {map, sizeof(map)}},
+        {.kind = NETUDP_FRAME_PONG, .body = four},
+        {.kind = NETUDP_FRAME_PONG + 1},
+        {.kind = UINT8_MAX, .body = four},
+        {.kind = NETUDP_FRAME_RELIABLE, .flags = 4, .body = four},
+        {.kind = NETUDP_FRAME_RELIABLE, .flags = NETUDP_FLAG_END, .body = four},
+        {.kind = NETUDP_FRAME_RELIABLE,
+         .flags = NETUDP_FLAG_LAST | NETUDP_FLAG_END,
+         .body = {body, sizeof(body) - 1}},
+    };
+    for (size_t i = 0; i < sizeof(single) / sizeof(single[0]); i++) {
+        check_bad_frames(&single[i], 1);
+    }
+
+    /* A message that never ends, and one whose chunks add up to more than the limit. */
+    static const uint8_t full[MOTECH_NET_MAX_PAYLOAD_BYTES];
+    static NetudpFrame chunks[NETUDP_MESSAGE_CHUNKS];
+    for (uint32_t i = 0; i < NETUDP_MESSAGE_CHUNKS; i++) {
+        chunks[i] =
+            (NetudpFrame){.kind = NETUDP_FRAME_RELIABLE, .value = i, .body = {full, sizeof(full)}};
+    }
+    check_bad_frames(chunks, NETUDP_MESSAGE_CHUNKS);
+    chunks[NETUDP_MESSAGE_CHUNKS - 1].flags = NETUDP_FLAG_LAST;
+    check_bad_frames(chunks, NETUDP_MESSAGE_CHUNKS);
+}
+
+/** Checks the sizes around the largest plain payload, down to an empty datagram. */
+static void test_plain_bounds(void) {
+    uint16_t port = free_port();
+    Side host;
+    side_open(&host, MOTECH_NET_HOST, MOTECH_NET_OPTION_IPV4, port, PASSPHRASE);
+    MoTechNetAddress to = local_host(MOTECH_NET_FAMILY_IPV4, port);
+    NetudpSocket raw = {0};
+    CHECK(motech_netudp_socket_open(&raw, MOTECH_NET_FAMILY_IPV4, 0) == MOTECH_OK);
+    static uint8_t plain[MOTECH_NET_MAX_PACKET_BYTES + 1];
+    motech_netudp_put_prefix(plain, NETUDP_PLAIN);
+    const size_t largest = NETUDP_PREFIX_BYTES + MOTECH_NET_MAX_PAYLOAD_BYTES;
+    const size_t bad[] = {
+        0, 1, NETUDP_PREFIX_BYTES - 1, largest + 1, MOTECH_NET_MAX_PACKET_BYTES, sizeof(plain)};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        uint64_t before = refused(&host);
+        CHECK(motech_netudp_socket_send(&raw, &to, (NetudpSpan){plain, bad[i]}) == MOTECH_OK);
+        for (int step_at = 0; step_at < SETTLE_STEPS && refused(&host) == before; step_at++) {
+            side_drain(&host);
+            pause_ns(STEP_NS);
+        }
+        CHECK(refused(&host) == before + 1 && host.plain == 0);
+    }
+    CHECK(motech_netudp_socket_send(&raw, &to, (NetudpSpan){plain, largest}) == MOTECH_OK);
+    for (int i = 0; i < SETTLE_STEPS && host.plain == 0; i++) {
+        side_drain(&host);
+        pause_ns(STEP_NS);
+    }
+    CHECK(host.plain == 1 && host.last.size == MOTECH_NET_MAX_PAYLOAD_BYTES);
+    motech_netudp_socket_close(&raw);
+    side_close(&host);
+}
+
+/** Checks that no join and no plain datagram goes to an address that can never answer. */
+static void test_unmatched_targets(void) {
+    static const MoTechNetAddress bad[] = {
+        {.family = MOTECH_NET_FAMILY_IPV4, .port = 9},
+        {.family = MOTECH_NET_FAMILY_IPV4, .port = 9, .bytes = {0, 0, 0, 1}},
+        {.family = MOTECH_NET_FAMILY_IPV4, .port = 9, .bytes = {224, 0, 0, 1}},
+        {.family = MOTECH_NET_FAMILY_IPV4, .port = 9, .bytes = {239, 255, 255, 255}},
+        {.family = MOTECH_NET_FAMILY_IPV4, .port = 9, .bytes = {255, 255, 255, 255}},
+        {.family = MOTECH_NET_FAMILY_IPV6, .port = 9},
+        {.family = MOTECH_NET_FAMILY_IPV6, .port = 9, .bytes = {0xFF, 0x02, [15] = 1}},
+        {.family = MOTECH_NET_FAMILY_IPV6,
+         .port = 9,
+         .bytes = {[10] = 0xFF, [11] = 0xFF, [12] = 127, [15] = 1}},
+    };
+    Side client;
+    side_open(&client, MOTECH_NET_CLIENT, MOTECH_NET_OPTION_IPV4 | MOTECH_NET_OPTION_IPV6, 0,
+              PASSPHRASE);
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        MoTechNetPeerId peer = 0;
+        CHECK(client.api.connect(client.api.self, &bad[i], &peer) == MOTECH_ERR_INVALID);
+        CHECK(client.api.send_unconnected(client.api.self, &bad[i], MARKER, 1) ==
+              MOTECH_ERR_INVALID);
+    }
+    MoTechNetAddress v4 = local_host(MOTECH_NET_FAMILY_IPV4, 9);
+    MoTechNetAddress v6 = local_host(MOTECH_NET_FAMILY_IPV6, 9);
+    CHECK(client.api.send_unconnected(client.api.self, &v4, MARKER, 1) == MOTECH_OK);
+    CHECK(client.api.send_unconnected(client.api.self, &v6, MARKER, 1) == MOTECH_OK);
+    side_close(&client);
+}
+
+/** Checks that an open that finds its port taken leaves a closed transport that opens later. */
+static void test_busy_port(void) {
+    uint16_t port = free_port();
+    NetudpSocket taken = {0};
+    CHECK(motech_netudp_socket_open(&taken, MOTECH_NET_FAMILY_IPV6, port) == MOTECH_OK);
+    MoTechNetUdp *transport = nullptr;
+    MoTechNetApi api;
+    CHECK(motech_netudp_create(&transport) == MOTECH_OK);
+    CHECK(motech_netudp_api(transport, &api) == MOTECH_OK);
+    const MoTechNetConfig config = {
+        .table = MOTECH_TABLE_HEADER(MoTechNetConfig),
+        .role = MOTECH_NET_HOST,
+        .options = MOTECH_NET_OPTION_IPV4 | MOTECH_NET_OPTION_IPV6 | MOTECH_NET_OPTION_OPEN_MATCH,
+        .max_peers = 1,
+        .port = port,
+    };
+    CHECK(api.open(api.self, &config) == MOTECH_ERR_IO);
+    MoTechNetAddress bound = {0};
+    CHECK(api.local_address(api.self, MOTECH_NET_FAMILY_IPV4, &bound) == MOTECH_ERR_NOT_FOUND);
+    motech_netudp_socket_close(&taken);
+    CHECK(api.open(api.self, &config) == MOTECH_OK); /* the IPv4 port was given back */
+    api.close(api.self);
+    api.close(api.self);
+    MoTechNetEvent event = {0};
+    CHECK(api.poll(api.self, &event) == 0);
+    motech_netudp_destroy(transport);
+}
+
+/** A live peer without sockets that takes sealed datagrams at chosen times. */
+typedef struct Fed {
+    MoTechNetUdp *net;
+    NetudpPeer *peer;
+    uint64_t counter;
+} Fed;
+
+/** Seals a frame as the other side would and hands it over at a time. */
+static int feed(Fed *fed, const NetudpFrame *frame, uint64_t now_ns) {
+    enum { RECEIVER_AT = 4, VALUE_AT = 4 };
+    uint8_t packet[MOTECH_NET_MAX_PACKET_BYTES] = {0};
+    size_t size = MOTECH_NET_OVERHEAD_BYTES + frame->body.size;
+    motech_netudp_put_prefix(packet, NETUDP_SEALED);
+    motech_netudp_put_u32(packet + RECEIVER_AT, fed->peer->id);
+    motech_netudp_put_u64(packet + NETUDP_COUNTER_AT, fed->counter++);
+    uint8_t *text = packet + NETUDP_HEADER_BYTES;
+    text[0] = frame->kind;
+    motech_netudp_put_u32(text + VALUE_AT, frame->value);
+    if (frame->body.size > 0) {
+        memcpy(text + NETUDP_FRAME_BYTES, frame->body.data, frame->body.size);
+    }
+    motech_netudp_seal(fed->peer->receive_key, packet, size);
+    NetudpDatagram datagram = {
+        .bytes = packet, .size = size, .from = fed->peer->address, .now_ns = now_ns};
+    MoTechNetEvent event = {0};
+    return motech_netudp_peer_receive(fed->net, &datagram, &event);
+}
+
+/** Checks jitter and round trip while the 32 bit microsecond times wrap, hours apart. */
+static void test_long_clock(uint64_t hz) {
+    static constexpr uint64_t WRAP_NS = (1ull << 32) * 1000;
+    static constexpr uint64_t LATENCY_NS = 5 * NETUDP_NS_PER_MS;
+    enum { WRAPS = 3, PONG_BYTES = 16 };
+    Fed fed = {0};
+    CHECK(motech_netudp_create(&fed.net) == MOTECH_OK);
+    MoTechNetAddress from = local_host(MOTECH_NET_FAMILY_IPV4, 9);
+    fed.peer = motech_netudp_peer_add(fed.net, 1, &from);
+    CHECK(fed.peer != nullptr);
+    if (fed.peer == nullptr) {
+        motech_netudp_destroy(fed.net);
+        return;
+    }
+    fed.peer->state = NETUDP_UP;
+    uint32_t lost = 0;
+    for (uint64_t wrap = 1; wrap <= WRAPS; wrap++) {
+        for (uint64_t tick = 0; tick < 2 * hz; tick++) {
+            uint64_t sent = wrap * WRAP_NS - SECOND_NS + tick * SECOND_NS / hz;
+            NetudpFrame frame = {.kind = NETUDP_FRAME_SEQUENCED, .value = (uint32_t)(sent / 1000)};
+            lost += feed(&fed, &frame, sent + LATENCY_NS) == 1 ? 0u : 1u;
+        }
+        uint8_t body[PONG_BYTES];
+        motech_netudp_put_u64(body, wrap * 100);
+        motech_netudp_put_u64(body + sizeof(uint64_t), wrap * 100);
+        NetudpFrame pong = {
+            .kind = NETUDP_FRAME_PONG,
+            .value = (uint32_t)((wrap * WRAP_NS - LATENCY_NS) / 1000),
+            .body = {body, sizeof(body)},
+        };
+        CHECK(feed(&fed, &pong, wrap * WRAP_NS + LATENCY_NS) == 0);
+    }
+    const NetudpQuality *quality = &fed.peer->quality;
+    CHECK(lost == 0 && quality->jitter_us <= 1.0);
+    CHECK(quality->has_rtt && quality->rtt_ns > 9999000.0 && quality->rtt_ns < 10001000.0);
+    CHECK(quality->loss <= 0.0);
+
+    /* A time before the last datagram is no silence. The far end of the clock is. */
+    motech_netudp_peers_service(fed.net, 0, true);
+    CHECK(motech_netudp_peers_up(fed.net) == 1);
+    motech_netudp_peers_service(fed.net, UINT64_MAX, true);
+    CHECK(motech_netudp_peers_up(fed.net) == 0);
+    motech_netudp_destroy(fed.net);
 }
 
 /** Checks that a flood of plain datagrams can neither hold a poll loop nor stop the timers. */
@@ -737,6 +929,11 @@ static void test_tick_rate(uint64_t ticks_per_second, uint32_t ticks) {
 
 int main(void) {
     test_refusals();
+    test_unmatched_targets();
+    test_busy_port();
+    test_plain_bounds();
+    test_long_clock(37);
+    test_long_clock(984);
     test_tick_rate(37, 12);
     test_tick_rate(984, 200);
     test_unknown_address();

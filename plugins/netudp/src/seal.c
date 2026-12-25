@@ -62,7 +62,8 @@ bool motech_netudp_replay_fresh(const NetudpReplay *replay, uint64_t counter) {
 void motech_netudp_replay_mark(NetudpReplay *replay, uint64_t counter) {
     if (counter >= replay->next) {
         /* Clears every word between the old and the new newest counter. */
-        uint64_t first = (replay->next + WORD_BITS - 1) / WORD_BITS;
+        /* Rounds up without a sum, which would wrap for the last counters. */
+        uint64_t first = replay->next / WORD_BITS + (replay->next % WORD_BITS != 0 ? 1u : 0u);
         uint64_t last = counter / WORD_BITS;
         for (uint64_t i = 0; i < NETUDP_REPLAY_WORDS && first + i <= last; i++) {
             replay->bits[(last - i) % NETUDP_REPLAY_WORDS] = 0;
