@@ -57,9 +57,11 @@ Level meshes, clips and skeletons are content. They never change after creation 
 
 ## Packs and Content Sandboxing
 
-- Mount order: `base/` then ordered `mods/<name>/`. Later layers override earlier ones.
+- Mount order: `base/`, then `mods/<name>/` in load order.
+- Additive mods: `MOTECH_MOD_ADDITIVE` lets mods extend base with new files and catalog entries. A collision is refused: the boot gate masks the mod and `motech_catalog_merge` refuses the merge. See [GameModConformance](GameModConformance).
+- Overrides are explicit opt in. A catalog entry needs `MOTECH_MOD_OVERRIDE` on the game and `MOTECH_ENTRY_OVERRIDE` on the mod entry. Replacing a pack file needs `MOTECH_MOD_ASSETS_OVERRIDE`, and a file the boot catalog lists also needs `allow_mod_override`.
 - Validated asset kinds: `images/*.png`, `textures/*.png`, `textures/*.txt`, `fonts/*.png`, `audio/*.wav`, `music/*.mid`, `models/*.glb`, `data/*.json`, text, binary.
 - Boot asset catalog: a game declares a `MoTechModpackDecl` with its capabilities, its allowed folders and one `MoTechEditionCatalog` per recognized ROM edition. Each catalog lists the exact files, formats and geometry rules. See [catalog](src/pack/catalog.md).
-- Integrity gate: `MoTechBootGate` detects the edition from the pack manifest and checks one file per step. A host worker or a headless test drives the scan. A bad base file is fatal and blocks Continue. A bad mod override is never fatal and masks that mod back to base on Continue. Re-extract runs the game callback and scans again without a restart.
+- Integrity gate: `MoTechBootGate` detects the edition from the pack manifest and checks one file per step. A host worker or a headless test drives the scan. A bad base file is fatal and blocks Continue. A bad mod file is never fatal and masks that mod back to base on Continue. Re-extract runs the game callback and scans again without a restart.
 - HD overrides: a `MoTechAssetRule` states a design size in logical units. Any 2x, 4x or 8x image passes when it keeps the aspect ratio and stays under `max_dim`. A font grid also divides evenly into its columns and rows. The game declares `MOTECH_MOD_HD_TEXTURES` or `MOTECH_MOD_HD_FONTS` to accept oversized overrides.
 - Content isolation: user and mod packs are data-only and read-only through `MoTechPackApi`. Native binaries, path traversal, and host filesystem escapes are forbidden.

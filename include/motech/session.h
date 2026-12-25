@@ -262,7 +262,8 @@ typedef struct MoTechMatchInfo {
  * more the higher the loss. In `LOCKSTEP` and `ROLLBACK` a client sends its commands of the tick
  * and the host sends those of all participants. Both use the reliable channel, so none stays lost.
  * @invariant The caller runs it once per tick after its submits. A LOCKSTEP host that lacks a
- * command of the tick returns MOTECH_ERR_NOT_FOUND, sends nothing and is asked again later.
+ * command of the tick returns MOTECH_ERR_NOT_FOUND, sends nothing and is asked again later. A host
+ * that flushes the tick UINT64_MAX returns MOTECH_ERR_INVALID, since no tick could follow it.
  */
 [[nodiscard]] int motech_session_flush(MoTechSession *session, uint64_t tick);
 /**
@@ -308,7 +309,8 @@ typedef struct MoTechMatchInfo {
  * the last one that it acknowledged. The snapshot also carries the full state of the participants
  * of that peer. An entity that does not fit gains priority until it does.
  * @invariant A snapshot fits one datagram. A peer above its byte limit, or with more than 5 percent
- * loss, gets fewer snapshots and never coarser ones.
+ * loss, gets fewer snapshots and never coarser ones. The tick UINT64_MAX returns
+ * MOTECH_ERR_INVALID, since no tick could follow it.
  */
 [[nodiscard]] int motech_session_publish(MoTechSession *session, uint64_t tick);
 /**
