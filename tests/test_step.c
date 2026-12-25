@@ -36,7 +36,7 @@ static void check_run(double fixed_hz, double render_hz, const MatrixSize *size)
     MoTechStepClock twin;
     CHECK_EQ(motech_step_clock_init(&clock, per_second(fixed_hz)), MOTECH_OK);
     CHECK_EQ(motech_step_clock_init(&twin, per_second(fixed_hz)), MOTECH_OK);
-    const double total = fixed_hz * SECONDS;
+    const double total = fixed_hz * (double)SECONDS;
     const MoTechInterpVec2 far = {(float)size->width, (float)size->height};
     const uint32_t frames = (uint32_t)render_hz * SECONDS;
     uint64_t ticks = 0;
