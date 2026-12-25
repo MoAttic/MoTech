@@ -52,7 +52,7 @@ typedef struct MoTechGpuTargetCommand {
  * CREATE_TEXTURE and DESTROY_TEXTURE.
  * @behavior A new texture is all zero. Each level halves the one before, down to 1.
  * @invariant The refusals are those of the target commands. levels is from 1 to the number of
- * halvings that reach 1 by 1.
+ * sizes from that of level 0 down to 1 by 1.
  */
 typedef struct MoTechGpuTextureCommand {
     uint32_t texture;

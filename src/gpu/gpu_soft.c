@@ -252,17 +252,18 @@ static void draw_shown(const MoTechGpuFrame *f, MoTechGpuRect part) {
 }
 
 /** Rounds a place on the output up to the first pixel whose center lies at or past it. */
-static int32_t first_center(float at, int32_t low, int32_t high) {
-    float pixel = ceilf(at - 0.5f);
-    return pixel > (float)low ? (pixel < (float)high ? (int32_t)pixel : high) : low;
+static int32_t first_center(double at, int32_t low, int32_t high) {
+    double pixel = ceil(at - 0.5);
+    return pixel > low ? (pixel < high ? (int32_t)pixel : high) : low;
 }
 
-/** An overlay quad placed on the output in pixels. */
+/** An overlay quad placed on the output in pixels. Doubles hold every int32_t pixel and every
+ *  finite float quad, which floats do not. */
 typedef struct PlacedQuad {
     const MoTechGpuOverlayQuad *quad;
     const Picture *texture; /* nullptr for none */
     float range;            /* of a distance field, or 0 */
-    float left, top, width, height;
+    double left, top, width, height;
 } PlacedQuad;
 
 /** Limits a value to 0 to 1. */
@@ -275,8 +276,8 @@ static MoTechGpuColor quad_color(const PlacedQuad *p, int32_t x, int32_t y) {
     const MoTechGpuOverlayQuad *q = p->quad;
     MoTechGpuColor c = {1.0f, 1.0f, 1.0f, 1.0f};
     if (p->texture) {
-        float u = q->u0 + ((float)x + 0.5f - p->left) / p->width * (q->u1 - q->u0);
-        float v = q->v0 + ((float)y + 0.5f - p->top) / p->height * (q->v1 - q->v0);
+        float u = q->u0 + (float)((x + 0.5 - p->left) / p->width) * (q->u1 - q->u0);
+        float v = q->v0 + (float)((y + 0.5 - p->top) / p->height) * (q->v1 - q->v0);
         c = picture_sample(p->texture, unit(u) * (float)p->texture->box.width,
                            unit(v) * (float)p->texture->box.height);
     }
@@ -292,15 +293,15 @@ static MoTechGpuColor quad_color(const PlacedQuad *p, int32_t x, int32_t y) {
 static void draw_quad(const MoTechGpuFrame *f, MoTechGpuRect part, const MoTechGpuOverlayQuad *q,
                       const Picture *texture, float range) {
     const MoTechGpuShow *show = f->show;
-    float scale_x = (float)show->dest.width / (float)show->design_width;
-    float scale_y = (float)show->dest.height / (float)show->design_height;
+    double scale_x = (double)show->dest.width / show->design_width;
+    double scale_y = (double)show->dest.height / show->design_height;
     PlacedQuad placed = {.quad = q,
                          .texture = texture,
                          .range = range,
-                         .left = (float)show->dest.x + q->x * scale_x,
-                         .top = (float)show->dest.y + q->y * scale_y,
-                         .width = q->width * scale_x,
-                         .height = q->height * scale_y};
+                         .left = show->dest.x + (double)q->x * scale_x,
+                         .top = show->dest.y + (double)q->y * scale_y,
+                         .width = (double)q->width * scale_x,
+                         .height = (double)q->height * scale_y};
     int32_t x0 = first_center(placed.left, part.x, part.x + part.width);
     int32_t y0 = first_center(placed.top, part.y, part.y + part.height);
     int32_t x1 = first_center(placed.left + placed.width, part.x, part.x + part.width);

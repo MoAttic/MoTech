@@ -632,6 +632,37 @@ static void test_weird_overlay(void) {
     }
 }
 
+/* A quad over the whole design space reaches the far corner of the largest output, and a finite
+ * quad whose edges pass the float range on the output still covers it. */
+static void test_overlay_far_edges(void) {
+    static const struct {
+        int32_t side;
+        MoTechGpuOverlayQuad quad;
+    } cases[] = {
+        {INT32_MAX, {0.0f, 0.0f, 1.0f, 1.0f, 0, 0, 0, 0, {0.0f, 1.0f, 0.0f, 1.0f}}},
+        {BLOCK, {-1.0e38f, -1.0e38f, 2.0e38f, 2.0e38f, 0, 0, 0, 0, {0.0f, 1.0f, 0.0f, 1.0f}}},
+        {BLOCK, {-FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX, 0, 0, 0, 0, {0.0f, 1.0f, 0.0f, 1.0f}}}};
+    static const uint32_t expected[] = {GREEN, GREEN, BLACK}; /* the last one ends at the origin */
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const int32_t side = cases[i].side;
+        MoTechGpuOverlayRun run = {.quads = &cases[i].quad, .quad_count = 1};
+        uint32_t shown[4] = {0};
+        MoTechGpuReadback capture = {0, {side - 2, side - 2, 2, 2}, shown, 4, done, nullptr};
+        MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                              .dest = {0, 0, side, side},
+                              .design_width = 1,
+                              .design_height = 1,
+                              .overlay = &run,
+                              .overlay_count = 1,
+                              .capture = &capture};
+        CHECK_EQ(motech_gpu_soft_set_output(g_soft, side, side), MOTECH_OK);
+        CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_OK);
+        for (size_t k = 0; k < 4; k++) {
+            CHECK_EQ(shown[k], expected[i]);
+        }
+    }
+}
+
 static void test_null(void) {
     uint64_t ns = 0;
     MoTechGpuLimits limits = {.table = MOTECH_TABLE_HEADER(MoTechGpuLimits)};
@@ -668,6 +699,7 @@ int main(void) {
     test_hostile_show();
     test_hostile_overlay();
     test_weird_overlay();
+    test_overlay_far_edges();
     test_null();
     motech_gpu_soft_destroy(g_soft);
     return test_finish();
