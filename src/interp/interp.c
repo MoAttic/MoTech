@@ -142,10 +142,11 @@ int motech_interp_progress(float start, float end, float value, float *out) {
     if (!out || !isfinite(start) || !isfinite(end) || !isfinite(value) || start == end) {
         return MOTECH_ERR_INVALID;
     }
-    double p = ((double)value - (double)start) / ((double)end - (double)start);
-    if (p < 0.0 || p > 1.0) {
+    /* Compared as given: beside a far larger bound, the quotient rounds to 1 past the other. */
+    if (value < fminf(start, end) || value > fmaxf(start, end)) {
         return MOTECH_ERR_INVALID;
     }
+    double p = ((double)value - (double)start) / ((double)end - (double)start);
     *out = (float)p;
     return MOTECH_OK;
 }
