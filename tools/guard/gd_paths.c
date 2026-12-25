@@ -16,6 +16,9 @@ static const char *const GD_C_EXTS[] = {".c", ".h"};
 /** File extensions that only the C++ profile adds. */
 static const char *const GD_CPP_EXTS[] = {".cc", ".cpp", ".cxx", ".hpp", ".hh", ".inl"};
 
+/** File extensions of headers that declare symbols. */
+static const char *const GD_HEADER_EXTS[] = {".h", ".hh", ".hpp"};
+
 /** Folder names that no lint reads. */
 static const char *const GD_BUILD_PREFIXES[] = {"build", "cmake-build"};
 
@@ -91,6 +94,10 @@ bool gd_is_source_ext(const char *path, bool cpp) {
     bool is_c = gd_has_ext(path, GD_C_EXTS, sizeof GD_C_EXTS / sizeof GD_C_EXTS[0]);
     return is_c ||
            (cpp && gd_has_ext(path, GD_CPP_EXTS, sizeof GD_CPP_EXTS / sizeof GD_CPP_EXTS[0]));
+}
+
+bool gd_is_header(const char *path) {
+    return gd_has_ext(path, GD_HEADER_EXTS, sizeof GD_HEADER_EXTS / sizeof GD_HEADER_EXTS[0]);
 }
 
 bool gd_is_skipped(const char *path, const GdVec *skip) {

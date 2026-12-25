@@ -290,6 +290,32 @@ static void test_module_graph(void) {
     gd_tree_free(&tree);
 }
 
+static void test_cpp_public_headers(void) {
+    CHECK_EQ(fx_rule_in("include/motech/a.hpp", "#ifndef WRONG_H\n#define WRONG_H\n#endif\n",
+                        "c23.header-guard"),
+             1);
+    CHECK_EQ(fx_rule_in("include/motech/a.hh", "#ifdef _WIN32\n#endif\n", "os.no-platform-ifdef"),
+             1);
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "include/motech/low.hpp", "#include \"motech/high.h\"\n");
+    fx_add(&tree, "base.txt", "");
+    GdVec found = fx_run(FX_CFG_GRAPH "header = motech/low.hpp low\n", &tree);
+    CHECK_EQ(fx_count(&found, "graph.forbidden-edge"), 1);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+    /* a docblock in a C++ header documents the definition in its source */
+    tree = gd_tree_make();
+    fx_add(&tree, "src/a.hpp", "/** Does a useful thing now. */\nint p_a(void);\n");
+    fx_add(&tree, "src/a.cpp", "int p_a(void) {\n    return 1;\n}\n");
+    fx_add(&tree, "base.txt", "");
+    found = fx_run("root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
+                   "clean_dirs = src\n",
+                   &tree);
+    CHECK_EQ(fx_count(&found, "clean.undocumented"), 0);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+}
+
 static void test_public_hygiene(void) {
     const char *cfg =
         FX_CFG_BASE "hygiene_dirs = docs\ngame_names = bigname\ngame_exempt = docs/Ok.md\n";
@@ -426,6 +452,7 @@ int main(void) {
     test_os_isolation_and_symbols();
     test_bounds_and_header_guard();
     test_module_graph();
+    test_cpp_public_headers();
     test_link_calls_over_lines();
     test_public_hygiene();
     return test_finish();

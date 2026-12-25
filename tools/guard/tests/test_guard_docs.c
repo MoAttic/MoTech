@@ -271,8 +271,44 @@ static void test_branches_that_open_braces(void) {
              0);
 }
 
+/* Counts one rule in a tree that also holds this second public header. */
+static int second_header(const char *path, const char *body, const char *rule) {
+    GdTree tree = project(HEADER);
+    fx_add(&tree, path, body);
+    int count = count_rule(&tree, rule);
+    gd_tree_free(&tree);
+    return count;
+}
+
+static void test_cpp_headers(void) {
+    const char *const paths[] = {"include/motech/b.hh", "include/motech/b.hpp"};
+    for (size_t i = 0; i < sizeof paths / sizeof paths[0]; i++) {
+        const char *bare = "/**\n * @module M one.\n */\nint motech_b(void);\n";
+        const char *untagged = "/**\n * Adds.\n */\nint motech_b(void);\n";
+        CHECK_EQ(second_header(paths[i], bare, "docs.undocumented-symbol"), 1);
+        CHECK_EQ(second_header(paths[i], "int x;\n", "docs.missing-module-tag"), 1);
+        CHECK_EQ(second_header(paths[i], untagged, "docs.missing-behavior-tag"), 1);
+    }
+}
+
+static void test_cpp_declarations(void) {
+    CHECK_EQ(undocumented("template <class T = int>\nvoid motech_x(T v);\n"), 1);
+    CHECK_EQ(undocumented("template <int N = (1 > 0), class T = S<int>> void motech_x(T v);\n"), 1);
+    CHECK_EQ(undocumented("/**\n * A.\n * @behavior B.\n */\n"
+                          "template <class T = int>\nvoid motech_x(T v);\n"),
+             0);
+    check_symbol("template <class T = int>\nvoid motech_h(T v);\n", "motech_h", GD_SYM_FUNCTION);
+    check_symbol("template <class T>\nstruct MoTechI {\n    T x;\n};\n", "MoTechI", GD_SYM_TYPE);
+    check_symbol("class MoTechJ {\n};\n", "MoTechJ", GD_SYM_TYPE);
+    check_symbol("union MoTechK {\n    int a;\n};\n", "MoTechK", GD_SYM_TYPE);
+    check_symbol("enum class MoTechL : int {\n    A\n};\n", "MoTechL", GD_SYM_ENUM);
+    check_symbol("enum struct MoTechM {\n    A\n};\n", "MoTechM", GD_SYM_ENUM);
+}
+
 int main(void) {
     test_begin();
+    test_cpp_headers();
+    test_cpp_declarations();
     test_generated_pages_match();
     test_parity_failures();
     test_page_rules();

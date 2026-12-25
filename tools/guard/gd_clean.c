@@ -80,7 +80,7 @@ void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names) 
     for (size_t i = 0; i < tree->files.count; i++) {
         const GdFile *file = gd_tree_at(tree, i);
         bool inside = gd_path_under(file->path, clean) || gd_path_under(file->path, headers);
-        if (!inside || !gd_ends_with(file->path, ".h")) {
+        if (!inside || !gd_is_header(file->path)) {
             continue;
         }
         size_t pos = 0;

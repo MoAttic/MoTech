@@ -476,8 +476,8 @@ static void gd_unit_suppress(const GdFile *file, GdVec *out) {
 static GdUnit gd_unit_of(const GdFile *file, const GdConfig *cfg) {
     bool cpp = gd_cfg_cpp(cfg);
     GdUnit unit = {.file = file, .cfg = cfg, .cpp = cpp};
-    unit.is_header = gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_HEADER_DIRS)) &&
-                     gd_ends_with(file->path, ".h");
+    unit.is_header =
+        gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_HEADER_DIRS)) && gd_is_header(file->path);
     unit.is_source = gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_SOURCE_DIRS)) &&
                      gd_is_source_ext(file->path, cpp);
     unit.os_free = gd_list_has(gd_cfg_list(cfg, GD_KEY_OS_ALLOW), file->path);

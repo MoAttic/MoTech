@@ -213,7 +213,7 @@ void gd_check_docblocks(const GdCtx *ctx, GdVec *out) {
     const char *prefix = gd_cfg_one(ctx->cfg, GD_KEY_SYMBOL_PREFIX);
     for (size_t i = 0; i < ctx->tree->files.count; i++) {
         const GdFile *file = gd_tree_at(ctx->tree, i);
-        if (gd_path_under(file->path, dirs) && gd_ends_with(file->path, ".h")) {
+        if (gd_path_under(file->path, dirs) && gd_is_header(file->path)) {
             gd_check_header_docs(file, prefix, out);
         }
     }

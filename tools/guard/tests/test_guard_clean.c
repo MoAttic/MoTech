@@ -42,6 +42,17 @@ static void test_undocumented(void) {
     CHECK_EQ(judged("int f(void) {\n    return 1;\n}\n", "f", false, "clean.undocumented"), 0);
 }
 
+static void test_cpp_functions_are_judged(void) {
+    const char *generic = "template <class T = int>\nvoid f(T a) {\n}\n";
+    const char *said = DOC "template <class T = int>\nvoid f(T a) {\n}\n";
+    const char *equals = "bool operator==(S a, S b) {\n    return true;\n}\n";
+    const char *versioned = "inline namespace v1 {\nint f(void) {\n    return 1;\n}\n}\n";
+    CHECK_EQ(judged(generic, nullptr, false, "clean.undocumented"), 1);
+    CHECK_EQ(judged(said, nullptr, false, "clean.undocumented"), 0);
+    CHECK_EQ(judged(equals, nullptr, false, "clean.undocumented"), 1);
+    CHECK_EQ(judged(versioned, nullptr, false, "clean.undocumented"), 1);
+}
+
 static void test_parameters_and_size(void) {
     CHECK_EQ(judged(DOC "void f(int a, int b, int c, int d, int e) {\n}\n", nullptr, false,
                     "clean.parameters"),
@@ -405,6 +416,7 @@ int main(void) {
     test_unknown_checks_fail_the_config();
     test_clean_function_passes_every_rule();
     test_undocumented();
+    test_cpp_functions_are_judged();
     test_parameters_and_size();
     test_complexity_nesting_and_cognitive();
     test_repeated_literals();

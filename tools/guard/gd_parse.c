@@ -96,6 +96,17 @@ static GdSpan gd_skip_attributes(GdSpan header) {
     return header;
 }
 
+/** Drops leading attributes and template clauses, whose defaults hold a sign of their own. */
+static GdSpan gd_skip_templates(GdSpan header) {
+    header = gd_skip_attributes(header);
+    size_t end = gd_template_end(header.ptr, header.len, 0);
+    while (header.len > 0 && end > 0) {
+        header = gd_skip_attributes((GdSpan){.ptr = header.ptr + end, .len = header.len - end});
+        end = gd_template_end(header.ptr, header.len, 0);
+    }
+    return header;
+}
+
 int gd_count_params(GdSpan header) {
     header = gd_skip_attributes(header);
     const char *open = memchr(header.ptr, '(', header.len);
@@ -195,7 +206,7 @@ static void gd_close_top_level(GdScan *scan, size_t close) {
     GdParsed *out = scan->out;
     GdSpan header = {.ptr = out->code + scan->header_off,
                      .len = scan->body_start - scan->header_off};
-    header = gd_skip_attributes(header);
+    header = gd_skip_templates(header);
     const char *open = memchr(header.ptr, '(', header.len);
     if (open == nullptr) {
         GdAggregate probe;
@@ -209,7 +220,10 @@ static void gd_close_top_level(GdScan *scan, size_t close) {
         }
         return;
     }
-    if (memchr(header.ptr, '=', (size_t)(open - header.ptr)) != nullptr) {
+    /* A sign before the parenthesis makes an initializer, unless it names an operator. */
+    GdSpan before = {.ptr = header.ptr, .len = (size_t)(open - header.ptr)};
+    if (memchr(before.ptr, '=', before.len) != nullptr &&
+        gd_find_word(before, "operator") == before.len) {
         return;
     }
     char name[GD_NAME_CAP];
@@ -222,7 +236,7 @@ static void gd_close_top_level(GdScan *scan, size_t close) {
 /** True when a brace opens a namespace or a linkage block that adds no scope of its own. */
 static bool gd_is_transparent(GdSpan header) {
     header = gd_span_trim(header);
-    if (gd_span_starts(header, "namespace")) {
+    if (gd_span_starts(header, "namespace") || gd_span_starts(header, "inline namespace")) {
         return true;
     }
     return gd_span_starts(header, "extern") && memchr(header.ptr, '(', header.len) == nullptr;

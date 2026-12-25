@@ -315,6 +315,44 @@ void gd_blank_preprocessor(char *code, size_t len) {
     }
 }
 
+/** How a character changes the depth of the bracket pair made of open and close. */
+static int gd_depth_step(char ch, char open, char close) {
+    return (ch == open ? 1 : 0) - (ch == close ? 1 : 0);
+}
+
+/** Returns where the list of the template keyword at pos opens, or len when none does. */
+static size_t gd_template_open(const char *code, size_t len, size_t pos) {
+    static const char keyword[] = "template";
+    size_t at = pos + sizeof keyword - 1;
+    if (at > len || (pos > 0 && gd_is_word(code[pos - 1])) ||
+        memcmp(code + pos, keyword, sizeof keyword - 1) != 0) {
+        return len;
+    }
+    while (at < len && gd_is_space(code[at])) {
+        at++;
+    }
+    return at < len && code[at] == '<' ? at : len;
+}
+
+size_t gd_template_end(const char *code, size_t len, size_t pos) {
+    int angles = 0;
+    int parens = 0;
+    for (size_t at = gd_template_open(code, len, pos); at < len; at++) {
+        parens += gd_depth_step(code[at], '(', ')');
+        if (parens > 0) {
+            continue; /* a sign in here compares, and opens no list */
+        }
+        angles += gd_depth_step(code[at], '<', '>');
+        if (angles == 0) {
+            return at + 1;
+        }
+        if (code[at] == ';') {
+            break; /* the list never closed */
+        }
+    }
+    return pos;
+}
+
 bool gd_next_string(const char *text, size_t len, size_t *pos, GdSpan *literal) {
     size_t i = *pos;
     while (i < len) {

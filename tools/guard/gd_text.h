@@ -83,6 +83,12 @@ void gd_blank_literals(char *code, size_t len);
 /** Blanks preprocessor directives and their continuation lines in place. */
 void gd_blank_preprocessor(char *code, size_t len);
 
+/**
+ * Returns the position after the C++ template parameter list whose keyword starts at pos, or pos
+ * when none does. The text must have its comments and literals blanked.
+ */
+size_t gd_template_end(const char *code, size_t len, size_t pos);
+
 /** Finds the end of a quoted literal that opens at index open and reports if it closed. */
 size_t gd_quote_end(const char *text, size_t len, size_t open, bool *closed);
 

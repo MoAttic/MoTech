@@ -202,13 +202,20 @@ static size_t gd_group_end(const char *mask, size_t len, size_t open) {
     return open;
 }
 
-/** Returns the position after the attribute that starts at pos, or pos when none does. */
+/**
+ * Returns the position after the attribute or template parameter list that starts at pos, or pos
+ * when none does.
+ */
 static size_t gd_attribute_end(const char *mask, size_t len, size_t pos) {
     if (mask[pos] == '[' && pos + 1 < len && mask[pos + 1] == '[') {
         return gd_group_end(mask, len, pos);
     }
     if (!gd_is_word(mask[pos]) || (pos > 0 && gd_is_word(mask[pos - 1]))) {
         return pos;
+    }
+    size_t after = gd_template_end(mask, len, pos);
+    if (after != pos) {
+        return after;
     }
     GdSpan rest = {.ptr = mask, .len = len};
     GdSpan word = gd_ident_at(rest, pos);
@@ -293,12 +300,28 @@ static GdSpan gd_first_call_name(GdSpan decl) {
     return (GdSpan){.ptr = decl.ptr, .len = 0};
 }
 
-/** Names the type a declaration starting with enum or struct introduces, or returns false. */
+/** Keywords that introduce a type. A scoped enum may say one of the first two before its name. */
+static const char *const GD_TYPE_WORDS[] = {"struct", "class", "union"};
+
+/** Reads the name of an enum, also of a scoped one. */
+static GdSpan gd_enum_name(GdSpan decl) {
+    GdSpan word = gd_after_keyword(decl, "enum");
+    for (size_t i = 0; i < sizeof GD_TYPE_WORDS / sizeof GD_TYPE_WORDS[0]; i++) {
+        if (gd_span_is(word, GD_TYPE_WORDS[i])) {
+            GdSpan rest = {.ptr = word.ptr, .len = decl.len - (size_t)(word.ptr - decl.ptr)};
+            return gd_after_keyword(rest, GD_TYPE_WORDS[i]);
+        }
+    }
+    return word;
+}
+
+/** Names the type a declaration starting with an aggregate keyword introduces, or returns false. */
 static bool gd_tagged_symbol(GdSpan decl, GdSpan *name, GdSymKind *kind) {
-    *name = gd_after_keyword(decl, "enum");
+    *name = gd_enum_name(decl);
     *kind = GD_SYM_ENUM;
-    if (name->len == 0) {
-        *name = gd_after_keyword(decl, "struct");
+    size_t count = sizeof GD_TYPE_WORDS / sizeof GD_TYPE_WORDS[0];
+    for (size_t i = 0; name->len == 0 && i < count; i++) {
+        *name = gd_after_keyword(decl, GD_TYPE_WORDS[i]);
         *kind = GD_SYM_TYPE;
     }
     return name->len > 0;

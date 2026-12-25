@@ -387,7 +387,7 @@ void gd_check_graph(const GdCtx *ctx, GdVec *out) {
         for (size_t i = 0; i < ctx->tree->files.count; i++) {
             const GdFile *file = gd_tree_at(ctx->tree, i);
             bool header = gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_HEADER_DIRS)) &&
-                          gd_ends_with(file->path, ".h");
+                          gd_is_header(file->path);
             bool source = gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_SOURCE_DIRS)) &&
                           gd_is_source_ext(file->path, gd_cfg_cpp(cfg));
             if (header || source) {
