@@ -153,7 +153,8 @@ static bool same_at_rate(const MoTechParamCase *item, void *user) {
     const Setup setup = {.fixed_hz = (double)item->hz, .side = SMALL_SIDE, .physics = true};
     MoTechEngine *engine = build(&env, &setup);
     CHECK_EQ(motech_engine_boot(engine), MOTECH_OK);
-    Wrap wrap = {.engine = engine, .frame_dt = 1.0 / WEIRD_HZ_HIGH};
+    /* at 1 hertz a frame takes a quarter of a tick, so that the engine ticks during the check */
+    Wrap wrap = {.engine = engine, .frame_dt = item->hz == 1 ? 0.25 : 1.0 / WEIRD_HZ_HIGH};
     MoTechConformance report;
     int status = judge(&wrap, &report);
     bool ticked = env.game.ticks > 0;
@@ -163,8 +164,8 @@ static bool same_at_rate(const MoTechParamCase *item, void *user) {
 }
 
 static void test_tick_rates(Wrap *reference) {
-    static const int rates[2] = {(int)WEIRD_HZ_HIGH, (int)WEIRD_HZ_LOW};
-    const MoTechParamTable table = {.rates = rates, .rate_count = 2};
+    static const int rates[3] = {(int)WEIRD_HZ_HIGH, (int)WEIRD_HZ_LOW, 1};
+    const MoTechParamTable table = {.rates = rates, .rate_count = 3};
     const MoTechParamRun run = {same_at_rate, motech_param_print, reference};
     CHECK(motech_param_ok(motech_param_run(&table, &run)));
 }
@@ -188,6 +189,28 @@ static void test_broken_renderers(void) {
     CHECK(caught(FAULT_DRIFT, 0));
 }
 
+/* A renderer that already ran the check, and was left dark, draws the same frames again. */
+static void test_reused_renderer(const Wrap *reference) {
+    MoTechSoftScene *scene = motech_soft_scene_create();
+    CHECK(scene != nullptr);
+    Wrap wrap = {.inner = motech_soft_scene_api(scene)};
+    const MoTechSceneApi api = {&wrap,      w_geometry, w_bake,        w_lighting,
+                                w_begin,    w_camera,   w_environment, w_light,
+                                w_instance, w_end,      w_readback};
+    MoTechConformance first;
+    MoTechConformance again;
+    motech_conformance_init(&first, nullptr, nullptr);
+    motech_conformance_init(&again, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_lighting(&first, &api), MOTECH_OK);
+    CHECK_EQ(api.set_lighting(api.self, 0), MOTECH_OK);
+    wrap.frames = 0;
+    CHECK_EQ(motech_conformance_lighting(&again, &api), MOTECH_OK);
+    CHECK_EQ(first.passed, again.passed);
+    CHECK_EQ(wrap.frames, reference->frames);
+    CHECK(memcmp(wrap.hashes, reference->hashes, wrap.frames * sizeof(wrap.hashes[0])) == 0);
+    motech_soft_scene_destroy(scene);
+}
+
 static void test_refused_arguments(void) {
     MoTechSoftScene *scene = motech_soft_scene_create();
     CHECK(scene != nullptr);
@@ -200,8 +223,8 @@ static void test_refused_arguments(void) {
     CHECK_EQ(motech_conformance_lighting_size(nullptr, api, 8, 8), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_conformance_lighting_size(&report, &holed, 8, 8), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_conformance_lighting_size(&report, nullptr, 8, 8), MOTECH_ERR_INVALID);
-    const uint32_t bad[3] = {0, 1, MOTECH_RENDER_MAX_DIMENSION + 1u};
-    for (size_t i = 0; i < 3; i++) {
+    const uint32_t bad[5] = {0, 1, MOTECH_RENDER_MAX_DIMENSION + 1u, UINT32_MAX - 1u, UINT32_MAX};
+    for (size_t i = 0; i < 5; i++) {
         CHECK_EQ(motech_conformance_lighting_size(&report, api, bad[i], 8), MOTECH_ERR_INVALID);
         CHECK_EQ(motech_conformance_lighting_size(&report, api, 8, bad[i]), MOTECH_ERR_INVALID);
     }
@@ -217,6 +240,7 @@ int main(void) {
     Wrap reference = {0};
     test_passes(&reference);
     test_tick_rates(&reference);
+    test_reused_renderer(&reference);
     test_broken_renderers();
     test_refused_arguments();
     memfs_free(&g_fs);

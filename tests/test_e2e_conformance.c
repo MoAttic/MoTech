@@ -1,5 +1,7 @@
 #include "fake_game.h"
+#include "motech/conformance_proof.h"
 #include "stateless.h"
+#include "weird.h"
 
 /* The full conformance suite on the booted fake game with a mod layer. It renders hundreds of
  * frames, so the game draws the small one. test_e2e checks the pixels of the full one. */
@@ -44,9 +46,75 @@ static void test_audio_check(void) {
     motech_cvar_registry_destroy(cvars);
 }
 
+/* The checks of an engine at the slowest and at a fast odd tick rate. The determinism check runs
+ * twice and passes the same checks. */
+static void test_odd_rates(void) {
+    static const int rates[] = {1, (int)WEIRD_HZ_HIGH};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        Env env;
+        const Setup setup = {.fixed_hz = (double)rates[i], .side = SMALL_SIDE, .physics = true};
+        MoTechEngine *e = build(&env, &setup);
+        CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+        MoTechConformance first;
+        MoTechConformance again;
+        motech_conformance_init(&first, report_line, nullptr);
+        motech_conformance_init(&again, report_line, nullptr);
+        CHECK_EQ(motech_conformance_determinism(&first, e), MOTECH_OK);
+        CHECK_EQ(motech_conformance_determinism(&again, e), MOTECH_OK);
+        CHECK_EQ(first.passed, again.passed);
+        CHECK_EQ(motech_conformance_tick_rate(&again, e), MOTECH_OK);
+        /* a second of frames around 984 hertz costs more than the budget allows */
+        if (rates[i] == 1) {
+            CHECK_EQ(motech_conformance_timing(&again, e), MOTECH_OK);
+        }
+        CHECK(motech_engine_tick_rate(e).ticks == (uint64_t)rates[i]);
+        teardown(&env);
+    }
+}
+
+/* A missing report is refused before anything runs, and a missing engine or table fails. */
+static void test_missing_arguments(void) {
+    CHECK_EQ(motech_conformance_console(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_engine(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_determinism(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_config(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_timing(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_tick_rate(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_pack(nullptr, nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_input(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_ui(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_viewport(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_render(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_scene(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_audio(nullptr, nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_physics(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_animation(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_net(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_conformance_run_all(nullptr, nullptr, nullptr), MOTECH_ERR_INVALID);
+
+    static int (*const needs_engine[])(MoTechConformance *, MoTechEngine *) = {
+        motech_conformance_console, motech_conformance_engine, motech_conformance_determinism,
+        motech_conformance_config,  motech_conformance_timing, motech_conformance_tick_rate};
+    for (size_t i = 0; i < sizeof(needs_engine) / sizeof(needs_engine[0]); i++) {
+        MoTechConformance report;
+        motech_conformance_init(&report, nullptr, nullptr);
+        CHECK_EQ(needs_engine[i](&report, nullptr), MOTECH_ERR_CONTRACT);
+        CHECK(report.failed > 0);
+        CHECK(report.first_failure[0] != 0);
+    }
+    MoTechConformance report;
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_render(&report, nullptr), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_conformance_scene(&report, nullptr), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_conformance_audio(&report, nullptr, nullptr), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_conformance_physics(&report, nullptr), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_conformance_animation(&report, nullptr), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_conformance_net(&report, nullptr), MOTECH_ERR_CONTRACT);
+}
+
 /* The pack check removes its scratch folder, so it refuses a root or a dot component. */
 static void test_scratch_refused(void) {
-    static const char *const refused[] = {"/", "//", "/mem/..", "/./"};
+    static const char *const refused[] = {"/", "//", "/mem/..", "/./", "", "mem/x", "/mem/./x"};
     for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
         MoTechConformance report;
         motech_conformance_init(&report, nullptr, nullptr);
@@ -105,6 +173,8 @@ int main(void) {
     CHECK(broken.first_failure[0] != 0);
     test_scratch_refused();
     teardown(&env);
+    test_odd_rates();
+    test_missing_arguments();
     memfs_free(&g_fs);
     return test_finish();
 }
