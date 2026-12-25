@@ -594,6 +594,197 @@ static void test_carnage(uint64_t rate) {
     g_api->world_destroy(jumpy.world);
 }
 
+/* Another ABI, a short table and missing arguments are refused. */
+static void test_refusals(void) {
+    MoTechPhysicsApi other = *g_api;
+    other.table.abi_version = (MOTECH_ABI_MAJOR + 1u) << 16;
+    CHECK(motech_physics_api_check(&other) == MOTECH_ERR_VERSION);
+    MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                  .tick_rate = {RATE, MOTECH_NS_PER_SECOND},
+                                  .gravity = {0, -9.81f, 0},
+                                  .max_bodies = 4,
+                                  .max_ragdolls = 1,
+                                  .threads = 1,
+                                  .max_speed = MAX_SPEED,
+                                  .max_spin = 25,
+                                  .max_kick = 15,
+                                  .rest_speed = 0.05f,
+                                  .rest_seconds = 0.5f,
+                                  .state_bytes = STATE_BYTES};
+    MoTechPhysicsWorld *world = nullptr;
+    MoTechPhysicsConfig bad = config;
+    bad.table.abi_version = MOTECH_ABI_VERSION + 1u;
+    CHECK(g_api->world_create(g_api->self, &bad, &world) == MOTECH_ERR_VERSION);
+    bad = config;
+    bad.table.struct_size = sizeof(MoTechTableHeader);
+    CHECK(g_api->world_create(g_api->self, &bad, &world) == MOTECH_ERR_CONTRACT);
+    bad = config;
+    bad.gravity.y = -3.0e38f;
+    CHECK(g_api->world_create(g_api->self, &bad, &world) == MOTECH_ERR_INVALID);
+    CHECK(g_api->world_create(g_api->self, nullptr, &world) == MOTECH_ERR_INVALID);
+    CHECK(g_api->world_create(g_api->self, &config, nullptr) == MOTECH_ERR_INVALID);
+    CHECK(world == nullptr);
+
+    uint64_t hash = 0;
+    uint8_t byte = 0;
+    size_t size = 0;
+    MoTechBodyId body = 0;
+    MoTechBodyState state = {0};
+    CHECK(g_api->step(nullptr) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_create(nullptr, nullptr, &body) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_destroy(nullptr, 1) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_state(nullptr, 1, &state) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_set_state(nullptr, 1, &state) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_set_mask(nullptr, 1, 1) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_impulse(nullptr, 1, motech_vec3(0, 0, 0), nullptr) == MOTECH_ERR_INVALID);
+    CHECK(g_api->raycast(nullptr, nullptr, nullptr) == MOTECH_ERR_INVALID);
+    CHECK(g_api->ragdoll_destroy(nullptr, 1) == MOTECH_ERR_INVALID);
+    CHECK(g_api->mesh_destroy(nullptr, 1) == MOTECH_ERR_INVALID);
+    CHECK(g_api->state_hash(nullptr, &hash) == MOTECH_ERR_INVALID);
+    CHECK(g_api->state_save(nullptr, &byte, 1, &size) == MOTECH_ERR_INVALID);
+    CHECK(g_api->state_restore(nullptr, &byte, 1) == MOTECH_ERR_INVALID);
+}
+
+/* True when every number of a body state is finite. */
+static bool finite_state(const MoTechBodyState *s) {
+    return isfinite(motech_vec3_length(s->position)) &&
+           isfinite(motech_quat_dot(s->rotation, s->rotation)) &&
+           isfinite(motech_vec3_length(s->velocity)) && isfinite(motech_vec3_length(s->spin));
+}
+
+/* Values that are finite and valid but overflow the float math of the engine: each is refused or
+ * held to the limits of the world, at any tick rate. */
+static void test_extremes(uint64_t rate) {
+    MoTechPhysicsWorld *world = open_world_at(1, rate);
+    MoTechBodyDesc ball = {.shape = MOTECH_SHAPE_SPHERE,
+                           .motion = MOTECH_MOTION_FREE,
+                           .size = {0.5f, 0, 0},
+                           .position = {0, 5, 0},
+                           .rotation = {0, 0, 0, 1},
+                           .mass = 2,
+                           .friction = 0.5f,
+                           .group = 1,
+                           .mask = 1};
+    MoTechBodyId id = 0;
+    MoTechBodyDesc bad = ball;
+    bad.mass = 1.0e-45f;
+    CHECK(g_api->body_create(world, &bad, &id) == MOTECH_ERR_INVALID);
+    bad.mass = 3.0e38f;
+    CHECK(g_api->body_create(world, &bad, &id) == MOTECH_ERR_INVALID);
+    bad = ball;
+    bad.size.x = 1.0e-30f;
+    CHECK(g_api->body_create(world, &bad, &id) == MOTECH_ERR_INVALID);
+    bad.size.x = 1.0e30f;
+    CHECK(g_api->body_create(world, &bad, &id) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_create(world, &ball, &id) == MOTECH_OK);
+    MoTechBodyMatter feather = {.mass = 1.0e-45f};
+    CHECK(g_api->body_set_matter(world, id, &feather) == MOTECH_ERR_INVALID);
+
+    MoTechBodyState state = {0};
+    CHECK(g_api->body_state(world, id, &state) == MOTECH_OK);
+    state.velocity = motech_vec3(3.0e38f, 0, 0);
+    CHECK(g_api->body_set_state(world, id, &state) == MOTECH_OK);
+    CHECK(g_api->body_state(world, id, &state) == MOTECH_OK);
+    CHECK(fabsf(state.velocity.x - MAX_SPEED) < 0.01f);
+    MoTechVec3 nowhere = {3.0e38f, 0, 0};
+    CHECK(g_api->body_impulse(world, id, motech_vec3(0, 1, 0), &nowhere) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_impulse(world, id, motech_vec3(NAN, 0, 0), nullptr) == MOTECH_ERR_INVALID);
+    CHECK(g_api->body_impulse(world, id, motech_vec3(0, 3.0e38f, 0), nullptr) == MOTECH_OK);
+
+    MoTechBodyDesc lift = ball;
+    lift.motion = MOTECH_MOTION_MOVED;
+    lift.mass = 0;
+    lift.position = motech_vec3(10, 0, 0);
+    MoTechBodyId mover = 0;
+    CHECK(g_api->body_create(world, &lift, &mover) == MOTECH_OK);
+    MoTechPose far = {{3.0e38f, 0, 0}, {0, 0, 0, 1}};
+    CHECK(g_api->body_move(world, mover, &far) == MOTECH_ERR_INVALID);
+    far.position = motech_vec3(NAN, 0, 0);
+    CHECK(g_api->body_move(world, mover, &far) == MOTECH_ERR_INVALID);
+
+    MoTechRayHit hit;
+    MoTechRay ray = {{INFINITY, 0, 0}, {1, 0, 0}, 5, 1};
+    CHECK(g_api->raycast(world, &ray, &hit) == MOTECH_ERR_INVALID);
+
+    for (int i = 0; i < 8; i++) {
+        CHECK(g_api->step(world) == MOTECH_OK);
+    }
+    CHECK(g_api->body_state(world, id, &state) == MOTECH_OK && finite_state(&state));
+    CHECK(g_api->body_state(world, mover, &state) == MOTECH_OK && finite_state(&state));
+    g_api->world_destroy(world);
+}
+
+/* The places of a saved world of one ragdoll of two bones, after the header of 32 bytes. */
+enum {
+    BODY_AT = 32,
+    BODY_BYTES = 124,
+    DOLL_AT = BODY_AT + 2 * BODY_BYTES,
+    DOLL_BYTES = 28,
+    IDS_AT = DOLL_AT + DOLL_BYTES,
+    JOINTS_AT = IDS_AT + 8,
+    JOINT_BYTES = 112,
+    STRENGTHS_AT = JOINTS_AT + 2 * JOINT_BYTES,
+    ORDER_AT = STRENGTHS_AT + 8,
+    SPOILED_BYTES = 4096
+};
+
+/* A state with one field spoiled is refused before the world changes. */
+static void refuse_spoiled(MoTechPhysicsWorld *world, const uint8_t *state, size_t size, size_t at,
+                           const void *bytes, size_t count) {
+    static uint8_t copy[SPOILED_BYTES];
+    uint64_t before = hash_of(world);
+    memcpy(copy, state, size);
+    memcpy(copy + at, bytes, count);
+    CHECK(g_api->state_restore(world, copy, size) == MOTECH_ERR_FORMAT);
+    CHECK(hash_of(world) == before);
+}
+
+static void test_spoiled_state(uint64_t rate) {
+    MoTechPhysicsWorld *world = open_world_at(1, rate);
+    static MoTechRagdollJoint joints[BONES];
+    make_person(joints, motech_vec3(0, 1, 0), motech_vec3(0, 0, 0));
+    MoTechRagdollDesc desc = {joints, 2};
+    MoTechRagdollId doll = 0;
+    CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+    MoTechQuat targets[2] = {{0, 0, 0, 1}, {0, 0, 0, 1}};
+    float strengths[2] = {0.5f, 0.5f};
+    MoTechRagdollDrive drive = {targets, strengths, 2, 1.0e30f, 1.0f, 60.0f};
+    CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_ERR_INVALID);
+    drive.hertz = 8.0f;
+    drive.damping_ratio = 1.0e30f;
+    CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_ERR_INVALID);
+    drive.damping_ratio = 1.0f;
+    CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
+    CHECK(g_api->step(world) == MOTECH_OK);
+
+    static uint8_t state[SPOILED_BYTES];
+    size_t size = 0;
+    CHECK(g_api->state_save(world, state, sizeof(state), &size) == MOTECH_OK);
+    uint32_t order = 0;
+    memcpy(&order, state + ORDER_AT, sizeof(order));
+    CHECK(size > ORDER_AT + 4 && order == 1u); /* the places above match the format */
+
+    const int32_t orphan = -1;
+    refuse_spoiled(world, state, size, JOINTS_AT + JOINT_BYTES + MOTECH_RAGDOLL_BONE_BYTES, &orphan,
+                   sizeof(orphan));
+    char endless[MOTECH_RAGDOLL_BONE_BYTES];
+    memset(endless, 'x', sizeof(endless));
+    refuse_spoiled(world, state, size, JOINTS_AT, endless, sizeof(endless));
+    const uint32_t stray = 0xffffu;
+    refuse_spoiled(world, state, size, ORDER_AT, &stray, sizeof(stray));
+    const float nothing = NAN;
+    refuse_spoiled(world, state, size, STRENGTHS_AT + 4, &nothing, sizeof(nothing));
+    refuse_spoiled(world, state, size, DOLL_AT + 16, &nothing, sizeof(nothing)); /* hertz */
+    const uint32_t unused = 0;
+    refuse_spoiled(world, state, size, DOLL_AT, &unused, sizeof(unused));
+    refuse_spoiled(world, state, size, BODY_AT + 12, &unused, sizeof(unused)); /* owner */
+    refuse_spoiled(world, state, size, IDS_AT, &stray, sizeof(stray));
+
+    CHECK(g_api->state_restore(world, state, size) == MOTECH_OK);
+    CHECK(g_api->step(world) == MOTECH_OK);
+    g_api->world_destroy(world);
+}
+
 static void print_line(void *user, const char *line) {
     (void)user;
     (void)fprintf(stderr, "%s\n", line);
@@ -637,6 +828,11 @@ int main(void) {
     test_proof();
     test_carnage(37);
     test_carnage(984);
+    test_refusals();
+    test_extremes(37);
+    test_extremes(984);
+    test_spoiled_state(37);
+    test_spoiled_state(984);
     motech_jolt_destroy(plugin);
     (void)printf("test_jolt: %d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -12,6 +12,9 @@ namespace {
 
 /** The joint names itself by its ragdoll and its index, so a save can keep the engine order. */
 constexpr uint32_t JOINT_BITS = 8;
+/** Past these the stiffness of a motor overflows and the solver turns it into NaN. */
+constexpr float MOTOR_HERTZ_MOST = 1.0e6f;
+constexpr float MOTOR_DAMPING_MOST = 1.0e6f;
 
 /** The engine settings of the joint between a bone and its parent. */
 JPH::Ref<JPH::TwoBodyConstraintSettings> joint_settings(const JointRecord &joint) {
@@ -90,8 +93,13 @@ JPH::Ref<JPH::RagdollSettings> balanced_parts(const MoTechPhysicsWorld &world,
 
 int ragdoll_create(MoTechPhysicsWorld *world, const MoTechRagdollDesc *desc, MoTechRagdollId *out) {
     int rc = motech_ragdoll_validate(desc);
-    if (rc != MOTECH_OK || out == nullptr) {
+    if (world == nullptr || rc != MOTECH_OK || out == nullptr) {
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
+    }
+    for (size_t i = 0; i < desc->joint_count; i++) {
+        if (!engine_can_hold(desc->joints[i].body)) {
+            return MOTECH_ERR_INVALID;
+        }
     }
     uint32_t index = 0;
     while (index < world->ragdolls.size() && world->ragdolls[index].used) {
@@ -126,6 +134,9 @@ int ragdoll_create(MoTechPhysicsWorld *world, const MoTechRagdollDesc *desc, MoT
 }
 
 int ragdoll_destroy(MoTechPhysicsWorld *world, MoTechRagdollId id) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     RagdollSlot *slot = find_slot(world->ragdolls, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -142,6 +153,9 @@ int ragdoll_destroy(MoTechPhysicsWorld *world, MoTechRagdollId id) {
 
 int ragdoll_bone(MoTechPhysicsWorld *world, MoTechRagdollId id, const char *bone,
                  MoTechBodyId *out) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     const RagdollSlot *slot = find_slot(world->ragdolls, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -159,6 +173,9 @@ int ragdoll_bone(MoTechPhysicsWorld *world, MoTechRagdollId id, const char *bone
 }
 
 int ragdoll_pose(MoTechPhysicsWorld *world, MoTechRagdollId id, MoTechPose *out, size_t count) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     const RagdollSlot *slot = find_slot(world->ragdolls, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -193,6 +210,9 @@ void aim_joint(JPH::TwoBodyConstraint &joint, const MoTechQuat &target, bool on)
 }
 
 int ragdoll_drive(MoTechPhysicsWorld *world, MoTechRagdollId id, const MoTechRagdollDrive *drive) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     RagdollSlot *slot = find_slot(world->ragdolls, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -200,6 +220,9 @@ int ragdoll_drive(MoTechPhysicsWorld *world, MoTechRagdollId id, const MoTechRag
     int rc = motech_ragdoll_drive_validate(drive, slot->joints.size());
     if (rc != MOTECH_OK) {
         return rc;
+    }
+    if (!motor_fits(drive->hertz, drive->damping_ratio)) {
+        return MOTECH_ERR_INVALID;
     }
     slot->drive = {1, drive->hertz, drive->damping_ratio, drive->max_torque};
     slot->strengths.assign(drive->strengths, drive->strengths + drive->joint_count);
@@ -251,6 +274,11 @@ void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index) {
     for (MoTechBodyId body : slot.bodies) {
         drop_body(world, index_of(body));
     }
+}
+
+bool motor_fits(float hertz, float damping_ratio) {
+    return hertz > 0.0f && hertz <= MOTOR_HERTZ_MOST && damping_ratio >= 0.0f &&
+           damping_ratio <= MOTOR_DAMPING_MOST;
 }
 
 void apply_drive(RagdollSlot &slot) {

@@ -149,6 +149,9 @@ template <class Slot> Slot *find_slot(std::vector<Slot> &slots, uint32_t id) {
 
 /* ---- body.cpp ---- */
 
+/** True when the mass and the extents of a valid body stay finite in the float math of the engine,
+ * where the inertia squares an extent and inverts the product. */
+bool engine_can_hold(const MoTechBodyDesc &desc);
 /** The engine id of a slot. */
 JPH::BodyID engine_id(uint32_t index, uint32_t generation);
 /** The collision layer of a body. */
@@ -182,6 +185,8 @@ void fill_body_calls(MoTechPhysicsApi &api);
 bool build_ragdoll(MoTechPhysicsWorld &world, uint32_t index, bool awake);
 /** Takes the bodies and joints of a ragdoll out of the engine and leaves the slots alone. */
 void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index);
+/** True when the frequency and the damping of a motor keep its stiffness finite. */
+bool motor_fits(float hertz, float damping_ratio);
 /** Gives the motors of a ragdoll the strength in its slot. */
 void apply_drive(RagdollSlot &slot);
 void fill_ragdoll_calls(MoTechPhysicsApi &api);

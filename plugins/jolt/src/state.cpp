@@ -204,7 +204,7 @@ void write_ragdoll(JPH::StateRecorder &w, const RagdollSlot &slot) {
 }
 
 int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *size) {
-    if (state == nullptr || size == nullptr) {
+    if (world == nullptr || state == nullptr || size == nullptr) {
         return MOTECH_ERR_INVALID;
     }
     Writer w(state, std::min(capacity, world->config.state_bytes));
@@ -234,30 +234,78 @@ int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *
     return MOTECH_OK;
 }
 
-/** True when a body of a state names things that exist in the state and in the world. */
-bool body_fits(MoTechPhysicsWorld &world, const BodyRecord &r, size_t ragdolls) {
+/** True when a body of a state names things that exist in the state and in the world. A bone must
+ * be listed by its ragdoll, or nothing would ever build it. */
+bool body_fits(MoTechPhysicsWorld &world, const Saved &saved, uint32_t index) {
+    const BodyRecord &r = saved.bodies[index];
     if (r.used == 0) {
         return true;
     }
-    return motech_body_validate(&r.desc) == MOTECH_OK &&
-           (r.desc.mesh == 0 || find_mesh(world, r.desc.mesh) != nullptr) &&
-           (r.ragdoll == 0 || index_of(r.ragdoll) < ragdolls);
+    if (r.used != 1 || motech_body_validate(&r.desc) != MOTECH_OK || !engine_can_hold(r.desc) ||
+        (r.desc.mesh != 0 && find_mesh(world, r.desc.mesh) == nullptr)) {
+        return false;
+    }
+    if (r.ragdoll == 0) {
+        return r.joint == -1;
+    }
+    const uint32_t owner = index_of(r.ragdoll);
+    if (owner >= saved.ragdolls.size()) {
+        return false;
+    }
+    const SavedRagdoll &doll = saved.ragdolls[owner];
+    return doll.record.used == 1 && make_id(owner, doll.record.generation) == r.ragdoll &&
+           r.joint >= 0 && static_cast<size_t>(r.joint) < doll.bodies.size() &&
+           doll.bodies[static_cast<size_t>(r.joint)] == make_id(index, r.generation);
 }
 
-/** True when a ragdoll of a state owns bodies of the state. */
+/** True when the motors of a ragdoll are off or in range. */
+bool drive_fits(const DriveRecord &drive) {
+    return drive.on == 0 || (drive.on == 1 && motor_fits(drive.hertz, drive.damping_ratio) &&
+                             std::isfinite(drive.max_torque) && drive.max_torque > 0.0f);
+}
+
+/** True when a ragdoll of a state owns bodies of the state and is one that could be created. */
 bool ragdoll_fits(const Saved &saved, uint32_t index) {
     const SavedRagdoll &doll = saved.ragdolls[index];
+    if (doll.record.used == 0) {
+        return doll.record.joint_count == 0;
+    }
+    if (doll.record.used != 1 || !drive_fits(doll.record.drive)) {
+        return false;
+    }
     const MoTechRagdollId id = make_id(index, doll.record.generation);
-    for (size_t i = 0; i < doll.bodies.size(); i++) {
+    std::vector<MoTechRagdollJoint> joints(doll.joints.size());
+    for (size_t i = 0; i < joints.size(); i++) {
         const uint32_t place = index_of(doll.bodies[i]);
-        if (place >= saved.bodies.size() || saved.bodies[place].used == 0 ||
+        const JointRecord &joint = doll.joints[i];
+        if (place >= saved.bodies.size() || saved.bodies[place].used != 1 ||
+            doll.bodies[i] != make_id(place, saved.bodies[place].generation) ||
             saved.bodies[place].ragdoll != id ||
             saved.bodies[place].joint != static_cast<int32_t>(i) ||
-            doll.joints[i].parent >= static_cast<int32_t>(i)) {
+            !(doll.strengths[i] >= 0.0f && doll.strengths[i] <= 1.0f) ||
+            std::memchr(joint.bone, 0, sizeof(joint.bone)) == nullptr) {
             return false;
         }
+        joints[i] = {
+            joint.bone,         joint.parent,         joint.kind,  saved.bodies[place].desc,
+            joint.parent_frame, joint.child_frame,    joint.swing, joint.twist_min,
+            joint.twist_max,    joint.friction_torque};
     }
-    return true;
+    const MoTechRagdollDesc desc = {joints.data(), joints.size()};
+    return motech_ragdoll_validate(&desc) == MOTECH_OK;
+}
+
+/** True when the order names every joint of every ragdoll of the state exactly once. */
+bool order_fits(const Saved &saved) {
+    std::vector<uint32_t> want;
+    for (uint32_t doll = 0; doll < saved.ragdolls.size(); doll++) {
+        for (size_t joint = 1; joint < saved.ragdolls[doll].joints.size(); joint++) {
+            want.push_back((doll << JOINT_BITS) | static_cast<uint32_t>(joint));
+        }
+    }
+    std::vector<uint32_t> have = saved.order;
+    std::sort(have.begin(), have.end());
+    return have == want;
 }
 
 /** Reads the records of a state and checks them before the world changes. */
@@ -286,13 +334,13 @@ int read_saved(MoTechPhysicsWorld &world, Reader &r, Saved &out) {
     }
     read_all(r, out.order, header.joint_count);
     bool fits = !r.failed;
-    for (size_t i = 0; fits && i < out.bodies.size(); i++) {
-        fits = body_fits(world, out.bodies[i], out.ragdolls.size());
+    for (uint32_t i = 0; fits && i < out.bodies.size(); i++) {
+        fits = body_fits(world, out, i);
     }
     for (uint32_t i = 0; fits && i < out.ragdolls.size(); i++) {
         fits = ragdoll_fits(out, i);
     }
-    return fits ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    return fits && order_fits(out) ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
 /** The words of a list of records, since a record with floats has more than one form of a value. */
@@ -449,7 +497,7 @@ bool order_joints(MoTechPhysicsWorld &world, const std::vector<uint32_t> &order)
 }
 
 int state_restore(MoTechPhysicsWorld *world, const void *state, size_t size) {
-    if (state == nullptr) {
+    if (world == nullptr || state == nullptr) {
         return MOTECH_ERR_INVALID;
     }
     Reader r(state, size);
@@ -488,7 +536,7 @@ void hash_body(Hasher &h, MoTechPhysicsWorld &world, uint32_t index) {
 }
 
 int state_hash(MoTechPhysicsWorld *world, uint64_t *out) {
-    if (out == nullptr) {
+    if (world == nullptr || out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
     Hasher h;

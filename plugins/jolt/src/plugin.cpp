@@ -20,6 +20,7 @@ constexpr JPH::uint PAIRS_FLOOR = 2048;
 constexpr JPH::uint PAIRS_PER_BODY = 16;
 constexpr JPH::uint CONTACTS_FLOOR = 1024;
 constexpr JPH::uint CONTACTS_PER_BODY = 8;
+constexpr float GRAVITY_MOST = 1.0e6f;
 
 /** The plugins that share the engine setup of the process. */
 int g_plugins = 0;
@@ -51,9 +52,15 @@ std::unique_ptr<JPH::JobSystem> make_jobs(uint32_t threads) {
         JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, static_cast<int>(threads) - 1);
 }
 
+/** A pull that the engine can add to a velocity for ever without leaving the float range. */
+bool gravity_fits(MoTechVec3 g) {
+    return std::fabs(g.x) <= GRAVITY_MOST && std::fabs(g.y) <= GRAVITY_MOST &&
+           std::fabs(g.z) <= GRAVITY_MOST;
+}
+
 int world_create(void *, const MoTechPhysicsConfig *config, MoTechPhysicsWorld **out) {
     int rc = motech_physics_config_check(config);
-    if (rc != MOTECH_OK || out == nullptr) {
+    if (rc != MOTECH_OK || out == nullptr || !gravity_fits(config->gravity)) {
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
     }
     if (config->state_bytes == 0) {
@@ -85,6 +92,9 @@ void world_destroy(MoTechPhysicsWorld *world) {
 }
 
 int step(MoTechPhysicsWorld *world) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     JPH::EPhysicsUpdateError error =
         world->system.Update(world->dt, 1, &world->scratch, world->jobs.get());
     /* a moved body stands still again until the next body_move */

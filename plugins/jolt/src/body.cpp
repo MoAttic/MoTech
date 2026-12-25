@@ -15,10 +15,31 @@ constexpr uint32_t ENGINE_GENERATION_MASK = 0xffu;
 constexpr float BOX_EDGE = 0.05f;       /* the largest rounding of a box edge */
 constexpr float BOX_EDGE_SHARE = 0.25f; /* and its largest share of the thinnest side */
 
+constexpr float MASS_LEAST = 1.0e-6f;
+constexpr float MASS_MOST = 1.0e12f;
+constexpr float EXTENT_LEAST = 1.0e-4f;
+constexpr float EXTENT_MOST = 1.0e6f;
+/** A power of two, so it scales without rounding and no finite vector squares past the range. */
+constexpr float SHRINK = 0x1p-70f;
+/** The fastest a moved body may have to travel, whose square the engine can still hold. */
+constexpr double MOVE_SPEED_MOST = 1.0e18;
+
 /** Shortens a vector to a length and keeps its direction. */
 MoTechVec3 limited(MoTechVec3 v, float most) {
-    float length = motech_vec3_length(v);
+    const float length = motech_vec3_length(v);
+    if (!std::isfinite(length)) {
+        const MoTechVec3 small = motech_vec3_scale(v, SHRINK);
+        return motech_vec3_scale(small, most / motech_vec3_length(small));
+    }
     return length > most ? motech_vec3_scale(v, most / length) : v;
+}
+
+bool finite3(MoTechVec3 v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+bool extent_fits(float v) {
+    return v >= EXTENT_LEAST && v <= EXTENT_MOST;
 }
 
 JPH::EMotionType motion_of(const MoTechBodyDesc &desc) {
@@ -41,7 +62,7 @@ void count_mesh(MoTechPhysicsWorld &world, const MoTechBodyDesc &desc, bool adde
 
 int body_create(MoTechPhysicsWorld *world, const MoTechBodyDesc *desc, MoTechBodyId *out) {
     int rc = motech_body_validate(desc);
-    if (rc != MOTECH_OK || out == nullptr) {
+    if (world == nullptr || rc != MOTECH_OK || out == nullptr || !engine_can_hold(*desc)) {
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
     }
     if (desc->mesh != 0 && find_mesh(*world, desc->mesh) == nullptr) {
@@ -62,6 +83,9 @@ int body_create(MoTechPhysicsWorld *world, const MoTechBodyDesc *desc, MoTechBod
 }
 
 int body_destroy(MoTechPhysicsWorld *world, MoTechBodyId id) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -75,6 +99,9 @@ int body_destroy(MoTechPhysicsWorld *world, MoTechBodyId id) {
 }
 
 int body_state(MoTechPhysicsWorld *world, MoTechBodyId id, MoTechBodyState *out) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     const BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr || out == nullptr) {
         return slot == nullptr ? MOTECH_ERR_NOT_FOUND : MOTECH_ERR_INVALID;
@@ -92,6 +119,9 @@ int body_state(MoTechPhysicsWorld *world, MoTechBodyId id, MoTechBodyState *out)
 }
 
 int body_set_state(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyState *state) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     const BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -121,6 +151,9 @@ int body_set_state(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyS
 }
 
 int body_set_mask(MoTechPhysicsWorld *world, MoTechBodyId id, uint16_t mask) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -132,6 +165,9 @@ int body_set_mask(MoTechPhysicsWorld *world, MoTechBodyId id, uint16_t mask) {
 }
 
 int body_set_matter(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyMatter *matter) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -145,7 +181,7 @@ int body_set_matter(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBody
     next.bounce = matter->bounce;
     next.damping = matter->damping;
     next.spin_damping = matter->spin_damping;
-    if (motech_body_validate(&next) != MOTECH_OK) {
+    if (motech_body_validate(&next) != MOTECH_OK || !engine_can_hold(next)) {
         return MOTECH_ERR_INVALID;
     }
     if (slot->ragdoll != 0 && next.mass != slot->desc.mass) {
@@ -157,6 +193,9 @@ int body_set_matter(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBody
 }
 
 int body_move(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechPose *pose) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -170,21 +209,32 @@ int body_move(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechPose *pose
     if (motech_body_validate(&next) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
-    world->bodies_api().MoveKinematic(engine_id(index_of(id), slot->generation),
-                                      JPH::RVec3(to_jolt(pose->position)), to_jolt(pose->rotation),
-                                      world->dt);
+    /* the engine divides the way by the step, and an overflow there would poison the world */
+    const JPH::BodyID body = engine_id(index_of(id), slot->generation);
+    const MoTechVec3 from = from_jolt(JPH::Vec3(world->bodies_api().GetPosition(body)));
+    const double x = static_cast<double>(pose->position.x) - static_cast<double>(from.x);
+    const double y = static_cast<double>(pose->position.y) - static_cast<double>(from.y);
+    const double z = static_cast<double>(pose->position.z) - static_cast<double>(from.z);
+    if (!(std::sqrt(x * x + y * y + z * z) / static_cast<double>(world->dt) <= MOVE_SPEED_MOST)) {
+        return MOTECH_ERR_INVALID;
+    }
+    world->bodies_api().MoveKinematic(body, JPH::RVec3(to_jolt(pose->position)),
+                                      to_jolt(pose->rotation), world->dt);
     slot->moving = true;
     return MOTECH_OK;
 }
 
 int body_impulse(MoTechPhysicsWorld *world, MoTechBodyId id, MoTechVec3 impulse,
                  const MoTechVec3 *point) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     const BodySlot *slot = find_slot(world->bodies, id);
     if (slot == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
     }
-    if (slot->desc.motion != MOTECH_MOTION_FREE || !std::isfinite(motech_vec3_length(impulse)) ||
-        (point != nullptr && !std::isfinite(motech_vec3_length(*point)))) {
+    if (slot->desc.motion != MOTECH_MOTION_FREE || !finite3(impulse) ||
+        (point != nullptr && !finite3(*point))) {
         return MOTECH_ERR_INVALID;
     }
     /* the engine may have changed the mass of a bone, so the limit uses the real one */
@@ -192,6 +242,12 @@ int body_impulse(MoTechPhysicsWorld *world, MoTechBodyId id, MoTechVec3 impulse,
     const JPH::Body *engine = world->system.GetBodyLockInterfaceNoLock().TryGetBody(body);
     if (engine == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
+    }
+    /* a point farther out than any body would turn the push into a spin past the float range */
+    if (point != nullptr &&
+        !(motech_vec3_length(motech_vec3_sub(
+              *point, from_jolt(JPH::Vec3(engine->GetCenterOfMassPosition())))) <= EXTENT_MOST)) {
+        return MOTECH_ERR_INVALID;
     }
     const float per_mass = engine->GetMotionProperties()->GetInverseMass();
     const MoTechVec3 push = limited(impulse, world->config.max_kick / per_mass);
@@ -205,7 +261,7 @@ int body_impulse(MoTechPhysicsWorld *world, MoTechBodyId id, MoTechVec3 impulse,
 
 int mesh_create(MoTechPhysicsWorld *world, const MoTechLevelMesh *mesh, MoTechMeshId *out) {
     int rc = motech_level_mesh_validate(mesh);
-    if (rc != MOTECH_OK || out == nullptr) {
+    if (world == nullptr || rc != MOTECH_OK || out == nullptr) {
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
     }
     JPH::VertexList corners;
@@ -242,6 +298,9 @@ int mesh_create(MoTechPhysicsWorld *world, const MoTechLevelMesh *mesh, MoTechMe
 }
 
 int mesh_destroy(MoTechPhysicsWorld *world, MoTechMeshId id) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
     MeshSlot *mesh = find_mesh(*world, id);
     if (mesh == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
@@ -255,6 +314,22 @@ int mesh_destroy(MoTechPhysicsWorld *world, MoTechMeshId id) {
 }
 
 } // namespace
+
+bool engine_can_hold(const MoTechBodyDesc &desc) {
+    if (desc.motion == MOTECH_MOTION_FREE && !(desc.mass >= MASS_LEAST && desc.mass <= MASS_MOST)) {
+        return false;
+    }
+    switch (desc.shape) {
+    case MOTECH_SHAPE_SPHERE:
+        return extent_fits(desc.size.x);
+    case MOTECH_SHAPE_BOX:
+        return extent_fits(desc.size.x) && extent_fits(desc.size.y) && extent_fits(desc.size.z);
+    case MOTECH_SHAPE_CAPSULE:
+        return extent_fits(desc.size.x) && extent_fits(desc.size.y);
+    default:
+        return true;
+    }
+}
 
 JPH::BodyID engine_id(uint32_t index, uint32_t generation) {
     return JPH::BodyID(index, static_cast<JPH::uint8>(generation & ENGINE_GENERATION_MASK));

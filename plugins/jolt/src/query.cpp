@@ -68,9 +68,10 @@ bool deeper(const JPH::CollideShapeResult &a, const JPH::CollideShapeResult &b) 
 }
 
 int raycast(MoTechPhysicsWorld *world, const MoTechRay *ray, MoTechRayHit *hit) {
-    if (ray == nullptr || hit == nullptr || !(ray->max_distance > 0.0f) ||
+    if (world == nullptr || ray == nullptr || hit == nullptr || !(ray->max_distance > 0.0f) ||
         !std::isfinite(ray->max_distance) || !to_jolt(ray->direction).IsNormalized(1.0e-3f) ||
-        to_jolt(ray->origin).IsNaN()) {
+        !std::isfinite(ray->origin.x) || !std::isfinite(ray->origin.y) ||
+        !std::isfinite(ray->origin.z)) {
         return MOTECH_ERR_INVALID;
     }
     const JPH::RRayCast cast(JPH::RVec3(to_jolt(ray->origin)),
@@ -105,8 +106,8 @@ int raycast(MoTechPhysicsWorld *world, const MoTechRay *ray, MoTechRayHit *hit) 
 }
 
 int overlap(MoTechPhysicsWorld *world, const MoTechBodyDesc *shape, MoTechOverlap *out) {
-    if (motech_body_validate(shape) != MOTECH_OK || out == nullptr ||
-        shape->shape == MOTECH_SHAPE_MESH) {
+    if (world == nullptr || motech_body_validate(shape) != MOTECH_OK || out == nullptr ||
+        shape->shape == MOTECH_SHAPE_MESH || !engine_can_hold(*shape)) {
         return MOTECH_ERR_INVALID;
     }
     const JPH::ShapeRefC probe = make_shape(*world, *shape);
