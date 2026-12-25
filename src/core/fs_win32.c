@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 
 #define WIN32_LEAN_AND_MEAN
@@ -24,6 +25,8 @@ constexpr int NAME_CAP = 1024;
 /* The most bytes of one read or write call, whose size is a 32 bit number. */
 constexpr DWORD CHUNK_BYTES = 1U << 30;
 constexpr unsigned SIZE_WORD_BITS = 32;
+/* The length of a drive name such as "C:". */
+constexpr size_t DRIVE_LEN = 2;
 
 static const wchar_t TMP_SUFFIX[] = L".tmp";
 static const wchar_t DEVICE_PREFIX[] = L"\\\\.\\";
@@ -45,6 +48,54 @@ static int open_status(DWORD error) {
                    error == ERROR_DIRECTORY
                ? MOTECH_ERR_NOT_FOUND
                : MOTECH_ERR_IO;
+}
+
+/** Tells whether a byte of a path separates two components. */
+static bool is_separator(char c) {
+    return c == '/' || c == '\\';
+}
+
+/** Finds where the component that ends at `len` begins. A drive such as "C:" is no part of it. */
+static size_t part_start(const char *path, size_t len) {
+    size_t start = len;
+    while (start > 0 && !is_separator(path[start - 1]) &&
+           !(start == DRIVE_LEN && path[start - 1] == ':')) {
+        start--;
+    }
+    return start;
+}
+
+/** Tells whether a component is empty or only dots and spaces, which Windows drops or resolves. */
+static bool nameless(const char *part, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        if (part[i] != '.' && part[i] != ' ') {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Tells whether a path ends in a name. Without one the system would write some other file. */
+static bool has_name(const char *path) {
+    size_t len = strlen(path);
+    size_t start = part_start(path, len);
+    return !nameless(path + start, len - start);
+}
+
+/**
+ * Tells whether a path ends in "..", past the separators and "." components after it. The system
+ * resolves it by the text alone, so it would name the folder above.
+ */
+static bool ends_above(const char *path) {
+    size_t len = strlen(path);
+    while (len > 0 && (is_separator(path[len - 1]) ||
+                       (path[len - 1] == '.' && len > 1 && is_separator(path[len - 2])))) {
+        len--;
+    }
+    size_t start = part_start(path, len);
+    const char *part = path + start;
+    size_t n = len - start;
+    return n > 1 && part[0] == '.' && part[1] == '.' && nameless(part, n);
 }
 
 /** Tells whether a text begins with the given prefix. */
@@ -248,6 +299,9 @@ static bool write_new(const WidePath *path, const unsigned char *bytes, size_t s
 static int win32_write([[maybe_unused]] void *self, const char *path, const void *data,
                        size_t size) {
     WidePath wide;
+    if (!has_name(path) || (data == nullptr && size > 0)) {
+        return MOTECH_ERR_INVALID;
+    }
     if (widen(path, &wide) != ERROR_SUCCESS) {
         return MOTECH_ERR_IO;
     }
@@ -259,8 +313,9 @@ static int win32_write([[maybe_unused]] void *self, const char *path, const void
         return MOTECH_ERR_INVALID;
     }
     DWORD stale = GetFileAttributesW(tmp.text);
-    if (stale != INVALID_FILE_ATTRIBUTES && !remove_one(&tmp, stale)) {
-        return MOTECH_ERR_IO; /* a stale temporary file never carries over */
+    if (stale != INVALID_FILE_ATTRIBUTES &&
+        ((stale & FILE_ATTRIBUTE_DIRECTORY) != 0 || !remove_one(&tmp, stale))) {
+        return MOTECH_ERR_IO; /* a stale temporary file never carries over, and a folder stays */
     }
     if (!write_new(&tmp, (const unsigned char *)data, size) ||
         MoveFileExW(tmp.text, wide.text, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
@@ -388,9 +443,17 @@ static bool remove_tree(WidePath *path) {
 
 /** Removes a file, a link or a whole folder and never enters the target of a link. */
 static int win32_remove_all([[maybe_unused]] void *self, const char *path) {
+    if (ends_above(path)) {
+        return MOTECH_ERR_INVALID; /* it names a folder above the one the caller walked into */
+    }
     WidePath wide;
-    if (widen(path, &wide) != ERROR_SUCCESS || kind_of(&wide) == MOTECH_FS_MISSING) {
-        return MOTECH_OK;
+    DWORD error = widen(path, &wide);
+    if (error == ERROR_SUCCESS && GetFileAttributesW(wide.text) == INVALID_FILE_ATTRIBUTES) {
+        error = GetLastError();
+    }
+    if (error != ERROR_SUCCESS) {
+        /* only an absent path is already removed */
+        return open_status(error) == MOTECH_ERR_NOT_FOUND ? MOTECH_OK : MOTECH_ERR_IO;
     }
     return remove_tree(&wide) ? MOTECH_OK : MOTECH_ERR_IO;
 }

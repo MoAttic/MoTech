@@ -119,7 +119,6 @@ static void test_edge_names(void) {
     CHECK_STR(asked, "r/a|r/a\\b|r/a\\b//c|");
 }
 
-#ifndef _WIN32
 /* A slash after a link never leads through it, and odd entries neither block nor survive. */
 static void test_fs_edges(const MoTechFs *fs) {
     char p[256];
@@ -132,7 +131,10 @@ static void test_fs_edges(const MoTechFs *fs) {
         CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), through[i])), MOTECH_FS_SYMLINK);
         CHECK_EQ(fs->read(fs->self, p, 64, &data, &size), MOTECH_ERR_INVALID);
     }
-    CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), "edge/real/..")), MOTECH_ERR_INVALID);
+    static const char *const above[] = {"edge/real/..", "edge/real/../", "edge/real/..//./"};
+    for (size_t i = 0; i < sizeof(above) / sizeof(above[0]); i++) {
+        CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), above[i])), MOTECH_ERR_INVALID);
+    }
     CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), "edge/link/")), MOTECH_OK);
     CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "edge/link")), MOTECH_FS_MISSING);
     CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "edge/real/keep")), MOTECH_FS_FILE);
@@ -159,13 +161,20 @@ static void test_fs_edges(const MoTechFs *fs) {
 #endif
     CHECK(data == nullptr);
 
+#ifdef _WIN32
+    /* a backslash separates here, and the system would drop a last part of dots */
+    CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), "edge\\real\\..")), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), "edge/real\\"), "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), "edge/real/."), "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "edge/real/keep")), MOTECH_FS_FILE);
+#endif
+
     /* a path the disk refuses is not reported as removed */
     char name[400];
     memset(name, 'n', sizeof(name) - 1);
     name[sizeof(name) - 1] = 0;
     CHECK_EQ(fs->remove_all(fs->self, name), MOTECH_ERR_IO);
 }
-#endif
 
 static void count_names(void *user, const char *path, size_t layer) {
     (void)path;
@@ -385,9 +394,7 @@ int main(void) {
     test_mkdirs_roots();
     test_climbing_paths();
     test_edge_names();
-#ifndef _WIN32
     test_fs_edges(fs);
-#endif
     test_fs_links(fs);
     test_fs_content(fs);
     test_fs_failures(fs);

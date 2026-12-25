@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -42,6 +43,9 @@ void motech_netudp_system_stop(void) {
 }
 
 int motech_netudp_random(void *out, size_t size) {
+    if (size > ULONG_MAX) {
+        return MOTECH_ERR_INVALID;
+    }
     NTSTATUS status = BCryptGenRandom(nullptr, out, (ULONG)size, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
     return status >= 0 ? MOTECH_OK : MOTECH_ERR_IO;
 }
@@ -152,6 +156,9 @@ int motech_netudp_socket_address(const NetudpSocket *used, MoTechNetAddress *out
 
 int motech_netudp_socket_send(const NetudpSocket *used, const MoTechNetAddress *to,
                               NetudpSpan data) {
+    if (data.size > INT_MAX) {
+        return MOTECH_ERR_INVALID; /* the system takes the size as an int */
+    }
     NativeAddress native;
     int size = to_native(to, &native);
     int sent =
@@ -196,17 +203,28 @@ static bool link_target(const IP_ADAPTER_ADDRESSES *adapter,
                         MoTechNetAddress *out) {
     static const uint8_t all_nodes[] = {0xFF, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
     NativeAddress native = {0};
-    if (unicast->Address.lpSockaddr->sa_family == AF_INET) {
-        if (unicast->OnLinkPrefixLength == 0 || unicast->OnLinkPrefixLength >= IPV4_BITS) {
+    const struct sockaddr *address = unicast->Address.lpSockaddr;
+    int length = unicast->Address.iSockaddrLength;
+    if (address == nullptr) {
+        return false;
+    }
+    if (address->sa_family == AF_INET) {
+        /* a link of 31 or 32 prefix bits has no broadcast address */
+        if (length < (int)sizeof(native.v4) || unicast->OnLinkPrefixLength == 0 ||
+            unicast->OnLinkPrefixLength >= IPV4_BITS - 1) {
             return false;
         }
-        memcpy(&native.v4, unicast->Address.lpSockaddr, sizeof(native.v4));
+        memcpy(&native.v4, address, sizeof(native.v4));
         native.v4.sin_addr.s_addr |= htonl(UINT32_MAX >> unicast->OnLinkPrefixLength);
         *out = from_native(&native);
         out->port = port;
         return true;
     }
-    memcpy(&native.v6, unicast->Address.lpSockaddr, sizeof(native.v6));
+    if (address->sa_family != AF_INET6 || length < (int)sizeof(native.v6) ||
+        (adapter->Flags & IP_ADAPTER_NO_MULTICAST) != 0 || adapter->Ipv6IfIndex == 0) {
+        return false; /* no scope means that the link has no IPv6 */
+    }
+    memcpy(&native.v6, address, sizeof(native.v6));
     if (!IN6_IS_ADDR_LINKLOCAL(&native.v6.sin6_addr)) {
         return false;
     }
@@ -245,13 +263,13 @@ int motech_netudp_socket_receive(const NetudpSocket *used, uint8_t *out, size_t 
                                  MoTechNetAddress *from, size_t *size) {
     NativeAddress native = {0};
     int native_size = (int)sizeof(native);
-    int got =
-        recvfrom((SOCKET)used->handle, (char *)out, (int)capacity, 0, &native.any, &native_size);
+    int room = capacity < INT_MAX ? (int)capacity : INT_MAX;
+    int got = recvfrom((SOCKET)used->handle, (char *)out, room, 0, &native.any, &native_size);
     if (got == SOCKET_ERROR) {
         if (WSAGetLastError() != WSAEMSGSIZE) {
             return 0;
         }
-        got = (int)capacity; /* the rest was cut, and the caller refuses the full buffer */
+        got = room; /* the rest was cut, and the caller refuses the full buffer */
     }
     *from = from_native(&native);
     *size = (size_t)got;
