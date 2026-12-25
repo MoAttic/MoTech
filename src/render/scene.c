@@ -7,31 +7,7 @@
 
 #include "lighting.h"
 #include "surface.h"
-
-constexpr float PI_F = 3.14159265358979f, FAR_DISTANCE = 1.0e30f, MIN_ROUGHNESS = 0.04f;
-constexpr float SHADOW_BIAS = 2.0e-3f, SHADOW_EPSILON = 1.0e-4f, MIN_ATTENUATION_DENOM = 1.0e-4f;
-/* The least sine of the angle between forward and up. Rounding noise lies far below it. */
-constexpr float MIN_UP_SINE = 1.0e-5f;
-constexpr uint32_t MAX_DIMENSION = MOTECH_RENDER_MAX_DIMENSION;
-constexpr size_t RGB_CHANNELS = 3, RGBA_BYTES_PER_PIXEL = 4, CLIP_CAPACITY_VERTICES = 6;
-/* Bytes held per pixel by the three buffers: RGBA8, three float channels and one float depth. */
-constexpr size_t BYTES_PER_PIXEL = RGBA_BYTES_PER_PIXEL + (RGB_CHANNELS + 1) * sizeof(float);
-constexpr size_t MAX_MESHES = (size_t)1 << 16, MAX_TRIANGLES = (size_t)1 << 20;
-constexpr size_t CORNERS = 3, ALPHA = 3; /* alpha is the last channel of a color */
-constexpr uint8_t MAX_CHANNEL_LEVEL = 255;
-constexpr MoTechColor OPAQUE_WHITE = {255, 255, 255, 255};
-/* A matrix is column major. CELL_XY is the cell of row x and column y, T is the translation. */
-constexpr size_t MAT4_SIDE_CELLS = 4, MAT4_CELLS = 16, CELL_WT = 15;
-constexpr size_t CELL_XX = 0, CELL_YX = 1, CELL_ZX = 2, CELL_XY = 4, CELL_YY = 5, CELL_ZY = 6;
-constexpr size_t CELL_XZ = 8, CELL_YZ = 9, CELL_ZZ = 10, CELL_XT = 12, CELL_YT = 13, CELL_ZT = 14;
-/* Below these a vector gives no direction, a light no distance and a cone no soft edge. */
-constexpr float MIN_DIRECTION_LENGTH_UNITS = 1.0e-6f, MIN_LIGHT_DISTANCE_UNITS = 1.0e-6f;
-constexpr float MIN_CONE_SPAN_COSINE = 1.0e-6f, MIN_VIEW_COSINE = 1.0e-4f;
-constexpr float SMOOTHSTEP_SLOPE_RATIO = 3.0f, SPECULAR_DENOM_RATIO = 4.0f;
-/* The Schlick k of direct light over (roughness + 1) squared, and a dielectric seen head on. */
-constexpr float SCHLICK_K_RATIO = 0.125f, DIELECTRIC_REFLECTANCE_RATIO = 0.04f;
-constexpr float MIN_DETERMINANT_UNITS3 = 1.0e-12f, MIN_TRIANGLE_AREA_PIXELS2 = 1.0e-6f;
-constexpr float MIN_VISIBLE_RATIO = 0.001f;
+#include "scene_const.h"
 
 /* Vectors and matrices. */
 
