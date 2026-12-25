@@ -182,10 +182,32 @@ int motech_rollback_reset(MoTechRollback *rollback, uint64_t tick) {
     return MOTECH_OK;
 }
 
+/**
+ * Drops what the ring holds of ids that leave, so the next holder of an id inherits none of it.
+ * Commands stay, since every machine must resimulate from the same ones.
+ */
+static void forget_leavers(MoTechRollback *rollback, uint64_t active, uint64_t local) {
+    uint64_t gone = rollback->active & ~active;
+    uint64_t handed = gone | (rollback->local & ~local);
+    if (handed == 0) {
+        return;
+    }
+    for (size_t i = 0; i < MOTECH_ROLLBACK_POSE_SLOTS; i++) {
+        rollback->pose_mask[i] &= ~gone;
+    }
+    size_t count = (size_t)rollback->history_ticks * MOTECH_ROLLBACK_SLOT_FACTOR;
+    for (size_t i = 0; i < count; i++) {
+        rollback->slots[i].saved &= ~handed;
+    }
+    rollback->reconciled &= ~handed;
+    rollback->fading &= ~handed;
+}
+
 int motech_rollback_set_participants(MoTechRollback *rollback, uint64_t active, uint64_t local) {
     if (rollback == nullptr || !rollback->live || (local & ~active) != 0) {
         return MOTECH_ERR_INVALID;
     }
+    forget_leavers(rollback, active, local);
     rollback->active = active;
     rollback->local = local;
     return MOTECH_OK;

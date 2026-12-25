@@ -32,7 +32,8 @@ int motech_lag_capture(MoTechRollback *rollback, const MoTechRollbackSlot *slot)
     rollback->pose_tick[index] = slot->tick;
     rollback->pose_mask[index] = 0;
     for (uint32_t p = 0; p < MOTECH_PARTICIPANT_MAX; p++) {
-        if ((slot->active & motech_rollback_bit(p)) == 0) {
+        /* one that left during the step leaves no pose for the next holder of its id */
+        if ((slot->active & rollback->active & motech_rollback_bit(p)) == 0) {
             continue;
         }
         size_t offset = index * MOTECH_PARTICIPANT_MAX + p;

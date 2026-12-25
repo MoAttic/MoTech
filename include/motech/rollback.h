@@ -85,7 +85,9 @@ void motech_rollback_destroy(MoTechRollback *rollback);
 /**
  * Sets who takes part from the next tick on.
  * @behavior Stores the mask of live participants and the mask of those driven on this machine.
- * @invariant `local` is a subset of `active`, or the call returns MOTECH_ERR_INVALID.
+ * @invariant `local` is a subset of `active`, or the call returns MOTECH_ERR_INVALID. The poses of
+ * an id that leaves `active` are dropped, and so are the predictions, the correction and the
+ * reconciled tick of an id that leaves `local`. A later holder of the id inherits none of them.
  */
 [[nodiscard]] int motech_rollback_set_participants(MoTechRollback *rollback, uint64_t active,
                                                    uint64_t local);

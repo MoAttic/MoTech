@@ -675,8 +675,103 @@ static void test_last_tick(uint32_t tier) {
     motech_rollback_destroy(ring);
 }
 
+/* A title whose shot looks as far back as the pose ring goes and counts who it moved. */
+typedef struct Rejoin {
+    Toy toy; /* first, so the toy callbacks take the same self */
+    MoTechRollback *ring;
+    uint32_t shifted[TOY_PLAYERS];
+    bool leave; /* participant 1 leaves inside this step */
+} Rejoin;
+
+static int rejoin_step(void *self, const MoTechSimInput *input) {
+    Rejoin *rejoin = self;
+    MoTechTickTime view = {0};
+    MoTechTickTime used = {0};
+    CHECK_EQ(motech_rollback_rewind(rejoin->ring, 0, &view, &used), MOTECH_OK);
+    CHECK_EQ(motech_rollback_restore(rejoin->ring), MOTECH_OK);
+    if (rejoin->leave) {
+        CHECK_EQ(motech_rollback_set_participants(rejoin->ring, 1, 0), MOTECH_OK);
+    }
+    return step_world(self, input);
+}
+
+static int rejoin_shift(void *self, MoTechParticipantId participant, const void *, const void *,
+                        uint32_t) {
+    Rejoin *rejoin = self; /* the toy is the first member */
+    rejoin->shifted[participant]++;
+    return MOTECH_OK;
+}
+
+/* Whoever takes a free id is never rewound to where the one before stood. */
+static void test_rejoin_has_no_old_poses(bool inside_step) {
+    Rejoin rejoin = {0};
+    motech_shared_random_start(&rejoin.toy.shared, 1);
+    MoTechSimOps ops = toy_ops(&rejoin.toy);
+    ops.self = &rejoin;
+    ops.step_world = rejoin_step;
+    MoTechLagOps lag = {.table = MOTECH_TABLE_HEADER(MoTechLagOps),
+                        .self = &rejoin,
+                        .pose_bytes = sizeof(rejoin.toy.pos[0]),
+                        .capture = pose_capture,
+                        .shift = rejoin_shift,
+                        .restore = pose_restore};
+    MoTechRollbackConfig config = toy_config(&ops, MOTECH_SIM_TIER_PREDICT, 1);
+    config.lag = &lag;
+    config.lag_ticks = MOTECH_ROLLBACK_LAG_USUAL_TICKS;
+    config.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_MAX_US;
+    CHECK_EQ(motech_rollback_create(&config, &rejoin.ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_reset(rejoin.ring, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_set_participants(rejoin.ring, 3, 0), MOTECH_OK);
+    for (int tick = 0; tick < 3; tick++) {
+        CHECK_EQ(motech_rollback_advance(rejoin.ring), 1);
+    }
+    CHECK_EQ(rejoin.shifted[1], 2u); /* the first tick has no pose yet */
+    rejoin.leave = inside_step;
+    if (inside_step) {
+        CHECK_EQ(motech_rollback_advance(rejoin.ring), 1);
+        rejoin.leave = false;
+    } else {
+        CHECK_EQ(motech_rollback_set_participants(rejoin.ring, 1, 0), MOTECH_OK);
+    }
+    CHECK_EQ(motech_rollback_set_participants(rejoin.ring, 3, 0), MOTECH_OK);
+    rejoin.shifted[1] = 0;
+    CHECK_EQ(motech_rollback_advance(rejoin.ring), 1);
+    CHECK_EQ(rejoin.shifted[1], 0u);
+    for (int tick = 0; tick < 32; tick++) {
+        CHECK_EQ(motech_rollback_advance(rejoin.ring), 1);
+    }
+    CHECK(rejoin.shifted[1] > 0); /* its own poses serve again */
+    motech_rollback_destroy(rejoin.ring);
+}
+
+/* A client keeps no prediction, fade or settled tick of an id that stops being local. */
+static void test_rejoin_has_no_old_prediction(uint64_t stay) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, MOTECH_SIM_TIER_PREDICT, 0, 1);
+    CHECK_EQ(store(ring, 0, 0, 1), MOTECH_OK);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(reconcile(ring, 0, 5), 1);
+    CHECK_EQ(motech_rollback_set_participants(ring, stay, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_set_participants(ring, 1, 1), MOTECH_OK);
+    toy.pos[0] = 100;
+    MoTechCorrection correction = {0};
+    CHECK_EQ(motech_rollback_correction(ring, 0, 0.0f, &correction), MOTECH_ERR_NOT_FOUND);
+    uint64_t confirmed = 0;
+    CHECK_EQ(motech_rollback_confirmed_tick(ring, &confirmed), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(reconcile(ring, 1, 9), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(toy.pos[0], 100);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(reconcile(ring, 2, 9), 1); /* its own predictions serve again */
+    motech_rollback_destroy(ring);
+}
+
 int main(void) {
     test_begin();
+    test_rejoin_has_no_old_poses(false);
+    test_rejoin_has_no_old_poses(true);
+    test_rejoin_has_no_old_prediction(0); /* left the match */
+    test_rejoin_has_no_old_prediction(1); /* stayed, driven elsewhere for a while */
     test_last_tick(MOTECH_SIM_TIER_PREDICT);
     test_last_tick(MOTECH_SIM_TIER_ROLLBACK);
     test_hostile_configs();
