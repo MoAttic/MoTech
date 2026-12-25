@@ -1,4 +1,3 @@
-#include <assert.h>
 #include <math.h>
 #include <stdlib.h>
 
@@ -157,10 +156,17 @@ static bool within(const MoTechNavMesh *mesh, int poly) {
     return poly >= 0 && poly < mesh->poly_count;
 }
 
+/** Stops the program when the search meets an index that no loaded mesh holds, in every build. */
+static void require(bool sound) {
+    if (!sound) {
+        abort();
+    }
+}
+
 /** Offers a polygon a cheaper way in, over an edge or a link. */
 static void offer(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint *goal, int to,
                   const Node *step) {
-    assert(within(mesh, to));
+    require(within(mesh, to));
     Node *n = &nodes[to];
     float cost = step->cost;
     MoTechVec3 position = step->position;
@@ -218,12 +224,12 @@ static bool search(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint 
         nodes[best].state = CLOSED;
         expand(mesh, nodes, to, best);
     }
-    assert(within(mesh, to->poly));
+    require(within(mesh, to->poly));
     if (nodes[to->poly].state == UNSEEN) {
         return false;
     }
     for (int i = to->poly; i != from->poly; i = nodes[i].parent) {
-        assert(within(mesh, i) && within(mesh, nodes[i].parent));
+        require(within(mesh, i) && within(mesh, nodes[i].parent));
         nodes[nodes[i].parent].next = i;
     }
     return true;
@@ -290,7 +296,7 @@ static void begin(Writer *w, MoTechVec3 start, MoTechNavArea area) {
 static void cross_edge(Writer *w, const MoTechNavMesh *mesh, int from, int to) {
     const MoTechNavPoly *poly = &mesh->polys[from];
     int edge = edge_to(poly, to);
-    assert(edge >= 0);
+    require(edge >= 0);
     MoTechVec3 mid = edge_middle(poly, edge);
     if (mesh->polys[to].area != w->area) {
         pull(w, mid);
@@ -324,7 +330,7 @@ static void write_path(Writer *w, const MoTechNavMesh *mesh, const Node *nodes,
     begin(w, from->position, mesh->polys[from->poly].area);
     for (int p = from->poly; p != to->poly && !w->full; p = nodes[p].next) {
         int q = nodes[p].next;
-        assert(within(mesh, q));
+        require(within(mesh, q));
         if (nodes[q].via >= 0) {
             take_link(w, mesh, p, &nodes[q], q);
         } else {
