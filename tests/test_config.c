@@ -1,3 +1,5 @@
+#include <math.h>
+
 #include "memfs.h"
 #include "motech/config.h"
 #include "motech/conformance.h"
@@ -664,8 +666,33 @@ static void test_engine_config_failures(const char *scratch) {
     memfs_free(&fs);
 }
 
+/* A drive letter path, a NaN press, a refused seta and a file too large to load again. */
+static void test_hostile_edges(void) {
+    CHECK(!motech_config_path_valid("C:/evil.cfg"));
+    CHECK(!motech_config_path_valid("c:evil.cfg"));
+
+    Rig r;
+    rig_open(&r, nullptr);
+    CHECK_EQ(motech_config_bind(r.cfg, "f1", "set hit 1"), MOTECH_OK);
+    MoTechInputEvent press = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, 0x121, NAN, 0, 0};
+    CHECK(motech_config_handle_input(r.cfg, &press)); /* consumed, but it runs nothing */
+    CHECK(motech_cvar_find(r.cvars, "hit") == nullptr);
+
+    motech_cvar_register(r.cvars, "s_ro", "1", MOTECH_CVAR_READONLY);
+    CHECK_EQ(motech_console_exec(r.con, "seta s_ro 2"), MOTECH_OK);
+    CHECK_EQ(motech_cvar_find(r.cvars, "s_ro")->flags, (uint32_t)MOTECH_CVAR_READONLY);
+
+    static char big[(1u << 20) + 1];
+    memset(big, 'v', sizeof(big) - 1);
+    motech_cvar_register(r.cvars, "s_big", big, MOTECH_CVAR_ARCHIVE);
+    CHECK_EQ(motech_config_save(r.cfg, "big.cfg"), MOTECH_ERR_FULL);
+    CHECK_EQ(r.fs.writes, 0);
+    rig_close(&r);
+}
+
 int main(void) {
     test_begin();
+    test_hostile_edges();
     test_keys();
     test_modifier_keys();
     test_commands();

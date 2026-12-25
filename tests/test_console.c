@@ -78,9 +78,71 @@ static void test_editor_edges(void) {
     motech_cvar_registry_destroy(cvars);
 }
 
+/* A full line takes nothing more, and stray continuation bytes erase nothing. */
+static void test_full_line(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    char fill[MOTECH_CONSOLE_LINE_MAX];
+    memset(fill, 'x', sizeof(fill));
+    fill[MOTECH_CONSOLE_LINE_MAX - 3] = 0;
+    motech_console_input_text(con, fill);
+    motech_console_input_text(con, "\xc3\xbc");
+    motech_console_input_text(con, "\x80\x80");
+    CHECK_EQ(strlen(motech_console_input_line(con)), MOTECH_CONSOLE_LINE_MAX - 1);
+    CHECK_STR(motech_console_input_line(con) + MOTECH_CONSOLE_LINE_MAX - 3, "\xc3\xbc");
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
+static void keep_printed(void *user, const char *text) {
+    (void)snprintf((char *)user, MOTECH_CONSOLE_LINE_MAX, "%s", text);
+}
+
+/* Printing the oldest line of a full log drops that line while it is still being printed. */
+static void test_print_own_log_line(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    motech_console_log(con, "oldest");
+    for (size_t i = 1; i < MOTECH_CONSOLE_LOG_LINES; i++) {
+        motech_console_log(con, "x");
+    }
+    char seen[MOTECH_CONSOLE_LINE_MAX] = "";
+    motech_console_set_output(con, keep_printed, seen);
+    motech_console_print(con, motech_console_log_line(con, 0));
+    CHECK_STR(seen, "oldest");
+    CHECK_STR(motech_console_log_line(con, MOTECH_CONSOLE_LOG_LINES - 1), "oldest");
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
+/* Broken quoting and very long statements are read without running past their end. */
+static void test_hostile_scripts(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    static const char *const broken[] = {"\"", "\"\"\"", "set a \"open; set b 1", ";;;\n\n",
+                                         "//", "/",      "echo \\\" \\\\"};
+    for (size_t i = 0; i < sizeof(broken) / sizeof(broken[0]); i++) {
+        (void)motech_console_exec(con, broken[i]);
+    }
+    const MoTechCvar *a = motech_cvar_find(cvars, "a");
+    CHECK(a != nullptr && strcmp(a->string, "open; set b 1") == 0);
+    CHECK(motech_cvar_find(cvars, "b") == nullptr);
+    static char huge[8192];
+    memset(huge, 'a', sizeof(huge) - 1);
+    CHECK_EQ(motech_console_exec(con, huge), MOTECH_ERR_NOT_FOUND);
+    static const char opened[] = "echo \"";
+    memcpy(huge, opened, sizeof(opened) - 1);
+    CHECK_EQ(motech_console_exec(con, huge), MOTECH_OK);
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
 int main(void) {
     test_begin();
     test_editor_edges();
+    test_full_line();
+    test_print_own_log_line();
+    test_hostile_scripts();
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
     MoTechConsole *con = motech_console_create(cvars);
     CHECK(con != nullptr);

@@ -200,8 +200,38 @@ static void test_numbers_stay_finite(void) {
     motech_cvar_registry_destroy(reg);
 }
 
+/* Integers clamp to 32 bits and floats stay finite for extreme and malformed numbers. */
+static void test_extreme_numbers(void) {
+    MoTechCvarRegistry *reg = motech_cvar_registry_create();
+    const MoTechCvar *cv = motech_cvar_register(reg, "r_edge", "9223372036854775807", 0);
+    CHECK(cv != nullptr);
+    if (!cv) {
+        return;
+    }
+    CHECK_EQ(cv->integer, INT32_MAX);
+    static const struct {
+        const char *text;
+        int32_t integer;
+    } cases[] = {{"-9223372036854775808", INT32_MIN},
+                 {"18446744073709551616", INT32_MAX},
+                 {"2147483648", INT32_MAX},
+                 {"-2147483649", INT32_MIN},
+                 {"  12abc", 12},
+                 {"0x7fffffffffffffff", 0},
+                 {"+-1", 0},
+                 {"NaN", 0},
+                 {"Inf", 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CHECK_EQ(motech_cvar_set(reg, "r_edge", cases[i].text), MOTECH_OK);
+        CHECK_EQ(cv->integer, cases[i].integer);
+        CHECK(cv->value >= -FLT_MAX && cv->value <= FLT_MAX);
+    }
+    motech_cvar_registry_destroy(reg);
+}
+
 int main(void) {
     test_begin();
+    test_extreme_numbers();
     test_validator();
     test_numbers_stay_finite();
     CHECK(motech_cvar_name_valid("r_mode"));

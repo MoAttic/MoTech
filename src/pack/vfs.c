@@ -18,6 +18,8 @@ static char *vfs_strdup(const char *s) {
 constexpr size_t FULL_PATH_MAX = 4096;
 constexpr size_t LAYERS_FIRST_CAP = 8;
 constexpr size_t FOUND_FIRST_CAP = 64;
+/* The longest pack path. A folder past it holds no valid file, and the walk recurses. */
+constexpr size_t FOLDER_PATH_MAX = 255;
 
 /** One mounted folder and the name it is known by. */
 typedef struct Layer {
@@ -187,7 +189,7 @@ static void truncate_layers(MoTechVfs *vfs, size_t keep) {
 }
 
 int motech_vfs_mount(MoTechVfs *vfs, const char *root, const char *const *mods, size_t mod_count) {
-    if (!vfs || !root || (mod_count && !mods) || !mods_valid(mods, mod_count)) {
+    if (!vfs || !root || !*root || (mod_count && !mods) || !mods_valid(mods, mod_count)) {
         return MOTECH_ERR_INVALID;
     }
     char dir[FULL_PATH_MAX];
@@ -361,6 +363,9 @@ static int walk_entry(void *user, const char *name) {
         return MOTECH_ERR_INVALID; /* a skipped file would pass the validation */
     }
     if (is_dir(w->fs, full)) {
+        if (strlen(sub) > FOLDER_PATH_MAX) {
+            return MOTECH_ERR_INVALID;
+        }
         return walk(w->fs, w->list, full, sub, w->layer);
     }
     if (is_file(w->fs, full)) {

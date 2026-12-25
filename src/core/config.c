@@ -1,6 +1,7 @@
 #include "motech/config.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -184,6 +185,9 @@ bool motech_config_path_valid(const char *path) {
         strstr(path, "..")) {
         return false;
     }
+    if (isalpha((unsigned char)path[0]) && path[1] == ':') {
+        return false; /* a drive letter leaves the config folder */
+    }
     for (const char *p = path; *p; p++) {
         if ((unsigned char)*p < ASCII_SPACE) {
             return false;
@@ -287,7 +291,7 @@ bool motech_config_handle_input(MoTechConfig *c, const MoTechInputEvent *event) 
     if (!b) {
         return false;
     }
-    if (event->value != 0.0f) {
+    if (fabsf(event->value) > 0.0f) {           /* false for a value that is not a number */
         char *copy = motech_strdup(b->command); /* the command may change the binds */
         if (copy) {
             (void)motech_console_exec(c->console, copy);
@@ -417,7 +421,9 @@ int motech_config_save(MoTechConfig *c, const char *path) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    rc = c->write(c->write_user, path, text, strlen(text));
+    size_t size = strlen(text);
+    /* a file past the read cap would stop the next start */
+    rc = size > MAX_FILE ? MOTECH_ERR_FULL : c->write(c->write_user, path, text, size);
     free(text);
     return rc;
 }
@@ -532,6 +538,19 @@ static void cmd_unbindall(MoTechConsole *con, void *user, [[maybe_unused]] int a
     motech_config_unbind_all((MoTechConfig *)user);
 }
 
+/** Adds the archive flag to a cvar, keeping its value and default. */
+static bool archive(const MoTechConfig *c, const MoTechCvar *cv) {
+    if (cv->flags & MOTECH_CVAR_ARCHIVE) {
+        return true;
+    }
+    /* Registering again keeps the value and the default, and adds the flag. */
+    char *reset = motech_strdup(cv->reset);
+    bool done =
+        reset && motech_cvar_register(c->cvars, cv->name, reset, cv->flags | MOTECH_CVAR_ARCHIVE);
+    free(reset);
+    return done;
+}
+
 /** Sets a cvar and marks it archived, creating it when it is new. */
 static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     MoTechConfig *c = (MoTechConfig *)user;
@@ -546,22 +565,13 @@ static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const
         }
         return;
     }
-    if (!(cv->flags & MOTECH_CVAR_ARCHIVE)) {
-        /* Registering again keeps the value and the default, and adds the flag. */
-        char *reset = motech_strdup(cv->reset);
-        bool archived = reset && motech_cvar_register(c->cvars, argv[1], reset,
-                                                      cv->flags | MOTECH_CVAR_ARCHIVE);
-        free(reset);
-        if (!archived) {
-            motech_console_print(con, "seta: out of memory");
-            return;
-        }
-    }
     int rc = motech_cvar_set(c->cvars, argv[1], argv[2]);
     if (rc != MOTECH_OK) {
         char msg[NOTICE_BYTES];
         (void)snprintf(msg, sizeof(msg), "cannot set \"%s\": %s", argv[1], motech_status_name(rc));
         motech_console_print(con, msg);
+    } else if (!archive(c, cv)) {
+        motech_console_print(con, "seta: out of memory");
     }
 }
 

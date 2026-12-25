@@ -182,10 +182,14 @@ void motech_console_print(MoTechConsole *c, const char *text) {
     if (!c || !text) {
         return;
     }
-    motech_console_log(c, text);
+    /* the text may be a log line, which the push below can drop */
+    char *copy = motech_strdup(text);
+    const char *line = copy ? copy : text;
+    motech_console_log(c, line);
     if (c->out) {
-        c->out(c->out_user, text);
+        c->out(c->out_user, line);
     }
+    free(copy);
 }
 
 /** Accepts a cvar name, optionally led by '+' or '-' for Quake style held input actions. */
@@ -706,12 +710,17 @@ void motech_console_input_text(MoTechConsole *c, const char *text) {
     if (!c || !text) {
         return;
     }
-    for (; *text && c->line_len + 1 < sizeof(c->line); text++) {
-        c->line[c->line_len++] = *text;
+    size_t room = sizeof(c->line) - 1 - c->line_len;
+    size_t take = 0;
+    while (take < room && text[take]) {
+        take++;
     }
-    if (is_continuation(*text)) {
-        drop_character(c); /* the line limit cut a character, so none of it stays */
+    /* the line limit would cut a character, so none of it goes in */
+    while (take > 0 && is_continuation(text[take])) {
+        take--;
     }
+    memcpy(c->line + c->line_len, text, take);
+    c->line_len += take;
     c->line[c->line_len] = 0;
 }
 

@@ -451,6 +451,35 @@ static void test_long_paths(void) {
     motech_vfs_destroy(vfs);
 }
 
+/* A folder tree with no bottom, such as a hostile pack could nest. */
+static MoTechFsKind nest_kind(void *self, const char *path) {
+    (void)self;
+    (void)path;
+    return MOTECH_FS_DIR;
+}
+
+static int nest_list(void *self, const char *dir, MoTechFsNameFn fn, void *user) {
+    (void)dir;
+    (*(int *)self)++;
+    return fn(user, "d");
+}
+
+/* The walk stops at the longest pack path, and an empty root is not the disk root. */
+static void test_hostile_mounts(void) {
+    int lists = 0;
+    MoTechFs fs = {.self = &lists, .kind = nest_kind, .list = nest_list};
+    MoTechVfs *vfs = motech_vfs_create();
+    motech_vfs_set_fs(vfs, &fs);
+    CHECK_EQ(motech_vfs_mount(vfs, "", nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_vfs_remount(vfs, "", nullptr, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_vfs_layer_count(vfs), 0u);
+    CHECK_EQ(motech_vfs_add_layer(vfs, "nest", "nest"), MOTECH_OK);
+    size_t problems = 0;
+    CHECK_EQ(motech_vfs_validate(vfs, nullptr, nullptr, &problems), MOTECH_ERR_INVALID);
+    CHECK(lists <= 129); /* one for the root and one for each folder of a 255 byte path */
+    motech_vfs_destroy(vfs);
+}
+
 static void test_models(void) {
     CHECK_EQ(motech_pack_classify("models/ship.glb"), MOTECH_ASSET_MODEL);
     CHECK_EQ(motech_pack_classify("models/props/crate.glb"), MOTECH_ASSET_MODEL);
@@ -716,6 +745,7 @@ int main(void) {
     test_textures_fonts();
     test_prefixes();
     test_long_paths();
+    test_hostile_mounts();
     test_names_and_paths();
     test_content();
     test_vfs();
