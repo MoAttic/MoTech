@@ -212,8 +212,11 @@ static bool fill(HANDLE file, unsigned char *buf, size_t size, size_t *len) {
     return true;
 }
 
-/** Reads an open regular file into a new buffer with one NUL byte after the data. */
-static int read_file(HANDLE file, size_t max, void **data, size_t *size) {
+/**
+ * Reads an open regular file into a new buffer with one NUL byte after the data. A path that does
+ * not end in a name asks for a folder, so a file is not found there.
+ */
+static int read_file(HANDLE file, bool named, size_t max, void **data, size_t *size) {
     BY_HANDLE_FILE_INFORMATION info;
     if (GetFileInformationByHandle(file, &info) == 0) {
         return MOTECH_ERR_IO;
@@ -221,7 +224,7 @@ static int read_file(HANDLE file, size_t max, void **data, size_t *size) {
     if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         return MOTECH_ERR_INVALID;
     }
-    if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 || !named) {
         return MOTECH_ERR_NOT_FOUND;
     }
     uint64_t bytes = ((uint64_t)info.nFileSizeHigh << SIZE_WORD_BITS) | info.nFileSizeLow;
@@ -261,7 +264,7 @@ static int win32_read([[maybe_unused]] void *self, const char *path, size_t max,
     if (file == INVALID_HANDLE_VALUE) {
         return open_status(GetLastError());
     }
-    int rc = read_file(file, max, data, size);
+    int rc = read_file(file, has_name(path), max, data, size);
     (void)CloseHandle(file);
     return rc;
 }

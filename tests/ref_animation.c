@@ -1,5 +1,6 @@
 #include "ref_animation.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,6 +55,18 @@ static int skeleton_destroy(void *self, MoTechSkeletonId id) {
     return MOTECH_OK;
 }
 
+/* Tells whether a clip fits the fixed arrays, before anything of it is stored. */
+static bool keys_fit(const MoTechClipDesc *desc) {
+    for (size_t i = 0; i < desc->track_count; i++) {
+        const MoTechClipTrack *t = &desc->tracks[i];
+        if (t->position_count > MAX_KEYS || t->rotation_count > MAX_KEYS ||
+            t->scale_count > MAX_KEYS) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out) {
     RefAnimation *a = self;
     if (!desc || !out) {
@@ -66,13 +79,12 @@ static int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out
     if (rc != MOTECH_OK) {
         return rc;
     }
+    if (!keys_fit(desc)) {
+        return MOTECH_ERR_FULL;
+    }
     for (size_t i = 0; i < desc->track_count; i++) {
         const MoTechClipTrack *from = &desc->tracks[i];
         Track *to = &a->tracks[i];
-        if (from->position_count > MAX_KEYS || from->rotation_count > MAX_KEYS ||
-            from->scale_count > MAX_KEYS) {
-            return MOTECH_ERR_FULL;
-        }
         for (uint32_t k = 0; k < from->position_count; k++) {
             to->positions[k] = from->positions[k];
         }
@@ -186,6 +198,7 @@ static int blend(void *self, MoTechSkeletonId id, const MoTechBlendLayer *layers
         motech_blend_validate(layers, layer_count, count) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
+    MoTechTransform mixed[MAX_JOINTS]; /* a result that overflowed never reaches the caller */
     for (size_t j = 0; j < count; j++) {
         float total = 0.0f;
         MoTechTransform sum = {{0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0}};
@@ -207,8 +220,12 @@ static int blend(void *self, MoTechSkeletonId id, const MoTechBlendLayer *layers
             out.scale = motech_vec3_scale(sum.scale, 1.0f / total);
         }
         add_layers(a, layers, layer_count, j, &out);
-        pose[j] = out;
+        mixed[j] = out;
     }
+    if (!motech_transforms_valid(mixed, count)) {
+        return MOTECH_ERR_INVALID;
+    }
+    memcpy(pose, mixed, count * sizeof(mixed[0]));
     return MOTECH_OK;
 }
 
@@ -218,6 +235,17 @@ static void put_column(float *m, int column, MoTechVec3 v, float last) {
     m[at + 1] = v.y;
     m[at + 2] = v.z;
     m[at + 3] = last;
+}
+
+static bool matrices_finite(const float (*matrices)[MOTECH_MATRIX_FLOATS], size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        for (size_t k = 0; k < MOTECH_MATRIX_FLOATS; k++) {
+            if (!isfinite(matrices[i][k])) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 static int model_matrices(void *self, MoTechSkeletonId id, const MoTechTransform *pose,
@@ -230,6 +258,7 @@ static int model_matrices(void *self, MoTechSkeletonId id, const MoTechTransform
         return MOTECH_ERR_INVALID;
     }
     MoTechPose model[MAX_JOINTS]; /* the reference passes no scale on to a child */
+    float made[MAX_JOINTS][MOTECH_MATRIX_FLOATS];
     for (size_t i = 0; i < count; i++) {
         MoTechPose p = {pose[i].position, pose[i].rotation};
         if (a->parents[i] >= 0) {
@@ -240,11 +269,16 @@ static int model_matrices(void *self, MoTechSkeletonId id, const MoTechTransform
         }
         model[i] = p;
         MoTechVec3 s = pose[i].scale;
-        put_column(matrices[i], 0, motech_quat_rotate(p.rotation, motech_vec3(s.x, 0, 0)), 0);
-        put_column(matrices[i], 1, motech_quat_rotate(p.rotation, motech_vec3(0, s.y, 0)), 0);
-        put_column(matrices[i], 2, motech_quat_rotate(p.rotation, motech_vec3(0, 0, s.z)), 0);
-        put_column(matrices[i], 3, p.position, 1);
+        put_column(made[i], 0, motech_quat_rotate(p.rotation, motech_vec3(s.x, 0, 0)), 0);
+        put_column(made[i], 1, motech_quat_rotate(p.rotation, motech_vec3(0, s.y, 0)), 0);
+        put_column(made[i], 2, motech_quat_rotate(p.rotation, motech_vec3(0, 0, s.z)), 0);
+        put_column(made[i], 3, p.position, 1);
     }
+    /* finite joints far apart still overflow when the chain is multiplied out */
+    if (!matrices_finite((const float (*)[MOTECH_MATRIX_FLOATS])made, count)) {
+        return MOTECH_ERR_INVALID;
+    }
+    memcpy(matrices, made, count * sizeof(made[0]));
     return MOTECH_OK;
 }
 

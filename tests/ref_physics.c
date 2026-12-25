@@ -10,6 +10,8 @@
 #define MAX_BODIES 64
 #define MAX_RAGDOLLS 4
 #define GENERATION_SHIFT 16
+/* How far the squared length of a ray direction may be from 1. */
+#define UNIT_SLACK 1.0e-3f
 
 typedef struct Body {
     uint32_t used;
@@ -68,9 +70,42 @@ static Ragdoll *ragdoll_at(MoTechPhysicsWorld *w, MoTechRagdollId id) {
     return r->used && make_id(index, r->generation) == id ? r : nullptr;
 }
 
+static bool finite3(MoTechVec3 v) {
+    return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
+}
+
+/* Shortens a vector to a length. In double no finite float overflows, not even its square. */
+static MoTechVec3 clamped(double x, double y, double z, float most) {
+    double length = sqrt(x * x + y * y + z * z);
+    double scale = length > (double)most ? (double)most / length : 1.0;
+    return motech_vec3((float)(x * scale), (float)(y * scale), (float)(z * scale));
+}
+
+/* The float math decides the bits of a replay, so double only takes over where float overflows. */
 static MoTechVec3 limited(MoTechVec3 v, float most) {
     float length = motech_vec3_length(v);
+    if (!isfinite(length)) {
+        return clamped((double)v.x, (double)v.y, (double)v.z, most);
+    }
     return length > most ? motech_vec3_scale(v, most / length) : v;
+}
+
+/* The change of velocity of one impulse, at most the largest kick. */
+static MoTechVec3 kick_of(MoTechVec3 impulse, float mass, float most) {
+    MoTechVec3 kick = motech_vec3_scale(impulse, 1.0f / mass);
+    if (!finite3(kick)) {
+        double m = (double)mass;
+        return clamped((double)impulse.x / m, (double)impulse.y / m, (double)impulse.z / m, most);
+    }
+    return limited(kick, most);
+}
+
+/* The speeds of a free body stay within the limits of its world. */
+static void limit_speeds(const MoTechPhysicsWorld *w, MoTechBodyDesc *desc) {
+    if (desc->motion == MOTECH_MOTION_FREE) {
+        desc->velocity = limited(desc->velocity, w->config.max_speed);
+        desc->spin = limited(desc->spin, w->config.max_spin);
+    }
 }
 
 static int ref_world_create(void *self, const MoTechPhysicsConfig *config,
@@ -95,6 +130,9 @@ static void ref_world_destroy(MoTechPhysicsWorld *w) {
 }
 
 static int ref_step(MoTechPhysicsWorld *w) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     for (int i = 0; i < MAX_BODIES; i++) {
         Body *b = &w->state.bodies[i];
         if (!b->used || b->desc.motion == MOTECH_MOTION_FIXED) {
@@ -117,7 +155,7 @@ static int ref_step(MoTechPhysicsWorld *w) {
 
 static int ref_body_create(MoTechPhysicsWorld *w, const MoTechBodyDesc *desc, MoTechBodyId *out) {
     int rc = motech_body_validate(desc);
-    if (rc != MOTECH_OK || !out) {
+    if (!w || rc != MOTECH_OK || !out) {
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
     }
     if (desc->shape != MOTECH_SHAPE_SPHERE) {
@@ -131,6 +169,7 @@ static int ref_body_create(MoTechPhysicsWorld *w, const MoTechBodyDesc *desc, Mo
             b->used = 1;
             b->generation = generation;
             b->desc = *desc;
+            limit_speeds(w, &b->desc);
             b->joint = -1;
             *out = make_id(i, generation);
             return MOTECH_OK;
@@ -145,6 +184,9 @@ static void drop_body(Body *b) {
 }
 
 static int ref_body_destroy(MoTechPhysicsWorld *w, MoTechBodyId id) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     Body *b = body_at(w, id);
     if (!b) {
         return MOTECH_ERR_NOT_FOUND;
@@ -157,6 +199,9 @@ static int ref_body_destroy(MoTechPhysicsWorld *w, MoTechBodyId id) {
 }
 
 static int ref_body_state(MoTechPhysicsWorld *w, MoTechBodyId id, MoTechBodyState *out) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     const Body *b = body_at(w, id);
     if (!b || !out) {
         return b ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
@@ -169,18 +214,30 @@ static int ref_body_state(MoTechPhysicsWorld *w, MoTechBodyId id, MoTechBodyStat
 }
 
 static int ref_body_set_state(MoTechPhysicsWorld *w, MoTechBodyId id, const MoTechBodyState *s) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     Body *b = body_at(w, id);
     if (!b || !s) {
         return b ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
     }
-    b->desc.position = s->position;
-    b->desc.rotation = s->rotation;
-    b->desc.velocity = s->velocity;
-    b->desc.spin = s->spin;
+    MoTechBodyDesc next = b->desc;
+    next.position = s->position;
+    next.rotation = s->rotation;
+    next.velocity = s->velocity;
+    next.spin = s->spin;
+    if (motech_body_validate(&next) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    limit_speeds(w, &next);
+    b->desc = next;
     return MOTECH_OK;
 }
 
 static int ref_body_set_mask(MoTechPhysicsWorld *w, MoTechBodyId id, uint16_t mask) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     Body *b = body_at(w, id);
     if (!b) {
         return MOTECH_ERR_NOT_FOUND;
@@ -191,6 +248,9 @@ static int ref_body_set_mask(MoTechPhysicsWorld *w, MoTechBodyId id, uint16_t ma
 
 static int ref_body_set_matter(MoTechPhysicsWorld *w, MoTechBodyId id,
                                const MoTechBodyMatter *matter) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     Body *b = body_at(w, id);
     if (!b || !matter) {
         return b ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
@@ -212,9 +272,18 @@ static int ref_body_set_matter(MoTechPhysicsWorld *w, MoTechBodyId id,
 }
 
 static int ref_body_move(MoTechPhysicsWorld *w, MoTechBodyId id, const MoTechPose *pose) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     Body *b = body_at(w, id);
     if (!b || !pose || b->desc.motion != MOTECH_MOTION_MOVED) {
         return b ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
+    }
+    MoTechBodyDesc next = b->desc;
+    next.position = pose->position;
+    next.rotation = pose->rotation;
+    if (motech_body_validate(&next) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
     }
     b->goal = pose->position;
     b->moving = 1;
@@ -223,15 +292,18 @@ static int ref_body_move(MoTechPhysicsWorld *w, MoTechBodyId id, const MoTechPos
 
 static int ref_body_impulse(MoTechPhysicsWorld *w, MoTechBodyId id, MoTechVec3 impulse,
                             const MoTechVec3 *point) {
-    (void)point; /* bodies of the reference never spin */
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     Body *b = body_at(w, id);
     if (!b) {
         return MOTECH_ERR_NOT_FOUND;
     }
-    if (b->desc.motion != MOTECH_MOTION_FREE) {
+    /* bodies of the reference never spin, so the point only has to be a place */
+    if (b->desc.motion != MOTECH_MOTION_FREE || !finite3(impulse) || (point && !finite3(*point))) {
         return MOTECH_ERR_INVALID;
     }
-    MoTechVec3 kick = limited(motech_vec3_scale(impulse, 1.0f / b->desc.mass), w->config.max_kick);
+    MoTechVec3 kick = kick_of(impulse, b->desc.mass, w->config.max_kick);
     b->desc.velocity = limited(motech_vec3_add(b->desc.velocity, kick), w->config.max_speed);
     return MOTECH_OK;
 }
@@ -242,7 +314,7 @@ static float ray_sphere(const MoTechRay *ray, const Body *b) {
     float r = b->desc.size.x;
     float p = motech_vec3_dot(oc, ray->direction);
     float disc = p * p - (motech_vec3_dot(oc, oc) - r * r);
-    if (disc < 0.0f) {
+    if (!(disc >= 0.0f)) {
         return -1.0f;
     }
     float root = sqrtf(disc);
@@ -250,7 +322,9 @@ static float ray_sphere(const MoTechRay *ray, const Body *b) {
 }
 
 static int ref_raycast(MoTechPhysicsWorld *w, const MoTechRay *ray, MoTechRayHit *hit) {
-    if (!ray || !hit) {
+    if (!w || !ray || !hit || !(ray->max_distance > 0.0f) || !isfinite(ray->max_distance) ||
+        !finite3(ray->origin) ||
+        !(fabsf(motech_vec3_dot(ray->direction, ray->direction) - 1.0f) <= UNIT_SLACK)) {
         return MOTECH_ERR_INVALID;
     }
     float best = ray->max_distance;
@@ -261,7 +335,7 @@ static int ref_raycast(MoTechPhysicsWorld *w, const MoTechRay *ray, MoTechRayHit
             continue;
         }
         float t = ray_sphere(ray, b);
-        if (t < 0.0f || t > best) {
+        if (!(t >= 0.0f && t <= best)) {
             continue;
         }
         best = t;
@@ -279,7 +353,7 @@ static int ref_raycast(MoTechPhysicsWorld *w, const MoTechRay *ray, MoTechRayHit
 }
 
 static int ref_overlap(MoTechPhysicsWorld *w, const MoTechBodyDesc *shape, MoTechOverlap *out) {
-    if (motech_body_validate(shape) != MOTECH_OK || !out) {
+    if (!w || motech_body_validate(shape) != MOTECH_OK || !out) {
         return MOTECH_ERR_INVALID;
     }
     float deepest = 0.0f;
@@ -299,18 +373,32 @@ static int ref_overlap(MoTechPhysicsWorld *w, const MoTechBodyDesc *shape, MoTec
     return deepest > 0.0f ? 1 : 0;
 }
 
-static void drop_ragdoll(MoTechPhysicsWorld *w, Ragdoll *r, uint32_t bodies) {
-    for (uint32_t j = 0; j < bodies; j++) {
+static void drop_ragdoll(MoTechPhysicsWorld *w, Ragdoll *r) {
+    for (uint32_t j = 0; j < r->joint_count; j++) {
         drop_body(bone_body(w, r->bodies[j]));
     }
     r->used = 0;
     r->generation++;
 }
 
+/* Tells whether every bone of a ragdoll can be built. */
+static int ragdoll_fits(const MoTechPhysicsWorld *w, const MoTechRagdollDesc *desc) {
+    size_t room = 0;
+    for (uint32_t i = 0; i < MAX_BODIES && i < w->config.max_bodies; i++) {
+        room += w->state.bodies[i].used ? 0 : 1;
+    }
+    for (size_t j = 0; j < desc->joint_count; j++) {
+        if (desc->joints[j].body.shape != MOTECH_SHAPE_SPHERE) {
+            return MOTECH_ERR_UNSUPPORTED;
+        }
+    }
+    return desc->joint_count <= room ? MOTECH_OK : MOTECH_ERR_FULL;
+}
+
 static int ref_ragdoll_create(MoTechPhysicsWorld *w, const MoTechRagdollDesc *desc,
                               MoTechRagdollId *out) {
     int rc = motech_ragdoll_validate(desc);
-    if (rc != MOTECH_OK || !out) {
+    if (!w || rc != MOTECH_OK || !out) {
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
     }
     uint32_t index = 0;
@@ -320,12 +408,15 @@ static int ref_ragdoll_create(MoTechPhysicsWorld *w, const MoTechRagdollDesc *de
     if (index >= MAX_RAGDOLLS || index >= w->config.max_ragdolls) {
         return MOTECH_ERR_FULL;
     }
+    rc = ragdoll_fits(w, desc);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
     Ragdoll *r = &w->state.ragdolls[index];
     MoTechRagdollId id = make_id(index, r->generation);
     for (uint32_t j = 0; j < desc->joint_count; j++) {
         rc = ref_body_create(w, &desc->joints[j].body, &r->bodies[j]);
         if (rc != MOTECH_OK) {
-            drop_ragdoll(w, r, j);
             return rc;
         }
         Body *b = bone_body(w, r->bodies[j]);
@@ -340,16 +431,22 @@ static int ref_ragdoll_create(MoTechPhysicsWorld *w, const MoTechRagdollDesc *de
 }
 
 static int ref_ragdoll_destroy(MoTechPhysicsWorld *w, MoTechRagdollId id) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     Ragdoll *r = ragdoll_at(w, id);
     if (!r) {
         return MOTECH_ERR_NOT_FOUND;
     }
-    drop_ragdoll(w, r, r->joint_count);
+    drop_ragdoll(w, r);
     return MOTECH_OK;
 }
 
 static int ref_ragdoll_bone(MoTechPhysicsWorld *w, MoTechRagdollId id, const char *bone,
                             MoTechBodyId *out) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     const Ragdoll *r = ragdoll_at(w, id);
     if (!r || !bone || !out) {
         return r ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
@@ -365,6 +462,9 @@ static int ref_ragdoll_bone(MoTechPhysicsWorld *w, MoTechRagdollId id, const cha
 
 static int ref_ragdoll_pose(MoTechPhysicsWorld *w, MoTechRagdollId id, MoTechPose *out,
                             size_t joint_count) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
     const Ragdoll *r = ragdoll_at(w, id);
     if (!r || !out || joint_count != r->joint_count) {
         return r ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
@@ -377,7 +477,7 @@ static int ref_ragdoll_pose(MoTechPhysicsWorld *w, MoTechRagdollId id, MoTechPos
 }
 
 static int ref_state_save(MoTechPhysicsWorld *w, void *state, size_t capacity, size_t *size) {
-    if (!state || !size) {
+    if (!w || !state || !size) {
         return MOTECH_ERR_INVALID;
     }
     if (capacity < sizeof(State) || w->config.state_bytes < sizeof(State)) {
@@ -388,11 +488,39 @@ static int ref_state_save(MoTechPhysicsWorld *w, void *state, size_t capacity, s
     return MOTECH_OK;
 }
 
-static int ref_state_restore(MoTechPhysicsWorld *w, const void *state, size_t size) {
-    if (!state || size != sizeof(State)) {
-        return state ? MOTECH_ERR_FORMAT : MOTECH_ERR_INVALID;
+/* Tells whether every ragdoll of a saved state stays inside its arrays. */
+static bool state_fits(const State *s) {
+    for (uint32_t i = 0; i < MAX_RAGDOLLS; i++) {
+        const Ragdoll *r = &s->ragdolls[i];
+        if (!r->used) {
+            continue;
+        }
+        if (r->joint_count > MOTECH_RAGDOLL_MAX_JOINTS) {
+            return false;
+        }
+        for (uint32_t j = 0; j < r->joint_count; j++) {
+            if ((r->bodies[j] & 0xffffu) - 1u >= MAX_BODIES ||
+                !memchr(r->bones[j], 0, sizeof(r->bones[j]))) {
+                return false;
+            }
+        }
     }
-    memcpy(&w->state, state, sizeof(State));
+    return true;
+}
+
+static int ref_state_restore(MoTechPhysicsWorld *w, const void *state, size_t size) {
+    if (!w || !state) {
+        return MOTECH_ERR_INVALID;
+    }
+    State next;
+    if (size != sizeof(next)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    memcpy(&next, state, sizeof(next));
+    if (!state_fits(&next)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    w->state = next;
     return MOTECH_OK;
 }
 
@@ -400,7 +528,7 @@ static_assert(sizeof(Body) == 5 * sizeof(uint32_t) + sizeof(MoTechBodyDesc) + si
               "a body has no padding, so its bytes are its value");
 
 static int ref_state_hash(MoTechPhysicsWorld *w, uint64_t *out) {
-    if (!out) {
+    if (!w || !out) {
         return MOTECH_ERR_INVALID;
     }
     uint64_t h = MOTECH_STATE_HASH_START;

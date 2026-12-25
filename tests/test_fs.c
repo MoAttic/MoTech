@@ -131,6 +131,13 @@ static void test_fs_edges(const MoTechFs *fs) {
         CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), through[i])), MOTECH_FS_SYMLINK);
         CHECK_EQ(fs->read(fs->self, p, 64, &data, &size), MOTECH_ERR_INVALID);
     }
+    /* a slash after a file asks for a folder, so there is nothing to read */
+    static const char *const past_file[] = {"edge/real/keep/", "edge/real/keep/.",
+                                            "edge/real/keep//./"};
+    for (size_t i = 0; i < sizeof(past_file) / sizeof(past_file[0]); i++) {
+        CHECK_EQ(fs->read(fs->self, at(p, sizeof(p), past_file[i]), 64, &data, &size),
+                 MOTECH_ERR_NOT_FOUND);
+    }
     static const char *const above[] = {"edge/real/..", "edge/real/../", "edge/real/..//./"};
     for (size_t i = 0; i < sizeof(above) / sizeof(above[0]); i++) {
         CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), above[i])), MOTECH_ERR_INVALID);
@@ -166,6 +173,8 @@ static void test_fs_edges(const MoTechFs *fs) {
     CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), "edge\\real\\..")), MOTECH_ERR_INVALID);
     CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), "edge/real\\"), "x", 1), MOTECH_ERR_INVALID);
     CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), "edge/real/."), "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->read(fs->self, at(p, sizeof(p), "edge/real/keep\\"), 64, &data, &size),
+             MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "edge/real/keep")), MOTECH_FS_FILE);
 #endif
 
