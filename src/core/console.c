@@ -21,6 +21,7 @@ constexpr unsigned UTF8_TOP_BITS = 0xC0u;
 constexpr unsigned UTF8_CONTINUATION_BITS = 0x80u;
 constexpr unsigned UTF8_FIRST_NON_ASCII_BYTE = 0x80u;
 
+/** A registered command with its help text and handler. */
 typedef struct Command {
     char *name;
     char *help;
@@ -29,6 +30,7 @@ typedef struct Command {
     bool simulation; /* changes the simulation, so the deferral decides when it runs */
 } Command;
 
+/** The commands, log, history and input line of one console. */
 struct MoTechConsole {
     MoTechCvarRegistry *cvars;
     Command *commands;
@@ -55,6 +57,7 @@ struct MoTechConsole {
 
 static int register_builtins(MoTechConsole *c);
 
+/** Returns the command of a name, ignoring case, or nullptr. */
 static Command *find_command(const MoTechConsole *c, const char *name) {
     if (!c || !name) {
         return nullptr;
@@ -67,6 +70,7 @@ static Command *find_command(const MoTechConsole *c, const char *name) {
     return nullptr;
 }
 
+/** Prints its words joined by spaces, as many as fit one reply. */
 static void cmd_echo(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     (void)user;
     char line[REPLY_BYTES];
@@ -82,6 +86,7 @@ static void cmd_echo(MoTechConsole *con, void *user, int argc, const char *const
     motech_console_print(con, line);
 }
 
+/** Sets a cvar, creating it first when it is new. */
 static void cmd_set(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     (void)user;
     if (argc != SET_ARGS) {
@@ -135,7 +140,7 @@ void motech_console_destroy(MoTechConsole *c) {
     free(c);
 }
 
-/* Appends to a ring of owned strings. */
+/** Appends a copy to a ring of owned strings, dropping the oldest when it is full. */
 static void ring_push(char **ring, size_t cap, size_t *head, size_t *count, const char *text) {
     char *copy = motech_strdup(text);
     if (!copy) {
@@ -183,7 +188,7 @@ void motech_console_print(MoTechConsole *c, const char *text) {
     }
 }
 
-/* Commands take a cvar name, optionally led by '+' or '-' for Quake style held input actions. */
+/** Accepts a cvar name, optionally led by '+' or '-' for Quake style held input actions. */
 static bool command_name_valid(const char *name) {
     if (!name || !*name) {
         return false;
@@ -433,6 +438,7 @@ int motech_console_exec(MoTechConsole *c, const char *line) {
 
 /* Built in commands. */
 
+/** Prints one cvar with its value, default and readonly mark. */
 static void list_cvar(void *user, const MoTechCvar *cv) {
     char text[REPLY_BYTES];
     (void)snprintf(text, sizeof(text), "%s \"%s\" (default \"%s\")%s", cv->name, cv->string,
@@ -440,6 +446,7 @@ static void list_cvar(void *user, const MoTechCvar *cv) {
     motech_console_print((MoTechConsole *)user, text);
 }
 
+/** Prints every cvar and then how many there are. */
 static void cmd_cvarlist(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe_unused]] int argc,
                          [[maybe_unused]] const char *const *argv) {
     motech_cvar_each(con->cvars, list_cvar, con);
@@ -448,6 +455,7 @@ static void cmd_cvarlist(MoTechConsole *con, [[maybe_unused]] void *user, [[mayb
     motech_console_print(con, text);
 }
 
+/** Prints every command with its help and then how many there are. */
 static void cmd_cmdlist(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe_unused]] int argc,
                         [[maybe_unused]] const char *const *argv) {
     for (size_t i = 0; i < con->count; i++) {
@@ -460,6 +468,7 @@ static void cmd_cmdlist(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe
     motech_console_print(con, text);
 }
 
+/** Prints the help of one command, or lists them all when none is named. */
 static void cmd_help(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     if (argc < 2) {
         cmd_cmdlist(con, user, argc, argv);
@@ -475,6 +484,7 @@ static void cmd_help(MoTechConsole *con, void *user, int argc, const char *const
     motech_console_print(con, text);
 }
 
+/** Prints the value of one cvar. */
 static void cmd_get(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
                     const char *const *argv) {
     if (argc != 2) {
@@ -491,6 +501,7 @@ static void cmd_get(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
     motech_console_print(con, text);
 }
 
+/** Sets a cvar to 0 when its integer value is not 0, and to 1 otherwise. */
 static void cmd_toggle(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
                        const char *const *argv) {
     if (argc != 2) {
@@ -508,6 +519,7 @@ static void cmd_toggle(MoTechConsole *con, [[maybe_unused]] void *user, int argc
     }
 }
 
+/** Reads a script through the reader and runs it, to a bounded nesting depth. */
 static void cmd_exec(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
                      const char *const *argv) {
     if (argc != 2) {
@@ -538,6 +550,7 @@ static void cmd_exec(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
     free(text);
 }
 
+/** Prints the submitted lines, numbered from the oldest. */
 static void cmd_history(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe_unused]] int argc,
                         [[maybe_unused]] const char *const *argv) {
     for (size_t i = 0; i < con->history_count; i++) {
@@ -547,6 +560,7 @@ static void cmd_history(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe
     }
 }
 
+/** Empties the console log. */
 static void cmd_clear(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe_unused]] int argc,
                       [[maybe_unused]] const char *const *argv) {
     motech_console_log_clear(con);

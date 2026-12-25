@@ -24,6 +24,7 @@ constexpr unsigned FIX_SHIFT = 8;
 constexpr int64_t FIX_ONE = (int64_t)(1u << FIX_SHIFT);
 constexpr int64_t FIX_HALF = FIX_ONE / 2; /* from the corner of a pixel to its center */
 
+/** A renderer that draws into its own RGBA buffer. */
 struct MoTechSoftRenderer {
     MoTechRendererApi api;
     uint8_t *pixels;
@@ -57,11 +58,12 @@ uint64_t motech_render_hash(const uint8_t *rgba, size_t size) {
     return h;
 }
 
+/** Multiplies two channel levels and divides by 255, rounded. */
 static uint32_t mul255(uint32_t a, uint32_t b) {
     return (a * b + CHANNEL_HALF_LEVEL) / CHANNEL_MAX_LEVEL;
 }
 
-/* Source over blend of one pixel. */
+/** Draws one color over a pixel with a source over blend. */
 static void blend(uint8_t *dst, uint8_t r, uint8_t g, uint8_t b, uint32_t a) {
     if (a == 0) {
         return;
@@ -80,10 +82,12 @@ static void blend(uint8_t *dst, uint8_t r, uint8_t g, uint8_t b, uint32_t a) {
     dst[ALPHA_OFFSET_BYTES] = (uint8_t)(a + mul255(dst[ALPHA_OFFSET_BYTES], ia));
 }
 
+/** The box of target pixels that drawing may change. */
 typedef struct Clip {
     int32_t x0, y0, x1, y1; /* half open, inside the target */
 } Clip;
 
+/** Cuts the viewport to the target. */
 static Clip clip_of(const MoTechSoftRenderer *r) {
     Clip c;
     int64_t x0 = r->viewport.x;
@@ -97,16 +101,18 @@ static Clip clip_of(const MoTechSoftRenderer *r) {
     return c;
 }
 
-/* World coordinates are not clamped, or a shape far off the target would move onto it. A result
- * beyond the float range is infinite and the callers refuse it. */
+/** Maps a world x to the screen. It is not clamped, or a shape far off the target would move
+ * onto it. A result beyond the float range is infinite and the callers refuse it. */
 static float to_screen_x(const MoTechSoftRenderer *r, float wx) {
     return (float)r->viewport.x + (wx - r->camera.x) * r->camera.zoom;
 }
 
+/** Maps a world y to the screen, unclamped like the x mapping. */
 static float to_screen_y(const MoTechSoftRenderer *r, float wy) {
     return (float)r->viewport.y + (wy - r->camera.y) * r->camera.zoom;
 }
 
+/** Tells whether an image has pixels and an accepted size. */
 static bool image_valid(const MoTechImage *img) {
     return img && img->rgba && img->width > 0 && img->height > 0 && img->width <= MAX_DIMENSION &&
            img->height <= MAX_DIMENSION;
@@ -123,6 +129,7 @@ static size_t texel_at(float at, uint32_t size) {
     return (size_t)held;
 }
 
+/** Refuses a call that is made outside a frame. */
 static int need_frame(const MoTechSoftRenderer *r) {
     return r && r->in_frame ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
@@ -147,6 +154,7 @@ static int reserve_pixels(MoTechSoftRenderer *r, size_t need) {
     return MOTECH_OK;
 }
 
+/** Opens a frame with a full viewport and default camera. A new size clears the pixels. */
 static int sr_begin_frame(void *self, uint32_t width, uint32_t height) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     if (!r || r->in_frame || !frame_size_ok(width, height)) {
@@ -168,6 +176,7 @@ static int sr_begin_frame(void *self, uint32_t width, uint32_t height) {
     return MOTECH_OK;
 }
 
+/** Fills the whole target with one color. */
 static int sr_clear(void *self, MoTechColor c) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
@@ -185,6 +194,7 @@ static int sr_clear(void *self, MoTechColor c) {
     return MOTECH_OK;
 }
 
+/** Sets the viewport. A zero width or height selects the whole target. */
 static int sr_set_viewport(void *self, MoTechViewport v) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
@@ -201,6 +211,7 @@ static int sr_set_viewport(void *self, MoTechViewport v) {
     return MOTECH_OK;
 }
 
+/** Sets the camera and refuses one that is not finite or has no positive zoom. */
 static int sr_set_camera(void *self, const MoTechCamera *cam) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
@@ -300,6 +311,7 @@ static void texture_span(MoTechSoftRenderer *r, const MoTechQuad *q, ScreenQuad 
     }
 }
 
+/** Draws one quad, filled with its color or textured and tinted. */
 static int sr_draw_quad(void *self, const MoTechQuad *q) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
@@ -349,6 +361,7 @@ static bool parts_placeable(const MoTechSoftRenderer *r, const MoTechRect *dst,
     return true;
 }
 
+/** Draws a panel in nine parts, or none of it when a part cannot be placed. */
 static int sr_draw_9slice(void *self, const MoTech9Slice *s) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
@@ -375,10 +388,12 @@ static int sr_draw_9slice(void *self, const MoTech9Slice *s) {
     return rc;
 }
 
+/** A screen point in fixed point with FIX_SHIFT fraction bits. */
 typedef struct FixPoint {
     int64_t x, y;
 } FixPoint;
 
+/** Places a vertex on the screen in fixed point. */
 static FixPoint to_fix(const MoTechSoftRenderer *r, const MoTechVertex *v) {
     FixPoint p;
     p.x = (int64_t)lroundf(to_screen_x(r, v->x) * (float)FIX_ONE);
@@ -386,21 +401,24 @@ static FixPoint to_fix(const MoTechSoftRenderer *r, const MoTechVertex *v) {
     return p;
 }
 
-/* Rounds toward negative infinity, like an arithmetic shift right by FIX_SHIFT. */
+/** Rounds toward negative infinity, like an arithmetic shift right by FIX_SHIFT. */
 static int64_t fix_floor(int64_t v) {
     int64_t q = v / FIX_ONE;
     return v % FIX_ONE < 0 ? q - 1 : q;
 }
 
+/** Gives the signed side of a point against the edge from a to b. */
 static int64_t edge(FixPoint a, FixPoint b, int64_t px, int64_t py) {
     return (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
 }
 
+/** Tells whether an edge of a wound triangle is a top or a left edge. */
 static bool top_left(FixPoint a, FixPoint b) {
     int64_t dx = b.x - a.x, dy = b.y - a.y;
     return dy < 0 || (dy == 0 && dx > 0);
 }
 
+/** Applies the top left rule, so a point on a shared edge is drawn once. */
 static bool inside(int64_t e, bool tl) {
     return e > 0 || (e == 0 && tl);
 }
@@ -444,6 +462,7 @@ static bool covers(const Triangle *t, int64_t px, int64_t py) {
            inside(edge(t->b, t->c, px, py), t->tl_bc) && inside(edge(t->c, t->a, px, py), t->tl_ca);
 }
 
+/** Blends one color over a triangle of either winding. A flat one draws nothing. */
 static void fill_triangle(MoTechSoftRenderer *r, FixPoint a, FixPoint b, FixPoint c,
                           MoTechColor col) {
     int64_t area = edge(a, b, c.x, c.y);
@@ -502,6 +521,7 @@ static void draw_triangle(MoTechSoftRenderer *r, const MoTechMesh *m, uint32_t i
     fill_triangle(r, to_fix(r, v0), to_fix(r, v1), to_fix(r, v2), v0->color);
 }
 
+/** Draws the triangles of a mesh, or none of them when the mesh is refused. */
 static int sr_draw_mesh(void *self, const MoTechMesh *m) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
@@ -521,6 +541,7 @@ static int sr_draw_mesh(void *self, const MoTechMesh *m) {
     return MOTECH_OK;
 }
 
+/** Closes the frame so that it can be read back. */
 static int sr_end_frame(void *self) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     int rc = need_frame(r);
@@ -532,6 +553,7 @@ static int sr_end_frame(void *self) {
     return MOTECH_OK;
 }
 
+/** Copies out the finished frame and reports its size, even when the buffer is too small. */
 static int sr_readback(void *self, uint8_t *out, size_t capacity, uint32_t *width,
                        uint32_t *height) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
@@ -552,6 +574,7 @@ static int sr_readback(void *self, uint8_t *out, size_t capacity, uint32_t *widt
     return MOTECH_OK;
 }
 
+/** Drops the finished frame on a content reload, and refuses one inside a frame. */
 static int sr_reload(void *self) {
     MoTechSoftRenderer *r = (MoTechSoftRenderer *)self;
     if (!r || r->in_frame) {

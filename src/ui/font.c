@@ -7,18 +7,22 @@
 constexpr float ASCENT_UNITS = 795.0f;
 constexpr float DESCENT_UNITS = 205.0f;
 
+/** Tells whether a font size is finite and above 0. */
 static bool size_ok(float size) {
     return isfinite(size) && size > 0.0f;
 }
 
+/** Tells whether the baked font has a glyph for a codepoint. */
 static bool supported(uint32_t cp) {
     return cp >= MOTECH_FONT_FIRST && cp <= MOTECH_FONT_LAST;
 }
 
+/** Gives the pixels per font unit at a size. */
 static float em_scale(float size) {
     return size / (float)MOTECH_FONT_UNITS_PER_EM;
 }
 
+/** Looks up the kerning of a supported pair in font units, or 0 when it has none. */
 static float kern_units(uint32_t left, uint32_t right) {
     uint32_t key =
         (left - MOTECH_FONT_FIRST) * MOTECH_FONT_GLYPH_COUNT + (right - MOTECH_FONT_FIRST);

@@ -11,6 +11,7 @@ constexpr int DECIMAL_BASE = 10;
 constexpr size_t ENTRIES_FIRST_CAP = 16;
 constexpr size_t OBSERVERS_FIRST_CAP = 8;
 
+/** A cvar with the strings it owns and its validator. */
 typedef struct Entry {
     MoTechCvar pub;
     char *name;
@@ -20,12 +21,14 @@ typedef struct Entry {
     void *validate_user;
 } Entry;
 
+/** A callback that hears about cvar changes. */
 typedef struct Observer {
     char *name; /* nullptr observes every cvar */
     MoTechCvarObserverFn fn;
     void *user;
 } Observer;
 
+/** The cvars, their observers and the deferral of simulation changes. */
 struct MoTechCvarRegistry {
     Entry **items;
     size_t count;
@@ -38,6 +41,7 @@ struct MoTechCvarRegistry {
     void *defer_user;
 };
 
+/** Reads the integer and float values from the string, held finite and in range. */
 static void parse_numbers(Entry *e) {
     long n = strtol(e->string, nullptr, DECIMAL_BASE);
     if (n > INT32_MAX) {
@@ -55,6 +59,7 @@ static void parse_numbers(Entry *e) {
     e->pub.value = v;
 }
 
+/** Returns the entry of a name, ignoring case, or nullptr. */
 static Entry *lookup(const MoTechCvarRegistry *r, const char *name) {
     if (!r || !name) {
         return nullptr;
@@ -67,6 +72,7 @@ static Entry *lookup(const MoTechCvarRegistry *r, const char *name) {
     return nullptr;
 }
 
+/** Removes the observer slots that were cleared and keeps the order of the rest. */
 static void compact_observers(MoTechCvarRegistry *r) {
     size_t kept = 0;
     for (size_t i = 0; i < r->observer_count; i++) {
@@ -79,6 +85,7 @@ static void compact_observers(MoTechCvarRegistry *r) {
     r->observer_count = kept;
 }
 
+/** Calls every observer of a changed cvar with its old value. */
 static void notify(MoTechCvarRegistry *r, const Entry *e, const char *old_value) {
     size_t n = r->observer_count; /* observers added by a callback wait for the next change */
     r->notifying++;
@@ -96,6 +103,7 @@ static void notify(MoTechCvarRegistry *r, const Entry *e, const char *old_value)
     }
 }
 
+/** Stores a new value and notifies observers, doing nothing when it is unchanged. */
 static int assign(MoTechCvarRegistry *r, Entry *e, const char *value) {
     if (strcmp(e->string, value) == 0) {
         return MOTECH_OK;
@@ -269,6 +277,7 @@ int motech_cvar_reset(MoTechCvarRegistry *r, const char *name) {
     return motech_cvar_set_force(r, name, e->reset);
 }
 
+/** Returns the observer with this name, callback and user pointer, or nullptr. */
 static Observer *find_observer(MoTechCvarRegistry *r, const char *name, MoTechCvarObserverFn fn,
                                void *user) {
     for (size_t i = 0; i < r->observer_count; i++) {

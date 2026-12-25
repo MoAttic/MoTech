@@ -7,11 +7,13 @@
 
 #define NAME_MAX_LEN 48
 
+/** A source bound to an action and its last value. */
 typedef struct ActionBinding {
     MoTechInputSource source;
     float value;
 } ActionBinding;
 
+/** A named on or off control with its bindings and edges. */
 typedef struct Action {
     int used;
     char name[NAME_MAX_LEN];
@@ -22,6 +24,7 @@ typedef struct Action {
     int released;
 } Action;
 
+/** A source bound to an axis, with its scale and dead zone. */
 typedef struct AxisBinding {
     MoTechInputSource source;
     float scale;
@@ -29,6 +32,7 @@ typedef struct AxisBinding {
     float value; /* last button or axis value, or motion sum this frame */
 } AxisBinding;
 
+/** A named analog control with its bindings. */
 typedef struct Axis {
     int used;
     int clamp_unit;
@@ -37,6 +41,7 @@ typedef struct Axis {
     size_t binding_count;
 } Axis;
 
+/** Every action and axis slot of one map. */
 struct MoTechInputMap {
     Action actions[MOTECH_INPUT_MAX_ACTIONS];
     Axis axes[MOTECH_INPUT_MAX_AXES];
@@ -50,6 +55,7 @@ void motech_input_destroy(MoTechInputMap *map) {
     free(map);
 }
 
+/** Tells whether a name is not empty and fits a name field. */
 static int name_ok(const char *name) {
     return name && *name && strlen(name) < NAME_MAX_LEN;
 }
@@ -135,6 +141,7 @@ static Axis *axis_at(MoTechInputMap *map, int id) {
     return axis_ok(map, id) ? &map->axes[id] : nullptr;
 }
 
+/** Tells whether the device and type of a source are known ones. */
 static int source_ok(MoTechInputSource s) {
     return s.device >= MOTECH_DEVICE_KEYBOARD && s.device <= MOTECH_DEVICE_TOUCH &&
            s.type >= MOTECH_INPUT_BUTTON && s.type <= MOTECH_INPUT_MOTION;
@@ -156,6 +163,7 @@ static float saturated(float v) {
     return fminf(fmaxf(v, -FLT_MAX), FLT_MAX);
 }
 
+/** Tells whether two sources have the same device, type and code. */
 static int same_source(MoTechInputSource a, MoTechInputSource b) {
     return a.device == b.device && a.type == b.type && a.code == b.code;
 }
@@ -262,6 +270,7 @@ void motech_input_begin_frame(MoTechInputMap *map) {
     }
 }
 
+/** Tells whether a value is at least half way, which counts as held. */
 static int is_active(float v) {
     return fabsf(v) >= 0.5f;
 }

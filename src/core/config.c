@@ -35,11 +35,13 @@ static const char MOUSE_PREFIX[] = "mouse";
 static const char PAD_PREFIX[] = "pad";
 static const char CFG_SUFFIX[] = ".cfg";
 
+/** An input source and the console command it runs. */
 typedef struct Bind {
     MoTechInputSource source;
     char *command;
 } Bind;
 
+/** The binds of a game, with the console, cvars and file system they work through. */
 struct MoTechConfig {
     MoTechConsole *console;
     MoTechCvarRegistry *cvars;
@@ -65,6 +67,7 @@ static const NamedKey named_keys[] = {
     {"lshift", KEY_LSHIFT}, {"lctrl", KEY_LCTRL}, {"lalt", KEY_LALT},   {"rshift", KEY_RSHIFT},
     {"rctrl", KEY_RCTRL},   {"ralt", KEY_RALT}};
 
+/** Reads a decimal number of at most two digits, with no leading zero and none above max. */
 static bool parse_index(const char *s, uint32_t max, uint32_t *out) {
     if (!s[0] || strlen(s) > 2) {
         return false;
@@ -189,6 +192,7 @@ bool motech_config_path_valid(const char *path) {
     return true;
 }
 
+/** Tells whether a command has a length and characters that a bind line can hold. */
 static bool command_valid(const char *cmd) {
     size_t n = cmd ? strlen(cmd) : 0;
     if (n == 0 || n > MAX_COMMAND) {
@@ -197,6 +201,7 @@ static bool command_valid(const char *cmd) {
     return !strchr(cmd, '"') && !strchr(cmd, '\n') && !strchr(cmd, '\r');
 }
 
+/** Returns the bind with the device and code of a source, or nullptr. */
 static Bind *find_bind(const MoTechConfig *c, MoTechInputSource s) {
     for (size_t i = 0; i < c->count; i++) {
         if (c->binds[i].source.device == s.device && c->binds[i].source.code == s.code) {
@@ -294,13 +299,14 @@ bool motech_config_handle_input(MoTechConfig *c, const MoTechInputEvent *event) 
     return true;
 }
 
-/* Text builder. */
+/** A growing string that remembers whether an allocation failed. */
 typedef struct Text {
     char *data;
     size_t size, cap;
     bool failed;
 } Text;
 
+/** Appends a string, and does nothing once an allocation has failed. */
 static void text_add(Text *t, const char *s) {
     size_t n = strlen(s);
     if (t->failed) {
@@ -323,10 +329,12 @@ static void text_add(Text *t, const char *s) {
     t->size += n;
 }
 
+/** Tells whether a value can stand between quotes on one config line. */
 static bool value_quotable(const char *v) {
     return !strchr(v, '"') && !strchr(v, '\n') && !strchr(v, '\r');
 }
 
+/** Writes a seta line for an archived, writable cvar whose value can be quoted. */
 static void render_cvar(void *user, const MoTechCvar *cv) {
     Text *t = (Text *)user;
     if (!(cv->flags & MOTECH_CVAR_ARCHIVE) || (cv->flags & MOTECH_CVAR_READONLY) ||
@@ -366,22 +374,25 @@ int motech_config_render(const MoTechConfig *c, char **text) {
     return MOTECH_OK;
 }
 
+/** Places a path under the config folder, and refuses one that does not fit the buffer. */
 static int join_path(const MoTechConfig *c, const char *path, char *out, size_t cap) {
     int n = c->dir ? snprintf(out, cap, "%s/%s", c->dir, path) : snprintf(out, cap, "%s", path);
     return n > 0 && (size_t)n < cap ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
-/* A link anywhere below the config folder would let a path leave it. */
+/** Tells whether a path stays in the config folder, which a link below it could leave. */
 static bool contained(const MoTechConfig *c, const char *path) {
     return motech_fs_contained(c->fs, c->dir ? c->dir : ".", path);
 }
 
+/** Tells whether a path has a name before its .cfg ending. */
 static bool cfg_extension(const char *path) {
     size_t n = strlen(path);
     const size_t suffix = sizeof(CFG_SUFFIX) - 1;
     return n > suffix && strcmp(path + n - suffix, CFG_SUFFIX) == 0;
 }
 
+/** The default writer, which writes a file inside the config folder. */
 static int file_write(void *user, const char *path, const char *text, size_t size) {
     const MoTechConfig *c = (const MoTechConfig *)user;
     char full[FULL_PATH_BYTES];
@@ -436,6 +447,7 @@ int motech_config_read_file(const MoTechConfig *c, const char *path, char **text
 
 /* Commands. */
 
+/** Saves the config to the named file, or to config.cfg when no name is given. */
 static void cmd_writeconfig(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     MoTechConfig *c = (MoTechConfig *)user;
     const char *path = argc >= 2 ? argv[1] : "config.cfg";
@@ -454,7 +466,7 @@ static void cmd_writeconfig(MoTechConsole *con, void *user, int argc, const char
     motech_console_print(con, msg);
 }
 
-/* Appends an optional space and `word` at offset `n`, cutting what does not fit. */
+/** Appends an optional space and `word` at offset `n`, cutting what does not fit. */
 static size_t append_word(char *buf, size_t cap, size_t n, bool space, const char *word) {
     if (space && n + 1 < cap) {
         buf[n++] = ' ';
@@ -467,6 +479,7 @@ static size_t append_word(char *buf, size_t cap, size_t n, bool space, const cha
     return n + len;
 }
 
+/** Binds a key to the words after it, or prints the bind of a key given alone. */
 static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     MoTechConfig *c = (MoTechConfig *)user;
     char msg[REPLY_BYTES];
@@ -498,6 +511,7 @@ static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const
     }
 }
 
+/** Drops the bind of one key and prints why when it cannot. */
 static void cmd_unbind(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     char msg[REPLY_BYTES];
     if (argc != 2) {
@@ -511,12 +525,14 @@ static void cmd_unbind(MoTechConsole *con, void *user, int argc, const char *con
     }
 }
 
+/** Drops every bind of the config. */
 static void cmd_unbindall(MoTechConsole *con, void *user, [[maybe_unused]] int argc,
                           [[maybe_unused]] const char *const *argv) {
     (void)con;
     motech_config_unbind_all((MoTechConfig *)user);
 }
 
+/** Sets a cvar and marks it archived, creating it when it is new. */
 static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     MoTechConfig *c = (MoTechConfig *)user;
     if (argc != SET_ARGS) {

@@ -10,14 +10,17 @@ constexpr float UNIT_TOLERANCE = 1.0e-3f;
 /* The largest count a double holds exactly: 2 to the 53rd power. */
 constexpr uint64_t MAX_EXACT_COUNT = 1ULL << 53;
 
+/** Tells whether all three members of a vector are finite. */
 static bool finite3(MoTechVec3 v) {
     return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
 }
 
+/** Mixes two values by alpha, computed in double. */
 static float blend(float prev, float curr, double alpha) {
     return (float)((double)prev * (1.0 - alpha) + (double)curr * alpha);
 }
 
+/** Brings an angle into the range from minus pi up to, not including, pi. */
 static float wrap(double radians) {
     double r = fmod(radians + PI, TAU);
     if (r < 0.0) {
