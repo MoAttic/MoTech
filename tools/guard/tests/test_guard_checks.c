@@ -362,7 +362,7 @@ static void test_colocated_rejects(void) {
     check_colocated(unit, (Src){"lib/a_test.c", "int y;\n"}, unlinked, 1);
     check_colocated(unit, (Src){"lib/a_test.c", "/*\n#include \"a.h\"\n*/\n"}, unlinked, 1);
     check_colocated(unit, (Src){"lib/a_test.c", "#include \"ba.h\"\n"}, unlinked, 1);
-    check_colocated(unit, (Src){"lib/a_test.c", "#include \"a.hh\"\n"}, unlinked, 1);
+    check_colocated(unit, (Src){"lib/a_test.c", "#include \"a.hxx\"\n"}, unlinked, 1);
     check_colocated((Src){"other/a.c", ""}, (Src){"lib/readme.txt", ""}, "test.colocated-empty", 1);
 }
 
@@ -384,11 +384,36 @@ static void test_colocated_cpp_extensions(void) {
     }
 }
 
+static void test_colocated_cpp_headers_need_no_test(void) {
+    const char *cfg = "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
+                      "clean_dirs = src\ncolocated_dirs = lib\n";
+    const char *const headers[] = {"lib/b.hh", "lib/b.inl"};
+    const char *const includes[] = {"#include \"b.hh\"\n", "#include \"b.inl\"\n"};
+    for (size_t i = 0; i < sizeof headers / sizeof headers[0]; i++) {
+        /* Alone, and then as a header only unit with a test of its own. */
+        for (int tested = 0; tested < 2; tested++) {
+            GdTree tree = gd_tree_make();
+            fx_add(&tree, "base.txt", "");
+            fx_add(&tree, "lib/a.cc", "int x;\n");
+            fx_add(&tree, "lib/a_test.cc", "#include \"a.cc\"\n");
+            fx_add(&tree, headers[i], "int y;\n");
+            if (tested == 1) {
+                fx_add(&tree, "lib/b_test.cc", includes[i]);
+            }
+            GdVec found = fx_run(cfg, &tree);
+            CHECK_EQ(fx_count_prefix(&found, "test."), 0);
+            gd_vec_free(&found);
+            gd_tree_free(&tree);
+        }
+    }
+}
+
 int main(void) {
     test_begin();
     test_colocated_accepts_a_pair();
     test_colocated_rejects();
     test_colocated_cpp_extensions();
+    test_colocated_cpp_headers_need_no_test();
     test_timing_rejects_bare_numbers();
     test_timing_reads_whole_statements();
     test_timing_accepts_lookalikes();

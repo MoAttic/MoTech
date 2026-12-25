@@ -254,6 +254,23 @@ static void test_indented_prototypes(void) {
     CHECK_EQ(undocumented("[[deprecated(\"use motech_b()\")]]\n"), 0);
 }
 
+static void test_branches_that_open_braces(void) {
+    CHECK_EQ(undocumented("#ifdef A\nstruct s {\n#else\nstruct t {\n#endif\n    int x;\n};\n"
+                          "void motech_x(void);\n"),
+             1);
+    CHECK_EQ(undocumented("#if A\nstruct s {\n#elif B\n  # ifdef C\nstruct t {\n  # else\n"
+                          "struct u {\n  # endif\n#else\nstruct v {\n#endif\n    int x;\n};\n"
+                          "void motech_x(void);\n"),
+             1);
+    CHECK_EQ(undocumented("#ifdef A\ntypedef int t;\n#else\nvoid motech_x(void);\n#endif\n"), 1);
+    CHECK_EQ(undocumented("#ifdef A\nint y;\n#elifdef B\nstruct s {\n#elifndef C\n"
+                          "void motech_x(void);\n#endif\n"),
+             1);
+    CHECK_EQ(undocumented("static int motech_k =\n#if A\n    1;\n#else\n    motech_make(0);\n"
+                          "#endif\n"),
+             0);
+}
+
 int main(void) {
     test_begin();
     test_generated_pages_match();
@@ -262,6 +279,7 @@ int main(void) {
     test_docblock_coverage();
     test_attributed_symbols();
     test_indented_prototypes();
+    test_branches_that_open_braces();
     test_link_edges();
     return test_finish();
 }

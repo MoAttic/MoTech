@@ -21,7 +21,8 @@ static const char *const RULE_EMPTY = "test.colocated-empty";
 static const char *const GD_TEST_SUFFIX = "_test";
 
 /** The extensions that the unit of a test may have, and that its include may name. */
-static const char *const GD_UNIT_EXTS[] = {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp"};
+static const char *const GD_UNIT_EXTS[] = {".c",   ".h",   ".cc", ".cpp",
+                                           ".cxx", ".hpp", ".hh", ".inl"};
 
 /** Number of unit extensions. */
 static const size_t GD_UNIT_EXT_COUNT = sizeof GD_UNIT_EXTS / sizeof GD_UNIT_EXTS[0];
@@ -122,9 +123,10 @@ static void gd_check_source(const GdCtx *ctx, const GdFile *file, const GdUnit *
     gd_buf_free(&stem);
 }
 
-/** True for a source file, which a header is not. */
+/** True for a source file, which a header or an inline file is not. */
 static bool gd_is_unit_source(const char *path, bool cpp) {
-    return gd_is_source_ext(path, cpp) && !gd_ends_with(path, ".h") && !gd_ends_with(path, ".hpp");
+    return gd_is_source_ext(path, cpp) && !gd_ends_with(path, ".h") &&
+           !gd_ends_with(path, ".hpp") && !gd_ends_with(path, ".hh") && !gd_ends_with(path, ".inl");
 }
 
 /** Checks every source and test of one folder and reports a folder with neither. */

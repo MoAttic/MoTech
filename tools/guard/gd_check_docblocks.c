@@ -108,6 +108,50 @@ static bool gd_has_symbol(const GdVec *syms, GdSpan name) {
     return false;
 }
 
+/** True when the directive word opens a conditional block. */
+static bool gd_opens_conditional(GdSpan word) {
+    return gd_span_is(word, "if") || gd_span_is(word, "ifdef") || gd_span_is(word, "ifndef");
+}
+
+/** True when the directive word starts the next branch of a conditional block. */
+static bool gd_next_branch(GdSpan word) {
+    return gd_span_is(word, "else") || gd_span_is(word, "elif") || gd_span_is(word, "elifdef") ||
+           gd_span_is(word, "elifndef");
+}
+
+/** Takes the scan back to where its conditional block began, so only one branch counts. */
+static void gd_scope_rewind(GdScope *scope, const GdScope *saved, const char *code,
+                            size_t saved_pos, size_t pos) {
+    GdSpan head = {.ptr = code + saved->start, .len = saved_pos - saved->start};
+    *scope = *saved;
+    /* A statement begun before the block goes on. Else the branch begins a new one. */
+    scope->start = gd_span_trim(head).len > 0 ? saved->start : pos;
+}
+
+/** Where a conditional block began. */
+typedef struct GdBranch {
+    GdScope scope;
+    size_t pos;
+} GdBranch;
+
+/** Follows the conditional directive of the line that begins at pos, if it holds one. */
+static void gd_scope_directive(GdScope *scope, GdVec *open, const char *code, GdSpan line,
+                               size_t pos) {
+    GdSpan word;
+    GdSpan rest;
+    if (!gd_directive(line, &word, &rest)) {
+        return;
+    }
+    if (gd_opens_conditional(word)) {
+        *(GdBranch *)gd_vec_push(open) = (GdBranch){.scope = *scope, .pos = pos};
+    } else if (open->count > 0 && gd_next_branch(word)) {
+        const GdBranch *top = gd_vec_at(open, open->count - 1);
+        gd_scope_rewind(scope, &top->scope, code, top->pos, pos);
+    } else if (open->count > 0 && gd_span_is(word, "endif")) {
+        open->count--;
+    }
+}
+
 /** Checks that every exported function prototype of a header has a docblock. */
 static void gd_check_prototypes(const GdFile *file, const GdVec *syms, const char *prefix,
                                 GdVec *out) {
@@ -115,7 +159,14 @@ static void gd_check_prototypes(const GdFile *file, const GdVec *syms, const cha
     GdSpan text = {.ptr = code, .len = file->len};
     GdScope scope = {.braces = 0, .parens = 0, .start = 0, .assigned = false};
     int line = 1;
+    char *directives = gd_code_mask(file->text, file->len);
+    GdVec open = gd_vec_make(sizeof(GdBranch));
+    size_t next_line = 0;
     for (size_t i = 0; i < file->len; i++) {
+        GdSpan text_line;
+        if (i == next_line && gd_next_line(directives, file->len, &next_line, &text_line)) {
+            gd_scope_directive(&scope, &open, code, text_line, i);
+        }
         GdSpan name = gd_declared_name(text, i, prefix);
         if (name.len > 0 && gd_declares_at(&scope, code, i) && !gd_has_symbol(syms, name)) {
             gd_report(out, (GdSite){.rule = RULE_UNDOC, .path = file->path, .line = line},
@@ -125,6 +176,8 @@ static void gd_check_prototypes(const GdFile *file, const GdVec *syms, const cha
         gd_scope_step(&scope, code, i);
         line += file->text[i] == '\n' ? 1 : 0;
     }
+    gd_vec_free(&open);
+    free(directives);
     free(code);
 }
 

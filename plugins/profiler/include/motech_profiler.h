@@ -57,10 +57,12 @@ typedef struct MoTechProfiler MoTechProfiler;
  * Starts a run.
  * @behavior Reserves all memory, opens spans.jsonl, metrics.txt and, with trace_frames, trace.json,
  * writes the first line, reads the function names and patches the XRay sleds.
- * @invariant Returns MOTECH_ERR_INVALID for a missing field, MOTECH_ERR_IO for the folder,
- * MOTECH_ERR_FORMAT for a bad function map, MOTECH_ERR_EXISTS for a second plugin or old files and
- * MOTECH_ERR_UNSUPPORTED when function_map is set and the program has no sled. A refused call
- * leaves no file and no thread.
+ * @invariant Returns MOTECH_ERR_INVALID for a null out or a missing or out of range field,
+ * MOTECH_ERR_IO for the folder or an unreadable function map, MOTECH_ERR_FORMAT for a bad function
+ * map, MOTECH_ERR_EXISTS for a second plugin or old files, MOTECH_ERR_NOMEM when memory or the
+ * writer thread cannot be had and MOTECH_ERR_UNSUPPORTED when function_map is set and the program
+ * has no sled. A config with a wrong table header gets the refusal of motech_table_check. A refused
+ * call leaves out unchanged, no file and no thread.
  */
 [[nodiscard]] int motech_profiler_create(const MoTechProfilerConfig *config, MoTechProfiler **out);
 /**

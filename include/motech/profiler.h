@@ -178,7 +178,8 @@ void motech_profile_stack(const void *stack);
                                          .tag = (owner),                                           \
                                          .flags = (bits),                                          \
                                          .reserved = 0}
-/* Opens the zone `id`. The label is "Noun Verb". Every path out of the block closes it. */
+/* Opens the zone `id`. The label is "Noun Verb". Nothing closes it by itself, so every path out of
+ * the block MUST reach MOTECH_PROFILE_END. */
 #define MOTECH_PROFILE_BEGIN(id, label, owner, bits)                                               \
     MOTECH_PROFILE_SITE(id, label, owner, bits);                                                   \
     motech_profile_zone_begin(&(id))
