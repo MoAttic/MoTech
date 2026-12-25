@@ -141,10 +141,11 @@ typedef struct MoTechTouchEvents {
  * @behavior Takes every finger that is down this step. A finger missing from the set, or with down
  * false, has lifted. The first new finger inside the stick zone owns the stick until it lifts. It
  * writes `MOVE_X` and `MOVE_Y` every step in -1 to 1, where up on screen is positive y. It writes
- * zero on both when it lifts. Every other new finger outside the buttons owns look and writes one
- * `LOOK` motion event per step with the summed raw deltas in surface units. A finger inside a free
- * button presses it, writes value 1, and writes value 0 when it lifts. A look finger that slides
- * into a free button becomes that button finger. A stick finger never changes owner.
+ * zero on both when it lifts. Every other new finger that presses no button owns look. A step
+ * whose look fingers moved writes one `LOOK` motion event with the summed raw deltas in surface
+ * units, held in the float range. A new finger inside a free button presses it, writes value 1,
+ * and writes value 0 when it lifts. A look finger that slides from outside a free button into it
+ * becomes that button finger and adds no delta on that step. A stick finger never changes owner.
  * @invariant Writes at most MOTECH_TOUCH_MAX_EVENTS events. Returns MOTECH_ERR_INVALID for a null
  * argument, an uninitialized state, a bad layout size, a duplicate id or a finger outside 0 to 1 or
  * not finite, and MOTECH_ERR_FULL when the frame holds more than MOTECH_TOUCH_MAX_FINGERS fingers.

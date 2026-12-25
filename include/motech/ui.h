@@ -82,16 +82,16 @@ void motech_ui_layout_compute(MoTechUiLayout *layout, float width, float height,
  * Places an element. Offsets move the element inward from its corner. For the center they move
  * right and down.
  * @behavior Returns the rectangle of an element of size w by h at the anchor.
- * @invariant The offsets move inward from the corner.
+ * @invariant The offsets move inward from the corner. An unknown anchor places it at 0, 0.
  */
 MoTechRect motech_ui_anchor_rect(const MoTechUiLayout *layout, MoTechAnchor anchor, float w,
                                  float h, float off_x, float off_y);
 
 /**
- * Transition helpers take any delta time. A zero or negative dt changes nothing,
- * an infinite dt arrives at the target, and splitting dt in parts gives the same
- * result as one step, so the result does not depend on the refresh rate. A NaN
- * target changes nothing.
+ * Transition helpers take any delta time. A dt or a rate that is not above 0
+ * changes nothing, an infinite dt arrives at the target, and splitting dt in
+ * parts gives the same result as one step, so the result does not depend on the
+ * refresh rate. A NaN target changes nothing.
  * @behavior Moves current toward target at the rate over dt.
  * @invariant Splitting dt in parts gives the same result as one step.
  */
@@ -120,14 +120,15 @@ typedef struct MoTechUiTransition {
 void motech_ui_transition_start(MoTechUiTransition *t, float from, float to, float duration);
 /**
  * Advances a transition.
- * @behavior Adds dt to the elapsed time.
- * @invariant A zero or negative dt changes nothing.
+ * @behavior Adds dt to the elapsed time, up to the duration.
+ * @invariant A dt that is not above 0, or a finished transition, changes nothing.
  */
 void motech_ui_transition_advance(MoTechUiTransition *t, double dt);
 /**
  * Reads a transition. Eased with smoothstep.
  * @behavior Returns the value between from and to for the elapsed time.
- * @invariant The value equals from at the start and to at the end.
+ * @invariant The value equals from at the start and to at the end. A duration that is not above 0
+ * is done at once and reads as to.
  */
 float motech_ui_transition_value(const MoTechUiTransition *t);
 /**

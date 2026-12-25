@@ -78,9 +78,10 @@ int motech_interp_angle(float prev, float curr, double alpha, float *out);
 /**
  * Interpolates a rotation along the short way, so a limb never spins the long way round.
  * @behavior Writes the normalized blend of two unit rotations. At the turn of one tick it differs
- * from an even turn by less than a pixel can show.
- * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a bad alpha, an input without
- * unit length, a null out or two rotations exactly half a turn apart at alpha one half.
+ * from an even turn by less than a pixel can show. Two rotations exactly half a turn apart are
+ * accepted: both ways are equally short and the sign of their dot product picks one.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a bad alpha, a null out or an
+ * input without unit length, meaning a squared length more than 0.001 away from 1.
  */
 int motech_interp_quat(MoTechQuat prev, MoTechQuat curr, double alpha, MoTechQuat *out);
 /**
@@ -94,23 +95,25 @@ int motech_interp_pose(const MoTechPose *prev, const MoTechPose *curr, double al
                        MoTechPose *out);
 /**
  * Interpolates a transform.
- * @behavior Blends position and scale linearly and the yaw along the shortest arc.
+ * @behavior Blends position and scale linearly and the yaw along the shortest arc. The yaw is
+ * written wrapped like motech_interp_angle.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a bad alpha, a non finite
- * input or a null out.
+ * input or a null argument.
  */
 int motech_interp_transform(const MoTechInterpTransform *prev, const MoTechInterpTransform *curr,
                             double alpha, MoTechInterpTransform *out);
 /**
  * Progress of a value between two bounds as a fraction from 0 to 1.
  * @behavior Writes how far value lies from start toward end, so a bar or a timeline can use it.
- * @invariant Returns MOTECH_ERR_INVALID when start equals end, an input is non finite or the
- * value lies outside the bounds. The result is never clamped.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged when start equals end, an input
+ * is non finite, the value lies outside the bounds or out is null. The result is never clamped.
  */
 int motech_interp_progress(float start, float end, float value, float *out);
 /**
  * Progress of a 2D value between two corners, per axis.
  * @behavior Writes the fraction of each axis like motech_interp_progress.
- * @invariant Returns MOTECH_ERR_INVALID when either axis is refused, and leaves out unchanged.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged when either axis is refused or
+ * out is null.
  */
 int motech_interp_progress2(MoTechInterpVec2 start, MoTechInterpVec2 end, MoTechInterpVec2 value,
                             MoTechInterpVec2 *out);
@@ -132,8 +135,8 @@ typedef struct MoTechInterpPictureWindow {
  * (last_frame plus the written count) as its next last_frame, so no state lives here. A fixed rate
  * above the authored rate yields 0 or 1 per tick and a lower one yields several.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a null out, a rate that is not
- * finite or not above 0, a tick count too large for a double to hold exactly, or a last_frame
- * ahead of the frames due so far.
+ * finite or not above 0, a tick count above 2 to the 53rd power, a total of frames due that
+ * reaches that power, or a last_frame ahead of the frames due so far.
  */
 int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t ticks,
                               uint64_t last_frame, uint64_t *out);

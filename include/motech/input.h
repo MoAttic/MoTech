@@ -30,7 +30,7 @@ typedef enum MoTechInputDevice {
  * @invariant Motion deltas are raw device deltas and are never smoothed.
  */
 typedef enum MoTechInputEventType {
-    MOTECH_INPUT_BUTTON = 1, /* value 0 released, nonzero pressed */
+    MOTECH_INPUT_BUTTON = 1, /* value 0 released, 1 pressed, an action holds from 0.5 */
     MOTECH_INPUT_AXIS,       /* value is the analog position, usually -1 to 1 */
     MOTECH_INPUT_MOTION      /* dx, dy are raw device deltas, never smoothed */
 } MoTechInputEventType;
@@ -107,24 +107,28 @@ void motech_input_destroy(MoTechInputMap *map);
 /**
  * Defines an action. Returns the id, or a negative status.
  * @behavior Adds a named digital action.
- * @invariant Defining an existing name returns its id.
+ * @invariant Defining an existing name returns its id. Returns MOTECH_ERR_INVALID for a null map
+ * or a name that is null, empty or longer than 47 bytes, and MOTECH_ERR_FULL when
+ * MOTECH_INPUT_MAX_ACTIONS are defined.
  */
 int motech_input_define_action(MoTechInputMap *map, const char *name);
 /**
  * Defines an axis.
- * @behavior Adds a named analog axis, limited to -1..1 when clamp_unit is set.
- * @invariant Defining an existing name returns its id.
+ * @behavior Adds a named analog axis, limited to -1..1 when clamp_unit is nonzero.
+ * @invariant Defining an existing name returns its id and keeps its clamp. Returns
+ * MOTECH_ERR_INVALID for a null map or a name that is null, empty or longer than 47 bytes, and
+ * MOTECH_ERR_FULL when MOTECH_INPUT_MAX_AXES are defined.
  */
 int motech_input_define_axis(MoTechInputMap *map, const char *name, int clamp_unit);
 /**
  * Finds an action.
- * @behavior Returns the id of the action, or a negative status.
+ * @behavior Returns the id of the action, or MOTECH_ERR_NOT_FOUND, also for a null argument.
  * @invariant The map is not changed.
  */
 int motech_input_find_action(const MoTechInputMap *map, const char *name);
 /**
  * Finds an axis.
- * @behavior Returns the id of the axis, or a negative status.
+ * @behavior Returns the id of the axis, or MOTECH_ERR_NOT_FOUND, also for a null argument.
  * @invariant The map is not changed.
  */
 int motech_input_find_axis(const MoTechInputMap *map, const char *name);
@@ -132,29 +136,36 @@ int motech_input_find_axis(const MoTechInputMap *map, const char *name);
 /**
  * Binds a source to an action.
  * @behavior Adds the source to the bindings of the action.
- * @invariant An action holds at most MOTECH_INPUT_MAX_BINDINGS bindings.
+ * @invariant An action holds at most MOTECH_INPUT_MAX_BINDINGS bindings. Returns
+ * MOTECH_ERR_INVALID for an unknown action, device or type or a motion source,
+ * MOTECH_ERR_EXISTS for a source already bound and MOTECH_ERR_FULL when no binding is free.
  */
 int motech_input_bind_action(MoTechInputMap *map, int action, MoTechInputSource source);
 /**
  * Drops all bindings of the action, then binds the single source.
- * @behavior Replaces the bindings of the action with one source.
- * @invariant The action has exactly one binding afterwards.
+ * @behavior Replaces the bindings of the action with one source. A held action goes up with a
+ * release edge.
+ * @invariant The action has exactly one binding afterwards. A refused call keeps the old ones.
  */
 int motech_input_rebind_action(MoTechInputMap *map, int action, MoTechInputSource source);
 /**
  * Clears an action.
- * @behavior Drops every binding of the action.
- * @invariant The action stays defined.
+ * @behavior Drops every binding of the action. A held action goes up with a release edge.
+ * @invariant The action stays defined. Returns MOTECH_ERR_INVALID for an unknown action.
  */
 int motech_input_clear_action(MoTechInputMap *map, int action);
 
 /**
- * Axis contribution = source value * scale, or the raw delta sum for motion
- * sources, or 0 when |value| < dead_zone. Contributions add up. With clamp_unit
- * the total is limited to -1..1.
+ * Axis contribution = source value * scale. The value of a motion source is the
+ * raw delta sum of the frame and ignores dead_zone. Any other source gives 0
+ * when |value| < dead_zone. Contributions add up. With clamp_unit the total is
+ * limited to -1..1.
  * @behavior Adds a source to an axis with a scale and a dead zone.
- * @invariant Contributions add up and stay finite. A motion source has the code MOTECH_MOTION_X
- * or MOTECH_MOTION_Y, any other returns MOTECH_ERR_INVALID.
+ * @invariant Contributions add up and stay finite, held at the largest finite float. A motion
+ * source has the code MOTECH_MOTION_X or MOTECH_MOTION_Y. Returns MOTECH_ERR_INVALID for any
+ * other motion code, an unknown axis, device or type, a scale that is not finite or a dead_zone
+ * that is negative or not a number. Returns MOTECH_ERR_EXISTS for a source already bound and
+ * MOTECH_ERR_FULL when no binding is free.
  */
 int motech_input_bind_axis(MoTechInputMap *map, int axis, MoTechInputSource source, float scale,
                            float dead_zone);
@@ -168,7 +179,7 @@ int motech_input_rebind_axis(MoTechInputMap *map, int axis, MoTechInputSource so
 /**
  * Clears an axis.
  * @behavior Drops every binding of the axis.
- * @invariant The axis stays defined.
+ * @invariant The axis stays defined. Returns MOTECH_ERR_INVALID for an unknown axis.
  */
 int motech_input_clear_axis(MoTechInputMap *map, int axis);
 
@@ -188,7 +199,8 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *even
 
 /**
  * Tests an action.
- * @behavior Returns true while the action is held.
+ * @behavior Returns true while the action is held: a bound source has a value of at least 0.5
+ * in magnitude. An unknown action gives false.
  * @invariant The map is not changed.
  */
 bool motech_input_action_down(const MoTechInputMap *map, int action);
@@ -214,7 +226,9 @@ float motech_input_axis_value(const MoTechInputMap *map, int axis);
  * Makes the part "input" of the tick state from a map that a tick reads.
  * @behavior Fills a part that saves, restores and hashes every value and every binding.
  * @invariant The map outlives the part and has all its actions and axes. A restore into a map with
- * another number of them returns MOTECH_ERR_FORMAT. A null argument returns MOTECH_ERR_INVALID.
+ * another number of them, or of saved values that no map could hold, returns MOTECH_ERR_FORMAT and
+ * changes nothing. A save into too little room returns MOTECH_ERR_FULL. A null argument returns
+ * MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_input_state_part(MoTechInputMap *map, MoTechStatePart *out);
 

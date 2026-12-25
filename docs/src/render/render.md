@@ -20,11 +20,11 @@ The 2D Renderer plugin contract and the headless software reference renderer. Dr
 - `MoTechVertex`: Holds a position in world units and a color.
 - `MoTechMesh`: Describes triangles by vertices and optional indices.
 - `MoTechRendererApi`: Draws one frame of quads, 9 slices and meshes and reads the pixels back.
-- `MoTechSoftRenderer`: Renders frames on the CPU with integer math.
+- `MoTechSoftRenderer`: Renders frames on the CPU with integer math. A quad of empty size draws nothing.
 
 ## Functions
 
-- `motech_renderer_api_complete`: Returns true when every callback of the table is set.
+- `motech_renderer_api_complete`: Returns true when every mandatory callback of the table is set, false for a null table.
 - `motech_renderer_reload`: Runs the optional reload hook so the renderer drops content derived state without a restart. The soft renderer drops its last finished frame.
 - `motech_soft_renderer_create`: Returns a software renderer, or nullptr on failure.
 - `motech_soft_renderer_destroy`: Frees the renderer.

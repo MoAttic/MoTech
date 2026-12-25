@@ -27,7 +27,7 @@ Pointer: maps window coordinates into a letterboxed target, finds the box under 
 - `motech_pointer_state_init`: Clears the state so the next serial can be any value from 1.
 - `motech_pointer_map`: Fits the target aspect inside the window with motech_viewport_fit and writes the point as a position in the target. The fitted rectangle origin maps to 0 and its far edge to the target size. A point within float rounding of the fitted edge counts as on it and is clamped to it.
 - `motech_pointer_hit`: Writes the index of the last focusable box whose rectangle holds the point. A box holds its left and top edge and not its right and bottom edge.
-- `motech_pointer_step`: A move hovers the box under the pointer, or sets the level while a slider is dragged. A press on a slider track sets the level and starts a drag that lasts until release. A press on the left half of a stepper or tab turns minus one and on the right half turns one. A button activates when released on the box it was pressed on. A wheel over a box wheel turns by the sign of the wheel. Back gives a back gesture. Anything else gives MOTECH_GESTURE_NONE.
+- `motech_pointer_step`: A move hovers the box under the pointer, or sets the level while a slider is dragged. A press on a slider track sets the level and starts a drag that lasts until release. A press on the left half of a stepper or tab turns minus one and on the right half turns one. A button activates when released on the box it was pressed on. A press of another button cancels a pending press or drag. A wheel over a box gives a wheel turn by the sign of the wheel. Back gives a back gesture. Anything else gives MOTECH_GESTURE_NONE.
 
 ---
 

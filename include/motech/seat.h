@@ -160,7 +160,8 @@ int motech_seat_validate(const MoTechSeatTuning *t);
  * @behavior Returns the move vector. The curve is always linear. The gain is sensitivity over 16
  * and the result is cut back to the unit circle. Invert x and y apply last.
  * @invariant The tuning must be non null. The input is not changed. The same tuning and input
- * always give the same vector.
+ * always give the same vector. An axis that is not a number reads as 0 and an infinite one as
+ * full travel, 1 with its sign.
  */
 [[nodiscard]] MoTechSeatVec motech_seat_move(const MoTechSeatTuning *t, float x, float y);
 
@@ -168,7 +169,9 @@ int motech_seat_validate(const MoTechSeatTuning *t);
  * The first look step: dead zones, shape and curve.
  * @behavior Returns the look stick after the look dead zone, the outer dead zone, the shape and
  * the look curve. The sensitivity is a gain the caller applies, between the two look steps.
- * @invariant The tuning must be non null. A radial result keeps the direction of the input.
+ * @invariant The tuning must be non null. An axis that is not a number reads as 0 and an infinite
+ * one as full travel, 1 with its sign. A radial result keeps the direction of the input as read
+ * that way.
  */
 [[nodiscard]] MoTechSeatVec motech_seat_look_shape(const MoTechSeatTuning *t, float x, float y);
 
@@ -176,7 +179,8 @@ int motech_seat_validate(const MoTechSeatTuning *t);
  * The second look step: vertical ratio and invert.
  * @behavior Multiplies y by the vertical ratio over 100, then negates x for stick invert x and
  * y for stick invert y.
- * @invariant The tuning must be non null.
+ * @invariant The tuning must be non null. A component that is not a number reads as 0, and one
+ * that is infinite or overflows holds at the largest finite float with its sign.
  */
 [[nodiscard]] MoTechSeatVec motech_seat_look_scale(const MoTechSeatTuning *t, MoTechSeatVec v);
 
@@ -186,7 +190,7 @@ int motech_seat_validate(const MoTechSeatTuning *t);
  * the travel reaches the threshold and goes up when the travel falls below the threshold minus
  * one tenth of full travel. Between the two it keeps its previous state.
  * @invariant The tuning must be non null. A trigger at rest (travel 0 or less) is always up, even
- * when the threshold minus one tenth is 0 or less.
+ * when the threshold minus one tenth is 0 or less. A travel that is not a number is up.
  */
 [[nodiscard]] bool motech_seat_trigger_down(const MoTechSeatTuning *t, float travel, bool was_down);
 

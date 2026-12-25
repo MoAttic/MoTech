@@ -90,15 +90,16 @@ int motech_viewport_unit(float width, float height, float *out);
  * letterbox or pillarbox.
  * @behavior Writes the fitted rectangle in surface units.
  * @invariant The rectangle lies inside the surface and keeps the requested aspect. Returns
- * MOTECH_ERR_INVALID and leaves out unchanged for an input that is not finite and positive, or a
- * fitted side too small for a float to hold.
+ * MOTECH_ERR_INVALID and leaves out unchanged for an input that is not finite and positive, a
+ * fitted side too small for a float to hold or a null out.
  */
 int motech_viewport_fit(float width, float height, float aspect, MoTechViewportRect *out);
 /**
  * Turns a normalized rectangle into surface units.
  * @behavior Scales x and w by the width and y and h by the height.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, a non finite or
- * negative sized rectangle, or a rectangle that leaves the 0 to 1 range.
+ * negative sized rectangle, a rectangle that leaves the 0 to 1 range by more than float rounding,
+ * a result beyond the float range or a null out.
  */
 int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
                             MoTechViewportRect *out);
@@ -106,22 +107,24 @@ int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
  * Turns a rectangle in surface units into a normalized one.
  * @behavior Divides x and w by the width and y and h by the height.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, a non finite or
- * negative sized rectangle, or a rectangle that leaves the surface.
+ * negative sized rectangle, a rectangle that leaves the surface by more than float rounding or a
+ * null out.
  */
 int motech_viewport_normalize(float width, float height, MoTechViewportRect rect,
                               MoTechNormRect *out);
 /**
  * Safe inset of a surface: percent of each dimension cut from every side.
  * @behavior Writes the same normalized fraction on all four sides.
- * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a percent below 0 or above
- * MOTECH_VIEWPORT_MAX_SAFE_PERCENT. The percent is never clamped.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a percent that is not
+ * finite, below 0 or above MOTECH_VIEWPORT_MAX_SAFE_PERCENT, or a null out. The percent is never
+ * clamped.
  */
 int motech_viewport_safe_insets(float percent, MoTechNormInsets *out);
 /**
  * Applies normalized insets to a surface.
  * @behavior Writes the rectangle left inside the insets, in surface units.
- * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, an inset below
- * 0, or insets that leave no area on either axis.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, an inset that is
+ * not finite or below 0, insets that leave no area on either axis or a null out.
  */
 int motech_viewport_inset(float width, float height, MoTechNormInsets insets,
                           MoTechViewportRect *out);

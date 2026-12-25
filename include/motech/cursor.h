@@ -84,8 +84,10 @@ typedef struct MoTechCursorSet {
  * Loads both cursor images.
  * @behavior Reads MOTECH_CURSOR_PATH_NORMAL and MOTECH_CURSOR_PATH_HOVER through the pack, decodes
  * each through the decoder and stores them with the hotspot and the generation. A missing file
- * gives MOTECH_ERR_NOT_FOUND, a missing callback MOTECH_ERR_CONTRACT and an empty or oversize
- * image MOTECH_ERR_FORMAT. A hotspot outside 0 to 1 gives MOTECH_ERR_INVALID.
+ * gives MOTECH_ERR_NOT_FOUND, a missing callback MOTECH_ERR_CONTRACT and an empty file or an
+ * empty or oversize image MOTECH_ERR_FORMAT. A null set or a hotspot outside 0 to 1 gives
+ * MOTECH_ERR_INVALID. A failed read or decode passes its negative status through, and any other
+ * failing result reads as MOTECH_ERR_IO for a read and MOTECH_ERR_FORMAT for a decode.
  * @invariant A refused call leaves the set unchanged. A success replaces and frees the old images.
  */
 int motech_cursor_load(MoTechCursorSet *set, const MoTechPackApi *pack,
@@ -95,7 +97,7 @@ int motech_cursor_load(MoTechCursorSet *set, const MoTechPackApi *pack,
  * Reloads the cursor when the pack changed.
  * @behavior Does nothing when the set is loaded from the same generation and sets `reloaded` to
  * false. Otherwise it loads again with the stored hotspot and sets `reloaded` to true. An empty
- * set gives MOTECH_ERR_INVALID.
+ * or null set or a null `reloaded` gives MOTECH_ERR_INVALID.
  * @invariant A refused reload keeps the old images and the old generation.
  */
 int motech_cursor_reload_if(MoTechCursorSet *set, const MoTechPackApi *pack,
@@ -129,8 +131,9 @@ MoTechCursorKind motech_cursor_decide(bool pointer_present, bool hovering, bool 
  * Fills the quad of the cursor.
  * @behavior Writes a white textured quad of the chosen image at `scale` times its size, moved so
  * the hotspot sits on the pointer position.
- * @invariant Returns MOTECH_ERR_INVALID for an empty set, a hidden kind, a scale below 1 or a
- * position that is not finite, and leaves the quad unchanged. The quad borrows the set image.
+ * @invariant Returns MOTECH_ERR_INVALID for a null argument, an empty set, a hidden or unknown
+ * kind, a scale outside 1 to MOTECH_CURSOR_MAX_SCALE or a position that is not finite, and leaves
+ * the quad unchanged. The quad borrows the set image.
  */
 int motech_cursor_quad(const MoTechCursorSet *set, MoTechCursorKind kind,
                        const MoTechCursorPlace *place, MoTechQuad *out);

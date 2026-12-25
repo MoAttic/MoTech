@@ -151,7 +151,8 @@ int motech_pointer_state_init(MoTechPointerState *state);
  * as a position in the target. The fitted rectangle origin maps to 0 and its far edge to the target
  * size. A point within float rounding of the fitted edge counts as on it and is clamped to it.
  * @invariant Returns MOTECH_ERR_INVALID for a bad surface, a non finite point or a null out, and
- * MOTECH_ERR_NOT_FOUND for a point in the letterbox bars. Out is unchanged on any failure.
+ * MOTECH_ERR_NOT_FOUND for a point in the letterbox bars or outside the window. Out is unchanged
+ * on any failure.
  */
 int motech_pointer_map(MoTechPointerSurface surface, MoTechPointerPoint window,
                        MoTechPointerPoint *out);
@@ -172,10 +173,12 @@ int motech_pointer_hit(const MoTechPointerBox *boxes, size_t count, MoTechPointe
  * @behavior A move hovers the box under the pointer, or sets the level while a slider is dragged.
  * A press on a slider track sets the level and starts a drag that lasts until release. A press on
  * the left half of a stepper or tab turns minus one and on the right half turns one. A button
- * activates when released on the box it was pressed on. A wheel over a box wheel turns by the
- * sign of the wheel. Back gives a back gesture. Anything else gives MOTECH_GESTURE_NONE.
+ * activates when released on the box it was pressed on. A press of another button cancels a
+ * pending press or drag. A wheel over a box gives a wheel turn by the sign of the wheel. Back
+ * gives a back gesture. Anything else gives MOTECH_GESTURE_NONE.
  * @invariant Every serial is consumed once. Returns MOTECH_ERR_INVALID for a null argument, a bad
- * event, serial 0 or a slider without a track, and MOTECH_ERR_EXISTS for a serial that is not
+ * event, serial 0, a bad box kind met while looking under the pointer or a pressed or dragged
+ * slider without a track, and MOTECH_ERR_EXISTS for a serial that is not
  * greater than the last consumed one. A dragged slider that left the list returns
  * MOTECH_ERR_NOT_FOUND and ends the drag. Out is unchanged on a refusal, and MOTECH_ERR_INVALID
  * also leaves the state unchanged.

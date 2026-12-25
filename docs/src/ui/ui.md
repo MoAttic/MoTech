@@ -26,7 +26,7 @@ UI math: 9 slice, safe zone, anchors and refresh rate independent transitions. A
 - `motech_ui_approach`: Moves current toward target at the rate over dt.
 - `motech_ui_smooth`: Moves current toward target at the rate over dt in the smoothed variant.
 - `motech_ui_transition_start`: Sets the endpoints and the duration and resets the elapsed time.
-- `motech_ui_transition_advance`: Adds dt to the elapsed time.
+- `motech_ui_transition_advance`: Adds dt to the elapsed time, up to the duration.
 - `motech_ui_transition_value`: Returns the value between from and to for the elapsed time.
 - `motech_ui_transition_done`: Returns true when the elapsed time has reached the duration.
 

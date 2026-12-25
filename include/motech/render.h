@@ -39,7 +39,7 @@ typedef struct MoTechImage {
 /**
  * Target pixels. Zero width or height selects the whole target.
  * @behavior Holds the clip rectangle of the target in pixels.
- * @invariant A zero width or height selects the whole target.
+ * @invariant A zero width or height selects the whole target. A negative one is refused.
  */
 typedef struct MoTechViewport {
     int32_t x, y, width, height;
@@ -50,7 +50,7 @@ typedef struct MoTechViewport {
  * ((wx - x) * zoom, (wy - y) * zoom). The default camera {0, 0, 1} makes world
  * units equal to viewport pixels.
  * @behavior Maps world units to viewport pixels by an offset and a zoom.
- * @invariant The zoom is greater than 0.
+ * @invariant The zoom is greater than 0 and every member is finite.
  */
 typedef struct MoTechCamera {
     float x, y;
@@ -60,11 +60,11 @@ typedef struct MoTechCamera {
 /**
  * An axis aligned quad in world units. A nullptr image fills with `color`.
  * @behavior Describes one rectangle to draw, textured or filled.
- * @invariant A zero source width or height selects all of the image.
+ * @invariant A source width or height that is not above 0 selects all of the image.
  */
 typedef struct MoTechQuad {
     MoTechRect dst;
-    MoTechRect src; /* pixels of the image, zero width or height selects all of it */
+    MoTechRect src; /* pixels of the image, an empty size selects all of it */
     const MoTechImage *image;
     MoTechColor color; /* multiplied with the image, or the fill without an image */
 } MoTechQuad;
@@ -109,7 +109,7 @@ typedef struct MoTechMesh {
 } MoTechMesh;
 
 /**
- * Renderer plugin contract. Every callback is mandatory. Draw calls and the
+ * Renderer plugin contract. Every callback but reload is mandatory. Draw calls and the
  * state setters are valid between begin_frame and end_frame only and return
  * MOTECH_ERR_INVALID outside a frame. begin_frame resets the viewport to the
  * whole target and the camera to {0, 0, 1}.
@@ -127,9 +127,10 @@ typedef struct MoTechRendererApi {
     int (*draw_mesh)(void *self, const MoTechMesh *mesh);
     int (*end_frame)(void *self);
     /*
-     * Copies the last finished frame as RGBA8, top row first. Always reports the
-     * size. Returns MOTECH_ERR_FULL when `capacity` is too small or `out` is
-     * nullptr, so a caller can ask for the size first.
+     * Copies the last finished frame as RGBA8, top row first. Returns
+     * MOTECH_ERR_INVALID without a finished frame or inside a frame. Otherwise it
+     * reports the size, and returns MOTECH_ERR_FULL when `capacity` is too small
+     * or `out` is nullptr, so a caller can ask for the size first.
      */
     int (*readback_rgba)(void *self, uint8_t *out, size_t capacity, uint32_t *width,
                          uint32_t *height);
@@ -143,7 +144,8 @@ typedef struct MoTechRendererApi {
 
 /**
  * Checks a table.
- * @behavior Returns true when every callback of the table is set.
+ * @behavior Returns true when every mandatory callback of the table is set, false for a null
+ * table.
  * @invariant The table is not changed.
  */
 bool motech_renderer_api_complete(const MoTechRendererApi *api);
@@ -163,8 +165,12 @@ int motech_renderer_reload(const MoTechRendererApi *api);
  *
  * Pixel centers decide coverage. Blending is source over with straight alpha:
  * out = (src * a + dst * (255 - a) + 127) / 255 per color channel.
- * @behavior Renders frames on the CPU with integer math.
- * @invariant Every compiler and machine gives the same pixels.
+ * @behavior Renders frames on the CPU with integer math. A quad of empty size draws nothing.
+ * @invariant Every compiler and machine gives the same pixels. A frame side of 0 or above
+ * MOTECH_RENDER_MAX_DIMENSION is refused. A draw with a bad image, a value that is not finite or
+ * a position beyond the float range returns MOTECH_ERR_INVALID and draws nothing. So does a mesh
+ * whose index count is not a multiple of 3, has an index out of range or puts a vertex more than
+ * 2097152 pixels from the origin.
  */
 typedef struct MoTechSoftRenderer MoTechSoftRenderer;
 

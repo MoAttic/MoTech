@@ -23,9 +23,9 @@ Generic previous/current interpolation primitives driven only by the engine alph
 - `motech_interp_vec2`: Blends x and y like motech_interp_scalar.
 - `motech_interp_wrap_angle`: Writes the angle in radians wrapped into the range from minus pi up to pi.
 - `motech_interp_angle`: Writes the blended angle in radians, wrapped into the range from minus pi up to pi.
-- `motech_interp_quat`: Writes the normalized blend of two unit rotations. At the turn of one tick it differs from an even turn by less than a pixel can show.
+- `motech_interp_quat`: Writes the normalized blend of two unit rotations. At the turn of one tick it differs from an even turn by less than a pixel can show. Two rotations exactly half a turn apart are accepted: both ways are equally short and the sign of their dot product picks one.
 - `motech_interp_pose`: Blends the position in a straight line and the rotation like motech_interp_quat.
-- `motech_interp_transform`: Blends position and scale linearly and the yaw along the shortest arc.
+- `motech_interp_transform`: Blends position and scale linearly and the yaw along the shortest arc. The yaw is written wrapped like motech_interp_angle.
 - `motech_interp_progress`: Writes how far value lies from start toward end, so a bar or a timeline can use it.
 - `motech_interp_progress2`: Writes the fraction of each axis like motech_interp_progress.
 - `motech_interp_cadence_due`: Writes how many authored frames at authored_hz have come due after ticks steps of fixed_hz, beyond the last_frame the caller already showed. The caller stores the total (last_frame plus the written count) as its next last_frame, so no state lives here. A fixed rate above the authored rate yields 0 or 1 per tick and a lower one yields several.
