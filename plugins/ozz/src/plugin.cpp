@@ -204,8 +204,26 @@ int skeleton_destroy(void *self, MoTechSkeletonId id) {
     return MOTECH_OK;
 }
 
+/** Adds a key. The builder keeps a key time as a share of the length, and a sample between two keys
+ * of one share divides by 0, so the later of them replaces the earlier one. */
+template <class List, class Value>
+void add_key(List &list, float seconds, float length, const Value &value) {
+    const float per_second = 1.0f / length;
+    const float share = seconds * per_second;
+    float time = seconds;
+    if (share == 0.0f) {
+        time = 0.0f; /* the builder adds its own key at 0 unless this one is there */
+    } else if (share == length * per_second) {
+        time = length; /* and its own key at the end */
+    }
+    if (!list.empty() && list.back().time * per_second == time * per_second) {
+        list.pop_back();
+    }
+    list.push_back({time, value});
+}
+
 /** Copies the keys of one joint. A list without keys holds the rest value from the start. */
-void copy_track(const MoTechClipTrack &from, const MoTechTransform &rest,
+void copy_track(const MoTechClipTrack &from, const MoTechTransform &rest, float length,
                 anim::offline::RawAnimation::JointTrack &to) {
     const MoTechVec3Key still = {0.0f, rest.position};
     const MoTechQuatKey straight = {0.0f, rest.rotation};
@@ -214,13 +232,14 @@ void copy_track(const MoTechClipTrack &from, const MoTechTransform &rest,
         return count > 0 ? std::span(list, count) : std::span(&fallback, 1);
     };
     for (const MoTechVec3Key &k : keys(from.positions, from.position_count, still)) {
-        to.translations.push_back({k.seconds, {k.value.x, k.value.y, k.value.z}});
+        add_key(to.translations, k.seconds, length, math::Float3(k.value.x, k.value.y, k.value.z));
     }
     for (const MoTechQuatKey &k : keys(from.rotations, from.rotation_count, straight)) {
-        to.rotations.push_back({k.seconds, {k.value.x, k.value.y, k.value.z, k.value.w}});
+        add_key(to.rotations, k.seconds, length,
+                math::Quaternion(k.value.x, k.value.y, k.value.z, k.value.w));
     }
     for (const MoTechVec3Key &k : keys(from.scales, from.scale_count, whole)) {
-        to.scales.push_back({k.seconds, {k.value.x, k.value.y, k.value.z}});
+        add_key(to.scales, k.seconds, length, math::Float3(k.value.x, k.value.y, k.value.z));
     }
 }
 
@@ -256,7 +275,8 @@ int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out) {
     raw.duration = desc->seconds;
     raw.tracks.resize(desc->track_count);
     for (size_t i = 0; i < desc->track_count; i++) {
-        copy_track(desc->tracks[i], skeleton->rest[i], raw.tracks[skeleton->place[i]]);
+        copy_track(desc->tracks[i], skeleton->rest[i], desc->seconds,
+                   raw.tracks[skeleton->place[i]]);
     }
     if (!storable(raw)) {
         return MOTECH_ERR_INVALID;
@@ -269,8 +289,8 @@ int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out) {
     clip->skeleton = desc->skeleton;
     clip->seconds = desc->seconds;
     clip->cursor.Resize(skeleton->engine->num_joints());
-    skeleton->clips++;
     plugin->clips.push_back(std::move(clip));
+    skeleton->clips++; /* only once the clip is kept */
     *out = static_cast<MoTechClipId>(plugin->clips.size());
     return MOTECH_OK;
 }
@@ -301,7 +321,8 @@ int sample(void *self, MoTechClipId id, float seconds, MoTechTransform *pose, si
     anim::SamplingJob job;
     job.animation = clip->engine.get();
     job.context = &clip->cursor;
-    job.ratio = seconds / clip->seconds;
+    /* the builder puts the last key at this share, which may round below 1 */
+    job.ratio = std::min(seconds / clip->seconds, clip->seconds * (1.0f / clip->seconds));
     job.output = ozz::make_span(local);
     if (!job.Run() || !unpack(skeleton, local, pose)) {
         return MOTECH_ERR_INVALID;
@@ -534,6 +555,16 @@ int aim_ik(void *self, MoTechSkeletonId id, const MoTechAimIk *ik, MoTechTransfo
     return reached ? 1 : 0;
 }
 
+/** A callback of the table. No exception may cross into C, so a lack of memory becomes a status.
+ * The library allocates with malloc and reports nothing, so this covers the plugin only. */
+template <auto call, class... Args> int guarded(Args... args) noexcept {
+    try {
+        return call(args...);
+    } catch (const std::bad_alloc &) {
+        return MOTECH_ERR_NOMEM;
+    }
+}
+
 } // namespace
 
 int motech_ozz_create(MoTechOzz **out) {
@@ -548,15 +579,15 @@ int motech_ozz_create(MoTechOzz **out) {
     api.table = MOTECH_TABLE_HEADER(MoTechAnimationApi);
     api.self = plugin;
     api.capabilities = MOTECH_ANIMATION_CAP_EQUAL_BITS | MOTECH_ANIMATION_CAP_IK;
-    api.skeleton_create = skeleton_create;
-    api.skeleton_destroy = skeleton_destroy;
-    api.clip_create = clip_create;
+    api.skeleton_create = guarded<skeleton_create>;
+    api.skeleton_destroy = skeleton_destroy; /* the destroys allocate nothing */
+    api.clip_create = guarded<clip_create>;
     api.clip_destroy = clip_destroy;
-    api.sample = sample;
-    api.blend = blend;
-    api.model_matrices = model_matrices;
-    api.two_bone_ik = two_bone_ik;
-    api.aim_ik = aim_ik;
+    api.sample = guarded<sample>;
+    api.blend = guarded<blend>;
+    api.model_matrices = guarded<model_matrices>;
+    api.two_bone_ik = guarded<two_bone_ik>;
+    api.aim_ik = guarded<aim_ik>;
     *out = plugin;
     return MOTECH_OK;
 }

@@ -318,6 +318,180 @@ static void test_length(const MoTechAnimationApi *api) {
     CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_ERR_NOT_FOUND);
 }
 
+/* The x of the root at the end of a clip with two keys on the root. */
+static float end_of(const MoTechAnimationApi *api, float length, MoTechVec3Key first,
+                    MoTechVec3Key last) {
+    MoTechSkeletonId chain = make_chain(api);
+    const MoTechVec3Key moves[] = {first, last};
+    const MoTechClipTrack tracks[CHAIN] = {{.positions = moves, .position_count = 2}};
+    const MoTechClipDesc desc = {chain, length, tracks, CHAIN};
+    MoTechClipId clip = 0;
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_OK);
+    MoTechTransform pose[CHAIN] = {0};
+    CHECK(api->sample(api->self, clip, length, pose, CHAIN) == MOTECH_OK);
+    CHECK(api->clip_destroy(api->self, clip) == MOTECH_OK);
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+    return pose[0].position.x;
+}
+
+/* Key times that the builder rounds to one share of the length, or to a share just below the end,
+ * still play their last value at the end. */
+static void test_end_keys(const MoTechAnimationApi *api) {
+    static const float lengths[] = {0.48f, 0.96f, 1.73f, 984.0f};
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        const float length = lengths[i];
+        const float near = nextafterf(length, 0.0f);
+        const float appended =
+            end_of(api, length, (MoTechVec3Key){0, {0, 0, 0}}, (MoTechVec3Key){near, {2, 0, 0}});
+        CHECK(fabsf(appended - 2.0f) < 0.01f);
+        const float both = end_of(api, length, (MoTechVec3Key){near, {0, 0, 0}},
+                                  (MoTechVec3Key){length, {10, 0, 0}});
+        CHECK(fabsf(both - 10.0f) < 0.01f);
+    }
+}
+
+#if defined(__linux__) && defined(__LP64__)
+
+/* The new and delete of the C++ runtime, replaced so that a chosen allocation of the plugin finds
+ * no memory. The library behind the plugin allocates with malloc and is not touched. */
+void *test_new(size_t size) __asm__("_Znwm");
+void *test_new_quiet(size_t size, const void *tag) __asm__("_ZnwmRKSt9nothrow_t");
+void test_delete(void *block) __asm__("_ZdlPv");
+void test_delete_sized(void *block, size_t size) __asm__("_ZdlPvm");
+void test_delete_quiet(void *block, const void *tag) __asm__("_ZdlPvRKSt9nothrow_t");
+[[noreturn]] void test_throw_bad_alloc(void) __asm__("_ZSt17__throw_bad_allocv");
+
+static size_t g_allocations_left = SIZE_MAX; /* SIZE_MAX lets every allocation pass */
+static bool g_allocation_failed;
+
+static bool allocation_fails(void) {
+    if (g_allocations_left == SIZE_MAX) {
+        return false;
+    }
+    if (g_allocations_left > 0) {
+        g_allocations_left--;
+        return false;
+    }
+    g_allocations_left = SIZE_MAX;
+    g_allocation_failed = true;
+    return true;
+}
+
+void *test_new(size_t size) {
+    void *block = allocation_fails() ? nullptr : malloc(size > 0 ? size : 1);
+    if (block == nullptr) {
+        test_throw_bad_alloc();
+    }
+    return block;
+}
+
+void *test_new_quiet(size_t size, const void *tag) {
+    (void)tag;
+    return allocation_fails() ? nullptr : malloc(size > 0 ? size : 1);
+}
+
+void test_delete(void *block) {
+    free(block);
+}
+
+void test_delete_sized(void *block, size_t size) {
+    (void)size;
+    free(block);
+}
+
+void test_delete_quiet(void *block, const void *tag) {
+    (void)tag;
+    free(block);
+}
+
+/* Runs a call again and again, and fails one allocation further in every time. */
+#define WITHOUT_MEMORY(call, after_success, after_refusal)                                         \
+    do {                                                                                           \
+        int refusals = 0;                                                                          \
+        for (size_t nth = 0;; nth++) {                                                             \
+            g_allocation_failed = false;                                                           \
+            g_allocations_left = nth;                                                              \
+            const int rc = (call);                                                                 \
+            g_allocations_left = SIZE_MAX;                                                         \
+            CHECK(rc >= 0 || rc == MOTECH_ERR_NOMEM);                                              \
+            if (rc >= 0) {                                                                         \
+                after_success;                                                                     \
+            } else {                                                                               \
+                refusals++;                                                                        \
+                after_refusal;                                                                     \
+            }                                                                                      \
+            if (!g_allocation_failed) {                                                            \
+                break;                                                                             \
+            }                                                                                      \
+        }                                                                                          \
+        CHECK(refusals > 0);                                                                       \
+    } while (0)
+
+/* True when no number differs. */
+static bool same_pose(const MoTechTransform a[CHAIN], const MoTechTransform b[CHAIN]) {
+    bool same = same_turns(a, b);
+    for (size_t i = 0; i < CHAIN; i++) {
+        same = same && a[i].position.x == b[i].position.x && a[i].position.y == b[i].position.y &&
+               a[i].position.z == b[i].position.z && a[i].scale.x == b[i].scale.x &&
+               a[i].scale.y == b[i].scale.y && a[i].scale.z == b[i].scale.z;
+    }
+    return same;
+}
+
+/* A callback without memory says so, writes nothing and leaves the plugin usable. */
+static void test_no_memory(const MoTechAnimationApi *api) {
+    MoTechOzz *other = nullptr;
+    WITHOUT_MEMORY(motech_ozz_create(&other), motech_ozz_destroy(other), (void)0);
+
+    const MoTechSkeletonJoint joints[CHAIN] = {{"root", -1, {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}}},
+                                               {"knee", 0, {{0, 1, 0}, {0, 0, 0, 1}, {1, 1, 1}}},
+                                               {"foot", 1, {{0, 1, 0}, {0, 0, 0, 1}, {1, 1, 1}}}};
+    const MoTechSkeletonDesc body = {joints, CHAIN};
+    MoTechSkeletonId chain = 0;
+    WITHOUT_MEMORY(api->skeleton_create(api->self, &body, &chain),
+                   CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK), (void)0);
+    chain = make_chain(api);
+
+    const MoTechClipTrack tracks[CHAIN] = {0};
+    const MoTechClipDesc desc = {chain, 1.0f, tracks, CHAIN};
+    MoTechClipId clip = 0;
+    WITHOUT_MEMORY(api->clip_create(api->self, &desc, &clip),
+                   CHECK(api->clip_destroy(api->self, clip) == MOTECH_OK), (void)0);
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_OK);
+
+    MoTechTransform pose[CHAIN];
+    MoTechTransform out[CHAIN];
+    MoTechTransform kept[CHAIN];
+    rest_chain(pose);
+    rest_chain(out);
+    out[0].position.x = 77.0f;
+    memcpy(kept, out, sizeof(kept));
+    WITHOUT_MEMORY(api->sample(api->self, clip, 0.5f, out, CHAIN), memcpy(out, kept, sizeof(out)),
+                   CHECK(same_pose(out, kept)));
+    const float weights[CHAIN] = {1.0f, 0.5f, 0.0f};
+    const MoTechBlendLayer layers[] = {{pose, weights, 1.0f, 0}, {pose, weights, 1.0f, 1}};
+    WITHOUT_MEMORY(api->blend(api->self, chain, layers, 2, out, CHAIN),
+                   memcpy(out, kept, sizeof(out)), CHECK(same_pose(out, kept)));
+    float matrices[CHAIN][MOTECH_MATRIX_FLOATS] = {0};
+    WITHOUT_MEMORY(api->model_matrices(api->self, chain, pose, matrices, CHAIN),
+                   memset(matrices, 0, sizeof(matrices)), CHECK(matrices[0][0] == 0.0f));
+    const MoTechTwoBoneIk ik = {0, 1, 2, {1, 1, 0}, {0, 0, 1}, {0, 0, 1}, 1.0f, 1.0f};
+    WITHOUT_MEMORY(api->two_bone_ik(api->self, chain, &ik, pose, CHAIN), rest_chain(pose), (void)0);
+    const MoTechAimIk aim = {2, {1, 1, 0}, {0, 1, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 0}, 1.0f};
+    WITHOUT_MEMORY(api->aim_ik(api->self, chain, &aim, pose, CHAIN), rest_chain(pose), (void)0);
+
+    CHECK(api->clip_destroy(api->self, clip) == MOTECH_OK);
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+}
+
+#else
+
+static void test_no_memory(const MoTechAnimationApi *api) {
+    (void)api;
+}
+
+#endif
+
 int main(void) {
     MoTechOzz *plugin = nullptr;
     CHECK(motech_ozz_create(nullptr) == MOTECH_ERR_INVALID);
@@ -340,6 +514,8 @@ int main(void) {
     test_key_range(api, 37);
     test_key_range(api, 984);
     test_length(api);
+    test_end_keys(api);
+    test_no_memory(api); /* last, since an escaped exception stops the program */
     motech_ozz_destroy(plugin);
     (void)printf("test_ozz: %d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;
