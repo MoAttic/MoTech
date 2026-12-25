@@ -188,7 +188,8 @@ static void test_exact_totals(void) {
                       "\"CpuNanoseconds\":600000}\n");
     CHECK_ONCE(lines, "{\"Kind\":\"Frame\",\"Product\":\"test\",\"Frame\":1,"
                       "\"StartedNanoseconds\":900000,\"DurationNanoseconds\":900000,"
-                      "\"WorkNanoseconds\":700000,\"WaitNanoseconds\":200000,"
+                      "\"WorkNanoseconds\":700000,\"CpuNanoseconds\":600000,"
+                      "\"WaitNanoseconds\":200000,"
                       "\"OverheadNanoseconds\":0,\"GpuNanoseconds\":40000,\"OverBudget\":false,"
                       "\"Allocations\":3,\"AllocatedBytes\":1524,\"Draws\":3,\"Vertices\":36,");
     CHECK_ONCE(lines,
@@ -283,6 +284,32 @@ static void test_budget(void) {
     CHECK_ONCE(lines, "\"WorkNanoseconds\":1000001,");
     CHECK_ONCE(lines, "\"OverBudget\":true");
     free(lines);
+}
+
+/** A clock on which the system stops the thread at every look. */
+static uint64_t stopped_wall(void) {
+    return g_wall += 5000;
+}
+
+/** The CPU time never turns negative when the system stops the thread inside the plugin. */
+static void test_stopped_thread(void) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    const MoTechProfilerApi *api = motech_profiler_api(run);
+    mp_set_clocks(stopped_wall, test_cpu);
+    api->zone_begin(api->self, &TICK);
+    api->zone_begin(api->self, &STEP);
+    api->zone_end(api->self, &STEP);
+    pass(0, 70);
+    api->zone_end(api->self, &TICK);
+    mp_set_clocks(test_wall, test_cpu);
+    CHECK(motech_profiler_close(run) == MOTECH_OK);
+    char *metrics = read_file(folder, "metrics.txt");
+    CHECK_ONCE(metrics, "motech_zone_cpu_seconds_total{zone=\"Tick Run\",owner=\"game\","
+                        "site=\"a.c:1\"} 0.000000070\n");
+    free(metrics);
 }
 
 static int many_zones(void *table) {
@@ -384,6 +411,28 @@ static void timed_outer(void) {
     g_wall += 5;
 }
 
+/** A function that still runs when the profile ends, as the loop of a thread does. */
+static int timed_to_the_end(MoTechProfiler *run) {
+    void (*volatile inner)(void) = timed_inner;
+    g_wall += 40;
+    inner();
+    return motech_profiler_close(run);
+}
+
+static void test_running_function(const char *map) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    config.function_map = map;
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    int (*volatile last)(MoTechProfiler *) = timed_to_the_end;
+    CHECK(last(run) == MOTECH_OK);
+    char *lines = read_file(folder, "spans.jsonl");
+    CHECK_ONCE(lines, "\"Function\":\"timed_to_the_end\",\"Calls\":1,\"SelfNanoseconds\":40,"
+                      "\"DurationNanoseconds\":70,");
+    free(lines);
+}
+
 static void test_functions(const char *map) {
     char folder[2048];
     MoTechProfiler *run = nullptr;
@@ -419,6 +468,7 @@ int main(int argc, char **argv) {
     test_exact_totals();
     test_stacks();
     test_budget();
+    test_stopped_thread();
     test_threads();
     test_lost();
 #if MOTECH_PROFILE
@@ -426,6 +476,7 @@ int main(int argc, char **argv) {
 #endif
 #if MOTECH_PROFILER_XRAY
     test_functions(argv[2]);
+    test_running_function(argv[2]);
 #endif
     if (g_failures != 0) {
         (void)fprintf(stderr, "%d check(s) failed\n", g_failures);

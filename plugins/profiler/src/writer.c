@@ -111,13 +111,15 @@ static uint64_t frame_work(const MpFrame *f) {
 static void write_frame(const MpFrame *f) {
     FILE *out = g_writer.files[SPANS_FILE];
     begin_line(out, "Frame");
-    (void)fprintf(
-        out,
-        ",\"Frame\":%" PRIu64 ",\"StartedNanoseconds\":%" PRIu64 ",\"DurationNanoseconds\":%" PRIu64
-        ",\"WorkNanoseconds\":%" PRIu64 ",\"WaitNanoseconds\":%" PRIu64
-        ",\"OverheadNanoseconds\":%" PRIu64 ",\"GpuNanoseconds\":%" PRIu64 ",\"OverBudget\":%s",
-        f->frame, f->start_ns - g_writer.started_ns, f->wall_ns, frame_work(f), f->wait_ns,
-        f->overhead_ns, f->gpu_ns, frame_work(f) > g_writer.budget_ns ? "true" : "false");
+    (void)fprintf(out,
+                  ",\"Frame\":%" PRIu64 ",\"StartedNanoseconds\":%" PRIu64
+                  ",\"DurationNanoseconds\":%" PRIu64 ",\"WorkNanoseconds\":%" PRIu64
+                  ",\"CpuNanoseconds\":%" PRIu64 ",\"WaitNanoseconds\":%" PRIu64
+                  ",\"OverheadNanoseconds\":%" PRIu64 ",\"GpuNanoseconds\":%" PRIu64
+                  ",\"OverBudget\":%s",
+                  f->frame, f->start_ns - g_writer.started_ns, f->wall_ns, frame_work(f), f->cpu_ns,
+                  f->wait_ns, f->overhead_ns, f->gpu_ns,
+                  frame_work(f) > g_writer.budget_ns ? "true" : "false");
     (void)fprintf(out,
                   ",\"Allocations\":%" PRIu64 ",\"AllocatedBytes\":%" PRIu64 ",\"Draws\":%" PRIu64
                   ",\"Vertices\":%" PRIu64 ",\"Passes\":%" PRIu64 ",\"PipelineChanges\":%" PRIu64

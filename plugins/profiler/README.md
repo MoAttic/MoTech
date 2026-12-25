@@ -22,7 +22,7 @@ Mark own work with the macros of `motech/profiler.h`. A game never includes the 
 - `metrics.txt`: OpenMetrics text with zone histograms, heap and arena bytes by owner and render counters.
 - `trace.json`: a Chrome trace of the frames that the configuration names.
 
-The time that the plugin takes itself is taken out of every zone and function. Each frame line names it.
+The time that the plugin takes itself is taken out of the wall time of every zone and function. Each frame line names it. The CPU time keeps it. A frame whose wall time is far above its CPU time waited, or the system stopped it.
 
 ## Function times
 

@@ -38,6 +38,7 @@ typedef struct Slot {
     bool fresh;
     Stack *own, *current;
     uint64_t wait_ns, overhead_ns;
+    uint64_t frame_cpu_ns; /* the CPU clock of the thread when its frame began */
 } Slot;
 
 /** The plugin. The configuration is all that a caller could see. */
@@ -197,6 +198,7 @@ static void reset_slot(Slot *slot) {
     slot->current = own;
     slot->wait_ns = 0;
     slot->overhead_ns = 0;
+    slot->frame_cpu_ns = mp_thread_cpu_ns();
     slot->fresh = false;
 }
 
@@ -237,11 +239,13 @@ static uint32_t thread_number(void) {
 
 /* Zones and functions. */
 
-/** Takes the work of the plugin since `begun` out of every open zone and function. */
+/**
+ * Takes the work of the plugin since `begun` out of every open zone and function. The CPU time
+ * keeps it, since the host may stop the thread in between and the wall clock then tells too much.
+ */
 static void finish(Stack *stack, uint64_t begun) {
     uint64_t spent = mp_now_ns() - begun;
     stack->skipped_wall_ns += spent;
-    stack->skipped_cpu_ns += spent;
     t_slot->overhead_ns += spent;
 }
 
@@ -391,15 +395,15 @@ void mp_function_begin(int32_t function) {
     mp_leave();
 }
 
-/** Closes the function at a place. */
-static void close_function(Stack *stack, uint32_t at, uint64_t now) {
+/** Closes the function at a place and books it to a thread. */
+static void close_function(Stack *stack, uint32_t at, uint64_t now, uint32_t thread) {
     const Open open = stack->open[at];
     uint64_t wall_ns = now - stack->skipped_wall_ns - open.wall_ns;
     pop_to(stack, at);
     if (stack->depth > 0) {
         stack->open[stack->depth - 1].inner_functions_ns += wall_ns;
     }
-    MpFunction *row = mp_xray_row(thread_number(), open.function);
+    MpFunction *row = mp_xray_row(thread, open.function);
     if (row) {
         row->calls++;
         row->wall_ns += wall_ns;
@@ -422,11 +426,31 @@ void mp_function_end(int32_t function) {
             depth--;
         }
         if (depth > 0) { /* a function that ran before the patch has no beginning here */
-            close_function(stack, depth - 1, now);
+            close_function(stack, depth - 1, now, thread_number());
         }
     }
     finish(stack, now);
     mp_leave();
+}
+
+/** Books the functions that still run at the end, such as the loop of a thread. */
+static void close_running(void) {
+    uint64_t now = mp_now_ns();
+    for (uint32_t i = 0; i < g_threads + MP_STACKS; i++) {
+        Stack *stack = &g_stacks[i];
+        while (stack->depth > 0) {
+            const Open top = stack->open[stack->depth - 1];
+            if (top.function != A_ZONE) {
+                close_function(stack, stack->depth - 1, stack->away ? stack->left_wall_ns : now,
+                               i < g_threads ? i : 0);
+                continue;
+            }
+            pop_to(stack, stack->depth - 1);
+            if (stack->depth > 0) {
+                stack->open[stack->depth - 1].inner_functions_ns += top.inner_functions_ns;
+            }
+        }
+    }
 }
 
 /* Stacks. */
@@ -524,6 +548,7 @@ static void on_frame_end([[maybe_unused]] void *self) {
         return;
     }
     uint64_t now = mp_now_ns();
+    uint64_t cpu = mp_thread_cpu_ns();
     MpFrame total = {.frame = mp_frame_count(),
                      .start_ns = now,
                      .gpu_ns = atomic_load(&g_gpu_ns),
@@ -532,6 +557,7 @@ static void on_frame_end([[maybe_unused]] void *self) {
     MpFrame frame = {.frame = total.frame,
                      .start_ns = g_last.start_ns,
                      .wall_ns = now - g_last.start_ns,
+                     .cpu_ns = cpu - t_slot->frame_cpu_ns,
                      .wait_ns = t_slot->wait_ns,
                      .overhead_ns = t_slot->overhead_ns,
                      .gpu_ns = total.gpu_ns - g_last.gpu_ns,
@@ -544,6 +570,7 @@ static void on_frame_end([[maybe_unused]] void *self) {
     g_last = total;
     t_slot->wait_ns = 0;
     t_slot->overhead_ns = 0;
+    t_slot->frame_cpu_ns = cpu;
     atomic_fetch_add(&g_frame, 1);
     mp_writer_frame(&frame);
     finish(t_slot->current, now);
@@ -684,6 +711,7 @@ int motech_profiler_close(MoTechProfiler *profiler) {
             thrd_yield();
         }
     }
+    close_running();
     mp_writer_stop();
     mp_xray_free();
     mp_heap_free();

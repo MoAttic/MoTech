@@ -38,7 +38,7 @@ typedef struct MpRing {
 
 /** One closed frame. */
 typedef struct MpFrame {
-    uint64_t frame, start_ns, wall_ns, wait_ns, overhead_ns, gpu_ns;
+    uint64_t frame, start_ns, wall_ns, cpu_ns, wait_ns, overhead_ns, gpu_ns;
     uint64_t allocations, allocated_bytes;
     uint64_t counters[MOTECH_PROFILE_COUNTER_COUNT];
 } MpFrame;
