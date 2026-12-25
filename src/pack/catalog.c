@@ -6,6 +6,7 @@
 
 constexpr uint32_t PPM_SCALE = 1000000u;
 constexpr unsigned WORD_BITS = 32;
+constexpr unsigned BYTE_BITS = 8;
 constexpr size_t PNG_DEPTH_OFFSET = 24;
 constexpr size_t PNG_COLOR_OFFSET = 25;
 constexpr size_t PNG_HEADER_MIN = 33;
@@ -248,12 +249,16 @@ typedef struct Probe {
 
 /** Reads a big endian 32 bit value. */
 static uint32_t read_be32(const unsigned char *p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+    uint32_t value = 0;
+    for (size_t i = 0; i < sizeof(value); i++) {
+        value = (value << BYTE_BITS) | (uint32_t)p[i];
+    }
+    return value;
 }
 
 /** Reads a little endian 16 bit value. */
 static unsigned read_le16(const unsigned char *p) {
-    return (unsigned)p[0] | ((unsigned)p[1] << 8);
+    return (unsigned)p[0] | ((unsigned)p[1] << BYTE_BITS);
 }
 
 /** Records a failed probe with its reason and detail text. */

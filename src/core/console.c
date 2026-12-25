@@ -11,6 +11,11 @@
 constexpr int MAX_ARGS = 32;
 constexpr int MAX_EXEC_DEPTH = 8;
 constexpr size_t REFUSAL_BYTES = 512;
+constexpr size_t REPLY_BYTES = 512;
+constexpr size_t COUNT_BYTES = 64;
+constexpr size_t NUMBER_BYTES = 16; /* the number before a history line */
+constexpr size_t COMMANDS_FIRST_CAP = 16;
+constexpr int SET_ARGS = 3; /* the command, the cvar name and the value */
 /* A UTF-8 continuation byte has 10 in its top two bits, and every byte of 0x80 up is not ASCII. */
 constexpr unsigned UTF8_TOP_BITS = 0xC0u;
 constexpr unsigned UTF8_CONTINUATION_BITS = 0x80u;
@@ -64,7 +69,7 @@ static Command *find_command(const MoTechConsole *c, const char *name) {
 
 static void cmd_echo(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     (void)user;
-    char line[512];
+    char line[REPLY_BYTES];
     size_t n = 0;
     line[0] = 0;
     for (int i = 1; i < argc; i++) {
@@ -79,7 +84,7 @@ static void cmd_echo(MoTechConsole *con, void *user, int argc, const char *const
 
 static void cmd_set(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     (void)user;
-    if (argc != 3) {
+    if (argc != SET_ARGS) {
         motech_console_print(con, "usage: set <name> <value>");
         return;
     }
@@ -198,7 +203,7 @@ int motech_console_register(MoTechConsole *c, const char *name, MoTechCmdFn fn, 
         return MOTECH_ERR_EXISTS;
     }
     if (c->count == c->cap) {
-        size_t cap = c->cap ? c->cap * 2 : 16;
+        size_t cap = c->cap ? c->cap * 2 : COMMANDS_FIRST_CAP;
         Command *items = (Command *)realloc(c->commands, cap * sizeof(Command));
         if (!items) {
             return MOTECH_ERR_NOMEM;
@@ -316,7 +321,7 @@ static int run_statement(MoTechConsole *c, Statement *words) {
         return run_command(c, cmd, words);
     }
     const MoTechCvar *cv = motech_cvar_find(c->cvars, argv[0]);
-    char text[512];
+    char text[REPLY_BYTES];
     if (cv) {
         if (argc == 1) {
             (void)snprintf(text, sizeof(text), "\"%s\" is \"%s\" (default \"%s\")", cv->name,
@@ -429,7 +434,7 @@ int motech_console_exec(MoTechConsole *c, const char *line) {
 /* Built in commands. */
 
 static void list_cvar(void *user, const MoTechCvar *cv) {
-    char text[512];
+    char text[REPLY_BYTES];
     (void)snprintf(text, sizeof(text), "%s \"%s\" (default \"%s\")%s", cv->name, cv->string,
                    cv->reset, (cv->flags & MOTECH_CVAR_READONLY) ? " readonly" : "");
     motech_console_print((MoTechConsole *)user, text);
@@ -438,7 +443,7 @@ static void list_cvar(void *user, const MoTechCvar *cv) {
 static void cmd_cvarlist(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe_unused]] int argc,
                          [[maybe_unused]] const char *const *argv) {
     motech_cvar_each(con->cvars, list_cvar, con);
-    char text[64];
+    char text[COUNT_BYTES];
     (void)snprintf(text, sizeof(text), "%zu cvars", motech_cvar_count(con->cvars));
     motech_console_print(con, text);
 }
@@ -446,11 +451,11 @@ static void cmd_cvarlist(MoTechConsole *con, [[maybe_unused]] void *user, [[mayb
 static void cmd_cmdlist(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe_unused]] int argc,
                         [[maybe_unused]] const char *const *argv) {
     for (size_t i = 0; i < con->count; i++) {
-        char text[512];
+        char text[REPLY_BYTES];
         (void)snprintf(text, sizeof(text), "%s  %s", con->commands[i].name, con->commands[i].help);
         motech_console_print(con, text);
     }
-    char text[64];
+    char text[COUNT_BYTES];
     (void)snprintf(text, sizeof(text), "%zu commands", con->count);
     motech_console_print(con, text);
 }
@@ -461,7 +466,7 @@ static void cmd_help(MoTechConsole *con, void *user, int argc, const char *const
         return;
     }
     const char *help = motech_console_help(con, argv[1]);
-    char text[512];
+    char text[REPLY_BYTES];
     if (help) {
         (void)snprintf(text, sizeof(text), "%s: %s", argv[1], help);
     } else {
@@ -477,7 +482,7 @@ static void cmd_get(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
         return;
     }
     const MoTechCvar *cv = motech_cvar_find(con->cvars, argv[1]);
-    char text[512];
+    char text[REPLY_BYTES];
     if (cv) {
         (void)snprintf(text, sizeof(text), "%s = %s", cv->name, cv->string);
     } else {
@@ -520,7 +525,7 @@ static void cmd_exec(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
     char *text = nullptr;
     int rc = con->reader(con->reader_user, argv[1], &text);
     if (rc != MOTECH_OK || !text) {
-        char msg[512];
+        char msg[REPLY_BYTES];
         (void)snprintf(msg, sizeof(msg), "exec: cannot read \"%s\": %s", argv[1],
                        motech_status_name(rc));
         motech_console_print(con, msg);
@@ -536,7 +541,7 @@ static void cmd_exec(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
 static void cmd_history(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe_unused]] int argc,
                         [[maybe_unused]] const char *const *argv) {
     for (size_t i = 0; i < con->history_count; i++) {
-        char text[MOTECH_CONSOLE_LINE_MAX + 16];
+        char text[MOTECH_CONSOLE_LINE_MAX + NUMBER_BYTES];
         (void)snprintf(text, sizeof(text), "%zu  %s", i + 1, motech_console_history_line(con, i));
         motech_console_print(con, text);
     }

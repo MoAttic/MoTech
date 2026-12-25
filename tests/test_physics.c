@@ -409,6 +409,42 @@ static void test_weird_ray_lengths(void) {
     api->world_destroy(w);
 }
 
+/* Huge steps clamp to the entry speed instead of stopping, and a pose that is not finite is
+ * refused without writing, at odd rates. */
+static void test_hostile_velocities(void) {
+    static const uint32_t rates[] = {37, 984};
+    static const float spoiled[] = {NAN, INFINITY, -INFINITY};
+    /* a finite velocity whose square overflows, and a step that overflows by itself */
+    static const float far_apart[] = {1.0e20f, 3.0e38f};
+    const double axis = (double)MOTECH_RAGDOLL_ENTRY_SPEED * 0.57735027; /* 1 / sqrt(3) */
+    for (size_t r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+        MoTechRagdollJoint joints[] = {bone("hips", -1, sphere(0, 0, 0, 1, 1))};
+        MoTechPose from = {{0, 0, 0}, {0, 0, 0, 1}};
+        MoTechPose to = from;
+        MoTechRagdollEntry entry = {&from, &to, 1, {rates[r], MOTECH_NS_PER_SECOND}, 3.0e38f};
+        for (size_t i = 0; i < sizeof(far_apart) / sizeof(far_apart[0]); i++) {
+            const float d = far_apart[i];
+            from.position = motech_vec3(d, d, d);
+            to.position = motech_vec3(-d, -d, -d);
+            CHECK_EQ(motech_ragdoll_enter(&entry, joints, 1), MOTECH_OK);
+            CHECK_NEAR(joints[0].body.velocity.x, -axis, 1e-4);
+            CHECK_NEAR(joints[0].body.velocity.y, -axis, 1e-4);
+            CHECK_NEAR(joints[0].body.velocity.z, -axis, 1e-4);
+            CHECK_EQ(validate(joints, 1), MOTECH_OK);
+        }
+        joints[0].body.velocity.x = 7;
+        for (size_t i = 0; i < sizeof(spoiled) / sizeof(spoiled[0]); i++) {
+            from.position = motech_vec3(spoiled[i], 0, 0);
+            to.position = motech_vec3(0, 0, 0);
+            CHECK_EQ(motech_ragdoll_enter(&entry, joints, 1), MOTECH_ERR_INVALID);
+            from.position = motech_vec3(0, 0, 0);
+            to.position = motech_vec3(0, spoiled[i], 0);
+            CHECK_EQ(motech_ragdoll_enter(&entry, joints, 1), MOTECH_ERR_INVALID);
+        }
+        CHECK_EQ(joints[0].body.velocity.x, 7.0f);
+    }
+}
+
 int main(void) {
     test_begin();
     test_vec3();
@@ -423,5 +459,6 @@ int main(void) {
     test_world();
     test_weird_rates();
     test_weird_ray_lengths();
+    test_hostile_velocities();
     return test_finish();
 }

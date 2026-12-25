@@ -7,6 +7,10 @@
 
 #include "internal.h"
 
+constexpr int DECIMAL_BASE = 10;
+constexpr size_t ENTRIES_FIRST_CAP = 16;
+constexpr size_t OBSERVERS_FIRST_CAP = 8;
+
 typedef struct Entry {
     MoTechCvar pub;
     char *name;
@@ -35,7 +39,7 @@ struct MoTechCvarRegistry {
 };
 
 static void parse_numbers(Entry *e) {
-    long n = strtol(e->string, nullptr, 10);
+    long n = strtol(e->string, nullptr, DECIMAL_BASE);
     if (n > INT32_MAX) {
         n = INT32_MAX;
     } else if (n < INT32_MIN) {
@@ -166,7 +170,7 @@ const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *r, const char *name, 
         return &e->pub;
     }
     if (r->count == r->cap) {
-        size_t cap = r->cap ? r->cap * 2 : 16;
+        size_t cap = r->cap ? r->cap * 2 : ENTRIES_FIRST_CAP;
         Entry **items = (Entry **)realloc((void *)r->items, cap * sizeof(Entry *));
         if (!items) {
             return nullptr;
@@ -289,7 +293,7 @@ int motech_cvar_observe(MoTechCvarRegistry *r, const char *name, MoTechCvarObser
         return MOTECH_ERR_EXISTS;
     }
     if (r->observer_count == r->observer_cap) {
-        size_t cap = r->observer_cap ? r->observer_cap * 2 : 8;
+        size_t cap = r->observer_cap ? r->observer_cap * 2 : OBSERVERS_FIRST_CAP;
         Observer *grown = (Observer *)realloc(r->observers, cap * sizeof(Observer));
         if (!grown) {
             return MOTECH_ERR_NOMEM;

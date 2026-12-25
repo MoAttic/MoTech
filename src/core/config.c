@@ -19,6 +19,21 @@ constexpr uint32_t KEY_LALT = 0x132;
 constexpr uint32_t KEY_RSHIFT = 0x133;
 constexpr uint32_t KEY_RCTRL = 0x134;
 constexpr uint32_t KEY_RALT = 0x135;
+constexpr uint32_t ASCII_SPACE = 0x20;
+constexpr uint32_t ASCII_DELETE = 0x7f;
+constexpr uint32_t DECIMAL_BASE = 10;
+constexpr uint32_t FUNCTION_KEYS = 12;
+constexpr uint32_t MOUSE_BUTTONS = 8;
+constexpr uint32_t PAD_BUTTON_LAST = 31;
+constexpr size_t KEY_NAME_BYTES = 16; /* the size of a key name in the header */
+constexpr size_t TEXT_FIRST_CAP = 256;
+constexpr size_t FULL_PATH_BYTES = 1024;
+constexpr size_t NOTICE_BYTES = 300;
+constexpr size_t REPLY_BYTES = 512;
+constexpr int SET_ARGS = 3; /* the command, the cvar name and the value */
+static const char MOUSE_PREFIX[] = "mouse";
+static const char PAD_PREFIX[] = "pad";
+static const char CFG_SUFFIX[] = ".cfg";
 
 typedef struct Bind {
     MoTechInputSource source;
@@ -37,15 +52,18 @@ struct MoTechConfig {
     void *write_user;
 };
 
-static const struct {
+/** A key that binds by a word instead of its character. */
+typedef struct NamedKey {
     const char *name;
     uint32_t code;
-} named_keys[] = {{"space", 0x20},        {"enter", 13},        {"tab", 9},
-                  {"escape", 27},         {"backspace", 8},     {"delete", 127},
-                  {"semicolon", ';'},     {"quote", '"'},       {"up", KEY_UP},
-                  {"down", KEY_UP + 1},   {"left", KEY_UP + 2}, {"right", KEY_UP + 3},
-                  {"lshift", KEY_LSHIFT}, {"lctrl", KEY_LCTRL}, {"lalt", KEY_LALT},
-                  {"rshift", KEY_RSHIFT}, {"rctrl", KEY_RCTRL}, {"ralt", KEY_RALT}};
+} NamedKey;
+
+static const NamedKey named_keys[] = {
+    {"space", 0x20},        {"enter", 13},        {"tab", 9},           {"escape", 27},
+    {"backspace", 8},       {"delete", 127},      {"semicolon", ';'},   {"quote", '"'},
+    {"up", KEY_UP},         {"down", KEY_UP + 1}, {"left", KEY_UP + 2}, {"right", KEY_UP + 3},
+    {"lshift", KEY_LSHIFT}, {"lctrl", KEY_LCTRL}, {"lalt", KEY_LALT},   {"rshift", KEY_RSHIFT},
+    {"rctrl", KEY_RCTRL},   {"ralt", KEY_RALT}};
 
 static bool parse_index(const char *s, uint32_t max, uint32_t *out) {
     if (!s[0] || strlen(s) > 2) {
@@ -56,7 +74,7 @@ static bool parse_index(const char *s, uint32_t max, uint32_t *out) {
         if (!isdigit((unsigned char)*p)) {
             return false;
         }
-        v = v * 10u + (uint32_t)(*p - '0');
+        v = v * DECIMAL_BASE + (uint32_t)(*p - '0');
     }
     if (v > max || (s[0] == '0' && s[1])) {
         return false;
@@ -65,58 +83,76 @@ static bool parse_index(const char *s, uint32_t max, uint32_t *out) {
     return true;
 }
 
+/** A name of one character is that character, when a bind line can hold it. */
+static bool parse_character(unsigned char c, MoTechInputSource *s) {
+    if (c <= ASCII_SPACE || c >= ASCII_DELETE || c == ';' || c == '"') {
+        return false;
+    }
+    s->code = c;
+    return true;
+}
+
+/** A function key, a mouse button or a pad button, each named by its number. */
+static bool parse_numbered(const char *key, MoTechInputSource *s) {
+    const size_t mouse = sizeof(MOUSE_PREFIX) - 1;
+    const size_t pad = sizeof(PAD_PREFIX) - 1;
+    uint32_t v;
+    if (key[0] == 'f' && parse_index(key + 1, FUNCTION_KEYS, &v) && v >= 1) {
+        s->code = KEY_F1 + v - 1u;
+    } else if (strncmp(key, MOUSE_PREFIX, mouse) == 0 &&
+               parse_index(key + mouse, MOUSE_BUTTONS, &v) && v >= 1) {
+        s->device = MOTECH_DEVICE_MOUSE;
+        s->code = v;
+    } else if (strncmp(key, PAD_PREFIX, pad) == 0 && parse_index(key + pad, PAD_BUTTON_LAST, &v)) {
+        s->device = MOTECH_DEVICE_GAMEPAD;
+        s->code = v;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/** Finds a key that binds by a word and takes its code. */
+static bool parse_word(const char *key, MoTechInputSource *s) {
+    for (size_t i = 0; i < sizeof(named_keys) / sizeof(named_keys[0]); i++) {
+        if (strcmp(key, named_keys[i].name) == 0) {
+            s->code = named_keys[i].code;
+            return true;
+        }
+    }
+    return false;
+}
+
 int motech_config_key_parse(const char *name, MoTechInputSource *source) {
-    if (!name || !source || !name[0] || strlen(name) > 15) {
+    if (!name || !source || !name[0] || strlen(name) >= KEY_NAME_BYTES) {
         return MOTECH_ERR_INVALID;
     }
-    char key[16] = {0};
+    char key[KEY_NAME_BYTES] = {0};
     size_t n = strlen(name);
     for (size_t i = 0; i <= n; i++) {
         key[i] = (char)tolower((unsigned char)name[i]);
     }
     MoTechInputSource s = {MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, 0};
-    uint32_t v;
-    if (n == 1) {
-        unsigned char c = (unsigned char)key[0];
-        if (c <= 0x20 || c >= 0x7f || c == ';' || c == '"') {
-            return MOTECH_ERR_INVALID;
-        }
-        s.code = c;
-    } else if (key[0] == 'f' && parse_index(key + 1, 12, &v) && v >= 1) {
-        s.code = KEY_F1 + v - 1u;
-    } else if (strncmp(key, "mouse", 5) == 0 && parse_index(key + 5, 8, &v) && v >= 1) {
-        s.device = MOTECH_DEVICE_MOUSE;
-        s.code = v;
-    } else if (strncmp(key, "pad", 3) == 0 && parse_index(key + 3, 31, &v)) {
-        s.device = MOTECH_DEVICE_GAMEPAD;
-        s.code = v;
-    } else {
-        bool found = false;
-        for (size_t i = 0; i < sizeof(named_keys) / sizeof(named_keys[0]) && !found; i++) {
-            if (strcmp(key, named_keys[i].name) == 0) {
-                s.code = named_keys[i].code;
-                found = true;
-            }
-        }
-        if (!found) {
-            return MOTECH_ERR_INVALID;
-        }
+    bool known = n == 1 ? parse_character((unsigned char)key[0], &s)
+                        : parse_numbered(key, &s) || parse_word(key, &s);
+    if (!known) {
+        return MOTECH_ERR_INVALID;
     }
     *source = s;
     return MOTECH_OK;
 }
 
-bool motech_config_key_format(MoTechInputSource s, char out[16]) {
+bool motech_config_key_format(MoTechInputSource s, char out[KEY_NAME_BYTES]) {
     out[0] = 0;
     if (s.type != MOTECH_INPUT_BUTTON) {
         return false;
     }
-    if (s.device == MOTECH_DEVICE_MOUSE && s.code >= 1 && s.code <= 8) {
-        (void)snprintf(out, 16, "mouse%u", s.code);
+    if (s.device == MOTECH_DEVICE_MOUSE && s.code >= 1 && s.code <= MOUSE_BUTTONS) {
+        (void)snprintf(out, KEY_NAME_BYTES, "%s%u", MOUSE_PREFIX, s.code);
         return true;
     }
-    if (s.device == MOTECH_DEVICE_GAMEPAD && s.code <= 31) {
-        (void)snprintf(out, 16, "pad%u", s.code);
+    if (s.device == MOTECH_DEVICE_GAMEPAD && s.code <= PAD_BUTTON_LAST) {
+        (void)snprintf(out, KEY_NAME_BYTES, "%s%u", PAD_PREFIX, s.code);
         return true;
     }
     if (s.device != MOTECH_DEVICE_KEYBOARD) {
@@ -124,15 +160,15 @@ bool motech_config_key_format(MoTechInputSource s, char out[16]) {
     }
     for (size_t i = 0; i < sizeof(named_keys) / sizeof(named_keys[0]); i++) {
         if (named_keys[i].code == s.code) {
-            (void)snprintf(out, 16, "%s", named_keys[i].name);
+            (void)snprintf(out, KEY_NAME_BYTES, "%s", named_keys[i].name);
             return true;
         }
     }
-    if (s.code >= KEY_F1 && s.code < KEY_F1 + 12u) {
-        (void)snprintf(out, 16, "f%u", s.code - KEY_F1 + 1u);
+    if (s.code >= KEY_F1 && s.code < KEY_F1 + FUNCTION_KEYS) {
+        (void)snprintf(out, KEY_NAME_BYTES, "f%u", s.code - KEY_F1 + 1u);
         return true;
     }
-    if (s.code > 0x20 && s.code < 0x7f && !isupper((int)s.code)) {
+    if (s.code > ASCII_SPACE && s.code < ASCII_DELETE && !isupper((int)s.code)) {
         out[0] = (char)s.code;
         out[1] = 0;
         return true;
@@ -146,7 +182,7 @@ bool motech_config_path_valid(const char *path) {
         return false;
     }
     for (const char *p = path; *p; p++) {
-        if ((unsigned char)*p < 0x20) {
+        if ((unsigned char)*p < ASCII_SPACE) {
             return false;
         }
     }
@@ -271,7 +307,7 @@ static void text_add(Text *t, const char *s) {
         return;
     }
     if (t->size + n + 1 > t->cap) {
-        size_t cap = t->cap ? t->cap : 256;
+        size_t cap = t->cap ? t->cap : TEXT_FIRST_CAP;
         while (cap < t->size + n + 1) {
             cap *= 2;
         }
@@ -312,7 +348,7 @@ int motech_config_render(const MoTechConfig *c, char **text) {
     text_add(&t, "// MoTech config, written by writeconfig\nunbindall\n");
     motech_cvar_each(c->cvars, render_cvar, &t);
     for (size_t i = 0; i < c->count; i++) {
-        char key[16];
+        char key[KEY_NAME_BYTES];
         if (!motech_config_key_format(c->binds[i].source, key)) {
             continue;
         }
@@ -342,12 +378,13 @@ static bool contained(const MoTechConfig *c, const char *path) {
 
 static bool cfg_extension(const char *path) {
     size_t n = strlen(path);
-    return n > 4 && strcmp(path + n - 4, ".cfg") == 0;
+    const size_t suffix = sizeof(CFG_SUFFIX) - 1;
+    return n > suffix && strcmp(path + n - suffix, CFG_SUFFIX) == 0;
 }
 
 static int file_write(void *user, const char *path, const char *text, size_t size) {
     const MoTechConfig *c = (const MoTechConfig *)user;
-    char full[1024];
+    char full[FULL_PATH_BYTES];
     if (join_path(c, path, full, sizeof(full)) != MOTECH_OK || !contained(c, path)) {
         return MOTECH_ERR_INVALID;
     }
@@ -382,7 +419,7 @@ int motech_config_load_text(MoTechConfig *c, const char *text) {
 }
 
 int motech_config_read_file(const MoTechConfig *c, const char *path, char **text) {
-    char full[1024];
+    char full[FULL_PATH_BYTES];
     if (!c || !text || !motech_config_path_valid(path) ||
         join_path(c, path, full, sizeof(full)) != MOTECH_OK || !contained(c, path)) {
         return MOTECH_ERR_INVALID;
@@ -402,7 +439,7 @@ int motech_config_read_file(const MoTechConfig *c, const char *path, char **text
 static void cmd_writeconfig(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     MoTechConfig *c = (MoTechConfig *)user;
     const char *path = argc >= 2 ? argv[1] : "config.cfg";
-    char msg[300];
+    char msg[NOTICE_BYTES];
     if (argc > 2 || !motech_config_path_valid(path) || !cfg_extension(path)) {
         motech_console_print(con, "usage: writeconfig [relative path ending in .cfg]");
         return;
@@ -432,7 +469,7 @@ static size_t append_word(char *buf, size_t cap, size_t n, bool space, const cha
 
 static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     MoTechConfig *c = (MoTechConfig *)user;
-    char msg[512];
+    char msg[REPLY_BYTES];
     if (argc < 2) {
         motech_console_print(con, "usage: bind <key> [command]");
         return;
@@ -462,7 +499,7 @@ static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const
 }
 
 static void cmd_unbind(MoTechConsole *con, void *user, int argc, const char *const *argv) {
-    char msg[512];
+    char msg[REPLY_BYTES];
     if (argc != 2) {
         motech_console_print(con, "usage: unbind <key>");
         return;
@@ -482,7 +519,7 @@ static void cmd_unbindall(MoTechConsole *con, void *user, [[maybe_unused]] int a
 
 static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const *argv) {
     MoTechConfig *c = (MoTechConfig *)user;
-    if (argc != 3) {
+    if (argc != SET_ARGS) {
         motech_console_print(con, "usage: seta <name> <value>");
         return;
     }
@@ -506,7 +543,7 @@ static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const
     }
     int rc = motech_cvar_set(c->cvars, argv[1], argv[2]);
     if (rc != MOTECH_OK) {
-        char msg[300];
+        char msg[NOTICE_BYTES];
         (void)snprintf(msg, sizeof(msg), "cannot set \"%s\": %s", argv[1], motech_status_name(rc));
         motech_console_print(con, msg);
     }

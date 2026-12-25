@@ -15,6 +15,8 @@ static char *vfs_strdup(const char *s) {
 }
 
 constexpr size_t FULL_PATH_MAX = 4096;
+constexpr size_t LAYERS_FIRST_CAP = 8;
+constexpr size_t FOUND_FIRST_CAP = 64;
 
 typedef struct Layer {
     char *name;
@@ -118,7 +120,7 @@ int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir) {
         return MOTECH_ERR_NOT_FOUND;
     }
     if (vfs->count == vfs->cap) {
-        size_t cap = vfs->cap ? vfs->cap * 2 : 8;
+        size_t cap = vfs->cap ? vfs->cap * 2 : LAYERS_FIRST_CAP;
         Layer *layers = (Layer *)realloc(vfs->layers, cap * sizeof(Layer));
         if (!layers) {
             return MOTECH_ERR_NOMEM;
@@ -266,7 +268,7 @@ void motech_vfs_free(void *data) {
 
 static int add_found(FoundList *list, const char *rel, size_t layer) {
     if (list->count == list->cap) {
-        size_t cap = list->cap ? list->cap * 2 : 64;
+        size_t cap = list->cap ? list->cap * 2 : FOUND_FIRST_CAP;
         Found *items = (Found *)realloc(list->items, cap * sizeof(Found));
         if (!items) {
             return MOTECH_ERR_NOMEM;

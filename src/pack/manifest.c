@@ -11,14 +11,51 @@
 
 /* SHA-256 as in FIPS 180-4, with a streaming context for the manifest. */
 
+constexpr size_t SHA_STATE_WORDS = 8;
+constexpr size_t SHA_BLOCK_BYTES = 64;
+constexpr size_t SHA_BLOCK_WORDS = 16;
+constexpr size_t SHA_ROUNDS = 64;
+constexpr size_t SHA_WORD_BYTES = 4;
+constexpr size_t SHA_LENGTH_BYTES = 8;
+constexpr size_t SHA_LENGTH_OFFSET = SHA_BLOCK_BYTES - SHA_LENGTH_BYTES;
+constexpr uint8_t SHA_PAD_BYTE = 0x80;
+constexpr unsigned BYTE_BITS = 8;
+constexpr unsigned WORD_BITS = 32;
+constexpr unsigned NIBBLE_BITS = 4;
+constexpr unsigned NIBBLE_MASK = 0x0f;
+constexpr size_t DIGEST_HEX_BYTES = 65; /* two characters for each byte and the ending NUL */
+
+/* How far back the message schedule looks for each of its terms. */
+constexpr size_t SCHEDULE_BACK_SIGMA0 = 15;
+constexpr size_t SCHEDULE_BACK_SIGMA1 = 2;
+constexpr size_t SCHEDULE_BACK_WORD = 16;
+constexpr size_t SCHEDULE_BACK_ADD = 7;
+
+/* The rotations and shifts of the four mixing functions, two rotations and one more step. */
+constexpr unsigned SCHEDULE0_ROTATE_A = 7;
+constexpr unsigned SCHEDULE0_ROTATE_B = 18;
+constexpr unsigned SCHEDULE0_SHIFT = 3;
+constexpr unsigned SCHEDULE1_ROTATE_A = 17;
+constexpr unsigned SCHEDULE1_ROTATE_B = 19;
+constexpr unsigned SCHEDULE1_SHIFT = 10;
+constexpr unsigned ROUND0_ROTATE_A = 2;
+constexpr unsigned ROUND0_ROTATE_B = 13;
+constexpr unsigned ROUND0_ROTATE_C = 22;
+constexpr unsigned ROUND1_ROTATE_A = 6;
+constexpr unsigned ROUND1_ROTATE_B = 11;
+constexpr unsigned ROUND1_ROTATE_C = 25;
+
+/** The places of the eight working words of a block, in the order of the standard. */
+enum { WORK_A, WORK_B, WORK_C, WORK_D, WORK_E, WORK_F, WORK_G, WORK_H };
+
 typedef struct Sha {
-    uint32_t h[8];
-    uint8_t block[64];
+    uint32_t h[SHA_STATE_WORDS];
+    uint8_t block[SHA_BLOCK_BYTES];
     size_t used;
     uint64_t total;
 } Sha;
 
-static const uint32_t kRound[64] = {
+static const uint32_t kRound[SHA_ROUNDS] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
     0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -29,70 +66,74 @@ static const uint32_t kRound[64] = {
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
 
 static uint32_t rotr(uint32_t x, unsigned n) {
-    return (x >> n) | (x << (32u - n));
+    return (x >> n) | (x << (WORD_BITS - n));
 }
 
 static void sha_init(Sha *s) {
-    static const uint32_t start[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                                      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    static const uint32_t start[SHA_STATE_WORDS] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                                    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     memcpy(s->h, start, sizeof(start));
     s->used = 0;
     s->total = 0;
 }
 
+/** Expands one block into the message schedule, reading its words big endian. */
+static void sha_schedule(uint32_t w[SHA_ROUNDS], const uint8_t *p) {
+    for (size_t i = 0; i < SHA_BLOCK_WORDS; i++) {
+        w[i] = 0;
+        for (size_t k = 0; k < SHA_WORD_BYTES; k++) {
+            w[i] = (w[i] << BYTE_BITS) | (uint32_t)p[i * SHA_WORD_BYTES + k];
+        }
+    }
+    for (size_t i = SHA_BLOCK_WORDS; i < SHA_ROUNDS; i++) {
+        uint32_t x = w[i - SCHEDULE_BACK_SIGMA0];
+        uint32_t y = w[i - SCHEDULE_BACK_SIGMA1];
+        uint32_t s0 =
+            rotr(x, SCHEDULE0_ROTATE_A) ^ rotr(x, SCHEDULE0_ROTATE_B) ^ (x >> SCHEDULE0_SHIFT);
+        uint32_t s1 =
+            rotr(y, SCHEDULE1_ROTATE_A) ^ rotr(y, SCHEDULE1_ROTATE_B) ^ (y >> SCHEDULE1_SHIFT);
+        w[i] = w[i - SCHEDULE_BACK_WORD] + s0 + w[i - SCHEDULE_BACK_ADD] + s1;
+    }
+}
+
+/** One compression round: every word moves down one place, and two take new values. */
+static void sha_round(uint32_t v[SHA_STATE_WORDS], uint32_t key_and_word) {
+    uint32_t a = v[WORK_A];
+    uint32_t e = v[WORK_E];
+    uint32_t sum1 = rotr(e, ROUND1_ROTATE_A) ^ rotr(e, ROUND1_ROTATE_B) ^ rotr(e, ROUND1_ROTATE_C);
+    uint32_t choose = (e & v[WORK_F]) ^ (~e & v[WORK_G]);
+    uint32_t sum0 = rotr(a, ROUND0_ROTATE_A) ^ rotr(a, ROUND0_ROTATE_B) ^ rotr(a, ROUND0_ROTATE_C);
+    uint32_t majority = (a & v[WORK_B]) ^ (a & v[WORK_C]) ^ (v[WORK_B] & v[WORK_C]);
+    uint32_t t1 = v[WORK_H] + sum1 + choose + key_and_word;
+    memmove(&v[WORK_B], &v[WORK_A], (SHA_STATE_WORDS - 1) * sizeof(v[0]));
+    v[WORK_E] += t1;
+    v[WORK_A] = t1 + sum0 + majority;
+}
+
 static void sha_block(Sha *s, const uint8_t *p) {
-    uint32_t w[64];
-    for (size_t i = 0; i < 16; i++) {
-        w[i] = ((uint32_t)p[i * 4] << 24) | ((uint32_t)p[i * 4 + 1] << 16) |
-               ((uint32_t)p[i * 4 + 2] << 8) | (uint32_t)p[i * 4 + 3];
+    uint32_t w[SHA_ROUNDS];
+    sha_schedule(w, p);
+    uint32_t v[SHA_STATE_WORDS];
+    memcpy(v, s->h, sizeof(v));
+    for (size_t i = 0; i < SHA_ROUNDS; i++) {
+        sha_round(v, kRound[i] + w[i]);
     }
-    for (size_t i = 16; i < 64; i++) {
-        uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-        uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    for (size_t i = 0; i < SHA_STATE_WORDS; i++) {
+        s->h[i] += v[i];
     }
-    uint32_t a = s->h[0];
-    uint32_t b = s->h[1];
-    uint32_t c = s->h[2];
-    uint32_t d = s->h[3];
-    uint32_t e = s->h[4];
-    uint32_t f = s->h[5];
-    uint32_t g = s->h[6];
-    uint32_t h = s->h[7];
-    for (size_t i = 0; i < 64; i++) {
-        uint32_t t1 =
-            h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + kRound[i] + w[i];
-        uint32_t t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
-        h = g;
-        g = f;
-        f = e;
-        e = d + t1;
-        d = c;
-        c = b;
-        b = a;
-        a = t1 + t2;
-    }
-    s->h[0] += a;
-    s->h[1] += b;
-    s->h[2] += c;
-    s->h[3] += d;
-    s->h[4] += e;
-    s->h[5] += f;
-    s->h[6] += g;
-    s->h[7] += h;
 }
 
 static void sha_update(Sha *s, const void *data, size_t size) {
     const uint8_t *p = (const uint8_t *)data;
     s->total += size;
     while (size > 0) {
-        size_t take = 64 - s->used;
+        size_t take = SHA_BLOCK_BYTES - s->used;
         take = take < size ? take : size;
         memcpy(s->block + s->used, p, take);
         s->used += take;
         p += take;
         size -= take;
-        if (s->used == 64) {
+        if (s->used == SHA_BLOCK_BYTES) {
             sha_block(s, s->block);
             s->used = 0;
         }
@@ -100,23 +141,21 @@ static void sha_update(Sha *s, const void *data, size_t size) {
 }
 
 static void sha_final(Sha *s, MoTechDigest *out) {
-    uint64_t bits = s->total * 8u;
-    static const uint8_t pad = 0x80;
+    uint64_t bits = s->total * BYTE_BITS;
+    static const uint8_t pad = SHA_PAD_BYTE;
     static const uint8_t zero = 0;
     sha_update(s, &pad, 1);
-    while (s->used != 56) {
+    while (s->used != SHA_LENGTH_OFFSET) {
         sha_update(s, &zero, 1);
     }
-    uint8_t len[8];
-    for (size_t i = 0; i < 8; i++) {
-        len[i] = (uint8_t)(bits >> (56u - 8u * i));
+    uint8_t len[SHA_LENGTH_BYTES];
+    for (size_t i = 0; i < SHA_LENGTH_BYTES; i++) {
+        len[i] = (uint8_t)(bits >> (BYTE_BITS * (SHA_LENGTH_BYTES - 1 - i)));
     }
-    sha_update(s, len, 8);
-    for (size_t i = 0; i < 8; i++) {
-        out->bytes[i * 4] = (uint8_t)(s->h[i] >> 24);
-        out->bytes[i * 4 + 1] = (uint8_t)(s->h[i] >> 16);
-        out->bytes[i * 4 + 2] = (uint8_t)(s->h[i] >> 8);
-        out->bytes[i * 4 + 3] = (uint8_t)s->h[i];
+    sha_update(s, len, sizeof(len));
+    for (size_t i = 0; i < sizeof(out->bytes); i++) {
+        size_t shift = BYTE_BITS * (SHA_WORD_BYTES - 1 - i % SHA_WORD_BYTES);
+        out->bytes[i] = (uint8_t)(s->h[i / SHA_WORD_BYTES] >> shift);
     }
 }
 
@@ -132,16 +171,16 @@ void motech_pack_sha256(const void *data, size_t size, MoTechDigest *out) {
     sha_final(&s, out);
 }
 
-void motech_pack_digest_hex(const MoTechDigest *digest, char out[65]) {
+void motech_pack_digest_hex(const MoTechDigest *digest, char out[DIGEST_HEX_BYTES]) {
     static const char hex[] = "0123456789abcdef";
     if (!digest || !out) {
         return;
     }
-    for (size_t i = 0; i < 32; i++) {
-        out[i * 2] = hex[digest->bytes[i] >> 4];
-        out[i * 2 + 1] = hex[digest->bytes[i] & 15u];
+    for (size_t i = 0; i < sizeof(digest->bytes); i++) {
+        out[i * 2] = hex[digest->bytes[i] >> NIBBLE_BITS];
+        out[i * 2 + 1] = hex[digest->bytes[i] & NIBBLE_MASK];
     }
-    out[64] = 0;
+    out[DIGEST_HEX_BYTES - 1] = 0;
 }
 
 bool motech_pack_digest_equal(const MoTechDigest *a, const MoTechDigest *b) {
@@ -149,7 +188,7 @@ bool motech_pack_digest_equal(const MoTechDigest *a, const MoTechDigest *b) {
         return false;
     }
     uint32_t diff = 0;
-    for (size_t i = 0; i < 32; i++) {
+    for (size_t i = 0; i < sizeof(a->bytes); i++) {
         diff |= (uint32_t)a->bytes[i] ^ (uint32_t)b->bytes[i];
     }
     return diff == 0;
