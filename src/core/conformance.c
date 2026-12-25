@@ -675,6 +675,7 @@ int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
     uint32_t w = 0, h = 0;
     EXPECT(r, api->readback_rgba(api->self, nullptr, 0, &w, &h) == MOTECH_ERR_FULL);
     EXPECT(r, w == 8 && h == 8);
+    (void)motech_conformance_lighting(r, api);
     return motech_toy_verdict(r);
 }
 

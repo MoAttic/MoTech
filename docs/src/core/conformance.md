@@ -33,6 +33,8 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
 - `motech_conformance_net`: Checks a Network plugin table.
 - `motech_conformance_render`: Checks a Renderer plugin table.
 - `motech_conformance_scene`: Checks a Scene plugin table.
+- `motech_conformance_lighting`: Checks that every lighting toggle acts, stays apart from the others and repeats.
+- `motech_conformance_lighting_size`: Checks every lighting toggle at the middle pixel of a width by height frame.
 - `motech_conformance_audio`: Checks an Audio plugin table.
 - `motech_conformance_config`: Checks config save and load on the engine.
 - `motech_conformance_timing`: Checks that the fixed step progression does not depend on the render cadence.
@@ -74,6 +76,7 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
   - [ui](../ui/ui.md)
 - Used By:
   - [conformance_animation](conformance_animation.md)
+  - [conformance_lighting](conformance_lighting.md)
   - [conformance_net](conformance_net.md)
   - [conformance_physics](conformance_physics.md)
   - [conformance_proof](conformance_proof.md)

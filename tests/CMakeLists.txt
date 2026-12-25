@@ -168,6 +168,22 @@ if(TARGET motech_conformance)
   motech_test(test_conformance_gpu)
   motech_test(test_conformance_gpu_sizes)
 
+  # The lighting toggles of the scene renderer. Each weird surface is a test of its own, so that
+  # every one stays inside the budget.
+  set(MOTECH_TEST_LIBS motech motech_testing)
+  motech_test(test_conformance_lighting ref_physics.c ref_animation.c)
+  add_executable(test_conformance_lighting_sizes test_conformance_lighting_sizes.c)
+  target_include_directories(test_conformance_lighting_sizes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(test_conformance_lighting_sizes
+                        PRIVATE motech_flags motech_test_host ${MOTECH_TEST_LIBS})
+  foreach(surface max_wide max_tall mid tall)
+    add_test(NAME test_conformance_lighting_${surface}
+             COMMAND test_conformance_lighting_sizes ${surface})
+    set_tests_properties(test_conformance_lighting_${surface}
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+  endforeach()
+  set(MOTECH_TEST_LIBS motech)
+
   # The full determinism proof runs some thousand ticks in six passes, so it is no unit test and has
   # a bound of its own. It is plain ISO C23 and runs on every platform.
   add_executable(determinism_proof determinism_proof.c ref_physics.c ref_animation.c)

@@ -168,6 +168,24 @@ int motech_conformance_render(MoTechConformance *report, const MoTechRendererApi
  */
 int motech_conformance_scene(MoTechConformance *report, const MoTechSceneApi *api);
 /**
+ * The lighting toggles of a Scene plugin, on a probe scene of its own: all combinations twice, one
+ * color channel for each light source and every refused toggle and bake. It leaves every toggle on
+ * and no geometry. motech_conformance_scene runs it.
+ * @behavior Checks that every lighting toggle acts, stays apart from the others and repeats.
+ * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
+ */
+int motech_conformance_lighting(MoTechConformance *report, const MoTechSceneApi *api);
+/**
+ * The lighting toggles at one frame size. The whole frame is allocated, so a large surface is best
+ * checked as strips, such as its width by 2 and 2 by its height. It leaves every toggle on and no
+ * geometry.
+ * @behavior Checks every lighting toggle at the middle pixel of a width by height frame.
+ * @invariant Returns MOTECH_ERR_INVALID and records nothing without a report, with an incomplete
+ * table or with a side below 2 or above MOTECH_RENDER_MAX_DIMENSION.
+ */
+int motech_conformance_lighting_size(MoTechConformance *report, const MoTechSceneApi *api,
+                                     uint32_t width, uint32_t height);
+/**
  * Audio plugin hook: complete table, play, loop, stop, gain, voice ends and
  * invalid input. With `cvars` it also checks that s_volume and s_musicvolume
  * exist, are archived and scale the output. `cvars` may be nullptr.

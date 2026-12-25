@@ -239,7 +239,8 @@ if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET mo
                  src/core/conformance_rollback.c src/core/conformance_session.c
                  src/core/conformance_netplay.c src/core/conformance_gpu.c
                  src/core/conformance_gpu_show.c src/core/conformance_gpu_field.c
-                 src/core/conformance_proof.c src/core/conformance_proof_game.c)
+                 src/core/conformance_proof.c src/core/conformance_proof_game.c
+                 src/core/conformance_lighting.c)
   set_source_files_properties(src/core/conformance_toy.c src/core/conformance_proof_game.c PROPERTIES
                               COMPILE_OPTIONS ${MOTECH_EXACT_FLOATS})
   target_link_libraries(motech_conformance PUBLIC ${MOTECH_MODULES})

@@ -34,11 +34,12 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [audio](src/audio/audio.md): audio, 7 functions, 5 types
 - core
   - [config](src/core/config.md): core, 18 functions, 1 types
-  - [conformance](src/core/conformance.md): conformance, 28 functions, 5 types
+  - [conformance](src/core/conformance.md): conformance, 30 functions, 5 types
   - [conformance_animation](src/core/conformance_animation.md): conformance, 0 functions, 0 types
   - [conformance_gpu](src/core/conformance_gpu.md): conformance, 0 functions, 0 types
   - [conformance_gpu_field](src/core/conformance_gpu_field.md): conformance, 0 functions, 0 types
   - [conformance_gpu_show](src/core/conformance_gpu_show.md): conformance, 0 functions, 0 types
+  - [conformance_lighting](src/core/conformance_lighting.md): conformance, 0 functions, 0 types
   - [conformance_net](src/core/conformance_net.md): conformance, 0 functions, 0 types
   - [conformance_netplay](src/core/conformance_netplay.md): conformance, 0 functions, 0 types
   - [conformance_participant](src/core/conformance_participant.md): conformance, 0 functions, 0 types
