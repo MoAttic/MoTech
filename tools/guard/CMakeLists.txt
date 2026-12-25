@@ -33,7 +33,9 @@ if(MOTECH_BUILD_TESTS)
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_ci_render.sh ${PROJECT_SOURCE_DIR})
     add_test(NAME test_guard_main
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_main.sh $<TARGET_FILE:motech_guard>)
-    set_tests_properties(test_guard_ci_render test_guard_main PROPERTIES TIMEOUT 0.1 LABELS unit)
+    # The renderer check is a shell script that starts processes, so a busy runner needs room.
+    set_tests_properties(test_guard_ci_render PROPERTIES TIMEOUT 5 LABELS unit)
+    set_tests_properties(test_guard_main PROPERTIES TIMEOUT 0.1 LABELS unit)
     foreach(case all one several group unknown)
       add_test(NAME test_guard_select_${case}
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_select.sh
