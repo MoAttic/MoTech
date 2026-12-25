@@ -53,7 +53,7 @@ typedef enum MoTechViewportOrientation {
  * Aspect of a surface.
  * @behavior Writes width divided by height.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a size that is not finite
- * and positive, or a null out.
+ * and positive, a quotient that a float holds only as zero or infinity, or a null out.
  */
 int motech_viewport_aspect(float width, float height, float *out);
 /**
@@ -66,15 +66,15 @@ int motech_viewport_orientation(float width, float height, MoTechViewportOrienta
 /**
  * Derives a width from a height and an aspect.
  * @behavior Writes height times aspect.
- * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged when an input is not finite and
- * positive, or out is null.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged when an input or the result is not
+ * finite and positive, or out is null.
  */
 int motech_viewport_width_for(float height, float aspect, float *out);
 /**
  * Derives a height from a width and an aspect.
  * @behavior Writes width divided by aspect.
- * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged when an input is not finite and
- * positive, or out is null.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged when an input or the result is not
+ * finite and positive, or out is null.
  */
 int motech_viewport_height_for(float width, float aspect, float *out);
 /**
@@ -90,7 +90,8 @@ int motech_viewport_unit(float width, float height, float *out);
  * letterbox or pillarbox.
  * @behavior Writes the fitted rectangle in surface units.
  * @invariant The rectangle lies inside the surface and keeps the requested aspect. Returns
- * MOTECH_ERR_INVALID and leaves out unchanged for an input that is not finite and positive.
+ * MOTECH_ERR_INVALID and leaves out unchanged for an input that is not finite and positive, or a
+ * fitted side too small for a float to hold.
  */
 int motech_viewport_fit(float width, float height, float aspect, MoTechViewportRect *out);
 /**

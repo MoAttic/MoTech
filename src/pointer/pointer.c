@@ -1,10 +1,20 @@
 #include "motech/pointer.h"
 
+#include <float.h>
 #include <math.h>
 
 /** Float rounding of a fitted edge, as a fraction of the fitted size, that still counts as inside.
  */
 constexpr float EDGE_SLACK = 1e-5f;
+
+/** The rounding of an edge position in steps of the window size, for a fit far thinner than it. */
+constexpr float EDGE_STEPS = 2.0f * FLT_EPSILON;
+
+/** True when a fraction of the fitted size is inside it, allowing for the rounding of its edges. */
+static bool on_fit(float f, float fitted, float window) {
+    float slack = EDGE_SLACK + EDGE_STEPS * window / fitted;
+    return f >= -slack && f <= 1.0f + slack;
+}
 
 /** Clamps a fraction into 0 to 1. */
 static float clamp_unit(float f) {
@@ -75,7 +85,7 @@ int motech_pointer_map(MoTechPointerSurface surface, MoTechPointerPoint window,
     }
     float u = (window.x - fit.x) / fit.w;
     float v = (window.y - fit.y) / fit.h;
-    if (u < -EDGE_SLACK || u > 1.0f + EDGE_SLACK || v < -EDGE_SLACK || v > 1.0f + EDGE_SLACK) {
+    if (!on_fit(u, fit.w, surface.window_w) || !on_fit(v, fit.h, surface.window_h)) {
         return MOTECH_ERR_NOT_FOUND;
     }
     out->x = clamp_unit(u) * surface.target_w;
@@ -275,12 +285,15 @@ int motech_pointer_step(MoTechPointerState *state, const MoTechPointerBox *boxes
     if (event->serial <= state->last_serial) {
         return MOTECH_ERR_EXISTS;
     }
-    Step s = {state, boxes, count, event, {MOTECH_GESTURE_NONE, 0, 0.0f, 0}};
+    /* The handlers work on a copy, so a refused event leaves a pending press or drag as it was. */
+    MoTechPointerState next = *state;
+    Step s = {&next, boxes, count, event, {MOTECH_GESTURE_NONE, 0, 0.0f, 0}};
     int rc = dispatch(&s);
     if (rc == MOTECH_ERR_INVALID) {
         return rc;
     }
-    state->last_serial = event->serial;
+    next.last_serial = event->serial;
+    *state = next;
     if (rc == MOTECH_OK) {
         *out = s.gesture;
     }

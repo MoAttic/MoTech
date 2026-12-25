@@ -12,12 +12,20 @@ static bool size_ok(float width, float height) {
     return positive(width) && positive(height);
 }
 
+/** Writes a derived length or ratio, refusing one that left the float range. */
+static int store(float value, float *out) {
+    if (!positive(value)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = value;
+    return MOTECH_OK;
+}
+
 int motech_viewport_aspect(float width, float height, float *out) {
     if (!out || !size_ok(width, height)) {
         return MOTECH_ERR_INVALID;
     }
-    *out = width / height;
-    return MOTECH_OK;
+    return store(width / height, out);
 }
 
 int motech_viewport_orientation(float width, float height, MoTechViewportOrientation *out) {
@@ -38,16 +46,14 @@ int motech_viewport_width_for(float height, float aspect, float *out) {
     if (!out || !size_ok(height, aspect)) {
         return MOTECH_ERR_INVALID;
     }
-    *out = height * aspect;
-    return MOTECH_OK;
+    return store(height * aspect, out);
 }
 
 int motech_viewport_height_for(float width, float aspect, float *out) {
     if (!out || !size_ok(width, aspect)) {
         return MOTECH_ERR_INVALID;
     }
-    *out = width / aspect;
-    return MOTECH_OK;
+    return store(width / aspect, out);
 }
 
 int motech_viewport_unit(float width, float height, float *out) {
@@ -67,7 +73,11 @@ int motech_viewport_fit(float width, float height, float aspect, MoTechViewportR
     if (width / height > aspect) {
         w = height * aspect; /* surface is wider: pillarbox */
     } else {
-        h = width / aspect; /* surface is taller or equal: letterbox */
+        /* surface is taller or equal: letterbox. The quotient can round one step past height. */
+        h = fminf(width / aspect, height);
+    }
+    if (!size_ok(w, h)) {
+        return MOTECH_ERR_INVALID;
     }
     *out = (MoTechViewportRect){(width - w) * 0.5f, (height - h) * 0.5f, w, h};
     return MOTECH_OK;
@@ -77,6 +87,11 @@ static bool rect_finite(float x, float y, float w, float h) {
     return isfinite(x) && isfinite(y) && isfinite(w) && isfinite(h) && w >= 0.0f && h >= 0.0f;
 }
 
+/** True when a span ends past the surface edge, summed in double so it cannot overflow. */
+static bool past_edge(float origin, float length, float size) {
+    return (double)origin + (double)length > (double)size * (1.0 + (double)SLACK);
+}
+
 int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
                             MoTechViewportRect *out) {
     if (!out || !size_ok(width, height) || !rect_finite(norm.x, norm.y, norm.w, norm.h) ||
@@ -84,15 +99,19 @@ int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
         norm.y + norm.h > 1.0f + SLACK) {
         return MOTECH_ERR_INVALID;
     }
-    *out = (MoTechViewportRect){norm.x * width, norm.y * height, norm.w * width, norm.h * height};
+    MoTechViewportRect r = {norm.x * width, norm.y * height, norm.w * width, norm.h * height};
+    if (!rect_finite(r.x, r.y, r.w, r.h)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = r;
     return MOTECH_OK;
 }
 
 int motech_viewport_normalize(float width, float height, MoTechViewportRect rect,
                               MoTechNormRect *out) {
     if (!out || !size_ok(width, height) || !rect_finite(rect.x, rect.y, rect.w, rect.h) ||
-        rect.x < 0.0f || rect.y < 0.0f || rect.x + rect.w > width * (1.0f + SLACK) ||
-        rect.y + rect.h > height * (1.0f + SLACK)) {
+        rect.x < 0.0f || rect.y < 0.0f || past_edge(rect.x, rect.w, width) ||
+        past_edge(rect.y, rect.h, height)) {
         return MOTECH_ERR_INVALID;
     }
     *out = (MoTechNormRect){rect.x / width, rect.y / height, rect.w / width, rect.h / height};

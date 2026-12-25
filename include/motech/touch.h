@@ -82,6 +82,7 @@ typedef struct MoTechTouchFinger {
     uint32_t role;
     uint32_t button;
     float x, y;
+    float fx, fy; /* the same position as fractions of the surface, which a resize keeps */
 } MoTechTouchFinger;
 
 /**

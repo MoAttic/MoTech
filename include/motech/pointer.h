@@ -177,7 +177,8 @@ int motech_pointer_hit(const MoTechPointerBox *boxes, size_t count, MoTechPointe
  * @invariant Every serial is consumed once. Returns MOTECH_ERR_INVALID for a null argument, a bad
  * event, serial 0 or a slider without a track, and MOTECH_ERR_EXISTS for a serial that is not
  * greater than the last consumed one. A dragged slider that left the list returns
- * MOTECH_ERR_NOT_FOUND and ends the drag. Out is unchanged on a refusal.
+ * MOTECH_ERR_NOT_FOUND and ends the drag. Out is unchanged on a refusal, and MOTECH_ERR_INVALID
+ * also leaves the state unchanged.
  */
 int motech_pointer_step(MoTechPointerState *state, const MoTechPointerBox *boxes, size_t count,
                         const MoTechPointerEvent *event, MoTechPointerGesture *out);

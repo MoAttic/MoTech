@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/viewport.h"
 #include "matrix.h"
@@ -223,8 +225,62 @@ static void test_matrix_surfaces(void) {
     }
 }
 
+/* The fit of a surface to its own rounded aspect never starts outside the surface. */
+static void check_own_fit(float w, float h) {
+    MoTechViewportRect fit = {0, 0, 0, 0};
+    MoTechNormRect norm = {0, 0, 0, 0};
+    CHECK_EQ(motech_viewport_fit(w, h, w / h, &fit), MOTECH_OK);
+    CHECK(fit.x >= 0.0f && fit.y >= 0.0f);
+    CHECK(fit.w <= w && fit.h <= h);
+    CHECK_EQ(motech_viewport_normalize(w, h, fit, &norm), MOTECH_OK);
+}
+
+static void test_fit_rounding(void) {
+    /* sizes whose width divided by the rounded aspect lands one float step past the height */
+    static const float ROUNDS_UP[][2] = {
+        {9713, 1981}, {1132, 7869}, {2834, 7192}, {5583, 2763}, {19657, 459}};
+    for (size_t i = 0; i < sizeof ROUNDS_UP / sizeof ROUNDS_UP[0]; i++) {
+        check_own_fit(ROUNDS_UP[i][0], ROUNDS_UP[i][1]);
+    }
+    for (unsigned i = 0; i < 2000; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        check_own_fit(w, h);
+    }
+}
+
+/* Results outside the float range are refused and leave the output alone. */
+static void test_unrepresentable(void) {
+    float out = 7.0f;
+    CHECK_EQ(motech_viewport_aspect(FLT_MAX, FLT_MIN, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_aspect(FLT_MIN, FLT_MAX, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_width_for(FLT_MAX, 2.0f, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_width_for(FLT_MIN, FLT_MIN, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_height_for(FLT_MAX, 0.5f, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_height_for(FLT_MIN, FLT_MAX, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(out, 7.0f);
+
+    MoTechViewportRect r = {1, 2, 3, 4};
+    CHECK_EQ(motech_viewport_fit(100.0f, 1e-10f, FLT_MIN, &r), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_fit(1e-10f, 100.0f, FLT_MAX, &r), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_resolve(FLT_MAX, 1.0f, (MoTechNormRect){0, 0, 1.000005f, 1.0f}, &r),
+             MOTECH_ERR_INVALID);
+    check_rect(r, 1, 2, 3, 4);
+
+    MoTechNormRect n = {0, 0, 0, 0};
+    CHECK_EQ(
+        motech_viewport_normalize(FLT_MAX, 10.0f, (MoTechViewportRect){FLT_MAX, 0, FLT_MAX, 1}, &n),
+        MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_normalize(FLT_MAX, 10.0f, (MoTechViewportRect){0, 0, FLT_MAX, 10}, &n),
+             MOTECH_OK);
+    CHECK_EQ(n.w, 1.0f);
+}
+
 int main(void) {
     test_begin();
+    test_fit_rounding();
+    test_unrepresentable();
     test_aspect();
     test_fit();
     test_normalized();

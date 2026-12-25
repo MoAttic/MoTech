@@ -1,3 +1,5 @@
+#include <float.h>
+#include <limits.h>
 #include <stdlib.h>
 
 #include "check.h"
@@ -24,6 +26,8 @@ typedef struct FakePack {
     int live_images;
     bool bad_image;
     int decode_fail_at; /* the 1 based decode call that fails, 0 for none */
+    uint32_t claim_w;   /* a width the image claims instead of its real one, 0 for none */
+    uint32_t claim_h;
 } FakePack;
 
 static int fake_exists(void *self, const char *path) {
@@ -71,8 +75,8 @@ static int fake_decode(void *user, const void *data, size_t size, MoTechImage *o
     CHECK(size == 8);
     uint32_t w = p->bad_image ? 0 : bytes[0];
     uint32_t h = p->bad_image ? 0 : bytes[1];
-    out->width = w;
-    out->height = h;
+    out->width = p->claim_w != 0 ? p->claim_w : w;
+    out->height = p->claim_h != 0 ? p->claim_h : h;
     out->rgba = calloc((size_t)bytes[0] * bytes[1] * 4U, 1);
     p->live_images++;
     return MOTECH_OK;
@@ -352,8 +356,80 @@ static void test_quad(void) {
     CHECK_EQ(p.live_images, 0);
 }
 
+static void test_limits(void) {
+    CHECK_EQ(motech_cursor_scale((float)MOTECH_CURSOR_MAX_SCALE, 1.0f), MOTECH_CURSOR_MAX_SCALE);
+    CHECK_EQ(motech_cursor_scale((float)MOTECH_CURSOR_MAX_SCALE + 1.0f, 1.0f), 0);
+    CHECK_EQ(motech_cursor_scale(FLT_MAX, FLT_MIN), 0);
+    CHECK_EQ(motech_cursor_scale(FLT_MIN, FLT_MAX), 1);
+
+    FakePack p;
+    fake_init(&p);
+    MoTechPackApi api = fake_api(&p);
+    MoTechCursorDecoder dec = fake_decoder(&p);
+    MoTechCursorSet set;
+    memset(&set, 0, sizeof(set));
+    /* one past the largest dimension is refused on either axis and frees the image */
+    p.claim_w = MOTECH_RENDER_MAX_DIMENSION + 1U;
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, 1, hs(0, 0)), MOTECH_ERR_FORMAT);
+    p.claim_w = 0;
+    p.claim_h = UINT32_MAX;
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, 1, hs(0, 0)), MOTECH_ERR_FORMAT);
+    CHECK_EQ(p.live_images, 0);
+    /* the largest image at the largest scale stays finite */
+    p.claim_w = MOTECH_RENDER_MAX_DIMENSION;
+    p.claim_h = MOTECH_RENDER_MAX_DIMENSION;
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, UINT64_MAX, hs(1, 1)), MOTECH_OK);
+    MoTechQuad quad;
+    memset(&quad, 0, sizeof(quad));
+    CHECK_EQ(draw(&set, MOTECH_CURSOR_HOVER, 0, 0, MOTECH_CURSOR_MAX_SCALE, &quad), MOTECH_OK);
+    double side = (double)MOTECH_RENDER_MAX_DIMENSION * MOTECH_CURSOR_MAX_SCALE;
+    CHECK_EQ((double)quad.dst.w, side);
+    CHECK_EQ((double)quad.dst.x, -side);
+    CHECK_EQ(draw(&set, MOTECH_CURSOR_HOVER, 0, 0, MOTECH_CURSOR_MAX_SCALE + 1, &quad),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(draw(&set, MOTECH_CURSOR_HOVER, 0, 0, INT_MIN, &quad), MOTECH_ERR_INVALID);
+    motech_cursor_unload(&set);
+    CHECK_EQ(p.live_images, 0);
+}
+
+/* One second of frames at a rate: an unchanged pack is never read again and the hotspot tracks. */
+static void test_rates(void) {
+    static const int RATES[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
+    FakePack p;
+    fake_init(&p);
+    MoTechPackApi api = fake_api(&p);
+    MoTechCursorDecoder dec = fake_decoder(&p);
+    MoTechCursorSet set;
+    memset(&set, 0, sizeof(set));
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, 1, hs(0.5f, 0.25f)), MOTECH_OK);
+    for (unsigned s = 0; s < WEIRD_SURFACES; s++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(s, &w, &h);
+        int scale = motech_cursor_scale(h, 1080.0f);
+        for (size_t r = 0; r < sizeof RATES / sizeof RATES[0]; r++) {
+            for (int i = 0; i <= RATES[r]; i++) {
+                bool reloaded = true;
+                CHECK_EQ(motech_cursor_reload_if(&set, &api, &dec, 1, &reloaded), MOTECH_OK);
+                CHECK(!reloaded);
+                float t = (float)i / (float)RATES[r];
+                MoTechQuad quad;
+                CHECK_EQ(draw(&set, MOTECH_CURSOR_NORMAL, w * t, h * t, scale, &quad), MOTECH_OK);
+                CHECK_REL(wd(quad.dst.x) + 0.5 * wd(quad.dst.w), w * t, 1e-5);
+                CHECK_REL(wd(quad.dst.y) + 0.25 * wd(quad.dst.h), h * t, 1e-5);
+            }
+        }
+    }
+    CHECK_EQ(p.reads, 2);
+    CHECK_EQ(p.decoded, 2);
+    motech_cursor_unload(&set);
+    CHECK_EQ(p.live_images, 0);
+}
+
 int main(void) {
     test_begin();
+    test_limits();
+    test_rates();
     test_paths();
     test_load();
     test_load_refusals();

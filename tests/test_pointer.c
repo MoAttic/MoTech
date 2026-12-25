@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "matrix.h"
 #include "motech/pointer.h"
@@ -353,8 +355,101 @@ static void test_slider_faults(void) {
     CHECK_EQ(g.kind, MOTECH_GESTURE_HOVER);
 }
 
+/* Both fitted corners of a target far thinner than the window still count as inside. */
+static void check_thin(float w, float h, float tw, float th) {
+    MoTechPointerSurface s = {w, h, tw, th};
+    MoTechViewportRect fit = {0, 0, 0, 0};
+    CHECK_EQ(motech_viewport_fit(w, h, tw / th, &fit), MOTECH_OK);
+    MoTechPointerPoint out = {0, 0};
+    CHECK_EQ(motech_pointer_map(s, (MoTechPointerPoint){fit.x, fit.y}, &out), MOTECH_OK);
+    CHECK_EQ(motech_pointer_map(s, (MoTechPointerPoint){fit.x + fit.w, fit.y + fit.h}, &out),
+             MOTECH_OK);
+    CHECK(out.x >= 0.0f && out.x <= tw && out.y >= 0.0f && out.y <= th);
+    /* a whole unit into a bar is still outside */
+    MoTechPointerPoint before = fit.x > fit.y ? (MoTechPointerPoint){fit.x - 1.0f, fit.y}
+                                              : (MoTechPointerPoint){fit.x, fit.y - 1.0f};
+    CHECK_EQ(motech_pointer_map(s, before, &out), MOTECH_ERR_NOT_FOUND);
+}
+
+static void test_thin_targets(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        for (int n = 500; n <= 4000; n += 7) {
+            check_thin(w, h, 1.0f, (float)n);
+            check_thin(w, h, (float)n, 1.0f);
+        }
+    }
+    /* a fit too thin for a float to hold is refused, never mapped to a NAN point */
+    MoTechPointerPoint out = {3, 4};
+    MoTechPointerSurface flat = {100.0f, 1e-10f, FLT_MIN, 1.0f};
+    CHECK_EQ(motech_pointer_map(flat, (MoTechPointerPoint){50.0f, 0.0f}, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(out.x, 3.0f);
+    CHECK_EQ(out.y, 4.0f);
+}
+
+/* One second of a slider drag at a rate: every sample is consumed and the level only rises. */
+static void check_drag_rate(float w, float h, int hz) {
+    Rig rig;
+    rig_make(&rig, w, h, w, h);
+    constexpr MoTechPointerButton PRIMARY = MOTECH_POINTER_PRIMARY;
+    /* press inside the track, whose left edge itself can round either way */
+    MoTechPointerGesture g = feed(&rig, MOTECH_POINTER_PRESS, PRIMARY, 0.16, 0.35, 0);
+    CHECK_EQ(g.kind, MOTECH_GESTURE_SET_LEVEL);
+    float last = 0.0f;
+    for (int i = 1; i <= hz; i++) {
+        double t = (double)i / (double)hz;
+        g = feed(&rig, MOTECH_POINTER_MOVE, PRIMARY, 0.15 + 0.3 * t, 0.35, 0);
+        CHECK_EQ(g.kind, MOTECH_GESTURE_SET_LEVEL);
+        CHECK(g.fraction >= last);
+        CHECK_NEAR(g.fraction, t, 1e-3);
+        last = g.fraction;
+    }
+    CHECK_EQ(rig.state.last_serial, (uint64_t)hz + 1U);
+    CHECK(rig.state.dragging);
+}
+
+static void test_rates(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        check_drag_rate(w, h, (int)WEIRD_HZ_LOW);
+        check_drag_rate(w, h, (int)WEIRD_HZ_HIGH);
+    }
+}
+
+/* A refused event keeps a pending press, and its serial can be sent again. */
+static void test_refusal_keeps_press(void) {
+    Rig rig;
+    rig_make(&rig, WEIRD_MID_W, WEIRD_MID_H, WEIRD_MID_W, WEIRD_MID_H);
+    MoTechPointerGesture g = {MOTECH_GESTURE_NONE, 0, 0, 0};
+    MoTechPointerEvent event = {1, MOTECH_POINTER_PRESS, MOTECH_POINTER_PRIMARY,
+                                target_of(&rig, 0.15, 0.15), 0};
+    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &event, &g), MOTECH_OK);
+
+    MoTechPointerBox broken[BOX_COUNT];
+    memcpy(broken, rig.boxes, sizeof broken);
+    broken[1].track = (MoTechViewportRect){0, 0, 0, 0};
+    MoTechPointerEvent other = event;
+    other.serial = 2;
+    other.point = target_of(&rig, 0.3, 0.35);
+    CHECK_EQ(motech_pointer_step(&rig.state, broken, BOX_COUNT, &other, &g), MOTECH_ERR_INVALID);
+
+    poke(&broken[0].kind, 0);
+    event.serial = 2;
+    event.kind = MOTECH_POINTER_RELEASE;
+    CHECK_EQ(motech_pointer_step(&rig.state, broken, BOX_COUNT, &event, &g), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pointer_step(&rig.state, rig.boxes, BOX_COUNT, &event, &g), MOTECH_OK);
+    expect(g, MOTECH_GESTURE_ACTIVATE, ID_BUTTON, 0);
+}
+
 int main(void) {
     test_begin();
+    test_thin_targets();
+    test_rates();
+    test_refusal_keeps_press();
     test_sweep();
     test_hit();
     test_map_refusals();

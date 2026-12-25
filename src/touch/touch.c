@@ -35,6 +35,12 @@ static MoTechViewportRect rect_of(float x, float y, float w, float h) {
     return r;
 }
 
+/** A position given as fractions of the surface, in surface units. */
+static Spot spot_of(const MoTechTouchLayout *l, float x, float y) {
+    Spot p = {x * l->width, y * l->height};
+    return p;
+}
+
 /** True when the position lies inside the rectangle, left and top edges included. */
 static bool inside(MoTechViewportRect r, Spot p) {
     return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
@@ -179,8 +185,9 @@ static void drop_lifted(MoTechTouchState *s, const MoTechTouchFrame *frame) {
 }
 
 /** Tracks a new finger and gives it a button, the stick or look. */
-static void claim(MoTechTouchState *s, const MoTechTouchLayout *l, uint32_t id, Spot p) {
-    MoTechTouchFinger f = {id, MOTECH_TOUCH_ROLE_LOOK, 0, p.x, p.y};
+static void claim(MoTechTouchState *s, const MoTechTouchLayout *l, const MoTechTouchPoint *point) {
+    Spot p = spot_of(l, point->x, point->y);
+    MoTechTouchFinger f = {point->id, MOTECH_TOUCH_ROLE_LOOK, 0, p.x, p.y, point->x, point->y};
     uint32_t b = free_button_at(s, l, p);
     if (b != NO_BUTTON) {
         f.role = MOTECH_TOUCH_ROLE_BUTTON;
@@ -192,22 +199,25 @@ static void claim(MoTechTouchState *s, const MoTechTouchLayout *l, uint32_t id, 
 }
 
 /** Moves a tracked finger. A look finger adds its delta to the look, or enters a free button. */
-static void follow(MoTechTouchState *s, const MoTechTouchLayout *l, MoTechTouchFinger *f, Spot p,
-                   Look *look) {
+static void follow(MoTechTouchState *s, const MoTechTouchLayout *l, MoTechTouchFinger *f,
+                   const MoTechTouchPoint *point, Look *look) {
+    Spot p = spot_of(l, point->x, point->y);
     if (f->role == MOTECH_TOUCH_ROLE_LOOK) {
         uint32_t b = free_button_at(s, l, p);
-        Spot was = {f->x, f->y};
+        Spot was = spot_of(l, f->fx, f->fy);
         /* Entering means the finger was outside the button on the step before. */
         if (b != NO_BUTTON && !inside(l->buttons[b], was)) {
             f->role = MOTECH_TOUCH_ROLE_BUTTON;
             f->button = b;
         } else {
-            look->dx += p.x - f->x;
-            look->dy += p.y - f->y;
+            look->dx += (point->x - f->fx) * l->width;
+            look->dy += (point->y - f->fy) * l->height;
         }
     }
     f->x = p.x;
     f->y = p.y;
+    f->fx = point->x;
+    f->fy = point->y;
 }
 
 /** Applies the frame to the tracked fingers and gathers the look delta. */
@@ -219,12 +229,11 @@ static Look track(MoTechTouchState *s, const MoTechTouchLayout *l, const MoTechT
         if (!p->down) {
             continue;
         }
-        Spot at = {p->x * l->width, p->y * l->height};
         MoTechTouchFinger *f = find_finger(s, p->id);
         if (f) {
-            follow(s, l, f, at, &look);
+            follow(s, l, f, p, &look);
         } else {
-            claim(s, l, p->id, at);
+            claim(s, l, p);
         }
     }
     return look;
@@ -252,8 +261,9 @@ static void emit_stick(const MoTechTouchState *before, const MoTechTouchState *a
     float my = 0.0f;
     if (owner) {
         float radius = fminf(l->stick.w, l->stick.h) * HALF;
-        mx = unit_clamp((owner->x - (l->stick.x + l->stick.w * HALF)) / radius);
-        my = unit_clamp(-(owner->y - (l->stick.y + l->stick.h * HALF)) / radius);
+        Spot at = spot_of(l, owner->fx, owner->fy);
+        mx = unit_clamp((at.x - (l->stick.x + l->stick.w * HALF)) / radius);
+        my = unit_clamp(-(at.y - (l->stick.y + l->stick.h * HALF)) / radius);
     }
     Look none = {0.0f, 0.0f};
     out->items[out->count++] = make_event(MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_X, mx, none);

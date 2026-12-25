@@ -392,8 +392,99 @@ static void test_errors(void) {
     CHECK_EQ(t.state.count, 0U);
 }
 
+/* A finger at fixed fractions of the surface. */
+static MoTechTouchPoint finger(uint32_t id, double fx, double fy) {
+    MoTechTouchPoint p = {id, (float)fx, (float)fy, true};
+    return p;
+}
+
+/* A resize or rotation with fingers held still moves nothing, later motion uses the new size. */
+static void test_resize(void) {
+    Rig r;
+    rig_init(&r, WEIRD_MID_W, WEIRD_MID_H, MOTECH_VIEWPORT_LANDSCAPE);
+    MoTechTouchPoint p = finger(1, 0.75, 0.2);
+    CHECK_EQ(step(&r, &p, 1), MOTECH_OK);
+    CHECK_EQ(r.n, 0U);
+    static const float SIZES[][2] = {
+        {WEIRD_MAX_W, WEIRD_MAX_H}, {WEIRD_TALL_W, WEIRD_TALL_H}, {WEIRD_MID_W, WEIRD_MID_H}};
+    for (size_t i = 0; i < sizeof SIZES / sizeof SIZES[0]; i++) {
+        float w = SIZES[i][0];
+        float h = SIZES[i][1];
+        MoTechViewportOrientation o = w > h ? MOTECH_VIEWPORT_LANDSCAPE : MOTECH_VIEWPORT_PORTRAIT;
+        CHECK_EQ(motech_touch_layout(w, h, o, &r.layout), MOTECH_OK);
+        CHECK_EQ(step(&r, &p, 1), MOTECH_OK);
+        CHECK_EQ(r.n, 0U);
+    }
+    CHECK_EQ(motech_touch_layout(WEIRD_MAX_W, WEIRD_MAX_H, MOTECH_VIEWPORT_LANDSCAPE, &r.layout),
+             MOTECH_OK);
+    p = finger(1, 0.85, 0.3);
+    CHECK_EQ(step(&r, &p, 1), MOTECH_OK);
+    const MoTechInputEvent *look = find(&r, MOTECH_INPUT_MOTION, MOTECH_TOUCH_LOOK);
+    CHECK(look != nullptr);
+    if (look) {
+        CHECK_REL(look->dx, 0.1 * wd(WEIRD_MAX_W), 1e-5);
+        CHECK_REL(look->dy, 0.1 * wd(WEIRD_MAX_H), 1e-5);
+    }
+}
+
+/* One second of a look drag and a stick push at a rate: the total does not depend on the rate. */
+static void check_touch_rate(float w, float h, int hz) {
+    Rig r;
+    rig_init(&r, w, h, w > h ? MOTECH_VIEWPORT_LANDSCAPE : MOTECH_VIEWPORT_PORTRAIT);
+    MoTechViewportRect z = r.layout.stick;
+    MoTechTouchPoint p[2];
+    p[0] = at(&r, 1, cx(z), cy(z));
+    p[1] = finger(2, 0.55, 0.1);
+    CHECK_EQ(step(&r, p, 2), MOTECH_OK);
+    double dx = 0.0;
+    double dy = 0.0;
+    double radius = fmin(wd(z.w), wd(z.h)) / 2.0;
+    for (int i = 1; i <= hz; i++) {
+        double t = (double)i / (double)hz;
+        p[0] = at(&r, 1, cx(z) + radius * t, cy(z));
+        p[1] = finger(2, 0.55 + 0.3 * t, 0.1 + 0.2 * t);
+        CHECK_EQ(step(&r, p, 2), MOTECH_OK);
+        const MoTechInputEvent *look = find(&r, MOTECH_INPUT_MOTION, MOTECH_TOUCH_LOOK);
+        CHECK(look != nullptr);
+        if (look) {
+            dx += wd(look->dx);
+            dy += wd(look->dy);
+        }
+        check_stick(&r, cx(z) + radius * t, cy(z));
+    }
+    CHECK_REL(dx, 0.3 * wd(w), 1e-4);
+    CHECK_REL(dy, 0.2 * wd(h), 1e-4);
+}
+
+static void test_rates(void) {
+    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
+        float w = 0.0f;
+        float h = 0.0f;
+        weird_surface(i, &w, &h);
+        check_touch_rate(w, h, (int)WEIRD_HZ_LOW);
+        check_touch_rate(w, h, (int)WEIRD_HZ_HIGH);
+    }
+}
+
+/* The edges of the surface are legal finger positions and one float step past them is not. */
+static void test_surface_edges(void) {
+    Rig r;
+    rig_init(&r, WEIRD_MAX_W, WEIRD_MAX_H, MOTECH_VIEWPORT_LANDSCAPE);
+    MoTechTouchPoint p[2] = {finger(0, 0.0, 0.0), finger(UINT32_MAX, 1.0, 1.0)};
+    CHECK_EQ(step(&r, p, 2), MOTECH_OK);
+    CHECK_EQ(r.state.count, 2U);
+    p[1].x = nextafterf(1.0f, 2.0f);
+    CHECK_EQ(step(&r, p, 2), MOTECH_ERR_INVALID);
+    p[1].x = 1.0f;
+    p[1].y = nextafterf(0.0f, -1.0f);
+    CHECK_EQ(step(&r, p, 2), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
+    test_resize();
+    test_rates();
+    test_surface_edges();
     test_layout();
     for (size_t i = 0; i < MATRIX_SIZE_COUNT; i++) {
         for (size_t o = 0; o < ORIENTATIONS; o++) {

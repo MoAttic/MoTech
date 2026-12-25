@@ -1,6 +1,9 @@
 #include "motech/prompt.h"
 
+#include <limits.h>
+
 #include "check.h"
+#include "weird.h"
 
 static MoTechPromptFamily detect(int type, unsigned vendor, unsigned product, bool east_a) {
     MoTechPromptFamily family = MOTECH_PROMPT_FAMILY_COUNT;
@@ -184,8 +187,49 @@ static void test_generic_numbering(void) {
     CHECK(motech_prompt_physical_label(MOTECH_PROMPT_GENERIC, 99) == nullptr);
 }
 
+static void test_extremes(void) {
+    MoTechPromptFamily family = MOTECH_PROMPT_CLASSIC;
+    CHECK_EQ(motech_prompt_detect(INT_MIN, 0, 0, false, &family), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_prompt_detect(INT_MAX, 0, 0, true, &family), MOTECH_ERR_INVALID);
+    CHECK_EQ(family, MOTECH_PROMPT_CLASSIC);
+    CHECK_EQ(detect(MOTECH_PAD_UNKNOWN, UINT_MAX, UINT_MAX, false), MOTECH_PROMPT_GENERIC);
+    /* an id that only matches the table in its low 16 bits is another pad */
+    CHECK_EQ(detect(MOTECH_PAD_STANDARD, 0x1057e, 0x2019, false), MOTECH_PROMPT_XBOX);
+    CHECK_EQ(detect(MOTECH_PAD_STANDARD, 0x057e, 0x12019, false), MOTECH_PROMPT_XBOX);
+
+    /* forged enum values below the first enumerator */
+    MoTechPromptFamily low_family = MOTECH_PROMPT_KEYBOARD;
+    MoTechPromptGlyph low_glyph = MOTECH_GLYPH_CONFIRM;
+    int minus_one = -1;
+    memcpy(&low_family, &minus_one, sizeof low_family);
+    memcpy(&low_glyph, &minus_one, sizeof low_glyph);
+    CHECK(motech_prompt_family_name(low_family) == nullptr);
+    CHECK(motech_prompt_label(low_family, MOTECH_GLYPH_CONFIRM) == nullptr);
+    CHECK(motech_prompt_cap(MOTECH_PROMPT_XBOX, low_glyph) == nullptr);
+    CHECK(motech_prompt_physical(low_family, 0) == nullptr);
+    for (int f = 0; f < (int)MOTECH_PROMPT_FAMILY_COUNT; ++f) {
+        CHECK(motech_prompt_physical((MoTechPromptFamily)f, INT_MIN) == nullptr);
+        CHECK(motech_prompt_physical((MoTechPromptFamily)f, INT_MAX) == nullptr);
+        CHECK(motech_prompt_physical_label((MoTechPromptFamily)f, INT_MAX) == nullptr);
+    }
+}
+
+/* Prompts take no size and no rate. Polling for one second at any rate returns the same strings. */
+static void test_rates(void) {
+    static const int RATES[] = {(int)WEIRD_HZ_LOW, (int)WEIRD_HZ_HIGH};
+    const char *first = motech_prompt_label(MOTECH_PROMPT_PLAYSTATION, MOTECH_GLYPH_CONFIRM);
+    for (size_t r = 0; r < sizeof RATES / sizeof RATES[0]; r++) {
+        for (int i = 0; i < RATES[r]; i++) {
+            CHECK_EQ(detect(MOTECH_PAD_PS5, 0, 0, false), MOTECH_PROMPT_PLAYSTATION);
+            CHECK(motech_prompt_label(MOTECH_PROMPT_PLAYSTATION, MOTECH_GLYPH_CONFIRM) == first);
+        }
+    }
+}
+
 int main(void) {
     test_begin();
+    test_extremes();
+    test_rates();
     test_detect_types();
     test_detect_untyped();
     test_detect_classic_table();
