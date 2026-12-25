@@ -16,7 +16,7 @@ static char g_root[64];
 /* Makes a sparse file one byte past the 4 MiB limit of the loader. */
 static void put_large(const char *rel) {
     char path[128];
-    (void)snprintf(path, sizeof(path), "%s/%s", g_root, rel);
+    test_format(path, sizeof(path), "%s/%s", g_root, rel);
     CHECK(gd_host_write_file(g_root, rel, "", 0));
     CHECK_EQ(truncate(path, 4L * 1024 * 1024 + 1), 0);
 }
@@ -39,7 +39,7 @@ static void test_long_paths(void) {
     memset(part, 'a', PART);
     part[PART] = '\0';
     char rel[DEEP * (PART + 1) + 1];
-    (void)snprintf(rel, sizeof(rel), "%s/%s/%s", part, part, part);
+    test_format(rel, sizeof(rel), "%s/%s/%s", part, part, part);
     CHECK(!gd_host_write_file(g_root, rel, "", 0));
     CHECK(!gd_host_remove_file(g_root, rel));
 
@@ -90,7 +90,7 @@ static void test_generate_reports_a_kept_leftover(void) {
 
 int main(void) {
     test_begin();
-    (void)snprintf(g_root, sizeof(g_root), "motech_guard_XXXXXX");
+    test_format(g_root, sizeof(g_root), "motech_guard_XXXXXX");
     if (mkdtemp(g_root) == nullptr) {
         (void)fprintf(stderr, "cannot create the scratch folder\n");
         return 1;

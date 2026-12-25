@@ -56,8 +56,8 @@ static int run(uint32_t tier, uint32_t loss, uint32_t round_trip_ms) {
                  " hash %016" PRIx64 " datagram %" PRIu64 " B bytes %" PRIu64 " B/s %s\n",
                  tier, loss, round_trip_ms, result.ticks, result.hash, result.largest_datagram,
                  result.bytes_per_second, rc == MOTECH_OK ? "ok" : "FAILED");
-    (void)fflush(stdout);
-    return rc == MOTECH_OK ? 0 : 1;
+    const bool flushed = fflush(stdout) == 0;
+    return rc == MOTECH_OK && flushed ? 0 : 1;
 }
 
 int main(void) {

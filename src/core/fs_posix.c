@@ -137,7 +137,12 @@ static int posix_read([[maybe_unused]] void *self, const char *path, size_t max,
         return MOTECH_ERR_NOMEM;
     }
     int rc = read_stream(f, max, data, size);
-    (void)fclose(f);
+    if (fclose(f) != 0 && rc == MOTECH_OK) {
+        free(*data);
+        *data = nullptr;
+        *size = 0;
+        rc = MOTECH_ERR_IO;
+    }
     return rc;
 }
 
@@ -146,6 +151,11 @@ static bool has_name(const char *path) {
     const char *slash = strrchr(path, '/');
     const char *last = slash != nullptr ? slash + 1 : path;
     return last[0] != 0 && strcmp(last, ".") != 0 && strcmp(last, "..") != 0;
+}
+
+/** Ends a failed write: removes the temporary file and reports one that stayed behind. */
+static int abandon_write(const char *tmp) {
+    return remove(tmp) == 0 ? MOTECH_ERR_IO : MOTECH_ERR_EXISTS;
 }
 
 /** Replaces a file through a temporary file beside it and one rename. */
@@ -173,14 +183,12 @@ static int posix_write([[maybe_unused]] void *self, const char *path, const void
     FILE *f = fdopen(fd, "wb");
     if (f == nullptr) {
         (void)close(fd);
-        (void)remove(tmp);
-        return MOTECH_ERR_IO;
+        return abandon_write(tmp);
     }
     bool ok = size == 0 || fwrite(data, 1, size, f) == size;
     ok = (fclose(f) == 0) && ok;
     if (!ok || rename(tmp, path) != 0) {
-        (void)remove(tmp);
-        return MOTECH_ERR_IO;
+        return abandon_write(tmp);
     }
     return MOTECH_OK;
 }

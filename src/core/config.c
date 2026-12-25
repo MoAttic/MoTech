@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "motech/text.h"
 
 constexpr size_t MAX_BINDS = 256;
 constexpr size_t MAX_COMMAND = 200;
@@ -152,25 +153,21 @@ bool motech_config_key_format(MoTechInputSource s, char out[KEY_NAME_BYTES]) {
         return false;
     }
     if (s.device == MOTECH_DEVICE_MOUSE && s.code >= 1 && s.code <= MOUSE_BUTTONS) {
-        (void)snprintf(out, KEY_NAME_BYTES, "%s%u", MOUSE_PREFIX, s.code);
-        return true;
+        return motech_text_format(out, KEY_NAME_BYTES, "%s%u", MOUSE_PREFIX, s.code) == MOTECH_OK;
     }
     if (s.device == MOTECH_DEVICE_GAMEPAD && s.code <= PAD_BUTTON_LAST) {
-        (void)snprintf(out, KEY_NAME_BYTES, "%s%u", PAD_PREFIX, s.code);
-        return true;
+        return motech_text_format(out, KEY_NAME_BYTES, "%s%u", PAD_PREFIX, s.code) == MOTECH_OK;
     }
     if (s.device != MOTECH_DEVICE_KEYBOARD) {
         return false;
     }
     for (size_t i = 0; i < sizeof(named_keys) / sizeof(named_keys[0]); i++) {
         if (named_keys[i].code == s.code) {
-            (void)snprintf(out, KEY_NAME_BYTES, "%s", named_keys[i].name);
-            return true;
+            return motech_text_format(out, KEY_NAME_BYTES, "%s", named_keys[i].name) == MOTECH_OK;
         }
     }
     if (s.code >= KEY_F1 && s.code < KEY_F1 + FUNCTION_KEYS) {
-        (void)snprintf(out, KEY_NAME_BYTES, "f%u", s.code - KEY_F1 + 1u);
-        return true;
+        return motech_text_format(out, KEY_NAME_BYTES, "f%u", s.code - KEY_F1 + 1u) == MOTECH_OK;
     }
     if (s.code > ASCII_SPACE && s.code < ASCII_DELETE && !isupper((int)s.code)) {
         out[0] = (char)s.code;
@@ -469,10 +466,10 @@ static void cmd_writeconfig(MoTechConsole *con, void *user, int argc, const char
     }
     int rc = motech_config_save(c, path);
     if (rc == MOTECH_OK) {
-        (void)snprintf(msg, sizeof(msg), "wrote %s", path);
+        motech_text_message(msg, sizeof(msg), "wrote %s", path);
     } else {
-        (void)snprintf(msg, sizeof(msg), "writeconfig: cannot write \"%s\": %s", path,
-                       motech_status_name(rc));
+        motech_text_message(msg, sizeof(msg), "writeconfig: cannot write \"%s\": %s", path,
+                            motech_status_name(rc));
     }
     motech_console_print(con, msg);
 }
@@ -501,9 +498,9 @@ static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const
     if (argc == 2) {
         const char *cmd = motech_config_binding(c, argv[1]);
         if (cmd) {
-            (void)snprintf(msg, sizeof(msg), "\"%s\" = \"%s\"", argv[1], cmd);
+            motech_text_message(msg, sizeof(msg), "\"%s\" = \"%s\"", argv[1], cmd);
         } else {
-            (void)snprintf(msg, sizeof(msg), "\"%s\" is not bound", argv[1]);
+            motech_text_message(msg, sizeof(msg), "\"%s\" is not bound", argv[1]);
         }
         motech_console_print(con, msg);
         return;
@@ -516,8 +513,8 @@ static void cmd_bind(MoTechConsole *con, void *user, int argc, const char *const
     }
     int rc = motech_config_bind(c, argv[1], command);
     if (rc != MOTECH_OK) {
-        (void)snprintf(msg, sizeof(msg), "bind: cannot bind \"%s\": %s", argv[1],
-                       motech_status_name(rc));
+        motech_text_message(msg, sizeof(msg), "bind: cannot bind \"%s\": %s", argv[1],
+                            motech_status_name(rc));
         motech_console_print(con, msg);
     }
 }
@@ -531,7 +528,8 @@ static void cmd_unbind(MoTechConsole *con, void *user, int argc, const char *con
     }
     int rc = motech_config_unbind((MoTechConfig *)user, argv[1]);
     if (rc != MOTECH_OK) {
-        (void)snprintf(msg, sizeof(msg), "unbind: \"%s\": %s", argv[1], motech_status_name(rc));
+        motech_text_message(msg, sizeof(msg), "unbind: \"%s\": %s", argv[1],
+                            motech_status_name(rc));
         motech_console_print(con, msg);
     }
 }
@@ -573,7 +571,8 @@ static void cmd_seta(MoTechConsole *con, void *user, int argc, const char *const
     int rc = motech_cvar_set(c->cvars, argv[1], argv[2]);
     if (rc != MOTECH_OK) {
         char msg[NOTICE_BYTES];
-        (void)snprintf(msg, sizeof(msg), "cannot set \"%s\": %s", argv[1], motech_status_name(rc));
+        motech_text_message(msg, sizeof(msg), "cannot set \"%s\": %s", argv[1],
+                            motech_status_name(rc));
         motech_console_print(con, msg);
     } else if (!archive(c, cv)) {
         motech_console_print(con, "seta: out of memory");

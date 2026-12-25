@@ -26,7 +26,7 @@ bool gd_host_read_file(const char *path, char **text, size_t *len) {
         gd_buf_add(&buf, chunk, got);
     }
     bool ok = ferror(file) == 0;
-    (void)fclose(file);
+    ok = fclose(file) == 0 && ok;
     if (!ok) {
         gd_buf_free(&buf);
     } else if (buf.data == nullptr) {

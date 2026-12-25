@@ -65,7 +65,7 @@ typedef struct Listing {
 static void on_list(void *user, const char *path, size_t layer) {
     Listing *l = (Listing *)user;
     if (l->count < 32) {
-        (void)snprintf(l->paths[l->count], sizeof(l->paths[0]), "%s", path);
+        test_format(l->paths[l->count], sizeof(l->paths[0]), "%s", path);
         l->layers[l->count] = layer;
         l->count++;
     }
@@ -81,7 +81,7 @@ static void on_report(void *user, const char *path, size_t layer, int status) {
     Report *r = (Report *)user;
     (void)layer;
     if (r->count < 16) {
-        (void)snprintf(r->paths[r->count], sizeof(r->paths[0]), "%s", path);
+        test_format(r->paths[r->count], sizeof(r->paths[0]), "%s", path);
         r->statuses[r->count] = status;
         r->count++;
     }
@@ -92,7 +92,7 @@ static int read_text(const MoTechVfs *vfs, const char *path, char *out, size_t c
     size_t size = 0;
     int rc = motech_vfs_read(vfs, path, &data, &size);
     if (rc == MOTECH_OK) {
-        (void)snprintf(out, cap, "%s", (const char *)data);
+        test_format(out, cap, "%s", (const char *)data);
         motech_vfs_free(data);
     }
     return rc;
@@ -712,9 +712,9 @@ static void test_deep_mod_stack(void) {
     memfs_text(&fs, root, "base/data/shared.json", "{}");
     char path[64];
     for (size_t i = 0; i < count; i++) {
-        (void)snprintf(path, sizeof(path), "mods/%s/data/shared.json", mods[i]);
+        test_format(path, sizeof(path), "mods/%s/data/shared.json", mods[i]);
         memfs_text(&fs, root, path, "{}");
-        (void)snprintf(path, sizeof(path), "mods/%s/data/%s.json", mods[i], mods[i]);
+        test_format(path, sizeof(path), "mods/%s/data/%s.json", mods[i], mods[i]);
         memfs_text(&fs, root, path, "{}");
     }
     MoTechVfs *vfs = vfs_on(&fs);
@@ -724,7 +724,7 @@ static void test_deep_mod_stack(void) {
     CHECK_EQ(motech_vfs_list(vfs, nullptr, on_list, &list), MOTECH_OK);
     CHECK_EQ(list.count, count + 1);
     for (size_t i = 0; i < count; i++) {
-        (void)snprintf(path, sizeof(path), "data/%s.json", mods[i]);
+        test_format(path, sizeof(path), "data/%s.json", mods[i]);
         CHECK_STR(list.paths[i], path);
         CHECK_EQ(list.layers[i], i + 1);
     }

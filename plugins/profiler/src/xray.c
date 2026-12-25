@@ -99,7 +99,9 @@ static int read_map(const char *path) {
     if (rc == MOTECH_OK && ferror(file)) {
         rc = MOTECH_ERR_IO;
     }
-    (void)fclose(file);
+    if (fclose(file) != 0 && rc == MOTECH_OK) {
+        rc = MOTECH_ERR_IO;
+    }
     for (size_t i = 1; i < g_count && rc == MOTECH_OK; i++) {
         rc = g_names[i] ? MOTECH_OK : MOTECH_ERR_FORMAT; /* the map is of another build */
     }

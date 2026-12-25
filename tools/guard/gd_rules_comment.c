@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gd_clean.h"
@@ -20,7 +21,10 @@ static bool gd_line_reads_env(GdSpan line) {
     }
     for (size_t i = 0; i < sizeof GD_ENV_VERBS / sizeof GD_ENV_VERBS[0]; i++) {
         char call[GD_NAME_CAP];
-        (void)snprintf(call, sizeof call, "%senv", GD_ENV_VERBS[i]);
+        int written = snprintf(call, sizeof call, "%senv", GD_ENV_VERBS[i]);
+        if (written < 0 || (size_t)written >= sizeof call) {
+            abort();
+        }
         if (gd_find_call(line, call) < line.len) {
             return true;
         }

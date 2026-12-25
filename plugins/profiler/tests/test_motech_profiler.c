@@ -1,5 +1,7 @@
 #include "internal.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -24,6 +26,18 @@ static const char *g_folder;
             g_failures++;                                                                          \
         }                                                                                          \
     } while (0)
+
+/** Formats into a test buffer and ends the run when the text fails or does not fit. */
+[[gnu::format(printf, 3, 4)]] static void test_format(char *dst, size_t cap, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    const int need = vsnprintf(dst, cap, fmt, args);
+    va_end(args);
+    if (need < 0 || (size_t)need >= cap) {
+        (void)fprintf(stderr, "test text of \"%s\" does not fit %zu bytes\n", fmt, cap);
+        exit(1);
+    }
+}
 
 static uint64_t test_wall(void) {
     return g_wall;
@@ -50,7 +64,7 @@ static const MoTechProfileSite POOL = {"Vertex Pool",       "src/a.c", 4, MOTECH
 
 /** Makes a new folder and a configuration that writes into it. */
 static MoTechProfilerConfig config_in(char *folder, size_t room) {
-    (void)snprintf(folder, room, "%s/run-XXXXXX", g_folder);
+    test_format(folder, room, "%s/run-XXXXXX", g_folder);
     CHECK(mkdtemp(folder) != nullptr);
     return (MoTechProfilerConfig){.table = MOTECH_TABLE_HEADER(MoTechProfilerConfig),
                                   .product = "test",
@@ -66,7 +80,7 @@ static MoTechProfilerConfig config_in(char *folder, size_t room) {
 /** Reads a whole file of a run. */
 static char *read_file(const char *folder, const char *name) {
     char path[4096];
-    (void)snprintf(path, sizeof path, "%s/%s", folder, name);
+    test_format(path, sizeof path, "%s/%s", folder, name);
     struct stat info;
     FILE *file = fopen(path, "r");
     CHECK(file != nullptr && stat(path, &info) == 0);
@@ -75,7 +89,7 @@ static char *read_file(const char *folder, const char *name) {
     }
     char *text = (char *)calloc((size_t)info.st_size + 1, 1);
     CHECK(text && fread(text, 1, (size_t)info.st_size, file) == (size_t)info.st_size);
-    (void)fclose(file);
+    CHECK(fclose(file) == 0);
     return text;
 }
 
@@ -100,7 +114,7 @@ static void check_once(const char *text, const char *wanted, int line) {
 
 static bool file_exists(const char *folder, const char *name) {
     char path[4096];
-    (void)snprintf(path, sizeof path, "%s/%s", folder, name);
+    test_format(path, sizeof path, "%s/%s", folder, name);
     return access(path, F_OK) == 0;
 }
 
@@ -610,7 +624,7 @@ static void test_bad_maps(void) {
     MoTechProfiler *run = nullptr;
     MoTechProfilerConfig config = config_in(folder, sizeof folder);
     char path[4096];
-    (void)snprintf(path, sizeof path, "%s/bad.map", folder);
+    test_format(path, sizeof path, "%s/bad.map", folder);
     config.function_map = path;
     for (size_t i = 0; i < sizeof MAPS / sizeof MAPS[0]; i++) {
         FILE *file = fopen(path, "w");

@@ -6,6 +6,7 @@
 #include "conformance_toy.h"
 #include "motech/physics_state.h"
 #include "motech/shared_random.h"
+#include "motech/text.h"
 
 /**
  * @module The reference GameMod of the determinism proof. It drives every call of a Physics and an
@@ -533,10 +534,11 @@ static size_t script(void *, uint64_t tick, MoTechTickInput *out, size_t capacit
         out[count++] = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_COMMAND, .text = KICK_COMMAND};
     }
     if (motech_rng_next_u32(&rng) % PUSH_ODDS == 0 && count < capacity) {
-        MoTechTickInput *input = &out[count++];
-        *input = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_CVAR};
-        (void)snprintf(input->text, sizeof(input->text), PUSH_CVAR " %u.5",
-                       motech_rng_next_u32(&rng) % PUSH_VALUES);
+        MoTechTickInput push = {.kind = MOTECH_TICK_INPUT_CVAR};
+        if (motech_text_format(push.text, sizeof(push.text), PUSH_CVAR " %u.5",
+                               motech_rng_next_u32(&rng) % PUSH_VALUES) == MOTECH_OK) {
+            out[count++] = push;
+        }
     }
     return count;
 }

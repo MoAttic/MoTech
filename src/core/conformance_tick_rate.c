@@ -1,4 +1,5 @@
 #include "conformance_toy.h"
+#include "motech/text.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -103,7 +104,10 @@ static void check_prefix(MoTechConformance *r) {
 /** True when the engine, its cvar and its host table all report the rate. */
 static bool engine_reports(MoTechEngine *engine, MoTechTickRate rate) {
     char want[RATE_TEXT_BYTES];
-    (void)snprintf(want, sizeof(want), "%" PRIu64 "/%" PRIu64, rate.ticks, rate.period_ns);
+    if (motech_text_format(want, sizeof(want), "%" PRIu64 "/%" PRIu64, rate.ticks,
+                           rate.period_ns) != MOTECH_OK) {
+        return false;
+    }
     const MoTechCvar *cvar =
         motech_cvar_find(motech_engine_cvars(engine), MOTECH_CVAR_ENGINE_TICK_RATE);
     const MoTechHost *host = motech_engine_host(engine);

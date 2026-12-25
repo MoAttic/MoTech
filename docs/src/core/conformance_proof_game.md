@@ -16,5 +16,6 @@ The reference GameMod of the determinism proof. It drives every call of a Physic
 - Uses:
   - [conformance_proof](conformance_proof.md)
   - [shared_random](shared_random.md)
+  - [text](text.md)
   - [physics_state](../physics/physics_state.md)
 - Used By: none

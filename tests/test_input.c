@@ -138,7 +138,7 @@ static void test_actions(void) {
     int last = 0;
     for (int i = 0; i < MOTECH_INPUT_MAX_ACTIONS; i++) {
         char n[16];
-        (void)snprintf(n, sizeof(n), "a%d", i);
+        test_format(n, sizeof(n), "a%d", i);
         last = motech_input_define_action(m, n);
         if (last < 0) {
             break;

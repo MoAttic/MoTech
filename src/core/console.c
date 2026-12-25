@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "motech/text.h"
 
 constexpr int MAX_ARGS = 32;
 constexpr int MAX_EXEC_DEPTH = 8;
@@ -322,8 +323,8 @@ static int run_statement(MoTechConsole *c, Statement *words) {
     int argc = words->argc;
     if (words->overflow) {
         char refusal[REFUSAL_BYTES];
-        (void)snprintf(refusal, sizeof(refusal), "\"%s\" takes at most %d words, quote the text",
-                       argv[0], MAX_ARGS);
+        motech_text_message(refusal, sizeof(refusal),
+                            "\"%s\" takes at most %d words, quote the text", argv[0], MAX_ARGS);
         motech_console_print(c, refusal);
         return MOTECH_ERR_INVALID;
     }
@@ -335,20 +336,20 @@ static int run_statement(MoTechConsole *c, Statement *words) {
     char text[REPLY_BYTES];
     if (cv) {
         if (argc == 1) {
-            (void)snprintf(text, sizeof(text), "\"%s\" is \"%s\" (default \"%s\")", cv->name,
-                           cv->string, cv->reset);
+            motech_text_message(text, sizeof(text), "\"%s\" is \"%s\" (default \"%s\")", cv->name,
+                                cv->string, cv->reset);
             motech_console_print(c, text);
             return MOTECH_OK;
         }
         int rc = motech_cvar_set(c->cvars, argv[0], argv[1]);
         if (rc != MOTECH_OK) {
-            (void)snprintf(text, sizeof(text), "cannot set \"%s\": %s", cv->name,
-                           motech_status_name(rc));
+            motech_text_message(text, sizeof(text), "cannot set \"%s\": %s", cv->name,
+                                motech_status_name(rc));
             motech_console_print(c, text);
         }
         return rc;
     }
-    (void)snprintf(text, sizeof(text), "unknown command \"%s\"", argv[0]);
+    motech_text_message(text, sizeof(text), "unknown command \"%s\"", argv[0]);
     motech_console_print(c, text);
     return MOTECH_ERR_NOT_FOUND;
 }
@@ -452,8 +453,8 @@ int motech_console_exec(MoTechConsole *c, const char *line) {
 /** Prints one cvar with its value, default and readonly mark. */
 static void list_cvar(void *user, const MoTechCvar *cv) {
     char text[REPLY_BYTES];
-    (void)snprintf(text, sizeof(text), "%s \"%s\" (default \"%s\")%s", cv->name, cv->string,
-                   cv->reset, (cv->flags & MOTECH_CVAR_READONLY) ? " readonly" : "");
+    motech_text_message(text, sizeof(text), "%s \"%s\" (default \"%s\")%s", cv->name, cv->string,
+                        cv->reset, (cv->flags & MOTECH_CVAR_READONLY) ? " readonly" : "");
     motech_console_print((MoTechConsole *)user, text);
 }
 
@@ -462,7 +463,7 @@ static void cmd_cvarlist(MoTechConsole *con, [[maybe_unused]] void *user, [[mayb
                          [[maybe_unused]] const char *const *argv) {
     motech_cvar_each(con->cvars, list_cvar, con);
     char text[COUNT_BYTES];
-    (void)snprintf(text, sizeof(text), "%zu cvars", motech_cvar_count(con->cvars));
+    motech_text_message(text, sizeof(text), "%zu cvars", motech_cvar_count(con->cvars));
     motech_console_print(con, text);
 }
 
@@ -471,11 +472,12 @@ static void cmd_cmdlist(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe
                         [[maybe_unused]] const char *const *argv) {
     for (size_t i = 0; i < con->count; i++) {
         char text[REPLY_BYTES];
-        (void)snprintf(text, sizeof(text), "%s  %s", con->commands[i].name, con->commands[i].help);
+        motech_text_message(text, sizeof(text), "%s  %s", con->commands[i].name,
+                            con->commands[i].help);
         motech_console_print(con, text);
     }
     char text[COUNT_BYTES];
-    (void)snprintf(text, sizeof(text), "%zu commands", con->count);
+    motech_text_message(text, sizeof(text), "%zu commands", con->count);
     motech_console_print(con, text);
 }
 
@@ -488,9 +490,9 @@ static void cmd_help(MoTechConsole *con, void *user, int argc, const char *const
     const char *help = motech_console_help(con, argv[1]);
     char text[REPLY_BYTES];
     if (help) {
-        (void)snprintf(text, sizeof(text), "%s: %s", argv[1], help);
+        motech_text_message(text, sizeof(text), "%s: %s", argv[1], help);
     } else {
-        (void)snprintf(text, sizeof(text), "no help for \"%s\"", argv[1]);
+        motech_text_message(text, sizeof(text), "no help for \"%s\"", argv[1]);
     }
     motech_console_print(con, text);
 }
@@ -505,9 +507,9 @@ static void cmd_get(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
     const MoTechCvar *cv = motech_cvar_find(con->cvars, argv[1]);
     char text[REPLY_BYTES];
     if (cv) {
-        (void)snprintf(text, sizeof(text), "%s = %s", cv->name, cv->string);
+        motech_text_message(text, sizeof(text), "%s = %s", cv->name, cv->string);
     } else {
-        (void)snprintf(text, sizeof(text), "unknown cvar \"%s\"", argv[1]);
+        motech_text_message(text, sizeof(text), "unknown cvar \"%s\"", argv[1]);
     }
     motech_console_print(con, text);
 }
@@ -555,8 +557,8 @@ static void cmd_exec(MoTechConsole *con, [[maybe_unused]] void *user, int argc,
     int rc = con->reader(con->reader_user, argv[1], &text);
     if (rc != MOTECH_OK || !text) {
         char msg[REPLY_BYTES];
-        (void)snprintf(msg, sizeof(msg), "exec: cannot read \"%s\": %s", argv[1],
-                       motech_status_name(rc));
+        motech_text_message(msg, sizeof(msg), "exec: cannot read \"%s\": %s", argv[1],
+                            motech_status_name(rc));
         motech_console_print(con, msg);
         free(text);
         return;
@@ -572,7 +574,8 @@ static void cmd_history(MoTechConsole *con, [[maybe_unused]] void *user, [[maybe
                         [[maybe_unused]] const char *const *argv) {
     for (size_t i = 0; i < con->history_count; i++) {
         char text[MOTECH_CONSOLE_LINE_MAX + NUMBER_BYTES];
-        (void)snprintf(text, sizeof(text), "%zu  %s", i + 1, motech_console_history_line(con, i));
+        motech_text_message(text, sizeof(text), "%zu  %s", i + 1,
+                            motech_console_history_line(con, i));
         motech_console_print(con, text);
     }
 }

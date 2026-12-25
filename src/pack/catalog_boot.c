@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "catalog_internal.h"
+#include "motech/text.h"
 
 /**
  * @module The boot gate, which screens every mod and checks the files of the detected edition. A
@@ -72,7 +73,7 @@ static unsigned read_le16(const unsigned char *p) {
 /** Records a failed probe with its reason and detail text. */
 static bool probe_fail(Probe *p, MoTechBootReason reason, const char *detail) {
     p->reason = reason;
-    (void)snprintf(p->detail, sizeof(p->detail), "%s", detail);
+    motech_text_message(p->detail, sizeof(p->detail), "%s", detail);
     return false;
 }
 
@@ -92,7 +93,7 @@ static bool probe_png(const MoTechAssetExpect *e, const unsigned char *d, size_t
     MoTechRuleVerdict v = motech_asset_rule_check(&e->rule, w, h);
     if (v != MOTECH_VERDICT_OK) {
         char text[MOTECH_BOOT_DETAIL_MAX];
-        (void)snprintf(text, sizeof(text), "%ux%u: %s", w, h, motech_rule_verdict_name(v));
+        motech_text_message(text, sizeof(text), "%ux%u: %s", w, h, motech_rule_verdict_name(v));
         return probe_fail(p, MOTECH_BOOT_BAD_GEOMETRY, text);
     }
     return true;
@@ -149,14 +150,14 @@ static void add_issue(MoTechBootGate *g, const char *path, const Probe *p, bool 
     if (out == nullptr) {
         return;
     }
-    (void)snprintf(out->path, sizeof(out->path), "%s", path);
+    motech_text_message(out->path, sizeof(out->path), "%s", path);
     for (char *c = out->path; *c != 0; c++) {
         if (*c < ' ' || *c > '~') {
             *c = '?'; /* a mod chose the file name and the recovery screen prints it */
         }
     }
-    (void)snprintf(out->layer, sizeof(out->layer), "%s", layer);
-    (void)snprintf(out->detail, sizeof(out->detail), "%s", p->detail);
+    motech_text_message(out->layer, sizeof(out->layer), "%s", layer);
+    motech_text_message(out->detail, sizeof(out->detail), "%s", p->detail);
     out->reason = p->reason;
     out->fatal = fatal;
 }
@@ -391,7 +392,7 @@ static int mount_mod(MoTechBootGate *g, size_t mod) {
 /** Refuses a mod whose folders cannot be listed, naming the mod folder. */
 static void refuse_unlisted(MoTechBootGate *g, size_t mod, int status) {
     char folder[MOTECH_BOOT_PATH_MAX];
-    (void)snprintf(folder, sizeof(folder), "%s/%s", MOTECH_PACK_MODS_DIR, g->cfg.mods[mod]);
+    motech_text_message(folder, sizeof(folder), "%s/%s", MOTECH_PACK_MODS_DIR, g->cfg.mods[mod]);
     const char *detail =
         status == MOTECH_ERR_INVALID ? "a path in the mod is too long" : motech_status_name(status);
     refuse_mod(g, mod, folder, MOTECH_BOOT_CORRUPT, detail);
@@ -522,7 +523,7 @@ static void check_base(MoTechBootGate *g, const MoTechAssetExpect *e) {
     if (rc != MOTECH_OK) {
         bool missing = rc == MOTECH_ERR_NOT_FOUND;
         p.reason = missing ? MOTECH_BOOT_MISSING : MOTECH_BOOT_CORRUPT;
-        (void)snprintf(p.detail, sizeof(p.detail), "%s", motech_status_name(rc));
+        motech_text_message(p.detail, sizeof(p.detail), "%s", motech_status_name(rc));
         add_issue(g, e->path, &p, e->fatal_if_missing, MOTECH_PACK_BASE_DIR);
         return;
     }
@@ -553,7 +554,7 @@ static bool hd_permitted(const MoTechModpackDecl *d, const MoTechAssetRule *r, c
 static void flag_override(MoTechBootGate *g, const MoTechAssetExpect *e, size_t mod,
                           const char *detail) {
     Probe p = {MOTECH_BOOT_INVALID_OVERRIDE, ""};
-    (void)snprintf(p.detail, sizeof(p.detail), "%s", detail);
+    motech_text_message(p.detail, sizeof(p.detail), "%s", detail);
     mask_mod(g, mod);
     add_issue(g, e->path, &p, false, g->cfg.mods[mod]);
 }

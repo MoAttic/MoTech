@@ -53,6 +53,7 @@ The command console: dispatcher, log ring, history, line editor and input captur
 - Uses:
   - [status](../../include/motech/status.md)
   - [cvar](cvar.md)
+  - [text](text.md)
   - [input](../input/input.md)
 - Used By:
   - [config](config.md)

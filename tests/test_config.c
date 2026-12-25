@@ -275,9 +275,9 @@ static void test_render_and_roundtrip(const char *scratch) {
     CHECK_EQ(motech_config_render(a.cfg, &text), MOTECH_OK);
     CHECK_STR(saved, text);
     char path[1024];
-    (void)snprintf(path, sizeof(path), "%s/config.cfg", scratch);
+    test_format(path, sizeof(path), "%s/config.cfg", scratch);
     CHECK_EQ(memfs_kind(&a.fs, path), MOTECH_FS_FILE);
-    (void)snprintf(path, sizeof(path), "%s/config.cfg.tmp", scratch);
+    test_format(path, sizeof(path), "%s/config.cfg.tmp", scratch);
     CHECK_EQ(memfs_kind(&a.fs, path), MOTECH_FS_MISSING);
     free(text);
 
@@ -331,7 +331,7 @@ typedef struct Capture {
 static int capture_write(void *user, const char *path, const char *text, size_t size) {
     Capture *c = (Capture *)user;
     c->calls++;
-    (void)snprintf(c->path, sizeof(c->path), "%s", path);
+    test_format(c->path, sizeof(c->path), "%s", path);
     size_t n = size < sizeof(c->text) - 1 ? size : sizeof(c->text) - 1;
     memcpy(c->text, text, n);
     c->text[n] = 0;
@@ -492,12 +492,12 @@ static MoTechFsKind spy_kind(void *, const char *) {
 }
 
 static int spy_read(void *self, const char *path, size_t, void **, size_t *) {
-    (void)snprintf((char *)self, 64, "%s", path);
+    test_format((char *)self, 64, "%s", path);
     return MOTECH_ERR_NOT_FOUND;
 }
 
 static int spy_write(void *self, const char *path, const void *, size_t) {
-    (void)snprintf((char *)self, 64, "%s", path);
+    test_format((char *)self, 64, "%s", path);
     return MOTECH_OK;
 }
 
@@ -643,7 +643,7 @@ typedef struct LogTail {
 static void keep_tail(void *user, int level, const char *text) {
     LogTail *tail = (LogTail *)user;
     tail->level = level > tail->level ? level : tail->level;
-    (void)snprintf(tail->text, sizeof(tail->text), "%s", text);
+    test_format(tail->text, sizeof(tail->text), "%s", text);
 }
 
 static int counted_init(void *self, const MoTechHost *) {

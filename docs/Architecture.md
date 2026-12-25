@@ -41,7 +41,7 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 
 ## Targets
 
-- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`. The library `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the fixed step clock, the frame timing ring and, with `MOTECH_PROFILE`, the profiler seam.
+- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`. The library `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the fixed step clock, the frame timing ring and, with `MOTECH_PROFILE`, the profiler seam.
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.

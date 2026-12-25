@@ -45,9 +45,9 @@ typedef struct Watch {
 static void on_change(void *user, const MoTechCvar *cv, const char *old_value) {
     Watch *w = (Watch *)user;
     w->calls++;
-    (void)snprintf(w->last_old, sizeof(w->last_old), "%s", old_value);
-    (void)snprintf(w->last_new, sizeof(w->last_new), "%s", cv->string);
-    (void)snprintf(w->last_name, sizeof(w->last_name), "%s", cv->name);
+    test_format(w->last_old, sizeof(w->last_old), "%s", old_value);
+    test_format(w->last_new, sizeof(w->last_new), "%s", cv->string);
+    test_format(w->last_name, sizeof(w->last_name), "%s", cv->name);
     if (w->chain != nullptr) {
         const char *name = w->chain;
         w->chain = nullptr;
@@ -358,7 +358,7 @@ int main(void) {
     /* pointers survive growth */
     for (int i = 0; i < 100; i++) {
         char n[16];
-        (void)snprintf(n, sizeof(n), "grow%d", i);
+        test_format(n, sizeof(n), "grow%d", i);
         motech_cvar_register(reg, n, "0", 0);
     }
     CHECK(motech_cvar_find(reg, "alpha") == a);

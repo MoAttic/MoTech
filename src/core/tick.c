@@ -7,6 +7,7 @@
 
 #include "engine_internal.h"
 #include "motech/profiler.h"
+#include "motech/text.h"
 
 /* The largest saved form of the engine part. */
 constexpr size_t ENGINE_STATE_BYTES = 16384;
@@ -216,8 +217,8 @@ void motech_engine_forget_events(MoTechEngine *e) {
 
 /** Names the tick that failed and the reason in the contract error and in the log. */
 static int fail_tick(MoTechEngine *e, int status, const char *reason) {
-    (void)snprintf(e->error, sizeof(e->error), "%s: tick %" PRIu64 ": %s",
-                   motech_status_name(status), e->ticks, reason);
+    motech_text_message(e->error, sizeof(e->error), "%s: tick %" PRIu64 ": %s",
+                        motech_status_name(status), e->ticks, reason);
     e->cfg.log(e->cfg.log_user, MOTECH_LOG_ERROR, e->error);
     return status;
 }

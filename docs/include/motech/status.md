@@ -41,6 +41,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [shared_random](../../src/core/shared_random.md)
   - [state](../../src/core/state.md)
   - [step](../../src/core/step.md)
+  - [text](../../src/core/text.md)
   - [tick](../../src/core/tick.md)
   - [cursor](../../src/cursor/cursor.md)
   - [gpu](../../src/gpu/gpu.md)

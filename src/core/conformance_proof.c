@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "conformance_toy.h"
+#include "motech/text.h"
 
 /** Sizes of the proof. */
 enum { REASON_BYTES = 160, SEED_BYTES = 32, SHORT_TICKS = 32 };
@@ -38,12 +39,12 @@ typedef struct Proof {
 /** Records what failed first and ends the proof. */
 static void fail_proof(Proof *p, uint64_t tick, const char *part, const char *reason) {
     char text[REASON_BYTES];
-    (void)snprintf(text, sizeof(text), "determinism: pass %s, tick %" PRIu64 ", part %s: %s",
-                   p->pass->name, tick, part, reason);
+    motech_text_message(text, sizeof(text), "determinism: pass %s, tick %" PRIu64 ", part %s: %s",
+                        p->pass->name, tick, part, reason);
     p->failed = true;
     p->result->tick = tick;
-    (void)snprintf(p->result->pass, sizeof(p->result->pass), "%s", p->pass->name);
-    (void)snprintf(p->result->part, sizeof(p->result->part), "%s", part);
+    motech_text_message(p->result->pass, sizeof(p->result->pass), "%s", p->pass->name);
+    motech_text_message(p->result->part, sizeof(p->result->part), "%s", part);
     motech_toy_expect(p->report, false, text, __LINE__);
 }
 
@@ -146,8 +147,10 @@ static void play(Proof *p, MoTechEngine *engine) {
 /** Pins the seed of a fresh engine and boots it. */
 static int boot(const Proof *p, MoTechEngine *engine) {
     char seed[SEED_BYTES];
-    (void)snprintf(seed, sizeof(seed), "%" PRIu64, p->plan->seed);
-    int rc = motech_cvar_set(motech_engine_cvars(engine), MOTECH_CVAR_G_RNGSEED, seed);
+    int rc = motech_text_format(seed, sizeof(seed), "%" PRIu64, p->plan->seed);
+    if (rc == MOTECH_OK) {
+        rc = motech_cvar_set(motech_engine_cvars(engine), MOTECH_CVAR_G_RNGSEED, seed);
+    }
     return rc == MOTECH_OK ? motech_engine_boot(engine) : rc;
 }
 
@@ -248,9 +251,9 @@ static void expect_same(MoTechConformance *r, MoTechEngine *engine, const MoTech
         return;
     }
     char text[REASON_BYTES];
-    (void)snprintf(text, sizeof(text), "determinism: %s, tick %" PRIu64 ", part %s", what,
-                   motech_engine_tick_count(engine),
-                   part < set.count ? set.parts[part].name : "count");
+    motech_text_message(text, sizeof(text), "determinism: %s, tick %" PRIu64 ", part %s", what,
+                        motech_engine_tick_count(engine),
+                        part < set.count ? set.parts[part].name : "count");
     motech_toy_expect(r, false, text, __LINE__);
 }
 

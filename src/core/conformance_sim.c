@@ -1,4 +1,5 @@
 #include "conformance_toy.h"
+#include "motech/text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -187,7 +188,7 @@ static void compare_passes(const SimRun *run) {
         const char *name =
             part < run->ops->state.count ? run->ops->state.parts[part].name : "participant state";
         char reason[REASON_BYTES];
-        (void)snprintf(reason, sizeof(reason), "tick %u differs first, in %s", tick, name);
+        motech_text_message(reason, sizeof(reason), "tick %u differs first, in %s", tick, name);
         motech_toy_expect(run->report, false, reason, __LINE__);
         return;
     }

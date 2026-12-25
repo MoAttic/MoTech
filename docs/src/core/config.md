@@ -44,6 +44,7 @@ Quake 3 style config persistence: archived cvars and key binds as a console scri
   - [console](console.md)
   - [cvar](cvar.md)
   - [fs](fs.md)
+  - [text](text.md)
   - [input](../input/input.md)
 - Used By:
   - [conformance](conformance.md)

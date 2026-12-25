@@ -217,8 +217,8 @@ static void close_files(bool remove_them) {
         if (fclose(file) != 0 || bad) {
             mp_fail(MOTECH_ERR_IO);
         }
-        if (remove_them) {
-            (void)remove(g_writer.paths[i]);
+        if (remove_them && remove(g_writer.paths[i]) != 0) {
+            mp_fail(MOTECH_ERR_IO);
         }
     }
     free(g_writer.product);

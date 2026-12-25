@@ -13,7 +13,7 @@ else()
 endif()
 
 # The CPU limit, the scratch folder and the links of the tests, on the system of this build.
-add_library(motech_test_host STATIC ${MOTECH_TEST_HOST})
+add_library(motech_test_host STATIC ${MOTECH_TEST_HOST} test_format.c)
 target_include_directories(motech_test_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(motech_test_host PRIVATE motech_flags)
 
@@ -33,6 +33,7 @@ endfunction()
 
 set(MOTECH_TEST_LIBS motech_contracts)
 motech_test(test_state)
+motech_test(test_text)
 set(MOTECH_TEST_LIBS motech_contracts ${MOTECH_LIBM})
 motech_test(test_frame_ring)
 # This test measures the heap with a call that only the C library of GNU has.

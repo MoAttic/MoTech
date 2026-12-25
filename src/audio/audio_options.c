@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "motech/audio.h"
+#include "motech/text.h"
 
 constexpr float VOLUME_STEP = 0.05f;
 
@@ -71,9 +72,12 @@ static size_t device_index(const MoTechAudioOutputApi *api, const char *key) {
 /** Reopens the output with a changed config and keeps the change only when the backend took it. */
 static int reopen(MoTechAudioOptions *o, const char *device, MoTechAudioOutputConfig config) {
     char key[MOTECH_AUDIO_OPTION_TEXT_MAX];
-    (void)snprintf(key, sizeof(key), "%s", device);
+    int status = motech_text_format(key, sizeof(key), "%s", device);
+    if (status != MOTECH_OK) {
+        return status;
+    }
     config.device = key;
-    int status = o->output.apply(o->output.self, &config);
+    status = o->output.apply(o->output.self, &config);
     if (status != MOTECH_OK) {
         return status;
     }
@@ -112,8 +116,9 @@ static float volume_get(void *user) {
 static int volume_set(void *user, float value) {
     const Slot *slot = (const Slot *)user;
     char text[MOTECH_AUDIO_OPTION_TEXT_MAX];
-    (void)snprintf(text, sizeof(text), "%.6g", (double)value);
-    return motech_cvar_set(slot->owner->cvars, slot->desc.cvar, text);
+    int status = motech_text_format(text, sizeof(text), "%.6g", (double)value);
+    return status != MOTECH_OK ? status
+                               : motech_cvar_set(slot->owner->cvars, slot->desc.cvar, text);
 }
 
 /** The number of listed output devices. */
@@ -345,15 +350,13 @@ static int call_setter(const MoTechAudioOptionDesc *desc, float value) {
 /** Writes the saved form of a value. A choice saves the key of its entry. */
 static int format_value(const MoTechAudioOptionDesc *desc, float value, char *out) {
     if (desc->kind != MOTECH_AUDIO_OPTION_CHOICE) {
-        (void)snprintf(out, MOTECH_AUDIO_OPTION_TEXT_MAX, "%.6g", (double)value);
-        return MOTECH_OK;
+        return motech_text_format(out, MOTECH_AUDIO_OPTION_TEXT_MAX, "%.6g", (double)value);
     }
     const char *key = desc->choice.key(desc->user, (size_t)value);
     if (!saveable(key)) {
         return MOTECH_ERR_CONTRACT;
     }
-    (void)snprintf(out, MOTECH_AUDIO_OPTION_TEXT_MAX, "%s", key);
-    return MOTECH_OK;
+    return motech_text_format(out, MOTECH_AUDIO_OPTION_TEXT_MAX, "%s", key);
 }
 
 /** Finds the entry of a choice that has a saved key. */
@@ -604,7 +607,7 @@ int motech_audio_options_create(const MoTechAudioOptionsDesc *desc, MoTechAudioO
     }
     o->cvars = desc->cvars;
     o->output = *desc->output;
-    (void)snprintf(o->device, sizeof(o->device), "%s", desc->opened.device);
+    int status = motech_text_format(o->device, sizeof(o->device), "%s", desc->opened.device);
     o->speakers = desc->opened.speakers;
     o->spatial = desc->opened.spatial;
     o->latency = desc->opened.latency;
@@ -612,7 +615,9 @@ int motech_audio_options_create(const MoTechAudioOptionsDesc *desc, MoTechAudioO
     o->mute_unfocused = desc->mute_unfocused;
     o->refused = desc->refused;
     o->refused_user = desc->refused_user;
-    int status = add_engine_options(o);
+    if (status == MOTECH_OK) {
+        status = add_engine_options(o);
+    }
     if (status == MOTECH_OK) {
         status = update_mute(o, true);
     }

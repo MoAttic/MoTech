@@ -2,7 +2,7 @@
 
 # Guardrails
 
-All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers. The guard is pure ISO C23 with no scripting language. It builds with the same strict flags as the engine, runs under the sanitizers and passes its own rules. Every guard unit test finishes in under 100 ms.
+All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers. The guard is pure ISO C23 with no scripting language. It builds like the engine, runs under the sanitizers and passes its own rules.
 
 ## How the Guard Runs
 
@@ -16,7 +16,7 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 
 Dependencies MUST flow downward only.
 
-- Contracts (`status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `src/core/{plugin,state,step,frame_ring,profiler,fs,fs_posix,fs_win32}.c`): ISO C23 stdlib and contracts only.
+- Contracts (`status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `src/core/{plugin,state,step,frame_ring,profiler,fs,fs_posix,fs_win32,text}.c`): ISO C23 stdlib and contracts only.
 - Input (`motech_input`): contracts and `-lm` only.
 - Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h`, `src/core/{rng,shared_random}.c`): contracts only. A game MAY link it without the engine.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
@@ -60,7 +60,7 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 
 ## Clean Code Rules
 
-One parse of every file under `clean_dirs` feeds a registry of rules. A new rule is one judge function and one registry entry.
+One parse of every file under `clean_dirs` feeds a registry of rules. A new rule is one judge and one registry entry.
 
 - `clean.function-size`: at most 60 lines and 40 statements.
 - `clean.function-complexity`: cyclomatic complexity at most 15 and nesting at most 4.
@@ -72,6 +72,7 @@ One parse of every file under `clean_dirs` feeds a registry of rules. A new rule
 - `clean.magic-number`: a number other than 0, 1, 2, and the float forms of those lives in a named `constexpr`, file scope `const`, or `enum`.
 - `clean.env-forbidden`: the process environment is read only in the `env_allow` folders.
 - `clean.commented-code`: no disabled code in comments.
+- `clean.no-void-error-discard`: no `(void)` or `static_cast<void>` on a C library call that reports an error or a cut. It reads `suppress_dirs` too, tests included.
 - Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered.
 
 ## Colocated Tests

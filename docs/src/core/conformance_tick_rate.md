@@ -13,5 +13,6 @@ Checks the exact tick rate: its bounds, tick times without drift, the size prefi
 ## Related
 
 - Module: `conformance`
-- Uses: none
+- Uses:
+  - [text](text.md)
 - Used By: none

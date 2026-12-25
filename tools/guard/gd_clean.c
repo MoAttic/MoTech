@@ -20,7 +20,7 @@ GdVec gd_registry_make(void) {
     return gd_vec_make(sizeof(GdRule));
 }
 
-bool gd_registry_add(GdVec *registry, const char *id, GdJudgeFn judge) {
+bool gd_registry_add(GdVec *registry, const char *id, GdJudgeFn judge, GdReach reach) {
     for (size_t i = 0; i < registry->count; i++) {
         const GdRule *rule = gd_vec_at(registry, i);
         if (strcmp(rule->id, id) == 0) {
@@ -30,25 +30,27 @@ bool gd_registry_add(GdVec *registry, const char *id, GdJudgeFn judge) {
     GdRule *slot = gd_vec_push(registry);
     slot->id = id;
     slot->judge = judge;
+    slot->reach = reach;
     return true;
 }
 
 GdVec gd_registry_default(void) {
     static const GdRule builtin[] = {
-        {"clean.function-size", gd_judge_function_size},
-        {"clean.undocumented", gd_judge_undocumented},
-        {"clean.doc-signature", gd_judge_doc_signature},
-        {"clean.function-complexity", gd_judge_complexity},
-        {"clean.cognitive-complexity", gd_judge_cognitive},
-        {"clean.parameters", gd_judge_parameters},
-        {"clean.repeated-literal", gd_judge_repeated_literal},
-        {"clean.magic-number", gd_judge_magic_number},
-        {"clean.env-forbidden", gd_judge_env},
-        {"clean.commented-code", gd_judge_commented_code},
+        {"clean.function-size", gd_judge_function_size, GD_REACH_CLEAN},
+        {"clean.undocumented", gd_judge_undocumented, GD_REACH_CLEAN},
+        {"clean.doc-signature", gd_judge_doc_signature, GD_REACH_CLEAN},
+        {"clean.function-complexity", gd_judge_complexity, GD_REACH_CLEAN},
+        {"clean.cognitive-complexity", gd_judge_cognitive, GD_REACH_CLEAN},
+        {"clean.parameters", gd_judge_parameters, GD_REACH_CLEAN},
+        {"clean.repeated-literal", gd_judge_repeated_literal, GD_REACH_CLEAN},
+        {"clean.magic-number", gd_judge_magic_number, GD_REACH_CLEAN},
+        {"clean.env-forbidden", gd_judge_env, GD_REACH_CLEAN},
+        {"clean.commented-code", gd_judge_commented_code, GD_REACH_CLEAN},
+        {"clean.no-void-error-discard", gd_judge_void_discard, GD_REACH_WIDE},
     };
     GdVec registry = gd_registry_make();
     for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++) {
-        (void)gd_registry_add(&registry, builtin[i].id, builtin[i].judge);
+        (void)gd_registry_add(&registry, builtin[i].id, builtin[i].judge, builtin[i].reach);
     }
     return registry;
 }
@@ -91,7 +93,10 @@ void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names) 
     }
 }
 
-/** Parses one file and runs every registered rule on it, returning its function count. */
+/**
+ * Parses one file and runs the rules that reach it, returning the function count of a clean
+ * file and zero for a file that only the wide rules read.
+ */
 static size_t gd_judge_file(const GdFile *file, const GdCleanFile *shared, const GdVec *registry,
                             GdVec *out) {
     GdParsed parsed;
@@ -100,9 +105,11 @@ static size_t gd_judge_file(const GdFile *file, const GdCleanFile *shared, const
     clean.parsed = &parsed;
     for (size_t i = 0; i < registry->count; i++) {
         const GdRule *rule = gd_vec_at(registry, i);
-        rule->judge(&clean, out);
+        if (shared->clean || rule->reach == GD_REACH_WIDE) {
+            rule->judge(&clean, out);
+        }
     }
-    size_t judged = parsed.funcs.count;
+    size_t judged = shared->clean ? parsed.funcs.count : 0;
     gd_parsed_free(&parsed);
     return judged;
 }
@@ -111,18 +118,20 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
     GdVec declared = gd_list_make();
     gd_collect_declared(tree, cfg, &declared);
     const GdVec *dirs = gd_cfg_list(cfg, GD_KEY_CLEAN_DIRS);
+    const GdVec *wide = gd_cfg_list(cfg, GD_KEY_SUPPRESS_DIRS);
     bool cpp = gd_cfg_cpp(cfg);
     size_t judged = 0;
     for (size_t i = 0; i < tree->files.count; i++) {
         const GdFile *file = gd_tree_at(tree, i);
-        if (!gd_path_under(file->path, dirs) || !gd_is_source_ext(file->path, cpp) ||
-            gd_is_fixture(file->path)) {
+        bool inside = gd_path_under(file->path, dirs);
+        if (!(inside || gd_path_under(file->path, wide)) || !gd_is_source_ext(file->path, cpp)) {
             continue;
         }
         GdCleanFile shared = {.parsed = nullptr,
                               .declared = &declared,
                               .env_allowed =
-                                  gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_ENV_ALLOW))};
+                                  gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_ENV_ALLOW)),
+                              .clean = inside && !gd_is_fixture(file->path)};
         judged += gd_judge_file(file, &shared, registry, out);
     }
     gd_list_free(&declared);

@@ -13,5 +13,6 @@ The boot gate, which screens every mod and checks the files of the detected edit
 ## Related
 
 - Module: `pack`
-- Uses: none
+- Uses:
+  - [text](../core/text.md)
 - Used By: none

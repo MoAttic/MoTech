@@ -27,7 +27,7 @@ static const unsigned char PNG[33] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0
 static char g_root[64];
 
 static const char *at(char *buf, size_t cap, const char *rel) {
-    (void)snprintf(buf, cap, "%s/%s", g_root, rel);
+    test_format(buf, cap, "%s/%s", g_root, rel);
     return buf;
 }
 

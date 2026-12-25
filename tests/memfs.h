@@ -55,7 +55,7 @@ static inline MoTechFsKind memfs_kind(void *self, const char *path) {
 /* The parent folder of `path` must exist, a path without a parent always qualifies. */
 static inline bool memfs_parent_ok(MemFs *m, const char *path) {
     char parent[MEMFS_PATH];
-    (void)snprintf(parent, sizeof(parent), "%s", path);
+    test_format(parent, sizeof(parent), "%s", path);
     char *slash = strrchr(parent, '/');
     if (slash == nullptr || slash == parent) {
         return true;
@@ -75,7 +75,7 @@ static inline int memfs_put(MemFs *m, const char *path, const void *data, size_t
         }
         e = &m->entries[m->count++];
         memset(e, 0, sizeof(*e));
-        (void)snprintf(e->path, sizeof(e->path), "%s", path);
+        test_format(e->path, sizeof(e->path), "%s", path);
     }
     free(e->data);
     e->data = nullptr;

@@ -656,8 +656,8 @@ static void test_additive_stack_drops_only_bad_mods(void) {
     for (size_t i = 0; i < sizeof(mods) / sizeof(mods[0]); i++) {
         char root[32];
         char file[32];
-        (void)snprintf(root, sizeof(root), "pack/mods/%s", mods[i]);
-        (void)snprintf(file, sizeof(file), "images/%s.png", mods[i]);
+        test_format(root, sizeof(root), "pack/mods/%s", mods[i]);
+        test_format(file, sizeof(file), "images/%s.png", mods[i]);
         put_png(&fs, root, file, SKIN_W, SKIN_H, 6);
     }
     put_png(&fs, "pack/mods/m3", kSkin, SKIN_W, SKIN_H, 6);           /* base holds it */
@@ -973,7 +973,7 @@ static void test_non_canonical_files_drop_their_mod(void) {
     put_base(&fs);
     for (size_t i = 0; i < MOTECH_BOOT_ISSUES_MAX + 1; i++) {
         char file[32];
-        (void)snprintf(file, sizeof(file), "images/A%02zu.png", i);
+        test_format(file, sizeof(file), "images/A%02zu.png", i);
         put_png(&fs, "pack/mods/junk", file, SKIN_W, SKIN_H, 6);
     }
     put_png(&fs, "pack/mods/upper", "images/a\x1b.png", SKIN_W, SKIN_H, 6);
@@ -1115,7 +1115,7 @@ static void test_full_issue_list_keeps_the_fatal_issue(void) {
     char names[files][24];
     MoTechAssetExpect table[files];
     for (size_t i = 0; i < files; i++) {
-        (void)snprintf(names[i], sizeof(names[i]), "images/n%02zu.png", i);
+        test_format(names[i], sizeof(names[i]), "images/n%02zu.png", i);
         table[i] = (MoTechAssetExpect){
             names[i], MOTECH_ASSET_IMAGE, MOTECH_FORMAT_ANY, {}, i == files - 1, false, nullptr};
     }

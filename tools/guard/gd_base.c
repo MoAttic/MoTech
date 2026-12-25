@@ -141,7 +141,9 @@ void gd_buf_addf(GdBuf *buf, const char *fmt, ...) {
     va_end(args);
     if (need > 0) {
         gd_buf_reserve(buf, (size_t)need);
-        (void)vsnprintf(buf->data + buf->len, (size_t)need + 1, fmt, again);
+        if (vsnprintf(buf->data + buf->len, (size_t)need + 1, fmt, again) != need) {
+            abort();
+        }
         buf->len += (size_t)need;
     }
     va_end(again);
@@ -161,8 +163,14 @@ void gd_report(GdVec *out, GdSite site, const char *fmt, ...) {
     found->line = site.line;
     va_list args;
     va_start(args, fmt);
-    (void)vsnprintf(found->message, sizeof found->message, fmt, args);
+    int need = vsnprintf(found->message, sizeof found->message, fmt, args);
     va_end(args);
+    if (need < 0) {
+        gd_copy(found->message, sizeof found->message, "the message cannot be formatted");
+    } else if ((size_t)need >= sizeof found->message) {
+        static const char cut[] = "...";
+        memcpy(found->message + sizeof found->message - sizeof cut, cut, sizeof cut);
+    }
 }
 
 GdTree gd_tree_make(void) {

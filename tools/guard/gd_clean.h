@@ -10,15 +10,23 @@ typedef struct GdCleanFile {
     const GdParsed *parsed;
     const GdVec *declared;
     bool env_allowed;
+    bool clean;
 } GdCleanFile;
 
 /** A judge reads one parsed file and appends its violations. */
 typedef void (*GdJudgeFn)(const GdCleanFile *file, GdVec *out);
 
-/** One registered clean rule: a stable id and its judge. */
+/**
+ * The files a rule judges. A clean rule reads the clean folders without tests. A wide rule also
+ * reads the suppression folders, tests included.
+ */
+typedef enum GdReach { GD_REACH_CLEAN, GD_REACH_WIDE } GdReach;
+
+/** One registered clean rule: a stable id, its judge and the files it reads. */
 typedef struct GdRule {
     const char *id;
     GdJudgeFn judge;
+    GdReach reach;
 } GdRule;
 
 /** One shrink only baseline line: a rule, a file and the debt that is allowed. */
@@ -32,7 +40,7 @@ typedef struct GdBaseEntry {
 GdVec gd_registry_make(void);
 
 /** Adds a rule and returns false when the id is already registered. */
-bool gd_registry_add(GdVec *registry, const char *id, GdJudgeFn judge);
+bool gd_registry_add(GdVec *registry, const char *id, GdJudgeFn judge, GdReach reach);
 
 /** Makes the registry holding every built in clean rule. */
 GdVec gd_registry_default(void);
@@ -66,6 +74,9 @@ void gd_judge_env(const GdCleanFile *file, GdVec *out);
 
 /** Judges comments that hold disabled code. */
 void gd_judge_commented_code(const GdCleanFile *file, GdVec *out);
+
+/** Judges void casts that throw away an error or a cut reported by the C library. */
+void gd_judge_void_discard(const GdCleanFile *file, GdVec *out);
 
 /** Collects the names of functions whose prototype in a header carries a docblock. */
 void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names);

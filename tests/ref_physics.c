@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "motech/state.h"
+#include "motech/text.h"
 
 #define MAX_BODIES 64
 #define MAX_RAGDOLLS 4
@@ -422,7 +423,10 @@ static int ref_ragdoll_create(MoTechPhysicsWorld *w, const MoTechRagdollDesc *de
         Body *b = bone_body(w, r->bodies[j]);
         b->ragdoll = id;
         b->joint = (int32_t)j;
-        (void)snprintf(r->bones[j], sizeof(r->bones[j]), "%s", desc->joints[j].bone);
+        rc = motech_text_format(r->bones[j], sizeof(r->bones[j]), "%s", desc->joints[j].bone);
+        if (rc != MOTECH_OK) {
+            return rc;
+        }
     }
     r->used = 1;
     r->joint_count = (uint32_t)desc->joint_count;

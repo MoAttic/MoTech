@@ -60,6 +60,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
   - [profiler](profiler.md)
   - [rng](rng.md)
   - [state](state.md)
+  - [text](text.md)
   - [tick](tick.md)
   - [input](../input/input.md)
   - [vfs](../pack/vfs.md)

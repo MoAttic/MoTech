@@ -76,7 +76,7 @@ static inline void cmd_shots(MoTechConsole *con, void *user, int argc, const cha
     (void)argc;
     (void)argv;
     char text[32];
-    (void)snprintf(text, sizeof(text), "shots=%d", ((Game *)user)->shots);
+    test_format(text, sizeof(text), "shots=%d", ((Game *)user)->shots);
     motech_console_print(con, text);
 }
 
@@ -138,7 +138,7 @@ static inline int game_init(void *self, const MoTechHost *host) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    (void)snprintf(g->config, sizeof(g->config), "%s", (const char *)data);
+    test_format(g->config, sizeof(g->config), "%s", (const char *)data);
     host->pack_free(host, data);
 
     const MoTechPluginInfo *info = host->query_plugin(host, MOTECH_PLUGIN_PHYSICS);

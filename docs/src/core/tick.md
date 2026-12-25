@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](step.md) | [Up](../../Home.md) | [Next](../cursor/cursor.md)
+[Prev](text.md) | [Up](../../Home.md) | [Next](../cursor/cursor.md)
 
 # tick
 
@@ -36,6 +36,7 @@ One tick of the engine: its inputs, its events, its state, the pause and the sin
   - [vec3](../../include/motech/vec3.md)
   - [profiler](profiler.md)
   - [state](state.md)
+  - [text](text.md)
   - [input](../input/input.md)
 - Used By:
   - [conformance_proof](conformance_proof.md)

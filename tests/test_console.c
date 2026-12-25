@@ -20,7 +20,7 @@ static void record(MoTechConsole *con, void *user, int argc, const char *const *
     c->calls++;
     c->argc = argc;
     for (int i = 0; i < argc && i < 8; i++) {
-        (void)snprintf(c->args[i], sizeof(c->args[i]), "%s", argv[i]);
+        test_format(c->args[i], sizeof(c->args[i]), "%s", argv[i]);
     }
 }
 
@@ -120,7 +120,7 @@ static void test_full_line(void) {
 }
 
 static void keep_printed(void *user, const char *text) {
-    (void)snprintf((char *)user, MOTECH_CONSOLE_LINE_MAX, "%s", text);
+    test_format((char *)user, MOTECH_CONSOLE_LINE_MAX, "%s", text);
 }
 
 /* Printing the oldest line of a full log drops that line while it is still being printed. */
@@ -293,7 +293,7 @@ int main(void) {
     /* growth past the initial capacity */
     for (int i = 0; i < 40; i++) {
         char n[16];
-        (void)snprintf(n, sizeof(n), "cmd%d", i);
+        test_format(n, sizeof(n), "cmd%d", i);
         CHECK_EQ(motech_console_register(con, n, record, &cap, nullptr), MOTECH_OK);
     }
     cap.calls = 0;

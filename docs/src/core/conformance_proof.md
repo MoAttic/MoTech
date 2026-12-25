@@ -31,6 +31,7 @@ The determinism proof. It runs a GameMod several times, compares the state hash 
   - [conformance](conformance.md)
   - [engine](engine.md)
   - [state](state.md)
+  - [text](text.md)
   - [tick](tick.md)
   - [physics](../physics/physics.md)
 - Used By:

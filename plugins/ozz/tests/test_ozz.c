@@ -1,6 +1,7 @@
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "motech/conformance.h"
@@ -46,7 +47,10 @@ static void test_equal_bits(const MoTechAnimationApi *api) {
     static char names[JOINTS][8];
     MoTechSkeletonJoint joints[JOINTS];
     for (size_t i = 0; i < JOINTS; i++) {
-        (void)snprintf(names[i], sizeof(names[i]), "j%zu", i);
+        const int written = snprintf(names[i], sizeof(names[i]), "j%zu", i);
+        if (written < 0 || (size_t)written >= sizeof(names[i])) {
+            abort();
+        }
         joints[i] = (MoTechSkeletonJoint){names[i],
                                           i == 0 ? -1 : (int32_t)((i - 1) / 2),
                                           {{0, 0.25f, 0}, {0, 0, 0, 1}, {1, 1, 1}}};

@@ -182,7 +182,7 @@ static void test_ragdoll_validate(void) {
     static MoTechRagdollJoint many[MOTECH_RAGDOLL_MAX_JOINTS + 1];
     static char names[MOTECH_RAGDOLL_MAX_JOINTS + 1][8];
     for (size_t i = 0; i < MOTECH_RAGDOLL_MAX_JOINTS + 1; i++) {
-        (void)snprintf(names[i], sizeof(names[i]), "j%zu", i);
+        test_format(names[i], sizeof(names[i]), "j%zu", i);
         many[i] = bone(names[i], i ? 0 : -1, b);
     }
     CHECK_EQ(validate(many, MOTECH_RAGDOLL_MAX_JOINTS), MOTECH_OK);

@@ -8,6 +8,9 @@
  * host_win32.c for it, so no test names a platform.
  */
 
+/* Formats into a test buffer and ends the run when the text fails or does not fit. */
+[[gnu::format(gnu_printf, 3, 4)]] void test_format(char *dst, size_t cap, const char *fmt, ...);
+
 /* The CPU time this process has used, in microseconds. */
 long test_host_cpu_us(void);
 

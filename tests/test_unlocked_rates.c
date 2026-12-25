@@ -240,7 +240,7 @@ int main(int argc, char **argv) {
     unsigned hz = 0;
     for (size_t i = 0; argc == 2 && i < sizeof(rates) / sizeof(rates[0]); i++) {
         char name[16];
-        (void)snprintf(name, sizeof(name), "%u", rates[i]);
+        test_format(name, sizeof(name), "%u", rates[i]);
         hz = strcmp(argv[1], name) == 0 ? rates[i] : hz;
     }
     CHECK(hz != 0);

@@ -13,6 +13,7 @@
 #include "engine_internal.h"
 #include "motech/pack.h"
 #include "motech/profiler.h"
+#include "motech/text.h"
 
 /* The default rate: DEFAULT_TICKS fixed steps in every second. */
 constexpr uint64_t DEFAULT_TICKS = 60;
@@ -208,8 +209,9 @@ static bool parse_rate(const char *text, MoTechTickRate *out) {
 }
 
 /** Writes a rate as the cvar text. */
-static void format_rate(MoTechTickRate rate, char text[RATE_TEXT_BYTES]) {
-    (void)snprintf(text, RATE_TEXT_BYTES, "%" PRIu64 "/%" PRIu64, rate.ticks, rate.period_ns);
+static int format_rate(MoTechTickRate rate, char text[RATE_TEXT_BYTES]) {
+    return motech_text_format(text, RATE_TEXT_BYTES, "%" PRIu64 "/%" PRIu64, rate.ticks,
+                              rate.period_ns);
 }
 
 /** Admits only the texts of a valid tick rate. */
@@ -237,8 +239,10 @@ int motech_engine_set_tick_rate(MoTechEngine *e, MoTechTickRate rate) {
         return MOTECH_ERR_INVALID;
     }
     char text[RATE_TEXT_BYTES];
-    format_rate(rate, text);
-    return motech_cvar_set_force(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text);
+    int status = format_rate(rate, text);
+    return status != MOTECH_OK
+               ? status
+               : motech_cvar_set_force(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text);
 }
 
 MoTechTickRate motech_engine_tick_rate(const MoTechEngine *e) {
@@ -268,14 +272,17 @@ uint64_t motech_engine_rng_seed(const MoTechEngine *e) {
 static void start_rng(MoTechEngine *e) {
     char text[SEED_LOG_BYTES];
     uint64_t seed = motech_engine_rng_seed(e);
-    (void)snprintf(text, sizeof(text), "rng seed %" PRIu64, seed);
+    motech_text_message(text, sizeof(text), "rng seed %" PRIu64, seed);
     host_log(&e->host, MOTECH_LOG_INFO, text);
     e->mod->reseed(e->mod->self, seed);
 }
 
 int motech_engine_show_boot_seed(MoTechEngine *e, uint64_t seed) {
     char text[SEED_LOG_BYTES];
-    (void)snprintf(text, sizeof(text), "%" PRIu64, seed);
+    int status = motech_text_format(text, sizeof(text), "%" PRIu64, seed);
+    if (status != MOTECH_OK) {
+        return status;
+    }
     e->boot_seed = seed;
     return motech_cvar_set_force(e->cvars, MOTECH_CVAR_ENGINE_BOOT_SEED, text);
 }
@@ -337,8 +344,8 @@ static bool register_rng_seed(MoTechEngine *e) {
 /** Registers the live tick rate cvar: a set to it retimes the loop at once. */
 static bool register_tick_rate(MoTechEngine *e) {
     char text[RATE_TEXT_BYTES];
-    format_rate(e->cfg.tick_rate, text);
-    return motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text,
+    return format_rate(e->cfg.tick_rate, text) == MOTECH_OK &&
+           motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text,
                                 MOTECH_CVAR_SIMULATION) != nullptr &&
            motech_cvar_set_validator(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, rate_validate,
                                      nullptr) == MOTECH_OK &&
@@ -492,7 +499,7 @@ int motech_engine_register_plugin(MoTechEngine *e, const MoTechPluginInfo *info)
 }
 
 static int refuse(MoTechEngine *e, int status, const char *what) {
-    (void)snprintf(e->error, sizeof(e->error), "%s: %s", motech_status_name(status), what);
+    motech_text_message(e->error, sizeof(e->error), "%s: %s", motech_status_name(status), what);
     e->cfg.log(e->cfg.log_user, MOTECH_LOG_ERROR, e->error);
     return status;
 }

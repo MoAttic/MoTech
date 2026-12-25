@@ -161,10 +161,45 @@ static void test_doc_signature(void) {
 
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
-    CHECK(registry.count == 10);
-    CHECK(!gd_registry_add(&registry, "clean.function-size", gd_judge_function_size));
-    CHECK(gd_registry_add(&registry, "clean.custom", gd_judge_function_size));
+    CHECK(registry.count == 11);
+    CHECK(
+        !gd_registry_add(&registry, "clean.function-size", gd_judge_function_size, GD_REACH_CLEAN));
+    CHECK(gd_registry_add(&registry, "clean.custom", gd_judge_function_size, GD_REACH_CLEAN));
     gd_vec_free(&registry);
+}
+
+#define DISCARD "clean.no-void-error-discard"
+
+/* Counts the discard findings of one statement inside a documented function. */
+static int discards(const char *statement) {
+    char code[512] = DOC "void f(void) {\n";
+    test_append(code, sizeof code, statement);
+    test_append(code, sizeof code, "\n}\n");
+    return judged(code, nullptr, false, DISCARD);
+}
+
+static void test_discard_flags_every_cast_form(void) {
+    CHECK_EQ(discards("(void)snprintf(b, n, f);"), 1);
+    CHECK_EQ(discards("(void)std::snprintf(b, n, f);"), 1);
+    CHECK_EQ(discards("static_cast<void>(snprintf(b, n, f));"), 1);
+    CHECK_EQ(discards("static_cast<void>(std::snprintf(b, n, f));"), 1);
+    CHECK_EQ(discards("( void ) ( fclose(file) );"), 1);
+    CHECK_EQ(discards("static_cast < void > ( ( ::std::rename(a, b) ) );"), 1);
+    CHECK_EQ(discards("(void)\n    (std::fclose)(file);"), 1);
+    CHECK_EQ(discards("(void)::remove(path);\n(void)strtoull(s, &end, 10);"), 2);
+    CHECK_EQ(judged("#define SHUT(f) (void) \\\n    fclose(f)\n", nullptr, false, DISCARD), 1);
+}
+
+static void test_discard_passes_checked_and_harmless_code(void) {
+    CHECK_EQ(discards("if (fclose(file) != 0) {\n}"), 0);
+    CHECK_EQ(discards("int n = snprintf(b, sizeof b, f);"), 0);
+    CHECK_EQ(discards("(void)fprintf(stderr, f);\n(void)printf(f);"), 0);
+    CHECK_EQ(discards("(void)fputs(f, stderr);\n(void)fputc(c, stderr);"), 0);
+    CHECK_EQ(discards("(void)close(fd);\n(void)list->remove(item);\n(void)fclose;"), 0);
+    CHECK_EQ(discards("(void)my_fclose(file);\n(void)tree::rename(a, b);"), 0);
+    CHECK_EQ(discards("/* (void)fclose(file); */\n// (void)fread(a, 1, 1, f);"), 0);
+    CHECK_EQ(discards("g(\"(void)fclose(file);\");"), 0);
+    CHECK_EQ(judged("int remove(void);\n", nullptr, false, DISCARD), 0);
 }
 
 static GdFinding make_finding(const char *rule, const char *path) {
@@ -224,6 +259,33 @@ static void test_baseline_file_through_checks(void) {
     gd_tree_free(&tree);
 }
 
+static void test_discard_reaches_tests_and_plugins(void) {
+    static const char *const CODE = "void f(void) {\n    (void)fclose(g);\n}\n";
+    CHECK_EQ(fx_rule_in("include/motech/a.h", CODE, DISCARD), 1);
+    CHECK_EQ(fx_rule_in("src/a.c", CODE, DISCARD), 1);
+    CHECK_EQ(fx_rule_in("tests/a.c", CODE, DISCARD), 1);
+    CHECK_EQ(fx_rule_in("other/a.c", CODE, DISCARD), 0);
+    CHECK_EQ(fx_rule_in("tests/a.c", CODE, "clean.undocumented"), 0);
+}
+
+static void test_discard_baseline_only_shrinks(void) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "tests/a.c", "void f(void) {\n    (void)fclose(g);\n    (void)fclose(h);\n}\n");
+    fx_add(&tree, "base.txt", DISCARD " tests/a.c 1\n");
+    GdVec found = fx_run(FX_CFG_BASE, &tree);
+    CHECK_EQ(fx_count(&found, DISCARD), 2);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+    tree = gd_tree_make();
+    fx_add(&tree, "tests/a.c", "void f(void) {\n    (void)fclose(g);\n}\n");
+    fx_add(&tree, "base.txt", DISCARD " tests/a.c 2\n");
+    found = fx_run(FX_CFG_BASE, &tree);
+    CHECK_EQ(fx_count(&found, DISCARD), 0);
+    CHECK_EQ(fx_count(&found, "clean.baseline-stale"), 1);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+}
+
 int main(void) {
     test_begin();
     test_clean_function_passes_every_rule();
@@ -239,5 +301,9 @@ int main(void) {
     test_registry_rejects_duplicates();
     test_baseline_only_shrinks();
     test_baseline_file_through_checks();
+    test_discard_flags_every_cast_form();
+    test_discard_passes_checked_and_harmless_code();
+    test_discard_reaches_tests_and_plugins();
+    test_discard_baseline_only_shrinks();
     return test_finish();
 }

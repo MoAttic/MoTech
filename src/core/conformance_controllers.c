@@ -1,4 +1,5 @@
 #include "conformance_toy.h"
+#include "motech/text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -270,8 +271,8 @@ static bool same_tick(const Stage *s, const Pass *pass, uint32_t tick, const MoT
         return true;
     }
     char reason[REASON_BYTES];
-    (void)snprintf(reason, sizeof(reason), "%s: tick %u differs from the bot, in %s", pass->name,
-                   tick, what);
+    motech_text_message(reason, sizeof(reason), "%s: tick %u differs from the bot, in %s",
+                        pass->name, tick, what);
     motech_toy_expect(s->report, false, reason, __LINE__);
     return false;
 }

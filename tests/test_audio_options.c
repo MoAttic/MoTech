@@ -172,9 +172,9 @@ static void reset(void) {
     teardown();
     g_fake = (FakeOutput){.keys = {"speakers", "headset", "hdmi"},
                           .devices = 2,
-                          .layouts = (1u << MOTECH_SPEAKERS_HEADPHONES) |
-                                     (1u << MOTECH_SPEAKERS_STEREO) |
-                                     (1u << MOTECH_SPEAKERS_SURROUND71)};
+                          .layouts = (1u << (unsigned)MOTECH_SPEAKERS_HEADPHONES) |
+                                     (1u << (unsigned)MOTECH_SPEAKERS_STEREO) |
+                                     (1u << (unsigned)MOTECH_SPEAKERS_SURROUND71)};
     g_game = (Game){.reverb = 0.5f};
     g_refusals = (Refusals){0};
     g_cvars = motech_cvar_registry_create();
@@ -286,7 +286,7 @@ static void test_output_is_live(void) {
     CHECK(value("s_speakers") == 2.0f); /* 5.1 is not rendered, so it is not listed */
     CHECK_EQ(nudge("s_speakers", 1), MOTECH_OK);
     CHECK_STR(saved("s_speakers"), "headphones");
-    g_fake.layouts |= 1u << MOTECH_SPEAKERS_AUTO;
+    g_fake.layouts |= 1u << (unsigned)MOTECH_SPEAKERS_AUTO;
     CHECK_EQ(type("s_speakers", "auto"), MOTECH_OK);
     CHECK_EQ(g_fake.config.speakers, (uint32_t)MOTECH_SPEAKERS_AUTO);
     CHECK(value("s_speakers") == 0.0f);

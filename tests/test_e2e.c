@@ -245,7 +245,7 @@ static void test_saved_config(void) {
     CHECK_EQ(env.game.shots, 1);       /* the unbound fire key did */
     CHECK_EQ(motech_console_exec(cmd, "writeconfig"), MOTECH_OK);
     char saved_path[1100];
-    (void)snprintf(saved_path, sizeof(saved_path), "%s/config.cfg", g_config_dir);
+    test_format(saved_path, sizeof(saved_path), "%s/config.cfg", g_config_dir);
     CHECK_EQ(memfs_kind(&g_fs, saved_path), MOTECH_FS_FILE);
     teardown(&env);
 

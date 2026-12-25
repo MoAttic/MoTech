@@ -145,7 +145,7 @@ static uint64_t fixed_entropy(void *user) {
     return *(const uint64_t *)user;
 }
 static void last_line(void *user, int, const char *text) {
-    (void)snprintf(user, 128, "%s", text);
+    test_format(user, 128, "%s", text);
 }
 
 typedef struct Rig {

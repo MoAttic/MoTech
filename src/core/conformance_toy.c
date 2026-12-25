@@ -1,4 +1,5 @@
 #include "conformance_toy.h"
+#include "motech/text.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -65,9 +66,9 @@ void motech_toy_expect(MoTechConformance *report, bool ok, const char *expr, int
     }
     report->failed++;
     char text[sizeof(report->first_failure)];
-    (void)snprintf(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
+    motech_text_message(text, sizeof(text), "conformance failed (line %d): %s", line, expr);
     if (!report->first_failure[0]) {
-        (void)snprintf(report->first_failure, sizeof(report->first_failure), "%s", text);
+        motech_text_message(report->first_failure, sizeof(report->first_failure), "%s", text);
     }
     if (report->log) {
         report->log(report->log_user, text);
