@@ -169,11 +169,53 @@ static void test_bounds(void) {
     CHECK_EQ(motech_state_diverged(&wild, &wild), MOTECH_STATE_PARTS_MAX);
 }
 
+/* A part that a check would refuse never reaches a save, a restore or a hash. */
+static void test_bad_parts(void) {
+    Box box = {.size = 1};
+    MoTechStatePart part = part_of("a name that is far too long for its row", &box);
+    const MoTechStateSet set = {.parts = &part, .count = 1};
+    static uint8_t block[256];
+    MoTechStateHash hash = {.total = 5};
+    size_t size = 7;
+    CHECK_EQ(motech_state_save(&set, block, sizeof(block), &size), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_state_restore(&set, block, sizeof(block)), MOTECH_ERR_CONTRACT);
+    part = part_of("one", &box);
+    part.save = nullptr;
+    CHECK_EQ(motech_state_save(&set, block, sizeof(block), &size), MOTECH_ERR_CONTRACT);
+    part = part_of("one", &box);
+    part.hash = nullptr;
+    CHECK_EQ(motech_state_hash(&set, &hash), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(size, 7u);
+    CHECK_EQ(hash.total, 5u);
+    CHECK_EQ(box.restores, 0);
+}
+
+/* A damaged header or table row restores nothing. */
+static void test_corruption(void) {
+    Box box = {.bytes = {1, 2}, .size = 2};
+    const MoTechStatePart part = part_of("one", &box);
+    const MoTechStateSet set = {.parts = &part, .count = 1};
+    static uint8_t block[256];
+    size_t size = 0;
+    CHECK_EQ(motech_state_save(&set, block, sizeof(block), &size), MOTECH_OK);
+    /* magic, format, count, total, the name and the high byte of the part size */
+    static const size_t places[] = {0, 4, 8, 16, 32, 32 + MOTECH_STATE_NAME_BYTES + 7};
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        block[places[i]] ^= 0xffu;
+        CHECK_EQ(motech_state_restore(&set, block, size), MOTECH_ERR_FORMAT);
+        block[places[i]] ^= 0xffu;
+    }
+    CHECK_EQ(box.restores, 0);
+    CHECK_EQ(motech_state_restore(&set, block, size), MOTECH_OK);
+}
+
 int main(void) {
     test_begin();
     test_words();
     test_check();
     test_round_trip();
     test_bounds();
+    test_bad_parts();
+    test_corruption();
     return test_finish();
 }

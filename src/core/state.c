@@ -50,16 +50,11 @@ static bool part_ok(const MoTechStateSet *set, uint32_t index) {
            part->max_bytes <= MOTECH_STATE_PART_MAX_BYTES;
 }
 
-/** True when the list of parts fits its count, so that a walk over it stays in bounds. */
-static bool list_ok(const MoTechStateSet *set) {
-    return set->count <= MOTECH_STATE_PARTS_MAX && (set->count == 0 || set->parts != nullptr);
-}
-
 int motech_state_check(const MoTechStateSet *set) {
     if (set == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    if (!list_ok(set)) {
+    if (set->count > MOTECH_STATE_PARTS_MAX || (set->count > 0 && set->parts == nullptr)) {
         return MOTECH_ERR_CONTRACT;
     }
     for (uint32_t i = 0; i < set->count; i++) {
@@ -106,8 +101,10 @@ int motech_state_save(const MoTechStateSet *set, void *bytes, size_t capacity, s
     if (set == nullptr || bytes == nullptr || size == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    if (!list_ok(set)) {
-        return MOTECH_ERR_CONTRACT;
+    /* a bad part would overflow its table row or call through a null pointer */
+    int checked = motech_state_check(set);
+    if (checked != MOTECH_OK) {
+        return checked;
     }
     size_t at = table_bytes(set->count);
     if (capacity < at) {
@@ -156,8 +153,9 @@ int motech_state_restore(const MoTechStateSet *set, const void *bytes, size_t si
     if (set == nullptr || bytes == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    if (!list_ok(set)) {
-        return MOTECH_ERR_CONTRACT;
+    int checked = motech_state_check(set);
+    if (checked != MOTECH_OK) {
+        return checked;
     }
     const uint8_t *block = bytes;
     if (!block_ok(set, block, size)) {
@@ -180,8 +178,9 @@ int motech_state_hash(const MoTechStateSet *set, MoTechStateHash *out) {
     if (set == nullptr || out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    if (!list_ok(set)) {
-        return MOTECH_ERR_CONTRACT;
+    int checked = motech_state_check(set);
+    if (checked != MOTECH_OK) {
+        return checked;
     }
     MoTechStateHash digest = {.total = MOTECH_STATE_HASH_START, .count = set->count};
     for (uint32_t i = 0; i < set->count; i++) {

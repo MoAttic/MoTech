@@ -26,27 +26,40 @@ static bool climbs(const char *rel) {
     return false;
 }
 
+/** Tells whether the last component of a relative path names a file: not empty and not ".". */
+static bool names_file(const char *rel) {
+    const char *last = rel;
+    for (const char *p = rel; *p != 0; p++) {
+        if (*p == '/' || *p == '\\') {
+            last = p + 1;
+        }
+    }
+    return last[0] != 0 && strcmp(last, ".") != 0;
+}
+
 bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) {
-    if (fs == nullptr || root == nullptr || rel == nullptr ||
+    /* an empty root would turn "<root>/<rel>" into a path from the root of the disk */
+    if (fs == nullptr || root == nullptr || rel == nullptr || root[0] == 0 ||
         strlen(root) + strlen(rel) + 2 >= PATH_CAP || climbs(rel)) {
         return false;
     }
     char buf[PATH_CAP];
     size_t used = strlen(root);
     memcpy(buf, root, used + 1);
-    for (const char *p = rel; *p != 0;) {
-        size_t n = strcspn(p, "/");
-        if (n > 0) {
-            buf[used++] = '/';
-            memcpy(buf + used, p, n);
-            used += n;
+    buf[used++] = '/';
+    /*
+     * Look at the path up to every separator. A backslash separates on Windows and is part of a
+     * name elsewhere, so the bytes stay as given and both readings are checked.
+     */
+    for (const char *p = rel; *p != 0; p++) {
+        buf[used++] = *p;
+        bool ends = *p != '/' && *p != '\\' && (p[1] == 0 || p[1] == '/' || p[1] == '\\');
+        if (ends) {
             buf[used] = 0;
             if (fs->kind(fs->self, buf) == MOTECH_FS_SYMLINK) {
                 return false;
             }
         }
-        p += n;
-        p += *p == '/' ? 1 : 0;
     }
     return true;
 }
@@ -79,8 +92,8 @@ int motech_fs_mkdirs(const MoTechFs *fs, const char *path) {
 
 int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, const void *data,
                          size_t size) {
-    if (fs == nullptr || root == nullptr || rel == nullptr || rel[0] == 0 || climbs(rel) ||
-        (data == nullptr && size > 0)) {
+    if (fs == nullptr || root == nullptr || rel == nullptr || root[0] == 0 || !names_file(rel) ||
+        climbs(rel) || (data == nullptr && size > 0)) {
         return MOTECH_ERR_INVALID;
     }
     char path[PATH_CAP];

@@ -6,6 +6,7 @@
 #include "motech/pack.h"
 
 #ifdef __linux__
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -93,6 +94,78 @@ static void test_climbing_paths(void) {
     CHECK_EQ(motech_fs_mkdirs(&fake, long_rel), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_fs_mkdirs(&fake, ""), MOTECH_ERR_INVALID);
 }
+
+/* The paths a fake table was asked about, each with a bar after it. */
+static MoTechFsKind record_kind(void *self, const char *path) {
+    (void)record_mkdir(self, path);
+    return MOTECH_FS_MISSING;
+}
+
+/* A path with no file name or no root is refused, and every separator ends a checked component. */
+static void test_edge_names(void) {
+    int writes = 0;
+    const MoTechFs fake = {.self = &writes, .kind = all_missing, .write = count_write};
+    static const char *const bad[] = {".", "a/", "a\\", "a/.", "/"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK_EQ(motech_fs_write_file(&fake, "root", bad[i], "x", 1), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_fs_write_file(&fake, "", "x", "x", 1), MOTECH_ERR_INVALID);
+    CHECK(!motech_fs_contained(&fake, "", "x"));
+    CHECK_EQ(writes, 0);
+
+    char asked[256] = "";
+    const MoTechFs spy = {.self = asked, .kind = record_kind};
+    CHECK(motech_fs_contained(&spy, "r", "a\\b//c/"));
+    CHECK_STR(asked, "r/a|r/a\\b|r/a\\b//c|");
+}
+
+#ifndef _WIN32
+/* A slash after a link never leads through it, and odd entries neither block nor survive. */
+static void test_fs_edges(const MoTechFs *fs) {
+    char p[256];
+    void *data = nullptr;
+    size_t size = 0;
+    put(fs, "edge/real/keep", "keep", 4);
+    link_to("real", "edge/link", true);
+    static const char *const through[] = {"edge/link/", "edge/link/.", "edge/link//./"};
+    for (size_t i = 0; i < sizeof(through) / sizeof(through[0]); i++) {
+        CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), through[i])), MOTECH_FS_SYMLINK);
+        CHECK_EQ(fs->read(fs->self, p, 64, &data, &size), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), "edge/real/..")), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->remove_all(fs->self, at(p, sizeof(p), "edge/link/")), MOTECH_OK);
+    CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "edge/link")), MOTECH_FS_MISSING);
+    CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "edge/real/keep")), MOTECH_FS_FILE);
+
+    /* a path with no name at its end writes nothing and takes no other file with it */
+    put(fs, "edge/real/.tmp", "mine", 4);
+    CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), "edge/real/"), "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->write(fs->self, "", "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "edge/real/.tmp")), MOTECH_FS_FILE);
+    CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), "edge/n"), nullptr, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->write(fs->self, p, nullptr, 0), MOTECH_OK);
+
+    /* an empty folder where the temporary file goes is kept */
+    CHECK_EQ(fs->mkdir(fs->self, at(p, sizeof(p), "edge/f.tmp")), MOTECH_OK);
+    CHECK_EQ(fs->write(fs->self, at(p, sizeof(p), "edge/f"), "x", 1), MOTECH_ERR_IO);
+    CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), "edge/f.tmp")), MOTECH_FS_DIR);
+
+#ifdef __linux__
+    /* a pipe with no writer is refused at once, and a removal really removes it */
+    CHECK_EQ(mkfifo(at(p, sizeof(p), "edge/pipe"), 0600), 0);
+    CHECK_EQ(fs->read(fs->self, p, 64, &data, &size), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(fs->remove_all(fs->self, p), MOTECH_OK);
+    CHECK_EQ(access(p, F_OK), -1);
+#endif
+    CHECK(data == nullptr);
+
+    /* a path the disk refuses is not reported as removed */
+    char name[400];
+    memset(name, 'n', sizeof(name) - 1);
+    name[sizeof(name) - 1] = 0;
+    CHECK_EQ(fs->remove_all(fs->self, name), MOTECH_ERR_IO);
+}
+#endif
 
 static void count_names(void *user, const char *path, size_t layer) {
     (void)path;
@@ -311,6 +384,10 @@ int main(void) {
 
     test_mkdirs_roots();
     test_climbing_paths();
+    test_edge_names();
+#ifndef _WIN32
+    test_fs_edges(fs);
+#endif
     test_fs_links(fs);
     test_fs_content(fs);
     test_fs_failures(fs);

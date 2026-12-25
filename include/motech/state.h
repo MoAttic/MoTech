@@ -80,7 +80,8 @@ typedef struct MoTechStateHash {
  * of the whole block.
  * @invariant Each part starts at a multiple of 16 bytes from the start of the block. A block that
  * is too small returns MOTECH_ERR_FULL and a refusal of a part is returned as is. A part that
- * reports more than its max_bytes and a set with too many parts return MOTECH_ERR_CONTRACT.
+ * reports more than its max_bytes and a set that fails motech_state_check return
+ * MOTECH_ERR_CONTRACT, and so do restore and hash for such a set.
  */
 [[nodiscard]] int motech_state_save(const MoTechStateSet *set, void *bytes, size_t capacity,
                                     size_t *size);

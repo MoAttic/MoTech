@@ -26,9 +26,30 @@ constexpr mode_t DIR_ACCESS = 0777;
 /* How many folders a removal holds open at once. */
 constexpr int REMOVE_OPEN_DIRS = 16;
 
+/**
+ * Copies a path without the slashes and "." components at its end. A link followed by one of them
+ * would be followed. Returns false when the path does not fit.
+ */
+static bool trim_end(const char *path, char out[PATH_CAP]) {
+    size_t len = strlen(path);
+    if (len >= PATH_CAP) {
+        return false;
+    }
+    while (len > 1 && (path[len - 1] == '/' || (path[len - 1] == '.' && path[len - 2] == '/'))) {
+        len--;
+    }
+    memcpy(out, path, len);
+    out[len] = 0;
+    return true;
+}
+
 /** Names what lies at a path without following a link. */
 static MoTechFsKind posix_kind([[maybe_unused]] void *self, const char *path) {
     struct stat st;
+    char trimmed[PATH_CAP];
+    if (trim_end(path, trimmed) && lstat(trimmed, &st) == 0 && S_ISLNK(st.st_mode)) {
+        return MOTECH_FS_SYMLINK;
+    }
     if (lstat(path, &st) != 0) {
         return MOTECH_FS_MISSING;
     }
@@ -97,7 +118,11 @@ static int read_stream(FILE *f, size_t max, void **data, size_t *size) {
 /** Reads a whole regular file and refuses a link. */
 static int posix_read([[maybe_unused]] void *self, const char *path, size_t max, void **data,
                       size_t *size) {
-    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (posix_kind(nullptr, path) == MOTECH_FS_SYMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
+    /* a pipe with no writer would hold a blocking open for ever */
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) {
         return open_status(errno);
     }
@@ -116,10 +141,19 @@ static int posix_read([[maybe_unused]] void *self, const char *path, size_t max,
     return rc;
 }
 
+/** Tells whether a path ends in a name. Without one the temporary file would be some other file. */
+static bool has_name(const char *path) {
+    size_t len = strlen(path);
+    return len > 0 && path[len - 1] != '/';
+}
+
 /** Replaces a file through a temporary file beside it and one rename. */
 static int posix_write([[maybe_unused]] void *self, const char *path, const void *data,
                        size_t size) {
     char tmp[PATH_CAP + sizeof(TMP_SUFFIX)];
+    if (!has_name(path) || (data == nullptr && size > 0)) {
+        return MOTECH_ERR_INVALID;
+    }
     if (snprintf(tmp, sizeof(tmp), "%s%s", path, TMP_SUFFIX) >= (int)sizeof(tmp)) {
         return MOTECH_ERR_INVALID;
     }
@@ -127,7 +161,7 @@ static int posix_write([[maybe_unused]] void *self, const char *path, const void
         posix_kind(nullptr, tmp) == MOTECH_FS_SYMLINK) {
         return MOTECH_ERR_INVALID;
     }
-    (void)remove(tmp); /* a stale temporary file never carries over */
+    (void)unlink(tmp); /* a stale temporary file never carries over, and a folder stays */
     int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, FILE_ACCESS);
     if (fd < 0) {
         return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_IO;
@@ -138,7 +172,7 @@ static int posix_write([[maybe_unused]] void *self, const char *path, const void
         (void)remove(tmp);
         return MOTECH_ERR_IO;
     }
-    bool ok = fwrite(data, 1, size, f) == size;
+    bool ok = size == 0 || fwrite(data, 1, size, f) == size;
     ok = (fclose(f) == 0) && ok;
     if (!ok || rename(tmp, path) != 0) {
         (void)remove(tmp);
@@ -185,15 +219,24 @@ static int remove_entry(const char *path, [[maybe_unused]] const struct stat *sb
 
 /** Removes a file, a link or a whole folder and never enters the target of a link. */
 static int posix_remove_all([[maybe_unused]] void *self, const char *path) {
-    MoTechFsKind kind = posix_kind(nullptr, path);
-    if (kind == MOTECH_FS_MISSING) {
-        return MOTECH_OK;
+    char trimmed[PATH_CAP];
+    if (!trim_end(path, trimmed)) {
+        return MOTECH_ERR_INVALID;
     }
-    if (kind == MOTECH_FS_SYMLINK) {
-        return remove(path) == 0 ? MOTECH_OK : MOTECH_ERR_IO; /* the link goes, never its target */
+    const char *slash = strrchr(trimmed, '/');
+    if (strcmp(slash != nullptr ? slash + 1 : trimmed, "..") == 0) {
+        return MOTECH_ERR_INVALID; /* it names a folder above the one the caller walked into */
     }
-    return nftw(path, remove_entry, REMOVE_OPEN_DIRS, FTW_DEPTH | FTW_PHYS) == 0 ? MOTECH_OK
-                                                                                 : MOTECH_ERR_IO;
+    struct stat st;
+    if (lstat(trimmed, &st) != 0) {
+        /* only an absent path is already removed */
+        return errno == ENOENT || errno == ENOTDIR ? MOTECH_OK : MOTECH_ERR_IO;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return unlink(trimmed) == 0 ? MOTECH_OK : MOTECH_ERR_IO; /* a link goes, not its target */
+    }
+    return nftw(trimmed, remove_entry, REMOVE_OPEN_DIRS, FTW_DEPTH | FTW_PHYS) == 0 ? MOTECH_OK
+                                                                                    : MOTECH_ERR_IO;
 }
 
 const MoTechFs *motech_fs_host(void) {
