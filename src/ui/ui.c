@@ -9,6 +9,14 @@ constexpr int UI_CUT_LINES = UI_SLICES_PER_AXIS + 1;
 constexpr int UI_SLICE_COUNT = UI_SLICES_PER_AXIS * UI_SLICES_PER_AXIS;
 constexpr float PERCENT_PER_WHOLE = 100.0f;
 constexpr double SMOOTHSTEP_SLOPE_RATIO = 3.0;
+/* many small steps may sum to a hair short of an end, which still counts as there */
+constexpr double PAGE_ARRIVE_SLACK = 1e-9;
+constexpr float HALF = 0.5f;
+
+/** The eased part of a way, flat at both ends. */
+static double smoothstep(double x) {
+    return x * x * (SMOOTHSTEP_SLOPE_RATIO - 2.0 * x);
+}
 
 /** A side or an inset: 0 for one that is not above 0, and never past the largest float. */
 static float extent(float v) {
@@ -176,12 +184,207 @@ float motech_ui_transition_value(const MoTechUiTransition *t) {
     if (isinf(t->from)) {
         return t->from;
     }
-    double x = t->elapsed / (double)t->duration;
-    double eased = x * x * (SMOOTHSTEP_SLOPE_RATIO - 2.0 * x);
+    double eased = smoothstep(t->elapsed / (double)t->duration);
     /* no part yet, as at the start or with an endless duration, never takes 0 of an endless way */
     if (!(eased > 0.0)) {
         return t->from;
     }
     /* in double, since the way between two floats may not fit a float */
     return (float)((double)t->from + ((double)t->to - (double)t->from) * eased);
+}
+
+/** A shown amount kept in 0 to 1, with a NaN as 0. */
+static float unit(float v) {
+    return v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f;
+}
+
+/** A page duration is a finite number of seconds that is not negative. */
+static bool duration_valid(double seconds) {
+    return isfinite(seconds) && seconds >= 0.0;
+}
+
+/** Ends a moving phase that has reached its end or takes no time. */
+static void settle(MoTechUiPage *page) {
+    if (page->phase == MOTECH_UI_ENTER &&
+        (page->progress >= 1.0 - PAGE_ARRIVE_SLACK || !(page->enter_seconds > 0.0))) {
+        page->phase = MOTECH_UI_OPEN;
+        page->progress = 1.0;
+    } else if (page->phase == MOTECH_UI_EXIT &&
+               (page->progress <= PAGE_ARRIVE_SLACK || !(page->exit_seconds > 0.0))) {
+        page->phase = MOTECH_UI_CLOSED;
+        page->progress = 0.0;
+    }
+}
+
+int motech_ui_page_init(MoTechUiPage *page, double enter_seconds, double exit_seconds) {
+    if (!duration_valid(enter_seconds) || !duration_valid(exit_seconds)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *page = (MoTechUiPage){MOTECH_UI_CLOSED, enter_seconds, exit_seconds, 0.0};
+    return MOTECH_OK;
+}
+
+void motech_ui_page_open(MoTechUiPage *page) {
+    if (page->phase != MOTECH_UI_OPEN) {
+        page->phase = MOTECH_UI_ENTER;
+        settle(page);
+    }
+}
+
+void motech_ui_page_close(MoTechUiPage *page) {
+    if (page->phase != MOTECH_UI_CLOSED) {
+        page->phase = MOTECH_UI_EXIT;
+        settle(page);
+    }
+}
+
+int motech_ui_page_advance(MoTechUiPage *page, double dt) {
+    if (!(dt >= 0.0)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (page->phase == MOTECH_UI_ENTER) {
+        page->progress = fmin(page->progress + dt / page->enter_seconds, 1.0);
+    } else if (page->phase == MOTECH_UI_EXIT) {
+        page->progress = fmax(page->progress - dt / page->exit_seconds, 0.0);
+    }
+    settle(page);
+    return MOTECH_OK;
+}
+
+float motech_ui_page_value(const MoTechUiPage *page) {
+    return (float)smoothstep(page->progress);
+}
+
+/** Finds the entry of an id, or returns the count. */
+static size_t stack_find(const MoTechUiStack *stack, uint32_t id) {
+    size_t at = 0;
+    while (at < stack->count && stack->entries[at].id != id) {
+        at++;
+    }
+    return at;
+}
+
+/** Drops the shut entries and keeps the order of the rest. */
+static void stack_compact(MoTechUiStack *stack) {
+    size_t kept = 0;
+    for (size_t i = 0; i < stack->count; i++) {
+        if (stack->entries[i].page.phase != MOTECH_UI_CLOSED) {
+            stack->entries[kept++] = stack->entries[i];
+        }
+    }
+    stack->count = kept;
+}
+
+int motech_ui_stack_push(MoTechUiStack *stack, uint32_t id, double enter_seconds,
+                         double exit_seconds) {
+    MoTechUiStackEntry top = {.id = id};
+    int status = motech_ui_page_init(&top.page, enter_seconds, exit_seconds);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    size_t at = stack_find(stack, id);
+    if (at < stack->count) {
+        if (stack->entries[at].page.phase != MOTECH_UI_EXIT) {
+            return MOTECH_ERR_EXISTS;
+        }
+        /* the page turns back from where it is and moves to the top */
+        top.page.progress = stack->entries[at].page.progress;
+        stack->entries[at].page.phase = MOTECH_UI_CLOSED;
+        stack_compact(stack);
+    } else if (stack->count == MOTECH_UI_STACK_MAX) {
+        return MOTECH_ERR_FULL;
+    }
+    motech_ui_page_open(&top.page);
+    stack->entries[stack->count++] = top;
+    return MOTECH_OK;
+}
+
+int motech_ui_stack_pop(MoTechUiStack *stack) {
+    for (size_t i = stack->count; i-- > 0;) {
+        if (stack->entries[i].page.phase != MOTECH_UI_EXIT) {
+            motech_ui_page_close(&stack->entries[i].page);
+            stack_compact(stack);
+            return MOTECH_OK;
+        }
+    }
+    return MOTECH_ERR_NOT_FOUND;
+}
+
+void motech_ui_stack_close(MoTechUiStack *stack) {
+    for (size_t i = 0; i < stack->count; i++) {
+        motech_ui_page_close(&stack->entries[i].page);
+    }
+    stack_compact(stack);
+}
+
+int motech_ui_stack_advance(MoTechUiStack *stack, double dt) {
+    if (!(dt >= 0.0)) {
+        return MOTECH_ERR_INVALID;
+    }
+    for (size_t i = 0; i < stack->count; i++) {
+        int status = motech_ui_page_advance(&stack->entries[i].page, dt);
+        if (status != MOTECH_OK) {
+            return status;
+        }
+    }
+    stack_compact(stack);
+    return MOTECH_OK;
+}
+
+float motech_ui_stack_cover(const MoTechUiStack *stack, size_t index) {
+    float cover = 0.0f;
+    if (index < stack->count) {
+        for (size_t i = index + 1; i < stack->count; i++) {
+            cover = fmaxf(cover, motech_ui_page_value(&stack->entries[i].page));
+        }
+    }
+    return cover;
+}
+
+MoTechRect motech_ui_slide_rect(MoTechRect rest, MoTechRect screen, MoTechUiEdge edge,
+                                float shown) {
+    float away = 1.0f - unit(shown);
+    MoTechRect r = rest;
+    switch (edge) {
+    case MOTECH_UI_EDGE_LEFT:
+        r.x -= (rest.x + rest.w - screen.x) * away;
+        break;
+    case MOTECH_UI_EDGE_RIGHT:
+        r.x += (screen.x + screen.w - rest.x) * away;
+        break;
+    case MOTECH_UI_EDGE_TOP:
+        r.y -= (rest.y + rest.h - screen.y) * away;
+        break;
+    case MOTECH_UI_EDGE_BOTTOM:
+        r.y += (screen.y + screen.h - rest.y) * away;
+        break;
+    }
+    return r;
+}
+
+void motech_ui_door_rects(MoTechRect area, MoTechUiDoors doors, float open, MoTechRect out[2]) {
+    bool upright = doors == MOTECH_UI_DOORS_UPRIGHT;
+    MoTechRect half = area;
+    half.w = upright ? area.w : area.w * HALF;
+    half.h = upright ? area.h * HALF : area.h;
+    float step_x = upright ? 0.0f : half.w;
+    float step_y = upright ? half.h : 0.0f;
+    float part = unit(open);
+    out[0] = (MoTechRect){half.x - step_x * part, half.y - step_y * part, half.w, half.h};
+    out[1] = (MoTechRect){half.x + step_x * (1.0f + part), half.y + step_y * (1.0f + part), half.w,
+                          half.h};
+}
+
+MoTechRect motech_ui_expand_rect(MoTechRect rest, float across, float down) {
+    float w = rest.w * unit(across);
+    float h = rest.h * unit(down);
+    return (MoTechRect){rest.x + (rest.w - w) * HALF, rest.y + (rest.h - h) * HALF, w, h};
+}
+
+float motech_ui_stage(float value, float from, float to) {
+    float v = unit(value);
+    if (!(to > from)) {
+        return v >= to ? 1.0f : 0.0f;
+    }
+    return unit((v - from) / (to - from));
 }

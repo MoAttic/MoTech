@@ -17,9 +17,25 @@ Call reference: [ui_region](src/ui/ui_region.md). Related: [rom_screen](src/ui/r
 - `FIXED`: the natural size. It shrinks evenly only when it does not fit.
 - `REPEAT`: as many whole copies as fit, as one centered block. One copy shrinks to fit.
 - `FILL`: the largest size of the same shape that fits.
-- `STRETCH`: the whole region. The shape may change.
+- `STRETCH`: the whole region. The shape may change, so it is only for content with no shape, such as a flat color.
 
 A single `FIXED` or `FILL` copy hugs the screen edge of its region: the top left region puts it top left, the top region puts it top center and the center region centers it.
+
+## No Stretching
+
+Stretching UI to fit an aspect ratio is a forbidden anti-pattern. A wider or taller screen never changes the shape of art, text or icons. This holds in every game and on every wide or tall surface.
+
+- Frames, panels and buttons are cut with `motech_ui_nine_slice` or `motech_ui_region_layout`. Corners keep their shape. An edge or the center grows only when its art is flat along that axis. Patterned art repeats.
+- Side art sits in rails that keep its aspect. Place it with `FIXED`, `FILL` or `REPEAT`, never `STRETCH`.
+- Extra room goes to the middle column or row, evenly on both sides.
+
+## Transitions
+
+`motech/ui.h` moves a page by elapsed seconds, so it reads the same at any refresh rate. It knows nothing of any menu.
+
+- `MoTechUiPage` runs `CLOSED`, `ENTER`, `OPEN` and `EXIT`. Call open, close and advance. A turn around keeps the progress, so nothing jumps.
+- `MoTechUiStack` holds nested subpages. Push and pop move the child. The parent slides or fades by `motech_ui_stack_cover`.
+- Draw from `motech_ui_page_value`. It is the crossfade alpha. `motech_ui_slide_rect`, `motech_ui_door_rects` and `motech_ui_expand_rect` turn it into motion without scaling art. `motech_ui_stage` runs motions one after another.
 
 ## Widening Grid
 

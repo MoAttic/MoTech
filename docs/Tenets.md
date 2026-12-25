@@ -7,6 +7,7 @@ Rules that shape the public UI calls and game files. [Guardrails](Guardrails) li
 - No assumed screen. Layout follows the surface size it is given, in landscape and portrait, with no built in resolution or aspect.
 - Symmetry. Extra room goes evenly to both sides of a centered layout.
 - Nothing is cut off. Content that does not fit shrinks.
+- No stretching. Fitting art, text or icons to a screen shape by scaling width and height apart is a forbidden anti-pattern. Frames and containers use `motech_ui_nine_slice` and side rails keep their aspect. See [UI](UI).
 - No frame counts. Motion advances by elapsed time, so it reads the same at any refresh rate.
 - Bad input is refused. A call reports a status and leaves its output unchanged.
 - Plain values. Layout calls hold no state and allocate nothing.
