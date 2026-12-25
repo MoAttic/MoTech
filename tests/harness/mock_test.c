@@ -130,6 +130,19 @@ static void test_init_refuses(void) {
     CHECK(mock.script == nullptr);
 }
 
+/* A missing mock and one that no init set up refuse every call and never pass a test. */
+static void test_unset_mock_refuses(void) {
+    MoTechMock zeroed = {0};
+    MoTechMock *const mocks[] = {nullptr, &zeroed};
+    for (size_t i = 0; i < sizeof(mocks) / sizeof(mocks[0]); i++) {
+        int64_t answer = -1;
+        CHECK(!motech_mock_expect(mocks[i], &OPEN));
+        CHECK(!motech_mock_call(mocks[i], &OPEN, &answer));
+        CHECK(!motech_mock_verify(mocks[i]));
+        CHECK_EQ(answer, -1);
+    }
+}
+
 int main(void) {
     test_begin();
     test_script_played();
@@ -139,5 +152,6 @@ int main(void) {
     test_missing_call();
     test_bad_calls();
     test_init_refuses();
+    test_unset_mock_refuses();
     return test_finish();
 }

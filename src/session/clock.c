@@ -1,5 +1,7 @@
 #include "internal.h"
 
+#include <math.h>
+
 /**
  * @module The steered clock of a client. Its time MUST NOT fall.
  */
@@ -11,6 +13,10 @@ static constexpr int32_t STEER_FULL_ERROR = 2 * (int32_t)MOTECH_TICK_FRACTIONS;
 static constexpr double STEER_PER = 1000.0;
 
 double motech_steered_clock_at(MoTechSteeredClock *clock, double base) {
+    /* A reading that is not finite changes nothing, so it cannot start or poison the clock. */
+    if (!isfinite(base)) {
+        return clock->value;
+    }
     if (!clock->started) {
         clock->started = true;
         clock->base = base;
@@ -22,8 +28,12 @@ double motech_steered_clock_at(MoTechSteeredClock *clock, double base) {
     }
     double elapsed = base - clock->base;
     if (elapsed > 0.0) {
-        clock->value += elapsed * clock->rate;
-        clock->base = base;
+        /* Two finite readings can still lie too far apart for a finite time. */
+        double value = clock->value + elapsed * clock->rate;
+        if (isfinite(value)) {
+            clock->value = value;
+            clock->base = base;
+        }
     }
     return clock->value;
 }

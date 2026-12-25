@@ -134,8 +134,15 @@ static void test_missing_functions(void) {
     CHECK_EQ(seen.checks, 0U);
 }
 
+/* The host seam arms a budget of a second or more, then the usual one again. */
+static void test_long_budget_arms(void) {
+    test_host_limit_cpu(20 * TEST_BUDGET_US);
+    test_host_limit_cpu(TEST_BUDGET_US);
+}
+
 int main(void) {
     test_begin();
+    test_long_budget_arms();
     test_pairs_in_order();
     test_one_axis();
     test_shared_matrix();

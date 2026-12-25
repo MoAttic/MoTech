@@ -8,12 +8,14 @@
 #include <time.h>
 #include <unistd.h>
 
+constexpr long US_PER_SECOND = 1000000L;
+
 long test_host_cpu_us(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) {
         return 0;
     }
-    return (long)ts.tv_sec * 1000000L + ts.tv_nsec / 1000L;
+    return (long)ts.tv_sec * US_PER_SECOND + ts.tv_nsec / 1000L;
 }
 
 static void on_limit([[maybe_unused]] int sig) {
@@ -31,7 +33,10 @@ void test_host_limit_cpu(long microseconds) {
         (void)fprintf(stderr, "cannot install the test budget handler\n");
         exit(1);
     }
-    struct itimerval timer = {{0, 0}, {0, (suseconds_t)microseconds}};
+    /* the system refuses a timer whose microseconds make up a second or more */
+    struct itimerval timer = {
+        {0, 0},
+        {(time_t)(microseconds / US_PER_SECOND), (suseconds_t)(microseconds % US_PER_SECOND)}};
     if (setitimer(ITIMER_PROF, &timer, nullptr) != 0) {
         (void)fprintf(stderr, "cannot arm the test timer\n");
         exit(1);

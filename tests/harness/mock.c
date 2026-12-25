@@ -17,6 +17,11 @@ static void fault(MoTechMock *mock, MoTechMockFault kind, const MoTechMockCall *
     mock->fail(&report, mock->user);
 }
 
+/* False for a missing mock and for a zeroed one that no init has set up. */
+static bool ready(const MoTechMock *mock) {
+    return mock != nullptr && mock->fail != nullptr;
+}
+
 static bool well_formed(const MoTechMockCall *call) {
     return call != nullptr && call->name != nullptr && call->arg_count <= MOTECH_MOCK_ARGS;
 }
@@ -44,7 +49,7 @@ bool motech_mock_init(MoTechMock *mock, MoTechMockCall *script, size_t capacity,
 }
 
 bool motech_mock_expect(MoTechMock *mock, const MoTechMockCall *expected) {
-    if (mock->faulted) {
+    if (!ready(mock) || mock->faulted) {
         return false;
     }
     if (!well_formed(expected)) {
@@ -60,7 +65,7 @@ bool motech_mock_expect(MoTechMock *mock, const MoTechMockCall *expected) {
 }
 
 bool motech_mock_call(MoTechMock *mock, const MoTechMockCall *actual, int64_t *result) {
-    if (mock->faulted) {
+    if (!ready(mock) || mock->faulted) {
         return false;
     }
     if (!well_formed(actual)) {
@@ -88,6 +93,9 @@ bool motech_mock_call(MoTechMock *mock, const MoTechMockCall *actual, int64_t *r
 }
 
 bool motech_mock_verify(MoTechMock *mock) {
+    if (!ready(mock)) {
+        return false;
+    }
     if (!mock->faulted && mock->next < mock->count) {
         fault(mock, MOTECH_MOCK_MISSING, &mock->script[mock->next], nullptr);
     }

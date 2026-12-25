@@ -1,5 +1,7 @@
 #include "session/internal.h"
 
+#include <float.h>
+
 #include "check.h"
 
 static void zeroed_clock_runs_at_base_rate(void) {
@@ -77,13 +79,29 @@ static void match_digest_tells_rates_apart(void) {
     CHECK(memcmp(digest[0], digest[2], sizeof(digest[0])) != 0);
 }
 
-/* A base time that is not a number moves nothing, and the clock runs on from before it. */
+/* A first reading that is not finite does not start the clock, and a later one moves nothing. */
 static void wild_base_adds_nothing(void) {
+    static const double rates[] = {37.0, 984.0};
+    const double wild[] = {(double)NAN, (double)INFINITY, -(double)INFINITY};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        const double tick = 1.0 / rates[i];
+        for (size_t j = 0; j < sizeof(wild) / sizeof(wild[0]); j++) {
+            MoTechSteeredClock clock = {0};
+            CHECK_NEAR(motech_steered_clock_at(&clock, wild[j]), 0.0, 0);
+            CHECK(!clock.started);
+            CHECK_NEAR(motech_steered_clock_at(&clock, tick), tick, 0);
+            CHECK_NEAR(motech_steered_clock_at(&clock, wild[j]), tick, 0);
+            CHECK_NEAR(motech_steered_clock_at(&clock, 2.0 * tick), 2.0 * tick, 1e-12);
+        }
+    }
+}
+
+/* A step too long for a finite time is refused, and the clock runs on from before it. */
+static void overlong_step_adds_nothing(void) {
     MoTechSteeredClock clock = {0};
-    (void)motech_steered_clock_at(&clock, 5.0);
-    CHECK_NEAR(motech_steered_clock_at(&clock, (double)NAN), 5.0, 0);
-    CHECK_NEAR(motech_steered_clock_at(&clock, -(double)INFINITY), 5.0, 0);
-    CHECK_NEAR(motech_steered_clock_at(&clock, 6.0), 6.0, 1e-9);
+    (void)motech_steered_clock_at(&clock, -DBL_MAX);
+    CHECK(motech_steered_clock_at(&clock, DBL_MAX) == -DBL_MAX);
+    CHECK_NEAR(motech_steered_clock_at(&clock, 0.0), 0.0, 0);
 }
 
 /* At 37 Hz and at 984 Hz a run of extreme margins stays inside 2 percent and never falls. */
@@ -110,6 +128,7 @@ int main(void) {
     steering_is_limited();
     time_never_falls();
     wild_base_adds_nothing();
+    overlong_step_adds_nothing();
     steering_holds_at_weird_rates();
     match_digest_reduces_the_rate();
     return test_finish();
