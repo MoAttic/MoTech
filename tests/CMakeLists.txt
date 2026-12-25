@@ -56,6 +56,10 @@ if(TARGET motech_net)
   motech_seam_test(test_cookie)
   motech_seam_test(test_net_window)
   motech_test(test_net_stall)
+  # This test builds its own loopback with calloc renamed, so it can fail a chosen allocation.
+  set_source_files_properties(${PROJECT_SOURCE_DIR}/src/net/loopback.c
+                              PROPERTIES COMPILE_DEFINITIONS calloc=test_net_calloc)
+  motech_test(test_net_oom ${PROJECT_SOURCE_DIR}/src/net/loopback.c)
 endif()
 if(TARGET motech_session)
   set(MOTECH_TEST_LIBS motech_session)

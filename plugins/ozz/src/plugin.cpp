@@ -36,6 +36,7 @@ namespace math = ozz::math;
 
 constexpr size_t LANES = 4;
 constexpr float REST_BELOW = 1.0e-3f; /* a joint with less weight than this keeps its rest place */
+constexpr float HALF_MOST = 65504.0f; /* clips store positions and scales as half floats */
 
 using SoaPose = std::vector<math::SoaTransform>;
 
@@ -219,6 +220,18 @@ void copy_track(const MoTechClipTrack &from, const MoTechTransform &rest,
     }
 }
 
+/** True when every position and scale of a clip survives the compression. */
+bool storable(const anim::offline::RawAnimation &raw) {
+    const auto fits = [](const auto &key) {
+        return std::abs(key.value.x) <= HALF_MOST && std::abs(key.value.y) <= HALF_MOST &&
+               std::abs(key.value.z) <= HALF_MOST;
+    };
+    return std::all_of(raw.tracks.begin(), raw.tracks.end(), [&](const auto &track) {
+        return std::all_of(track.translations.begin(), track.translations.end(), fits) &&
+               std::all_of(track.scales.begin(), track.scales.end(), fits);
+    });
+}
+
 int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out) {
     if (desc == nullptr || out == nullptr) {
         return MOTECH_ERR_INVALID;
@@ -237,6 +250,9 @@ int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out) {
     raw.tracks.resize(desc->track_count);
     for (size_t i = 0; i < desc->track_count; i++) {
         copy_track(desc->tracks[i], skeleton->rest[i], raw.tracks[skeleton->place[i]]);
+    }
+    if (!storable(raw)) {
+        return MOTECH_ERR_INVALID;
     }
     auto clip = std::make_unique<Clip>();
     clip->engine = anim::offline::AnimationBuilder()(raw);

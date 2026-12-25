@@ -244,6 +244,47 @@ static void test_rate(const MoTechAnimationApi *api, uint64_t ticks) {
     CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
 }
 
+/* A clip keeps the largest value it can store and refuses any larger one, keyed or at rest. */
+static void test_key_range(const MoTechAnimationApi *api, uint64_t ticks) {
+    const float most = 65504.0f;
+    const float beyond = 1.0e5f;
+    MoTechSkeletonId chain = make_chain(api);
+    MoTechVec3Key moves[] = {{0.0f, {-most, 0, 0}}, {1.0f, {most, 0, 0}}};
+    MoTechClipTrack tracks[CHAIN] = {{.positions = moves, .position_count = 2}};
+    MoTechClipDesc desc = {chain, 1.0f, tracks, CHAIN};
+    MoTechClipId clip = 0;
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_OK);
+    const MoTechTickRate rate = {ticks, MOTECH_NS_PER_SECOND};
+    MoTechTransform pose[CHAIN];
+    int bad = 0;
+    for (uint64_t tick = 0; tick <= ticks; tick++) {
+        float at =
+            (float)((double)motech_tick_rate_time_ns(rate, tick) / (double)MOTECH_NS_PER_SECOND);
+        bad += api->sample(api->self, clip, at, pose, CHAIN) == MOTECH_OK &&
+                       motech_transforms_valid(pose, CHAIN)
+                   ? 0
+                   : 1;
+    }
+    CHECK(bad == 0);
+    CHECK(api->clip_destroy(api->self, clip) == MOTECH_OK);
+    moves[1].value.x = beyond;
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_ERR_INVALID);
+    moves[1].value = motech_vec3(0, 0, -beyond);
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_ERR_INVALID);
+    moves[1].value = motech_vec3(0, beyond, 0);
+    tracks[0] = (MoTechClipTrack){.scales = moves, .scale_count = 2};
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_ERR_INVALID);
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+
+    const MoTechSkeletonJoint far = {"far", -1, {{beyond, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}}};
+    const MoTechSkeletonDesc one = {&far, 1};
+    CHECK(api->skeleton_create(api->self, &one, &chain) == MOTECH_OK);
+    const MoTechClipTrack still = {0};
+    desc = (MoTechClipDesc){chain, 1.0f, &still, 1};
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_ERR_INVALID);
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+}
+
 int main(void) {
     MoTechOzz *plugin = nullptr;
     CHECK(motech_ozz_create(nullptr) == MOTECH_ERR_INVALID);
@@ -263,6 +304,8 @@ int main(void) {
     test_non_finite(api);
     test_rate(api, 37);
     test_rate(api, 984);
+    test_key_range(api, 37);
+    test_key_range(api, 984);
     motech_ozz_destroy(plugin);
     (void)printf("test_ozz: %d failed\n", g_failures);
     return g_failures == 0 ? 0 : 1;

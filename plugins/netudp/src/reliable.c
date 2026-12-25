@@ -257,7 +257,7 @@ bool motech_netudp_inbox_store(NetudpPeer *peer, const NetudpFrame *frame) {
     }
     *slot = chunk_new(frame->body, frame->flags, frame->value);
     if (*slot == nullptr) {
-        return false;
+        return true; /* not confirmed, so the sender sends it again */
     }
     while (distance(box->base, box->edge) < NETUDP_INBOX_CHUNKS &&
            box->slots[box->edge % NETUDP_INBOX_CHUNKS] != nullptr) {

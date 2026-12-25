@@ -82,6 +82,7 @@ typedef struct LoopPeer {
     uint16_t remote_port;
     bool up;
     bool stalled;             /* a reliable chunk never passed, so nothing reliable follows it */
+    bool broken;              /* a message found no memory, so nothing follows it */
     uint64_t deadline_ns;     /* TIMEOUT at this time, 0 for none */
     uint64_t reliable_due_ns; /* due time of the newest reliable entry sent */
     uint32_t pending_chunks;
@@ -516,7 +517,7 @@ static void receive_message(LoopEndpoint *owner, LoopPeer *peer, const LoopDatag
     event.size = datagram->size;
     LoopEvent *node = push_event(owner, &event);
     if (node == nullptr) {
-        peer->deadline_ns = owner->network->now_ns;
+        peer->broken = true;
         return;
     }
     node->source = datagram->source;
@@ -541,19 +542,27 @@ static void note_arrival(const LoopEndpoint *owner, LoopPeer *peer, const LoopDa
     peer->bytes_received += datagram->size + MOTECH_NET_OVERHEAD_BYTES;
 }
 
+/** Client: the host took the join. Without memory to report it, the join times out. */
+static void receive_accept(LoopEndpoint *owner, LoopPeer *peer) {
+    MoTechNetEvent event = peer_event(peer, MOTECH_NET_EVENT_CONNECT);
+    if (push_event(owner, &event) != nullptr) {
+        peer->up = true;
+        peer->deadline_ns = 0;
+    }
+}
+
 /** Handles a datagram of a known connection. */
 static void deliver_to_peer(LoopEndpoint *owner, LoopPeer *peer, const LoopDatagram *datagram) {
     note_arrival(owner, peer, datagram);
+    if (peer->broken) {
+        return; /* a later message or goodbye must not pass the lost one */
+    }
     if (datagram->kind == LOOP_FIN) {
         peer_end(owner, peer, MOTECH_NET_REASON_REMOTE, datagram->code);
     } else if (datagram->kind == LOOP_REFUSE && !peer->up) {
         peer_end(owner, peer, (MoTechNetReason)datagram->type, 0);
     } else if (datagram->kind == LOOP_ACCEPT && !peer->up) {
-        MoTechNetEvent event = peer_event(peer, MOTECH_NET_EVENT_CONNECT);
-        if (push_event(owner, &event) != nullptr) {
-            peer->up = true;
-            peer->deadline_ns = 0;
-        }
+        receive_accept(owner, peer);
     } else if (datagram->kind == LOOP_MESSAGE && peer->up) {
         receive_message(owner, peer, datagram);
     } else if (datagram->kind == LOOP_DATA && peer->up) {
@@ -609,8 +618,8 @@ static bool service_endpoint(LoopEndpoint *owner) {
             peer->deadline_ns = later_ns(network->now_ns, 2 * timeout_ns(network));
         }
         /* An ended peer can orphan one that this run already looked at. */
-        pending = pending || peer->deadline_ns != 0;
-        if (peer->deadline_ns != 0 && network->now_ns >= peer->deadline_ns) {
+        pending = pending || peer->broken || peer->deadline_ns != 0;
+        if (peer->broken || (peer->deadline_ns != 0 && network->now_ns >= peer->deadline_ns)) {
             peer_end(owner, peer, MOTECH_NET_REASON_TIMEOUT, 0);
         }
     }
