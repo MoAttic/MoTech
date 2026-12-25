@@ -824,21 +824,25 @@ static void test_long_floor_near_clip(void) {
     CHECK(is_rgb(8, 0, 0, 0, 0, 0));        /* the sky */
 }
 
-/* A vector so short that normalizing it gives no unit vector is no direction. */
-static void test_garbled_directions(void) {
+/* A vector too short for its squares is still a direction, and a zero one is not. */
+static void test_tiny_directions(void) {
     const float tiny = 3.0e-23f; /* its square rounds to the smallest subnormal */
     MoTechLight spot = bulb_light(0, 2, 0, 4.0f, 0.0f);
     spot.type = MOTECH_LIGHT_SPOT;
     spot.outer_cone = 0.6f;
     spot.direction = (MoTechVec3){0, -tiny, 0};
+    CHECK(motech_light_valid(&spot));
+    spot.direction = (MoTechVec3){0, 0, 0};
     CHECK(!motech_light_valid(&spot));
 
     CHECK_EQ(g_api->begin_scene(g_api->self, 1, 1), MOTECH_OK);
     MoTechSceneCamera cam = top_down(4.0f);
     cam.forward = (MoTechVec3){0, -tiny, 0};
-    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
     cam = top_down(4.0f);
     cam.up = (MoTechVec3){0, 0, -tiny};
+    CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_OK);
+    cam.up = (MoTechVec3){0, 0, 0};
     CHECK_EQ(g_api->set_camera(g_api->self, &cam), MOTECH_ERR_INVALID);
     cam = top_down(4.0f);
     MoTechSceneEnvironment env = {{0, 0, 0}, {0, 0, 0}};
@@ -1123,7 +1127,7 @@ int main(void) {
     test_shadows();
     test_near_clip();
     test_long_floor_near_clip();
-    test_garbled_directions();
+    test_tiny_directions();
     test_area_right_along_normal();
     test_limits();
     test_triangle_limit();

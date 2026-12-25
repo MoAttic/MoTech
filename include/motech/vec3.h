@@ -66,21 +66,46 @@ static inline float motech_vec3_dot(MoTechVec3 a, MoTechVec3 b) {
 static inline MoTechVec3 motech_vec3_cross(MoTechVec3 a, MoTechVec3 b) {
     return motech_vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
+/* Below this a sum of squares may have lost digits to a square that rounded as a subnormal. */
+constexpr float MOTECH_VEC3_MIN_SQUARES = 0x1p-100f;
+
+/**
+ * The size that brings a tiny vector back into the range of its squares.
+ * @behavior Returns the largest magnitude of the three components.
+ * @invariant A component that is not a number is passed over, so it stays in the vector.
+ */
+static inline float motech_vec3_largest(MoTechVec3 a) {
+    return fmaxf(fabsf(a.x), fmaxf(fabsf(a.y), fabsf(a.z)));
+}
 /**
  * Vector length.
- * @behavior Returns the Euclidean length of a.
+ * @behavior Returns the Euclidean length of a, also for a vector too small for its squares. A
+ * vector whose squared length passes the float range reads as infinity.
  * @invariant The result is never negative for a finite input.
  */
 static inline float motech_vec3_length(MoTechVec3 a) {
-    return sqrtf(motech_vec3_dot(a, a));
+    float squares = motech_vec3_dot(a, a);
+    float largest = motech_vec3_largest(a);
+    if (squares < MOTECH_VEC3_MIN_SQUARES && largest > 0.0f) {
+        MoTechVec3 u = motech_vec3(a.x / largest, a.y / largest, a.z / largest);
+        return largest * sqrtf(motech_vec3_dot(u, u));
+    }
+    return sqrtf(squares);
 }
 /**
  * Normalizes a vector.
- * @behavior Returns a divided by its length. A zero or non finite vector gives {0, 0, 0}.
+ * @behavior Returns a divided by its length, however small a is. A vector that is zero, not finite
+ * or has a squared length past the float range gives {0, 0, 0}.
  * @invariant The result is either a unit vector or the zero vector, never a non finite value.
  */
 static inline MoTechVec3 motech_vec3_normalize(MoTechVec3 a) {
-    float len = motech_vec3_length(a);
+    float squares = motech_vec3_dot(a, a);
+    float largest = motech_vec3_largest(a);
+    if (squares < MOTECH_VEC3_MIN_SQUARES && largest > 0.0f) {
+        a = motech_vec3(a.x / largest, a.y / largest, a.z / largest);
+        squares = motech_vec3_dot(a, a);
+    }
+    float len = sqrtf(squares);
     if (!isfinite(len) || !(len > 0.0f)) {
         return motech_vec3(0.0f, 0.0f, 0.0f);
     }
@@ -162,11 +187,18 @@ static inline MoTechVec3 motech_quat_rotate(MoTechQuat q, MoTechVec3 v) {
 }
 /**
  * Normalizes a quaternion.
- * @behavior Returns a divided by its length. A zero or non finite quaternion gives {0, 0, 0, 0}.
+ * @behavior Returns a divided by its length, however small a is. A quaternion that is zero, not
+ * finite or has a squared length past the float range gives {0, 0, 0, 0}.
  * @invariant The result is either a unit rotation or all zero, never a non finite value.
  */
 static inline MoTechQuat motech_quat_normalize(MoTechQuat a) {
-    float len = sqrtf(motech_quat_dot(a, a));
+    float squares = motech_quat_dot(a, a);
+    float largest = fmaxf(motech_vec3_largest(motech_vec3(a.x, a.y, a.z)), fabsf(a.w));
+    if (squares < MOTECH_VEC3_MIN_SQUARES && largest > 0.0f) {
+        a = motech_quat(a.x / largest, a.y / largest, a.z / largest, a.w / largest);
+        squares = motech_quat_dot(a, a);
+    }
+    float len = sqrtf(squares);
     if (!isfinite(len) || !(len > 0.0f)) {
         return motech_quat(0.0f, 0.0f, 0.0f, 0.0f);
     }

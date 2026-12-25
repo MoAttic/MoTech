@@ -400,8 +400,47 @@ static void test_rate_limits(void) {
     }
 }
 
+/* A vector of this length, along a mix of axes, must measure and normalize at any magnitude. */
+static void check_magnitude(float s) {
+    const MoTechVec3 v = motech_vec3(3.0f * s, -4.0f * s, 0.0f);
+    const float length = motech_vec3_length(v);
+    CHECK(fabsf(length / s - 5.0f) <= 1e-5f);
+    const MoTechVec3 n = motech_vec3_normalize(v);
+    CHECK_NEAR(n.x, 0.6, 1e-6);
+    CHECK_NEAR(n.y, -0.8, 1e-6);
+    CHECK_EQ(n.z, 0.0f);
+    const MoTechQuat q = motech_quat_normalize(motech_quat(0.0f, 3.0f * s, 0.0f, -4.0f * s));
+    CHECK_NEAR(q.y, 0.6, 1e-6);
+    CHECK_NEAR(q.w, -0.8, 1e-6);
+    CHECK(q.x == 0.0f && q.z == 0.0f);
+}
+
+/* The square of a length underflows long before the length does, and overflows before it too. */
+static void test_vector_magnitudes(void) {
+    static const float SCALES[] = {0x1p-140f, 1e-30f, 1e-22f, 0x1p-52f,
+                                   0x1p-49f,  1.0f,   1e10f,  3e18f};
+    for (size_t i = 0; i < sizeof SCALES / sizeof SCALES[0]; i++) {
+        check_magnitude(SCALES[i]);
+    }
+    const MoTechVec3 smallest = motech_vec3_normalize(motech_vec3(0.0f, 0.0f, -FLT_TRUE_MIN));
+    CHECK(smallest.x == 0.0f && smallest.y == 0.0f && smallest.z == -1.0f);
+    CHECK(isinf(motech_vec3_length(motech_vec3((float)INFINITY, 1e-30f, 0.0f))));
+    CHECK(isnan(motech_vec3_length(motech_vec3((float)NAN, 1e-30f, 0.0f))));
+    CHECK(isnan(motech_vec3_length(motech_vec3(0.0f, (float)NAN, 0.0f))));
+    /* past the range of the squares the length is infinite and nothing is left to normalize */
+    static const float LOST[] = {(float)NAN, (float)INFINITY, 1e30f, FLT_MAX};
+    CHECK(isinf(motech_vec3_length(motech_vec3(0.0f, FLT_MAX, 0.0f))));
+    for (size_t i = 0; i < sizeof LOST / sizeof LOST[0]; i++) {
+        const MoTechVec3 v = motech_vec3_normalize(motech_vec3(1e-30f, LOST[i], 0.0f));
+        CHECK(v.x == 0.0f && v.y == 0.0f && v.z == 0.0f);
+        const MoTechQuat q = motech_quat_normalize(motech_quat(1e-30f, 0.0f, LOST[i], 0.0f));
+        CHECK(q.x == 0.0f && q.y == 0.0f && q.z == 0.0f && q.w == 0.0f);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_vector_magnitudes();
     test_huge_yaw();
     test_rate_limits();
     test_pose();

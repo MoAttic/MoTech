@@ -132,8 +132,8 @@ int motech_viewport_clamp(MoTechViewportSize size, MoTechViewportLimit limit,
  * Turns a normalized rectangle into surface units.
  * @behavior Scales x and w by the width and y and h by the height.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, a non finite or
- * negative sized rectangle, a rectangle that leaves the 0 to 1 range by more than float rounding,
- * a result beyond the float range or a null out.
+ * negative sized rectangle, an origin below 0, a far edge that passes 1 by more than float
+ * rounding, a result beyond the float range or a null out.
  */
 int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
                             MoTechViewportRect *out);
@@ -141,8 +141,8 @@ int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
  * Turns a rectangle in surface units into a normalized one.
  * @behavior Divides x and w by the width and y and h by the height.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a bad size, a non finite or
- * negative sized rectangle, a rectangle that leaves the surface by more than float rounding or a
- * null out.
+ * negative sized rectangle, an origin below 0, a far edge that passes the surface by more than
+ * float rounding or a null out.
  */
 int motech_viewport_normalize(float width, float height, MoTechViewportRect rect,
                               MoTechNormRect *out);

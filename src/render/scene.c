@@ -81,11 +81,6 @@ static bool nonneg3(MoTechVec3 v) {
     return finite3(v) && v.x >= 0.0f && v.y >= 0.0f && v.z >= 0.0f;
 }
 
-/** True when normalizing gave a unit vector, not zero and not the garble of an underflow. */
-static bool unit3(MoTechVec3 v) {
-    return fabsf(motech_vec3_length(v) - 1.0f) < UNIT_SLACK;
-}
-
 /** Holds radiance in the float range, so that no blend subtracts infinity. A lost one gives 0. */
 static float held_radiance(float v) {
     return v > 0.0f ? fminf(v, FLT_MAX) : 0.0f;
@@ -126,7 +121,7 @@ bool motech_light_valid(const MoTechLight *l) {
     if (l->type == MOTECH_LIGHT_DIRECTIONAL) {
         /* a direction too long to normalize would be valid but never light anything */
         return motech_vec3_length(l->direction) > MIN_DIRECTION_LENGTH_UNITS &&
-               unit3(motech_vec3_normalize(l->direction));
+               motech_vec3_length(motech_vec3_normalize(l->direction)) > 0.5f;
     }
     if (!attenuation_valid(&l->attenuation)) {
         return false;
@@ -135,7 +130,7 @@ bool motech_light_valid(const MoTechLight *l) {
         return true;
     }
     MoTechVec3 n = motech_vec3_normalize(l->direction);
-    if (!unit3(n)) {
+    if (!(motech_vec3_length(n) > 0.5f)) {
         return false;
     }
     if (l->type == MOTECH_LIGHT_SPOT) {
@@ -147,7 +142,8 @@ bool motech_light_valid(const MoTechLight *l) {
     /* along the normal, what is left of `right` is rounding noise that still normalizes */
     MoTechVec3 across = motech_vec3_cross(n, motech_vec3_normalize(l->right));
     return isfinite(l->half_width) && isfinite(l->half_height) && l->half_width >= 0.0f &&
-           l->half_height >= 0.0f && motech_vec3_length(across) > MIN_AXIS_SINE && unit3(r);
+           l->half_height >= 0.0f && motech_vec3_length(across) > MIN_AXIS_SINE &&
+           motech_vec3_length(r) > 0.5f;
 }
 
 static float attenuate(const MoTechAttenuation *a, float d) {
@@ -438,7 +434,8 @@ static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
     MoTechVec3 f = motech_vec3_normalize(cam->forward);
     MoTechVec3 r = motech_vec3_normalize(motech_vec3_cross(f, cam->up));
     float up_sine = motech_vec3_length(motech_vec3_cross(f, motech_vec3_normalize(cam->up)));
-    if (!unit3(f) || !unit3(r) || !(up_sine > MIN_AXIS_SINE)) {
+    if (!(motech_vec3_length(f) > 0.5f) || !(motech_vec3_length(r) > 0.5f) ||
+        !(up_sine > MIN_AXIS_SINE)) {
         return MOTECH_ERR_INVALID;
     }
     s->camera = *cam;

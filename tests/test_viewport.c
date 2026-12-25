@@ -321,8 +321,25 @@ static void test_inset_and_resolve_refusals(void) {
     check_rect(r, 1, 2, 3, 4);
 }
 
+/* Rounding slack is for the far edge only: any origin below 0 is refused, and -0 is 0. */
+static void test_negative_origin(void) {
+    MoTechViewportRect r = {1, 2, 3, 4};
+    MoTechNormRect n = {0, 0, 0, 0};
+    CHECK_EQ(motech_viewport_resolve(1337, 777, (MoTechNormRect){-FLT_TRUE_MIN, 0, 1, 1}, &r),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_viewport_normalize(1337, 777, (MoTechViewportRect){0, -FLT_TRUE_MIN, 1, 1}, &n),
+             MOTECH_ERR_INVALID);
+    check_rect(r, 1, 2, 3, 4);
+    CHECK_EQ(motech_viewport_resolve(419, 1999, (MoTechNormRect){-0.0f, -0.0f, 1, 1}, &r),
+             MOTECH_OK);
+    check_rect(r, 0, 0, 419, 1999);
+    CHECK_EQ(motech_viewport_normalize(419, 1999, (MoTechViewportRect){-0.0f, -0.0f, 1, 1}, &n),
+             MOTECH_OK);
+}
+
 int main(void) {
     test_begin();
+    test_negative_origin();
     test_inset_and_resolve_refusals();
     test_fit_rounding();
     test_unrepresentable();
