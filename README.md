@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/motech-banner-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/motech-banner-light.png">
-    <img alt="MoTech" src="docs/assets/motech-banner-light.png" width="300">
+    <img alt="MoTech" src="docs/assets/motech-banner-light.png" width="380">
   </picture>
 </p>
 
