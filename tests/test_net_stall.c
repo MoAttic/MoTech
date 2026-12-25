@@ -16,6 +16,8 @@ constexpr uint32_t TICK_SENDS = 600;
 constexpr uint32_t SLOW_STEPS = 600;
 constexpr uint32_t SENDS_PER_STEP = 3;
 constexpr uint64_t SLOW_STEP_NS = 100 * MS;
+/* The longest quiet from the last delivery to the timeout, whatever is still being sent. */
+constexpr uint64_t QUIET_MOST_NS = 40000 * MS;
 
 /* A client that sends numbered messages and a host that reads them. */
 typedef struct Link {
@@ -27,6 +29,9 @@ typedef struct Link {
     uint32_t received;
     bool connected;
     bool timed_out;
+    uint64_t now_ns;
+    uint64_t heard_ns;   /* when the host last got a message */
+    uint64_t dropped_ns; /* when the client gave the peer up */
 } Link;
 
 static void drain(Link *link) {
@@ -38,17 +43,22 @@ static void drain(Link *link) {
             memcpy(&number, event.data, sizeof(number));
             CHECK_EQ(number, link->received);
             link->received++;
+            link->heard_ns = link->now_ns;
         }
     }
     while (link->client.poll(link->client.self, &event) == 1) {
         link->connected = link->connected || event.kind == MOTECH_NET_EVENT_CONNECT;
-        link->timed_out = link->timed_out || (event.kind == MOTECH_NET_EVENT_DISCONNECT &&
-                                              event.reason == MOTECH_NET_REASON_TIMEOUT);
+        if (!link->timed_out && event.kind == MOTECH_NET_EVENT_DISCONNECT &&
+            event.reason == MOTECH_NET_REASON_TIMEOUT) {
+            link->timed_out = true;
+            link->dropped_ns = link->now_ns;
+        }
     }
 }
 
 static void step(Link *link, uint64_t elapsed_ns) {
     motech_net_loopback_advance(link->network, elapsed_ns);
+    link->now_ns += elapsed_ns;
     drain(link);
 }
 
@@ -105,11 +115,20 @@ static void check_gap(uint64_t hz) {
     CHECK(link.timed_out);
     CHECK(link.received > 0u);
     CHECK(link.received < link.sent);
+    CHECK(link.dropped_ns - link.heard_ns <= QUIET_MOST_NS);
+    /* nothing overtakes the gap afterwards either */
+    const uint32_t received = link.received;
+    for (uint32_t i = 0; i < SLOW_STEPS; i++) {
+        send_next(&link);
+        step(&link, SLOW_STEP_NS);
+    }
+    CHECK_EQ(link.received, received);
     motech_net_loopback_destroy(link.network);
 }
 
 int main(void) {
     test_begin();
+    check_gap(1);
     check_gap((uint64_t)WEIRD_HZ_LOW);
     check_gap((uint64_t)WEIRD_HZ_HIGH);
     return test_finish();

@@ -36,6 +36,7 @@ typedef struct Ragdoll {
 typedef struct State {
     Body bodies[MAX_BODIES];
     Ragdoll ragdolls[MAX_RAGDOLLS];
+    MoTechQuat turns[MAX_BODIES]; /* the rotation that goes with a waiting goal */
 } State;
 
 struct MoTechPhysicsWorld {
@@ -142,6 +143,7 @@ static int ref_step(MoTechPhysicsWorld *w) {
         if (b->desc.motion == MOTECH_MOTION_MOVED) {
             if (b->moving) {
                 b->desc.position = b->goal;
+                b->desc.rotation = w->state.turns[i];
             }
             b->moving = 0;
             continue;
@@ -232,6 +234,7 @@ static int ref_body_set_state(MoTechPhysicsWorld *w, MoTechBodyId id, const MoTe
     }
     limit_speeds(w, &next);
     b->desc = next;
+    b->moving = 0; /* a move that still waits would undo the state that was just set */
     return MOTECH_OK;
 }
 
@@ -287,6 +290,7 @@ static int ref_body_move(MoTechPhysicsWorld *w, MoTechBodyId id, const MoTechPos
         return MOTECH_ERR_INVALID;
     }
     b->goal = pose->position;
+    w->state.turns[b - w->state.bodies] = pose->rotation;
     b->moving = 1;
     return MOTECH_OK;
 }
@@ -540,6 +544,9 @@ static int ref_state_hash(MoTechPhysicsWorld *w, uint64_t *out) {
         const Body *b = &w->state.bodies[i];
         h = motech_state_mix(h, b->used ? (const void *)b : (const void *)&b->generation,
                              b->used ? sizeof(*b) : sizeof(b->generation));
+        if (b->used && b->moving) {
+            h = motech_state_mix(h, &w->state.turns[i], sizeof(w->state.turns[i]));
+        }
     }
     for (uint32_t i = 0; i < MAX_RAGDOLLS; i++) {
         const Ragdoll *r = &w->state.ragdolls[i];

@@ -23,6 +23,12 @@ int main(void) {
     static MoTechFrameSample samples[ROOM];
     MoTechFrameRing ring;
     uint64_t seen = 0;
+    /* where the meter reads anything at all, it sees a block of many kilobytes */
+    const size_t idle = heap_in_use();
+    void *volatile block = malloc(FRAMES * sizeof(samples[0]));
+    CHECK(block != nullptr);
+    CHECK(idle == 0 || heap_in_use() > idle);
+    free(block);
     const size_t before = heap_in_use();
     CHECK_EQ(motech_frame_ring_init(&ring, samples, ROOM, 1.0 / WEIRD_HZ_HIGH), MOTECH_OK);
     motech_frame_ring_set_hook(&ring, on_spike, &seen);
@@ -44,5 +50,6 @@ int main(void) {
     CHECK_EQ(motech_frame_ring_sample(&ring, SIZE_MAX, &old), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(heap_in_use(), before);
     CHECK_EQ(seen, (uint64_t)FRAMES);
+    CHECK_EQ(ring.spikes, (uint64_t)FRAMES);
     return test_finish();
 }

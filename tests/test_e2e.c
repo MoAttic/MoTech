@@ -1,5 +1,8 @@
+#include <float.h>
+
 #include "fake_game.h"
 #include "stateless.h"
+#include "weird.h"
 
 static const char *const g_mods[] = {"override"};
 static const Setup g_base = {.fixed_hz = 64.0, .side = FULL_SIDE, .physics = true};
@@ -75,10 +78,9 @@ static void test_play(void) {
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "shots"), MOTECH_OK);
 
     /* the HUD went through the Renderer plugin: bar and panel are in the frame */
-    CHECK(g->frames_drawn >= 1);
+    CHECK_EQ(g->frames_drawn, g->renders);
     uint8_t shot[64 * 64 * 4];
     uint32_t sw = 0, sh = 0;
-    CHECK_EQ(env.gfx_info.kind, (uint32_t)MOTECH_PLUGIN_RENDERER);
     CHECK_EQ(g->renderer->readback_rgba(g->renderer->self, shot, sizeof(shot), &sw, &sh),
              MOTECH_OK);
     CHECK_EQ(sw, 64u);
@@ -96,7 +98,11 @@ static void test_play(void) {
     CHECK_EQ(g->audio->mix_frames(g->audio->self, pcm, 8), 8);
     CHECK(pcm[0] > 0 && pcm[0] == pcm[1]);
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "s_volume 0"), MOTECH_OK);
-    CHECK(env.audio_info.kind == MOTECH_PLUGIN_AUDIO);
+    CHECK_EQ(motech_soft_mixer_active_voices(env.mixer), 1u); /* the voice still has samples */
+    CHECK_EQ(g->audio->mix_frames(g->audio->self, pcm, 8), 8);
+    for (size_t i = 0; i < sizeof(pcm) / sizeof(pcm[0]); i++) {
+        CHECK_EQ(pcm[i], 0);
+    }
     CHECK(motech_cvar_find(motech_engine_cvars(e), "s_musicvolume") != nullptr);
     teardown(&env);
 }
@@ -154,11 +160,147 @@ static void test_refused_abi(void) {
     motech_engine_destroy(e);
 }
 
+static void check_rect(MoTechRect r, float x, float y, float w, float h) {
+    CHECK_REL(r.x, x, 1e-6);
+    CHECK_REL(r.y, y, 1e-6);
+    CHECK_REL(r.w, w, 1e-6);
+    CHECK_REL(r.h, h, 1e-6);
+}
+
 static void test_ui(void) {
     /* ui math is part of the same umbrella */
-    MoTechUiLayout layout;
-    motech_ui_layout_compute(&layout, 1920, 1080, 5, 0);
-    CHECK_NEAR(layout.safe.x, 96, 1e-3);
+    static const float sizes[][2] = {{1, 1}, {1337, 777}, {419, 1999}, {1920, 1080}};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        const float w = sizes[i][0];
+        const float h = sizes[i][1];
+        MoTechUiLayout layout;
+        motech_ui_layout_compute(&layout, w, h, 5, 0);
+        check_rect(layout.screen, 0.0f, 0.0f, w, h);
+        check_rect(layout.safe, w * 0.05f, h * 0.05f, w * 0.9f, h * 0.9f);
+        check_rect(layout.center, layout.safe.x, layout.safe.y, layout.safe.w, layout.safe.h);
+    }
+}
+
+/* The renderer of the tests fills exactly the surface asked for, however odd its shape. */
+static void check_frame(const MoTechRendererApi *r, uint32_t w, uint32_t h) {
+    const size_t bytes = (size_t)w * h * 4;
+    uint8_t *pixels = malloc(bytes);
+    CHECK(pixels != nullptr);
+    if (!pixels) {
+        return;
+    }
+    const MoTechQuad corner = {
+        {(float)(w - 1), (float)(h - 1), 1, 1}, {0, 0, 0, 0}, nullptr, {200, 30, 30, 255}};
+    CHECK_EQ(r->begin_frame(r->self, w, h), MOTECH_OK);
+    CHECK_EQ(r->clear(r->self, (MoTechColor){1, 2, 3, 255}), MOTECH_OK);
+    CHECK_EQ(r->draw_quad(r->self, &corner), MOTECH_OK);
+    CHECK_EQ(r->end_frame(r->self), MOTECH_OK);
+    uint32_t got_w = 0;
+    uint32_t got_h = 0;
+    pixels[0] = 99;
+    CHECK(r->readback_rgba(r->self, pixels, bytes - 1, &got_w, &got_h) < 0);
+    CHECK_EQ(pixels[0], 99); /* a refused readback writes nothing */
+    CHECK_EQ(r->readback_rgba(r->self, pixels, bytes, &got_w, &got_h), MOTECH_OK);
+    CHECK_EQ(got_w, w);
+    CHECK_EQ(got_h, h);
+    CHECK_EQ(pixels[bytes - 4], 200);
+    CHECK_EQ(pixels[bytes - 3], 30);
+    if (bytes > 4) {
+        CHECK_EQ(pixels[0], 1);
+        CHECK_EQ(pixels[bytes - 8], 1); /* the neighbor of the corner stays clear */
+    }
+    free(pixels);
+}
+
+static void test_weird_frames(void) {
+    MoTechSoftRenderer *gfx = motech_soft_renderer_create();
+    CHECK(gfx != nullptr);
+    if (gfx) {
+        check_frame(motech_soft_renderer_api(gfx), 1, 1);
+        check_frame(motech_soft_renderer_api(gfx), 1337, 777);
+        check_frame(motech_soft_renderer_api(gfx), 419, 1999);
+    }
+    motech_soft_renderer_destroy(gfx);
+}
+
+/* A move that waits for its step carries the whole pose, and a state set after it wins. */
+static void test_moved_body(void) {
+    const MoTechPhysicsApi *api = ref_physics_api();
+    const MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                        .tick_rate = per_second(WEIRD_HZ_LOW),
+                                        .max_bodies = 1,
+                                        .threads = 1,
+                                        .max_speed = 25,
+                                        .max_spin = 25,
+                                        .max_kick = 15,
+                                        .rest_speed = 0.05f,
+                                        .rest_seconds = 0.5f,
+                                        .state_bytes = GAME_STATE_BYTES};
+    MoTechPhysicsWorld *world = nullptr;
+    CHECK_EQ(api->world_create(api->self, &config, &world), MOTECH_OK);
+    const MoTechBodyDesc desc = {.shape = MOTECH_SHAPE_SPHERE,
+                                 .motion = MOTECH_MOTION_MOVED,
+                                 .size = {0.5f, 0, 0},
+                                 .rotation = {0, 0, 0, 1},
+                                 .group = 1,
+                                 .mask = 1};
+    MoTechBodyId id = 0;
+    CHECK_EQ(api->body_create(world, &desc, &id), MOTECH_OK);
+    const MoTechPose turned = {{3, 4, 5}, {0, 1, 0, 0}};
+    MoTechBodyState state = {0};
+    uint64_t still = 0;
+    uint64_t waiting = 0;
+    CHECK_EQ(api->state_hash(world, &still), MOTECH_OK);
+    CHECK_EQ(api->body_move(world, id, &turned), MOTECH_OK);
+    CHECK_EQ(api->state_hash(world, &waiting), MOTECH_OK);
+    CHECK(still != waiting);
+    CHECK_EQ(api->step(world), MOTECH_OK);
+    CHECK_EQ(api->body_state(world, id, &state), MOTECH_OK);
+    CHECK_EQ(state.position.x, 3.0f);
+    CHECK_EQ(state.rotation.y, 1.0f);
+    CHECK_EQ(state.rotation.w, 0.0f);
+
+    const MoTechPose away = {{9, 9, 9}, {0, 0, 0, 1}};
+    CHECK_EQ(api->body_move(world, id, &away), MOTECH_OK);
+    state.position = motech_vec3(-1, -2, -3);
+    CHECK_EQ(api->body_set_state(world, id, &state), MOTECH_OK);
+    CHECK_EQ(api->step(world), MOTECH_OK);
+    CHECK_EQ(api->body_state(world, id, &state), MOTECH_OK);
+    CHECK_EQ(state.position.x, -1.0f);
+    CHECK_EQ(state.rotation.y, 1.0f);
+    api->world_destroy(world);
+}
+
+/* Weights that are valid but too small or too large never put a non number into a pose. */
+static void test_blend_extremes(void) {
+    RefAnimation *animation = ref_animation_create();
+    CHECK(animation != nullptr);
+    if (!animation) {
+        return;
+    }
+    MoTechAnimationApi api;
+    ref_animation_api(animation, &api);
+    const MoTechTransform rest = {{1, 2, 3}, {0, 0, 0, 1}, {1, 1, 1}};
+    const MoTechSkeletonJoint joint = {.name = "root", .parent = -1, .rest = rest};
+    const MoTechSkeletonDesc skeleton = {.joints = &joint, .joint_count = 1};
+    MoTechSkeletonId id = 0;
+    CHECK_EQ(api.skeleton_create(api.self, &skeleton, &id), MOTECH_OK);
+    const MoTechTransform moved = {{5, 6, 7}, {0, 0, 0, 1}, {2, 2, 2}};
+    MoTechBlendLayer layers[2] = {{.pose = &moved, .weight = 1e-45f},
+                                  {.pose = &moved, .weight = 0.0f}};
+    MoTechTransform out = {0};
+    CHECK_EQ(api.blend(api.self, id, layers, 1, &out, 1), MOTECH_OK);
+    CHECK_EQ(out.position.x, rest.position.x);
+    CHECK_EQ(out.scale.x, rest.scale.x);
+    layers[0].weight = FLT_MIN;
+    CHECK_EQ(api.blend(api.self, id, layers, 2, &out, 1), MOTECH_OK);
+    CHECK_REL(out.position.x, moved.position.x, 1e-6);
+    layers[0].weight = FLT_MAX;
+    layers[1].weight = FLT_MAX;
+    out = rest;
+    CHECK_EQ(api.blend(api.self, id, layers, 2, &out, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(out.position.x, rest.position.x);
+    ref_animation_destroy(animation);
 }
 
 static void test_refused_console(void) {
@@ -269,6 +411,9 @@ int main(void) {
     test_missing_plugin();
     test_refused_abi();
     test_ui();
+    test_weird_frames();
+    test_moved_body();
+    test_blend_extremes();
     test_refused_console();
     test_callbacks();
     test_saved_config();

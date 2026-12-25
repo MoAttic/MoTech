@@ -85,6 +85,33 @@ static void test_shared_matrix(void) {
     CHECK_EQ(seen.checks, result.cases);
 }
 
+/* True when a case carries the size and the rate that its index names. */
+static bool pair_matches(const MoTechParamCase *item, void *user) {
+    const MoTechParamTable *table = (const MoTechParamTable *)user;
+    const size_t size = item->index / table->rate_count;
+    return size < table->size_count && item->width == table->sizes[size].width &&
+           item->height == table->sizes[size].height &&
+           item->hz == table->rates[item->index % table->rate_count];
+}
+
+/* Every case of a sweep is its own pair, down to 1 Hz on 1 by 1. */
+static void test_every_case_is_its_pair(void) {
+    static const MoTechParamSize sizes[] = {{1, 1}, {1337, 777}, {419, 1999}, {1999, 419}};
+    static const int rates[] = {1, 37, 984};
+    MoTechParamTable table = {sizes, 4, rates, 3};
+    const MoTechParamRun run = {.check = pair_matches, .fail = motech_param_print, .user = &table};
+    MoTechParamResult result = motech_param_run(&table, &run);
+    CHECK(motech_param_ok(result));
+    CHECK_EQ(result.cases, 12U);
+}
+
+/* A result that ran nothing never passes, refused or not. */
+static void test_empty_result(void) {
+    CHECK(!motech_param_ok((MoTechParamResult){0}));
+    CHECK(!motech_param_ok((MoTechParamResult){.cases = 1, .refused = true}));
+    CHECK(!motech_param_ok((MoTechParamResult){.cases = 1, .failed = 1}));
+}
+
 static void test_failures_are_each_heard(void) {
     const MoTechParamSize sizes[] = {{(int)WEIRD_MID_W, (int)WEIRD_MID_H},
                                      {(int)WEIRD_TALL_W, (int)WEIRD_TALL_H}};
@@ -106,6 +133,8 @@ static void check_refused(const MoTechParamTable *table) {
     MoTechParamResult result = sweep(table, &seen);
     CHECK(result.refused);
     CHECK(!motech_param_ok(result));
+    CHECK_EQ(result.cases, 0U);
+    CHECK_EQ(result.failed, 0U);
     CHECK_EQ(seen.checks, 0U);
 }
 
@@ -146,6 +175,8 @@ int main(void) {
     test_pairs_in_order();
     test_one_axis();
     test_shared_matrix();
+    test_every_case_is_its_pair();
+    test_empty_result();
     test_failures_are_each_heard();
     test_bad_tables_run_nothing();
     test_missing_functions();

@@ -76,6 +76,8 @@ static void test_wrong_arguments(void) {
     MoTechMockCall other = OPEN;
     other.args[0] = 8;
     CHECK(!motech_mock_call(&rig.mock, &other, nullptr));
+    CHECK(rig.heard.expected == &rig.script[0]);
+    CHECK(rig.heard.actual == &other);
     check_latched(&rig, MOTECH_MOCK_WRONG_ARGS);
     rig_start(&rig);
     MoTechMockCall shorter = OPEN;
@@ -120,6 +122,24 @@ static void test_bad_calls(void) {
     check_latched(&rig, MOTECH_MOCK_BAD_CALL);
 }
 
+/* A missing call is a fault, and only the arguments that a call records are compared. */
+static void test_null_and_unused(void) {
+    Rig rig;
+    rig_start(&rig);
+    CHECK(!motech_mock_call(&rig.mock, nullptr, nullptr));
+    check_latched(&rig, MOTECH_MOCK_BAD_CALL);
+    rig_start(&rig);
+    CHECK(!motech_mock_expect(&rig.mock, nullptr));
+    check_latched(&rig, MOTECH_MOCK_BAD_CALL);
+    rig_start(&rig);
+    MoTechMockCall noisy = OPEN;
+    noisy.args[1] = 41;
+    noisy.result = 99;
+    int64_t answer = 0;
+    CHECK(motech_mock_call(&rig.mock, &noisy, &answer));
+    CHECK_EQ(answer, 3);
+}
+
 static void test_init_refuses(void) {
     MoTechMock mock = {0};
     MoTechMockCall script[1];
@@ -151,6 +171,7 @@ int main(void) {
     test_call_after_the_end();
     test_missing_call();
     test_bad_calls();
+    test_null_and_unused();
     test_init_refuses();
     test_unset_mock_refuses();
     return test_finish();

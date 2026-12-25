@@ -1,5 +1,6 @@
 #include "ref_animation.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,6 +8,8 @@
 #define MAX_JOINTS 16
 #define MAX_KEYS 8
 #define THE_ID 1u
+/* Below this total weight a blended quaternion is scaled up before it is normalized. */
+#define SMALL_TOTAL 1.0e-15f
 
 typedef struct Track {
     MoTechVec3Key positions[MAX_KEYS];
@@ -215,9 +218,14 @@ static int blend(void *self, MoTechSkeletonId id, const MoTechBlendLayer *layers
             sum.scale = motech_vec3_add(sum.scale, motech_vec3_scale(l->pose[j].scale, w));
         }
         MoTechTransform out = a->rest[j];
-        if (total > 0.0f) {
+        /* the reciprocal of a subnormal total overflows, so such weights count as none */
+        if (total >= FLT_MIN) {
             out.position = motech_vec3_scale(sum.position, 1.0f / total);
-            out.rotation = motech_quat_normalize(sum.rotation);
+            MoTechQuat turn = sum.rotation;
+            if (total < SMALL_TOTAL) { /* its squared length would underflow to nothing */
+                turn = motech_quat(turn.x / total, turn.y / total, turn.z / total, turn.w / total);
+            }
+            out.rotation = motech_quat_normalize(turn);
             out.scale = motech_vec3_scale(sum.scale, 1.0f / total);
         }
         add_layers(a, layers, layer_count, j, &out);

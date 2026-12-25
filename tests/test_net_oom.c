@@ -155,6 +155,7 @@ static void check_rate(uint64_t hz) {
 
 int main(void) {
     test_begin();
+    check_rate(1);
     check_rate((uint64_t)WEIRD_HZ_LOW);
     check_rate((uint64_t)WEIRD_HZ_HIGH);
     return test_finish();
