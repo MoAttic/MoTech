@@ -28,6 +28,8 @@ typedef struct FakePack {
     int decode_fail_at; /* the 1 based decode call that fails, 0 for none */
     uint32_t claim_w;   /* a width the image claims instead of its real one, 0 for none */
     uint32_t claim_h;
+    bool empty_read; /* a read that hands out a buffer of no bytes */
+    bool null_read;  /* a read that succeeds with no buffer */
 } FakePack;
 
 static int fake_exists(void *self, const char *path) {
@@ -54,7 +56,11 @@ static int fake_read(void *self, const char *path, void **data, size_t *size) {
     } else {
         return MOTECH_ERR_NOT_FOUND;
     }
-    *size = 8;
+    *size = p->empty_read ? 0 : 8;
+    if (p->null_read) {
+        *data = nullptr;
+        return MOTECH_OK;
+    }
     p->live_buffers++;
     return MOTECH_OK;
 }
@@ -453,8 +459,34 @@ static void test_rates(void) {
     CHECK_EQ(p.live_images, 0);
 }
 
+/* A read without bytes is a bad file, and a positive status never passes for success. */
+static void test_hostile_reads(void) {
+    FakePack p;
+    fake_init(&p);
+    MoTechPackApi api = fake_api(&p);
+    MoTechCursorDecoder dec = fake_decoder(&p);
+    MoTechCursorSet set;
+    memset(&set, 0, sizeof(set));
+    p.empty_read = true;
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, 1, hs(0, 0)), MOTECH_ERR_FORMAT);
+    p.empty_read = false;
+    p.null_read = true;
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, 1, hs(0, 0)), MOTECH_ERR_FORMAT);
+    p.null_read = false;
+    CHECK_EQ(p.decoded, 0);
+    p.read_status = 1;
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, 1, hs(0, 0)), MOTECH_ERR_IO);
+    p.read_status = MOTECH_OK;
+    p.decode_status = 1;
+    CHECK_EQ(motech_cursor_load(&set, &api, &dec, 1, hs(0, 0)), MOTECH_ERR_FORMAT);
+    CHECK(!set.loaded);
+    CHECK_EQ(p.live_buffers, 0);
+    CHECK_EQ(p.live_images, 0);
+}
+
 int main(void) {
     test_begin();
+    test_hostile_reads();
     test_limits();
     test_rates();
     test_paths();

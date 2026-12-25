@@ -129,6 +129,57 @@ static void test_rule_scale_and_grid(void) {
               "aspect ratio differs from the design");
 }
 
+/* The rule math is exact at its edges and never wraps for sizes up to 32 bits. */
+static void test_rule_edges(void) {
+    MoTechAssetRule r = {MOTECH_RULE_IMAGE_RATIO, 1, 1, 0, 0, 1, false, 0, 0};
+    /* one part in a million is inside, the next pixel is outside */
+    CHECK_EQ(motech_asset_rule_check(&r, 1000001, 1000000), MOTECH_VERDICT_OK);
+    CHECK_EQ(motech_asset_rule_check(&r, 1000002, 1000000), MOTECH_VERDICT_BAD_ASPECT);
+    r.aspect_tol_ppm = 0;
+    CHECK_EQ(motech_asset_rule_check(&r, UINT32_MAX, UINT32_MAX), MOTECH_VERDICT_OK);
+    CHECK_EQ(motech_asset_rule_check(&r, UINT32_MAX, UINT32_MAX - 1), MOTECH_VERDICT_BAD_ASPECT);
+    /* a difference near 64 bits, so its millionfold needs the high word */
+    r.design_h = UINT32_MAX;
+    r.aspect_tol_ppm = UINT32_MAX;
+    CHECK_EQ(motech_asset_rule_check(&r, UINT32_MAX, UINT32_MAX), MOTECH_VERDICT_BAD_ASPECT);
+    /* a minimum scale past 32 bits refuses, where a wrapped product would accept */
+    r = (MoTechAssetRule){MOTECH_RULE_IMAGE_RATIO, 0x80000000u, 0x80000000u, 2, 0, 0, false, 0, 0};
+    CHECK_EQ(motech_asset_rule_check(&r, UINT32_MAX, UINT32_MAX), MOTECH_VERDICT_TOO_SMALL);
+    r = (MoTechAssetRule){MOTECH_RULE_IMAGE_RATIO, 1337, 777, 1, 20000, 0, true, 0, 0};
+    CHECK_EQ(motech_asset_rule_check(&r, 1337 * 14, 777 * 14), MOTECH_VERDICT_OK);
+    CHECK_EQ(motech_asset_rule_check(&r, 1337 * 15, 777 * 15), MOTECH_VERDICT_TOO_LARGE);
+    CHECK_EQ(motech_asset_rule_check(&r, 1, 1), MOTECH_VERDICT_TOO_SMALL);
+    CHECK_EQ(motech_asset_rule_check(&r, 0, 777), MOTECH_VERDICT_INVALID_RULE);
+    CHECK_EQ(motech_asset_rule_check(&r, 1337, 0), MOTECH_VERDICT_INVALID_RULE);
+    /* values no enumerator has, copied in as a hostile table would hold them */
+    const int kind_past = MOTECH_RULE_FONT_GRID + 1;
+    static_assert(sizeof(r.kind) == sizeof(kind_past));
+    memcpy(&r.kind, &kind_past, sizeof(r.kind));
+    CHECK_EQ(motech_asset_rule_check(&r, 1337, 777), MOTECH_VERDICT_INVALID_RULE);
+    r.kind = MOTECH_RULE_FONT_GRID;
+    CHECK_EQ(motech_asset_rule_check(&r, 1337, 777), MOTECH_VERDICT_INVALID_RULE);
+    uint32_t cw = 7;
+    uint32_t ch = 7;
+    CHECK_EQ(motech_asset_rule_cell(&r, 1337, 777, &cw, &ch), MOTECH_ERR_FORMAT);
+    CHECK(cw == 7 && ch == 7);
+
+    static const char *const names[] = {"ok",
+                                        "smaller than the design size",
+                                        "larger than the maximum size",
+                                        "aspect ratio differs from the design",
+                                        "not a whole multiple of the design size",
+                                        "grid does not divide the size",
+                                        "invalid rule"};
+    for (unsigned v = 0; v < sizeof(names) / sizeof(names[0]); v++) {
+        CHECK_STR(motech_rule_verdict_name((MoTechRuleVerdict)v), names[v]);
+    }
+    const int verdict_past = MOTECH_VERDICT_INVALID_RULE + 1;
+    MoTechRuleVerdict wild = MOTECH_VERDICT_OK;
+    static_assert(sizeof(wild) == sizeof(verdict_past));
+    memcpy(&wild, &verdict_past, sizeof(wild));
+    CHECK_STR(motech_rule_verdict_name(wild), "unknown verdict");
+}
+
 static void test_decl_validation(void) {
     MoTechModpackDecl ok = decl_with(MOTECH_MOD_ASSETS_OVERRIDE);
     CHECK_EQ(motech_modpack_decl_validate(&ok, false), MOTECH_OK);
@@ -1141,6 +1192,7 @@ int main(void) {
     test_begin();
     test_rule_accepts_every_scale();
     test_rule_scale_and_grid();
+    test_rule_edges();
     test_decl_validation();
     test_hostile_declarations();
     test_clean_pack_passes();

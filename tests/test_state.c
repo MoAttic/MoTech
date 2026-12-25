@@ -209,8 +209,39 @@ static void test_corruption(void) {
     CHECK_EQ(motech_state_restore(&set, block, size), MOTECH_OK);
 }
 
+static int refuse_restore(void *, const void *, size_t) {
+    return MOTECH_ERR_IO;
+}
+
+static int refuse_hash(void *, uint64_t *) {
+    return MOTECH_ERR_IO;
+}
+
+/* A part that refuses ends the call with its own status, and no later part is restored. */
+static void test_refusing_parts(void) {
+    Box one = {.bytes = {1}, .size = 1};
+    Box two = {.bytes = {2}, .size = 1};
+    MoTechStatePart parts[] = {part_of("one", &one), part_of("two", &two)};
+    const MoTechStateSet set = {.parts = parts, .count = 2};
+    static uint8_t block[256];
+    size_t size = 0;
+    CHECK_EQ(motech_state_save(&set, block, sizeof(block), &size), MOTECH_OK);
+    parts[0].restore = refuse_restore;
+    CHECK_EQ(motech_state_restore(&set, block, size), MOTECH_ERR_IO);
+    CHECK_EQ(two.restores, 0);
+    parts[1].hash = refuse_hash;
+    MoTechStateHash hash = {.total = 5};
+    CHECK_EQ(motech_state_hash(&set, &hash), MOTECH_ERR_IO);
+    CHECK_EQ(hash.total, 5u);
+    CHECK_EQ(motech_state_save(nullptr, block, sizeof(block), &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_state_save(&set, nullptr, sizeof(block), &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_state_save(&set, block, sizeof(block), nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_state_hash(&set, nullptr), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
+    test_refusing_parts();
     test_words();
     test_check();
     test_round_trip();

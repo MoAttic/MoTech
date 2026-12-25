@@ -140,6 +140,108 @@ static void test_print_own_log_line(void) {
     motech_cvar_registry_destroy(cvars);
 }
 
+/* The newest line of the log, or "" when the log is empty. */
+static const char *newest(const MoTechConsole *con) {
+    const size_t n = motech_console_log_count(con);
+    return n > 0 ? motech_console_log_line(con, n - 1) : "";
+}
+
+static int broken_reader([[maybe_unused]] void *user, [[maybe_unused]] const char *path,
+                         [[maybe_unused]] char **text) {
+    return MOTECH_ERR_IO;
+}
+
+/* Every built in answers bad input with one exact line and changes no cvar. */
+static void test_builtin_refusals(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    motech_cvar_register(cvars, "lock", "1", MOTECH_CVAR_READONLY);
+    motech_console_set_reader(con, broken_reader, nullptr);
+    static const struct {
+        const char *run;
+        const char *says;
+    } cases[] = {
+        {"set", "usage: set <name> <value>"},
+        {"set a b c", "usage: set <name> <value>"},
+        {"set \"bad name\" 1", "cannot create cvar"},
+        {"set lock 2", "read only"},
+        {"get", "usage: get <name>"},
+        {"get nope", "unknown cvar \"nope\""},
+        {"toggle", "usage: toggle <name>"},
+        {"toggle nope", "unknown cvar"},
+        {"toggle lock", "read only"},
+        {"exec", "usage: exec <path>"},
+        {"exec gone.cfg", "exec: cannot read \"gone.cfg\": io error"},
+        {"help nope", "no help for \"nope\""},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        motech_console_log_clear(con);
+        CHECK_EQ(motech_console_exec(con, cases[i].run), MOTECH_OK);
+        CHECK_EQ(motech_console_log_count(con), 1u);
+        CHECK_STR(newest(con), cases[i].says);
+    }
+    CHECK_EQ(motech_cvar_count(cvars), 1u);
+    CHECK_STR(motech_cvar_find(cvars, "lock")->string, "1");
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
+/* The listing commands print every entry and then the exact count. */
+static void test_listings(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    motech_cvar_register(cvars, "zoom", "37", 0);
+    motech_cvar_register(cvars, "lock", "984", MOTECH_CVAR_READONLY);
+    CHECK_EQ(motech_console_exec(con, "cvarlist"), MOTECH_OK);
+    CHECK_EQ(motech_console_log_count(con), 3u);
+    CHECK_STR(motech_console_log_line(con, 0), "zoom \"37\" (default \"37\")");
+    CHECK_STR(motech_console_log_line(con, 1), "lock \"984\" (default \"984\") readonly");
+    CHECK_STR(newest(con), "2 cvars");
+
+    static const char *const lists[] = {"cmdlist", "help"};
+    for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
+        motech_console_log_clear(con);
+        CHECK_EQ(motech_console_exec(con, lists[i]), MOTECH_OK);
+        CHECK_EQ(motech_console_log_count(con), motech_console_command_count(con) + 1);
+        CHECK_STR(newest(con), "10 commands");
+    }
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
+/* History keeps the newest lines in order once its ring wraps, and nothing reads past an end. */
+static void test_history_ring(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    constexpr size_t extra = 3;
+    for (size_t i = 0; i < MOTECH_CONSOLE_HISTORY_LINES + extra; i++) {
+        char line[32];
+        test_format(line, sizeof(line), "echo %zu", i);
+        motech_console_input_text(con, line);
+        CHECK_EQ(motech_console_submit(con), MOTECH_OK);
+    }
+    CHECK_EQ(motech_console_history_count(con), MOTECH_CONSOLE_HISTORY_LINES);
+    CHECK_STR(motech_console_history_line(con, 0), "echo 3");
+    CHECK_STR(motech_console_history_line(con, MOTECH_CONSOLE_HISTORY_LINES - 1), "echo 66");
+    CHECK(motech_console_history_line(con, MOTECH_CONSOLE_HISTORY_LINES) == nullptr);
+    CHECK(motech_console_history_line(con, SIZE_MAX) == nullptr);
+    CHECK(motech_console_log_line(con, SIZE_MAX) == nullptr);
+    motech_console_log_clear(con);
+    CHECK_EQ(motech_console_exec(con, "history"), MOTECH_OK);
+    CHECK_EQ(motech_console_log_count(con), MOTECH_CONSOLE_HISTORY_LINES);
+    CHECK_STR(motech_console_log_line(con, 0), "1  echo 3");
+    CHECK_STR(newest(con), "64  echo 66");
+
+    CHECK_EQ(motech_console_log_count(nullptr), 0u);
+    CHECK_EQ(motech_console_history_count(nullptr), 0u);
+    CHECK_STR(motech_console_input_line(nullptr), "");
+    CHECK_EQ(motech_console_submit(nullptr), MOTECH_ERR_INVALID);
+    CHECK(!motech_console_is_open(nullptr));
+    CHECK(!motech_console_handle_input(con, nullptr));
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
 /* Broken quoting and very long statements are read without running past their end. */
 static void test_hostile_scripts(void) {
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
@@ -164,6 +266,9 @@ static void test_hostile_scripts(void) {
 
 int main(void) {
     test_begin();
+    test_builtin_refusals();
+    test_listings();
+    test_history_ring();
     test_editor_edges();
     test_full_line();
     test_print_own_log_line();

@@ -1,5 +1,50 @@
+#include <limits.h>
+
 #include "check.h"
 #include "motech/plugin.h"
+
+/* Every status and every kind has its own printable name, and nothing else borrows one. */
+static void test_every_name(void) {
+    static const char *const status[] = {
+        "ok",        "invalid",           "not found",        "exists",     "out of memory",
+        "io error",  "unsupported",       "version mismatch", "bad format", "full",
+        "read only", "contract violated", "console missing"};
+    constexpr int statuses = (int)(sizeof(status) / sizeof(status[0]));
+    for (int i = 0; i < statuses; i++) {
+        CHECK_STR(motech_status_name(-i), status[i]);
+    }
+    CHECK_STR(motech_status_name(-statuses), "unknown");
+    CHECK_STR(motech_status_name(1), "unknown");
+    CHECK_STR(motech_status_name(INT_MIN), "unknown");
+    CHECK_STR(motech_status_name(INT_MAX), "unknown");
+
+    static const char *const kinds[] = {"unknown",   "pack",    "renderer", "ui",
+                                        "input",     "audio",   "net",      "physics",
+                                        "animation", "gamemod", "gpu"};
+    static_assert(sizeof(kinds) / sizeof(kinds[0]) == MOTECH_PLUGIN_KIND_COUNT);
+    for (uint32_t k = 0; k < MOTECH_PLUGIN_KIND_COUNT; k++) {
+        CHECK_STR(motech_plugin_kind_name(k), kinds[k]);
+    }
+    CHECK_STR(motech_plugin_kind_name(MOTECH_PLUGIN_KIND_COUNT), "unknown");
+    CHECK_STR(motech_plugin_kind_name(UINT32_MAX), "unknown");
+}
+
+/* The last tick of the clock range, at the slowest and at odd rates. */
+static void test_end_of_clock(void) {
+    static const struct {
+        uint64_t hz;
+        uint64_t last_tick;
+    } ends[] = {{1, 18446744073ull}, {37, 682529530727ull}, {984, 18151596168530ull}};
+    for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+        const MoTechTickRate rate = {ends[i].hz, MOTECH_NS_PER_SECOND};
+        const uint64_t last = motech_tick_rate_tick_at(rate, UINT64_MAX);
+        CHECK_EQ(last, ends[i].last_tick);
+        const uint64_t start = motech_tick_rate_time_ns(rate, last);
+        CHECK(start < UINT64_MAX);
+        CHECK_EQ(motech_tick_rate_tick_at(rate, start), last);
+        CHECK_EQ(motech_tick_rate_time_ns(rate, last + 1), UINT64_MAX);
+    }
+}
 
 static MoTechPluginInfo info(uint32_t kind, uint32_t abi, const char *name, const void *api) {
     MoTechPluginInfo i = {.table = {(uint32_t)sizeof(MoTechPluginInfo), abi},
@@ -191,6 +236,8 @@ static void test_null_registry(void) {
 
 int main(void) {
     test_begin();
+    test_every_name();
+    test_end_of_clock();
 
     CHECK_STR(motech_status_name(MOTECH_OK), "ok");
     CHECK_STR(motech_status_name(MOTECH_ERR_VERSION), "version mismatch");

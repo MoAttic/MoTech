@@ -274,8 +274,25 @@ static void test_smallest_surfaces(void) {
     CHECK_EQ(motech_ui_region_layout(0, 0, (MoTechInsets){0, 0, 0, 0}, r), MOTECH_ERR_INVALID);
 }
 
+/* A side that shrinks below the smallest float, and a slot past the largest one, are refused. */
+static void test_out_of_float_range(void) {
+    MoTechUiRegionSlots s = {.columns = 9};
+    const MoTechRect sliver = {0, 0, FLT_TRUE_MIN, 100};
+    const MoTechUiRegionContent wide = {MOTECH_UI_REGION_FILL, 1e30f, 1.0f};
+    CHECK_EQ(motech_ui_region_place(MOTECH_UI_REGION_CENTER, sliver, wide, &s), MOTECH_ERR_INVALID);
+    CHECK_EQ(s.columns, 9);
+
+    s = (MoTechUiRegionSlots){
+        .first = {0, 0, 1, 1}, .step_x = FLT_MAX, .step_y = FLT_MAX, .columns = 3, .rows = 3};
+    MoTechRect out = {7, 7, 7, 7};
+    CHECK_EQ(motech_ui_region_slot(&s, 2, 0, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ui_region_slot(&s, 0, 2, &out), MOTECH_ERR_INVALID);
+    check_rect(out, 7, 7, 7, 7);
+}
+
 int main(void) {
     test_begin();
+    test_out_of_float_range();
     test_fixed();
     test_fill_and_stretch();
     test_repeat();

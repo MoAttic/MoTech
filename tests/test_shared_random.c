@@ -179,6 +179,40 @@ static void test_step_limits(void) {
     CHECK_EQ(size, sizeof(bytes));
 }
 
+/** The tick state part saves, restores and digests the same canonical bytes. */
+static void test_state_part(void) {
+    MoTechSharedRandom shared;
+    motech_shared_random_start(&shared, SEED);
+    MoTechStatePart part;
+    CHECK_EQ(motech_shared_random_state_part(&shared, &part), MOTECH_OK);
+    CHECK_STR(part.name, "random");
+    CHECK_EQ(part.max_bytes, (size_t)MOTECH_SHARED_RANDOM_BYTES);
+    const MoTechStateSet set = {.parts = &part, .count = 1};
+    CHECK_EQ(motech_state_check(&set), MOTECH_OK);
+
+    uint64_t digest = 0;
+    CHECK_EQ(part.hash(part.self, &digest), MOTECH_OK);
+    CHECK_EQ(digest,
+             motech_state_mix(MOTECH_STATE_HASH_START, STARTED_BYTES, sizeof(STARTED_BYTES)));
+
+    uint8_t block[128];
+    size_t size = 0;
+    CHECK_EQ(motech_state_save(&set, block, sizeof(block), &size), MOTECH_OK);
+    const uint32_t first = motech_rng_next_u32(motech_shared_random_authority(&shared));
+    motech_shared_random_advance(&shared);
+    uint64_t moved = 0;
+    CHECK_EQ(part.hash(part.self, &moved), MOTECH_OK);
+    CHECK(moved != digest);
+    CHECK_EQ(motech_state_restore(&set, block, size), MOTECH_OK);
+    CHECK_EQ(shared.step, 0u);
+    CHECK_EQ(motech_rng_next_u32(motech_shared_random_authority(&shared)), first);
+
+    const MoTechSharedRandom before = shared;
+    CHECK_EQ(part.restore(part.self, STARTED_BYTES, sizeof(STARTED_BYTES) - 1), MOTECH_ERR_FORMAT);
+    CHECK_EQ(part.restore(part.self, STARTED_BYTES, 0), MOTECH_ERR_FORMAT);
+    CHECK_EQ(memcmp(&shared, &before, sizeof(shared)), 0);
+}
+
 /** Runs every check of the Shared layer. */
 int main(void) {
     test_begin();
@@ -188,5 +222,6 @@ int main(void) {
     test_round_trip();
     test_refusals();
     test_step_limits();
+    test_state_part();
     return test_finish();
 }
