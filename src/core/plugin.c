@@ -82,6 +82,9 @@ bool motech_tick_rate_equal(MoTechTickRate a, MoTechTickRate b) {
 
 /** Divides both integers by their greatest common divisor, so later products stay small. */
 static MoTechTickRate reduced(MoTechTickRate rate) {
+    if (rate.ticks == 0 || rate.period_ns == 0) {
+        abort(); /* the header requires a valid rate, so fail in every build, not divide by zero */
+    }
     uint64_t a = rate.ticks;
     uint64_t b = rate.period_ns;
     while (b != 0) {
@@ -104,9 +107,6 @@ uint64_t motech_tick_rate_time_ns(MoTechTickRate rate, uint64_t tick) {
 
 uint64_t motech_tick_rate_tick_at(MoTechTickRate rate, uint64_t time_ns) {
     MoTechTickRate r = reduced(rate);
-    if (r.period_ns == 0) {
-        abort(); /* the header requires a valid rate, so fail in every build */
-    }
     uint64_t whole = time_ns / r.period_ns;
     uint64_t part = (time_ns % r.period_ns) * r.ticks / r.period_ns;
     return whole * r.ticks + part;
@@ -157,8 +157,9 @@ static int check_info(const MoTechPluginInfo *info, size_t name_bytes) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!info->name || !info->api || info->api_size == 0 || info->kind == MOTECH_PLUGIN_NONE ||
-        info->kind >= MOTECH_PLUGIN_KIND_COUNT || strlen(info->name) >= name_bytes) {
+    if (!info->name || !*info->name || !info->api || info->api_size == 0 ||
+        info->kind == MOTECH_PLUGIN_NONE || info->kind >= MOTECH_PLUGIN_KIND_COUNT ||
+        strlen(info->name) >= name_bytes) {
         return MOTECH_ERR_INVALID;
     }
     return MOTECH_OK;
@@ -178,6 +179,8 @@ int motech_plugin_register(MoTechPluginRegistry *registry, const MoTechPluginInf
     }
     slot->used = 1;
     slot->info = *info;
+    /* the copy holds only the members this host knows, so its prefix must not promise more */
+    slot->info.table.struct_size = (uint32_t)sizeof(slot->info);
     memcpy(slot->name, info->name, strlen(info->name) + 1);
     slot->info.name = slot->name;
     return MOTECH_OK;

@@ -138,6 +138,57 @@ static void test_version_gate(void) {
     motech_plugin_registry_destroy(reg);
 }
 
+/* The odd rates a title may pick: each tick starts at a boundary and a second holds them all. */
+static void test_dynamic_rates(void) {
+    uint64_t ns = MOTECH_NS_PER_SECOND;
+    static const uint64_t rates[] = {37, 984};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        MoTechTickRate rate = {rates[i], ns};
+        CHECK(motech_tick_rate_valid(rate));
+        CHECK(motech_tick_rate_equal(rate, (MoTechTickRate){rates[i] * 7, 7 * ns}));
+        check_boundaries(rate);
+        CHECK_EQ(motech_tick_rate_time_ns(rate, rates[i]), ns);
+        CHECK_EQ(motech_tick_rate_tick_at(rate, ns), rates[i]);
+        CHECK_NEAR(motech_tick_rate_hz(rate), (double)rates[i], 1e-12);
+        CHECK_EQ(motech_tick_rate_time_ns(rate, UINT64_MAX), UINT64_MAX);
+    }
+}
+
+/* The stored copy never claims members that the registry did not copy. */
+static void test_name_and_prefix(void) {
+    static const int api_token = 1;
+    MoTechPluginRegistry *reg = motech_plugin_registry_create();
+    MoTechPluginInfo p = info(MOTECH_PLUGIN_NET, MOTECH_ABI_VERSION, "", &api_token);
+    CHECK_EQ(motech_plugin_register(reg, &p), MOTECH_ERR_INVALID);
+    char longest[49];
+    memset(longest, 'n', sizeof(longest));
+    longest[48] = 0;
+    p.name = longest;
+    CHECK_EQ(motech_plugin_register(reg, &p), MOTECH_ERR_INVALID);
+    longest[47] = 0;
+    p.table.struct_size = (uint32_t)sizeof(MoTechPluginInfo) + 64;
+    CHECK_EQ(motech_plugin_register(reg, &p), MOTECH_OK);
+    const MoTechPluginInfo *found = motech_plugin_find(reg, MOTECH_PLUGIN_NET);
+    CHECK(found != nullptr);
+    if (found) {
+        CHECK_STR(found->name, longest);
+        CHECK_EQ(found->table.struct_size, (uint32_t)sizeof(MoTechPluginInfo));
+    }
+    motech_plugin_registry_destroy(reg);
+}
+
+static void test_null_registry(void) {
+    CHECK(motech_plugin_find(nullptr, MOTECH_PLUGIN_NET) == nullptr);
+    CHECK_EQ(motech_plugin_count(nullptr), 0u);
+    CHECK_EQ(motech_plugin_unregister(nullptr, MOTECH_PLUGIN_NET), MOTECH_ERR_INVALID);
+    motech_plugin_registry_destroy(nullptr);
+    MoTechPluginRegistry *reg = motech_plugin_registry_create();
+    CHECK_EQ(motech_plugin_unregister(reg, MOTECH_PLUGIN_KIND_COUNT), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_plugin_unregister(reg, UINT32_MAX), MOTECH_ERR_INVALID);
+    CHECK(motech_plugin_find(reg, UINT32_MAX) == nullptr);
+    motech_plugin_registry_destroy(reg);
+}
+
 int main(void) {
     test_begin();
 
@@ -163,5 +214,8 @@ int main(void) {
     test_rate_math();
     test_registry();
     test_version_gate();
+    test_dynamic_rates();
+    test_name_and_prefix();
+    test_null_registry();
     return test_finish();
 }
