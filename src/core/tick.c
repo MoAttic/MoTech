@@ -1,6 +1,7 @@
 #include "motech/tick.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -67,6 +68,11 @@ static bool same_source(const MoTechInputEvent *a, const MoTechInputEvent *b) {
     return a->type == b->type && a->device == b->device && a->code == b->code;
 }
 
+/** True when no number of an event is infinite or a NaN, which would spread into the state. */
+static bool event_finite(const MoTechInputEvent *event) {
+    return isfinite(event->value) && isfinite(event->dx) && isfinite(event->dy);
+}
+
 /** Adds a motion to the motion that waits last, so a fast mouse never fills the queue. */
 static bool merge_motion(MoTechEngine *e, const MoTechInputEvent *event) {
     if (event->type != MOTECH_INPUT_MOTION || e->queued == 0) {
@@ -76,8 +82,13 @@ static bool merge_motion(MoTechEngine *e, const MoTechInputEvent *event) {
     if (last->kind != MOTECH_TICK_INPUT_EVENT || !same_source(&last->event, event)) {
         return false;
     }
-    last->event.dx += event->dx;
-    last->event.dy += event->dy;
+    const float dx = last->event.dx + event->dx;
+    const float dy = last->event.dy + event->dy;
+    if (!isfinite(dx) || !isfinite(dy)) {
+        return false; /* a sum past the float range waits as an input of its own */
+    }
+    last->event.dx = dx;
+    last->event.dy = dy;
     return true;
 }
 
@@ -94,6 +105,9 @@ static bool replace_waiting(MoTechEngine *e, const MoTechInputEvent *event) {
 }
 
 bool motech_tick_queue_event(MoTechEngine *e, const MoTechInputEvent *event) {
+    if (!event_finite(event)) {
+        return false;
+    }
     if (e->paused && (event->type == MOTECH_INPUT_MOTION || replace_waiting(e, event))) {
         return true;
     }
@@ -110,7 +124,10 @@ static bool input_ok(const MoTechTickInput *input) {
         const char *space = strchr(input->text, ' ');
         return space != nullptr && space != input->text;
     }
-    return input->kind == MOTECH_TICK_INPUT_EVENT || input->kind == MOTECH_TICK_INPUT_COMMAND;
+    if (input->kind == MOTECH_TICK_INPUT_EVENT) {
+        return event_finite(&input->event);
+    }
+    return input->kind == MOTECH_TICK_INPUT_COMMAND;
 }
 
 /** Sets a cvar from the text of a tick input, which is its name, a space and its value. */
@@ -155,7 +172,8 @@ static bool was_delivered(const MoTechEventSlot *slot, const MoTechEventKey *key
 
 int motech_tick_emit(const MoTechHost *host, const MoTechTickEvent *event) {
     MoTechEngine *e = host->engine;
-    if (event == nullptr || !e->in_tick) {
+    /* the slot tag is the tick plus 1, so the last number of all names no tick */
+    if (event == nullptr || !e->in_tick || event->tick == UINT64_MAX) {
         return MOTECH_ERR_INVALID;
     }
     MoTechEventSlot *slot = &e->delivered[event->tick % MOTECH_TICK_EVENT_WINDOW];
@@ -390,7 +408,20 @@ static bool read_cvar(const uint8_t *bytes, size_t size, size_t *at, SavedCvar *
     return true;
 }
 
-/** True when the saved cvars are exactly the simulation cvars of the engine. */
+/** True when a saved cvar in front of `end` names the cvar. The texts there were read before. */
+static bool saved_before(const MoTechEngine *e, const uint8_t *bytes, size_t end,
+                         const MoTechCvar *cvar) {
+    size_t at = FIXED_BYTES;
+    SavedCvar saved;
+    while (at < end && read_cvar(bytes, end, &at, &saved)) {
+        if (motech_cvar_find(e->cvars, saved.name) == cvar) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** True when the saved cvars are exactly the simulation cvars of the engine, each one once. */
 static bool cvars_fit(const MoTechEngine *e, const uint8_t *bytes, size_t size) {
     CvarWriter own = {0};
     motech_cvar_each(e->cvars, write_cvar, &own);
@@ -400,11 +431,13 @@ static bool cvars_fit(const MoTechEngine *e, const uint8_t *bytes, size_t size) 
     size_t at = FIXED_BYTES;
     for (uint32_t i = 0; i < own.count; i++) {
         SavedCvar saved;
+        const size_t start = at;
         if (!read_cvar(bytes, size, &at, &saved)) {
             return false;
         }
         const MoTechCvar *cvar = motech_cvar_find(e->cvars, saved.name);
-        if (cvar == nullptr || (cvar->flags & MOTECH_CVAR_SIMULATION) == 0) {
+        if (cvar == nullptr || (cvar->flags & MOTECH_CVAR_SIMULATION) == 0 ||
+            saved_before(e, bytes, start, cvar)) {
             return false;
         }
     }

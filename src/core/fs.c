@@ -13,9 +13,22 @@ static bool has_drive(const char *path) {
     return letter && path[1] == ':' && (path[DRIVE_LEN] == 0 || path[DRIVE_LEN] == '/');
 }
 
+/** Tells whether a relative path has a ".." component, which would climb out of its root. */
+static bool climbs(const char *rel) {
+    for (const char *p = rel; *p != 0;) {
+        size_t n = strcspn(p, "/\\");
+        if (n == 2 && p[0] == '.' && p[1] == '.') {
+            return true;
+        }
+        p += n;
+        p += *p != 0 ? 1 : 0;
+    }
+    return false;
+}
+
 bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) {
     if (fs == nullptr || root == nullptr || rel == nullptr ||
-        strlen(root) + strlen(rel) + 2 >= PATH_CAP) {
+        strlen(root) + strlen(rel) + 2 >= PATH_CAP || climbs(rel)) {
         return false;
     }
     char buf[PATH_CAP];
@@ -66,7 +79,8 @@ int motech_fs_mkdirs(const MoTechFs *fs, const char *path) {
 
 int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, const void *data,
                          size_t size) {
-    if (fs == nullptr || root == nullptr || rel == nullptr) {
+    if (fs == nullptr || root == nullptr || rel == nullptr || rel[0] == 0 || climbs(rel) ||
+        (data == nullptr && size > 0)) {
         return MOTECH_ERR_INVALID;
     }
     char path[PATH_CAP];

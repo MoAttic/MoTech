@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/cvar.h"
 
@@ -172,9 +174,36 @@ static void test_validator(void) {
     motech_cvar_registry_destroy(reg);
 }
 
+/* The float of a cvar is finite for any text. */
+static void test_numbers_stay_finite(void) {
+    MoTechCvarRegistry *reg = motech_cvar_registry_create();
+    const MoTechCvar *cv = motech_cvar_register(reg, "r_value", "nan", 0);
+    CHECK(cv != nullptr);
+    if (!cv) {
+        return;
+    }
+    CHECK_EQ(cv->value, 0.0f);
+    static const struct {
+        const char *text;
+        float value;
+        int32_t integer;
+    } cases[] = {{"inf", FLT_MAX, 0},   {"-infinity", -FLT_MAX, 0},
+                 {"1e999", FLT_MAX, 1}, {"-1e999", -FLT_MAX, -1},
+                 {"-nan(1)", 0.0f, 0},  {"-99999999999999999999", -1e20f, INT32_MIN},
+                 {"984", 984.0f, 984},  {"37", 37.0f, 37},
+                 {"", 0.0f, 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CHECK_EQ(motech_cvar_set(reg, "r_value", cases[i].text), MOTECH_OK);
+        CHECK_EQ(cv->value, cases[i].value);
+        CHECK_EQ(cv->integer, cases[i].integer);
+    }
+    motech_cvar_registry_destroy(reg);
+}
+
 int main(void) {
     test_begin();
     test_validator();
+    test_numbers_stay_finite();
     CHECK(motech_cvar_name_valid("r_mode"));
     CHECK(motech_cvar_name_valid("net.rate9"));
     CHECK(!motech_cvar_name_valid(""));

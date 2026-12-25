@@ -50,11 +50,16 @@ static bool part_ok(const MoTechStateSet *set, uint32_t index) {
            part->max_bytes <= MOTECH_STATE_PART_MAX_BYTES;
 }
 
+/** True when the list of parts fits its count, so that a walk over it stays in bounds. */
+static bool list_ok(const MoTechStateSet *set) {
+    return set->count <= MOTECH_STATE_PARTS_MAX && (set->count == 0 || set->parts != nullptr);
+}
+
 int motech_state_check(const MoTechStateSet *set) {
     if (set == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    if (set->count > MOTECH_STATE_PARTS_MAX || (set->count > 0 && set->parts == nullptr)) {
+    if (!list_ok(set)) {
         return MOTECH_ERR_CONTRACT;
     }
     for (uint32_t i = 0; i < set->count; i++) {
@@ -83,6 +88,9 @@ static int save_part(const MoTechStatePart *part, uint8_t *row, uint8_t *block, 
     if (rc != MOTECH_OK) {
         return rc;
     }
+    if (size > part->max_bytes) {
+        return MOTECH_ERR_CONTRACT; /* no restore would take such a block */
+    }
     if (size > room || padded(size) > room) {
         return MOTECH_ERR_FULL;
     }
@@ -97,6 +105,9 @@ static int save_part(const MoTechStatePart *part, uint8_t *row, uint8_t *block, 
 int motech_state_save(const MoTechStateSet *set, void *bytes, size_t capacity, size_t *size) {
     if (set == nullptr || bytes == nullptr || size == nullptr) {
         return MOTECH_ERR_INVALID;
+    }
+    if (!list_ok(set)) {
+        return MOTECH_ERR_CONTRACT;
     }
     size_t at = table_bytes(set->count);
     if (capacity < at) {
@@ -145,6 +156,9 @@ int motech_state_restore(const MoTechStateSet *set, const void *bytes, size_t si
     if (set == nullptr || bytes == nullptr) {
         return MOTECH_ERR_INVALID;
     }
+    if (!list_ok(set)) {
+        return MOTECH_ERR_CONTRACT;
+    }
     const uint8_t *block = bytes;
     if (!block_ok(set, block, size)) {
         return MOTECH_ERR_FORMAT;
@@ -166,6 +180,9 @@ int motech_state_hash(const MoTechStateSet *set, MoTechStateHash *out) {
     if (set == nullptr || out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
+    if (!list_ok(set)) {
+        return MOTECH_ERR_CONTRACT;
+    }
     MoTechStateHash digest = {.total = MOTECH_STATE_HASH_START, .count = set->count};
     for (uint32_t i = 0; i < set->count; i++) {
         int rc = set->parts[i].hash(set->parts[i].self, &digest.parts[i]);
@@ -179,9 +196,10 @@ int motech_state_hash(const MoTechStateSet *set, MoTechStateHash *out) {
 }
 
 uint32_t motech_state_diverged(const MoTechStateHash *a, const MoTechStateHash *b) {
-    const uint32_t most = a->count > b->count ? a->count : b->count;
+    uint32_t both = a->count < b->count ? a->count : b->count;
+    both = both < MOTECH_STATE_PARTS_MAX ? both : MOTECH_STATE_PARTS_MAX;
     uint32_t i = 0;
-    while (i < most && i < a->count && i < b->count && a->parts[i] == b->parts[i]) {
+    while (i < both && a->parts[i] == b->parts[i]) {
         i++;
     }
     return i;

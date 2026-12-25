@@ -142,8 +142,8 @@ int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t tick
  * @behavior Writes dt as now minus previous, both in seconds, and alpha as accumulator divided by
  * fixed_dt.
  * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a null out, a non finite
- * input, a clock that went backwards, a fixed_dt not above 0 or an accumulator that gives an alpha
- * outside 0 to 1.
+ * input, a dt past the double range, a clock that went backwards, a fixed_dt not above 0 or an
+ * accumulator that gives an alpha outside 0 to 1.
  */
 int motech_interp_picture_window(double previous_seconds, double now_seconds, double accumulator,
                                  double fixed_dt, MoTechInterpPictureWindow *out);

@@ -137,10 +137,43 @@ static void test_round_trip(void) {
     CHECK_EQ(motech_state_save(&set, block, room, &size), MOTECH_ERR_IO);
 }
 
+static int liar_save(void *, void *, size_t, size_t *size) {
+    *size = 25; /* one more than the part declared */
+    return MOTECH_OK;
+}
+
+/* A part that lies about its size and a set past the part limit stay in bounds. */
+static void test_bounds(void) {
+    Box box = {0};
+    MoTechStatePart liar = part_of("liar", &box);
+    liar.save = liar_save;
+    MoTechStateSet set = {.parts = &liar, .count = 1};
+    static uint8_t block[256];
+    size_t size = 7;
+    CHECK_EQ(motech_state_save(&set, block, sizeof(block), &size), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(size, 7u);
+
+    MoTechStateHash hash = {.total = 5};
+    static const uint32_t counts[] = {MOTECH_STATE_PARTS_MAX + 1, UINT32_MAX};
+    for (size_t i = 0; i < 2; i++) {
+        set.count = counts[i];
+        CHECK_EQ(motech_state_hash(&set, &hash), MOTECH_ERR_CONTRACT);
+        CHECK_EQ(motech_state_save(&set, block, sizeof(block), &size), MOTECH_ERR_CONTRACT);
+        CHECK_EQ(motech_state_restore(&set, block, sizeof(block)), MOTECH_ERR_CONTRACT);
+    }
+    const MoTechStateSet none = {.count = 1};
+    CHECK_EQ(motech_state_hash(&none, &hash), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(hash.total, 5u);
+
+    const MoTechStateHash wild = {.count = UINT32_MAX};
+    CHECK_EQ(motech_state_diverged(&wild, &wild), MOTECH_STATE_PARTS_MAX);
+}
+
 int main(void) {
     test_begin();
     test_words();
     test_check();
     test_round_trip();
+    test_bounds();
     return test_finish();
 }

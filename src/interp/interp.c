@@ -170,10 +170,11 @@ int motech_interp_picture_window(double previous_seconds, double now_seconds, do
         return MOTECH_ERR_INVALID;
     }
     double alpha = accumulator / fixed_dt;
-    if (!motech_interp_alpha_valid(alpha)) {
+    double dt = now_seconds - previous_seconds;
+    if (!motech_interp_alpha_valid(alpha) || !finite_double(dt)) {
         return MOTECH_ERR_INVALID;
     }
-    *out = (MoTechInterpPictureWindow){now_seconds - previous_seconds, alpha};
+    *out = (MoTechInterpPictureWindow){dt, alpha};
     return MOTECH_OK;
 }
 

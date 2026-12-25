@@ -204,7 +204,8 @@ void motech_console_set_toggle_source(MoTechConsole *console, MoTechInputSource 
 bool motech_console_handle_input(MoTechConsole *console, const MoTechInputEvent *event);
 
 /**
- * Line editor used while open. Text beyond the line limit is dropped.
+ * Line editor used while open. Text is UTF-8 and text beyond the line limit is dropped, a whole
+ * character at a time.
  * @behavior Appends text to the pending line.
  * @invariant The pending line never exceeds MOTECH_CONSOLE_LINE_MAX.
  */

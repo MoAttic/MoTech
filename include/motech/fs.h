@@ -64,7 +64,8 @@ typedef struct MoTechFs {
  * Checks that no component of `rel` below `root` is a symbolic link.
  * @behavior Returns true when every existing component of `<root>/<rel>` below the root is not
  * a link. A component that does not exist yet passes. The root itself is not checked.
- * @invariant A link at any component below the root gives false, so a path cannot leave the root.
+ * @invariant A link at any component below the root and a ".." component give false, so a path
+ * cannot leave the root.
  */
 bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel);
 /**
@@ -77,7 +78,8 @@ int motech_fs_mkdirs(const MoTechFs *fs, const char *path);
 /**
  * Writes `<root>/<rel>`, creating the parent folders first.
  * @behavior Stores the bytes in one file below the root.
- * @invariant The file is replaced in one step through the table, never appended.
+ * @invariant The file is replaced in one step through the table, never appended. An empty `rel`,
+ * a ".." component and null data with a size return MOTECH_ERR_INVALID and touch nothing.
  */
 int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, const void *data,
                          size_t size);

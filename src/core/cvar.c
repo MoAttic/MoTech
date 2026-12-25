@@ -1,6 +1,8 @@
 #include "motech/cvar.h"
 
+#include <float.h>
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 
 #include "internal.h"
@@ -40,7 +42,13 @@ static void parse_numbers(Entry *e) {
         n = INT32_MIN;
     }
     e->pub.integer = (int32_t)n;
-    e->pub.value = strtof(e->string, nullptr);
+    float v = strtof(e->string, nullptr);
+    if (isnan(v)) {
+        v = 0.0f;
+    } else if (isinf(v)) {
+        v = v > 0.0f ? FLT_MAX : -FLT_MAX;
+    }
+    e->pub.value = v;
 }
 
 static Entry *lookup(const MoTechCvarRegistry *r, const char *name) {

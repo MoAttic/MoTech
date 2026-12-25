@@ -78,7 +78,8 @@ typedef void (*MoTechTickRecorderFn)(void *user, uint64_t tick, const MoTechTick
  * Runs one tick from given inputs, as a replay or a rollback does.
  * @behavior Applies the inputs in order, runs the tick of the GameMod and delivers its new events.
  * The waiting inputs, the pause, the loop time and the picture stay as they are.
- * @invariant Returns MOTECH_ERR_INVALID before boot, inside a tick and for a malformed input. A
+ * @invariant Returns MOTECH_ERR_INVALID before boot, inside a tick and for a malformed input,
+ * such as an event with a number that is not finite. The queue of the engine drops such events. A
  * tick that read the host clock returns MOTECH_ERR_CONTRACT. Equal states and inputs give equal
  * states.
  */

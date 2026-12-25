@@ -101,6 +101,21 @@ static void test_disagreement(void) {
     CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_ROLLBACK), MOTECH_ERR_CONTRACT);
 }
 
+/* Every size is tried at its limits, and a state list past its limit is never walked. */
+static void test_limits(void) {
+    MoTechSimOps ops = full_ops();
+    ops.participant_state_bytes = MOTECH_SIM_PARTICIPANT_STATE_MAX_BYTES;
+    CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_PREDICT), MOTECH_OK);
+    ops.participant_state_bytes = 0;
+    CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_PREDICT), MOTECH_ERR_CONTRACT);
+    ops.participant_state_bytes = UINT32_MAX;
+    CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_PREDICT), MOTECH_ERR_CONTRACT);
+    ops = full_ops();
+    ops.state.count = UINT32_MAX;
+    CHECK_EQ(motech_sim_ops_check(&ops, MOTECH_SIM_TIER_ROLLBACK), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_sim_ops_check(&ops, UINT32_MAX), MOTECH_ERR_INVALID);
+}
+
 static void test_prefix(void) {
     MoTechSimOps ops = full_ops();
     ops.table.struct_size = sizeof(MoTechTableHeader);
@@ -153,6 +168,7 @@ int main(void) {
     test_begin();
     test_tiers();
     test_disagreement();
+    test_limits();
     test_prefix();
     test_lag_ops();
     return test_finish();

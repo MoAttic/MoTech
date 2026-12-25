@@ -1,3 +1,5 @@
+#include <float.h>
+
 #include "check.h"
 #include "motech/interp.h"
 #include "matrix.h"
@@ -265,6 +267,24 @@ static void test_picture_window(void) {
     CHECK_EQ(keep.alpha, 0.5);
 }
 
+/* Values at the two ends of their range give no infinite result. */
+static void test_range_ends(void) {
+    MoTechInterpPictureWindow keep = {7.0, 0.5};
+    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
+    for (size_t i = 0; i < 2; i++) {
+        double step = 1.0 / rates[i];
+        CHECK_EQ(motech_interp_picture_window(-DBL_MAX, DBL_MAX, 0.5 * step, step, &keep),
+                 MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_interp_picture_window(0.0, 1.0, DBL_MAX, step, &keep), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(keep.dt, 7.0);
+    float out = 1.0f;
+    CHECK_EQ(motech_interp_scalar(-FLT_MAX, FLT_MAX, 0.5, &out), MOTECH_OK);
+    CHECK_EQ(out, 0.0f);
+    CHECK_EQ(motech_interp_progress(-FLT_MAX, FLT_MAX, 0.0f, &out), MOTECH_OK);
+    CHECK_EQ(out, 0.5f);
+}
+
 /* Every surface of the shared matrix blends corner to corner and back through progress. */
 static void test_matrix_surfaces(void) {
     for (size_t i = 0; i < MATRIX_SIZE_COUNT; i++) {
@@ -327,6 +347,7 @@ int main(void) {
     test_weird_extremes();
     test_cadence();
     test_picture_window();
+    test_range_ends();
     test_matrix_surfaces();
     test_alpha();
     test_scalar();

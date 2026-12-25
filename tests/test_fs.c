@@ -58,6 +58,38 @@ static void test_mkdirs_roots(void) {
     }
 }
 
+static MoTechFsKind all_missing(void *, const char *) {
+    return MOTECH_FS_MISSING;
+}
+
+static int count_write(void *self, const char *, const void *, size_t) {
+    (*(int *)self)++;
+    return MOTECH_OK;
+}
+
+/* No relative path climbs out of its root, and a refused write reaches no table function. */
+static void test_climbing_paths(void) {
+    int writes = 0;
+    const MoTechFs fake = {.self = &writes, .kind = all_missing, .write = count_write};
+    static const char *const bad[] = {"..", "../x", "a/../../x", "a/..", "a\\..\\x", "//.."};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK(!motech_fs_contained(&fake, "root", bad[i]));
+        CHECK_EQ(motech_fs_write_file(&fake, "root", bad[i], "x", 1), MOTECH_ERR_INVALID);
+    }
+    CHECK(motech_fs_contained(&fake, "root", "..a/b../.../."));
+    CHECK_EQ(motech_fs_write_file(&fake, "root", "", "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_fs_write_file(&fake, "root", "x", nullptr, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(writes, 0);
+
+    /* a path past the size limit is refused, never cut */
+    static char long_rel[5000];
+    memset(long_rel, 'n', sizeof(long_rel) - 1);
+    CHECK(!motech_fs_contained(&fake, "root", long_rel));
+    CHECK_EQ(motech_fs_write_file(&fake, "root", long_rel, "x", 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_fs_mkdirs(&fake, long_rel), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_fs_mkdirs(&fake, ""), MOTECH_ERR_INVALID);
+}
+
 static void count_names(void *user, const char *path, size_t layer) {
     (void)path;
     (void)layer;
@@ -264,6 +296,7 @@ int main(void) {
     link_to("../outside/target.cfg", "cfg/link.cfg", false);
 
     test_mkdirs_roots();
+    test_climbing_paths();
     test_fs_links(fs);
     test_fs_content(fs);
     test_fs_failures(fs);

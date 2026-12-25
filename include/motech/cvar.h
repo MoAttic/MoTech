@@ -27,7 +27,8 @@ typedef enum MoTechCvarFlags : uint32_t {
 /**
  * Read only view of one cvar. The registry owns the storage and keeps the pointer stable.
  * @behavior Exposes the name, the string, the default, the integer and float values and the flags.
- * @invariant The pointer stays valid until the registry is destroyed.
+ * @invariant The pointer stays valid until the registry is destroyed. The value is always finite:
+ * text that is not a number gives 0 and a number past the float range gives the nearest limit.
  */
 typedef struct MoTechCvar {
     const char *name;

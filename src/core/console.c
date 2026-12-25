@@ -1,6 +1,7 @@
 #include "motech/console.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,10 @@
 constexpr int MAX_ARGS = 32;
 constexpr int MAX_EXEC_DEPTH = 8;
 constexpr size_t REFUSAL_BYTES = 512;
+/* A UTF-8 continuation byte has 10 in its top two bits, and every byte of 0x80 up is not ASCII. */
+constexpr unsigned UTF8_TOP_BITS = 0xC0u;
+constexpr unsigned UTF8_CONTINUATION_BITS = 0x80u;
+constexpr unsigned UTF8_FIRST_NON_ASCII_BYTE = 0x80u;
 
 typedef struct Command {
     char *name;
@@ -653,12 +658,29 @@ bool motech_console_handle_input(MoTechConsole *c, const MoTechInputEvent *ev) {
     bool is_toggle =
         ev->type == c->toggle.type && ev->device == c->toggle.device && ev->code == c->toggle.code;
     if (is_toggle) {
-        if (ev->value != 0.0f) {
+        if (fabsf(ev->value) > 0.0f) { /* false for a value that is not a number */
             motech_console_toggle(c);
         }
         return true;
     }
     return c->open;
+}
+
+/** True for a byte inside a UTF-8 character, which is never its first byte. */
+static bool is_continuation(char byte) {
+    return ((unsigned char)byte & UTF8_TOP_BITS) == UTF8_CONTINUATION_BITS;
+}
+
+/** Removes the last UTF-8 character of the line. An empty line stays empty. */
+static void drop_character(MoTechConsole *c) {
+    if (c->line_len == 0) {
+        return;
+    }
+    char last = c->line[--c->line_len];
+    while (is_continuation(last) && c->line_len > 0 &&
+           (unsigned char)c->line[c->line_len - 1] >= UTF8_FIRST_NON_ASCII_BYTE) {
+        last = c->line[--c->line_len];
+    }
 }
 
 void motech_console_input_text(MoTechConsole *c, const char *text) {
@@ -668,12 +690,16 @@ void motech_console_input_text(MoTechConsole *c, const char *text) {
     for (; *text && c->line_len + 1 < sizeof(c->line); text++) {
         c->line[c->line_len++] = *text;
     }
+    if (is_continuation(*text)) {
+        drop_character(c); /* the line limit cut a character, so none of it stays */
+    }
     c->line[c->line_len] = 0;
 }
 
 void motech_console_input_backspace(MoTechConsole *c) {
-    if (c && c->line_len > 0) {
-        c->line[--c->line_len] = 0;
+    if (c) {
+        drop_character(c);
+        c->line[c->line_len] = 0;
     }
 }
 

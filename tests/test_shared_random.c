@@ -147,6 +147,38 @@ static void test_refusals(void) {
     CHECK_EQ(memcmp(&shared, &before, sizeof(shared)), 0);
 }
 
+/** The step wraps at its limit, and 37 or 984 advances give the keys of that step number. */
+static void test_step_limits(void) {
+    static const uint64_t rates[] = {37, 984};
+    for (size_t i = 0; i < 2; i++) {
+        MoTechSharedRandom stepped;
+        motech_shared_random_start(&stepped, SEED);
+        for (uint64_t step = 0; step < rates[i]; step++) {
+            motech_shared_random_advance(&stepped);
+        }
+        CHECK_EQ(stepped.step, rates[i]);
+        MoTechRng one = motech_shared_random_keyed(&stepped, stepped.step, 3, 7);
+        MoTechRng two = motech_shared_random_keyed(&stepped, rates[i], 3, 7);
+        CHECK_EQ(one.state, two.state);
+        stepped.step = UINT64_MAX;
+        motech_shared_random_advance(&stepped);
+        CHECK_EQ(stepped.step, 0u);
+    }
+
+    MoTechSharedRandom shared;
+    motech_shared_random_start(&shared, UINT64_MAX);
+    MoTechStatePart part;
+    CHECK_EQ(motech_shared_random_state_part(nullptr, &part), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shared_random_state_part(&shared, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shared_random_state_part(&shared, &part), MOTECH_OK);
+    uint8_t bytes[MOTECH_SHARED_RANDOM_BYTES];
+    size_t size = 0;
+    CHECK_EQ(part.save(part.self, bytes, sizeof(bytes) - 1, &size), MOTECH_ERR_FULL);
+    CHECK_EQ(size, 0u);
+    CHECK_EQ(part.save(part.self, bytes, sizeof(bytes), &size), MOTECH_OK);
+    CHECK_EQ(size, sizeof(bytes));
+}
+
 /** Runs every check of the Shared layer. */
 int main(void) {
     test_begin();
@@ -155,5 +187,6 @@ int main(void) {
     test_authority();
     test_round_trip();
     test_refusals();
+    test_step_limits();
     return test_finish();
 }

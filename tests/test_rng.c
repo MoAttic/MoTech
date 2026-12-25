@@ -448,6 +448,31 @@ static void test_display_rate(void) {
     }
 }
 
+/* The widest ranges and weights work, and one past them is refused without a draw. */
+static void test_widest_ranges(void) {
+    MoTechRng rng = fresh();
+    uint32_t pick = 0;
+    for (int i = 0; i < 37; i++) {
+        CHECK_EQ(motech_rng_range_u32(&rng, UINT32_MAX - 1, UINT32_MAX, &pick), MOTECH_OK);
+        CHECK_EQ(pick, UINT32_MAX - 1);
+    }
+    static const uint32_t most[] = {UINT32_MAX - 1, 1};
+    CHECK_EQ(motech_rng_weighted_u32(&rng, most, 2, &pick), MOTECH_OK);
+    CHECK(pick < 2);
+    const MoTechRng before = rng;
+    static const uint32_t over[] = {UINT32_MAX, 1};
+    CHECK_EQ(motech_rng_weighted_u32(&rng, over, 2, &pick), MOTECH_ERR_INVALID);
+    float out = 3.0f;
+    CHECK_EQ(motech_rng_range_f32(&rng, -FLT_MAX, FLT_MAX, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rng_triangular_f32(&rng, 0.0f, INFINITY, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(rng.state, before.state);
+    CHECK_EQ(out, 3.0f);
+    for (int i = 0; i < 984; i++) {
+        CHECK_EQ(motech_rng_range_f32(&rng, -FLT_MAX, 0.0f, &out), MOTECH_OK);
+        CHECK(out >= -FLT_MAX && out < 0.0f);
+    }
+}
+
 int main(void) {
     test_begin();
     test_key();
@@ -460,6 +485,7 @@ int main(void) {
     test_float_refusals();
     test_weighted();
     test_parse_seed();
+    test_widest_ranges();
     test_engine_seed();
     test_boot_entropy();
     test_display_rate();

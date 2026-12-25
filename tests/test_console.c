@@ -42,8 +42,45 @@ static int script_reader([[maybe_unused]] void *user, const char *path, char **t
     return *text ? MOTECH_OK : MOTECH_ERR_NOMEM;
 }
 
+/* The line editor works on whole UTF-8 characters, and a NaN key value presses nothing. */
+static void test_editor_edges(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    motech_console_input_text(con, "a\xc3\xbc\xe2\x82\xac\xf0\x9f\x98\x80");
+    static const char *const after[] = {"a\xc3\xbc\xe2\x82\xac", "a\xc3\xbc", "a", "", ""};
+    for (size_t i = 0; i < sizeof(after) / sizeof(after[0]); i++) {
+        motech_console_input_backspace(con);
+        CHECK_STR(motech_console_input_line(con), after[i]);
+    }
+    /* stray continuation bytes go, the plain character in front of them stays */
+    motech_console_input_text(con, "a\x80\x80");
+    motech_console_input_backspace(con);
+    CHECK_STR(motech_console_input_line(con), "a");
+    motech_console_input_backspace(con);
+
+    /* a character that the line limit would cut is dropped as a whole */
+    char fill[MOTECH_CONSOLE_LINE_MAX];
+    memset(fill, 'x', sizeof(fill));
+    fill[MOTECH_CONSOLE_LINE_MAX - 4] = 0;
+    motech_console_input_text(con, fill);
+    motech_console_input_text(con, "\xf0\x9f\x98\x80");
+    CHECK_EQ(strlen(motech_console_input_line(con)), MOTECH_CONSOLE_LINE_MAX - 4);
+    motech_console_input_text(con, "yz\xc3\xbc");
+    CHECK_EQ(strlen(motech_console_input_line(con)), MOTECH_CONSOLE_LINE_MAX - 2);
+    motech_console_input_text(con, "w");
+    CHECK_EQ(strlen(motech_console_input_line(con)), MOTECH_CONSOLE_LINE_MAX - 1);
+
+    MoTechInputEvent tog = {
+        MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, MOTECH_CONSOLE_TOGGLE_CODE, NAN, 0, 0};
+    CHECK(motech_console_handle_input(con, &tog));
+    CHECK(!motech_console_is_open(con));
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
 int main(void) {
     test_begin();
+    test_editor_edges();
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
     MoTechConsole *con = motech_console_create(cvars);
     CHECK(con != nullptr);
