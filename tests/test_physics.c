@@ -291,6 +291,14 @@ static void test_state_part(void) {
     CHECK(first.total != second.total);
     state.state_bytes = 0;
     CHECK_EQ(motech_physics_state_part(&state, &part), MOTECH_ERR_INVALID);
+    /* a part past the limit of the tick state is one that no set takes */
+    state.state_bytes = MOTECH_STATE_PART_MAX_BYTES;
+    CHECK_EQ(motech_physics_state_part(&state, &part), MOTECH_OK);
+    CHECK_EQ(motech_state_check(&set), MOTECH_OK);
+    state.state_bytes = (size_t)MOTECH_STATE_PART_MAX_BYTES + 1;
+    CHECK_EQ(motech_physics_state_part(&state, &part), MOTECH_ERR_INVALID);
+    state.state_bytes = SIZE_MAX;
+    CHECK_EQ(motech_physics_state_part(&state, &part), MOTECH_ERR_INVALID);
     state.state_bytes = c.state_bytes;
     api.capabilities = 0;
     CHECK_EQ(motech_physics_state_part(&state, &part), MOTECH_ERR_UNSUPPORTED);

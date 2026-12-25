@@ -26,8 +26,8 @@ typedef struct MoTechPhysicsState {
 /**
  * Makes the part "physics" of a world.
  * @behavior Fills a part that goes through state_save, state_restore and state_hash of the plugin.
- * @invariant Returns MOTECH_ERR_INVALID on a null argument or a size of 0 and
- * MOTECH_ERR_UNSUPPORTED for a plugin without SAVE_STATE.
+ * @invariant Returns MOTECH_ERR_INVALID on a null argument, a size of 0 or one past
+ * MOTECH_STATE_PART_MAX_BYTES and MOTECH_ERR_UNSUPPORTED for a plugin without SAVE_STATE.
  */
 [[nodiscard]] int motech_physics_state_part(MoTechPhysicsState *state, MoTechStatePart *out);
 

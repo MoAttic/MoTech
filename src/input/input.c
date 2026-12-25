@@ -438,15 +438,18 @@ static bool axis_source_repeats(const Axis *a, size_t i) {
     return false;
 }
 
-/** Tells whether an action could have come from a map: flags, sources and values. */
+/** Tells whether an action could have come from a map: flags, sources and values. It is down
+ * exactly when a binding is held, and a press that is over has left its release edge. */
 static bool action_state_ok(const Action *a) {
     bool ok = flag_ok(a->down) && flag_ok(a->pressed) && flag_ok(a->released);
+    bool held = false;
     for (size_t i = 0; i < a->binding_count; i++) {
         const ActionBinding *b = &a->bindings[i];
         ok = ok && source_ok(b->source) && b->source.type != MOTECH_INPUT_MOTION &&
              isfinite(b->value) && !action_source_repeats(a, i);
+        held = held || is_active(b->value);
     }
-    return ok;
+    return ok && (a->down != 0) == held && (!a->pressed || a->down || a->released);
 }
 
 /** Tells whether the bindings of an axis pass the checks of motech_input_bind_axis. */

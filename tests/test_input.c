@@ -504,6 +504,47 @@ static void test_spoiled_restore(void) {
     motech_input_destroy(m);
 }
 
+/* The held flag and its edges follow from the bindings, so a saved state where they disagree is one
+ * that no map could hold. An action is saved as its count, down, pressed, released and bindings. */
+static void test_disagreeing_flags_restore(void) {
+    MoTechInputMap *m = motech_input_create();
+    int fire = motech_input_define_action(m, "fire");
+    CHECK_EQ(
+        motech_input_bind_action(m, fire, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_W)),
+        MOTECH_OK);
+    MoTechStatePart part;
+    CHECK_EQ(motech_input_state_part(m, &part), MOTECH_OK);
+    static uint8_t saved[4096];
+    static uint8_t bytes[4096];
+    size_t size = 0;
+    CHECK_EQ(part.save(part.self, saved, sizeof(saved), &size), MOTECH_OK);
+
+    memcpy(bytes, saved, size);
+    motech_state_put_u32(bytes + 4, 1); /* held with every binding at rest */
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_ERR_FORMAT);
+    CHECK(!motech_input_action_down(m, fire));
+    memcpy(bytes, saved, size);
+    motech_state_put_u32(bytes + 8, 1); /* pressed, not held and never released */
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_ERR_FORMAT);
+    CHECK(!motech_input_action_pressed(m, fire));
+
+    MoTechInputEvent e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1.0f);
+    motech_input_handle_event(m, &e);
+    CHECK_EQ(part.save(part.self, saved, sizeof(saved), &size), MOTECH_OK);
+    memcpy(bytes, saved, size);
+    motech_state_put_u32(bytes + 4, 0); /* at rest with a binding held */
+    CHECK_EQ(part.restore(part.self, bytes, size), MOTECH_ERR_FORMAT);
+    CHECK(motech_input_action_down(m, fire));
+
+    /* a press and a release within one frame is a state that a map does hold */
+    e = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 0.0f);
+    motech_input_handle_event(m, &e);
+    CHECK_EQ(part.save(part.self, saved, sizeof(saved), &size), MOTECH_OK);
+    CHECK_EQ(part.restore(part.self, saved, size), MOTECH_OK);
+    CHECK(motech_input_action_pressed(m, fire) && motech_input_action_released(m, fire));
+    motech_input_destroy(m);
+}
+
 /* A saved state that binds one source twice is one that no map could hold. */
 static void test_repeated_source_restore(void) {
     MoTechInputMap *m = motech_input_create();
@@ -541,5 +582,6 @@ int main(void) {
     test_weird_values();
     test_refused_restore();
     test_spoiled_restore();
+    test_disagreeing_flags_restore();
     return test_finish();
 }
