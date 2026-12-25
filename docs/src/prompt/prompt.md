@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../pointer/pointer.md) | [Up](../../Home.md) | [Next](../render/lighting.md)
+[Prev](controller_types.md) | [Up](../../Home.md) | [Next](../render/lighting.md)
 
 # prompt
 
@@ -31,4 +31,5 @@ Controller prompt families: classifies a pad into a family. One table names the 
 - Module: `prompt`
 - Uses:
   - [status](../../include/motech/status.md)
-- Used By: none
+- Used By:
+  - [controller_types](controller_types.md)

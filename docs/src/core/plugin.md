@@ -51,5 +51,6 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
   - [net](../net/net.md)
   - [participant](../participant/participant.md)
   - [physics](../physics/physics.md)
+  - [controller_types](../prompt/controller_types.md)
   - [rollback](../rollback/rollback.md)
   - [session](../session/session.md)

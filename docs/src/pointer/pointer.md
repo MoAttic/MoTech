@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../physics/physics_state.md) | [Up](../../Home.md) | [Next](../prompt/prompt.md)
+[Prev](../physics/physics_state.md) | [Up](../../Home.md) | [Next](../prompt/controller_types.md)
 
 # pointer
 

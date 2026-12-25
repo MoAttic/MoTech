@@ -96,6 +96,7 @@
   * pointer
     * [pointer](src/pointer/pointer.md)
   * prompt
+    * [controller_types](src/prompt/controller_types.md)
     * [prompt](src/prompt/prompt.md)
   * render
     * [lighting](src/render/lighting.md)

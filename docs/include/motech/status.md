@@ -52,6 +52,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [physics](../../src/physics/physics.md)
   - [physics_state](../../src/physics/physics_state.md)
   - [pointer](../../src/pointer/pointer.md)
+  - [controller_types](../../src/prompt/controller_types.md)
   - [prompt](../../src/prompt/prompt.md)
   - [render](../../src/render/render.md)
   - [scene](../../src/render/scene.md)

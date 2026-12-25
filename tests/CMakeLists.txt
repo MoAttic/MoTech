@@ -153,6 +153,11 @@ foreach(leaf look pointer cursor touch seat prompt)
   endif()
 endforeach()
 
+if(TARGET motech_prompt)
+  set(MOTECH_TEST_LIBS motech_prompt motech_contracts)
+  motech_test(test_controller_types)
+endif()
+
 if(TARGET motech_conformance)
   # These tests also run the conformance checks, so they need every module.
   set(MOTECH_TEST_LIBS motech)

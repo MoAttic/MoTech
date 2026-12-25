@@ -226,7 +226,10 @@ motech_leaf_module(pointer DEPS motech_viewport)
 motech_leaf_module(cursor DEPS motech_viewport motech_pack motech_render)
 motech_leaf_module(touch DEPS motech_input motech_viewport)
 motech_leaf_module(seat)
-motech_leaf_module(prompt)
+motech_leaf_module(prompt DEPS motech_seat)
+if(TARGET motech_prompt)
+  target_sources(motech_prompt PRIVATE src/prompt/controller_types.c)
+endif()
 
 # Reusable E2E conformance library for GameMod test suites. It needs every module.
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics
