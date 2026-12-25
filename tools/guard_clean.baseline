@@ -1,4 +1,4 @@
-clean.cognitive-complexity src/audio/audio.c 2
+clean.cognitive-complexity src/audio/audio.c 1
 clean.cognitive-complexity src/core/config.c 1
 clean.cognitive-complexity src/core/conformance.c 1
 clean.cognitive-complexity src/input/input.c 1
@@ -6,7 +6,7 @@ clean.cognitive-complexity src/pack/validate.c 4
 clean.cognitive-complexity src/pack/vfs.c 2
 clean.cognitive-complexity src/render/render.c 2
 clean.cognitive-complexity src/render/scene.c 4
-clean.function-complexity src/audio/audio.c 3
+clean.function-complexity src/audio/audio.c 2
 clean.function-complexity src/core/config.c 1
 clean.function-complexity src/core/conformance.c 3
 clean.function-complexity src/core/conformance_timing.c 1

@@ -119,6 +119,105 @@ const MoTechAudioApi *motech_soft_mixer_api(const MoTechSoftMixer *mixer);
  */
 size_t motech_soft_mixer_active_voices(const MoTechSoftMixer *mixer);
 
+/*
+ * The final stage of a game mix and its exit stats. Samples here are interleaved stereo floats
+ * where 1.0 is full scale. No call of this part allocates.
+ */
+
+/* The most buses that the final limiter sums. */
+constexpr size_t MOTECH_AUDIO_MAX_BUSES = 8;
+/* The linear gain of every bus before the sum, which is 6 dB of headroom. */
+constexpr float MOTECH_AUDIO_BUS_HEADROOM = 0.5f;
+/* The length of the fade out and of the fade in around a dry ring. */
+constexpr uint32_t MOTECH_AUDIO_DRY_FADE_MS = 5;
+
+/**
+ * A count of samples for each side.
+ * @behavior Holds one counter for the left and one for the right channel.
+ * @invariant A value is a plain copy.
+ */
+typedef struct MoTechAudioChannels {
+    uint64_t left;
+    uint64_t right;
+} MoTechAudioChannels;
+
+/**
+ * The audio stats that a game reads at exit. They are always on.
+ * @behavior Counts clipped samples of every bus and of the final mix, limiter touches, reported
+ * pulls, underruns and silent frames, and holds the open and the longest silent hole in frames and
+ * the lowest ring fill in frames.
+ * @invariant A zeroed value is a fresh one. lowest_ring_fill means nothing while pulls is 0.
+ * motech_audio_limit and motech_audio_stats_pull write different members, so a mix thread and a
+ * device thread may share one value. Read it once both have stopped.
+ */
+typedef struct MoTechAudioStats {
+    /* written by motech_audio_limit */
+    MoTechAudioChannels bus_clipped[MOTECH_AUDIO_MAX_BUSES]; /* bus samples beyond full scale */
+    MoTechAudioChannels mix_clipped;                         /* output samples beyond full scale */
+    uint64_t limiter_touches;                                /* samples that the limiter clamped */
+    /* written by motech_audio_stats_pull */
+    uint64_t pulls;
+    uint64_t underruns;
+    uint64_t silent_frames; /* both sides exactly 0 */
+    uint64_t silent_hole;   /* silent frames at the end of the last pull */
+    uint64_t longest_silent_hole;
+    uint64_t lowest_ring_fill;
+} MoTechAudioStats;
+
+/**
+ * Sums the buses into the final mix through the one limiter.
+ * @behavior Scales every bus by MOTECH_AUDIO_BUS_HEADROOM, sums them, clamps each sample of the
+ * sum to -1.0 through 1.0, counts each clamp as a limiter touch and returns the frame count.
+ * @invariant Each bus holds 2 * frames samples and out may be one of them. Returns
+ * MOTECH_ERR_INVALID and changes neither out nor stats on a null argument, a bus count of 0 or
+ * above MOTECH_AUDIO_MAX_BUSES or a sample that is not finite.
+ */
+int motech_audio_limit(const float *const *buses, size_t bus_count, float *out, size_t frames,
+                       MoTechAudioStats *stats);
+/**
+ * Records one block that went to the device.
+ * @behavior Counts the pull, an underrun when the ring ran dry, the silent frames and the longest
+ * silent hole across pulls, and keeps the lowest ring fill seen.
+ * @invariant The block is not changed. A host that wants the priming of its ring left out starts to
+ * report once it is primed. Returns MOTECH_ERR_INVALID and records nothing on null stats or a null
+ * block with frames.
+ */
+int motech_audio_stats_pull(MoTechAudioStats *stats, const float *block, size_t frames,
+                            size_t ring_fill, bool ran_dry);
+
+/**
+ * The fade state of one stream out of a ring that can run dry.
+ * @behavior Remembers the fade position and the last frame written, so a fade carries across blocks
+ * of any size.
+ * @invariant motech_audio_dry_fade_init comes first and only the dry fade calls change it.
+ */
+typedef struct MoTechAudioDryFade {
+    uint32_t length; /* frames of one fade */
+    uint32_t rise;   /* frames of the fade in done */
+    uint32_t tail;   /* frames of the fade out left */
+    float from[2];   /* the frame that the fade out started at */
+    float last[2];   /* the last frame written */
+    bool dry;
+} MoTechAudioDryFade;
+
+/**
+ * Starts a fade for the sample rate of a stream.
+ * @behavior Sets a fade of MOTECH_AUDIO_DRY_FADE_MS, so the first audio fades in.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves the fade unchanged on a null fade or a rate
+ * outside 8000 through 192000.
+ */
+[[nodiscard]] int motech_audio_dry_fade_init(MoTechAudioDryFade *fade, uint32_t sample_rate);
+/**
+ * Smooths one block of a ring that may have run dry.
+ * @behavior Treats the first real_frames as ring audio and the rest as dry. It fades the last
+ * written frame out over the dry frames, fades returning audio in and returns the frame count.
+ * @invariant The samples of a dry frame are overwritten and never read. Audio within full scale
+ * stays within full scale. Returns MOTECH_ERR_INVALID and changes nothing on a null or unstarted
+ * fade, a null block with frames, real_frames above frames or a real sample that is not finite.
+ */
+int motech_audio_dry_fade_apply(MoTechAudioDryFade *fade, float *block, size_t frames,
+                                size_t real_frames);
+
 /**
  * Reads a PCM WAV (RIFF, format 1, 8 or 16 bit, mono or stereo) from memory. The
  * samples are converted to 16 bit and heap allocated: release them with

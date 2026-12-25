@@ -9,6 +9,9 @@ constexpr int64_t UNITY = 4096; /* Q12 */
 constexpr uint32_t MIN_RATE = 8000;
 constexpr uint32_t MAX_RATE = 192000;
 constexpr uint64_t MAX_FRAMES = 1ull << 30;
+constexpr size_t MIX_BLOCK_FRAMES = 256; /* the mixer sums on the stack in blocks of this size */
+constexpr uint32_t MS_PER_SECOND = 1000;
+constexpr float FULL_SCALE = 1.0f;
 
 typedef struct Voice {
     int id; /* 0 when free */
@@ -116,58 +119,62 @@ static int16_t clip16(int32_t v) {
     return (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
 }
 
+/** Adds the next frames of one voice to the sum and frees a one shot that ended. */
+static void mix_voice(Voice *v, int32_t *acc, size_t frames, int64_t master, int64_t music) {
+    int64_t g = v->gain * master / UNITY;
+    if (v->audio_class == MOTECH_AUDIO_MUSIC) {
+        g = g * music / UNITY;
+    }
+    int64_t wl = g * v->pan_l / UNITY;
+    int64_t wr = g * v->pan_r / UNITY;
+    const MoTechPcm *p = v->pcm;
+    uint64_t end = (uint64_t)p->frames << 32;
+    for (size_t f = 0; f < frames; f++) {
+        if (v->pos >= end) {
+            if (!v->loop) {
+                v->id = 0;
+                return;
+            }
+            v->pos %= end;
+        }
+        size_t idx = (size_t)(v->pos >> 32);
+        int64_t l, r;
+        if (p->channels == 1) {
+            l = r = p->samples[idx];
+        } else {
+            l = p->samples[idx * 2u];
+            r = p->samples[idx * 2u + 1u];
+        }
+        acc[f * 2u] += (int32_t)(l * wl / UNITY);
+        acc[f * 2u + 1u] += (int32_t)(r * wr / UNITY);
+        v->pos += v->step;
+    }
+    if (!v->loop && v->pos >= end) {
+        v->id = 0;
+    }
+}
+
 static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
     if (!m || frames > (size_t)INT_MAX || (frames > 0 && !out)) {
         return MOTECH_ERR_INVALID;
     }
-    int32_t *acc = frames ? (int32_t *)calloc(frames * 2u, sizeof(int32_t)) : nullptr;
-    if (frames && !acc) {
-        return MOTECH_ERR_NOMEM;
-    }
     int64_t master = m->volume ? to_q12(m->volume->value) : UNITY;
     int64_t music = m->music ? to_q12(m->music->value) : UNITY;
-    for (size_t vi = 0; vi < MOTECH_AUDIO_MAX_VOICES; vi++) {
-        Voice *v = &m->voices[vi];
-        if (v->id == 0) {
-            continue;
-        }
-        int64_t g = v->gain * master / UNITY;
-        if (v->audio_class == MOTECH_AUDIO_MUSIC) {
-            g = g * music / UNITY;
-        }
-        int64_t wl = g * v->pan_l / UNITY;
-        int64_t wr = g * v->pan_r / UNITY;
-        const MoTechPcm *p = v->pcm;
-        uint64_t end = (uint64_t)p->frames << 32;
-        for (size_t f = 0; f < frames; f++) {
-            if (v->pos >= end) {
-                if (!v->loop) {
-                    v->id = 0;
-                    break;
-                }
-                v->pos %= end;
+    int32_t acc[MIX_BLOCK_FRAMES * 2u];
+    for (size_t done = 0; done < frames;) {
+        size_t block = frames - done < MIX_BLOCK_FRAMES ? frames - done : MIX_BLOCK_FRAMES;
+        memset(acc, 0, sizeof(acc));
+        for (size_t vi = 0; vi < MOTECH_AUDIO_MAX_VOICES; vi++) {
+            if (m->voices[vi].id != 0) {
+                mix_voice(&m->voices[vi], acc, block, master, music);
             }
-            size_t idx = (size_t)(v->pos >> 32);
-            int64_t l, r;
-            if (p->channels == 1) {
-                l = r = p->samples[idx];
-            } else {
-                l = p->samples[idx * 2u];
-                r = p->samples[idx * 2u + 1u];
-            }
-            acc[f * 2u] += (int32_t)(l * wl / UNITY);
-            acc[f * 2u + 1u] += (int32_t)(r * wr / UNITY);
-            v->pos += v->step;
         }
-        if (v->id != 0 && !v->loop && v->pos >= end) {
-            v->id = 0;
+        for (size_t i = 0; i < block * 2u; i++) {
+            out[done * 2u + i] = clip16(acc[i]);
         }
+        done += block;
     }
-    for (size_t i = 0; i < frames * 2u; i++) {
-        out[i] = clip16(acc[i]);
-    }
-    free(acc);
     return (int)frames;
 }
 
@@ -207,6 +214,138 @@ size_t motech_soft_mixer_active_voices(const MoTechSoftMixer *m) {
         n += m->voices[i].id != 0;
     }
     return n;
+}
+
+/** True when every sample of the run is a finite number. */
+static bool all_finite(const float *samples, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (!isfinite(samples[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Counts an interleaved sample on its side when it is beyond full scale. */
+static void count_clipped(MoTechAudioChannels *counts, size_t index, float sample) {
+    if (fabsf(sample) <= FULL_SCALE) {
+        return;
+    }
+    if (index % 2u == 0) {
+        counts->left++;
+    } else {
+        counts->right++;
+    }
+}
+
+/** True when the limiter can serve every bus without a null or a non finite sample. */
+static bool buses_valid(const float *const *buses, size_t bus_count, size_t frames) {
+    if (!buses || bus_count == 0 || bus_count > MOTECH_AUDIO_MAX_BUSES) {
+        return false;
+    }
+    for (size_t b = 0; b < bus_count; b++) {
+        if (!buses[b] || !all_finite(buses[b], frames * 2u)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int motech_audio_limit(const float *const *buses, size_t bus_count, float *out, size_t frames,
+                       MoTechAudioStats *stats) {
+    if (!stats || frames > (size_t)INT_MAX || (frames > 0 && !out) ||
+        !buses_valid(buses, bus_count, frames)) {
+        return MOTECH_ERR_INVALID;
+    }
+    for (size_t i = 0; i < frames * 2u; i++) {
+        float sum = 0.0f;
+        for (size_t b = 0; b < bus_count; b++) {
+            count_clipped(&stats->bus_clipped[b], i, buses[b][i]);
+            sum += buses[b][i] * MOTECH_AUDIO_BUS_HEADROOM;
+        }
+        if (fabsf(sum) > FULL_SCALE) {
+            stats->limiter_touches++;
+            sum = copysignf(FULL_SCALE, sum);
+        }
+        out[i] = sum;
+        count_clipped(&stats->mix_clipped, i, out[i]);
+    }
+    return (int)frames;
+}
+
+int motech_audio_stats_pull(MoTechAudioStats *stats, const float *block, size_t frames,
+                            size_t ring_fill, bool ran_dry) {
+    if (!stats || frames > (size_t)INT_MAX || (frames > 0 && !block)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (stats->pulls == 0 || ring_fill < stats->lowest_ring_fill) {
+        stats->lowest_ring_fill = ring_fill;
+    }
+    stats->pulls++;
+    stats->underruns += ran_dry ? 1u : 0u;
+    for (size_t f = 0; f < frames; f++) {
+        if (block[f * 2u] != 0.0f || block[f * 2u + 1u] != 0.0f) {
+            stats->silent_hole = 0;
+            continue;
+        }
+        stats->silent_frames++;
+        stats->silent_hole++;
+        if (stats->silent_hole > stats->longest_silent_hole) {
+            stats->longest_silent_hole = stats->silent_hole;
+        }
+    }
+    return (int)frames;
+}
+
+int motech_audio_dry_fade_init(MoTechAudioDryFade *fade, uint32_t sample_rate) {
+    if (!fade || sample_rate < MIN_RATE || sample_rate > MAX_RATE) {
+        return MOTECH_ERR_INVALID;
+    }
+    uint32_t length = (sample_rate * MOTECH_AUDIO_DRY_FADE_MS + MS_PER_SECOND / 2u) / MS_PER_SECOND;
+    *fade = (MoTechAudioDryFade){.length = length, .dry = true};
+    return MOTECH_OK;
+}
+
+/**
+ * Writes one frame of the faded stream. The fade in and what is left of a fade out never add up to
+ * more than one whole, so their sum stays within full scale.
+ */
+static void fade_frame(MoTechAudioDryFade *fade, float *frame, bool real) {
+    if (!real && !fade->dry) {
+        memcpy(fade->from, fade->last, sizeof(fade->from));
+        fade->tail = fade->length;
+        fade->rise = 0;
+    }
+    fade->dry = !real;
+    if (fade->tail > 0) {
+        fade->tail--;
+    }
+    if (real && fade->rise < fade->length) {
+        fade->rise++;
+    }
+    bool faded = !real || fade->rise < fade->length;
+    for (size_t ch = 0; ch < 2u; ch++) {
+        if (faded) {
+            float mixed = fade->from[ch] * (float)fade->tail;
+            if (real) {
+                mixed += frame[ch] * (float)fade->rise;
+            }
+            frame[ch] = mixed / (float)fade->length;
+        }
+        fade->last[ch] = frame[ch];
+    }
+}
+
+int motech_audio_dry_fade_apply(MoTechAudioDryFade *fade, float *block, size_t frames,
+                                size_t real_frames) {
+    if (!fade || fade->length == 0 || frames > (size_t)INT_MAX || (frames > 0 && !block) ||
+        real_frames > frames || !all_finite(block, real_frames * 2u)) {
+        return MOTECH_ERR_INVALID;
+    }
+    for (size_t f = 0; f < frames; f++) {
+        fade_frame(fade, block + f * 2u, f < real_frames);
+    }
+    return (int)frames;
 }
 
 static uint32_t le16(const uint8_t *p) {

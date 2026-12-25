@@ -438,6 +438,208 @@ static void test_conformance(void) {
     motech_cvar_registry_destroy(other);
 }
 
+/* Final limiter, exit stats and dry fade. */
+
+static float peak_of(const float *samples, size_t count) {
+    float peak = 0.0f;
+    for (size_t i = 0; i < count; i++) {
+        peak = fmaxf(peak, fabsf(samples[i]));
+    }
+    return peak;
+}
+
+static void test_limiter_loud_mix(void) {
+    static float loud[2 * 512], out[2 * 512];
+    for (size_t i = 0; i < (size_t)2 * 512; i++) {
+        loud[i] = i % 2 == 0 ? 1.0f : -1.0f;
+    }
+    const float *buses[] = {loud, loud, loud, loud};
+    MoTechAudioStats stats = {0};
+    CHECK_EQ(motech_audio_limit(buses, 4, out, 512, &stats), 512);
+    CHECK_EQ(stats.limiter_touches, 1024u);
+    CHECK_EQ(peak_of(out, (size_t)2 * 512), 1.0f);
+    CHECK_EQ(out[0], 1.0f);
+    CHECK_EQ(out[1], -1.0f);
+    CHECK_EQ(stats.mix_clipped.left + stats.mix_clipped.right, 0u);
+    for (size_t b = 0; b < MOTECH_AUDIO_MAX_BUSES; b++) {
+        CHECK_EQ(stats.bus_clipped[b].left + stats.bus_clipped[b].right, 0u);
+    }
+
+    /* two full buses reach full scale exactly, which is no touch, and counts add up */
+    CHECK_EQ(motech_audio_limit(buses, 2, out, 512, &stats), 512);
+    CHECK_EQ(stats.limiter_touches, 1024u);
+    CHECK_EQ(peak_of(out, (size_t)2 * 512), 1.0f);
+}
+
+static void test_limiter_counts(void) {
+    float first[] = {0.5f, 1.5f, 1.0f, -0.25f};
+    float second[] = {0.25f, 1.0f, 1.0f, -2.0f};
+    float third[] = {0.0f, 0.0f, 0.5f, 0.0f};
+    const float *buses[] = {first, second, third};
+    float out[4];
+    MoTechAudioStats stats = {0};
+    CHECK_EQ(motech_audio_limit(buses, 3, out, 2, &stats), 2);
+    CHECK_EQ(out[0], 0.375f);
+    CHECK_EQ(out[1], 1.0f);  /* 1.25 is clamped */
+    CHECK_EQ(out[2], 1.0f);  /* 1.25 is clamped */
+    CHECK_EQ(out[3], -1.0f); /* -1.125 is clamped */
+    CHECK_EQ(stats.limiter_touches, 3u);
+    CHECK_EQ(stats.bus_clipped[0].left, 0u);
+    CHECK_EQ(stats.bus_clipped[0].right, 1u);
+    CHECK_EQ(stats.bus_clipped[1].left, 0u);
+    CHECK_EQ(stats.bus_clipped[1].right, 1u);
+    CHECK_EQ(stats.mix_clipped.left, 0u);
+    CHECK_EQ(stats.mix_clipped.right, 0u);
+
+    /* the output may be one of the buses */
+    CHECK_EQ(motech_audio_limit(buses, 3, first, 2, &stats), 2);
+    for (size_t i = 0; i < 4; i++) {
+        CHECK_EQ(first[i], out[i]);
+    }
+}
+
+static void test_limiter_refusals(void) {
+    float good[] = {0.5f, 0.5f};
+    float bad[] = {0.5f, NAN};
+    float out[] = {7.0f, 7.0f};
+    const float *one[] = {good};
+    const float *hole[] = {good, nullptr};
+    const float *broken[] = {good, bad};
+    const float *many[MOTECH_AUDIO_MAX_BUSES + 1];
+    for (size_t i = 0; i <= MOTECH_AUDIO_MAX_BUSES; i++) {
+        many[i] = good;
+    }
+    MoTechAudioStats stats = {0};
+    CHECK_EQ(motech_audio_limit(nullptr, 1, out, 1, &stats), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_limit(one, 0, out, 1, &stats), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_limit(many, MOTECH_AUDIO_MAX_BUSES + 1, out, 1, &stats),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_limit(hole, 2, out, 1, &stats), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_limit(broken, 2, out, 1, &stats), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_limit(one, 1, nullptr, 1, &stats), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_limit(one, 1, out, 1, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(out[0], 7.0f);
+    CHECK_EQ(stats.limiter_touches, 0u);
+    CHECK_EQ(stats.bus_clipped[0].left, 0u);
+    CHECK_EQ(motech_audio_limit(one, 1, nullptr, 0, &stats), 0);
+}
+
+static void test_stats_pull(void) {
+    const float sound[] = {0.5f, 0.0f, 0.0f, -0.5f};
+    const float tail[] = {0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f};
+    const float quiet[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    MoTechAudioStats stats = {0};
+    CHECK_EQ(motech_audio_stats_pull(&stats, sound, 2, 900, false), 2);
+    CHECK_EQ(stats.silent_frames, 0u); /* one silent side is no silent frame */
+    CHECK_EQ(stats.lowest_ring_fill, 900u);
+    CHECK_EQ(motech_audio_stats_pull(&stats, tail, 3, 300, false), 3);
+    CHECK_EQ(motech_audio_stats_pull(&stats, quiet, 4, 0, true), 4);
+    CHECK_EQ(motech_audio_stats_pull(&stats, sound, 2, 500, false), 2);
+    CHECK_EQ(motech_audio_stats_pull(&stats, quiet, 3, 700, true), 3);
+    CHECK_EQ(stats.pulls, 5u);
+    CHECK_EQ(stats.underruns, 2u);
+    CHECK_EQ(stats.silent_frames, 9u);
+    CHECK_EQ(stats.longest_silent_hole, 6u); /* a hole spans pulls */
+    CHECK_EQ(stats.silent_hole, 3u);
+    CHECK_EQ(stats.lowest_ring_fill, 0u);
+
+    CHECK_EQ(motech_audio_stats_pull(nullptr, sound, 2, 1, false), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_stats_pull(&stats, nullptr, 2, 1, true), MOTECH_ERR_INVALID);
+    CHECK_EQ(stats.pulls, 5u);
+    CHECK_EQ(stats.underruns, 2u);
+}
+
+/* What one faded stream showed: its last frame, its largest step and its peak. */
+typedef struct FadeTrace {
+    MoTechAudioDryFade fade;
+    float last[2];
+    float step;
+    float peak;
+} FadeTrace;
+
+static void trace_block(FadeTrace *t, size_t frames, size_t real_frames) {
+    static float block[2 * 1024];
+    for (size_t f = 0; f < frames; f++) {
+        block[f * 2] = f < real_frames ? 1.0f : NAN; /* a dry sample is never read */
+        block[f * 2 + 1] = f < real_frames ? -0.5f : NAN;
+    }
+    CHECK_EQ(motech_audio_dry_fade_apply(&t->fade, block, frames, real_frames), (int)frames);
+    for (size_t i = 0; i < frames * 2; i++) {
+        t->step = fmaxf(t->step, fabsf(block[i] - t->last[i % 2]));
+        t->peak = fmaxf(t->peak, fabsf(block[i]));
+        t->last[i % 2] = block[i];
+    }
+}
+
+static void check_dry_fade(uint32_t rate, uint32_t length, size_t size) {
+    FadeTrace t = {0};
+    CHECK_EQ(motech_audio_dry_fade_init(&t.fade, rate), MOTECH_OK);
+    CHECK_EQ(t.fade.length, length);
+    size_t blocks = length / size + 1;
+    for (size_t i = 0; i < blocks; i++) {
+        trace_block(&t, size, size);
+    }
+    CHECK_EQ(t.last[0], 1.0f);
+    CHECK_EQ(t.last[1], -0.5f);
+    trace_block(&t, size, size - 7); /* a short gap, then audio returns mid fade */
+    trace_block(&t, size, 3);
+    trace_block(&t, size, size / 2);
+    for (size_t i = 0; i < blocks; i++) {
+        trace_block(&t, size, 0);
+    }
+    CHECK_EQ(t.last[0], 0.0f);
+    CHECK_EQ(t.last[1], 0.0f);
+    for (size_t i = 0; i < blocks; i++) {
+        trace_block(&t, size, size);
+    }
+    CHECK_EQ(t.last[0], 1.0f);
+    CHECK(t.peak <= 1.0f);
+    CHECK(t.step <= 2.0f / (float)length + 0.00001f); /* no click anywhere */
+}
+
+static void test_dry_fade(void) {
+    const uint32_t rates[] = {8000, 11025, 48000, 192000};
+    const uint32_t lengths[] = {40, 55, 240, 960};
+    const size_t sizes[] = {256, 512, 1024};
+    for (size_t r = 0; r < 4; r++) {
+        for (size_t s = 0; s < 3; s++) {
+            check_dry_fade(rates[r], lengths[r], sizes[s]);
+        }
+    }
+
+    /* the fade is linear: the first and the middle frame of a fade in and of a fade out */
+    MoTechAudioDryFade fade;
+    CHECK_EQ(motech_audio_dry_fade_init(&fade, 8000), MOTECH_OK);
+    float block[2 * 40];
+    for (size_t i = 0; i < (size_t)2 * 40; i++) {
+        block[i] = 1.0f;
+    }
+    CHECK_EQ(motech_audio_dry_fade_apply(&fade, block, 40, 40), 40);
+    CHECK_EQ(block[0], 1.0f / 40.0f);
+    CHECK_EQ(block[38], 0.5f); /* the left side of frame 19 */
+    CHECK_EQ(block[78], 1.0f); /* the left side of frame 39 */
+    CHECK_EQ(motech_audio_dry_fade_apply(&fade, block, 40, 0), 40);
+    CHECK_EQ(block[0], 39.0f / 40.0f);
+    CHECK_EQ(block[38], 0.5f);
+    CHECK_EQ(block[78], 0.0f);
+}
+
+static void test_dry_fade_refusals(void) {
+    MoTechAudioDryFade fade = {0};
+    float block[] = {0.5f, INFINITY};
+    CHECK_EQ(motech_audio_dry_fade_apply(&fade, block, 1, 0), MOTECH_ERR_INVALID); /* unstarted */
+    CHECK_EQ(motech_audio_dry_fade_init(nullptr, 48000), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_dry_fade_init(&fade, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_dry_fade_init(&fade, 500000), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_dry_fade_init(&fade, 48000), MOTECH_OK);
+    CHECK_EQ(motech_audio_dry_fade_apply(nullptr, block, 1, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_dry_fade_apply(&fade, nullptr, 1, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_dry_fade_apply(&fade, block, 1, 2), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_dry_fade_apply(&fade, block, 1, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(block[0], 0.5f);
+    CHECK_EQ(motech_audio_dry_fade_apply(&fade, nullptr, 0, 0), 0);
+}
+
 int main(void) {
     test_begin();
     test_cvars();
@@ -447,6 +649,12 @@ int main(void) {
     test_determinism();
     test_wav();
     test_conformance();
+    test_limiter_loud_mix();
+    test_limiter_counts();
+    test_limiter_refusals();
+    test_stats_pull();
+    test_dry_fade();
+    test_dry_fade_refusals();
     motech_soft_mixer_destroy(g_mixer);
     motech_cvar_registry_destroy(g_cvars);
     return test_finish();
