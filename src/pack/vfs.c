@@ -5,6 +5,7 @@
 #include "motech/fs.h"
 #include "motech/pack.h"
 
+/** Copies a string to the heap, or returns null when memory runs out. */
 static char *vfs_strdup(const char *s) {
     size_t n = strlen(s) + 1;
     char *p = (char *)malloc(n);
@@ -18,11 +19,13 @@ constexpr size_t FULL_PATH_MAX = 4096;
 constexpr size_t LAYERS_FIRST_CAP = 8;
 constexpr size_t FOUND_FIRST_CAP = 64;
 
+/** One mounted folder and the name it is known by. */
 typedef struct Layer {
     char *name;
     char *dir;
 } Layer;
 
+/** The layer stack, lowest first, with its filesystem and reload hook. */
 struct MoTechVfs {
     const MoTechFs *fs;
     Layer *layers;
@@ -33,11 +36,13 @@ struct MoTechVfs {
     void *reload_user;
 };
 
+/** One file that a walk met, with the layer that holds it. */
 typedef struct Found {
     char *path;
     size_t layer;
 } Found;
 
+/** A growing array of found files. */
 typedef struct FoundList {
     Found *items;
     size_t count;
@@ -59,10 +64,16 @@ void motech_vfs_set_fs(MoTechVfs *vfs, const MoTechFs *fs) {
     }
 }
 
+/** Releases the strings of one layer. */
+static void free_layer(Layer *layer) {
+    free(layer->name);
+    free(layer->dir);
+}
+
+/** Releases every layer and the array that holds them. */
 static void drop_layers(Layer *layers, size_t count) {
     for (size_t i = 0; i < count; i++) {
-        free(layers[i].name);
-        free(layers[i].dir);
+        free_layer(&layers[i]);
     }
     free(layers);
 }
@@ -75,6 +86,7 @@ void motech_vfs_destroy(MoTechVfs *vfs) {
     free(vfs);
 }
 
+/** Counts a change of the layer stack and tells the reload hook. */
 static void swapped(MoTechVfs *vfs) {
     vfs->generation++;
     if (vfs->reload) {
@@ -104,12 +116,19 @@ uint64_t motech_vfs_generation(const MoTechVfs *vfs) {
     return vfs ? vfs->generation : 0;
 }
 
+/** Tells whether the path names a folder. */
 static bool is_dir(const MoTechFs *fs, const char *path) {
     return fs->kind(fs->self, path) == MOTECH_FS_DIR;
 }
 
+/** Tells whether the path names a regular file. */
 static bool is_file(const MoTechFs *fs, const char *path) {
     return fs->kind(fs->self, path) == MOTECH_FS_FILE;
+}
+
+/** Writes dir, a slash and name into out, and tells whether all of it fitted. */
+static bool join_path(char out[FULL_PATH_MAX], const char *dir, const char *name) {
+    return snprintf(out, FULL_PATH_MAX, "%s/%s", dir, name) < (int)FULL_PATH_MAX;
 }
 
 int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir) {
@@ -132,43 +151,56 @@ int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir) {
     l->name = vfs_strdup(name);
     l->dir = vfs_strdup(dir);
     if (!l->name || !l->dir) {
-        free(l->name);
-        free(l->dir);
+        free_layer(l);
         return MOTECH_ERR_NOMEM;
     }
     vfs->count++;
     return MOTECH_OK;
 }
 
-int motech_vfs_mount(MoTechVfs *vfs, const char *root, const char *const *mods, size_t mod_count) {
-    if (!vfs || !root || (mod_count && !mods)) {
-        return MOTECH_ERR_INVALID;
-    }
+/** Tells whether every mod name may name a folder. */
+static bool mods_valid(const char *const *mods, size_t mod_count) {
     for (size_t i = 0; i < mod_count; i++) {
         if (!motech_pack_name_valid(mods[i])) {
-            return MOTECH_ERR_INVALID;
+            return false;
         }
     }
+    return true;
+}
+
+/** Adds the layer of one mod below the mods folder of the root. */
+static int add_mod_layer(MoTechVfs *vfs, const char *root, const char *mod) {
     char dir[FULL_PATH_MAX];
-    if (snprintf(dir, sizeof(dir), "%s/%s", root, MOTECH_PACK_BASE_DIR) >= (int)sizeof(dir)) {
+    if (snprintf(dir, sizeof(dir), "%s/%s/%s", root, MOTECH_PACK_MODS_DIR, mod) >=
+        (int)sizeof(dir)) {
+        return MOTECH_ERR_INVALID;
+    }
+    return motech_vfs_add_layer(vfs, mod, dir);
+}
+
+/** Removes the layers above the first keep ones. */
+static void truncate_layers(MoTechVfs *vfs, size_t keep) {
+    while (vfs->count > keep) {
+        vfs->count--;
+        free_layer(&vfs->layers[vfs->count]);
+    }
+}
+
+int motech_vfs_mount(MoTechVfs *vfs, const char *root, const char *const *mods, size_t mod_count) {
+    if (!vfs || !root || (mod_count && !mods) || !mods_valid(mods, mod_count)) {
+        return MOTECH_ERR_INVALID;
+    }
+    char dir[FULL_PATH_MAX];
+    if (!join_path(dir, root, MOTECH_PACK_BASE_DIR)) {
         return MOTECH_ERR_INVALID;
     }
     size_t before = vfs->count;
     int rc = motech_vfs_add_layer(vfs, MOTECH_PACK_BASE_DIR, dir);
     for (size_t i = 0; rc == MOTECH_OK && i < mod_count; i++) {
-        if (snprintf(dir, sizeof(dir), "%s/%s/%s", root, MOTECH_PACK_MODS_DIR, mods[i]) >=
-            (int)sizeof(dir)) {
-            rc = MOTECH_ERR_INVALID;
-        } else {
-            rc = motech_vfs_add_layer(vfs, mods[i], dir);
-        }
+        rc = add_mod_layer(vfs, root, mods[i]);
     }
     if (rc != MOTECH_OK) {
-        while (vfs->count > before) { /* keep the mount all or nothing */
-            vfs->count--;
-            free(vfs->layers[vfs->count].name);
-            free(vfs->layers[vfs->count].dir);
-        }
+        truncate_layers(vfs, before); /* keep the mount all or nothing */
     }
     return rc;
 }
@@ -200,6 +232,24 @@ const char *motech_vfs_layer_name(const MoTechVfs *vfs, size_t layer) {
     return vfs && layer < vfs->count ? vfs->layers[layer].name : nullptr;
 }
 
+/** Tells whether the layer folder really holds the file that full names. */
+static bool layer_holds(const MoTechFs *fs, const char *dir, const char *full, const char *path) {
+    return is_file(fs, full) && is_dir(fs, dir) && motech_fs_contained(fs, dir, path);
+}
+
+/** Copies full into out when the caller asked for it, refusing a buffer that is too small. */
+static int copy_path(const char *full, char *out, size_t out_size) {
+    if (!out) {
+        return MOTECH_OK;
+    }
+    size_t len = strlen(full);
+    if (len >= out_size) {
+        return MOTECH_ERR_INVALID;
+    }
+    memcpy(out, full, len + 1);
+    return MOTECH_OK;
+}
+
 int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t out_size,
                        size_t *layer) {
     if (!vfs || !motech_pack_path_valid(path)) {
@@ -207,22 +257,16 @@ int motech_vfs_resolve(const MoTechVfs *vfs, const char *path, char *out, size_t
     }
     char full[FULL_PATH_MAX];
     for (size_t i = vfs->count; i-- > 0;) {
-        if (snprintf(full, sizeof(full), "%s/%s", vfs->layers[i].dir, path) >= (int)sizeof(full)) {
+        const char *dir = vfs->layers[i].dir;
+        if (!join_path(full, dir, path)) {
             return MOTECH_ERR_INVALID; /* a skipped layer would show the file below it */
         }
-        if (is_file(vfs->fs, full) && is_dir(vfs->fs, vfs->layers[i].dir) &&
-            motech_fs_contained(vfs->fs, vfs->layers[i].dir, path)) {
-            if (out) {
-                size_t len = strlen(full);
-                if (len >= out_size) {
-                    return MOTECH_ERR_INVALID;
-                }
-                memcpy(out, full, len + 1);
-            }
-            if (layer) {
+        if (layer_holds(vfs->fs, dir, full, path)) {
+            int rc = copy_path(full, out, out_size);
+            if (rc == MOTECH_OK && layer) {
                 *layer = i;
             }
-            return MOTECH_OK;
+            return rc;
         }
     }
     return MOTECH_ERR_NOT_FOUND;
@@ -266,6 +310,7 @@ void motech_vfs_free(void *data) {
     free(data);
 }
 
+/** Appends a copy of one found file to the list, growing it as needed. */
 static int add_found(FoundList *list, const char *rel, size_t layer) {
     if (list->count == list->cap) {
         size_t cap = list->cap ? list->cap * 2 : FOUND_FIRST_CAP;
@@ -286,6 +331,7 @@ static int add_found(FoundList *list, const char *rel, size_t layer) {
     return MOTECH_OK;
 }
 
+/** What one folder listing needs to record and descend into its entries. */
 typedef struct Walk {
     const MoTechFs *fs;
     FoundList *list;
@@ -297,6 +343,13 @@ typedef struct Walk {
 static int walk(const MoTechFs *fs, FoundList *list, const char *dir, const char *rel,
                 size_t layer);
 
+/** Writes name below rel, which is empty at the layer root, and tells whether all of it fitted. */
+static bool join_rel(char out[FULL_PATH_MAX], const char *rel, const char *name) {
+    const char *slash = *rel ? "/" : "";
+    return snprintf(out, FULL_PATH_MAX, "%s%s%s", rel, slash, name) < (int)FULL_PATH_MAX;
+}
+
+/** Records one listed file, or walks into one listed folder. */
 static int walk_entry(void *user, const char *name) {
     const Walk *w = (const Walk *)user;
     if (name[0] == '.') {
@@ -304,9 +357,7 @@ static int walk_entry(void *user, const char *name) {
     }
     char full[FULL_PATH_MAX];
     char sub[FULL_PATH_MAX];
-    if (snprintf(full, sizeof(full), "%s/%s", w->dir, name) >= (int)sizeof(full) ||
-        snprintf(sub, sizeof(sub), "%s%s%s", w->rel, *w->rel ? "/" : "", name) >=
-            (int)sizeof(sub)) {
+    if (!join_path(full, w->dir, name) || !join_rel(sub, w->rel, name)) {
         return MOTECH_ERR_INVALID; /* a skipped file would pass the validation */
     }
     if (is_dir(w->fs, full)) {
@@ -318,13 +369,14 @@ static int walk_entry(void *user, const char *name) {
     return MOTECH_OK;
 }
 
-/* rel is the path below the layer root, empty for the root itself. */
+/** Lists a folder of one layer, where rel is the path below the layer root, empty for the root. */
 static int walk(const MoTechFs *fs, FoundList *list, const char *dir, const char *rel,
                 size_t layer) {
     Walk w = {fs, list, dir, rel, layer};
     return fs->list(fs->self, dir, walk_entry, &w);
 }
 
+/** Orders found files by path and then by layer. */
 static int found_cmp(const void *a, const void *b) {
     const Found *x = (const Found *)a;
     const Found *y = (const Found *)b;
@@ -335,6 +387,7 @@ static int found_cmp(const void *a, const void *b) {
     return x->layer < y->layer ? -1 : (x->layer > y->layer ? 1 : 0);
 }
 
+/** Releases every path and the array of a found list. */
 static void free_found(FoundList *list) {
     for (size_t i = 0; i < list->count; i++) {
         free(list->items[i].path);
@@ -342,7 +395,22 @@ static void free_found(FoundList *list) {
     free(list->items);
 }
 
-/* Builds the merged view: sorted by path, one entry per path, highest layer wins. */
+/** Copies to out the highest layer entry of each sorted path that starts with prefix. */
+static int keep_winners(const FoundList *all, const char *prefix, FoundList *out) {
+    const char *want = prefix ? prefix : "";
+    size_t want_len = strlen(want);
+    int rc = MOTECH_OK;
+    for (size_t i = 0; rc == MOTECH_OK && i < all->count; i++) {
+        const char *path = all->items[i].path;
+        bool last = i + 1 == all->count || strcmp(path, all->items[i + 1].path) != 0;
+        if (last && strncmp(path, want, want_len) == 0) {
+            rc = add_found(out, path, all->items[i].layer);
+        }
+    }
+    return rc;
+}
+
+/** Builds the merged view, sorted by path with one entry per path from the highest layer. */
 static int merged(const MoTechVfs *vfs, const char *prefix, FoundList *out) {
     FoundList all = {0};
     int rc = MOTECH_OK;
@@ -353,13 +421,7 @@ static int merged(const MoTechVfs *vfs, const char *prefix, FoundList *out) {
         if (all.count > 1) {
             qsort(all.items, all.count, sizeof(Found), found_cmp);
         }
-        size_t plen = prefix ? strlen(prefix) : 0;
-        for (size_t i = 0; rc == MOTECH_OK && i < all.count; i++) {
-            int last = i + 1 == all.count || strcmp(all.items[i].path, all.items[i + 1].path) != 0;
-            if (last && strncmp(all.items[i].path, prefix ? prefix : "", plen) == 0) {
-                rc = add_found(out, all.items[i].path, all.items[i].layer);
-            }
-        }
+        rc = keep_winners(&all, prefix, out);
     }
     free_found(&all);
     if (rc != MOTECH_OK) {
@@ -385,6 +447,21 @@ int motech_vfs_list(const MoTechVfs *vfs, const char *prefix, MoTechVfsListFn fn
     return MOTECH_OK;
 }
 
+/** Judges one listed file by its path rules and then by its bytes. */
+static int file_status(const MoTechVfs *vfs, const char *path) {
+    int status = motech_pack_validate_path(path);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    void *data = nullptr;
+    size_t size = 0;
+    status = motech_vfs_read(vfs, path, &data, &size); /* read also validates the bytes */
+    if (status == MOTECH_OK) {
+        motech_vfs_free(data);
+    }
+    return status;
+}
+
 int motech_vfs_validate(const MoTechVfs *vfs, MoTechVfsReportFn report, void *user,
                         size_t *problems) {
     if (!vfs) {
@@ -398,15 +475,7 @@ int motech_vfs_validate(const MoTechVfs *vfs, MoTechVfsReportFn report, void *us
     size_t bad = 0;
     for (size_t i = 0; i < list.count; i++) {
         const char *path = list.items[i].path;
-        int status = motech_pack_validate_path(path);
-        if (status == MOTECH_OK) {
-            void *data = nullptr;
-            size_t size = 0;
-            status = motech_vfs_read(vfs, path, &data, &size); /* read also validates the bytes */
-            if (status == MOTECH_OK) {
-                motech_vfs_free(data);
-            }
-        }
+        int status = file_status(vfs, path);
         if (status != MOTECH_OK) {
             bad++;
             if (report) {
@@ -421,14 +490,17 @@ int motech_vfs_validate(const MoTechVfs *vfs, MoTechVfsReportFn report, void *us
     return MOTECH_OK;
 }
 
+/** Answers the pack API existence query from the VFS. */
 static int api_exists(void *self, const char *path) {
     return motech_vfs_exists((const MoTechVfs *)self, path);
 }
 
+/** Answers the pack API read from the VFS. */
 static int api_read(void *self, const char *path, void **data, size_t *size) {
     return motech_vfs_read((const MoTechVfs *)self, path, data, size);
 }
 
+/** Frees bytes that the pack API read handed out. */
 static void api_release(void *self, void *data) {
     (void)self;
     motech_vfs_free(data);

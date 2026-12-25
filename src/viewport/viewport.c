@@ -5,10 +5,12 @@
 constexpr float SLACK = 1e-5f;
 constexpr float RATIO_PER_PERCENT = 0.01f;
 
+/** Tells whether v is a finite value above zero. */
 static bool positive(float v) {
     return isfinite(v) && v > 0.0f;
 }
 
+/** Tells whether both sides of a surface are finite and positive. */
 static bool size_ok(float width, float height) {
     return positive(width) && positive(height);
 }
@@ -84,6 +86,7 @@ int motech_viewport_fit(float width, float height, float aspect, MoTechViewportR
     return MOTECH_OK;
 }
 
+/** Tells whether a rectangle is finite with no negative size. */
 static bool rect_finite(float x, float y, float w, float h) {
     return isfinite(x) && isfinite(y) && isfinite(w) && isfinite(h) && w >= 0.0f && h >= 0.0f;
 }

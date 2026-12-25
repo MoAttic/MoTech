@@ -48,6 +48,7 @@ constexpr unsigned ROUND1_ROTATE_C = 25;
 /** The places of the eight working words of a block, in the order of the standard. */
 enum { WORK_A, WORK_B, WORK_C, WORK_D, WORK_E, WORK_F, WORK_G, WORK_H };
 
+/** A SHA-256 stream: the state, the part block and the bytes taken so far. */
 typedef struct Sha {
     uint32_t h[SHA_STATE_WORDS];
     uint8_t block[SHA_BLOCK_BYTES];
@@ -65,10 +66,12 @@ static const uint32_t kRound[SHA_ROUNDS] = {
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
 
+/** Rotates a 32 bit word right by n bits. */
 static uint32_t rotr(uint32_t x, unsigned n) {
     return (x >> n) | (x << (WORD_BITS - n));
 }
 
+/** Sets the stream to the start values of the standard. */
 static void sha_init(Sha *s) {
     static const uint32_t start[SHA_STATE_WORDS] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                                                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
@@ -110,6 +113,7 @@ static void sha_round(uint32_t v[SHA_STATE_WORDS], uint32_t key_and_word) {
     v[WORK_A] = t1 + sum0 + majority;
 }
 
+/** Folds one full block into the state. */
 static void sha_block(Sha *s, const uint8_t *p) {
     uint32_t w[SHA_ROUNDS];
     sha_schedule(w, p);
@@ -123,6 +127,7 @@ static void sha_block(Sha *s, const uint8_t *p) {
     }
 }
 
+/** Adds bytes to the stream and compresses every block that fills. */
 static void sha_update(Sha *s, const void *data, size_t size) {
     const uint8_t *p = (const uint8_t *)data;
     s->total += size;
@@ -140,6 +145,7 @@ static void sha_update(Sha *s, const void *data, size_t size) {
     }
 }
 
+/** Pads the stream with its bit length and writes the digest. */
 static void sha_final(Sha *s, MoTechDigest *out) {
     uint64_t bits = s->total * BYTE_BITS;
     static const uint8_t pad = SHA_PAD_BYTE;
@@ -194,12 +200,14 @@ bool motech_pack_digest_equal(const MoTechDigest *a, const MoTechDigest *b) {
     return diff == 0;
 }
 
+/** The running digest of a VFS and the first error it met. */
 typedef struct Manifest {
     const MoTechVfs *vfs;
     Sha sha;
     int status;
 } Manifest;
 
+/** Adds the path and content digest of one visible file to the manifest. */
 static void manifest_entry(void *user, const char *path, size_t layer) {
     Manifest *m = (Manifest *)user;
     (void)layer;

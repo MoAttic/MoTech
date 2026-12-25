@@ -9,6 +9,7 @@
 
 #define MOTECH_FONT_KERN_COUNT 2952u
 
+/** The kerning adjustment for one pair of glyphs. */
 typedef struct MoTechFontKern {
     uint16_t key; /* (left - first) * glyph count + (right - first) */
     int16_t value;

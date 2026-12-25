@@ -17,6 +17,7 @@ static const char kExtTxt[] = ".txt";
 static const char kDirData[] = "data";
 static const char kDirLevels[] = "levels";
 
+/** The folder and extension that each asset kind may live under. */
 static const struct {
     MoTechAssetKind kind;
     const char *dir;
@@ -32,6 +33,7 @@ static const struct {
     {MOTECH_ASSET_MODEL, "models", ".glb"},    {MOTECH_ASSET_MODEL, kDirLevels, ".glb"},
 };
 
+/** Tells whether c may appear in a pack or segment name. */
 static int name_char(char c) {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
 }
@@ -50,27 +52,29 @@ bool motech_pack_name_valid(const char *name) {
     return true;
 }
 
+/** Tells whether c may stand after len bytes of a segment, so that no segment is hidden. */
+static bool segment_char(char c, size_t len) {
+    return name_char(c) || (c == '.' && len > 0); /* the leading dot also rejects ".." */
+}
+
 bool motech_pack_path_valid(const char *path) {
     if (!path || !*path || strlen(path) > MAX_PATH_LEN) {
         return false;
     }
     size_t seg = 0;
-    for (const char *p = path;; p++) {
-        if (*p == '/' || *p == 0) {
+    for (const char *p = path; *p; p++) {
+        if (*p == '/') {
             if (seg == 0) {
-                return false; /* empty segment, leading or trailing slash */
-            }
-            if (*p == 0) {
-                return true;
+                return false; /* empty segment or leading slash */
             }
             seg = 0;
-        } else {
-            if (!name_char(*p) && !(*p == '.' && seg > 0)) {
-                return false; /* bad character or hidden segment, which also rejects ".." */
-            }
+        } else if (segment_char(*p, seg)) {
             seg++;
+        } else {
+            return false;
         }
     }
+    return seg > 0; /* no trailing slash */
 }
 
 const char *motech_pack_asset_dir(MoTechAssetKind kind) {
@@ -153,6 +157,7 @@ constexpr size_t TOP_BYTE_OFF = 3;
 constexpr size_t U32_BYTES = 4;
 constexpr size_t TAG_BYTES = 4;
 
+/** Reads a big endian 32 bit value. */
 static uint32_t be32(const unsigned char *p) {
     return ((uint32_t)p[0] << TOP_BYTE_BITS) | ((uint32_t)p[1] << HALF_WORD_BITS) |
            ((uint32_t)p[2] << BYTE_BITS) | (uint32_t)p[TOP_BYTE_OFF];
@@ -172,6 +177,7 @@ constexpr size_t PNG_HEIGHT_OFF = PNG_WIDTH_OFF + U32_BYTES;
 constexpr uint32_t PNG_IHDR_DATA_BYTES = 13;
 constexpr size_t PNG_MIN_BYTES = PNG_WIDTH_OFF + PNG_IHDR_DATA_BYTES + U32_BYTES;
 
+/** Checks the signature and header chunk of a PNG image. */
 static int check_png(const unsigned char *d, size_t n) {
     static const unsigned char sig[PNG_SIG_BYTES] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
     if (n < PNG_MIN_BYTES || memcmp(d, sig, PNG_SIG_BYTES) != 0 ||
@@ -191,7 +197,7 @@ constexpr size_t WAV_FMT_BODY_OFF = WAV_FMT_LEN_OFF + U32_BYTES;
 constexpr size_t WAV_FMT_MIN_BYTES = 16;
 constexpr size_t WAV_MIN_BYTES = WAV_FMT_BODY_OFF + WAV_FMT_MIN_BYTES;
 
-/* The format chunk comes first, holds its minimum size and ends inside the file. */
+/** Checks that the format chunk comes first, holds its minimum size and ends inside the file. */
 static int check_wav(const unsigned char *d, size_t n) {
     if (n < WAV_MIN_BYTES || memcmp(d, "RIFF", TAG_BYTES) != 0 ||
         memcmp(d + WAV_FORM_OFF, "WAVE", TAG_BYTES) != 0 ||
@@ -208,6 +214,7 @@ constexpr size_t MID_LEN_OFF = TAG_BYTES;
 constexpr uint32_t MID_HEADER_BODY_BYTES = 6;
 constexpr size_t MID_MIN_BYTES = MID_LEN_OFF + U32_BYTES + MID_HEADER_BODY_BYTES;
 
+/** Checks the header tag and length of a MIDI file. */
 static int check_mid(const unsigned char *d, size_t n) {
     return n >= MID_MIN_BYTES && memcmp(d, "MThd", TAG_BYTES) == 0 &&
                    be32(d + MID_LEN_OFF) == MID_HEADER_BODY_BYTES
@@ -223,7 +230,7 @@ constexpr size_t GLB_CHUNK_LEN_OFF = GLB_SIZE_OFF + U32_BYTES;
 constexpr size_t GLB_CHUNK_TAG_OFF = GLB_CHUNK_LEN_OFF + U32_BYTES;
 constexpr size_t GLB_CHUNK_BODY_OFF = GLB_CHUNK_TAG_OFF + TAG_BYTES;
 
-/* The header length is the file size and a JSON chunk comes first. */
+/** Checks that the header length is the file size and that a JSON chunk comes first. */
 static int check_glb(const unsigned char *d, size_t n) {
     if (n < GLB_CHUNK_BODY_OFF || memcmp(d, "glTF", TAG_BYTES) != 0 ||
         le32(d + GLB_VERSION_OFF) != GLB_VERSION || le32(d + GLB_SIZE_OFF) != n ||
@@ -237,19 +244,37 @@ static int check_glb(const unsigned char *d, size_t n) {
 constexpr unsigned char JSON_FIRST_PRINTABLE_BYTE = 0x20;
 constexpr int JSON_UNICODE_ESCAPE_DIGITS = 4;
 
+/** The unread part of a JSON text. */
 typedef struct Json {
     const unsigned char *p;
     const unsigned char *end;
 } Json;
 
+/** Steps over any run of JSON white space. */
 static void skip_ws(Json *j) {
     while (j->p < j->end && (*j->p == ' ' || *j->p == '\t' || *j->p == '\n' || *j->p == '\r')) {
         j->p++;
     }
 }
 
+/** Tells whether a next byte exists and equals c. */
+static int json_peek(const Json *j, unsigned char c) {
+    return j->p < j->end && *j->p == c;
+}
+
+/** Steps over the next byte only when it equals c. */
+static int json_take(Json *j, unsigned char c) {
+    if (!json_peek(j, c)) {
+        return 0;
+    }
+    j->p++;
+    return 1;
+}
+
+/** Reads one value of any type at the given nesting depth. */
 static int json_value(Json *j, int depth);
 
+/** Reads one of the fixed words true, false or null. */
 static int json_literal(Json *j, const char *word) {
     size_t n = strlen(word);
     if ((size_t)(j->end - j->p) < n || memcmp(j->p, word, n) != 0) {
@@ -259,6 +284,30 @@ static int json_literal(Json *j, const char *word) {
     return 1;
 }
 
+/** Reads the hexadecimal digits of a unicode escape. */
+static int json_hex_digits(Json *j) {
+    for (int i = 0; i < JSON_UNICODE_ESCAPE_DIGITS; i++) {
+        if (j->p >= j->end || !isxdigit(*j->p)) {
+            return 0;
+        }
+        j->p++;
+    }
+    return 1;
+}
+
+/** Reads the part of a string escape that follows the backslash. */
+static int json_escape(Json *j) {
+    if (j->p >= j->end) {
+        return 0;
+    }
+    unsigned char e = *j->p++;
+    if (e == 'u') {
+        return json_hex_digits(j);
+    }
+    return e != 0 && strchr("\"\\/bfnrt", e) != nullptr;
+}
+
+/** Reads a quoted string, starting at its opening quote. */
 static int json_string(Json *j) {
     j->p++; /* opening quote */
     while (j->p < j->end) {
@@ -266,29 +315,14 @@ static int json_string(Json *j) {
         if (c == '"') {
             return 1;
         }
-        if (c < JSON_FIRST_PRINTABLE_BYTE) {
+        if (c < JSON_FIRST_PRINTABLE_BYTE || (c == '\\' && !json_escape(j))) {
             return 0;
-        }
-        if (c == '\\') {
-            if (j->p >= j->end) {
-                return 0;
-            }
-            unsigned char e = *j->p++;
-            if (e == 'u') {
-                for (int i = 0; i < JSON_UNICODE_ESCAPE_DIGITS; i++) {
-                    if (j->p >= j->end || !isxdigit(*j->p)) {
-                        return 0;
-                    }
-                    j->p++;
-                }
-            } else if (e == 0 || !strchr("\"\\/bfnrt", e)) {
-                return 0;
-            }
         }
     }
     return 0;
 }
 
+/** Reads a run of decimal digits and requires at least one. */
 static int digits(Json *j) {
     const unsigned char *s = j->p;
     while (j->p < j->end && isdigit(*j->p)) {
@@ -297,70 +331,63 @@ static int digits(Json *j) {
     return j->p > s;
 }
 
-static int json_number(Json *j) {
-    if (j->p < j->end && *j->p == '-') {
-        j->p++;
-    }
-    if (j->p < j->end && *j->p == '0') {
-        j->p++;
-    } else if (!digits(j)) {
-        return 0;
-    }
-    if (j->p < j->end && *j->p == '.') {
-        j->p++;
-        if (!digits(j)) {
-            return 0;
-        }
-    }
-    if (j->p < j->end && (*j->p == 'e' || *j->p == 'E')) {
-        j->p++;
-        if (j->p < j->end && (*j->p == '+' || *j->p == '-')) {
-            j->p++;
-        }
-        if (!digits(j)) {
-            return 0;
-        }
-    }
-    return 1;
+/** Reads the optional fraction of a number. */
+static int json_fraction(Json *j) {
+    return !json_take(j, '.') || digits(j);
 }
 
+/** Reads the optional exponent of a number. */
+static int json_exponent(Json *j) {
+    if (!json_take(j, 'e') && !json_take(j, 'E')) {
+        return 1;
+    }
+    if (!json_take(j, '+')) {
+        (void)json_take(j, '-');
+    }
+    return digits(j);
+}
+
+/** Reads a number, whose integer part has no leading zero. */
+static int json_number(Json *j) {
+    (void)json_take(j, '-');
+    return (json_take(j, '0') || digits(j)) && json_fraction(j) && json_exponent(j);
+}
+
+/** Reads the name of an object member and the colon after it. */
+static int json_key(Json *j) {
+    if (!json_peek(j, '"') || !json_string(j)) {
+        return 0;
+    }
+    skip_ws(j);
+    return json_take(j, ':');
+}
+
+/** Reads one entry of an array, or of an object when keyed. */
+static int json_member(Json *j, int depth, int keyed) {
+    skip_ws(j);
+    if (keyed && !json_key(j)) {
+        return 0;
+    }
+    return json_value(j, depth + 1);
+}
+
+/** Reads an array or an object, starting at its opening bracket. */
 static int json_container(Json *j, int depth, unsigned char close, int keyed) {
     j->p++; /* opening bracket */
     skip_ws(j);
-    if (j->p < j->end && *j->p == close) {
-        j->p++;
+    if (json_take(j, close)) {
         return 1;
     }
-    for (;;) {
-        skip_ws(j);
-        if (keyed) {
-            if (j->p >= j->end || *j->p != '"' || !json_string(j)) {
-                return 0;
-            }
-            skip_ws(j);
-            if (j->p >= j->end || *j->p != ':') {
-                return 0;
-            }
-            j->p++;
-        }
-        if (!json_value(j, depth + 1)) {
+    do {
+        if (!json_member(j, depth, keyed)) {
             return 0;
         }
         skip_ws(j);
-        if (j->p >= j->end) {
-            return 0;
-        }
-        if (*j->p == close) {
-            j->p++;
-            return 1;
-        }
-        if (*j->p != ',') {
-            return 0;
-        }
-        j->p++;
-    }
+    } while (json_take(j, ','));
+    return json_take(j, close);
 }
 
+/** Reads one value of any type and refuses nesting past the depth limit. */
 static int json_value(Json *j, int depth) {
     if (depth > MAX_JSON_DEPTH) {
         return 0;
@@ -387,6 +414,7 @@ static int json_value(Json *j, int depth) {
     }
 }
 
+/** Checks that the bytes hold exactly one JSON value. */
 static int check_json(const unsigned char *d, size_t n) {
     Json j = {d, d + n};
     if (!json_value(&j, 0)) {
@@ -396,6 +424,7 @@ static int check_json(const unsigned char *d, size_t n) {
     return j.p == j.end ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
+/** Checks that a text asset holds no NUL byte. */
 static int check_text(const unsigned char *d, size_t n) {
     return memchr(d, 0, n) == nullptr ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }

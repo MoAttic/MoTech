@@ -3,12 +3,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Room for a plugin name with its ending NUL. */
+constexpr size_t PLUGIN_NAME_BYTES = 48;
+
+/** The registry's own copy of one registered plugin. */
 typedef struct Slot {
     int used;
     MoTechPluginInfo info;
-    char name[48];
+    char name[PLUGIN_NAME_BYTES];
 } Slot;
 
+/** One slot for each plugin kind. */
 struct MoTechPluginRegistry {
     Slot slots[MOTECH_PLUGIN_KIND_COUNT];
 };
