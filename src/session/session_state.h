@@ -62,7 +62,7 @@ typedef struct MoTechClientState {
     uint64_t snapshot_tick;
     uint64_t flushed_at_snapshot;
     uint64_t flushed;
-    uint64_t view_floor; /* in 1/256 ticks */
+    MoTechTickTime view_floor; /* the latest view time given out */
     MoTechSteeredClock clock;
 } MoTechClientState;
 
@@ -106,6 +106,11 @@ static inline uint64_t motech_session_whole_ticks(double ticks) {
     }
     return ticks < (double)MOTECH_SESSION_WAIT_TICKS_MAX ? (uint64_t)ticks
                                                          : MOTECH_SESSION_WAIT_TICKS_MAX;
+}
+
+/** The tick `more` ticks after a tick, stopping at the last one instead of wrapping. */
+static inline uint64_t motech_session_tick_after(uint64_t tick, uint64_t more) {
+    return tick > UINT64_MAX - more ? UINT64_MAX : tick + more;
 }
 
 /* ---- session.c ---- */

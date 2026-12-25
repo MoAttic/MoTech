@@ -127,6 +127,14 @@ const MoTechStoredCommand *motech_command_store_find(const MoTechCommandStore *s
 
 /* ---- snapshot.c and snapshot_receive.c, slice 4 ---- */
 
+/**
+ * Tells whether a snapshot sequence comes after another. The numbers wrap, so they compare by their
+ * distance. 0 is never sent, it stands for none.
+ */
+static inline bool motech_sequence_newer(uint32_t sequence, uint32_t than) {
+    return (int32_t)(sequence - than) > 0;
+}
+
 /** The host side of all snapshots: the entity states of the tick and what each peer confirmed. */
 typedef struct MoTechSnapshotSender MoTechSnapshotSender;
 
@@ -147,7 +155,8 @@ void motech_snapshot_sender_destroy(MoTechSnapshotSender *sender);
 /** Reads every live entity once for `tick`. Returns a negative status of the title. */
 int motech_snapshot_begin(MoTechSnapshotSender *sender, uint64_t tick);
 /**
- * Encodes the snapshot of one peer: kind, u32 sequence from 1, u32 baseline sequence or 0, u32
+ * Encodes the snapshot of one peer: kind, u32 sequence from 1 that skips 0 when it wraps, u32
+ * baseline sequence or 0, u32
  * tick, u32 newest log entry, i16 command margin, u8 owner count. An owner is u8 participant and
  * its state XORed with the baseline as runs: u8 zero bytes, u8 literal bytes, the literals. A bit
  * stream of entities follows, lowest bit first: 2 bit operation, 0 end, 1 update, 2 spawn, 3

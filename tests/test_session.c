@@ -450,8 +450,7 @@ static int stated_peer_stats(void *self, MoTechNetPeerId peer, MoTechNetPeerStat
  * `intervals` snapshots in the past, 1 to 4 by the claimed jitter.
  */
 static void late_join_follows_tick_rate(uint64_t hz, float rtt_ms, uint64_t ahead,
-                                        uint64_t intervals) {
-    constexpr uint64_t published = 100;
+                                        uint64_t intervals, uint64_t published) {
     network_up();
     g_rtt_ms = rtt_ms;
     for (uint32_t i = 0; i < 2; i++) {
@@ -707,6 +706,37 @@ static void the_last_tick_is_refused(void) {
     }
 }
 
+/* A host far into its tick range still takes the commands that arrive near its next tick. */
+static void far_ticks_take_commands(uint64_t published, uint64_t submitted) {
+    match_up(MOTECH_SIM_TIER_PREDICT);
+    CHECK_EQ(motech_session_publish(g_sides[0].session, published), MOTECH_OK);
+    run();
+    MoTechMoveCmd cmd = {.buttons = 5};
+    MoTechMoveCmd got = {0};
+    MoTechTickTime view = {.tick = submitted};
+    CHECK_EQ(motech_session_submit(g_sides[1].session, 0, submitted, &cmd, &view), MOTECH_OK);
+    CHECK_EQ(motech_session_flush(g_sides[1].session, submitted), MOTECH_OK);
+    run();
+    CHECK_EQ(motech_session_command(g_sides[0].session, 0, submitted, &got), MOTECH_OK);
+    CHECK_EQ(got.buttons, 5u);
+    network_down();
+}
+
+/* The start tick of a joiner stops at the last tick and does not wrap to the first ones. */
+static void a_join_at_the_last_ticks_does_not_wrap(void) {
+    network_up();
+    for (uint32_t i = 0; i < 2; i++) {
+        MoTechSessionConfig config = config_of(i, MOTECH_SIM_TIER_PREDICT);
+        start(i, &config);
+    }
+    CHECK_EQ(motech_session_publish(g_sides[0].session, UINT64_MAX - 2), MOTECH_OK);
+    join(1);
+    MoTechMatchInfo info = {.table = MOTECH_TABLE_HEADER(MoTechMatchInfo)};
+    CHECK_EQ(motech_session_match(g_sides[1].session, &info), MOTECH_OK);
+    CHECK_EQ(info.start_tick, UINT64_MAX);
+    network_down();
+}
+
 /* Any machine can send a LAN answer, so one with counts or flags out of range reports no host. */
 static void hostile_answers_report_no_host(void) {
     enum { ANSWER_KIND = 12, ANSWER_BYTES = 1 + MOTECH_SESSION_NAME_BYTES + 4 };
@@ -745,11 +775,16 @@ int main(void) {
     a_bad_clock_reading_does_not_stop_snapshots((double)NAN, true);
     unsendable_commands_are_refused();
     a_new_driver_starts_clean();
-    late_join_follows_tick_rate(984, 100.0f, 101, 4); /* 98.4 ticks, rounded up, and 2 */
-    late_join_follows_tick_rate(37, 100.0f, 6, 4);    /* 3.7 ticks, rounded up, and 2 */
-    late_join_follows_tick_rate(984, NAN, 2, 1);
-    late_join_follows_tick_rate(37, -1e30f, 2, 1);
-    late_join_follows_tick_rate(984, INFINITY, (1u << 20) + 2, 4); /* the longest believed wait */
+    late_join_follows_tick_rate(984, 100.0f, 101, 4, 100); /* 98.4 ticks, rounded up, and 2 */
+    late_join_follows_tick_rate(37, 100.0f, 6, 4, 100);    /* 3.7 ticks, rounded up, and 2 */
+    late_join_follows_tick_rate(984, NAN, 2, 1, 100);
+    late_join_follows_tick_rate(37, -1e30f, 2, 1, 100);
+    late_join_follows_tick_rate(984, INFINITY, (1u << 20) + 2, 4, 100); /* the longest wait */
+    /* view times past what 1/256 ticks fit in 64 bits */
+    late_join_follows_tick_rate(984, 100.0f, 101, 4, UINT64_MAX - (1u << 21));
+    a_join_at_the_last_ticks_does_not_wrap();
+    far_ticks_take_commands(UINT64_MAX - 10, UINT64_MAX - 9);
+    far_ticks_take_commands(INT64_MAX, INT64_MAX - 1);
     hostile_configs_are_refused();
     null_sessions_are_refused();
     hostile_ids_are_refused();

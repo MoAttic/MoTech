@@ -515,6 +515,9 @@ int motech_rollback_advance(MoTechRollback *rollback) {
             return 0;
         }
     }
+    if (rollback->next == UINT64_MAX) {
+        return MOTECH_ERR_FULL; /* no tick follows it, and it marks an empty slot */
+    }
     MoTechRollbackSlot *slot = slot_claim(rollback, rollback->next);
     if (rollback->tier == MOTECH_SIM_TIER_LOCKSTEP && (rollback->active & ~slot->received) != 0) {
         rollback->stats.waits++;

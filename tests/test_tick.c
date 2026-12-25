@@ -582,8 +582,26 @@ static void test_null_and_huge(void) {
     motech_engine_destroy(r.engine);
 }
 
+/* The last tick number names no tick, so an engine restored to it runs none and never wraps. */
+static void test_last_tick(void) {
+    static Rig r;
+    rig_open(&r, 5, MOTECH_OK);
+    const size_t size = save_to(r.engine, g_block, sizeof(g_block));
+    /* the engine part comes first, behind the header and the rows of the three parts */
+    uint8_t *ticks = g_block + 32 + (size_t)3 * (MOTECH_STATE_NAME_BYTES + 8);
+    motech_state_put_u64(ticks, UINT64_MAX - 1);
+    CHECK_EQ(restore_from(r.engine, g_block, size), MOTECH_OK);
+    CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_OK);
+    CHECK_EQ(motech_engine_run_tick(r.engine, nullptr, 0), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_engine_advance(r.engine, STEP), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_engine_tick_count(r.engine), UINT64_MAX);
+    CHECK_EQ(r.game.ticks, 1);
+    motech_engine_destroy(r.engine);
+}
+
 int main(void) {
     test_begin();
+    test_last_tick();
     test_inputs_and_replay();
     test_pause();
     test_queue();

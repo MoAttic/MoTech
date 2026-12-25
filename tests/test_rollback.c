@@ -660,8 +660,25 @@ static void test_hostile_views(uint64_t hz) {
     motech_rollback_destroy(cheater.ring);
 }
 
+/* No tick follows the last number, so the ring refuses to step it and stays usable. */
+static void test_last_tick(uint32_t tier) {
+    Toy toy = {0};
+    MoTechRollback *ring = toy_ring(&toy, tier, 1, 1);
+    CHECK_EQ(motech_rollback_reset(ring, UINT64_MAX - 1), MOTECH_OK);
+    CHECK_EQ(store(ring, 0, UINT64_MAX - 1, 1), MOTECH_OK);
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(motech_rollback_advance(ring), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_rollback_tick(ring), UINT64_MAX);
+    uint64_t confirmed = 0;
+    CHECK_EQ(motech_rollback_confirmed_tick(ring, &confirmed), MOTECH_OK);
+    CHECK_EQ(confirmed, UINT64_MAX - 1);
+    motech_rollback_destroy(ring);
+}
+
 int main(void) {
     test_begin();
+    test_last_tick(MOTECH_SIM_TIER_PREDICT);
+    test_last_tick(MOTECH_SIM_TIER_ROLLBACK);
     test_hostile_configs();
     test_null_ring();
     test_hostile_calls();

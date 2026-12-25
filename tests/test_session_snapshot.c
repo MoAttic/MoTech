@@ -357,9 +357,38 @@ static void test_hostile(void) {
     link_close(&link);
 }
 
+/** Writes a sequence over the one of the last payload, which follows its kind byte. */
+static void restamp(Link *link, uint32_t sequence) {
+    for (size_t i = 0; i < sizeof(sequence); i++) {
+        link->data[1 + i] = (uint8_t)(sequence >> (8 * i));
+    }
+}
+
+/** Checks the sequence wrap, about 50 days into a match with a snapshot every tick at 984 Hz. */
+static void test_sequence_wraps(void) {
+    Link link;
+    link_open(&link, 1);
+    CHECK_EQ(emit(&link, 1, PAYLOAD), MOTECH_OK);
+    restamp(&link, UINT32_MAX);
+    CHECK_EQ(receive(&link), MOTECH_OK);
+    g_world.things[0].health = 1;
+    CHECK_EQ(emit(&link, 2, PAYLOAD), MOTECH_OK); /* sequence 2, past the wrap */
+    CHECK_EQ(receive(&link), MOTECH_OK);
+    CHECK_EQ(receive(&link), MOTECH_ERR_FORMAT);
+    restamp(&link, 0);
+    CHECK_EQ(receive(&link), MOTECH_ERR_FORMAT);
+    restamp(&link, UINT32_MAX);
+    CHECK_EQ(receive(&link), MOTECH_ERR_FORMAT);
+    MoTechEntityView views[SLOTS];
+    CHECK_EQ(views_at(&link, 5, 0, views), 1);
+    CHECK_EQ(((const Thing *)views[0].older)->health, 1);
+    link_close(&link);
+}
+
 /** Runs the snapshot tests. */
 int main(void) {
     test_begin();
+    test_sequence_wraps();
     test_late_join_past_wrap();
     test_round_trip();
     test_delta();

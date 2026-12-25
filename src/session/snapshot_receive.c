@@ -96,8 +96,10 @@ static int read_header(const MoTechSnapshotReceiver *receiver, SnapReader *reade
     head->log_newest = snap_get(reader, SNAP_WORD_BITS);
     head->command_margin = (int16_t)snap_get(reader, SNAP_MARGIN_BITS);
     head->owner_count = snap_get(reader, SNAP_BYTE_BITS);
-    if (reader->truncated || head->kind != MOTECH_WIRE_SNAPSHOT ||
-        head->sequence <= receiver->newest || head->owner_count > MOTECH_PARTICIPANT_MAX) {
+    bool stale = head->sequence == 0 || (receiver->newest != 0 &&
+                                         !motech_sequence_newer(head->sequence, receiver->newest));
+    if (reader->truncated || head->kind != MOTECH_WIRE_SNAPSHOT || stale ||
+        head->owner_count > MOTECH_PARTICIPANT_MAX) {
         return MOTECH_ERR_FORMAT;
     }
     if (head->baseline != 0 &&
@@ -405,10 +407,10 @@ static void bracket(const MoTechSnapshotReceiver *receiver, uint64_t tick, const
             continue;
         }
         if (slot->tick <= tick) {
-            if (before == nullptr || slot->sequence > before->sequence) {
+            if (before == nullptr || motech_sequence_newer(slot->sequence, before->sequence)) {
                 before = slot;
             }
-        } else if (after == nullptr || slot->sequence < after->sequence) {
+        } else if (after == nullptr || motech_sequence_newer(after->sequence, slot->sequence)) {
             after = slot;
         }
     }

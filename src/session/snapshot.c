@@ -518,7 +518,7 @@ int motech_snapshot_encode(MoTechSnapshotSender *sender, const MoTechSnapshotTar
     slot->sequence = sequence;
     slot->received = false;
     slot->owners = target->owners;
-    peer->next_sequence = sequence + 1;
+    peer->next_sequence = sequence == UINT32_MAX ? 1 : sequence + 1;
     *size = (writer.at + SNAP_BYTE_BITS - 1) / SNAP_BYTE_BITS;
     return MOTECH_OK;
 }

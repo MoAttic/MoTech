@@ -225,6 +225,9 @@ static int fail_tick(MoTechEngine *e, int status, const char *reason) {
 /** The one place a tick runs: the inputs in order, then the tick of the GameMod. */
 static int run_one(MoTechEngine *e, const MoTechTickInput *inputs, size_t count) {
     int rc = MOTECH_OK;
+    if (e->ticks == UINT64_MAX) {
+        return fail_tick(e, MOTECH_ERR_FULL, "no tick follows the last tick number");
+    }
     e->fault = MOTECH_OK;
     e->in_tick = true;
     for (size_t i = 0; rc == MOTECH_OK && i < count; i++) {

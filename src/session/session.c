@@ -166,7 +166,8 @@ void motech_session_joined(MoTechSession *session) {
         double now = session->config.clock(session->config.clock_user);
         double waited = now - client->welcome_time;
         double ticks = waited * motech_tick_rate_hz(session->config.rules.tick_rate);
-        client->start_tick += motech_session_whole_ticks(ticks);
+        client->start_tick =
+            motech_session_tick_after(client->start_tick, motech_session_whole_ticks(ticks));
     }
     const uint8_t ready = MOTECH_WIRE_READY;
     (void)motech_session_send(session, 0, MOTECH_NET_RELIABLE, &ready, sizeof(ready));

@@ -237,7 +237,7 @@ static MoTechStoredCommand stored_command(const MoTechBundle *bundle, uint32_t s
 static int take_bundle_tick(MoTechSession *session, uint32_t slot, const MoTechBundle *bundle,
                             uint32_t index) {
     MoTechCommandSet set = {.tick = bundle->newest - index};
-    if (set.tick > session->next_tick + COMMAND_AHEAD_MAX) {
+    if (set.tick > session->next_tick && set.tick - session->next_tick > COMMAND_AHEAD_MAX) {
         return MOTECH_OK;
     }
     for (uint32_t seat = 0; seat < MOTECH_PEER_SEATS_MAX; seat++) {
@@ -266,7 +266,8 @@ static void measure_margin(MoTechSession *session, uint32_t slot, uint64_t newes
     double part = (now - session->step_time) * motech_tick_rate_hz(session->config.rules.tick_rate);
     part = part > 0.0 ? part : 0.0; /* also a clock that gave no number */
     part = part > 1.0 ? 1.0 : part;
-    int64_t ahead = (int64_t)newest - (int64_t)session->next_tick;
+    /* the ticks may lie on both sides of INT64_MAX, so only their difference turns signed */
+    int64_t ahead = (int64_t)(newest - session->next_tick);
     ahead = ahead > MARGIN_TICKS_MAX ? MARGIN_TICKS_MAX : ahead;
     ahead = ahead < -MARGIN_TICKS_MAX ? -MARGIN_TICKS_MAX : ahead;
     double left = (1.0 - part) * (double)MOTECH_TICK_FRACTIONS;
@@ -546,10 +547,15 @@ int motech_session_view_time(MoTechSession *session, double alpha, MoTechTickTim
     double forward = since * (double)MOTECH_TICK_FRACTIONS;
     uint64_t back = (uint64_t)intervals * session->snapshot_ticks;
     uint64_t base = client->snapshot_tick > back ? client->snapshot_tick - back : 0;
-    uint64_t time = base * MOTECH_TICK_FRACTIONS + (uint64_t)forward;
-    client->view_floor = time > client->view_floor ? time : client->view_floor;
-    *out = (MoTechTickTime){.tick = client->view_floor / MOTECH_TICK_FRACTIONS,
-                            .fraction = (uint32_t)(client->view_floor % MOTECH_TICK_FRACTIONS)};
+    uint64_t ahead = (uint64_t)forward;
+    /* Ticks and fractions stay apart, since 1/256 ticks of a far tick do not fit in 64 bits. */
+    MoTechTickTime time = {.tick = motech_session_tick_after(base, ahead / MOTECH_TICK_FRACTIONS),
+                           .fraction = (uint32_t)(ahead % MOTECH_TICK_FRACTIONS)};
+    const MoTechTickTime *low = &client->view_floor;
+    if (time.tick > low->tick || (time.tick == low->tick && time.fraction > low->fraction)) {
+        client->view_floor = time;
+    }
+    *out = client->view_floor;
     return MOTECH_OK;
 }
 

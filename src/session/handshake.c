@@ -235,7 +235,8 @@ static int join_start_tick(const MoTechSession *session, uint32_t slot, uint64_t
     }
     double hz = motech_tick_rate_hz(session->config.rules.tick_rate);
     double round_trip = ceil((double)stats.rtt_ms * hz / MS_PER_SECOND);
-    *out += motech_session_whole_ticks(round_trip) + JOIN_LEAD_TICKS;
+    *out =
+        motech_session_tick_after(*out, motech_session_whole_ticks(round_trip) + JOIN_LEAD_TICKS);
     return MOTECH_OK;
 }
 
