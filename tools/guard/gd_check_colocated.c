@@ -21,7 +21,7 @@ static const char *const RULE_EMPTY = "test.colocated-empty";
 static const char *const GD_TEST_SUFFIX = "_test";
 
 /** The extensions that the unit of a test may have, and that its include may name. */
-static const char *const GD_UNIT_EXTS[] = {".c", ".h", ".cpp", ".hpp"};
+static const char *const GD_UNIT_EXTS[] = {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp"};
 
 /** Number of unit extensions. */
 static const size_t GD_UNIT_EXT_COUNT = sizeof GD_UNIT_EXTS / sizeof GD_UNIT_EXTS[0];

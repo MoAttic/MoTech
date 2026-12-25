@@ -14,29 +14,87 @@ static const char *const RULE_BEHAVIOR_TAG = "docs.missing-behavior-tag";
 /** Rule id of a public function without a docblock. */
 static const char *const RULE_UNDOC = "docs.undocumented-symbol";
 
-/** Reads the public function name a code line declares, or returns an empty span. */
-static GdSpan gd_declared_name(GdSpan line, const char *prefix) {
+/** Where the scan of a header stands: its open brackets and the statement being read. */
+typedef struct GdScope {
+    int braces;
+    int parens;
+    size_t start;
+    bool assigned;
+} GdScope;
+
+/** Reads the public function name declared at pos, or returns an empty span. */
+static GdSpan gd_declared_name(GdSpan code, size_t pos, const char *prefix) {
     size_t plen = strlen(prefix);
-    for (size_t i = 0; i + plen <= line.len; i++) {
-        bool starts =
-            (i == 0 || !gd_is_word(line.ptr[i - 1])) && memcmp(line.ptr + i, prefix, plen) == 0;
-        if (!starts) {
-            continue;
-        }
-        size_t end = i + plen;
-        while (end < line.len && gd_is_word(line.ptr[end])) {
-            end++;
-        }
-        size_t at = end;
-        while (at < line.len && gd_is_space(line.ptr[at])) {
-            at++;
-        }
-        if (at < line.len && line.ptr[at] == '(') {
-            return (GdSpan){.ptr = line.ptr + i, .len = end - i};
-        }
-        i = end;
+    GdSpan none = {.ptr = code.ptr, .len = 0};
+    if (pos + plen > code.len || (pos > 0 && gd_is_word(code.ptr[pos - 1])) ||
+        memcmp(code.ptr + pos, prefix, plen) != 0) {
+        return none;
     }
-    return (GdSpan){.ptr = line.ptr, .len = 0};
+    size_t end = pos + plen;
+    while (end < code.len && gd_is_word(code.ptr[end])) {
+        end++;
+    }
+    size_t at = end;
+    while (at < code.len && gd_is_space(code.ptr[at])) {
+        at++;
+    }
+    if (at >= code.len || code.ptr[at] != '(') {
+        return none;
+    }
+    return (GdSpan){.ptr = code.ptr + pos, .len = end - pos};
+}
+
+/** True when the words before a brace open a linkage block or a namespace, both at file scope. */
+static bool gd_opens_scope(GdSpan head) {
+    head = gd_span_trim(head);
+    bool linkage = gd_span_starts(head, "extern") && head.ptr[head.len - 1] == '"';
+    return linkage || gd_find_word(head, "namespace") < head.len;
+}
+
+/** Counts the brace at pos, where a linkage block or a namespace adds no depth. */
+static void gd_scope_brace(GdScope *scope, const char *code, size_t pos) {
+    if (code[pos] == '{') {
+        GdSpan head = {.ptr = code + scope->start, .len = pos - scope->start};
+        scope->braces += scope->braces == 0 && gd_opens_scope(head) ? 0 : 1;
+    } else if (code[pos] == '}' && scope->braces > 0) {
+        scope->braces--;
+    }
+}
+
+/** Moves the scan over the character at pos. */
+static void gd_scope_step(GdScope *scope, const char *code, size_t pos) {
+    char ch = code[pos];
+    if (ch == '(') {
+        scope->parens++;
+    } else if (ch == ')' && scope->parens > 0) {
+        scope->parens--;
+    }
+    if (scope->parens > 0) {
+        return;
+    }
+    scope->assigned = scope->assigned || ch == '=';
+    gd_scope_brace(scope, code, pos);
+    if (ch == '{' || ch == '}' || ch == ';') {
+        scope->start = pos + 1;
+        scope->assigned = false;
+    }
+}
+
+/** True when a name at pos would be declared by a statement at file scope. */
+static bool gd_declares_at(const GdScope *scope, const char *code, size_t pos) {
+    if (scope->braces > 0 || scope->parens > 0 || scope->assigned) {
+        return false;
+    }
+    GdSpan head = {.ptr = code + scope->start, .len = pos - scope->start};
+    return !gd_span_starts(gd_span_trim(head), "typedef");
+}
+
+/** Returns the header text with everything that declares no function blanked. */
+static char *gd_declaration_view(const GdFile *file) {
+    char *code = gd_code_mask(file->text, file->len);
+    gd_blank_preprocessor(code, file->len);
+    gd_blank_attributes(code, code, file->len);
+    return code;
 }
 
 /** True when a symbol list holds a symbol with this exact name. */
@@ -53,20 +111,19 @@ static bool gd_has_symbol(const GdVec *syms, GdSpan name) {
 /** Checks that every exported function prototype of a header has a docblock. */
 static void gd_check_prototypes(const GdFile *file, const GdVec *syms, const char *prefix,
                                 GdVec *out) {
-    char *code = gd_strip_comments(file->text, file->len);
-    size_t pos = 0;
-    GdSpan line;
-    int number = 0;
-    while (gd_next_line(code, file->len, &pos, &line)) {
-        number++;
-        bool skipped = line.len == 0 || strchr(" \t#", line.ptr[0]) != nullptr ||
-                       gd_span_starts(line, "typedef");
-        GdSpan name = skipped ? line : gd_declared_name(line, prefix);
-        if (!skipped && name.len > 0 && !gd_has_symbol(syms, name)) {
-            gd_report(out, (GdSite){.rule = RULE_UNDOC, .path = file->path, .line = number},
+    char *code = gd_declaration_view(file);
+    GdSpan text = {.ptr = code, .len = file->len};
+    GdScope scope = {.braces = 0, .parens = 0, .start = 0, .assigned = false};
+    int line = 1;
+    for (size_t i = 0; i < file->len; i++) {
+        GdSpan name = gd_declared_name(text, i, prefix);
+        if (name.len > 0 && gd_declares_at(&scope, code, i) && !gd_has_symbol(syms, name)) {
+            gd_report(out, (GdSite){.rule = RULE_UNDOC, .path = file->path, .line = line},
                       "Public function \"%.*s\" lacks a docblock with @behavior", (int)name.len,
                       name.ptr);
         }
+        gd_scope_step(&scope, code, i);
+        line += file->text[i] == '\n' ? 1 : 0;
     }
     free(code);
 }

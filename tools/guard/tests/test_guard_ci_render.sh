@@ -20,10 +20,19 @@ if sh "$work/ci/render" --check 2> "$work/err"; then
   echo "test_guard_ci_render: --check passed" >&2
   exit 1
 fi
+# Read and match with builtins, so that the checks add no process to the time budget.
+err=
+while IFS= read -r line; do
+  err="$err$line
+"
+done < "$work/err"
 for want in 'does not install git' 'stray.yml is not named'; do
-  grep -qF "$want" "$work/err" || {
-    echo "test_guard_ci_render: missing refusal: $want" >&2
-    cat "$work/err" >&2
-    exit 1
-  }
+  case $err in
+    *"$want"*) ;;
+    *)
+      echo "test_guard_ci_render: missing refusal: $want" >&2
+      printf '%s' "$err" >&2
+      exit 1
+      ;;
+  esac
 done

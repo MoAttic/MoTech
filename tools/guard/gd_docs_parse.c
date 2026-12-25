@@ -176,6 +176,80 @@ static size_t gd_blanks(GdSpan text, size_t pos) {
     return pos;
 }
 
+char *gd_code_mask(const char *text, size_t len) {
+    char *mask = gd_strip_comments(text, len);
+    gd_blank_literals(mask, len);
+    return mask;
+}
+
+/** Words of an attribute that takes its arguments in parentheses. */
+static const char *const GD_ATTRIBUTE_WORDS[] = {"__attribute__", "__declspec", "alignas",
+                                                 "_Alignas"};
+
+/** Returns the position after the bracket group that opens at open, or open when it never closes.
+ */
+static size_t gd_group_end(const char *mask, size_t len, size_t open) {
+    char left = mask[open];
+    char right = left == '(' ? ')' : ']';
+    int depth = 0;
+    for (size_t i = open; i < len; i++) {
+        depth += mask[i] == left ? 1 : 0;
+        depth -= mask[i] == right ? 1 : 0;
+        if (depth == 0) {
+            return i + 1;
+        }
+    }
+    return open;
+}
+
+/** Returns the position after the attribute that starts at pos, or pos when none does. */
+static size_t gd_attribute_end(const char *mask, size_t len, size_t pos) {
+    if (mask[pos] == '[' && pos + 1 < len && mask[pos + 1] == '[') {
+        return gd_group_end(mask, len, pos);
+    }
+    if (!gd_is_word(mask[pos]) || (pos > 0 && gd_is_word(mask[pos - 1]))) {
+        return pos;
+    }
+    GdSpan rest = {.ptr = mask, .len = len};
+    GdSpan word = gd_ident_at(rest, pos);
+    size_t open = gd_blanks(rest, pos + word.len);
+    for (size_t i = 0; i < sizeof GD_ATTRIBUTE_WORDS / sizeof GD_ATTRIBUTE_WORDS[0]; i++) {
+        if (open < len && mask[open] == '(' && gd_span_is(word, GD_ATTRIBUTE_WORDS[i])) {
+            size_t close = gd_group_end(mask, len, open);
+            return close == open ? pos : close;
+        }
+    }
+    return pos;
+}
+
+void gd_blank_attributes(char *out, const char *mask, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        size_t end = gd_attribute_end(mask, len, i);
+        if (end == i) {
+            i++;
+            continue;
+        }
+        size_t start = i;
+        while (start > 0 && gd_is_space(out[start - 1])) {
+            start--;
+        }
+        memset(out + start, ' ', end - start);
+        i = end;
+    }
+}
+
+/** Returns a copy of the file text in which no declaration carries an attribute. */
+static char *gd_bare_text(const GdFile *file) {
+    char *mask = gd_code_mask(file->text, file->len);
+    char *bare = gd_xalloc(file->len + 1);
+    memcpy(bare, file->text, file->len);
+    bare[file->len] = '\0';
+    gd_blank_attributes(bare, mask, file->len);
+    free(mask);
+    return bare;
+}
+
 /** Reads a function pointer typedef name written as an open paren, a star and the name. */
 static bool gd_pointer_typedef(GdSpan decl, GdSpan *name) {
     for (size_t i = 0; i < decl.len; i++) {
@@ -280,6 +354,7 @@ static void gd_symbol_store(GdBlock *blk, GdSpan name, GdSymKind kind, int line,
 
 void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms) {
     GdLines lines = gd_lines_build(file->text, file->len);
+    char *bare = gd_bare_text(file);
     size_t pos = 0;
     GdComment comment;
     while (gd_next_comment(file->text, file->len, &pos, &comment)) {
@@ -294,7 +369,7 @@ void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms) {
             gd_buf_copy(module_desc, &blk.module);
         } else {
             GdBuf decl = {.data = nullptr, .len = 0, .cap = 0};
-            gd_decl_after(file->text, file->len, comment.end, &decl);
+            gd_decl_after(bare, file->len, comment.end, &decl);
             GdSpan name;
             GdSymKind kind;
             if (decl.len > 0 &&
@@ -305,6 +380,7 @@ void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms) {
         }
         gd_block_free(&blk);
     }
+    free(bare);
     gd_lines_free(&lines);
 }
 

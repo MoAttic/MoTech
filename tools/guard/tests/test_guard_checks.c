@@ -366,10 +366,29 @@ static void test_colocated_rejects(void) {
     check_colocated((Src){"other/a.c", ""}, (Src){"lib/readme.txt", ""}, "test.colocated-empty", 1);
 }
 
+static void test_colocated_cpp_extensions(void) {
+    const char *cfg = "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
+                      "clean_dirs = src\ncolocated_dirs = lib\n";
+    const char *const pairs[][3] = {{"lib/a.cc", "lib/a_test.cc", "#include \"a.cc\"\n"},
+                                    {"lib/a.cxx", "lib/a_test.cxx", "#include \"a.cxx\"\n"},
+                                    {"lib/a.cc", "lib/a_test.cc", "#include \"a.h\"\n"}};
+    for (size_t i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+        GdTree tree = gd_tree_make();
+        fx_add(&tree, "base.txt", "");
+        fx_add(&tree, pairs[i][0], "int x;\n");
+        fx_add(&tree, pairs[i][1], pairs[i][2]);
+        GdVec found = fx_run(cfg, &tree);
+        CHECK_EQ(fx_count_prefix(&found, "test."), 0);
+        gd_vec_free(&found);
+        gd_tree_free(&tree);
+    }
+}
+
 int main(void) {
     test_begin();
     test_colocated_accepts_a_pair();
     test_colocated_rejects();
+    test_colocated_cpp_extensions();
     test_timing_rejects_bare_numbers();
     test_timing_reads_whole_statements();
     test_timing_accepts_lookalikes();

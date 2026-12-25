@@ -35,6 +35,15 @@ typedef struct GdModDoc {
 /** Reads the module description and every documented symbol of one file. */
 void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms);
 
+/** Returns a copy of the text with comments and the inside of literals blanked, offsets kept. */
+char *gd_code_mask(const char *text, size_t len);
+
+/**
+ * Blanks in out every attribute with brackets or parentheses that the mask shows, along with the
+ * white space before it, so that a declaration reads as if it had none. Offsets are kept.
+ */
+void gd_blank_attributes(char *out, const char *mask, size_t len);
+
 /** Frees the buffers of one documented symbol. */
 void gd_docsym_free(GdDocSym *sym);
 
