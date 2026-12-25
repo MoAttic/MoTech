@@ -19,4 +19,9 @@
           CC: clang-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - name: clang-tidy with warnings as errors
-        run: find src tests tools -name '*.c' ! -name '*_win32.c' | sort | xargs clang-tidy-23 -p build --quiet
+        run: |
+          set -eu
+          files=$(mktemp)
+          find src tests tools -name '*.c' ! -name '*_win32.c' > "$files"
+          test -s "$files"
+          sort "$files" | xargs clang-tidy-23 -p build --quiet

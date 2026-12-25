@@ -15,4 +15,10 @@
       - name: Install clang-format
         run: apt-get install -y --no-install-recommends clang-format-23
       - name: clang-format --dry-run --Werror
-        run: find include src tests tools plugins -path '*/vendor' -prune -o '(' -name '*.c' -o -name '*.cpp' -o -name '*.h' ')' -print | sort | xargs clang-format-23 --dry-run --Werror
+        # The list goes to a file first: a pipe would drop the status of find.
+        run: |
+          set -eu
+          files=$(mktemp)
+          find include src tests tools plugins -path '*/vendor' -prune -o '(' -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hh' -o -name '*.hpp' ')' -print > "$files"
+          test -s "$files"
+          sort "$files" | xargs clang-format-23 --dry-run --Werror

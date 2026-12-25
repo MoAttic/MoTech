@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@59ead2ea3722  assembly ci/Assembly@d1b764aedea0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@5a0fe26a2dde Guardrails@032759dc7f7b ClangSanitize@21d58f0905f4 ClangTidy@92b7e752af5d GccBuild@e828dd736f26 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Plugins@34ff3995a7b3 ClangFormat@0254c538dd84
-# ci-blocks: body sha256 fdb7b2180268  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@d1b764aedea0
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@032759dc7f7b ClangSanitize@21d58f0905f4 ClangTidy@9f18ba2e980d GccBuild@e828dd736f26 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Plugins@34ff3995a7b3 ClangFormat@3de3dbac489d
+# ci-blocks: body sha256 f1c7fca384b5  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -30,7 +30,12 @@ jobs:
         run: |
           set -eu
           status=0
-          for file in $(git ls-files '.github/workflows/*.yml'); do
+          files=$(git ls-files '.github/workflows/*.yml')
+          if [ -z "$files" ]; then
+            echo "no tracked workflow under .github/workflows" >&2
+            exit 1
+          fi
+          for file in $files; do
             want=$(sed -n '3p' "$file" | sed -n 's/^# ci-blocks: body sha256 \([0-9a-f]\{12\}\)  edit ci\/Assembly or the block, never this file$/\1/p')
             got=$(tail -n +4 "$file" | sha256sum | cut -c1-12)
             if [ -z "$want" ]; then
@@ -111,7 +116,12 @@ jobs:
           CC: clang-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - name: clang-tidy with warnings as errors
-        run: find src tests tools -name '*.c' ! -name '*_win32.c' | sort | xargs clang-tidy-23 -p build --quiet
+        run: |
+          set -eu
+          files=$(mktemp)
+          find src tests tools -name '*.c' ! -name '*_win32.c' > "$files"
+          test -s "$files"
+          sort "$files" | xargs clang-tidy-23 -p build --quiet
   gcc:
     name: GCC 14 C23
     runs-on: ubuntu-latest
@@ -291,4 +301,10 @@ jobs:
       - name: Install clang-format
         run: apt-get install -y --no-install-recommends clang-format-23
       - name: clang-format --dry-run --Werror
-        run: find include src tests tools plugins -path '*/vendor' -prune -o '(' -name '*.c' -o -name '*.cpp' -o -name '*.h' ')' -print | sort | xargs clang-format-23 --dry-run --Werror
+        # The list goes to a file first: a pipe would drop the status of find.
+        run: |
+          set -eu
+          files=$(mktemp)
+          find include src tests tools plugins -path '*/vendor' -prune -o '(' -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hh' -o -name '*.hpp' ')' -print > "$files"
+          test -s "$files"
+          sort "$files" | xargs clang-format-23 --dry-run --Werror

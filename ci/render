@@ -10,6 +10,8 @@
 
 set -eu
 
+# A set CDPATH would take the relative cd into another tree.
+unset CDPATH
 cd "$(dirname "$0")/.."
 
 fail() {
@@ -34,7 +36,8 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
 hash12() {
-  sha256sum "$1" | cut -c1-12
+  sum=$(sha256sum "$1") || fail "sha256sum failed on $1"
+  printf '%.12s\n' "$sum"
 }
 
 # Reads ci/Assembly and prints one plan line per statement: R repo, F path, B block, I name TAB value.
@@ -210,16 +213,21 @@ function command(line,   n, i, word, installing) {
       if (word[i] ~ /^[;&|]/) break
       if (!installing) {
         if (word[i] == "update") break
-        if (word[i] != "install") { bad(FILENAME " line " FNR ": apt command " word[i] " is not update or install"); break }
+        if (word[i] != "install") { bad(current " line " at ": apt command " word[i] " is not update or install"); break }
         installing = 1
         continue
       }
-      if (word[i] !~ /^[a-z0-9][a-z0-9+.-]+$/) { bad(FILENAME " line " FNR ": " word[i] " is not a plain package name"); break }
-      if ((FILENAME, word[i]) in installed) bad(FILENAME " installs " word[i] " twice")
-      installed[FILENAME, word[i]] = 1
-      installs[FILENAME] = 1
+      if (word[i] !~ /^[a-z0-9][a-z0-9+.-]+$/) { bad(current " line " at ": " word[i] " is not a plain package name"); break }
+      if ((current, word[i]) in installed) bad(current " installs " word[i] " twice")
+      installed[current, word[i]] = 1
+      installs[current] = 1
     }
   }
+}
+# Ends the command collected so far. It belongs to the file in current, also after awk moved on.
+function flush() {
+  command(joined)
+  joined = ""
 }
 FILENAME == "ci/requirements.txt" {
   if ($0 ~ /\r/) { badline("CR line ending"); next }
@@ -252,7 +260,8 @@ FILENAME == "ci/requirements.txt" {
   } else badline("unknown kind " $2)
   next
 }
-FNR == 1 { files[++nfiles] = FILENAME; indoc = 1; joined = "" }
+FNR == 1 { flush(); current = FILENAME; files[++nfiles] = FILENAME; indoc = 1; folded = 0 }
+{ at = FNR }
 indoc && /^#/ {
   if ($0 ~ /^# requires:/) {
     if (FILENAME in requires) bad(FILENAME " has two requires lines")
@@ -263,19 +272,33 @@ indoc && /^#/ {
 # A comment line installs nothing and repeats no pin, and it ends a continued command.
 /^[ \t]*#/ {
   indoc = 0
-  command(joined)
-  joined = ""
+  flush()
   next
 }
 {
   indoc = 0
   text = text $0 "\n"
+  # A folded scalar, run: >, is one command up to a blank line or the end of its indentation.
+  if (folded) {
+    match($0, /^ */)
+    if (NF && RLENGTH >= folded) {
+      joined = joined " " $0
+      next
+    }
+    flush()
+    if (NF) folded = 0
+    else next
+  }
+  if (match($0, /run:[ \t]*>[0-9+-]*[ \t]*$/)) {
+    folded = RSTART
+    next
+  }
   joined = joined $0
   if (sub(/\\$/, " ", joined)) next
-  command(joined)
-  joined = ""
+  flush()
 }
 END {
+  flush()
   for (i = 1; i <= count; i++) {
     if (packages[i] !~ /@/) continue
     if (!("toolchain llvm" in pinned)) { bad("ci/requirements.txt has no llvm toolchain pin"); break }
@@ -392,7 +415,8 @@ done < "$work/names"
 
 for dir in .github/workflows; do
   [ -d "$dir" ] || continue
-  find "$dir" ! -type d | sort > "$work/found"
+  find "$dir" ! -type d > "$work/listed" || fail "cannot list $dir"
+  sort "$work/listed" > "$work/found"
   while IFS= read -r path; do
     path=${path#./}
     grep -qxF "$path" "$work/names" || { echo "ci/render: $path is not named by ci/Assembly" >&2; bad=1; }

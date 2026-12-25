@@ -7,6 +7,13 @@
 # its own tracked config and nothing on a command line.
 function(motech_enable_guardrails)
   cmake_parse_arguments(GUARD "" "CONFIG" "" ${ARGN})
+  if(GUARD_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "motech_enable_guardrails: unknown arguments ${GUARD_UNPARSED_ARGUMENTS}")
+  endif()
+  # Without enable_testing() add_test registers nothing and says nothing.
+  if(NOT CMAKE_TESTING_ENABLED)
+    message(FATAL_ERROR "motech_enable_guardrails: call enable_testing() first")
+  endif()
   if(NOT GUARD_CONFIG)
     message(FATAL_ERROR "motech_enable_guardrails needs CONFIG <guard config file>")
   endif()
