@@ -133,8 +133,9 @@ int motech_body_validate(const MoTechBodyDesc *desc) {
         !size_ok(desc)) {
         return MOTECH_ERR_INVALID;
     }
-    bool place = finite3(desc->position) && unit4(desc->rotation) && finite3(desc->velocity) &&
-                 finite3(desc->spin);
+    /* the unused axes of a size are checked too, so no plugin or state hash ever sees a NaN */
+    bool place = finite3(desc->size) && finite3(desc->position) && unit4(desc->rotation) &&
+                 finite3(desc->velocity) && finite3(desc->spin);
     bool mass = desc->motion == MOTECH_MOTION_FREE ? positive(desc->mass) : desc->mass == 0.0f;
     return place && mass && surface_ok(desc) && desc->fast <= 1 ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
@@ -296,6 +297,9 @@ int motech_ragdoll_enter(const MoTechRagdollEntry *entry, MoTechRagdollJoint *jo
 int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
                                const MoTechRay *ray, float magnitude, MoTechRayHit *hit) {
     if (!api || !api->raycast || !api->body_impulse || !world || !ray || !isfinite(magnitude)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!finite3(ray->origin) || !positive(ray->max_distance)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechRay unit = *ray;

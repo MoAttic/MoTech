@@ -22,6 +22,11 @@ constexpr unsigned WAV_TAG_PCM = 1;
 constexpr unsigned WAV_BITS_16 = 16;
 static const char kEditionKey[] = "edition";
 
+/** Tells whether the rule kind is one of the declared families. */
+static bool rule_kind_known(MoTechRuleKind kind) {
+    return (unsigned)kind <= (unsigned)MOTECH_RULE_FONT_GRID;
+}
+
 /** Judges the size bounds of a rule: the minimum scale and the maximum dimension. */
 static MoTechRuleVerdict check_bounds(const MoTechAssetRule *r, uint32_t w, uint32_t h) {
     uint64_t scale = r->min_scale ? r->min_scale : 1;
@@ -98,7 +103,8 @@ MoTechRuleVerdict motech_asset_rule_check(const MoTechAssetRule *rule, uint32_t 
     if (rule->kind == MOTECH_RULE_NONE) {
         return MOTECH_VERDICT_OK;
     }
-    if (rule->design_w == 0 || rule->design_h == 0 || w == 0 || h == 0) {
+    if (!rule_kind_known(rule->kind) || rule->design_w == 0 || rule->design_h == 0 || w == 0 ||
+        h == 0) {
         return MOTECH_VERDICT_INVALID_RULE;
     }
     return run_stages(rule, w, h);
@@ -160,7 +166,7 @@ static bool rule_declared(const MoTechAssetRule *r) {
     if (r->kind == MOTECH_RULE_NONE) {
         return true;
     }
-    if (r->design_w == 0 || r->design_h == 0 || !cap_reachable(r)) {
+    if (!rule_kind_known(r->kind) || r->design_w == 0 || r->design_h == 0 || !cap_reachable(r)) {
         return false;
     }
     if (r->kind != MOTECH_RULE_FONT_GRID) {
@@ -169,10 +175,25 @@ static bool rule_declared(const MoTechAssetRule *r) {
     return r->cols != 0 && r->rows != 0 && r->design_w % r->cols == 0 && r->design_h % r->rows == 0;
 }
 
+/** Tells whether an asset of the kind can have the format at all. */
+static bool format_fits(MoTechAssetKind kind, MoTechAssetFormat format) {
+    switch (format) {
+    case MOTECH_FORMAT_ANY:
+        return true;
+    case MOTECH_FORMAT_PNG_RGBA8:
+    case MOTECH_FORMAT_PNG_INDEXED:
+        return kind == MOTECH_ASSET_IMAGE;
+    case MOTECH_FORMAT_WAV_PCM16:
+        return kind == MOTECH_ASSET_SOUND;
+    }
+    return false;
+}
+
 /** Tells whether an expectation names a canonical path of the stated kind with a sound rule. */
 static bool expect_declared(const MoTechAssetExpect *e) {
     return e->path != nullptr && motech_pack_validate_path(e->path) == MOTECH_OK &&
-           motech_pack_classify(e->path) == e->kind && rule_declared(&e->rule);
+           motech_pack_classify(e->path) == e->kind && format_fits(e->kind, e->format) &&
+           rule_declared(&e->rule);
 }
 
 /** Tells whether every expectation of a table is declared. */
@@ -188,9 +209,11 @@ static bool table_declared(const MoTechAssetExpect *table, size_t count) {
     return true;
 }
 
-/** Tells whether an edition has an id and two sound tables. */
+/** Tells whether an edition has an id, a readable manifest path if any and two sound tables. */
 static bool edition_declared(const MoTechEditionCatalog *ed) {
-    return ed->edition_id != nullptr && ed->edition_id[0] != 0 &&
+    bool manifest =
+        ed->manifest_path == nullptr || motech_pack_validate_path(ed->manifest_path) == MOTECH_OK;
+    return ed->edition_id != nullptr && ed->edition_id[0] != 0 && manifest &&
            table_declared(ed->common, ed->common_count) &&
            table_declared(ed->extras, ed->extras_count);
 }

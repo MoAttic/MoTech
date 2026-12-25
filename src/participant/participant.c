@@ -132,6 +132,13 @@ static void apply_swaps(MoTechParticipants *participants, uint64_t tick) {
     }
 }
 
+/** Passes a command through its canonical bytes, so a fill refuses exactly what a reader does. */
+static int admit(const MoTechMoveCmd *cmd, MoTechMoveCmd *out) {
+    uint8_t bytes[MOTECH_MOVE_CMD_BYTES];
+    motech_move_cmd_write(cmd, bytes);
+    return motech_move_cmd_read(bytes, sizeof(bytes), out);
+}
+
 /** Asks one controller for its command, repeating the last one when it has none. */
 static int fill_one(Entry *entry, uint64_t tick, MoTechMoveCmd *out, bool *repeated) {
     MoTechMoveCmd cmd = {0};
@@ -144,9 +151,12 @@ static int fill_one(Entry *entry, uint64_t tick, MoTechMoveCmd *out, bool *repea
     }
     cmd.tick = (uint32_t)tick;
     cmd.seat = 0;
-    entry->last = cmd;
+    rc = admit(&cmd, out);
+    if (rc != MOTECH_OK) {
+        return rc; /* a refused command never becomes the one a later tick repeats */
+    }
+    entry->last = *out;
     entry->have_last = true;
-    *out = cmd;
     return MOTECH_OK;
 }
 

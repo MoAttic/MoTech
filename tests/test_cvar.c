@@ -229,8 +229,47 @@ static void test_extreme_numbers(void) {
     motech_cvar_registry_destroy(reg);
 }
 
+/* Sets the same cvar once more from inside its own notification. */
+static void set_again(void *user, const MoTechCvar *cv, const char *old_value) {
+    Watch *w = (Watch *)user;
+    w->calls++;
+    if (w->chain != nullptr) {
+        const char *next = w->chain;
+        w->chain = nullptr;
+        CHECK_EQ(motech_cvar_set(w->reg, cv->name, next), MOTECH_OK);
+        CHECK_STR(old_value, "37"); /* the outer old value outlives the inner change */
+    }
+}
+
+/* Values that alias the registry's own strings, and a change from inside its own change. */
+static void test_aliases_and_reentry(void) {
+    MoTechCvarRegistry *reg = motech_cvar_registry_create();
+    const MoTechCvar *cv = motech_cvar_register(reg, "r_rate", "37", 0);
+    CHECK(cv != nullptr);
+    if (!cv) {
+        return;
+    }
+    Watch watch = {.reg = reg, .chain = "0x1p200"};
+    CHECK_EQ(motech_cvar_observe(reg, "r_rate", set_again, &watch), MOTECH_OK);
+    CHECK_EQ(motech_cvar_set(reg, "r_rate", "984"), MOTECH_OK);
+    CHECK_EQ(watch.calls, 2);
+    CHECK_STR(cv->string, "0x1p200");
+    CHECK_EQ(cv->value, FLT_MAX);
+
+    CHECK_EQ(motech_cvar_set(reg, "r_rate", cv->string), MOTECH_OK);
+    CHECK_EQ(watch.calls, 2);
+    CHECK_EQ(motech_cvar_set(reg, "r_rate", cv->reset), MOTECH_OK);
+    CHECK_STR(cv->string, "37");
+    CHECK(motech_cvar_register(reg, "r_rate", cv->reset, 0) == cv);
+    CHECK_STR(cv->reset, "37");
+    CHECK(motech_cvar_register(reg, "r_rate", cv->string, 0) == cv);
+    CHECK_STR(cv->reset, "37");
+    motech_cvar_registry_destroy(reg);
+}
+
 int main(void) {
     test_begin();
+    test_aliases_and_reentry();
     test_extreme_numbers();
     test_validator();
     test_numbers_stay_finite();

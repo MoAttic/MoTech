@@ -159,6 +159,37 @@ static void test_decl_validation(void) {
     CHECK_EQ(motech_modpack_decl_validate(&g, false), MOTECH_ERR_CONTRACT);
 }
 
+/* Kinds and formats past their range, and a manifest path that no pack can hold. */
+static void test_hostile_declarations(void) {
+    constexpr int past = 99;
+    MoTechAssetExpect expect = kCommon[1];
+    MoTechEditionCatalog ed = {"us", "x", nullptr, &expect, 1, nullptr, 0};
+    MoTechModpackDecl decl = {0, nullptr, 0, &ed, 1, nullptr};
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_OK);
+
+    /* copied in as bytes, the way a hostile table would hold it */
+    memcpy(&expect.rule.kind, &past, sizeof(expect.rule.kind));
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_asset_rule_check(&expect.rule, SKIN_W, SKIN_H), MOTECH_VERDICT_INVALID_RULE);
+
+    expect = kCommon[1];
+    memcpy(&expect.format, &past, sizeof(expect.format));
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_ERR_CONTRACT);
+    expect.format = MOTECH_FORMAT_WAV_PCM16; /* a sound format on an image */
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_ERR_CONTRACT);
+    expect = kCommon[3];
+    expect.format = MOTECH_FORMAT_PNG_INDEXED; /* an image format on a sound */
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_ERR_CONTRACT);
+
+    expect = kCommon[1];
+    ed.manifest_path = "../pack_manifest.json";
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_ERR_CONTRACT);
+    ed.manifest_path = "";
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_ERR_CONTRACT);
+    ed.manifest_path = kManifest;
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_OK);
+}
+
 static void test_clean_pack_passes(void) {
     MemFs fs;
     memfs_init(&fs);
@@ -403,6 +434,7 @@ int main(void) {
     test_rule_accepts_every_scale();
     test_rule_scale_and_grid();
     test_decl_validation();
+    test_hostile_declarations();
     test_clean_pack_passes();
     test_missing_and_corrupt_base_block_continue();
     test_wrong_format_and_digest();

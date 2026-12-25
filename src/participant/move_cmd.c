@@ -126,7 +126,8 @@ uint64_t motech_tick_expand(uint64_t reference, uint32_t wire) {
 
 int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
                           uint64_t newest_tick, MoTechTickTime *out) {
-    if (!cmd || !view || !out || (cmd->flags & MOTECH_MOVE_SHOT) == 0 ||
+    /* SHOT is the only known bit, so equality also refuses a command with an unknown one */
+    if (!cmd || !view || !out || cmd->flags != MOTECH_MOVE_SHOT ||
         view->fraction >= MOTECH_TICK_FRACTIONS) {
         return MOTECH_ERR_INVALID;
     }

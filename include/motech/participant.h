@@ -103,9 +103,9 @@ void motech_move_cmd_repeat(const MoTechMoveCmd *last, uint64_t tick, MoTechMove
  * @behavior Takes the view time at the end of the sampling interval of `newest_tick`. It moves that
  * back by the ticks between the command and `newest_tick`, then by the part of the interval that
  * followed the shot.
- * @invariant Returns MOTECH_ERR_INVALID on a null argument, on a command without MOTECH_MOVE_SHOT,
- * on a view fraction at or above MOTECH_TICK_FRACTIONS and on a command newer than `newest_tick`.
- * The result is clamped at tick 0.
+ * @invariant Returns MOTECH_ERR_INVALID on a null argument, on a command without MOTECH_MOVE_SHOT
+ * or with an unknown flag bit, on a view fraction at or above MOTECH_TICK_FRACTIONS and on a
+ * command newer than `newest_tick`. The result is clamped at tick 0.
  */
 [[nodiscard]] int motech_shot_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
                                         uint64_t newest_tick, MoTechTickTime *out);
@@ -219,8 +219,10 @@ motech_participants_find(const MoTechParticipants *participants, MoTechParticipa
  * order. It writes cmds[id] with the tick set and the seat cleared. A controller without a command
  * gives the repeat of the last one and sets its bit in `repeated`.
  * @invariant `cmds` holds MOTECH_PARTICIPANT_MAX entries and an entry of a free id is zeroed. Ticks
- * must rise from call to call, or the call returns MOTECH_ERR_INVALID and runs no controller. Any
- * other controller failure is returned as is.
+ * must rise from call to call, or the call returns MOTECH_ERR_INVALID and runs no controller. A
+ * command with an unknown flag bit, or with a shot_fraction without MOTECH_MOVE_SHOT, returns
+ * MOTECH_ERR_FORMAT. It is not written to `cmds` and is never repeated. Any other controller
+ * failure is returned as is.
  */
 [[nodiscard]] int motech_participants_fill(MoTechParticipants *participants, uint64_t tick,
                                            MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX],

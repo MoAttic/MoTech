@@ -227,6 +227,44 @@ static void test_fill_and_swap(void) {
     motech_participants_destroy(set);
 }
 
+/* A fill refuses what a reader refuses, and never repeats a refused command. */
+static void test_fill_refuses_bad_flags(void) {
+    constexpr uint8_t stray = 0x80u;
+    static const struct {
+        uint8_t flags;
+        uint8_t shot_fraction;
+    } bad[] = {{MOTECH_MOVE_SHOT << 1, 0}, {MOTECH_MOVE_SHOT | stray, 1}, {UINT8_MAX, 0}, {0, 1}};
+    MoTechParticipants *set = motech_participants_create();
+    Source source = {.rc = MOTECH_OK, .next = sample()};
+    MoTechController bot = controller_of(&source, MOTECH_CONTROLLER_BOT_AI);
+    MoTechParticipant who = {.id = 2, .controller = MOTECH_CONTROLLER_BOT_AI};
+    CHECK_EQ(motech_participants_add(set, &who, &bot), MOTECH_OK);
+    MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX];
+    uint64_t repeated = 0;
+    uint64_t tick = 1;
+    CHECK_EQ(motech_participants_fill(set, tick, cmds, &repeated), MOTECH_OK);
+    const uint32_t good = cmds[who.id].buttons;
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        source.rc = MOTECH_OK;
+        source.next.buttons = ~good;
+        source.next.flags = bad[i].flags;
+        source.next.shot_fraction = bad[i].shot_fraction;
+        CHECK_EQ(motech_participants_fill(set, ++tick, cmds, &repeated), MOTECH_ERR_FORMAT);
+        CHECK_EQ(cmds[who.id].buttons, 0u);
+        CHECK_EQ(cmds[who.id].flags, 0);
+        source.rc = MOTECH_ERR_NOT_FOUND;
+        CHECK_EQ(motech_participants_fill(set, ++tick, cmds, &repeated), MOTECH_OK);
+        CHECK_EQ(cmds[who.id].buttons, good);
+    }
+    motech_participants_destroy(set);
+
+    MoTechMoveCmd cmd = sample();
+    cmd.flags = MOTECH_MOVE_SHOT | stray;
+    MoTechTickTime view = {.tick = cmd.tick};
+    MoTechTickTime out = {0};
+    CHECK_EQ(motech_shot_view_time(&cmd, &view, cmd.tick, &out), MOTECH_ERR_INVALID);
+}
+
 static void test_replay(void) {
     uint8_t bytes[2 * MOTECH_MOVE_CMD_BYTES];
     MoTechMoveCmd cmd = sample();
@@ -257,6 +295,7 @@ int main(void) {
     test_hostile_edges();
     test_add_refusals();
     test_fill_and_swap();
+    test_fill_refuses_bad_flags();
     test_replay();
     return test_finish();
 }

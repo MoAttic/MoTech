@@ -445,6 +445,43 @@ static void test_hostile_velocities(void) {
     }
 }
 
+/* A size that is not finite on an unused axis, and a ray that starts or reaches nowhere. */
+static void test_hostile_sizes_and_rays(void) {
+    MoTechBodyDesc b = sphere(0, 0, 5, 1, 2);
+    b.size.y = NAN;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID);
+    b.size.y = 0;
+    b.size.z = INFINITY;
+    CHECK_EQ(motech_body_validate(&b), MOTECH_ERR_INVALID);
+    b.size.z = 0;
+
+    const MoTechPhysicsApi *api = ref_physics_api();
+    MoTechPhysicsConfig c = config();
+    MoTechPhysicsWorld *w = nullptr;
+    CHECK_EQ(api->world_create(api->self, &c, &w), MOTECH_OK);
+    MoTechBodyId id = 0;
+    CHECK_EQ(api->body_create(w, &b, &id), MOTECH_OK);
+    const MoTechRay good = {{0, 0, 0}, {0, 0, 1}, 50, 1};
+    MoTechRayHit hit;
+    static const float reaches[] = {NAN, INFINITY, -INFINITY, -1.0f, 0.0f};
+    for (size_t i = 0; i < sizeof(reaches) / sizeof(reaches[0]); i++) {
+        MoTechRay ray = good;
+        ray.max_distance = reaches[i];
+        CHECK_EQ(motech_physics_hit_impulse(api, w, &ray, 8, &hit), MOTECH_ERR_INVALID);
+    }
+    static const float starts[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof(starts) / sizeof(starts[0]); i++) {
+        MoTechRay ray = good;
+        ray.origin.x = starts[i];
+        CHECK_EQ(motech_physics_hit_impulse(api, w, &ray, 8, &hit), MOTECH_ERR_INVALID);
+    }
+    MoTechBodyState st;
+    CHECK_EQ(api->body_state(w, id, &st), MOTECH_OK);
+    CHECK_EQ(st.velocity.z, 0.0f); /* a refused ray pushes nothing */
+    CHECK_EQ(motech_physics_hit_impulse(api, w, &good, 8, &hit), 1);
+    api->world_destroy(w);
+}
+
 int main(void) {
     test_begin();
     test_vec3();
@@ -460,5 +497,6 @@ int main(void) {
     test_weird_rates();
     test_weird_ray_lengths();
     test_hostile_velocities();
+    test_hostile_sizes_and_rays();
     return test_finish();
 }
