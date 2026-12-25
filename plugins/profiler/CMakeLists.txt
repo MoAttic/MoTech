@@ -37,8 +37,7 @@ if(NOT TARGET motech_contracts)
 endif()
 
 find_package(Threads REQUIRED)
-add_library(motech_profiler STATIC src/plugin.c src/writer.c src/metrics.c src/xray.c src/heap.c
-                                   src/heap_new.c)
+add_library(motech_profiler STATIC src/plugin.c src/writer.c src/metrics.c src/xray.c src/heap.c)
 target_include_directories(motech_profiler PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(motech_profiler PUBLIC motech_contracts PRIVATE Threads::Threads)
 target_compile_definitions(motech_profiler PRIVATE _GNU_SOURCE
@@ -47,22 +46,20 @@ target_compile_options(motech_profiler PRIVATE
   -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow -Wvla
   -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wwrite-strings -Wundef
   -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough)
-set_source_files_properties(src/heap_new.c PROPERTIES COMPILE_OPTIONS -fexceptions)
 # The wrappers call the allocator that they stand in for, so the compiler must not know its names.
 set_source_files_properties(src/heap.c PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
 if(MOTECH_PROFILER_XRAY)
-  # The handler must never be timed by itself.
-  target_compile_options(motech_profiler PRIVATE -fno-xray-instrument)
+  # The handler must never be timed by itself. A game may set other XRay options for every target,
+  # which then have no use here.
+  target_compile_options(motech_profiler PRIVATE -fno-xray-instrument
+                                                 -Wno-unused-command-line-argument)
   target_link_options(motech_profiler INTERFACE -fxray-instrument -fxray-modes=none)
 endif()
 
-# The program that links the plugin sends its allocator calls through the audit.
-foreach(symbol malloc calloc realloc free aligned_alloc posix_memalign
-               _Znwm _Znam _ZnwmRKSt9nothrow_t _ZnamRKSt9nothrow_t
-               _ZnwmSt11align_val_t _ZnamSt11align_val_t
-               _ZdlPv _ZdaPv _ZdlPvm _ZdaPvm _ZdlPvSt11align_val_t _ZdaPvSt11align_val_t
-               _ZdlPvmSt11align_val_t _ZdaPvmSt11align_val_t)
+# The program that links the plugin sends its allocator calls through the audit. The new and delete of
+# a C++ library that is linked statically end in the same calls.
+foreach(symbol malloc calloc realloc free aligned_alloc posix_memalign)
   target_link_options(motech_profiler INTERFACE "LINKER:--wrap=${symbol}")
 endforeach()
 

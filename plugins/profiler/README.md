@@ -36,7 +36,7 @@ Clang leaves small functions out. `-fxray-instruction-threshold` moves the bound
 
 ## Heap audit
 
-The linker sends each allocator call of the program to the audit, and the innermost zone gives the owner. A shared library keeps its own calls, so link the C++ library statically to see the memory of its containers. A block from before the run, or from a shared library, counts as a foreign free.
+The linker sends each allocator call of the program to the audit, and the innermost zone gives the owner. A shared library keeps its own calls, so a C++ game links the C++ library statically. Its `new` and `delete` then reach the audit too. A block from before the run, or from a shared library, counts as a foreign free.
 
 ## Build
 
