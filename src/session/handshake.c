@@ -235,8 +235,7 @@ static int join_start_tick(const MoTechSession *session, uint32_t slot, uint64_t
     }
     double hz = motech_tick_rate_hz(session->config.rules.tick_rate);
     double round_trip = ceil((double)stats.rtt_ms * hz / MS_PER_SECOND);
-    uint64_t ticks = (uint64_t)round_trip;
-    *out += ticks + JOIN_LEAD_TICKS;
+    *out += motech_session_whole_ticks(round_trip) + JOIN_LEAD_TICKS;
     return MOTECH_OK;
 }
 
@@ -348,6 +347,9 @@ static void take_welcome(MoTechSession *session, const uint8_t *at, const Welcom
     session->max_participants = welcome->max_participants;
     session->snapshot_ticks = welcome->snapshot_ticks;
     session->links[0].state = MOTECH_LINK_LOADING;
+    if (session->receiver != nullptr) {
+        motech_snapshot_anchor(session->receiver, welcome->start_tick);
+    }
     for (uint32_t i = 0; i < welcome->count; i++) {
         MoTechParticipant record;
         (void)get_record(&at, welcome->max_participants, &record);

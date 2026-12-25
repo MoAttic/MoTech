@@ -50,8 +50,37 @@ static void match_digest_reduces_the_rate(void) {
     CHECK(memcmp(first, second, sizeof(first)) != 0);
 }
 
+/* The extreme margins of the wire steer no harder than the limit. */
+static void steering_takes_extreme_margins(void) {
+    MoTechSteeredClock clock = {0};
+    (void)motech_steered_clock_at(&clock, 0.0);
+    motech_steered_clock_steer(&clock, INT32_MIN);
+    CHECK_NEAR(clock.rate, 1.02, 1e-9);
+    motech_steered_clock_steer(&clock, INT32_MAX);
+    CHECK_NEAR(clock.rate, 0.98, 1e-9);
+}
+
+/* Two spellings of 984 Hz and of 37 Hz agree, and the two rates never do. */
+static void match_digest_tells_rates_apart(void) {
+    MoTechMatchRules rules = {.tier = MOTECH_SIM_TIER_PREDICT};
+    uint8_t digest[4][MOTECH_SESSION_DIGEST_BYTES];
+    const MoTechTickRate rates[4] = {{984, MOTECH_NS_PER_SECOND},
+                                     {123, 125000000},
+                                     {37, MOTECH_NS_PER_SECOND},
+                                     {74, 2 * MOTECH_NS_PER_SECOND}};
+    for (int i = 0; i < 4; i++) {
+        rules.tick_rate = rates[i];
+        motech_match_digest(&rules, nullptr, digest[i]);
+    }
+    CHECK(memcmp(digest[0], digest[1], sizeof(digest[0])) == 0);
+    CHECK(memcmp(digest[2], digest[3], sizeof(digest[0])) == 0);
+    CHECK(memcmp(digest[0], digest[2], sizeof(digest[0])) != 0);
+}
+
 int main(void) {
     test_begin();
+    steering_takes_extreme_margins();
+    match_digest_tells_rates_apart();
     zeroed_clock_runs_at_base_rate();
     steering_is_limited();
     time_never_falls();

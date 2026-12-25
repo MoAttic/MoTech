@@ -198,8 +198,31 @@ static void test_store(void) {
     motech_command_store_destroy(store);
 }
 
+/* Forgetting drops the ticks from a point on and frees their places for new commands. */
+static void test_store_forget(void) {
+    MoTechCommandStore *store = motech_command_store_create();
+    CHECK(store != nullptr);
+    if (store == nullptr) {
+        return;
+    }
+    MoTechStoredCommand first = {.cmd = make_cmd(2)};
+    MoTechStoredCommand other = {.cmd = make_cmd(3)};
+    for (uint64_t tick = WRAP - 2; tick < WRAP + 2; tick++) {
+        CHECK_EQ(motech_command_store_put(store, 0, tick, &first), MOTECH_OK);
+    }
+    CHECK_EQ(motech_command_store_put(store, 1, WRAP, &first), MOTECH_OK);
+    motech_command_store_forget(store, 0, WRAP);
+    motech_command_store_forget(store, MOTECH_PARTICIPANT_MAX, 0);
+    CHECK(motech_command_store_find(store, 0, WRAP - 1) != nullptr);
+    CHECK(motech_command_store_find(store, 0, WRAP) == nullptr);
+    CHECK(motech_command_store_find(store, 1, WRAP) != nullptr);
+    CHECK_EQ(motech_command_store_put(store, 0, WRAP + 1, &other), MOTECH_OK);
+    motech_command_store_destroy(store);
+}
+
 int main(void) {
     test_begin();
+    test_store_forget();
     test_bundle_round_trip();
     test_bundle_lowers_count();
     test_bundle_refuses_input();

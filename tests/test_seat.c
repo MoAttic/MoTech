@@ -322,8 +322,38 @@ static void test_seat_independence(void) {
     CHECK_NEAR(motech_seat_rumble(&seats[3]), 0.0, EPS);
 }
 
+/* Broken and far out axis values still give a vector inside the unit circle. */
+static void test_hostile_axes(void) {
+    static const float values[] = {0.0f, 1.0f, -1.0f, 3e38f, -3e38f, INFINITY, -INFINITY, NAN};
+    constexpr unsigned count = sizeof(values) / sizeof(values[0]);
+    MoTechSeatTuning t = motech_seat_defaults();
+    for (int shape = MOTECH_SEAT_SHAPE_RADIAL; shape <= MOTECH_SEAT_SHAPE_AXIAL; shape++) {
+        t.shape = shape;
+        /* The axial shape judges each axis alone, so its corner reaches the square root of 2. */
+        const double most = shape == MOTECH_SEAT_SHAPE_RADIAL ? 1.0 : sqrt(2.0);
+        for (unsigned i = 0; i < count; i++) {
+            for (unsigned j = 0; j < count; j++) {
+                MoTechSeatVec v = motech_seat_look_shape(&t, values[i], values[j]);
+                CHECK(isfinite(v.x) && isfinite(v.y) && len(v) <= most + EPS);
+                MoTechSeatVec m = motech_seat_move(&t, values[i], values[j]);
+                CHECK(isfinite(m.x) && isfinite(m.y));
+            }
+        }
+    }
+    t.shape = MOTECH_SEAT_SHAPE_RADIAL;
+    MoTechSeatVec far = motech_seat_move(&t, 3e38f, -3e38f);
+    CHECK_NEAR(far.x, sqrt(0.5), EPS);
+    CHECK_NEAR(far.y, -sqrt(0.5), EPS);
+    MoTechSeatVec lost = motech_seat_move(&t, NAN, 1.0f);
+    CHECK_EQ(lost.x, 0.0f);
+    CHECK_NEAR(lost.y, 1.0, EPS);
+    CHECK(!motech_seat_trigger_down(&t, NAN, false));
+    CHECK(!motech_seat_trigger_down(&t, NAN, true));
+}
+
 int main(void) {
     test_begin();
+    test_hostile_axes();
     test_defaults_and_validate();
     test_radial_dead_zone();
     test_axial_dead_zone();

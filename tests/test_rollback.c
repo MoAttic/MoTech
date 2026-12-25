@@ -316,8 +316,135 @@ static void test_move_may_not_draw(void) {
     motech_rollback_destroy(ring);
 }
 
+static MoTechRollback *rate_ring(Toy *toy, uint64_t hz, uint32_t tier, uint32_t authority) {
+    motech_shared_random_start(&toy->shared, 1);
+    MoTechSimOps ops = toy_ops(toy);
+    MoTechRollbackConfig config = toy_config(&ops, tier, authority);
+    config.tick_rate = (MoTechTickRate){hz, MOTECH_NS_PER_SECOND};
+    uint64_t mask = authority == 0 ? 1 : 3;
+    MoTechRollback *ring = nullptr;
+    CHECK_EQ(motech_rollback_create(&config, &ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_reset(ring, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_set_participants(ring, mask, mask), MOTECH_OK);
+    return ring;
+}
+
+/* A correction fades over the same time at any rate, so over a different count of ticks. */
+static void test_correction_follows_tick_rate(uint64_t hz) {
+    Toy toy = {0};
+    MoTechRollback *ring = rate_ring(&toy, hz, MOTECH_SIM_TIER_PREDICT, 0);
+    MoTechCorrection correction = {0};
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    CHECK_EQ(reconcile(ring, 0, 4), 1);
+    double blend_s = (double)MOTECH_ROLLBACK_BLEND_USUAL_US / 1e6;
+    uint64_t fading = 0;
+    while (motech_rollback_correction(ring, 0, 0.0f, &correction) == MOTECH_OK) {
+        CHECK_NEAR(correction.weight, 1.0 - (double)fading / (double)hz / blend_s, 1e-5);
+        CHECK_EQ(motech_rollback_advance(ring), 1);
+        fading++;
+    }
+    CHECK_EQ(fading, (hz + 9) / 10); /* the ticks that start within 100 ms */
+    CHECK_EQ(motech_rollback_correction(ring, 0, 1.5f, &correction), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_rollback_correction(ring, 0, NAN, &correction), MOTECH_ERR_INVALID);
+    motech_rollback_destroy(ring);
+}
+
+/* Ticks cross the 32 bit wrap of a command while a late one still resimulates. */
+static void test_rollback_across_wire_wrap(uint64_t hz) {
+    constexpr uint64_t start = UINT32_MAX - 1ull;
+    Toy toy = {0};
+    MoTechRollback *ring = rate_ring(&toy, hz, MOTECH_SIM_TIER_ROLLBACK, 1);
+    CHECK_EQ(motech_rollback_reset(ring, start), MOTECH_OK);
+    for (uint64_t t = start; t < start + TOY_RESIM; t++) {
+        CHECK_EQ(store(ring, 0, t, 1), MOTECH_OK);
+        CHECK_EQ(motech_rollback_advance(ring), 1);
+    }
+    CHECK_EQ(motech_rollback_advance(ring), 0);
+    for (uint64_t t = start; t < start + TOY_RESIM; t++) {
+        CHECK_EQ(store(ring, 1, t, 2), MOTECH_OK);
+    }
+    CHECK_EQ(motech_rollback_advance(ring), 1);
+    uint64_t confirmed = 0;
+    CHECK_EQ(motech_rollback_confirmed_tick(ring, &confirmed), MOTECH_OK);
+    CHECK_EQ(confirmed, start + TOY_RESIM - 1);
+    CHECK_EQ(toy.pos[1], 2 * (TOY_RESIM + 1));
+    CHECK_EQ(store(ring, 1, start, 3), MOTECH_ERR_EXISTS);
+    CHECK_EQ(store(ring, 1, start - 1, 3), MOTECH_ERR_READONLY);
+    CHECK_EQ(store(ring, MOTECH_PARTICIPANT_MAX, start, 3), MOTECH_ERR_INVALID);
+    motech_rollback_destroy(ring);
+}
+
+static int pose_capture(void *self, MoTechParticipantId participant, void *pose) {
+    const Toy *toy = self;
+    memcpy(pose, &toy->pos[participant], sizeof(toy->pos[0]));
+    return MOTECH_OK;
+}
+
+static int pose_shift(void *, MoTechParticipantId, const void *, const void *, uint32_t) {
+    return MOTECH_OK;
+}
+
+static int pose_restore(void *, MoTechParticipantId, const void *) {
+    return MOTECH_OK;
+}
+
+/* A title that rewinds once per step to a view at tick 0. */
+typedef struct Shooter {
+    Toy toy; /* first, so the toy callbacks take the same self */
+    MoTechRollback *ring;
+    MoTechTickTime used;
+} Shooter;
+
+static int shooting_step(void *self, const MoTechSimInput *input) {
+    Shooter *shooter = self;
+    MoTechTickTime view = {0};
+    CHECK_EQ(motech_rollback_rewind(shooter->ring, 0, &view, &shooter->used), MOTECH_OK);
+    CHECK_EQ(motech_rollback_restore(shooter->ring), MOTECH_OK);
+    return step_world(self, input);
+}
+
+/* The rewind reaches the cap in time or the depth of the pose ring, whichever is shorter. */
+static void test_rewind_window_follows_tick_rate(uint64_t hz, uint64_t oldest_age) {
+    constexpr uint64_t ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS + 8;
+    Shooter shooter = {0};
+    motech_shared_random_start(&shooter.toy.shared, 1);
+    MoTechSimOps ops = toy_ops(&shooter.toy);
+    ops.self = &shooter;
+    ops.step_world = shooting_step;
+    MoTechLagOps lag = {.table = MOTECH_TABLE_HEADER(MoTechLagOps),
+                        .self = &shooter.toy,
+                        .pose_bytes = sizeof(shooter.toy.pos[0]),
+                        .capture = pose_capture,
+                        .shift = pose_shift,
+                        .restore = pose_restore};
+    MoTechRollbackConfig config = toy_config(&ops, MOTECH_SIM_TIER_PREDICT, 1);
+    config.tick_rate = (MoTechTickRate){hz, MOTECH_NS_PER_SECOND};
+    config.lag = &lag;
+    config.lag_ticks = MOTECH_ROLLBACK_LAG_MAX_TICKS;
+    config.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_USUAL_US;
+    CHECK_EQ(motech_rollback_create(&config, &shooter.ring), MOTECH_OK);
+    CHECK_EQ(motech_rollback_reset(shooter.ring, 0), MOTECH_OK);
+    CHECK_EQ(motech_rollback_set_participants(shooter.ring, 3, 0), MOTECH_OK);
+    for (uint64_t t = 0; t < ticks; t++) {
+        CHECK_EQ(motech_rollback_advance(shooter.ring), 1);
+    }
+    /* The last step saw the tick before it as the present. */
+    uint64_t age = (ticks - 2) * MOTECH_TICK_FRACTIONS -
+                   (shooter.used.tick * MOTECH_TICK_FRACTIONS + shooter.used.fraction);
+    CHECK_EQ(age, oldest_age);
+    motech_rollback_destroy(shooter.ring);
+}
+
 int main(void) {
     test_begin();
+    test_correction_follows_tick_rate(984);
+    test_correction_follows_tick_rate(37);
+    test_rollback_across_wire_wrap(984);
+    test_rollback_across_wire_wrap(37);
+    /* 150 ms is 147.6 ticks at 984 Hz, past the ring, and 5.55 ticks at 37 Hz. */
+    test_rewind_window_follows_tick_rate(984, (uint64_t)MOTECH_ROLLBACK_LAG_MAX_TICKS *
+                                                  MOTECH_TICK_FRACTIONS);
+    test_rewind_window_follows_tick_rate(37, 150ull * 37 * MOTECH_TICK_FRACTIONS / 1000);
     test_refusals();
     test_lockstep();
     test_predict_host();

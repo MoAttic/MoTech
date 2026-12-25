@@ -117,6 +117,9 @@ void motech_command_store_destroy(MoTechCommandStore *store);
  * MOTECH_ERR_EXISTS. A tick that left the store gives MOTECH_ERR_READONLY. */
 int motech_command_store_put(MoTechCommandStore *store, MoTechParticipantId participant,
                              uint64_t tick, const MoTechStoredCommand *command);
+/** Drops the commands of a participant from tick `from` on. */
+void motech_command_store_forget(MoTechCommandStore *store, MoTechParticipantId participant,
+                                 uint64_t from);
 /** Finds a command, or returns nullptr. */
 const MoTechStoredCommand *motech_command_store_find(const MoTechCommandStore *store,
                                                      MoTechParticipantId participant,
@@ -177,6 +180,8 @@ MoTechSnapshotReceiver *motech_snapshot_receiver_create(const MoTechReplicationO
                                                         const MoTechSimOps *sim);
 /** Frees a receiver. */
 void motech_snapshot_receiver_destroy(MoTechSnapshotReceiver *receiver);
+/** Names a tick near the first snapshot, so that its 32 bit tick widens past a wrap. */
+void motech_snapshot_anchor(MoTechSnapshotReceiver *receiver, uint64_t tick);
 /** Decodes a snapshot. An unknown baseline gives MOTECH_ERR_NOT_FOUND, and the packet is skipped
  * without an ack. */
 int motech_snapshot_decode(MoTechSnapshotReceiver *receiver, const void *data, size_t size,

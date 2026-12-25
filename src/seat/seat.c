@@ -119,12 +119,28 @@ typedef struct StickShape {
     int curve;
 } StickShape;
 
+/** An axis as a number: not a number reads as rest and an infinity as full travel. */
+static float finite_axis(float v) {
+    if (isnan(v)) {
+        return 0.0f;
+    }
+    return isinf(v) ? copysignf(1.0f, v) : v;
+}
+
 /** A stick through its dead zones and curve, radial on the length or axial on each axis. */
 static MoTechSeatVec stick(float x, float y, StickShape s) {
+    x = finite_axis(x);
+    y = finite_axis(y);
     if (s.shape == MOTECH_SEAT_SHAPE_AXIAL) {
         const float vx = curve_apply(rescale(clamp_unit(fabsf(x)), s.dead, s.outer), s.curve);
         const float vy = curve_apply(rescale(clamp_unit(fabsf(y)), s.dead, s.outer), s.curve);
         return (MoTechSeatVec){x < 0 ? -vx : vx, y < 0 ? -vy : vy};
+    }
+    /* A far out stick keeps its direction, and its squares cannot overflow. */
+    const float largest = fmaxf(fabsf(x), fabsf(y));
+    if (largest > 1.0f) {
+        x /= largest;
+        y /= largest;
     }
     const float length = sqrtf(x * x + y * y);
     if (length <= 0.0f) {

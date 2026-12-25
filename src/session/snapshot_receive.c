@@ -39,6 +39,7 @@ struct MoTechSnapshotReceiver {
     uint32_t newest;
     uint32_t ack_bits;
     uint64_t newest_tick;
+    uint64_t anchor; /* a tick near the first snapshot */
     Received slots[MOTECH_SESSION_SNAPSHOT_HISTORY];
     Received scratch; /* built here, so a refused payload changes nothing */
     SnapView changes; /* field codes of the changed entities, in arrival order */
@@ -328,6 +329,12 @@ static void commit(MoTechSnapshotReceiver *receiver, uint32_t sequence, uint64_t
     receiver->newest_tick = tick;
 }
 
+void motech_snapshot_anchor(MoTechSnapshotReceiver *receiver, uint64_t tick) {
+    if (receiver != nullptr) {
+        receiver->anchor = tick;
+    }
+}
+
 int motech_snapshot_decode(MoTechSnapshotReceiver *receiver, const void *data, size_t size,
                            MoTechSnapshotHead *out) {
     if (receiver == nullptr || data == nullptr || out == nullptr) {
@@ -346,8 +353,9 @@ int motech_snapshot_decode(MoTechSnapshotReceiver *receiver, const void *data, s
             return MOTECH_ERR_NOT_FOUND;
         }
     }
-    uint64_t tick = motech_tick_expand(receiver->newest_tick, wire.tick);
-    if (tick < receiver->newest_tick) {
+    bool first = receiver->newest == 0;
+    uint64_t tick = motech_tick_expand(first ? receiver->anchor : receiver->newest_tick, wire.tick);
+    if (!first && tick < receiver->newest_tick) {
         return MOTECH_ERR_FORMAT;
     }
     const SnapView *base_view = baseline ? &baseline->view : nullptr;
@@ -427,7 +435,8 @@ static const void *state_of(const MoTechSnapshotReceiver *receiver, const Receiv
 
 int motech_snapshot_entities(const MoTechSnapshotReceiver *receiver, const MoTechTickTime *time,
                              MoTechEntityView *out, uint32_t capacity) {
-    if (receiver == nullptr || time == nullptr || (out == nullptr && capacity > 0)) {
+    if (receiver == nullptr || time == nullptr || time->fraction >= MOTECH_TICK_FRACTIONS ||
+        (out == nullptr && capacity > 0)) {
         return MOTECH_ERR_INVALID;
     }
     if (receiver->newest == 0) {

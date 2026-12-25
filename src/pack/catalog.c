@@ -4,13 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-constexpr uint64_t PPM_SCALE = 1000000u;
+constexpr uint32_t PPM_SCALE = 1000000u;
+constexpr unsigned WORD_BITS = 32;
 constexpr size_t PNG_DEPTH_OFFSET = 24;
 constexpr size_t PNG_COLOR_OFFSET = 25;
 constexpr size_t PNG_HEADER_MIN = 33;
 constexpr size_t WAV_TAG_OFFSET = 20;
 constexpr size_t WAV_BITS_OFFSET = 34;
-constexpr size_t WAV_HEADER_MIN = 36;
 constexpr size_t PNG_WIDTH_OFFSET = 16;
 constexpr size_t PNG_HEIGHT_OFFSET = 20;
 constexpr size_t PATH_BUFFER = 256;
@@ -34,13 +34,28 @@ static MoTechRuleVerdict check_bounds(const MoTechAssetRule *r, uint32_t w, uint
     return MOTECH_VERDICT_OK;
 }
 
+/** A product of 96 bits, as its high 64 and low 32 bits. */
+typedef struct Wide {
+    uint64_t high;
+    uint32_t low;
+} Wide;
+
+/** Multiplies without loss. */
+static Wide multiply(uint64_t a, uint32_t b) {
+    uint64_t low = (a & UINT32_MAX) * b;
+    uint64_t high = (a >> WORD_BITS) * b + (low >> WORD_BITS);
+    return (Wide){high, (uint32_t)low};
+}
+
 /** Judges whether the size keeps the design aspect ratio inside the tolerance. */
 static MoTechRuleVerdict check_aspect(const MoTechAssetRule *r, uint32_t w, uint32_t h) {
     uint64_t lhs = (uint64_t)w * r->design_h;
     uint64_t rhs = (uint64_t)h * r->design_w;
     uint64_t diff = lhs > rhs ? lhs - rhs : rhs - lhs;
-    return diff * PPM_SCALE > (uint64_t)r->aspect_tol_ppm * rhs ? MOTECH_VERDICT_BAD_ASPECT
-                                                                : MOTECH_VERDICT_OK;
+    Wide off = multiply(diff, PPM_SCALE);
+    Wide allowed = multiply(rhs, r->aspect_tol_ppm);
+    bool wider = off.high != allowed.high ? off.high > allowed.high : off.low > allowed.low;
+    return wider ? MOTECH_VERDICT_BAD_ASPECT : MOTECH_VERDICT_OK;
 }
 
 /** Judges whether the size is a whole multiple of the design size on both axes. */
@@ -132,12 +147,19 @@ int motech_asset_rule_cell(const MoTechAssetRule *rule, uint32_t w, uint32_t h, 
     return MOTECH_OK;
 }
 
+/** Tells whether some size can pass both the minimum scale and the size cap of a rule. */
+static bool cap_reachable(const MoTechAssetRule *r) {
+    uint64_t scale = r->min_scale ? r->min_scale : 1;
+    return r->max_dim == 0 ||
+           (r->design_w * scale <= r->max_dim && r->design_h * scale <= r->max_dim);
+}
+
 /** Tells whether a rule is declared fully: design size, grid and size cap agree. */
 static bool rule_declared(const MoTechAssetRule *r) {
     if (r->kind == MOTECH_RULE_NONE) {
         return true;
     }
-    if (r->design_w == 0 || r->design_h == 0 || (r->max_dim != 0 && r->max_dim < r->design_w)) {
+    if (r->design_w == 0 || r->design_h == 0 || !cap_reachable(r)) {
         return false;
     }
     if (r->kind != MOTECH_RULE_FONT_GRID) {
@@ -263,11 +285,8 @@ static bool probe_png(const MoTechAssetExpect *e, const unsigned char *d, size_t
     return true;
 }
 
-/** Checks that a validated WAV holds 16 bit linear samples. */
-static bool probe_wav(const unsigned char *d, size_t n, Probe *p) {
-    if (n < WAV_HEADER_MIN) {
-        return probe_fail(p, MOTECH_BOOT_CORRUPT, "wav header is short");
-    }
+/** Checks that a validated WAV, whose format chunk is whole, holds 16 bit linear samples. */
+static bool probe_wav(const unsigned char *d, Probe *p) {
     if (read_le16(d + WAV_TAG_OFFSET) != WAV_TAG_PCM ||
         read_le16(d + WAV_BITS_OFFSET) != WAV_BITS_16) {
         return probe_fail(p, MOTECH_BOOT_WRONG_FORMAT, "wav is not 16 bit pcm");
@@ -285,7 +304,7 @@ static bool probe_asset(const MoTechAssetExpect *e, const void *data, size_t siz
         return probe_png(e, d, size, p);
     }
     if (e->kind == MOTECH_ASSET_SOUND && e->format == MOTECH_FORMAT_WAV_PCM16) {
-        return probe_wav(d, size, p);
+        return probe_wav(d, p);
     }
     return true;
 }

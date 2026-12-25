@@ -41,9 +41,23 @@ static int link_stats(const MoTechSession *session, uint32_t slot, MoTechNetPeer
     return api->peer_stats(api->self, link->net_id, out);
 }
 
+/**
+ * Tests that the wire can carry a command. One that it cannot would fail every later flush that
+ * holds it.
+ */
+static bool command_sendable(const MoTechMoveCmd *cmd) {
+    MoTechMoveCmd copy = *cmd;
+    MoTechMoveCmd checked;
+    uint8_t image[MOTECH_MOVE_CMD_BYTES];
+    copy.seat = 0; /* the session sets the seat itself */
+    motech_move_cmd_write(&copy, image);
+    return motech_move_cmd_read(image, sizeof(image), &checked) == MOTECH_OK;
+}
+
 int motech_session_submit(MoTechSession *session, uint32_t seat, uint64_t tick,
                           const MoTechMoveCmd *cmd, const MoTechTickTime *view) {
-    if (session == nullptr || cmd == nullptr || view == nullptr || seat >= MOTECH_PEER_SEATS_MAX) {
+    if (session == nullptr || cmd == nullptr || view == nullptr || seat >= MOTECH_PEER_SEATS_MAX ||
+        view->fraction >= MOTECH_TICK_FRACTIONS || !command_sendable(cmd)) {
         return MOTECH_ERR_INVALID;
     }
     if (!client_joined(session) ||
@@ -246,7 +260,7 @@ static int take_bundle_tick(MoTechSession *session, uint32_t slot, const MoTechB
 static void measure_margin(MoTechSession *session, uint32_t slot, uint64_t newest) {
     double now = session->config.clock(session->config.clock_user);
     double part = (now - session->step_time) * motech_tick_rate_hz(session->config.rules.tick_rate);
-    part = part < 0.0 ? 0.0 : part;
+    part = part > 0.0 ? part : 0.0; /* also a clock that gave no number */
     part = part > 1.0 ? 1.0 : part;
     int64_t ahead = (int64_t)newest - (int64_t)session->next_tick;
     ahead = ahead > MARGIN_TICKS_MAX ? MARGIN_TICKS_MAX : ahead;
@@ -318,7 +332,7 @@ int motech_session_command(const MoTechSession *session, MoTechParticipantId par
 int motech_session_provide(MoTechSession *session, MoTechParticipantId participant, uint64_t tick,
                            const MoTechMoveCmd *cmd) {
     if (session == nullptr || cmd == nullptr || session->config.role != MOTECH_NET_HOST ||
-        tick < session->next_tick) {
+        tick < session->next_tick || !command_sendable(cmd)) {
         return MOTECH_ERR_INVALID;
     }
     if (participant >= MOTECH_PARTICIPANT_MAX ||
@@ -493,6 +507,7 @@ static int view_intervals(const MoTechSession *session, uint32_t *out) {
     double jitter_ticks = (double)stats.jitter_ms * hz / MS_PER_SECOND;
     double extra = 2.0 * jitter_ticks / (double)session->snapshot_ticks;
     double limit = (double)(VIEW_INTERVALS_MAX - 1);
+    extra = extra > 0.0 ? extra : 0.0; /* also a jitter that is no number */
     extra = extra > limit ? limit : extra;
     uint32_t whole = (uint32_t)extra;
     *out = 1 + whole;

@@ -433,6 +433,9 @@ static void api_release(void *self, void *data) {
 }
 
 void motech_vfs_pack_api(MoTechVfs *vfs, MoTechPackApi *out) {
+    if (!out) {
+        return;
+    }
     out->self = vfs;
     out->exists = api_exists;
     out->read = api_read;

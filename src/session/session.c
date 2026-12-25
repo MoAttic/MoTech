@@ -76,8 +76,30 @@ uint64_t motech_session_owned(const MoTechSession *session, uint32_t slot) {
     return owned;
 }
 
+/**
+ * Host: drops the commands that an old driver of a participant sent ahead, so that they never stand
+ * in for those of the next one. Ticks already sent stay.
+ */
+static void forget_driver(MoTechSession *session, const MoTechParticipant *record, uint64_t tick,
+                          bool removed) {
+    if (session->config.role != MOTECH_NET_HOST || !participant_active(session, record->id)) {
+        return;
+    }
+    const MoTechParticipant *old = &session->records[record->id];
+    bool same = !removed && old->controller == record->controller && old->peer == record->peer &&
+                old->seat == record->seat;
+    if (!same) {
+        uint64_t from = tick > session->next_tick ? tick : session->next_tick;
+        motech_command_store_forget(session->store, record->id, from);
+    }
+}
+
 void motech_session_apply_record(MoTechSession *session, const MoTechParticipant *record,
                                  uint64_t tick, bool removed) {
+    if (record->id >= MOTECH_PARTICIPANT_MAX) {
+        return; /* every caller has checked it, and the mask has no bit for it */
+    }
+    forget_driver(session, record, tick, removed);
     MoTechSessionEvent event = {.kind = MOTECH_SESSION_EVENT_PARTICIPANT, .tick = tick};
     event.participant = *record;
     event.removed = removed ? 1u : 0u;
@@ -144,8 +166,7 @@ void motech_session_joined(MoTechSession *session) {
         double now = session->config.clock(session->config.clock_user);
         double waited = now - client->welcome_time;
         double ticks = waited * motech_tick_rate_hz(session->config.rules.tick_rate);
-        uint64_t passed = ticks > 0.0 ? (uint64_t)ticks : 0;
-        client->start_tick += passed;
+        client->start_tick += motech_session_whole_ticks(ticks);
     }
     const uint8_t ready = MOTECH_WIRE_READY;
     (void)motech_session_send(session, 0, MOTECH_NET_RELIABLE, &ready, sizeof(ready));

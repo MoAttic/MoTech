@@ -1,5 +1,53 @@
 #include "memfs.h"
+#include "motech/catalog.h"
 #include "motech/pack.h"
+
+/* Sizes whose cross products pass 64 bits once scaled to parts per million. */
+static void test_rule_overflow(void) {
+    constexpr uint32_t design = 1u << 29;
+    MoTechAssetRule rule = {MOTECH_RULE_IMAGE_RATIO, design, design, 1, 0, 0, false, 0, 0};
+    CHECK_EQ(motech_asset_rule_check(&rule, 2 * design, design), MOTECH_VERDICT_BAD_ASPECT);
+    CHECK_EQ(motech_asset_rule_check(&rule, 2 * design, 2 * design), MOTECH_VERDICT_OK);
+    rule.aspect_tol_ppm = 1000000;
+    CHECK_EQ(motech_asset_rule_check(&rule, 2 * design, design), MOTECH_VERDICT_OK);
+    rule = (MoTechAssetRule){MOTECH_RULE_IMAGE_RATIO, 1, 1, 1, 0, UINT32_MAX, false, 0, 0};
+    CHECK_EQ(motech_asset_rule_check(&rule, UINT32_MAX, UINT32_MAX), MOTECH_VERDICT_OK);
+    CHECK_EQ(motech_asset_rule_check(&rule, 1, UINT32_MAX), MOTECH_VERDICT_OK);
+    CHECK_EQ(motech_asset_rule_check(&rule, UINT32_MAX, 1), MOTECH_VERDICT_BAD_ASPECT);
+}
+
+/* A rule that no size can satisfy is a broken declaration. */
+static void test_unreachable_rules(void) {
+    MoTechAssetExpect expect = {"images/a.png",
+                                MOTECH_ASSET_IMAGE,
+                                MOTECH_FORMAT_ANY,
+                                {MOTECH_RULE_IMAGE_RATIO, 8, 64, 1, 64, 0, false, 0, 0},
+                                false,
+                                false,
+                                nullptr};
+    MoTechEditionCatalog edition = {.edition_id = "e", .common = &expect, .common_count = 1};
+    MoTechModpackDecl decl = {.editions = &edition, .edition_count = 1};
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_OK);
+    expect.rule.max_dim = 32; /* below the design height */
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_ERR_CONTRACT);
+    expect.rule.max_dim = 64;
+    expect.rule.min_scale = 2; /* the smallest size is past the cap */
+    CHECK_EQ(motech_modpack_decl_validate(&decl, false), MOTECH_ERR_CONTRACT);
+}
+
+/* The format chunk of a sound ends inside its file. */
+static void test_truncated_wav(void) {
+    unsigned char wav[36] = {'R', 'I', 'F', 'F', 28, 0, 0, 0, 'W', 'A', 'V', 'E',
+                             'f', 'm', 't', ' ', 16, 0, 0, 0, 1,   0,   1,   0};
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_SOUND, wav, sizeof(wav)), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_SOUND, wav, 35), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_SOUND, wav, 28), MOTECH_ERR_FORMAT);
+    wav[16] = 17; /* one byte past the end */
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_SOUND, wav, sizeof(wav)), MOTECH_ERR_FORMAT);
+    memset(wav + 16, 0xff, 4);
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_SOUND, wav, sizeof(wav)), MOTECH_ERR_FORMAT);
+    motech_vfs_pack_api(nullptr, nullptr);
+}
 
 static MoTechVfs *vfs_on(MemFs *fs) {
     MoTechVfs *vfs = motech_vfs_create();
@@ -658,6 +706,9 @@ static void test_manifest(void) {
 
 int main(void) {
     test_begin();
+    test_rule_overflow();
+    test_unreachable_rules();
+    test_truncated_wav();
     test_sandboxed_reads();
     test_live_remount();
     test_manifest();

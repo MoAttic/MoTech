@@ -136,6 +136,11 @@ typedef struct LoopFate {
     uint64_t delay_ns;
 } LoopFate;
 
+/** Adds two times of the virtual clock, which stops at its last value instead of wrapping. */
+static uint64_t later_ns(uint64_t base, uint64_t add) {
+    return add > UINT64_MAX - base ? UINT64_MAX : base + add;
+}
+
 /** The extra delay that lets later datagrams overtake a reordered one. */
 static uint64_t reorder_hold_ns(const MoTechNetLoopbackConfig *config) {
     return (config->latency_us / 2 + (uint64_t)config->jitter_us) * NS_PER_US + LOOP_HOLD_NS;
@@ -267,7 +272,7 @@ static int send_once(LoopEndpoint *from, LoopPeer *peer, LoopDatagram *datagram)
         free(datagram);
         return MOTECH_OK;
     }
-    datagram->due_ns = network->now_ns + fate.delay_ns;
+    datagram->due_ns = later_ns(network->now_ns, fate.delay_ns);
     wire_push(network, datagram);
     if (fate.doubled && network->wire_count < LOOP_WIRE_MAX) {
         LoopDatagram *copy = malloc(sizeof(*copy) + datagram->size);
@@ -319,14 +324,14 @@ static int send_reliable(LoopEndpoint *from, LoopPeer *peer, LoopDatagram *datag
         size_t take = left < MOTECH_NET_MAX_PAYLOAD_BYTES ? left : MOTECH_NET_MAX_PAYLOAD_BYTES;
         uint64_t after = 0;
         if (!chunk_arrival(from, peer, take, &after)) {
-            peer->deadline_ns = network->now_ns + timeout_ns(network);
+            peer->deadline_ns = later_ns(network->now_ns, timeout_ns(network));
             free(datagram);
             return MOTECH_OK;
         }
         latest = after > latest ? after : latest;
         left -= take;
     }
-    uint64_t due = network->now_ns + latest;
+    uint64_t due = later_ns(network->now_ns, latest);
     peer->reliable_due_ns = due > peer->reliable_due_ns ? due : peer->reliable_due_ns;
     datagram->due_ns = peer->reliable_due_ns;
     wire_push(network, datagram);
@@ -597,9 +602,13 @@ static void deliver(MoTechNetLoopback *network, LoopDatagram *datagram) {
     free(datagram);
 }
 
-/** Gives up the peers of an endpoint whose other side is gone or silent. */
-static void service_endpoint(LoopEndpoint *owner) {
+/**
+ * Gives up the peers of an endpoint whose other side is gone or silent. True when a later timer run
+ * can still change something.
+ */
+static bool service_endpoint(LoopEndpoint *owner) {
     MoTechNetLoopback *network = owner->network;
+    bool pending = false;
     LoopPeer *next = nullptr;
     for (LoopPeer *peer = owner->peers; peer != nullptr; peer = next) {
         next = peer->next;
@@ -607,12 +616,24 @@ static void service_endpoint(LoopEndpoint *owner) {
         if (peer->deadline_ns == 0 &&
             find_connection(remote, owner->index, peer->conn) == nullptr) {
             /* twice the timeout, so that a disconnect still on the wire arrives first */
-            peer->deadline_ns = network->now_ns + 2 * timeout_ns(network);
+            peer->deadline_ns = later_ns(network->now_ns, 2 * timeout_ns(network));
         }
+        /* An ended peer can orphan one that this run already looked at. */
+        pending = pending || peer->deadline_ns != 0;
         if (peer->deadline_ns != 0 && network->now_ns >= peer->deadline_ns) {
             peer_end(owner, peer, MOTECH_NET_REASON_TIMEOUT, 0);
         }
     }
+    return pending;
+}
+
+/** Runs the timers of every endpoint. False when no later run can change anything. */
+static bool service_all(MoTechNetLoopback *network) {
+    bool pending = false;
+    for (uint32_t i = 0; i < network->config.endpoint_count; i++) {
+        pending = service_endpoint(&network->endpoints[i]) || pending;
+    }
+    return pending;
 }
 
 /** True when any endpoint has a peer, so timers must run. */
@@ -628,7 +649,8 @@ static bool has_peers(const MoTechNetLoopback *network) {
 /** The time of the next timer run, or UINT64_MAX while no peer needs one. */
 static uint64_t next_timer_ns(MoTechNetLoopback *network) {
     if (network->next_tick_ns < network->now_ns) {
-        network->next_tick_ns = (network->now_ns / LOOP_TICK_NS + 1) * LOOP_TICK_NS;
+        network->next_tick_ns =
+            later_ns(network->now_ns - network->now_ns % LOOP_TICK_NS, LOOP_TICK_NS);
     }
     return has_peers(network) ? network->next_tick_ns : UINT64_MAX;
 }
@@ -647,10 +669,11 @@ static void pump(MoTechNetLoopback *network, uint64_t until) {
             deliver(network, wire_pop(network));
             continue;
         }
-        for (uint32_t i = 0; i < network->config.endpoint_count; i++) {
-            service_endpoint(&network->endpoints[i]);
+        /* With an empty wire and no deadline, a far target needs no more timer runs. */
+        if (!service_all(network) && network->wire_count == 0) {
+            break;
         }
-        network->next_tick_ns += LOOP_TICK_NS;
+        network->next_tick_ns = later_ns(network->next_tick_ns, LOOP_TICK_NS);
     }
     network->now_ns = until;
 }
@@ -733,7 +756,7 @@ static int loop_connect(void *self, const MoTechNetAddress *address, MoTechNetPe
     if (peer == nullptr) {
         return MOTECH_ERR_NOMEM;
     }
-    peer->deadline_ns = network->now_ns + timeout_ns(network);
+    peer->deadline_ns = later_ns(network->now_ns, timeout_ns(network));
     int rc = send_control(endpoint, peer, LOOP_OPEN, 0);
     if (rc != MOTECH_OK) {
         peer_remove(endpoint, peer);
@@ -1006,6 +1029,6 @@ int motech_net_loopback_api(MoTechNetLoopback *network, uint32_t endpoint, MoTec
 
 void motech_net_loopback_advance(MoTechNetLoopback *network, uint64_t elapsed_ns) {
     if (network != nullptr) {
-        pump(network, network->now_ns + elapsed_ns);
+        pump(network, later_ns(network->now_ns, elapsed_ns));
     }
 }

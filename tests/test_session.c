@@ -392,8 +392,96 @@ static void query_finds_the_host(void) {
     network_down();
 }
 
+/* Commands that the wire cannot carry are refused before they can stall a flush. */
+static void unsendable_commands_are_refused(void) {
+    match_up(MOTECH_SIM_TIER_LOCKSTEP);
+    MoTechSession *host = g_sides[0].session;
+    MoTechSession *guest = g_sides[1].session;
+    MoTechMoveCmd bad = {.flags = 0x80u};
+    MoTechMoveCmd good = {.buttons = 1};
+    MoTechTickTime view = {0};
+    MoTechTickTime late = {.fraction = MOTECH_TICK_FRACTIONS};
+    CHECK_EQ(motech_session_submit(guest, 0, 0, &bad, &view), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_submit(guest, 0, 0, &good, &late), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_submit(guest, 0, 0, &good, &view), MOTECH_OK);
+    CHECK_EQ(motech_session_provide(host, 0, 0, &bad), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_session_flush(guest, 0), MOTECH_OK);
+    run();
+    CHECK_EQ(motech_session_flush(host, 0), MOTECH_OK);
+    network_down();
+}
+
+/* The commands that one driver sent ahead never stand in for those of the next one. */
+static void a_new_driver_starts_clean(void) {
+    network_up();
+    MoTechSessionConfig config = config_of(0, MOTECH_SIM_TIER_LOCKSTEP);
+    start(0, &config);
+    MoTechSession *host = g_sides[0].session;
+    MoTechParticipant bot = {0, MOTECH_CONTROLLER_BOT_AI, 0, 0};
+    MoTechMoveCmd first = {.buttons = 1};
+    MoTechMoveCmd second = {.buttons = 2};
+    MoTechMoveCmd got = {0};
+    CHECK_EQ(motech_session_assign(host, &bot, 0), MOTECH_OK);
+    CHECK_EQ(motech_session_provide(host, 0, 5, &first), MOTECH_OK);
+    CHECK_EQ(motech_session_assign(host, &bot, 0), MOTECH_OK); /* the same driver keeps them */
+    CHECK_EQ(motech_session_command(host, 0, 5, &got), MOTECH_OK);
+    CHECK_EQ(motech_session_release(host, 0, 0), MOTECH_OK);
+    CHECK_EQ(motech_session_command(host, 0, 5, &got), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_session_assign(host, &bot, 0), MOTECH_OK);
+    CHECK_EQ(motech_session_provide(host, 0, 5, &second), MOTECH_OK);
+    CHECK_EQ(motech_session_command(host, 0, 5, &got), MOTECH_OK);
+    CHECK_EQ(got.buttons, 2u);
+    network_down();
+}
+
+/* A transport that reports whatever the test puts here as its link quality. */
+static float g_rtt_ms;
+static int (*g_real_peer_stats)(void *, MoTechNetPeerId, MoTechNetPeerStats *);
+
+static int stated_peer_stats(void *self, MoTechNetPeerId peer, MoTechNetPeerStats *out) {
+    int rc = g_real_peer_stats(self, peer, out);
+    out->rtt_ms = g_rtt_ms;
+    out->jitter_ms = g_rtt_ms;
+    return rc;
+}
+
+/* A late joiner starts the round trip and 2 ticks ahead, whatever a transport claims. */
+static void late_join_follows_tick_rate(uint64_t hz, float rtt_ms, uint64_t ahead) {
+    constexpr uint64_t published = 100;
+    network_up();
+    g_rtt_ms = rtt_ms;
+    for (uint32_t i = 0; i < 2; i++) {
+        g_real_peer_stats = g_sides[i].api.peer_stats;
+        g_sides[i].api.peer_stats = stated_peer_stats;
+        MoTechSessionConfig config = config_of(i, MOTECH_SIM_TIER_PREDICT);
+        config.rules.tick_rate = (MoTechTickRate){hz, MOTECH_NS_PER_SECOND};
+        start(i, &config);
+    }
+    CHECK_EQ(motech_session_publish(g_sides[0].session, published), MOTECH_OK);
+    join(1);
+    MoTechMatchInfo info = {.table = MOTECH_TABLE_HEADER(MoTechMatchInfo)};
+    CHECK_EQ(motech_session_match(g_sides[1].session, &info), MOTECH_OK);
+    CHECK_EQ(info.tick_rate.ticks, hz);
+    /* The loading took some rounds of 1 ms each, which the joiner adds on top. */
+    uint64_t first = published + 1 + ahead;
+    CHECK(info.start_tick >= first && info.start_tick <= first + hz * ROUNDS / 1000 + 1);
+    CHECK_EQ(motech_session_publish(g_sides[0].session, published + 1), MOTECH_OK);
+    run();
+    MoTechTickTime view = {0};
+    CHECK_EQ(motech_session_view_time(g_sides[1].session, 0.5, &view), MOTECH_OK);
+    CHECK(view.tick <= published + 1);
+    network_down();
+}
+
 int main(void) {
     test_begin();
+    unsendable_commands_are_refused();
+    a_new_driver_starts_clean();
+    late_join_follows_tick_rate(984, 100.0f, 101); /* 98.4 ticks, rounded up, and 2 */
+    late_join_follows_tick_rate(37, 100.0f, 6);    /* 3.7 ticks, rounded up, and 2 */
+    late_join_follows_tick_rate(984, NAN, 2);
+    late_join_follows_tick_rate(37, -1e30f, 2);
+    late_join_follows_tick_rate(984, INFINITY, (1u << 20) + 2); /* the longest believed wait */
     configs_are_checked();
     predict_join_and_snapshot();
     refusals_name_their_cause();

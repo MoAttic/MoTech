@@ -303,9 +303,28 @@ static void test_malformed(void) {
     link_close(&link);
 }
 
+/** Checks a first snapshot past the 32 bit wrap, about 50 days into a match at 984 Hz. */
+static void test_late_join_past_wrap(void) {
+    constexpr uint64_t wrap = UINT64_C(1) << 32;
+    Link link;
+    link_open(&link, 1);
+    /* The joiner starts ahead of the host, so the first snapshot lies behind its anchor. */
+    motech_snapshot_anchor(link.receiver, wrap + 100);
+    deliver(&link, wrap - 3);
+    CHECK_EQ(link.head.tick, wrap - 3);
+    deliver(&link, wrap + 40);
+    CHECK_EQ(link.head.tick, wrap + 40);
+    MoTechEntityView views[SLOTS];
+    CHECK_EQ(views_at(&link, wrap, 0, views), 1);
+    CHECK_EQ(views_at(&link, wrap, MOTECH_TICK_FRACTIONS, views), MOTECH_ERR_INVALID);
+    motech_snapshot_anchor(nullptr, 0);
+    link_close(&link);
+}
+
 /** Runs the snapshot tests. */
 int main(void) {
     test_begin();
+    test_late_join_past_wrap();
     test_round_trip();
     test_delta();
     test_loss();

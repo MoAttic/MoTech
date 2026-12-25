@@ -90,6 +90,24 @@ struct MoTechSession {
     MoTechClientState client;
 };
 
+/*
+ * The longest wait in ticks that a join believes, 17 minutes at 1000 Hz. It stays far inside half
+ * of the 32 bit tick range of the wire.
+ */
+static constexpr uint64_t MOTECH_SESSION_WAIT_TICKS_MAX = 1u << 20;
+
+/**
+ * Turns a count of ticks that came from a transport or a clock into a whole number. Not a number
+ * and values below 0 give 0, and longer waits give MOTECH_SESSION_WAIT_TICKS_MAX.
+ */
+static inline uint64_t motech_session_whole_ticks(double ticks) {
+    if (!(ticks > 0.0)) {
+        return 0;
+    }
+    return ticks < (double)MOTECH_SESSION_WAIT_TICKS_MAX ? (uint64_t)ticks
+                                                         : MOTECH_SESSION_WAIT_TICKS_MAX;
+}
+
 /* ---- session.c ---- */
 
 /** Appends an event. The callers keep MOTECH_SESSION_EVENT_BURST places free. */

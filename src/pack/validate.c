@@ -154,12 +154,14 @@ static int check_png(const unsigned char *d, size_t n) {
     return be32(d + 16) > 0 && be32(d + 20) > 0 ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
+/* The format chunk comes first, holds its 16 bytes and ends inside the file. */
 static int check_wav(const unsigned char *d, size_t n) {
-    if (n < 28 || memcmp(d, "RIFF", 4) != 0 || memcmp(d + 8, "WAVE", 4) != 0 ||
+    if (n < 36 || memcmp(d, "RIFF", 4) != 0 || memcmp(d + 8, "WAVE", 4) != 0 ||
         memcmp(d + 12, "fmt ", 4) != 0) {
         return MOTECH_ERR_FORMAT;
     }
-    return le32(d + 16) >= 16 ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    uint32_t chunk = le32(d + 16);
+    return chunk >= 16 && (size_t)chunk <= n - 20 ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
 static int check_mid(const unsigned char *d, size_t n) {

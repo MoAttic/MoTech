@@ -155,8 +155,133 @@ static void test_transport_table(void) {
     motech_net_loopback_destroy(network);
 }
 
+/* Two joined endpoints of a network without faults. */
+typedef struct Pair {
+    MoTechNetLoopback *network;
+    MoTechNetApi host;
+    MoTechNetApi client;
+    MoTechNetPeerId peer;
+} Pair;
+
+/* Takes the next event of an endpoint and returns its kind, or 0 when none waits. */
+static uint32_t next_kind(const MoTechNetApi *api) {
+    MoTechNetEvent event = {0};
+    return api->poll(api->self, &event) == 1 ? event.kind : 0u;
+}
+
+static void pair_open(Pair *pair, uint32_t latency_us) {
+    MoTechNetLoopbackConfig config = {.table = MOTECH_TABLE_HEADER(MoTechNetLoopbackConfig),
+                                      .latency_us = latency_us,
+                                      .endpoint_count = 2};
+    CHECK_EQ(motech_net_loopback_create(&config, &pair->network), MOTECH_OK);
+    CHECK_EQ(motech_net_loopback_api(pair->network, 0, &pair->host), MOTECH_OK);
+    CHECK_EQ(motech_net_loopback_api(pair->network, 1, &pair->client), MOTECH_OK);
+    MoTechNetConfig open = {.table = MOTECH_TABLE_HEADER(MoTechNetConfig),
+                            .role = MOTECH_NET_HOST,
+                            .max_peers = 1,
+                            .port = 7};
+    CHECK_EQ(pair->host.open(pair->host.self, &open), MOTECH_OK);
+    open.role = MOTECH_NET_CLIENT;
+    open.port = 0;
+    CHECK_EQ(pair->client.open(pair->client.self, &open), MOTECH_OK);
+    MoTechNetAddress address;
+    CHECK_EQ(pair->host.local_address(pair->host.self, MOTECH_NET_FAMILY_LOOPBACK, &address),
+             MOTECH_OK);
+    CHECK_EQ(pair->client.connect(pair->client.self, &address, &pair->peer), MOTECH_OK);
+    motech_net_loopback_advance(pair->network, MOTECH_NS_PER_SECOND);
+    CHECK_EQ(next_kind(&pair->host), MOTECH_NET_EVENT_CONNECT);
+    CHECK_EQ(next_kind(&pair->client), MOTECH_NET_EVENT_CONNECT);
+}
+
+/* A second of uneven tick periods adds up to a second, and every datagram arrives. */
+static void test_clock_follows_tick_rate(uint64_t hz) {
+    Pair pair = {0};
+    pair_open(&pair, 0);
+    uint64_t start = pair.host.clock_ns(pair.host.self);
+    MoTechTickRate rate = {hz, MOTECH_NS_PER_SECOND};
+    uint64_t received = 0;
+    for (uint64_t tick = 0; tick < hz; tick++) {
+        uint8_t byte = (uint8_t)tick;
+        CHECK_EQ(pair.client.send(pair.client.self, pair.peer, MOTECH_NET_SEQUENCED, &byte, 1),
+                 MOTECH_OK);
+        motech_net_loopback_advance(pair.network, motech_tick_rate_time_ns(rate, tick + 1) -
+                                                      motech_tick_rate_time_ns(rate, tick));
+        received += next_kind(&pair.host) == MOTECH_NET_EVENT_PACKET ? 1u : 0u;
+    }
+    CHECK_EQ(received, hz);
+    CHECK_EQ(pair.host.clock_ns(pair.host.self) - start, MOTECH_NS_PER_SECOND);
+    motech_net_loopback_destroy(pair.network);
+}
+
+/* The virtual clock stops at its last value, and quiet peers cost no timer runs on the way. */
+static void test_clock_saturates(void) {
+    Pair pair = {0};
+    pair_open(&pair, 0);
+    motech_net_loopback_advance(pair.network, UINT64_MAX);
+    CHECK_EQ(pair.host.clock_ns(pair.host.self), UINT64_MAX);
+    motech_net_loopback_advance(pair.network, 5);
+    CHECK_EQ(pair.host.clock_ns(pair.host.self), UINT64_MAX);
+    CHECK_EQ(next_kind(&pair.host), 0u);
+    motech_net_loopback_destroy(pair.network);
+}
+
+/* A peer that closes without a word is still given up after a jump of the clock. */
+static void test_silent_close_times_out(void) {
+    Pair pair = {0};
+    pair_open(&pair, 100000);
+    pair.client.close(pair.client.self);
+    motech_net_loopback_advance(pair.network, UINT64_MAX);
+    CHECK_EQ(next_kind(&pair.host), MOTECH_NET_EVENT_DISCONNECT);
+    motech_net_loopback_destroy(pair.network);
+}
+
+/* Sizes at and past the bound of each channel, and configs past their ranges. */
+static void test_size_bounds(void) {
+    Pair pair = {0};
+    pair_open(&pair, 0);
+    static const uint8_t payload[MOTECH_NET_MAX_MESSAGE_BYTES + 1];
+    const MoTechNetApi *api = &pair.client;
+    CHECK_EQ(api->send(api->self, pair.peer, MOTECH_NET_UNRELIABLE, payload,
+                       MOTECH_NET_MAX_PAYLOAD_BYTES),
+             MOTECH_OK);
+    CHECK_EQ(api->send(api->self, pair.peer, MOTECH_NET_UNRELIABLE, payload,
+                       MOTECH_NET_MAX_PAYLOAD_BYTES + 1),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send(api->self, pair.peer, MOTECH_NET_RELIABLE, payload,
+                       MOTECH_NET_MAX_MESSAGE_BYTES + 1),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send(api->self, pair.peer, MOTECH_NET_RELIABLE + 1, payload, 1),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send(api->self, pair.peer, MOTECH_NET_RELIABLE, nullptr, 1), MOTECH_ERR_INVALID);
+    CHECK_EQ(api->send(api->self, 0, MOTECH_NET_RELIABLE, payload, 1), MOTECH_ERR_NOT_FOUND);
+    motech_net_loopback_destroy(pair.network);
+
+    MoTechNetLoopbackConfig config = {.table = MOTECH_TABLE_HEADER(MoTechNetLoopbackConfig),
+                                      .endpoint_count = 257};
+    MoTechNetLoopback *network = nullptr;
+    CHECK_EQ(motech_net_loopback_create(&config, &network), MOTECH_ERR_INVALID);
+    config.endpoint_count = 1;
+    config.loss_per_10000 = 10001;
+    CHECK_EQ(motech_net_loopback_create(&config, &network), MOTECH_ERR_INVALID);
+    CHECK(network == nullptr);
+}
+
+/* The half range of a sequence number counts as older, on both sides of the wrap. */
+static void test_sequence_half_range(void) {
+    CHECK(motech_net_sequence_newer(32767, 0));
+    CHECK(!motech_net_sequence_newer(32768, 0));
+    CHECK(!motech_net_sequence_newer(0, 32768));
+    CHECK(motech_net_sequence_newer(32766, 65535));
+}
+
 int main(void) {
     test_begin();
+    test_sequence_half_range();
+    test_clock_follows_tick_rate(984);
+    test_clock_follows_tick_rate(37);
+    test_clock_saturates();
+    test_silent_close_times_out();
+    test_size_bounds();
     test_sequence_order();
     test_digest_equal();
     test_address_text();

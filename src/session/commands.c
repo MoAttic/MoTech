@@ -393,6 +393,19 @@ int motech_command_store_put(MoTechCommandStore *store, MoTechParticipantId part
     return MOTECH_OK;
 }
 
+void motech_command_store_forget(MoTechCommandStore *store, MoTechParticipantId participant,
+                                 uint64_t from) {
+    if (store == nullptr || participant >= MOTECH_PARTICIPANT_MAX) {
+        return;
+    }
+    for (size_t i = 0; i < STORE_TICKS; i++) {
+        StoreSlot *slot = &store->slots[participant][i];
+        if (slot->used && slot->tick >= from) {
+            slot->used = false;
+        }
+    }
+}
+
 const MoTechStoredCommand *motech_command_store_find(const MoTechCommandStore *store,
                                                      MoTechParticipantId participant,
                                                      uint64_t tick) {
