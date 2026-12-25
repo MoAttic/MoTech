@@ -658,6 +658,44 @@ static void test_live_remount(void) {
     memfs_free(&fs);
 }
 
+/* Base and eight mods: the last holder wins, and one missing mod keeps the whole old stack. */
+static void test_deep_mod_stack(void) {
+    static const char *const mods[] = {"m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"};
+    constexpr size_t count = sizeof(mods) / sizeof(mods[0]);
+    const char *root = "/mem/deep";
+    MemFs fs;
+    memfs_init(&fs);
+    memfs_text(&fs, root, "base/data/shared.json", "{}");
+    char path[64];
+    for (size_t i = 0; i < count; i++) {
+        (void)snprintf(path, sizeof(path), "mods/%s/data/shared.json", mods[i]);
+        memfs_text(&fs, root, path, "{}");
+        (void)snprintf(path, sizeof(path), "mods/%s/data/%s.json", mods[i], mods[i]);
+        memfs_text(&fs, root, path, "{}");
+    }
+    MoTechVfs *vfs = vfs_on(&fs);
+    CHECK_EQ(motech_vfs_mount(vfs, root, mods, count), MOTECH_OK);
+    CHECK_EQ(motech_vfs_layer_count(vfs), count + 1);
+    Listing list = {};
+    CHECK_EQ(motech_vfs_list(vfs, nullptr, on_list, &list), MOTECH_OK);
+    CHECK_EQ(list.count, count + 1);
+    for (size_t i = 0; i < count; i++) {
+        (void)snprintf(path, sizeof(path), "data/%s.json", mods[i]);
+        CHECK_STR(list.paths[i], path);
+        CHECK_EQ(list.layers[i], i + 1);
+    }
+    CHECK_STR(list.paths[count], "data/shared.json");
+    CHECK_EQ(list.layers[count], count);
+
+    static const char *const broken[] = {"m1", "m2", "m3", "m4", "gone", "m6", "m7", "m8"};
+    CHECK_EQ(motech_vfs_remount(vfs, root, broken, count), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_vfs_layer_count(vfs), count + 1);
+    CHECK_STR(motech_vfs_layer_name(vfs, 5), "m5");
+    CHECK_EQ(motech_vfs_generation(vfs), 0u);
+    motech_vfs_destroy(vfs);
+    memfs_free(&fs);
+}
+
 static void check_sha(const char *text, const char *hex) {
     MoTechDigest d;
     char out[65];
@@ -740,6 +778,7 @@ int main(void) {
     test_truncated_wav();
     test_sandboxed_reads();
     test_live_remount();
+    test_deep_mod_stack();
     test_manifest();
     test_models();
     test_textures_fonts();

@@ -248,9 +248,9 @@ typedef struct MoTechBootGate MoTechBootGate;
 
 /**
  * Creates a gate and detects the edition.
- * @behavior Validates the declaration, mounts a base view and a merged view, and queues the scan.
- * With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, a mod file that base or an earlier
- * mod holds, or that lies outside the open folders, is an issue that masks its whole mod.
+ * @behavior Validates the declaration, mounts a base view and one view per mod, and queues the
+ * scan. With MOTECH_MOD_ADDITIVE and no MOTECH_MOD_ASSETS_OVERRIDE, a mod file that base or an
+ * earlier mod holds, or that lies outside the open folders, is an issue that masks its whole mod.
  * @invariant A refused call leaves no gate. More than MOTECH_BOOT_MODS_MAX mods is refused. The
  * caller checks the live reload flag against its reload hook through motech_modpack_decl_validate.
  */
@@ -263,8 +263,9 @@ typedef struct MoTechBootGate MoTechBootGate;
 void motech_boot_gate_destroy(MoTechBootGate *gate);
 /**
  * Checks the next files.
- * @behavior Checks up to max_items files and returns how many remain.
- * @invariant Each file is checked once and no pixel is decoded.
+ * @behavior Checks up to max_items files and returns how many remain. When a mod gets masked, the
+ * earlier files it shadowed are judged again, so no unchecked copy is ever mounted.
+ * @invariant Each base file is checked once and no pixel is decoded.
  */
 size_t motech_boot_gate_step(MoTechBootGate *gate, size_t max_items);
 /**

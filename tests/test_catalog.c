@@ -616,6 +616,246 @@ static void test_additive_pack_files(void) {
     memfs_free(&fs);
 }
 
+/** Tells whether the continued target mounted exactly the named layers in order. */
+static bool continued_as(MemFs *fs, const MoTechBootGate *gate, const char *const *names,
+                         size_t count) {
+    MoTechVfs *target = motech_vfs_create();
+    motech_vfs_set_fs(target, &fs->api);
+    bool same = motech_boot_gate_continue(gate, target) == MOTECH_OK &&
+                motech_vfs_layer_count(target) == count;
+    for (size_t i = 0; same && i < count; i++) {
+        same = strcmp(motech_vfs_layer_name(target, i), names[i]) == 0;
+    }
+    motech_vfs_destroy(target);
+    return same;
+}
+
+/** Tells whether the stored issue at the index has the layer, the path and the reason. */
+static bool issue_is(const MoTechBootGate *gate, size_t index, const char *layer, const char *path,
+                     MoTechBootReason reason) {
+    MoTechBootIssue issue = {};
+    return motech_boot_gate_issue(gate, index, &issue) && strcmp(issue.layer, layer) == 0 &&
+           strcmp(issue.path, path) == 0 && issue.reason == reason && !issue.fatal;
+}
+
+/** Writes a canonical WAV with 8 bit samples, which the catalog refuses. */
+static void put_wav8(MemFs *fs, const char *root) {
+    static const unsigned char wav[36] = {
+        'R', 'I', 'F', 'F', 28, 0, 0,    0,    'W', 'A', 'V',  'E',  'f', 'm', 't', ' ', 16, 0,
+        0,   0,   1,   0,   1,  0, 0x44, 0xac, 0,   0,   0x44, 0xac, 0,   0,   1,   0,   8,  0};
+    memfs_bytes(fs, root, kClick, wav, sizeof(wav));
+}
+
+static void test_additive_stack_drops_only_bad_mods(void) {
+    static const char *const mods[] = {"m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"};
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    for (size_t i = 0; i < sizeof(mods) / sizeof(mods[0]); i++) {
+        char root[32];
+        char file[32];
+        (void)snprintf(root, sizeof(root), "pack/mods/%s", mods[i]);
+        (void)snprintf(file, sizeof(file), "images/%s.png", mods[i]);
+        put_png(&fs, root, file, SKIN_W, SKIN_H, 6);
+    }
+    put_png(&fs, "pack/mods/m3", kSkin, SKIN_W, SKIN_H, 6);           /* base holds it */
+    memfs_text(&fs, "pack/mods/m5", "data/closed.json", "{}");        /* closed folder */
+    put_png(&fs, "pack/mods/m7", "images/m2.png", SKIN_W, SKIN_H, 6); /* m2 holds it */
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ADDITIVE);
+    MoTechBootGate *gate = scan(&fs, &decl, mods, 8);
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 3u);
+    CHECK(issue_is(gate, 0, "m3", kSkin, MOTECH_BOOT_COLLISION));
+    CHECK(issue_is(gate, 1, "m5", "data/closed.json", MOTECH_BOOT_INVALID_OVERRIDE));
+    CHECK(issue_is(gate, 2, "m7", "images/m2.png", MOTECH_BOOT_COLLISION));
+    static const char *const kept[] = {"base", "m1", "m2", "m4", "m6", "m8"};
+    CHECK(continued_as(&fs, gate, kept, 6));
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
+/* A refused mod must not stand in front of the copy that will really be mounted. */
+static void test_refused_mod_does_not_hide_a_bad_addition(void) {
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    CHECK_EQ(memfs_remove_all(&fs, "pack/base/audio/click.wav"), MOTECH_OK);
+    put_wav8(&fs, "pack/mods/first");
+    memfs_wav(&fs, "pack/mods/second", kClick);
+    static const char *const mods[] = {"first", "second"};
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ADDITIVE);
+    MoTechBootGate *gate = scan(&fs, &decl, mods, 2);
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 3u); /* collision, base missing, bad wav */
+    CHECK(issue_is(gate, 0, "second", kClick, MOTECH_BOOT_COLLISION));
+    CHECK(issue_is(gate, 2, "first", kClick, MOTECH_BOOT_INVALID_OVERRIDE));
+    static const char *const kept[] = {"base"};
+    CHECK(continued_as(&fs, gate, kept, 1));
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
+/* Masking a mod uncovers lower copies, for the same file and for files checked earlier. */
+static void test_masked_mod_uncovers_shadowed_overrides(void) {
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    put_png(&fs, "pack/mods/low", kSkin, SKIN_W, SKIN_H, 3);
+    put_png(&fs, "pack/mods/high", kSkin, SKIN_W, SKIN_H, 6);
+    put_png(&fs, "pack/mods/high", kFont, FONT_W, FONT_H, 3);
+    memfs_wav(&fs, "pack/mods/clean", kClick);
+    static const char *const mods[] = {"clean", "low", "high"};
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ASSETS_OVERRIDE);
+    MoTechBootGate *gate = scan(&fs, &decl, mods, 3);
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 2u);
+    CHECK(issue_is(gate, 0, "high", kFont, MOTECH_BOOT_INVALID_OVERRIDE));
+    CHECK(issue_is(gate, 1, "low", kSkin, MOTECH_BOOT_INVALID_OVERRIDE));
+    static const char *const kept[] = {"base", "clean"};
+    CHECK(continued_as(&fs, gate, kept, 2));
+    motech_boot_gate_destroy(gate);
+
+    put_png(&fs, "pack/mods/high", kSkin, SKIN_W, SKIN_H, 3); /* both skins are bad now */
+    gate = scan(&fs, &decl, mods, 3);
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 3u);
+    CHECK(issue_is(gate, 0, "high", kSkin, MOTECH_BOOT_INVALID_OVERRIDE));
+    CHECK(issue_is(gate, 1, "low", kSkin, MOTECH_BOOT_INVALID_OVERRIDE));
+    CHECK(continued_as(&fs, gate, kept, 2));
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
+static void test_addition_needs_an_open_folder(void) {
+    MemFs fs;
+    memfs_init(&fs);
+    put_base(&fs);
+    memfs_text(&fs, BASE, kManifest, "{\"edition\": \"eu\"}");
+    memfs_text(&fs, MOD_HD, kEuOnly, "{}"); /* data/ is not open to mods */
+    static const char *const mods[] = {"hd"};
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ADDITIVE | MOTECH_MOD_ASSETS_OVERRIDE);
+    MoTechBootGate *gate = scan(&fs, &decl, mods, 1);
+    CHECK_EQ(motech_boot_gate_issue_count(gate), 2u);
+    MoTechBootIssue issue = {};
+    CHECK(motech_boot_gate_issue(gate, 1, &issue)); /* after the missing base file */
+    CHECK_EQ(issue.reason, MOTECH_BOOT_INVALID_OVERRIDE);
+    CHECK_STR(issue.layer, "hd");
+    CHECK_STR(issue.path, kEuOnly);
+    motech_boot_gate_destroy(gate);
+    memfs_free(&fs);
+}
+
+constexpr size_t STACK_MODS = 8;
+constexpr size_t STACK_KINDS = 4;
+constexpr size_t STACK_BASE = 4;
+constexpr size_t STACK_CAP = STACK_BASE + STACK_MODS * STACK_KINDS;
+
+static const char *const kStackIds[STACK_MODS] = {"a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"};
+static const char *const kStackAssets[STACK_MODS] = {
+    "images/a1.png", "images/a2.png", "images/a3.png", "images/a4.png",
+    "images/a5.png", "images/a6.png", "images/a7.png", "images/a8.png"};
+
+/** Eight mods that each add one roster, arena, mode and asset. */
+typedef struct Stack {
+    MoTechEntry entries[STACK_MODS][STACK_KINDS];
+    MoTechEntryTable tables[STACK_MODS];
+} Stack;
+
+static void stack_init(Stack *s) {
+    for (size_t m = 0; m < STACK_MODS; m++) {
+        const char *id = kStackIds[m];
+        s->entries[m][0] = (MoTechEntry){MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_ADD, id, nullptr};
+        s->entries[m][1] = (MoTechEntry){MOTECH_ENTRY_ARENA, MOTECH_ENTRY_ADD, id, nullptr};
+        s->entries[m][2] = (MoTechEntry){MOTECH_ENTRY_MODE, MOTECH_ENTRY_ADD, id, nullptr};
+        s->entries[m][3] =
+            (MoTechEntry){MOTECH_ENTRY_ASSET, MOTECH_ENTRY_ADD, kStackAssets[m], nullptr};
+        s->tables[m] = (MoTechEntryTable){s->entries[m], STACK_KINDS};
+    }
+}
+
+static int merge_stack(const Stack *s, MoTechMergedEntry *out, size_t cap, size_t *count,
+                       MoTechMergedEntry *bad) {
+    MoTechModpackDecl decl = decl_with(MOTECH_MOD_ADDITIVE);
+    MoTechMergeInput in = {&decl, &kBaseTable, s->tables, STACK_MODS};
+    return motech_catalog_merge(&in, out, cap, count, bad);
+}
+
+static void test_merge_stacks_eight_mods(void) {
+    Stack s;
+    stack_init(&s);
+    MoTechMergedEntry out[STACK_CAP] = {};
+    MoTechMergedEntry again[STACK_CAP] = {};
+    size_t count = 0;
+    size_t recount = 0;
+    CHECK_EQ(merge_stack(&s, out, STACK_CAP - 1, &count, nullptr), MOTECH_ERR_FULL);
+    CHECK_EQ(count, 0u);
+    CHECK(out[0].entry.id == nullptr);
+    CHECK_EQ(merge_stack(&s, out, STACK_CAP, &count, nullptr), MOTECH_OK);
+    CHECK_EQ(merge_stack(&s, again, STACK_CAP, &recount, nullptr), MOTECH_OK);
+    CHECK_EQ(count, STACK_CAP);
+    CHECK_EQ(recount, STACK_CAP);
+    for (size_t i = 0; i < STACK_BASE; i++) {
+        CHECK(merged_is(&out[i], kBaseEntries[i].id, 0));
+    }
+    for (size_t i = STACK_BASE; i < STACK_CAP; i++) {
+        size_t mod = (i - STACK_BASE) / STACK_KINDS;
+        const MoTechEntry *want = &s.entries[mod][(i - STACK_BASE) % STACK_KINDS];
+        CHECK(merged_is(&out[i], want->id, mod + 1));
+        CHECK_EQ(out[i].entry.kind, want->kind);
+        CHECK(merged_is(&again[i], want->id, mod + 1));
+    }
+}
+
+/** Expects the stack to be refused at the fifth mod with every output slot left alone. */
+static void stack_refused(const Stack *s, const char *id) {
+    static const char kSentinel[] = "sentinel";
+    MoTechMergedEntry out[STACK_CAP];
+    for (size_t i = 0; i < STACK_CAP; i++) {
+        MoTechEntry mark = {MOTECH_ENTRY_NONE, MOTECH_ENTRY_ADD, kSentinel, nullptr};
+        out[i] = (MoTechMergedEntry){mark, UNTOUCHED};
+    }
+    size_t count = UNTOUCHED;
+    MoTechMergedEntry at = {{}, UNTOUCHED};
+    CHECK_EQ(merge_stack(s, out, STACK_CAP, &count, &at), MOTECH_ERR_EXISTS);
+    CHECK_EQ(count, UNTOUCHED);
+    CHECK_EQ(at.layer, 5u);
+    CHECK_STR(at.entry.id, id);
+    for (size_t i = 0; i < STACK_CAP; i++) {
+        CHECK(out[i].entry.id == kSentinel && out[i].layer == UNTOUCHED);
+    }
+}
+
+static void test_merge_collision_is_atomic(void) {
+    Stack s;
+    stack_init(&s);
+    s.entries[4][2].id = kStackIds[1]; /* mod 2 added this mode */
+    stack_refused(&s, kStackIds[1]);
+    stack_init(&s);
+    s.entries[4][0].id = kBaseEntries[0].id; /* base holds this roster */
+    stack_refused(&s, kBaseEntries[0].id);
+}
+
+static void test_merge_override_of_a_mod_entry(void) {
+    static const MoTechEntry add[] = {{MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_ADD, "rogue", "first"}};
+    static const MoTechEntry over[] = {
+        {MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_OVERRIDE, "rogue", "second"}};
+    MoTechEntryTable in_order[] = {{add, 1}, {over, 1}};
+    MoTechEntryTable reversed[] = {{over, 1}, {add, 1}};
+    MoTechMergedEntry out[MERGE_CAP] = {};
+    size_t count = 0;
+    uint32_t both = MOTECH_MOD_ADDITIVE | MOTECH_MOD_OVERRIDE;
+    CHECK_EQ(merge(both, in_order, 2, out, &count, nullptr), MOTECH_OK);
+    CHECK_EQ(count, 5u);
+    CHECK(merged_is(&out[4], "rogue", 2));
+    CHECK_STR((const char *)out[4].entry.data, "second");
+    refused(both, reversed, 2, MOTECH_ERR_NOT_FOUND, 1, 0);
+    refused(MOTECH_MOD_OVERRIDE, in_order, 2, MOTECH_ERR_UNSUPPORTED, 1, 0);
+
+    char longest[MOTECH_ENTRY_ID_MAX];
+    memset(longest, 'a', sizeof(longest));
+    longest[MOTECH_ENTRY_ID_MAX - 1] = 0;
+    MoTechEntry edge = {MOTECH_ENTRY_ROSTER, MOTECH_ENTRY_ADD, longest, nullptr};
+    MoTechEntryTable edge_mods[] = {{&edge, 1}};
+    CHECK_EQ(merge(MOTECH_MOD_ADDITIVE, edge_mods, 1, out, &count, nullptr), MOTECH_OK);
+    CHECK(merged_is(&out[4], longest, 1));
+}
+
 static void test_create_refuses_bad_input(void) {
     MemFs fs;
     memfs_init(&fs);
@@ -656,6 +896,13 @@ int main(void) {
     test_merge_refuses_hostile_entries();
     test_merge_refuses_hostile_arguments();
     test_additive_pack_files();
+    test_additive_stack_drops_only_bad_mods();
+    test_refused_mod_does_not_hide_a_bad_addition();
+    test_masked_mod_uncovers_shadowed_overrides();
+    test_addition_needs_an_open_folder();
+    test_merge_stacks_eight_mods();
+    test_merge_collision_is_atomic();
+    test_merge_override_of_a_mod_entry();
     test_create_refuses_bad_input();
     return test_finish();
 }

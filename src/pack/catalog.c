@@ -244,7 +244,7 @@ int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload)
 }
 
 /**
- * The state of one gate: two views, the detected edition, the scan cursor and the issue list.
+ * The state of one gate: the views, the detected edition, the scan cursor and the issue list.
  * @behavior Holds everything a scan needs, so the step call keeps no global state.
  * @invariant cursor never exceeds total and only the first MOTECH_BOOT_ISSUES_MAX issues are
  * stored.
@@ -252,13 +252,15 @@ int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload)
 struct MoTechBootGate {
     MoTechBootConfig cfg;
     MoTechVfs *base;
-    MoTechVfs *merged;
+    MoTechVfs *views[MOTECH_BOOT_MODS_MAX]; /* one per mounted mod, holding that mod alone */
+    size_t view_count;
     const MoTechEditionCatalog *edition;
     size_t cursor;
     size_t total;
     MoTechBootIssue issues[MOTECH_BOOT_ISSUES_MAX];
     size_t issue_total;
     bool mod_bad[MOTECH_BOOT_MODS_MAX];
+    size_t masked; /* how many mods mod_bad masks */
     bool fatal;
 };
 
@@ -355,6 +357,12 @@ static void add_issue(MoTechBootGate *g, const char *path, const Probe *p, bool 
     out->fatal = fatal;
 }
 
+/** Masks one mod back to base and counts it once. */
+static void mask_mod(MoTechBootGate *g, size_t mod) {
+    g->masked += g->mod_bad[mod] ? 0 : 1;
+    g->mod_bad[mod] = true;
+}
+
 /** Skips JSON white space. */
 static const char *skip_space(const char *p) {
     while (*p == ' ' || *p == '\n' || *p == '\t' || *p == '\r') {
@@ -438,15 +446,14 @@ static bool prefix_allowed(const MoTechModpackDecl *d, const char *path) {
     return false;
 }
 
-/** Mounts a fresh vfs on the root with the given mods. */
-static int mount_view(const MoTechBootConfig *c, const char *const *mods, size_t n,
-                      MoTechVfs **out) {
+/** Mounts a fresh vfs on the base of the root. */
+static int mount_base(const MoTechBootConfig *c, MoTechVfs **out) {
     MoTechVfs *vfs = motech_vfs_create();
     if (vfs == nullptr) {
         return MOTECH_ERR_NOMEM;
     }
     motech_vfs_set_fs(vfs, c->fs);
-    int rc = motech_vfs_mount(vfs, c->root, mods, n);
+    int rc = motech_vfs_mount(vfs, c->root, nullptr, 0);
     if (rc != MOTECH_OK) {
         motech_vfs_destroy(vfs);
         return rc;
@@ -484,31 +491,43 @@ static void judge_addition(void *user, const char *path, size_t layer) {
         }
         p = (Probe){MOTECH_BOOT_INVALID_OVERRIDE, "the folder is not open to mods"};
     }
-    c->gate->mod_bad[c->mod] = true;
+    mask_mod(c->gate, c->mod);
     add_issue(c->gate, path, &p, false, c->gate->cfg.mods[c->mod]);
 }
 
-/** Lists one mod alone, judges its files and, when all pass, adds it to the held view. */
-static int claim_mod(MoTechBootGate *g, MoTechVfs *held, size_t mod) {
-    char dir[PATH_MOD_DIR];
+/** Writes the folder of one mod into dir. */
+static int mod_folder(const MoTechBootConfig *c, size_t mod, char dir[PATH_MOD_DIR]) {
+    int n = snprintf(dir, PATH_MOD_DIR, "%s/%s/%s", c->root, MOTECH_PACK_MODS_DIR, c->mods[mod]);
+    return n < (int)PATH_MOD_DIR ? MOTECH_OK : MOTECH_ERR_INVALID;
+}
+
+/** Builds the view that holds one mod alone. */
+static int mount_mod(MoTechBootGate *g, size_t mod) {
     const char *name = g->cfg.mods[mod];
-    if (snprintf(dir, sizeof(dir), "%s/%s/%s", g->cfg.root, MOTECH_PACK_MODS_DIR, name) >=
-        (int)sizeof(dir)) {
+    char dir[PATH_MOD_DIR];
+    if (!motech_pack_name_valid(name) || mod_folder(&g->cfg, mod, dir) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
-    MoTechVfs *alone = motech_vfs_create();
-    if (alone == nullptr) {
+    MoTechVfs *vfs = motech_vfs_create();
+    if (vfs == nullptr) {
         return MOTECH_ERR_NOMEM;
     }
-    motech_vfs_set_fs(alone, g->cfg.fs);
+    motech_vfs_set_fs(vfs, g->cfg.fs);
+    g->views[mod] = vfs;
+    g->view_count = mod + 1;
+    return motech_vfs_add_layer(vfs, name, dir);
+}
+
+/** Judges the files of one mod and, when all pass, adds it to the held view. */
+static int claim_mod(MoTechBootGate *g, MoTechVfs *held, size_t mod) {
+    char dir[PATH_MOD_DIR];
     Claim claim = {g, held, mod};
-    int rc = motech_vfs_add_layer(alone, name, dir);
-    if (rc == MOTECH_OK) {
-        rc = motech_vfs_list(alone, nullptr, judge_addition, &claim);
-    }
-    motech_vfs_destroy(alone);
+    int rc = motech_vfs_list(g->views[mod], nullptr, judge_addition, &claim);
     if (rc == MOTECH_OK && !g->mod_bad[mod]) {
-        rc = motech_vfs_add_layer(held, name, dir);
+        rc = mod_folder(&g->cfg, mod, dir);
+        if (rc == MOTECH_OK) {
+            rc = motech_vfs_add_layer(held, g->cfg.mods[mod], dir);
+        }
     }
     return rc;
 }
@@ -517,26 +536,28 @@ static int claim_mod(MoTechBootGate *g, MoTechVfs *held, size_t mod) {
  */
 static int refuse_collisions(MoTechBootGate *g) {
     MoTechVfs *held = nullptr;
-    int rc = mount_view(&g->cfg, nullptr, 0, &held);
-    for (size_t i = 0; rc == MOTECH_OK && i < g->cfg.mod_count; i++) {
+    int rc = mount_base(&g->cfg, &held);
+    for (size_t i = 0; rc == MOTECH_OK && i < g->view_count; i++) {
         rc = claim_mod(g, held, i);
     }
     motech_vfs_destroy(held);
     return rc;
 }
 
-/** Builds the base view and the merged view, then detects the edition and queues the scan. */
+/** Builds the base view and the mod views, then detects the edition and queues the scan. */
 static int build_views(MoTechBootGate *g) {
     const MoTechBootConfig *c = &g->cfg;
-    int rc = mount_view(c, nullptr, 0, &g->base);
-    if (rc == MOTECH_OK) {
-        rc = mount_view(c, c->mods, mods_mounted(c->decl) ? c->mod_count : 0, &g->merged);
+    size_t mods = mods_mounted(c->decl) ? c->mod_count : 0;
+    int rc = mount_base(c, &g->base);
+    for (size_t i = 0; rc == MOTECH_OK && i < mods; i++) {
+        rc = mount_mod(g, i);
     }
     g->edition = rc == MOTECH_OK ? detect_edition(g) : nullptr;
     g->total = g->edition ? g->edition->common_count + g->edition->extras_count : 0;
     g->cursor = 0;
     g->issue_total = 0;
     g->fatal = false;
+    g->masked = 0;
     memset(g->mod_bad, 0, sizeof(g->mod_bad));
     if (rc == MOTECH_OK && additive_only(c->decl)) {
         rc = refuse_collisions(g);
@@ -544,12 +565,15 @@ static int build_views(MoTechBootGate *g) {
     return rc;
 }
 
-/** Frees both views. */
+/** Frees every view. */
 static void drop_views(MoTechBootGate *g) {
     motech_vfs_destroy(g->base);
-    motech_vfs_destroy(g->merged);
+    for (size_t i = 0; i < g->view_count; i++) {
+        motech_vfs_destroy(g->views[i]);
+        g->views[i] = nullptr;
+    }
     g->base = nullptr;
-    g->merged = nullptr;
+    g->view_count = 0;
 }
 
 /** Records the unknown edition issue when no declared edition matched. */
@@ -645,49 +669,66 @@ static bool hd_permitted(const MoTechModpackDecl *d, const MoTechAssetRule *r, c
     return !larger || (d->capabilities & need) != 0;
 }
 
-/** Marks the mod of a layer bad and records the invalid override issue. */
-static void flag_override(MoTechBootGate *g, const MoTechAssetExpect *e, size_t layer,
+/** Masks the mod and records the invalid override issue. */
+static void flag_override(MoTechBootGate *g, const MoTechAssetExpect *e, size_t mod,
                           const char *detail) {
     Probe p = {MOTECH_BOOT_INVALID_OVERRIDE, ""};
     (void)snprintf(p.detail, sizeof(p.detail), "%s", detail);
-    if (layer >= 1 && layer - 1 < MOTECH_BOOT_MODS_MAX) {
-        g->mod_bad[layer - 1] = true;
-    }
-    add_issue(g, e->path, &p, false, motech_vfs_layer_name(g->merged, layer));
+    mask_mod(g, mod);
+    add_issue(g, e->path, &p, false, g->cfg.mods[mod]);
 }
 
-/** Judges the override file that wins in the merged view and flags a bad one. */
-static void judge_override(MoTechBootGate *g, const MoTechAssetExpect *e, size_t layer) {
+/** Judges the file that one mod holds for an expectation and flags a bad one. */
+static void judge_override(MoTechBootGate *g, const MoTechAssetExpect *e, size_t mod) {
     void *data = nullptr;
     size_t size = 0;
     Probe p = {0, ""};
     bool adds = (g->cfg.decl->capabilities & MOTECH_MOD_ADDITIVE) != 0 &&
-                !motech_vfs_exists(g->base, e->path);
+                prefix_allowed(g->cfg.decl, e->path) && !motech_vfs_exists(g->base, e->path);
     if (!adds && !override_permitted(g->cfg.decl, e)) {
-        flag_override(g, e, layer, "the game does not allow this override");
+        flag_override(g, e, mod, "the game does not allow this override");
         return;
     }
-    int rc = motech_vfs_read(g->merged, e->path, &data, &size);
+    int rc = motech_vfs_read(g->views[mod], e->path, &data, &size);
     if (rc != MOTECH_OK) {
-        flag_override(g, e, layer, motech_status_name(rc));
+        flag_override(g, e, mod, motech_status_name(rc));
         return;
     }
     if (!probe_asset(e, data, size, &p)) {
-        flag_override(g, e, layer, p.detail);
+        flag_override(g, e, mod, p.detail);
     } else if (e->kind == MOTECH_ASSET_IMAGE && !hd_permitted(g->cfg.decl, &e->rule, data)) {
-        flag_override(g, e, layer, "oversized image needs an HD capability the game lacks");
+        flag_override(g, e, mod, "oversized image needs an HD capability the game lacks");
     }
     motech_vfs_free(data);
 }
 
-/** Checks the winning mod override of one expected file, if a mod layer wins. */
-static void check_override(MoTechBootGate *g, const MoTechAssetExpect *e) {
-    size_t layer = 0;
+/**
+ * Judges the mod files of one expected file from the last mod down to the first one that stays
+ * mounted, because a masked mod uncovers the copy below it. A repeat skips the masked mods, whose
+ * issues are already recorded.
+ */
+static void check_override(MoTechBootGate *g, const MoTechAssetExpect *e, bool repeat) {
     if (additive_only(g->cfg.decl) && motech_vfs_exists(g->base, e->path)) {
         return; /* a mod copy was already refused as a collision */
     }
-    if (motech_vfs_resolve(g->merged, e->path, nullptr, 0, &layer) == MOTECH_OK && layer > 0) {
-        judge_override(g, e, layer);
+    for (size_t mod = g->view_count; mod-- > 0;) {
+        if ((repeat && g->mod_bad[mod]) || !motech_vfs_exists(g->views[mod], e->path)) {
+            continue;
+        }
+        judge_override(g, e, mod);
+        if (!g->mod_bad[mod]) {
+            return;
+        }
+    }
+}
+
+/** Judges the earlier overrides again for as long as a newly masked mod uncovers files. */
+static void recheck_overrides(MoTechBootGate *g, size_t seen) {
+    while (g->masked != seen) {
+        seen = g->masked;
+        for (size_t i = 0; i < g->cursor; i++) {
+            check_override(g, expect_at(g->edition, i), true);
+        }
     }
 }
 
@@ -697,9 +738,11 @@ size_t motech_boot_gate_step(MoTechBootGate *gate, size_t max_items) {
     }
     for (size_t n = 0; n < max_items && gate->cursor < gate->total; n++) {
         const MoTechAssetExpect *e = expect_at(gate->edition, gate->cursor);
+        size_t masked = gate->masked;
         check_base(gate, e);
-        check_override(gate, e);
+        check_override(gate, e, false);
         gate->cursor++;
+        recheck_overrides(gate, masked);
     }
     return gate->total - gate->cursor;
 }
