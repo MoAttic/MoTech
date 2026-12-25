@@ -64,7 +64,7 @@ if(MSVC)
   target_compile_options(motech_ozz_engine PRIVATE /W0 /fp:precise)
   target_compile_options(motech_ozz PRIVATE /W4 /fp:precise)
 else()
-  target_compile_options(motech_ozz_engine PRIVATE -w -ffp-contract=off)
+  target_compile_options(motech_ozz_engine PRIVATE -ffp-contract=off)
   target_compile_options(motech_ozz PRIVATE
     -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
     -Wnon-virtual-dtor -Woverloaded-virtual -Wcast-qual -Wformat=2 -Wundef -ffp-contract=off)

@@ -100,6 +100,10 @@ bool gd_is_header(const char *path) {
     return gd_has_ext(path, GD_HEADER_EXTS, sizeof GD_HEADER_EXTS / sizeof GD_HEADER_EXTS[0]);
 }
 
+bool gd_is_cmake(const char *path) {
+    return strcmp(gd_basename(path), "CMakeLists.txt") == 0 || gd_ends_with(path, ".cmake");
+}
+
 bool gd_is_skipped(const char *path, const GdVec *skip) {
     GdSpan segs[GD_SEGMENT_CAP];
     size_t count = gd_segments(path, segs, GD_SEGMENT_CAP);

@@ -143,6 +143,29 @@ static void test_c23_bans(void) {
              1);
 }
 
+static void test_inline_and_line_directive(void) {
+    const char *rule = "c23.no-compiler-ext";
+    CHECK_EQ(fx_rule_in("src/core/a.c", "static __inline__ int motech_f(void);\n", rule), 1);
+    CHECK_EQ(fx_rule_in("src/core/a.c", "#line 7 \"other.c\"\n", rule), 1);
+    CHECK_EQ(fx_rule_in("src/core/a.c", "  #  line 7\n", rule), 1);
+    CHECK_EQ(fx_rule_in("src/core/a.c", "static inline int line(void);\n// #line 7\n", rule), 0);
+}
+
+static void test_cmake_warning_suppression(void) {
+    const char *rule = "c23.no-warning-suppression";
+    CHECK_EQ(fx_rule_in("CMakeLists.txt", "target_compile_options(a PRIVATE -w -O2)\n", rule), 1);
+    CHECK_EQ(fx_rule_in("cmake/a.cmake", "set(F \"${F} -w\")\n", rule), 1);
+    CHECK_EQ(fx_rule_in("x/CMakeLists.txt", "add_compile_options($<$<CONFIG:Debug>:-w>)\n", rule),
+             1);
+    CHECK_EQ(fx_rule_in("CMakeLists.txt", "add_compile_options(-Wno-error -Wno-error=shadow)\n",
+                        rule),
+             2);
+    CHECK_EQ(fx_rule_in("CMakeLists.txt", "set(T \"a # b\" -w)\n", rule), 1);
+    CHECK_EQ(fx_rule_in("CMakeLists.txt", "# -w\n#[[\n -w\n]]\nset(a -Wall -Wno-unused -wd1)\n",
+                        rule),
+             0);
+}
+
 static int banned_count(const char *cfg, const char *code, const char *rule) {
     GdTree tree = gd_tree_make();
     fx_add(&tree, "src/core/a.c", code);
@@ -447,6 +470,8 @@ int main(void) {
     test_timing_exemptions();
     test_cpp_profile_lints_cpp_files();
     test_c23_bans();
+    test_inline_and_line_directive();
+    test_cmake_warning_suppression();
     test_banned_includes();
     test_cpp_profile_drops_only_pragma_once();
     test_os_isolation_and_symbols();

@@ -52,7 +52,7 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 - Banned APIs are the `banned_calls` list of the config: the unbounded string copies, the unchecked number parsers, `gets`, `scanf` and `sscanf`, `strtok`, `rand` and `srand`, `system`, `popen`, `tmpnam`, `mktemp`, and `alloca`.
 - Banned random sources, also in `banned_calls`: `random`, `srandom`, `rand_r`, `drand48`, `erand48`, `lrand48`, `nrand48`, `mrand48`, `jrand48`, `srand48`, `seed48`, `lcong48`, `arc4random`, `arc4random_buf` and `arc4random_uniform`. Draw through `motech/rng.h`.
 - Banned includes are the optional `banned_includes` list of the config, checked in header and source folders as `c23.banned-include`. MoTech bans `<random>`.
-- Banned escape hatches: `__attribute__`, `__extension__`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`.
+- Banned escape hatches: `__attribute__`, `__extension__`, `__inline__`, `#line`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`. No CMake file of the tree may pass `-w` or `-Wno-error`.
 - Bounds: headers `<= 400` lines, sources `<= 1050` lines, docs `<= 150` lines and `<= 8 KiB`.
 - Public headers MUST carry `@module`. Public functions MUST carry `@behavior`.
 - Docs: every source unit, and every header without one, has a generated page under `docs/src/` or `docs/include/`. A stale, missing, or leftover page fails.
@@ -61,20 +61,7 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 
 ## Clean Code Rules
 
-One parse of every file under `clean_dirs` feeds a registry of rules. A rule is one judge and one entry.
-
-- `clean.function-size`: at most 60 lines and 40 statements.
-- `clean.function-complexity`: cyclomatic complexity at most 15 and nesting at most 4.
-- `clean.cognitive-complexity`: at most 15.
-- `clean.parameters`: at most 5.
-- `clean.undocumented`: a `/** */` docblock on every function and every `struct`, `union`, or `enum` definition. A header prototype's counts.
-- `clean.doc-signature`: the first sentence has at least 3 words, never restates the name, and every `@param` names a real parameter.
-- `clean.repeated-literal`: a string of 4 or more characters repeats at most twice per file.
-- `clean.magic-number`: a number other than 0, 1, 2, their float forms and 0.5 lives in a named `constexpr`, file scope `const`, or `enum`.
-- `clean.env-forbidden`: the process environment is read only in the `env_allow` folders.
-- `clean.commented-code`: no disabled code in comments.
-- `clean.no-void-error-discard`: no `(void)` or `static_cast<void>` on a C library call that reports an error or a cut. It reads `suppress_dirs` too, tests included.
-- Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, as does a line above the real count.
+The `clean.*` rules and the shrinking baseline are listed in [CleanCodeRules](CleanCodeRules).
 
 ## Colocated Tests
 

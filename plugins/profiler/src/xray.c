@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "xray_abi.h"
 
 #include <inttypes.h>
 #include <stdlib.h>
@@ -19,13 +20,6 @@ static size_t g_count;
 static uint32_t g_threads;
 
 #if MOTECH_PROFILER_XRAY
-
-/* The C ABI of the XRay runtime. Its own header is C++. */
-extern int __xray_set_handler(void (*handler)(int32_t function, int type));
-extern int __xray_remove_handler(void);
-extern int __xray_patch(void);
-extern int __xray_unpatch(void);
-extern size_t __xray_max_function_id(void);
 
 /** The kinds of sled that the runtime reports. */
 enum { SLED_ENTRY = 0, SLED_EXIT = 1, SLED_TAIL = 2, SLED_ENTRY_WITH_ARGUMENTS = 3 };
@@ -72,7 +66,7 @@ static int read_line(const char *line) {
     }
     const char *name = strstr(line, NAME);
     char *end = nullptr;
-    unsigned long number = strtoul(id + sizeof ID - 1, &end, 10);
+    uint64_t number = strtoull(id + sizeof ID - 1, &end, 10);
     if (!name || end == id + sizeof ID - 1 || number == 0 || number >= g_count) {
         return MOTECH_ERR_FORMAT;
     }

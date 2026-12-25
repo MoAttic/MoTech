@@ -272,9 +272,9 @@ static void test_is_root(void) {
 #ifdef _WIN32
 /* A removal of a root is refused. Only a drive and a share that do not exist are given to it. */
 static void test_remove_roots(const MoTechFs *fs) {
-    unsigned long used = _getdrives();
+    uint32_t used = _getdrives();
     char letter = 'Y';
-    while (letter > 'C' && (used & (1UL << (letter - 'A'))) != 0) {
+    while (letter > 'C' && (used & (1U << (letter - 'A'))) != 0) {
         letter--;
     }
     if (letter <= 'C') {

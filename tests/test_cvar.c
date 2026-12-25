@@ -23,7 +23,7 @@ static bool under_limit(void *user, const char *value) {
     Limit *lim = (Limit *)user;
     lim->calls++;
     char *end = nullptr;
-    long n = strtol(value, &end, 10);
+    int64_t n = strtoll(value, &end, 10);
     return end != value && *end == '\0' && n <= lim->max;
 }
 

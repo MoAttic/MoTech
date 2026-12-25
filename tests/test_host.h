@@ -2,6 +2,7 @@
 #define MOTECH_TEST_HOST_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /*
  * What a test needs from the machine and ISO C does not give. CMake builds host_posix.c or
@@ -12,10 +13,10 @@
 [[gnu::format(gnu_printf, 3, 4)]] void test_format(char *dst, size_t cap, const char *fmt, ...);
 
 /* The CPU time this process has used, in microseconds. */
-long test_host_cpu_us(void);
+int64_t test_host_cpu_us(void);
 
 /* Ends the process with an error once it has used this much CPU time. 0 takes the limit away. */
-void test_host_limit_cpu(long microseconds);
+void test_host_limit_cpu(int64_t microseconds);
 
 /* Creates a fresh folder below the current one and writes its name. False when it fails. */
 bool test_host_scratch_dir(char *name, size_t cap);

@@ -8,14 +8,15 @@
 #include <time.h>
 #include <unistd.h>
 
-constexpr long US_PER_SECOND = 1000000L;
+constexpr int64_t US_PER_SECOND = 1000000;
+constexpr int64_t NS_PER_US = 1000;
 
-long test_host_cpu_us(void) {
+int64_t test_host_cpu_us(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) {
         return 0;
     }
-    return (long)ts.tv_sec * US_PER_SECOND + ts.tv_nsec / 1000L;
+    return (int64_t)ts.tv_sec * US_PER_SECOND + ts.tv_nsec / NS_PER_US;
 }
 
 static void on_limit([[maybe_unused]] int sig) {
@@ -25,7 +26,7 @@ static void on_limit([[maybe_unused]] int sig) {
     _exit(3);
 }
 
-void test_host_limit_cpu(long microseconds) {
+void test_host_limit_cpu(int64_t microseconds) {
     struct sigaction action;
     memset(&action, 0, sizeof(action));
     action.sa_handler = on_limit;

@@ -102,7 +102,7 @@ static int prepare(SOCKET handle, uint32_t family, uint16_t port) {
     u_long nonblocking = 1;
     BOOL report_resets = FALSE;
     DWORD returned = 0;
-    if (ioctlsocket(handle, (long)FIONBIO, &nonblocking) != 0 ||
+    if (ioctlsocket(handle, (int32_t)FIONBIO, &nonblocking) != 0 ||
         WSAIoctl(handle, SIO_UDP_CONNRESET, &report_resets, sizeof(report_resets), nullptr, 0,
                  &returned, nullptr, nullptr) != 0) {
         return MOTECH_ERR_IO;

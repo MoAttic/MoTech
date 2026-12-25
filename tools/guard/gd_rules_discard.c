@@ -2,7 +2,7 @@
 #include <string.h>
 
 #include "gd_clean.h"
-#include "gd_text.h"
+#include "gd_code.h"
 
 /** Rule id for a result that reports an error or a cut and is thrown away by a void cast. */
 static const char *const RULE_DISCARD = "clean.no-void-error-discard";
@@ -13,77 +13,103 @@ static const char *const GD_CHECKED_CALLS[] = {
     "ftell",  "fwrite", "mkstemp", "remove", "rename",  "scanf",   "setvbuf",  "snprintf",
     "sscanf", "strtod", "strtof",  "strtol", "strtoll", "strtoul", "strtoull", "vsnprintf"};
 
-/** Moves past white space and the backslashes that continue a macro line. */
-static size_t gd_skip_blank(GdSpan code, size_t at) {
-    while (at < code.len && (gd_is_space(code.ptr[at]) || code.ptr[at] == '\\')) {
-        at++;
+/** The words that can make up the type of a cast, besides the names that end in _t. */
+static const char *const GD_TYPE_WORDS[] = {"bool",  "char",   "const",  "double",   "enum",
+                                            "float", "int",    "long",   "short",    "signed",
+                                            "std",   "struct", "unsigned", "void",   "volatile"};
+
+/** True when the word can stand inside the parentheses of a cast. */
+static bool gd_is_type_word(GdSpan word) {
+    for (size_t i = 0; i < sizeof GD_TYPE_WORDS / sizeof GD_TYPE_WORDS[0]; i++) {
+        if (gd_span_is(word, GD_TYPE_WORDS[i])) {
+            return true;
+        }
     }
-    return at;
+    return word.len > 2 && memcmp(word.ptr + word.len - 2, "_t", 2) == 0;
 }
 
-/** Moves past the token when it is next in the code. */
-static bool gd_take(GdSpan code, size_t *at, const char *token) {
-    size_t from = gd_skip_blank(code, *at);
-    size_t len = strlen(token);
-    if (from + len > code.len || memcmp(code.ptr + from, token, len) != 0) {
+/** Moves past a cast such as (size_t) or (const char *) when one is next. */
+static bool gd_take_c_cast(GdSpan code, size_t *at) {
+    size_t from = *at;
+    if (!gd_code_take(code, &from, "(")) {
         return false;
     }
-    *at = from + len;
+    size_t words = 0;
+    while (true) {
+        if (gd_code_take(code, &from, "::") || gd_code_take(code, &from, "*")) {
+            continue;
+        }
+        GdSpan name = gd_code_take_word(code, &from);
+        if (name.len == 0) {
+            break;
+        }
+        if (!gd_is_type_word(name)) {
+            return false;
+        }
+        words++;
+    }
+    if (words == 0 || !gd_code_take(code, &from, ")")) {
+        return false;
+    }
+    *at = from;
     return true;
 }
 
-/** Moves back over the token when it ends just before the position. */
-static bool gd_take_back(GdSpan code, size_t *at, const char *token) {
-    size_t end = *at;
-    while (end > 0 && (gd_is_space(code.ptr[end - 1]) || code.ptr[end - 1] == '\\')) {
-        end--;
-    }
-    size_t len = strlen(token);
-    if (end < len || memcmp(code.ptr + end - len, token, len) != 0) {
+/** Moves past static_cast<T>( when it is next, leaving its operand. */
+static bool gd_take_named_cast(GdSpan code, size_t *at) {
+    size_t from = *at;
+    GdSpan name = gd_code_take_word(code, &from);
+    if (!gd_span_is(name, "static_cast") || !gd_code_take(code, &from, "<")) {
         return false;
     }
-    *at = end - len;
-    return true;
-}
-
-/** Reads the identifier that is next in the code, which may be empty. */
-static GdSpan gd_take_name(GdSpan code, size_t *at) {
-    size_t from = gd_skip_blank(code, *at);
-    size_t end = from;
-    while (end < code.len && gd_is_word(code.ptr[end])) {
-        end++;
+    size_t depth = 1;
+    for (; from < code.len && depth > 0; from++) {
+        depth += code.ptr[from] == '<';
+        depth -= code.ptr[from] == '>';
     }
-    *at = end;
-    return (GdSpan){.ptr = code.ptr + from, .len = end - from};
+    if (depth != 0 || !gd_code_take(code, &from, "(")) {
+        return false;
+    }
+    *at = from;
+    return true;
 }
 
 /** Returns where the operand starts when the word void at this place is a cast, else zero. */
 static size_t gd_cast_operand(GdSpan code, size_t word) {
     size_t before = word;
     size_t after = word + strlen("void");
-    if (gd_take_back(code, &before, "(")) {
-        return gd_take(code, &after, ")") ? after : 0;
+    if (gd_code_take_back(code, &before, "(")) {
+        return gd_code_take(code, &after, ")") ? after : 0;
     }
-    bool named = gd_take_back(code, &before, "<") && gd_take_back(code, &before, "static_cast") &&
+    bool named = gd_code_take_back(code, &before, "<") &&
+                 gd_code_take_back(code, &before, "static_cast") &&
                  (before == 0 || !gd_is_word(code.ptr[before - 1]));
-    return named && gd_take(code, &after, ">") && gd_take(code, &after, "(") ? after : 0;
+    return named && gd_code_take(code, &after, ">") && gd_code_take(code, &after, "(") ? after : 0;
 }
 
-/** Returns the checked call that starts the operand, through parens and std, or null. */
+/**
+ * Returns the checked call that starts the operand, through casts, parentheses and std, or null.
+ */
 static const char *gd_discarded_call(GdSpan code, size_t at) {
     size_t open = 0;
-    while (gd_take(code, &at, "(")) {
+    while (true) {
+        if (gd_take_c_cast(code, &at) || gd_take_named_cast(code, &at)) {
+            continue;
+        }
+        if (!gd_code_take(code, &at, "(")) {
+            break;
+        }
         open++;
     }
-    (void)gd_take(code, &at, "::");
-    GdSpan name = gd_take_name(code, &at);
-    if (gd_span_is(name, "std") && gd_take(code, &at, "::")) {
-        name = gd_take_name(code, &at);
+    (void)gd_code_take(code, &at, "::");
+    GdSpan name = gd_code_take_word(code, &at);
+    if (gd_span_is(name, "std") && gd_code_take(code, &at, "::")) {
+        name = gd_code_take_word(code, &at);
     }
-    while (open > 0 && gd_take(code, &at, ")")) {
+    while (open > 0 && gd_code_take(code, &at, ")")) {
         open--;
     }
-    if (!gd_take(code, &at, "(")) {
+    if (!gd_code_take(code, &at, "(")) {
         return nullptr;
     }
     for (size_t i = 0; i < sizeof GD_CHECKED_CALLS / sizeof GD_CHECKED_CALLS[0]; i++) {
@@ -96,8 +122,7 @@ static const char *gd_discarded_call(GdSpan code, size_t at) {
 
 void gd_judge_void_discard(const GdCleanFile *file, GdVec *out) {
     const GdParsed *parsed = file->parsed;
-    char *text = gd_strip_comments(parsed->raw, parsed->len);
-    gd_blank_literals(text, parsed->len);
+    char *text = gd_strip_code(parsed->raw, parsed->len);
     GdSpan code = {.ptr = text, .len = parsed->len};
     size_t from = 0;
     while (from < code.len) {

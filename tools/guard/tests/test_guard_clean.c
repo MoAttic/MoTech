@@ -172,7 +172,7 @@ static void test_doc_signature(void) {
 
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
-    CHECK(registry.count == 11);
+    CHECK(registry.count == 14);
     CHECK(
         !gd_registry_add(&registry, "clean.function-size", gd_judge_function_size, GD_REACH_CLEAN));
     CHECK(gd_registry_add(&registry, "clean.custom", gd_judge_function_size, GD_REACH_CLEAN));
@@ -405,6 +405,64 @@ static void test_unknown_checks_fail_the_config(void) {
     gd_vec_free(&found);
 }
 
+static void test_discard_unwraps_casts(void) {
+    CHECK_EQ(discards("(void)(uintptr_t)fclose(file);"), 1);
+    CHECK_EQ(discards("(void)(int)snprintf(b, n, f);"), 1);
+    CHECK_EQ(discards("(void)(size_t)(int)(fread(a, 1, 1, f));"), 1);
+    CHECK_EQ(discards("(void)((unsigned long long)ftell(f));"), 1);
+    CHECK_EQ(discards("(void)static_cast<std::size_t>(fwrite(a, 1, 1, f));"), 1);
+    CHECK_EQ(discards("static_cast<void>(static_cast<int>(std::fclose(f)));"), 1);
+    CHECK_EQ(discards("(void)(int)my_count(f);\n(void)(size_t)value;"), 0);
+    CHECK_EQ(discards("(void)(run)(fclose);"), 0);
+}
+
+#define EXTERN "clean.no-local-extern"
+
+static void test_local_extern(void) {
+    CHECK_EQ(fx_rule_in("src/a.c", "extern void f(void);\n", EXTERN), 1);
+    CHECK_EQ(fx_rule_in("src/a.c", "extern int\nf(int a,\n  int b);\n", EXTERN), 1);
+    CHECK_EQ(fx_rule_in("src/a.c", "void g(void) {\n    extern int f(void);\n}\n", EXTERN), 1);
+    CHECK_EQ(fx_rule_in("tests/a.c", "extern void (*signal(int s))(int);\n", EXTERN), 1);
+    CHECK_EQ(fx_rule_in("src/a.c", "extern [[noreturn]] void f(void);\n", EXTERN), 1);
+    CHECK_EQ(fx_rule_in("src/a.c", "extern int count;\nextern const char *names[];\n", EXTERN),
+             0);
+    CHECK_EQ(fx_rule_in("src/a.c", "extern void (*handler)(int);\n", EXTERN), 0);
+    CHECK_EQ(fx_rule_in("src/a.c", "extern int f(void) {\n    return 1;\n}\n", EXTERN), 0);
+    CHECK_EQ(fx_rule_in("include/motech/a.h", "extern void f(void);\n", EXTERN), 0);
+    CHECK_EQ(judged("extern \"C\" void f(void);\n", nullptr, false, EXTERN), 1);
+    CHECK_EQ(judged("extern \"C\" {\nvoid f(void);\n}\n", nullptr, false, EXTERN), 0);
+}
+
+#define LONG_RULE "clean.no-bare-long"
+
+static void test_bare_long(void) {
+    CHECK_EQ(fx_rule_in("src/a.c", "long a;\n", LONG_RULE), 1);
+    CHECK_EQ(fx_rule_in("src/a.c", "unsigned long a;\nlong int b;\n", LONG_RULE), 2);
+    CHECK_EQ(fx_rule_in("tests/a.c", "static const long a = (long)1;\n", LONG_RULE), 2);
+    CHECK_EQ(fx_rule_in("include/motech/a.h", "#define T unsigned long\n", LONG_RULE), 1);
+    CHECK_EQ(fx_rule_in("src/a.c", "long long a;\nunsigned long long int b;\n", LONG_RULE), 0);
+    CHECK_EQ(fx_rule_in("src/a.c", "long double a;\ndouble long b;\n", LONG_RULE), 0);
+    CHECK_EQ(fx_rule_in("src/a.c", "int longer = 1000L; // long\nchar *s = \"long\";\n",
+                        LONG_RULE),
+             0);
+}
+
+#define PUNNING "clean.no-pointer-punning"
+
+static void test_pointer_punning(void) {
+    CHECK_EQ(discards("n = *(uint32_t *)&x;"), 0);
+    CHECK_EQ(judged("n = *(uint32_t *)&x;\n", nullptr, false, PUNNING), 1);
+    CHECK_EQ(judged("n = *(const unsigned int *)(&x);\n", nullptr, false, PUNNING), 1);
+    CHECK_EQ(judged("n = *((struct S * const *)&x);\n", nullptr, false, PUNNING), 1);
+    CHECK_EQ(judged("n = *reinterpret_cast<uint32_t *>(&x);\n", nullptr, false, PUNNING), 1);
+    CHECK_EQ(judged("n = *(uint32_t *)p;\nn = m * (w * h) & mask;\n", nullptr, false, PUNNING), 0);
+    CHECK_EQ(judged("n = *(int *)p && q;\nf((void *)&x);\n", nullptr, false, PUNNING), 0);
+    CHECK_EQ(fx_rule_in("CMakeLists.txt", "add_compile_options(-fno-strict-aliasing)\n", PUNNING),
+             1);
+    CHECK_EQ(fx_rule_in("cmake/a.cmake", "set(F \"-O2 -fno-strict-aliasing\")\n", PUNNING), 1);
+    CHECK_EQ(fx_rule_in("CMakeLists.txt", "# -fno-strict-aliasing\n", PUNNING), 0);
+}
+
 int main(void) {
     test_begin();
     test_omitted_checks_run_everything();
@@ -414,6 +472,10 @@ int main(void) {
     test_baseline_follows_the_selection();
     test_baseline_text_holds_selected_rules();
     test_unknown_checks_fail_the_config();
+    test_discard_unwraps_casts();
+    test_local_extern();
+    test_bare_long();
+    test_pointer_punning();
     test_clean_function_passes_every_rule();
     test_undocumented();
     test_cpp_functions_are_judged();

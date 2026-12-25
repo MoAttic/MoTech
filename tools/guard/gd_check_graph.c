@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "gd_checks.h"
+#include "gd_code.h"
 #include "gd_paths.h"
 #include "gd_text.h"
 
@@ -306,18 +307,6 @@ static bool gd_link_line(GdSpan line, const char *stop, const char *prefix, GdLi
     return true;
 }
 
-/** Returns a copy of a CMake text with every comment blanked, so no word of one counts. */
-static char *gd_blank_cmake_comments(const char *text, size_t len) {
-    char *code = gd_xalloc(len + 1);
-    bool comment = false;
-    for (size_t i = 0; i < len; i++) {
-        comment = text[i] != '\n' && (comment || text[i] == '#');
-        code[i] = comment ? ' ' : text[i];
-    }
-    code[len] = '\0';
-    return code;
-}
-
 /** Checks one link line against the module graph. */
 static void gd_check_link(const GdCtx *ctx, const GdGraph *graph, const GdLink *link, GdVec *out) {
     GdSpan target = link->target;
@@ -364,7 +353,7 @@ static void gd_check_cmake(const GdCtx *ctx, const GdGraph *graph, GdVec *out) {
         return;
     }
     const char *prefix = gd_cfg_one(ctx->cfg, GD_KEY_CMAKE_PREFIX);
-    char *code = gd_blank_cmake_comments(file->text, file->len);
+    char *code = gd_strip_cmake_comments(file->text, file->len);
     size_t pos = 0;
     int number = 0;
     GdSpan line;

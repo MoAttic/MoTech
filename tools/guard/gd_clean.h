@@ -11,6 +11,7 @@ typedef struct GdCleanFile {
     const GdVec *declared;
     bool env_allowed;
     bool clean;
+    bool cmake;
 } GdCleanFile;
 
 /** A judge reads one parsed file and appends its violations. */
@@ -18,9 +19,10 @@ typedef void (*GdJudgeFn)(const GdCleanFile *file, GdVec *out);
 
 /**
  * The files a rule judges. A clean rule reads the clean folders without tests. A wide rule also
- * reads the suppression folders, tests included.
+ * reads the suppression folders, tests included. A build rule is wide and also reads every CMake
+ * file of the tree.
  */
-typedef enum GdReach { GD_REACH_CLEAN, GD_REACH_WIDE } GdReach;
+typedef enum GdReach { GD_REACH_CLEAN, GD_REACH_WIDE, GD_REACH_BUILD } GdReach;
 
 /** One registered clean rule: a stable id, its judge and the files it reads. */
 typedef struct GdRule {
@@ -77,6 +79,15 @@ void gd_judge_commented_code(const GdCleanFile *file, GdVec *out);
 
 /** Judges void casts that throw away an error or a cut reported by the C library. */
 void gd_judge_void_discard(const GdCleanFile *file, GdVec *out);
+
+/** Judges extern function prototypes inside C and C++ source files. */
+void gd_judge_local_extern(const GdCleanFile *file, GdVec *out);
+
+/** Judges bare long types, whose width differs between LP64 and LLP64. */
+void gd_judge_bare_long(const GdCleanFile *file, GdVec *out);
+
+/** Judges pointer casts of an address and the CMake switch that hides them. */
+void gd_judge_pointer_punning(const GdCleanFile *file, GdVec *out);
 
 /** Collects the names of functions whose prototype in a header carries a docblock. */
 void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names);

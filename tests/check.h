@@ -1,6 +1,7 @@
 #ifndef MOTECH_TEST_CHECK_H
 #define MOTECH_TEST_CHECK_H
 
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,10 +14,10 @@
  * test_finish checks it, and the system ends a runaway test. Tests never
  * touch the disk or the network: they use the in memory seams (memfs.h).
  */
-constexpr long TEST_BUDGET_US = 100000;
+constexpr int64_t TEST_BUDGET_US = 100000;
 
 static int g_failures;
-static long g_start_us;
+static int64_t g_start_us;
 
 #define CHECK(cond)                                                                                \
     do {                                                                                           \
@@ -50,10 +51,10 @@ static inline void test_begin(void) {
 
 /* Call last in main, return its value. */
 static inline int test_finish(void) {
-    long used = test_host_cpu_us() - g_start_us;
+    int64_t used = test_host_cpu_us() - g_start_us;
     test_host_limit_cpu(0);
     if (used > TEST_BUDGET_US) {
-        (void)fprintf(stderr, "test used %ld us, the budget is %ld us\n", used, TEST_BUDGET_US);
+        (void)fprintf(stderr, "test used %" PRId64 " us, the budget is %" PRId64 " us\n", used, TEST_BUDGET_US);
         g_failures++;
     }
     if (g_failures) {

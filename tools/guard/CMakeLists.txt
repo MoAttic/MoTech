@@ -1,8 +1,8 @@
 # The C23 guardrail: a library of checks, the motech_guard binary and its unit tests.
 add_library(motech_guard_lib STATIC
-  gd_base.c gd_text.c gd_paths.c gd_config.c gd_metrics.c gd_parse.c
+  gd_base.c gd_text.c gd_code.c gd_paths.c gd_config.c gd_metrics.c gd_parse.c
   gd_rules_size.c gd_rules_doc.c gd_rules_literal.c gd_rules_comment.c
-  gd_rules_discard.c gd_clean.c
+  gd_rules_discard.c gd_rules_smell.c gd_clean.c
   gd_check_c23.c gd_check_graph.c gd_check_plugins.c gd_check_timing.c gd_check_hygiene.c
   gd_check_docblocks.c gd_check_docs.c gd_docs_parse.c gd_docs_find.c gd_docs_render.c
   gd_check_colocated.c gd_generate.c gd_host.c gd_run.c)
@@ -42,5 +42,8 @@ if(MOTECH_BUILD_TESTS)
           $<TARGET_FILE:motech_guard> ${case})
       set_tests_properties(test_guard_select_${case} PROPERTIES TIMEOUT 0.1 LABELS unit)
     endforeach()
+    add_test(NAME test_guard_rules
+      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_rules.sh $<TARGET_FILE:motech_guard>)
+    set_tests_properties(test_guard_rules PROPERTIES TIMEOUT 20 LABELS guard)
   endif()
 endif()

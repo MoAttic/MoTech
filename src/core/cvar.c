@@ -43,7 +43,7 @@ struct MoTechCvarRegistry {
 
 /** Reads the integer and float values from the string, held finite and in range. */
 static void parse_numbers(Entry *e) {
-    long n = strtol(e->string, nullptr, DECIMAL_BASE);
+    int64_t n = strtoll(e->string, nullptr, DECIMAL_BASE);
     if (n > INT32_MAX) {
         n = INT32_MAX;
     } else if (n < INT32_MIN) {

@@ -18,6 +18,9 @@ bool gd_is_source_ext(const char *path, bool cpp);
 /** True for a C or C++ header file. */
 bool gd_is_header(const char *path);
 
+/** True for a CMakeLists.txt or a .cmake file. */
+bool gd_is_cmake(const char *path);
+
 /** True when the path is hidden, a build folder or a skipped folder, so no lint reads it. */
 bool gd_is_skipped(const char *path, const GdVec *skip);
 

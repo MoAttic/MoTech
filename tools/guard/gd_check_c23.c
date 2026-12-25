@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "gd_checks.h"
+#include "gd_code.h"
 #include "gd_paths.h"
 #include "gd_text.h"
 
@@ -10,7 +11,7 @@
 enum { GD_MAX_HEADER_LINES = 400, GD_MAX_SOURCE_LINES = 1050 };
 
 /** Compiler extension words that are banned in strict ISO C23. */
-static const char *const GD_EXTENSION_WORDS[] = {"__attribute__", "__extension__"};
+static const char *const GD_EXTENSION_WORDS[] = {"__attribute__", "__extension__", "__inline__"};
 
 /** Words that mark unfinished work. */
 static const char *const GD_PLACEHOLDERS[] = {"TODO", "FIXME", "XXX", "HACK"};
@@ -125,6 +126,13 @@ static bool gd_is_pragma(GdSpan code, const char *what) {
            gd_span_starts(rest, what);
 }
 
+/** True when the line is a directive that renumbers the lines the compiler reports. */
+static bool gd_is_line_directive(GdSpan code) {
+    GdSpan word;
+    GdSpan rest;
+    return gd_directive(code, &word, &rest) && gd_span_is(word, "line");
+}
+
 /** Checks the banned calls and the compiler extensions of one code line. */
 static void gd_unit_bans(const GdUnit *unit, GdSpan code, int line, GdVec *out) {
     const char *hit = gd_first_call(code, gd_cfg_list(unit->cfg, GD_KEY_BANNED_CALLS));
@@ -142,6 +150,9 @@ static void gd_unit_bans(const GdUnit *unit, GdSpan code, int line, GdVec *out) 
     if (!unit->cpp && gd_is_pragma(code, "once")) {
         gd_report(out, extension,
                   "Compiler extension \"#pragma once\" is banned in strict ISO C23");
+    }
+    if (gd_is_line_directive(code)) {
+        gd_report(out, extension, "Directive \"#line\" hides the real place of code and is banned");
     }
 }
 
@@ -472,6 +483,31 @@ static void gd_unit_suppress(const GdFile *file, GdVec *out) {
     }
 }
 
+/** True when the CMake word switches warnings off or keeps them from failing the build. */
+static bool gd_is_cmake_suppression(GdSpan word) {
+    return gd_span_is(word, "-w") || gd_span_is(word, "-Wno-error") ||
+           gd_span_starts(word, "-Wno-error=");
+}
+
+/** Checks one CMake file for switches that suppress warnings. */
+static void gd_unit_cmake_suppress(const GdFile *file, GdVec *out) {
+    char *text = gd_strip_cmake_comments(file->text, file->len);
+    GdSpan code = {.ptr = text, .len = file->len};
+    GdLines lines = gd_lines_build(text, file->len);
+    size_t pos = 0;
+    GdSpan word;
+    while (gd_next_cmake_word(code, &pos, &word)) {
+        if (gd_is_cmake_suppression(word)) {
+            int line = gd_lines_of(&lines, (size_t)(word.ptr - text));
+            gd_report(out, (GdSite){.rule = RULE_SUPPRESS, .path = file->path, .line = line},
+                      "Warning suppression \"%.*s\" is forbidden, fix the underlying code",
+                      (int)word.len, word.ptr);
+        }
+    }
+    gd_lines_free(&lines);
+    free(text);
+}
+
 /** Describes how one file takes part in the checks, from the config. */
 static GdUnit gd_unit_of(const GdFile *file, const GdConfig *cfg) {
     bool cpp = gd_cfg_cpp(cfg);
@@ -502,6 +538,9 @@ void gd_check_c23(const GdCtx *ctx, GdVec *out) {
         if (gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_SUPPRESS_DIRS)) &&
             gd_is_source_ext(file->path, unit.cpp)) {
             gd_unit_suppress(file, out);
+        }
+        if (gd_is_cmake(file->path)) {
+            gd_unit_cmake_suppress(file, out);
         }
     }
 }

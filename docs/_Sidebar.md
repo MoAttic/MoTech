@@ -3,6 +3,7 @@
 * [Home](Home)
 * [Architecture](Architecture)
 * [Guardrails](Guardrails)
+* [CleanCodeRules](CleanCodeRules)
 * [PluginAbi](PluginAbi)
 * [Netplay](Netplay)
 * [UI](UI)

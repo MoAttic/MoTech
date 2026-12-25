@@ -1,3 +1,4 @@
+#include "heap_wrap.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -10,22 +11,6 @@
  * this file. A table beside the heap holds the size and the owner of each live block, so a block
  * that a shared library frees or allocates on its own never breaks the program.
  */
-
-/* What the linker leaves of the C library under --wrap. */
-extern void *__real_malloc(size_t bytes);
-extern void *__real_calloc(size_t count, size_t bytes);
-extern void *__real_realloc(void *block, size_t bytes);
-extern void *__real_aligned_alloc(size_t alignment, size_t bytes);
-extern int __real_posix_memalign(void **out, size_t alignment, size_t bytes);
-extern void __real_free(void *block);
-
-extern void *__wrap_malloc(size_t bytes);
-extern void *__wrap_calloc(size_t count, size_t bytes);
-extern void *__wrap_realloc(void *block, size_t bytes);
-extern void *__wrap_aligned_alloc(size_t alignment, size_t bytes);
-extern int __wrap_posix_memalign(void **out, size_t alignment, size_t bytes);
-extern void __wrap_free(void *block);
-extern void *__wrap_reallocarray(void *block, size_t count, size_t bytes);
 
 enum { SHARDS = 64 };
 constexpr uint64_t HASH = 0x9e3779b97f4a7c15u;

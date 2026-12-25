@@ -17,7 +17,7 @@ static uint64_t steps_of(FILETIME time) {
     return ((uint64_t)time.dwHighDateTime << WORD_BITS) | time.dwLowDateTime;
 }
 
-long test_host_cpu_us(void) {
+int64_t test_host_cpu_us(void) {
     FILETIME created;
     FILETIME ended;
     FILETIME kernel;
@@ -25,11 +25,11 @@ long test_host_cpu_us(void) {
     if (GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user) == 0) {
         return 0;
     }
-    return (long)((steps_of(kernel) + steps_of(user)) / (uint64_t)STEPS_PER_US);
+    return (int64_t)((steps_of(kernel) + steps_of(user)) / (uint64_t)STEPS_PER_US);
 }
 
 /* A job object ends its process at a limit of user time, which is the timer signal of Windows. */
-void test_host_limit_cpu(long microseconds) {
+void test_host_limit_cpu(int64_t microseconds) {
     static HANDLE job = nullptr;
     if (job == nullptr) {
         job = CreateJobObjectW(nullptr, nullptr);

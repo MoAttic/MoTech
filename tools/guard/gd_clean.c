@@ -47,6 +47,9 @@ GdVec gd_registry_default(void) {
         {"clean.env-forbidden", gd_judge_env, GD_REACH_CLEAN},
         {"clean.commented-code", gd_judge_commented_code, GD_REACH_CLEAN},
         {"clean.no-void-error-discard", gd_judge_void_discard, GD_REACH_WIDE},
+        {"clean.no-local-extern", gd_judge_local_extern, GD_REACH_WIDE},
+        {"clean.no-bare-long", gd_judge_bare_long, GD_REACH_WIDE},
+        {"clean.no-pointer-punning", gd_judge_pointer_punning, GD_REACH_BUILD},
     };
     GdVec registry = gd_registry_make();
     for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++) {
@@ -105,13 +108,27 @@ static size_t gd_judge_file(const GdFile *file, const GdCleanFile *shared, const
     clean.parsed = &parsed;
     for (size_t i = 0; i < registry->count; i++) {
         const GdRule *rule = gd_vec_at(registry, i);
-        if (shared->clean || rule->reach == GD_REACH_WIDE) {
+        if (shared->clean || rule->reach != GD_REACH_CLEAN) {
             rule->judge(&clean, out);
         }
     }
     size_t judged = shared->clean ? parsed.funcs.count : 0;
     gd_parsed_free(&parsed);
     return judged;
+}
+
+/** Runs the build rules over one CMake file, which is read as text and never parsed as C. */
+static void gd_judge_cmake(const GdFile *file, const GdVec *registry, GdVec *out) {
+    GdParsed parsed = {.path = file->path, .raw = file->text, .len = file->len};
+    parsed.lines = gd_lines_build(file->text, file->len);
+    GdCleanFile clean = {.parsed = &parsed, .cmake = true};
+    for (size_t i = 0; i < registry->count; i++) {
+        const GdRule *rule = gd_vec_at(registry, i);
+        if (rule->reach == GD_REACH_BUILD) {
+            rule->judge(&clean, out);
+        }
+    }
+    gd_parsed_free(&parsed);
 }
 
 size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *registry, GdVec *out) {
@@ -124,6 +141,10 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
     for (size_t i = 0; i < tree->files.count; i++) {
         const GdFile *file = gd_tree_at(tree, i);
         bool inside = gd_path_under(file->path, dirs);
+        if (gd_is_cmake(file->path)) {
+            gd_judge_cmake(file, registry, out);
+            continue;
+        }
         if (!(inside || gd_path_under(file->path, wide)) || !gd_is_source_ext(file->path, cpp)) {
             continue;
         }
