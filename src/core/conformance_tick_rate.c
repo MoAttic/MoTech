@@ -115,9 +115,11 @@ static bool engine_reports(MoTechEngine *engine, MoTechTickRate rate) {
     MoTechTickRate seen = host->tick_rate(host);
     double step = (double)rate.period_ns / (double)rate.ticks / (double)MOTECH_NS_PER_SECOND;
     double off = motech_engine_fixed_dt(engine) - step;
-    return cvar != nullptr && strcmp(cvar->string, want) == 0 && now.ticks == rate.ticks &&
-           now.period_ns == rate.period_ns && seen.ticks == rate.ticks &&
-           seen.period_ns == rate.period_ns && off == 0.0;
+    bool named = cvar != nullptr && strcmp(cvar->string, want) == 0;
+    bool current = now.ticks == rate.ticks && now.period_ns == rate.period_ns;
+    bool observed = seen.ticks == rate.ticks && seen.period_ns == rate.period_ns;
+    bool retimed = named && current && observed;
+    return retimed && off == 0.0;
 }
 
 /** Changes a live engine to a slow rate by call and to an uneven one by cvar. */

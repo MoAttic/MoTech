@@ -202,8 +202,8 @@ static bool near_eq(float a, float b) {
 /** Tells whether a viewport rectangle equals the given one, relative to its size. */
 static bool rect_eq(MoTechViewportRect a, float x, float y, float w, float h) {
     float tol = REL_EPS * fmaxf(1.0f, fmaxf(w, h));
-    return fabsf(a.x - x) <= tol && fabsf(a.y - y) <= tol && fabsf(a.w - w) <= tol &&
-           fabsf(a.h - h) <= tol;
+    bool placed = fabsf(a.x - x) <= tol && fabsf(a.y - y) <= tol;
+    return placed && fabsf(a.w - w) <= tol && fabsf(a.h - h) <= tol;
 }
 
 /** Checks aspect derivation, orientation and unit of one surface. Returns its aspect. */
@@ -237,7 +237,9 @@ static void surface_fit(MoTechConformance *r, float w, float h, float aspect) {
     float design = DESIGN_ACROSS / DESIGN_DOWN;
     MoTechViewportRect fit = {0, 0, 0, 0};
     EXPECT(r, motech_viewport_fit(w, h, design, &fit) == MOTECH_OK);
-    EXPECT(r, fit.w > 0.0f && fit.h > 0.0f && fit.x >= 0.0f && fit.y >= 0.0f);
+    bool fit_on_screen = fit.w > 0.0f && fit.h > 0.0f && fit.x >= 0.0f;
+    fit_on_screen = fit_on_screen && fit.y >= 0.0f;
+    EXPECT(r, fit_on_screen);
     EXPECT(r, fit.x + fit.w <= w * (1.0f + REL_EPS) && fit.y + fit.h <= h * (1.0f + REL_EPS));
     EXPECT(r, near_eq(fit.x * 2.0f + fit.w, w) && near_eq(fit.y * 2.0f + fit.h, h));
     EXPECT(r, fabsf(fit.w / fit.h - design) <= REL_EPS * design);
@@ -254,8 +256,9 @@ static void surface_layout(MoTechConformance *r, float w, float h) {
     MoTechNormRect back = {0, 0, 0, 0};
     EXPECT(r, motech_viewport_resolve(w, h, part, &px) == MOTECH_OK);
     EXPECT(r, motech_viewport_normalize(w, h, px, &back) == MOTECH_OK);
-    EXPECT(r, near_eq(back.x, part.x) && near_eq(back.y, part.y) && near_eq(back.w, part.w) &&
-                  near_eq(back.h, part.h));
+    bool round_trip = near_eq(back.x, part.x) && near_eq(back.y, part.y) && near_eq(back.w, part.w);
+    round_trip = round_trip && near_eq(back.h, part.h);
+    EXPECT(r, round_trip);
 }
 
 /** Checks that the safe zone of a surface is symmetric and inside it. */
@@ -342,8 +345,8 @@ static const PixelProbe RENDER_PROBES[] = {
 /** Tells whether a frame pixel is within tol of a color in every channel. */
 static bool pixel_is(const uint8_t *buf, uint32_t x, uint32_t y, MoTechColor c, int tol) {
     const uint8_t *p = buf + ((size_t)y * RENDER_SIZE + x) * RGBA_BYTES;
-    return abs(p[0] - c.r) <= tol && abs(p[1] - c.g) <= tol && abs(p[2] - c.b) <= tol &&
-           abs(p[RGBA_BYTES - 1] - c.a) <= tol;
+    bool colour = abs(p[0] - c.r) <= tol && abs(p[1] - c.g) <= tol && abs(p[2] - c.b) <= tol;
+    return colour && abs(p[RGBA_BYTES - 1] - c.a) <= tol;
 }
 
 /** Turns a call status into a failure count of 0 or 1. */
@@ -634,8 +637,10 @@ static void scene_samples(MoTechConformance *r, const SceneLights *l) {
     static const MoTechVec3 outside_cone = {3, 0, 0};
     static const MoTechVec3 behind_panel = {0, 4, 0};
     MoTechLightSample s;
-    EXPECT(r, motech_light_valid(&l->sun) && motech_light_valid(&l->bulb) &&
-                  motech_light_valid(&l->spot) && motech_light_valid(&l->panel));
+    bool lights_valid =
+        motech_light_valid(&l->sun) && motech_light_valid(&l->bulb) && motech_light_valid(&l->spot);
+    lights_valid = lights_valid && motech_light_valid(&l->panel);
+    EXPECT(r, lights_valid);
     EXPECT(r, motech_light_sample(&l->sun, beside, &s));
     EXPECT(r,
            within(s.to_light.y, 1.0f, TIGHT_EPS) && within(s.radiance.x, SUN_INTENSITY, TIGHT_EPS));

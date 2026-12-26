@@ -58,8 +58,11 @@ static bool is_separator(char c) {
 /** Finds where the component that ends at `len` begins. A drive such as "C:" is no part of it. */
 static size_t part_start(const char *path, size_t len) {
     size_t start = len;
-    while (start > 0 && !is_separator(path[start - 1]) &&
-           !(start == DRIVE_LEN && path[start - 1] == ':')) {
+    while (start > 0 && !is_separator(path[start - 1])) {
+        bool drive_end = start == DRIVE_LEN && path[start - 1] == ':';
+        if (drive_end) {
+            break;
+        }
         start--;
     }
     return start;
@@ -92,8 +95,14 @@ static bool names_no_entry(const char *path) {
     if (len == DRIVE_LEN && path[1] == ':') {
         return true;
     }
-    while (len > 0 && (is_separator(path[len - 1]) ||
-                       (path[len - 1] == '.' && len > 1 && is_separator(path[len - 2])))) {
+    while (len > 0) {
+        bool trailing = is_separator(path[len - 1]);
+        if (!trailing) {
+            trailing = path[len - 1] == '.' && len > 1 && is_separator(path[len - 2]);
+        }
+        if (!trailing) {
+            break;
+        }
         len--;
     }
     size_t start = part_start(path, len);
@@ -109,9 +118,15 @@ static bool aliased(const char *path) {
         size_t start = part_start(path, end);
         const char *part = path + start;
         size_t n = end - start;
-        bool dropped = n > 0 && (part[n - 1] == '.' || part[n - 1] == ' ');
-        if (dropped && !(n <= 2 && part[0] == '.' && part[n - 1] == '.')) {
-            return true;
+        bool dropped = n > 0;
+        if (dropped) {
+            dropped = part[n - 1] == '.' || part[n - 1] == ' ';
+        }
+        if (dropped) {
+            bool dot_name = n <= 2 && part[0] == '.' && part[n - 1] == '.';
+            if (!dot_name) {
+                return true;
+            }
         }
         end = start > 0 ? start - 1 : 0; /* past the separator or the colon of a drive */
     }
@@ -144,7 +159,8 @@ static bool append(WidePath *path, const wchar_t *text) {
 static bool enter(WidePath *path, const wchar_t *name) {
     size_t len = path->len;
     bool slashed = len > 0 && path->text[len - 1] == L'\\';
-    if ((slashed || append(path, L"\\")) && append(path, name)) {
+    bool separated = slashed || append(path, L"\\");
+    if (separated && append(path, name)) {
         return true;
     }
     cut(path, len);
@@ -335,7 +351,8 @@ static bool write_new(const WidePath *path, const unsigned char *bytes, size_t s
 static int win32_write([[maybe_unused]] void *self, const char *path, const void *data,
                        size_t size) {
     WidePath wide;
-    if (!has_name(path) || aliased(path) || (data == nullptr && size > 0)) {
+    bool missing_data = data == nullptr && size > 0;
+    if (!has_name(path) || aliased(path) || missing_data) {
         return MOTECH_ERR_INVALID;
     }
     if (widen(path, &wide) != ERROR_SUCCESS) {
@@ -349,9 +366,11 @@ static int win32_write([[maybe_unused]] void *self, const char *path, const void
         return MOTECH_ERR_INVALID;
     }
     DWORD stale = GetFileAttributesW(tmp.text);
-    if (stale != INVALID_FILE_ATTRIBUTES &&
-        ((stale & FILE_ATTRIBUTE_DIRECTORY) != 0 || !remove_one(&tmp, stale))) {
-        return MOTECH_ERR_IO; /* a stale temporary file never carries over, and a folder stays */
+    if (stale != INVALID_FILE_ATTRIBUTES) {
+        if ((stale & FILE_ATTRIBUTE_DIRECTORY) != 0 || !remove_one(&tmp, stale)) {
+            /* a stale temporary file never carries over, and a folder stays */
+            return MOTECH_ERR_IO;
+        }
     }
     if (!write_new(&tmp, (const unsigned char *)data, size) ||
         MoveFileExW(tmp.text, wide.text, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {

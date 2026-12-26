@@ -35,7 +35,11 @@ static bool trim_end(const char *path, char out[PATH_CAP]) {
     if (len >= PATH_CAP) {
         return false;
     }
-    while (len > 1 && (path[len - 1] == '/' || (path[len - 1] == '.' && path[len - 2] == '/'))) {
+    while (len > 1) {
+        bool dot_entry = path[len - 1] == '.' && path[len - 2] == '/';
+        if (path[len - 1] != '/' && !dot_entry) {
+            break;
+        }
         len--;
     }
     memcpy(out, path, len);
@@ -162,7 +166,8 @@ static int abandon_write(const char *tmp) {
 static int posix_write([[maybe_unused]] void *self, const char *path, const void *data,
                        size_t size) {
     char tmp[PATH_CAP + sizeof(TMP_SUFFIX)];
-    if (!has_name(path) || (data == nullptr && size > 0)) {
+    bool missing_data = data == nullptr && size > 0;
+    if (!has_name(path) || missing_data) {
         return MOTECH_ERR_INVALID;
     }
     size_t len = strlen(path);

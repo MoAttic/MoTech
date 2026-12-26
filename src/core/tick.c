@@ -110,7 +110,11 @@ bool motech_tick_queue_event(MoTechEngine *e, const MoTechInputEvent *event) {
     if (!event_finite(event)) {
         return false;
     }
-    if (e->paused && (event->type == MOTECH_INPUT_MOTION || replace_waiting(e, event))) {
+    bool absorbed = e->paused;
+    if (absorbed) {
+        absorbed = event->type == MOTECH_INPUT_MOTION || replace_waiting(e, event);
+    }
+    if (absorbed) {
         return true;
     }
     const MoTechTickInput input = {.kind = MOTECH_TICK_INPUT_EVENT, .event = *event};
@@ -262,8 +266,9 @@ int motech_tick_run_queued(MoTechEngine *e) {
 }
 
 int motech_engine_run_tick(MoTechEngine *e, const MoTechTickInput *inputs, size_t count) {
-    if (e == nullptr || !e->booted || e->in_tick || count > MOTECH_TICK_INPUTS_MAX ||
-        (count > 0 && inputs == nullptr)) {
+    bool inputs_missing = count > 0 && inputs == nullptr;
+    bool busy = e == nullptr || !e->booted || e->in_tick;
+    if (busy || count > MOTECH_TICK_INPUTS_MAX || inputs_missing) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < count; i++) {
@@ -408,7 +413,8 @@ static bool read_cvar(const uint8_t *bytes, size_t size, size_t *at, SavedCvar *
     const size_t name = motech_state_get_u32(bytes + *at);
     const size_t value = motech_state_get_u32(bytes + *at + CVAR_AT_VALUE);
     const size_t left = size - *at - CVAR_HEAD_BYTES;
-    if (name == 0 || value == 0 || name > left || value > left - name) {
+    bool empty = name == 0 || value == 0;
+    if (empty || name > left || value > left - name) {
         return false;
     }
     const uint8_t *texts = bytes + *at + CVAR_HEAD_BYTES;

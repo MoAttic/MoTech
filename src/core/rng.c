@@ -63,7 +63,8 @@ int motech_rng_range_u32(MoTechRng *rng, uint32_t min, uint32_t end, uint32_t *o
 }
 
 int motech_rng_chance(MoTechRng *rng, uint32_t numerator, uint32_t denominator, bool *out) {
-    if (!rng || !out || denominator == 0 || numerator > denominator) {
+    bool unusable = !rng || !out || denominator == 0;
+    if (unusable || numerator > denominator) {
         return MOTECH_ERR_INVALID;
     }
     uint32_t draw = 0;
@@ -81,7 +82,8 @@ float motech_rng_unit_f32(MoTechRng *rng) {
 
 int motech_rng_range_f32(MoTechRng *rng, float min, float end, float *out) {
     /* Each test is false for a bound that is not a number. */
-    if (!rng || !out || !(min < end) || !(end - min <= FLT_MAX)) {
+    bool unusable = !rng || !out || !(min < end);
+    if (unusable || !(end - min <= FLT_MAX)) {
         return MOTECH_ERR_INVALID;
     }
     float span = end - min;

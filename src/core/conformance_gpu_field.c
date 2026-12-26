@@ -97,7 +97,8 @@ static float ramp_place(int32_t pixel, float texels, float scale) {
 static float ramp_cover(const RampCase *c, int32_t x, int32_t y) {
     float u = ramp_place(x, RAMP_WIDTH, c->scale_x);
     float v = ramp_place(y, RAMP_HEIGHT, c->scale_y);
-    if (u < 0.0f || u > (float)RAMP_WIDTH || v < 0.0f || v > (float)RAMP_HEIGHT) {
+    bool off_columns = u < 0.0f || u > (float)RAMP_WIDTH;
+    if (off_columns || v < 0.0f || v > (float)RAMP_HEIGHT) {
         return 0.0f;
     }
     u = c->mirrored ? (float)RAMP_WIDTH - u : u;

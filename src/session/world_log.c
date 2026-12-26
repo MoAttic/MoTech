@@ -75,7 +75,8 @@ static int send_wire(MoTechWorldLog *log, uint32_t peer, size_t size) {
 
 int motech_world_log_append(MoTechWorldLog *log, uint32_t peer_mask, uint32_t kind,
                             const void *data, size_t size) {
-    if (size > MOTECH_LOG_ENTRY_MAX_BYTES || (data == nullptr && size > 0)) {
+    bool missing_data = data == nullptr && size > 0;
+    if (size > MOTECH_LOG_ENTRY_MAX_BYTES || missing_data) {
         return MOTECH_ERR_INVALID;
     }
     log->newest++;

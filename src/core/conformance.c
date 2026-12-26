@@ -184,8 +184,12 @@ static constexpr double PARTIAL_STEP = 0.25;
 /** Checks that the host table is complete and of this ABI. */
 static void engine_host_table(MoTechConformance *r, const MoTechHost *host) {
     EXPECT(r, host->table.abi_version == MOTECH_ABI_VERSION);
-    EXPECT(r, host->log && host->cvar_register && host->cvar_set && host->cmd_register);
-    EXPECT(r, host->cmd_exec && host->clock && host->pack_exists && host->pack_read);
+    bool cvar_services = host->log && host->cvar_register && host->cvar_set;
+    cvar_services = cvar_services && host->cmd_register;
+    EXPECT(r, cvar_services);
+    bool pack_services = host->cmd_exec && host->clock && host->pack_exists;
+    pack_services = pack_services && host->pack_read;
+    EXPECT(r, pack_services);
     EXPECT(r, host->pack_free && host->query_plugin && host->tick_rate);
     EXPECT(r, host->cmd_register_simulation && host->tick && host->emit);
 }
@@ -197,7 +201,9 @@ static void engine_gamemod(MoTechConformance *r, const MoTechHost *host) {
     const MoTechGameModApi *mod = info ? (const MoTechGameModApi *)info->api : nullptr;
     EXPECT(r, mod != nullptr);
     if (mod) {
-        EXPECT(r, mod->init && mod->shutdown && mod->tick && mod->render && mod->on_input);
+        bool module_callbacks = mod->init && mod->shutdown && mod->tick;
+        module_callbacks = module_callbacks && mod->render && mod->on_input;
+        EXPECT(r, module_callbacks);
         EXPECT(r, mod->reseed && mod->state && mod->on_event);
     }
 }
@@ -277,7 +283,9 @@ static bool scratch_dir_safe(const char *dir) {
 
 /** Tells whether a file system table has every call. */
 static bool fs_complete(const MoTechFs *fs) {
-    return fs && fs->kind && fs->read && fs->write && fs->mkdir && fs->list && fs->remove_all;
+    bool complete = fs && fs->kind && fs->read;
+    complete = complete && fs->write && fs->mkdir;
+    return complete && fs->list && fs->remove_all;
 }
 
 /** Fills the scratch folder with a base layer and one mod layer. */
@@ -458,8 +466,8 @@ static constexpr double QUARTER_SECOND = 0.25;
 
 /** Tells whether a UI rectangle equals the expected one to a fraction of a pixel. */
 static bool rect_is(MoTechRect a, MoTechRect want) {
-    return near_eq(a.x, want.x, PIXEL_EPS) && near_eq(a.y, want.y, PIXEL_EPS) &&
-           near_eq(a.w, want.w, PIXEL_EPS) && near_eq(a.h, want.h, PIXEL_EPS);
+    bool placed = near_eq(a.x, want.x, PIXEL_EPS) && near_eq(a.y, want.y, PIXEL_EPS);
+    return placed && near_eq(a.w, want.w, PIXEL_EPS) && near_eq(a.h, want.h, PIXEL_EPS);
 }
 
 /** Checks the 9 slice cells and the safe rectangle with its clamp. */

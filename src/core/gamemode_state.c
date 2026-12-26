@@ -156,11 +156,14 @@ static bool object_ok(MoTechGameObject object, uint32_t seats) {
 static bool words_ok(const FixedWords *words, const MoTechGameMatch *match) {
     uint32_t seats = match->seat_count;
     uint32_t teams = match->team_count;
-    if (words->seat_count != seats || words->team_count != teams ||
-        words->phase == MOTECH_GAME_PHASE_IDLE || words->phase > MOTECH_GAME_PHASE_MATCH_OVER ||
-        words->ticks_per_second == 0 || !inside(words->round_result.seat, seats) ||
-        !inside(words->round_result.team, teams) || !inside(words->result.seat, seats) ||
-        !inside(words->result.team, teams)) {
+    bool resized = words->seat_count != seats || words->team_count != teams;
+    bool phase_bad =
+        words->phase == MOTECH_GAME_PHASE_IDLE || words->phase > MOTECH_GAME_PHASE_MATCH_OVER;
+    bool refused = resized || phase_bad || words->ticks_per_second == 0;
+    refused = refused || !inside(words->round_result.seat, seats) ||
+              !inside(words->round_result.team, teams);
+    refused = refused || !inside(words->result.seat, seats) || !inside(words->result.team, teams);
+    if (refused) {
         return false;
     }
     for (size_t i = 0; i < MOTECH_GAME_OBJECTS_MAX; i++) {
@@ -222,7 +225,8 @@ static int restore_match(void *self, const void *bytes, size_t size) {
 }
 
 int motech_game_match_state_part(MoTechGameMatchState *state, MoTechStatePart *out) {
-    if (!state || !out || !state->match || !state->modes || !state->match->seats) {
+    bool unbound = !state || !out || !state->match;
+    if (unbound || !state->modes || !state->match->seats) {
         return MOTECH_ERR_INVALID;
     }
     uint64_t need = match_bytes(state->match);

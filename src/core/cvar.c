@@ -93,7 +93,11 @@ static void notify(MoTechCvarRegistry *r, const Entry *e, const char *old_value)
         MoTechCvarObserverFn fn = r->observers[i].fn;
         void *user = r->observers[i].user;
         const char *want = r->observers[i].name;
-        if (fn && (!want || motech_strcasecmp(want, e->name) == 0)) {
+        bool wanted = fn != nullptr;
+        if (wanted) {
+            wanted = !want || motech_strcasecmp(want, e->name) == 0;
+        }
+        if (wanted) {
             fn(user, &e->pub, old_value);
         }
     }
@@ -128,8 +132,11 @@ bool motech_cvar_name_valid(const char *name) {
     }
     for (const char *p = name; *p; p++) {
         char c = *p;
-        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                 c == '_' || c == '.';
+        bool lower = c >= 'a' && c <= 'z';
+        bool upper = c >= 'A' && c <= 'Z';
+        bool digit = c >= '0' && c <= '9';
+        bool letter_or_digit = lower || upper || digit;
+        int ok = letter_or_digit || c == '_' || c == '.';
         if (!ok) {
             return false;
         }

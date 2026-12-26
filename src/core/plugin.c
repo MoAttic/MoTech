@@ -71,8 +71,8 @@ constexpr uint64_t MIN_TICKS_PER_SECOND = 1;
 constexpr uint64_t MAX_TICKS_PER_SECOND = 1000;
 
 bool motech_tick_rate_valid(MoTechTickRate rate) {
-    if (rate.ticks == 0 || rate.ticks > MOTECH_TICK_RATE_MAX_TICKS || rate.period_ns == 0 ||
-        rate.period_ns > MOTECH_TICK_RATE_MAX_PERIOD_NS) {
+    bool ticks_bad = rate.ticks == 0 || rate.ticks > MOTECH_TICK_RATE_MAX_TICKS;
+    if (ticks_bad || rate.period_ns == 0 || rate.period_ns > MOTECH_TICK_RATE_MAX_PERIOD_NS) {
         return false;
     }
     uint64_t scaled = rate.ticks * MOTECH_NS_PER_SECOND;
@@ -162,9 +162,10 @@ static int check_info(const MoTechPluginInfo *info, size_t name_bytes) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!info->name || !*info->name || !info->api || info->api_size == 0 ||
-        info->kind == MOTECH_PLUGIN_NONE || info->kind >= MOTECH_PLUGIN_KIND_COUNT ||
-        strlen(info->name) >= name_bytes) {
+    bool refused = !info->name || !*info->name || !info->api;
+    refused = refused || info->api_size == 0 || info->kind == MOTECH_PLUGIN_NONE;
+    refused = refused || info->kind >= MOTECH_PLUGIN_KIND_COUNT || strlen(info->name) >= name_bytes;
+    if (refused) {
         return MOTECH_ERR_INVALID;
     }
     return MOTECH_OK;
@@ -203,8 +204,8 @@ int motech_plugin_unregister(MoTechPluginRegistry *registry, uint32_t kind) {
 }
 
 const MoTechPluginInfo *motech_plugin_find(const MoTechPluginRegistry *registry, uint32_t kind) {
-    if (!registry || kind == MOTECH_PLUGIN_NONE || kind >= MOTECH_PLUGIN_KIND_COUNT ||
-        !registry->slots[kind].used) {
+    bool unknown = !registry || kind == MOTECH_PLUGIN_NONE || kind >= MOTECH_PLUGIN_KIND_COUNT;
+    if (unknown || !registry->slots[kind].used) {
         return nullptr;
     }
     return &registry->slots[kind].info;

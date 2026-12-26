@@ -144,11 +144,15 @@ static bool join_path(char out[FULL_PATH_MAX], const char *dir, const char *name
         return false;
     }
     bool server = is_separator(out[0]) && is_separator(out[1]);
-    return !server || (is_separator(dir[0]) && is_separator(dir[1]));
+    if (!server) {
+        return true;
+    }
+    return is_separator(dir[0]) && is_separator(dir[1]);
 }
 
 int motech_vfs_add_layer(MoTechVfs *vfs, const char *name, const char *dir) {
-    if (!vfs || !name || !*name || !dir || !*dir) {
+    bool unnamed = !vfs || !name || !*name;
+    if (unnamed || !dir || !*dir) {
         return MOTECH_ERR_INVALID;
     }
     if (!is_dir(vfs->fs, dir)) {
@@ -203,7 +207,9 @@ static void truncate_layers(MoTechVfs *vfs, size_t keep) {
 }
 
 int motech_vfs_mount(MoTechVfs *vfs, const char *root, const char *const *mods, size_t mod_count) {
-    if (!vfs || !root || !*root || (mod_count && !mods) || !mods_valid(mods, mod_count)) {
+    bool mods_missing = mod_count && !mods;
+    bool rootless = !vfs || !root || !*root;
+    if (rootless || mods_missing || !mods_valid(mods, mod_count)) {
         return MOTECH_ERR_INVALID;
     }
     char dir[FULL_PATH_MAX];

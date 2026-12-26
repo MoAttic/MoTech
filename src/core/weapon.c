@@ -47,7 +47,10 @@ constexpr uint32_t KIND_END = sizeof(KINDS) / sizeof(KINDS[0]);
 
 /** True for a character of a name other than the colon. */
 static bool name_character(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+    bool lower = c >= 'a' && c <= 'z';
+    bool digit = c >= '0' && c <= '9';
+    bool alnum = lower || digit;
+    return alnum || c == '-' || c == '_';
 }
 
 /** True for a name of the allowed characters with at most one colon between two of them. */
@@ -170,8 +173,9 @@ static int check_shape(Check *check) {
         if (pack->schema == nullptr || strcmp(pack->schema, MOTECH_WEAPON_SCHEMA) != 0) {
             return refuse(check, MOTECH_WEAPON_FAULT_SCHEMA, "", MOTECH_ERR_VERSION);
         }
-        if ((pack->ammo_pool_count > 0 && pack->ammo_pools == nullptr) ||
-            (pack->weapon_count > 0 && pack->weapons == nullptr)) {
+        bool pools_missing = pack->ammo_pool_count > 0 && pack->ammo_pools == nullptr;
+        bool weapons_missing = pack->weapon_count > 0 && pack->weapons == nullptr;
+        if (pools_missing || weapons_missing) {
             return refuse(check, MOTECH_WEAPON_FAULT_SCHEMA, "", MOTECH_ERR_CONTRACT);
         }
         if (pack->ammo_pool_count > MOTECH_AMMO_POOLS_MAX - pools ||
@@ -184,6 +188,22 @@ static int check_shape(Check *check) {
     return MOTECH_OK;
 }
 
+/** True when a pool and the pool it falls back to carry good names. */
+static bool pool_named(const MoTechAmmoPool *pool) {
+    if (!id_ok(pool->id) || is_none(pool->id)) {
+        return false;
+    }
+    return pool->fallback_pool == nullptr || id_ok(pool->fallback_pool);
+}
+
+/** True when a weapon, its pool and its slot group carry good names. */
+static bool weapon_named(const MoTechWeapon *weapon) {
+    if (!id_ok(weapon->id) || !id_ok(weapon->ammo_pool)) {
+        return false;
+    }
+    return weapon->slot_group == nullptr || id_ok(weapon->slot_group);
+}
+
 /** Checks every name, so that each later look up reads a good one. */
 static int check_names(Check *check) {
     const MoTechWeaponRoster *roster = check->roster;
@@ -191,15 +211,13 @@ static int check_names(Check *check) {
         const MoTechWeaponPack *pack = &roster->packs[check->pack];
         for (size_t i = 0; i < pack->ammo_pool_count; i++) {
             const MoTechAmmoPool *pool = &pack->ammo_pools[i];
-            if (!id_ok(pool->id) || is_none(pool->id) ||
-                (pool->fallback_pool != nullptr && !id_ok(pool->fallback_pool))) {
+            if (!pool_named(pool)) {
                 return refuse(check, MOTECH_WEAPON_FAULT_ID, pool->id, MOTECH_ERR_CONTRACT);
             }
         }
         for (size_t i = 0; i < pack->weapon_count; i++) {
             const MoTechWeapon *weapon = &pack->weapons[i];
-            if (!id_ok(weapon->id) || !id_ok(weapon->ammo_pool) ||
-                (weapon->slot_group != nullptr && !id_ok(weapon->slot_group))) {
+            if (!weapon_named(weapon)) {
                 return refuse(check, MOTECH_WEAPON_FAULT_ID, weapon->id, MOTECH_ERR_CONTRACT);
             }
         }
@@ -257,8 +275,8 @@ static int check_pool(const Check *check, const MoTechAmmoPool *pool) {
     }
     bool fallback_ok =
         pool->fallback_pool != nullptr ? units_ok(pool->fallback_units) : pool->fallback_units == 0;
-    if (pool->kind >= KIND_END || !units_ok(pool->capacity) || !units_ok(pool->pickup) ||
-        !fallback_ok) {
+    bool refused = pool->kind >= KIND_END || !units_ok(pool->capacity) || !units_ok(pool->pickup);
+    if (refused || !fallback_ok) {
         return refuse(check, MOTECH_WEAPON_FAULT_POOL, pool->id, MOTECH_ERR_CONTRACT);
     }
     if (check->pack > 0 && pool->kind == MOTECH_AMMO_POOL_SHARED &&
@@ -365,8 +383,8 @@ static int check_weapons(Check *check) {
 }
 
 int motech_weapon_roster_check(const MoTechWeaponRoster *roster, MoTechWeaponRefusal *refusal) {
-    if (roster == nullptr || refusal == nullptr || roster->pack_count == 0 ||
-        roster->packs == nullptr) {
+    bool absent = roster == nullptr || refusal == nullptr || roster->pack_count == 0;
+    if (absent || roster->packs == nullptr) {
         return MOTECH_ERR_INVALID;
     }
     *refusal = (MoTechWeaponRefusal){.id = ""};
@@ -391,7 +409,8 @@ static bool offered(const MoTechAmmoOffer *offer, const char *pool) {
 
 int motech_weapon_supply(const MoTechWeaponRoster *roster, const MoTechAmmoOffer *offer,
                          const MoTechWeapon *weapon, MoTechAmmoSupply *out) {
-    if (roster == nullptr || offer == nullptr || weapon == nullptr || out == nullptr) {
+    bool absent = roster == nullptr || offer == nullptr || weapon == nullptr;
+    if (absent || out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
     if (is_none(weapon->ammo_pool)) {

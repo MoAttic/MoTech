@@ -185,11 +185,13 @@ static bool tier_is(const Netplay *p, uint32_t tier) {
 /** True when the settings describe a match the toy can play. */
 static bool soak_valid(const MoTechConformanceSoak *soak) {
     bool tier = soak->tier >= MOTECH_SIM_TIER_LOCKSTEP && soak->tier <= MOTECH_SIM_TIER_ROLLBACK;
-    bool shape = soak->peers >= 1 && soak->peers <= MOTECH_TOY_PARTICIPANTS && soak->seats >= 1 &&
-                 soak->seats <= MOTECH_PEER_SEATS_MAX && soak->bots <= MOTECH_TOY_PARTICIPANTS &&
-                 soak->peers * soak->seats + soak->bots <= MOTECH_TOY_PARTICIPANTS;
-    return tier && shape && soak->ticks >= 1 && soak->ticks <= TICKS_MAX &&
-           motech_tick_rate_valid(soak->tick_rate);
+    bool peers = soak->peers >= 1 && soak->peers <= MOTECH_TOY_PARTICIPANTS;
+    bool seats = soak->seats >= 1 && soak->seats <= MOTECH_PEER_SEATS_MAX;
+    bool shape = peers && seats && soak->bots <= MOTECH_TOY_PARTICIPANTS;
+    shape = shape && soak->peers * soak->seats + soak->bots <= MOTECH_TOY_PARTICIPANTS;
+    bool ticks = soak->ticks >= 1 && soak->ticks <= TICKS_MAX;
+    bool planned = tier && shape && ticks;
+    return planned && motech_tick_rate_valid(soak->tick_rate);
 }
 
 /** Starts the host behind the spy and then every client. */
@@ -537,7 +539,9 @@ static bool match_over(const Netplay *p) {
     }
     bool over = true;
     for (uint32_t i = 0; i < p->match->nodes; i++) {
-        over = over && (!is_full(i) || p->next_hash[i] >= p->soak->ticks);
+        if (over) {
+            over = !is_full(i) || p->next_hash[i] >= p->soak->ticks;
+        }
     }
     return over;
 }
@@ -641,7 +645,8 @@ static void run_match(Netplay *p, MoTechNetplayResult *result) {
 
 int motech_netplay_run(MoTechConformance *report, const MoTechConformanceSoak *soak,
                        MoTechNetplayResult *result) {
-    if (!report || !soak || !result || !soak_valid(soak)) {
+    bool absent = !report || !soak || !result;
+    if (absent || !soak_valid(soak)) {
         return MOTECH_ERR_INVALID;
     }
     *result = (MoTechNetplayResult){0};

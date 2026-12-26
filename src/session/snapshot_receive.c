@@ -50,8 +50,8 @@ struct MoTechSnapshotReceiver {
 
 MoTechSnapshotReceiver *motech_snapshot_receiver_create(const MoTechReplicationOps *ops,
                                                         const MoTechSimOps *sim) {
-    if (ops == nullptr || sim == nullptr || sim->participant_state_bytes < 1 ||
-        sim->participant_state_bytes > MOTECH_SIM_PARTICIPANT_STATE_MAX_BYTES) {
+    bool absent = ops == nullptr || sim == nullptr || sim->participant_state_bytes < 1;
+    if (absent || sim->participant_state_bytes > MOTECH_SIM_PARTICIPANT_STATE_MAX_BYTES) {
         return nullptr;
     }
     MoTechSnapshotReceiver *receiver = calloc(1, sizeof(*receiver));
@@ -96,15 +96,17 @@ static int read_header(const MoTechSnapshotReceiver *receiver, SnapReader *reade
     head->log_newest = snap_get(reader, SNAP_WORD_BITS);
     head->command_margin = (int16_t)snap_get(reader, SNAP_MARGIN_BITS);
     head->owner_count = snap_get(reader, SNAP_BYTE_BITS);
-    bool stale = head->sequence == 0 || (receiver->newest != 0 &&
-                                         !motech_sequence_newer(head->sequence, receiver->newest));
-    if (reader->truncated || head->kind != MOTECH_WIRE_SNAPSHOT || stale ||
-        head->owner_count > MOTECH_PARTICIPANT_MAX) {
+    bool stale = head->sequence == 0;
+    if (!stale) {
+        stale = receiver->newest != 0 && !motech_sequence_newer(head->sequence, receiver->newest);
+    }
+    bool unreadable = reader->truncated || head->kind != MOTECH_WIRE_SNAPSHOT || stale;
+    if (unreadable || head->owner_count > MOTECH_PARTICIPANT_MAX) {
         return MOTECH_ERR_FORMAT;
     }
-    if (head->baseline != 0 &&
-        (head->baseline >= head->sequence ||
-         head->sequence - head->baseline >= MOTECH_SESSION_SNAPSHOT_HISTORY)) {
+    bool out_of_window = head->baseline >= head->sequence ||
+                         head->sequence - head->baseline >= MOTECH_SESSION_SNAPSHOT_HISTORY;
+    if (head->baseline != 0 && out_of_window) {
         return MOTECH_ERR_FORMAT;
     }
     return MOTECH_OK;
@@ -437,8 +439,9 @@ static const void *state_of(const MoTechSnapshotReceiver *receiver, const Receiv
 
 int motech_snapshot_entities(const MoTechSnapshotReceiver *receiver, const MoTechTickTime *time,
                              MoTechEntityView *out, uint32_t capacity) {
-    if (receiver == nullptr || time == nullptr || time->fraction >= MOTECH_TICK_FRACTIONS ||
-        (out == nullptr && capacity > 0)) {
+    bool out_missing = out == nullptr && capacity > 0;
+    bool untimed = receiver == nullptr || time == nullptr;
+    if (untimed || time->fraction >= MOTECH_TICK_FRACTIONS || out_missing) {
         return MOTECH_ERR_INVALID;
     }
     if (receiver->newest == 0) {

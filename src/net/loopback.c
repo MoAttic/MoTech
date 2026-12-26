@@ -161,7 +161,10 @@ static uint64_t timeout_ns(const MoTechNetLoopback *network) {
 
 /** True when `a` leaves the wire before `b`. */
 static bool due_before(const LoopDatagram *a, const LoopDatagram *b) {
-    return a->due_ns < b->due_ns || (a->due_ns == b->due_ns && a->order < b->order);
+    if (a->due_ns < b->due_ns) {
+        return true;
+    }
+    return a->due_ns == b->due_ns && a->order < b->order;
 }
 
 /** Adds a datagram to the heap. The caller has checked the room. */
@@ -619,7 +622,8 @@ static bool service_endpoint(LoopEndpoint *owner) {
         }
         /* An ended peer can orphan one that this run already looked at. */
         pending = pending || peer->broken || peer->deadline_ns != 0;
-        if (peer->broken || (peer->deadline_ns != 0 && network->now_ns >= peer->deadline_ns)) {
+        bool expired = peer->deadline_ns != 0 && network->now_ns >= peer->deadline_ns;
+        if (peer->broken || expired) {
             peer_end(owner, peer, MOTECH_NET_REASON_TIMEOUT, 0);
         }
     }
@@ -661,7 +665,8 @@ static void pump(MoTechNetLoopback *network, uint64_t until) {
         uint64_t tick = next_timer_ns(network);
         uint64_t next = arrival < tick ? arrival : tick;
         /* UINT64_MAX is also the last time of the clock, so only an empty wire ends there */
-        if (next > until || (network->wire_count == 0 && tick == UINT64_MAX)) {
+        bool idle = network->wire_count == 0 && tick == UINT64_MAX;
+        if (next > until || idle) {
             break;
         }
         network->now_ns = next;
@@ -710,7 +715,8 @@ static int open_check(const MoTechNetConfig *config) {
     bool role_ok = host ? config->port != 0 : config->role == MOTECH_NET_CLIENT;
     bool peers_ok = config->max_peers >= 1 && config->max_peers <= LOOP_PEERS_MAX;
     bool secret = config->passphrase_size != 0 || config->passphrase != nullptr;
-    if (!role_ok || !peers_ok || secret || (config->options & ~known) != 0u) {
+    bool refused = !role_ok || !peers_ok || secret;
+    if (refused || (config->options & ~known) != 0u) {
         return MOTECH_ERR_INVALID;
     }
     return MOTECH_OK;
@@ -744,9 +750,9 @@ static void loop_close(void *self) {
 static int loop_connect(void *self, const MoTechNetAddress *address, MoTechNetPeerId *out) {
     LoopEndpoint *endpoint = self;
     MoTechNetLoopback *network = endpoint->network;
-    if (!endpoint->open || endpoint->role != MOTECH_NET_CLIENT || address == nullptr ||
-        out == nullptr || address->family != MOTECH_NET_FAMILY_LOOPBACK ||
-        address->bytes[0] >= network->config.endpoint_count) {
+    bool refused = !endpoint->open || endpoint->role != MOTECH_NET_CLIENT || address == nullptr;
+    refused = refused || out == nullptr || address->family != MOTECH_NET_FAMILY_LOOPBACK;
+    if (refused || address->bytes[0] >= network->config.endpoint_count) {
         return MOTECH_ERR_INVALID;
     }
     if (peer_count(endpoint, false) >= endpoint->max_peers) {
@@ -814,7 +820,8 @@ static int loop_send(void *self, MoTechNetPeerId id, uint32_t channel, const voi
     }
     bool reliable = channel == MOTECH_NET_RELIABLE;
     size_t limit = reliable ? MOTECH_NET_MAX_MESSAGE_BYTES : MOTECH_NET_MAX_PAYLOAD_BYTES;
-    if (channel > MOTECH_NET_RELIABLE || size > limit || (size > 0 && data == nullptr)) {
+    bool missing_data = size > 0 && data == nullptr;
+    if (channel > MOTECH_NET_RELIABLE || size > limit || missing_data) {
         return MOTECH_ERR_INVALID;
     }
     return reliable ? send_message(endpoint, peer, data, size)
@@ -838,15 +845,20 @@ static int loop_send_unconnected(void *self, const MoTechNetAddress *to, const v
                                  size_t size) {
     LoopEndpoint *from = self;
     uint32_t count = from->network->config.endpoint_count;
-    if (!from->open || !target_valid(from->network, to) || size > MOTECH_NET_MAX_PAYLOAD_BYTES ||
-        (size > 0 && data == nullptr)) {
+    bool missing_data = size > 0 && data == nullptr;
+    bool refused = !from->open || !target_valid(from->network, to);
+    if (refused || size > MOTECH_NET_MAX_PAYLOAD_BYTES || missing_data) {
         return MOTECH_ERR_INVALID;
     }
     bool lan = to->family == MOTECH_NET_FAMILY_LAN;
     uint32_t first = lan ? 0 : to->bytes[0];
     uint32_t end = lan ? count : first + 1;
     for (uint32_t i = first; i < end; i++) {
-        if (lan && (i == from->index || !from->network->endpoints[i].open)) {
+        bool skipped = lan;
+        if (skipped) {
+            skipped = i == from->index || !from->network->endpoints[i].open;
+        }
+        if (skipped) {
             continue;
         }
         LoopPeer passing = {.remote = i, .remote_port = to->port};
@@ -971,9 +983,9 @@ int motech_net_loopback_create(const MoTechNetLoopbackConfig *config, MoTechNetL
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (config->loss_per_10000 > LOOP_ODDS || config->duplicate_per_10000 > LOOP_ODDS ||
-        config->reorder_per_10000 > LOOP_ODDS || config->endpoint_count < 1 ||
-        config->endpoint_count > LOOP_ENDPOINTS_MAX) {
+    bool odds_bad = config->loss_per_10000 > LOOP_ODDS || config->duplicate_per_10000 > LOOP_ODDS ||
+                    config->reorder_per_10000 > LOOP_ODDS;
+    if (odds_bad || config->endpoint_count < 1 || config->endpoint_count > LOOP_ENDPOINTS_MAX) {
         return MOTECH_ERR_INVALID;
     }
     MoTechNetLoopback *network =

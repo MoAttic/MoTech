@@ -176,8 +176,8 @@ static int get_command(Reader *reader, uint8_t *image, uint64_t tick, uint32_t s
 
 /** Tests the ranges of the bundle header, with no tick before tick 0. */
 static bool bundle_in_range(const MoTechBundle *bundle) {
-    return bundle->count >= 1 && bundle->count <= MOTECH_SESSION_COMMANDS_MAX &&
-           bundle->seat_mask <= SEAT_MASK_ALL && bundle->newest >= bundle->count - 1u;
+    bool counted = bundle->count >= 1 && bundle->count <= MOTECH_SESSION_COMMANDS_MAX;
+    return counted && bundle->seat_mask <= SEAT_MASK_ALL && bundle->newest >= bundle->count - 1u;
 }
 
 /** Appends the view time and the commands of one seat. */
@@ -220,7 +220,8 @@ static int put_bundle(Writer *writer, const MoTechBundle *bundle, uint32_t count
 }
 
 int motech_bundle_encode(const MoTechBundle *bundle, uint8_t *out, size_t capacity, size_t *size) {
-    if (bundle == nullptr || out == nullptr || size == nullptr || !bundle_in_range(bundle)) {
+    bool absent = bundle == nullptr || out == nullptr || size == nullptr;
+    if (absent || !bundle_in_range(bundle)) {
         return MOTECH_ERR_INVALID;
     }
     uint32_t least =

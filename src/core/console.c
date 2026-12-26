@@ -391,7 +391,10 @@ static char *cut_quoted(char *p, Statement *out) {
 /** Cuts a bare word and returns the text behind it. Sets `end` when the statement ends there. */
 static char *cut_bare(char *p, Statement *out, bool *end) {
     add_word(out, p);
-    while (*p && !isspace((unsigned char)*p) && *p != ';' && !is_comment(p)) {
+    while (*p && !isspace((unsigned char)*p) && *p != ';') {
+        if (is_comment(p)) {
+            break;
+        }
         p++;
     }
     if (*p == 0) {

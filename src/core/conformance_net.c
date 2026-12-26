@@ -393,9 +393,11 @@ static void run_link(LinkRun *run) {
 
 /** True when the link description is complete. */
 static bool link_complete(const MoTechConformanceLink *link) {
-    return link != nullptr && link->host_config != nullptr && link->client_config != nullptr &&
-           link->elapse != nullptr && motech_net_api_check(link->host) == MOTECH_OK &&
-           motech_net_api_check(link->client) == MOTECH_OK;
+    bool configured =
+        link != nullptr && link->host_config != nullptr && link->client_config != nullptr;
+    bool hosted =
+        configured && link->elapse != nullptr && motech_net_api_check(link->host) == MOTECH_OK;
+    return hosted && motech_net_api_check(link->client) == MOTECH_OK;
 }
 
 int motech_conformance_net_link(MoTechConformance *report, const MoTechConformanceLink *link) {

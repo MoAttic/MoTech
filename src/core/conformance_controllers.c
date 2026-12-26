@@ -236,9 +236,9 @@ static bool seat_one(Stage *s, const Pass *pass, uint32_t id) {
     const MoTechParticipant after = record_for(second, id);
     MoTechController from = {0};
     MoTechController to = {0};
-    return controller_for(s, first, id, &from) == MOTECH_OK &&
-           controller_for(s, second, id, &to) == MOTECH_OK &&
-           motech_participants_add(s->set, &before, &from) == MOTECH_OK &&
+    bool ready = controller_for(s, first, id, &from) == MOTECH_OK &&
+                 controller_for(s, second, id, &to) == MOTECH_OK;
+    return ready && motech_participants_add(s->set, &before, &from) == MOTECH_OK &&
            motech_participants_swap(s->set, &after, &to, s->match->ticks / 2) == MOTECH_OK;
 }
 
@@ -247,8 +247,10 @@ static bool open_pass(Stage *s, const Pass *pass) {
     const bool remote = pass->kind == 0 || pass->kind == MOTECH_CONTROLLER_REMOTE_NET;
     s->set = motech_participants_create();
     bool ok = s->set != nullptr &&
-              motech_state_restore(&s->match->ops->state, s->start, s->start_bytes) == MOTECH_OK &&
-              (!remote || open_network(s));
+              motech_state_restore(&s->match->ops->state, s->start, s->start_bytes) == MOTECH_OK;
+    if (ok) {
+        ok = !remote || open_network(s);
+    }
     for (uint32_t id = 0; ok && id < MOTECH_PARTICIPANT_MAX; id++) {
         ok = !plays(s, id) || seat_one(s, pass, id);
     }
@@ -302,7 +304,8 @@ static bool prepare(Stage *s) {
     s->bytes = calloc(ticks, (size_t)MOTECH_PARTICIPANT_MAX * MOTECH_MOVE_CMD_BYTES);
     s->hashes = calloc(ticks, sizeof(*s->hashes));
     s->start = calloc(1, room);
-    if (!s->cmds || !s->bytes || !s->hashes || !s->start) {
+    bool unallocated = !s->cmds || !s->bytes || !s->hashes;
+    if (unallocated || !s->start) {
         return false;
     }
     for (uint32_t id = 0; id < MOTECH_PARTICIPANT_MAX; id++) {
@@ -318,10 +321,10 @@ static bool match_valid(const MoTechConformanceControllers *match) {
         return false;
     }
     const size_t need = MOTECH_TABLE_BYTES_THROUGH(MoTechController, fill);
-    return motech_table_check(&match->bot->table, need) == MOTECH_OK &&
-           match->bot->kind == MOTECH_CONTROLLER_BOT_AI && match->participants != 0 &&
-           match->ticks > 0 && match->reserved == 0 &&
-           motech_sim_ops_check(match->ops, MOTECH_SIM_TIER_LOCKSTEP) == MOTECH_OK;
+    bool bot = motech_table_check(&match->bot->table, need) == MOTECH_OK &&
+               match->bot->kind == MOTECH_CONTROLLER_BOT_AI;
+    bool sized = match->participants != 0 && match->ticks > 0 && match->reserved == 0;
+    return bot && sized && motech_sim_ops_check(match->ops, MOTECH_SIM_TIER_LOCKSTEP) == MOTECH_OK;
 }
 
 /** Records the bot, plays every other pass and puts the start back. */

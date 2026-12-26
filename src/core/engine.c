@@ -349,26 +349,27 @@ static void cmd_rng_reset(MoTechConsole *con, void *user, int argc, const char *
 static bool register_rng_seed(MoTechEngine *e) {
     e->seed_cvar = motech_cvar_register(e->cvars, MOTECH_CVAR_G_RNGSEED, RNG_SEED_DEFAULT,
                                         MOTECH_CVAR_ARCHIVE | MOTECH_CVAR_SIMULATION);
-    return e->seed_cvar != nullptr &&
-           motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_BOOT_SEED, RNG_SEED_DEFAULT,
-                                MOTECH_CVAR_READONLY) != nullptr &&
-           motech_cvar_set_validator(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_validate, nullptr) ==
-               MOTECH_OK &&
-           motech_cvar_observe(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_changed, e) == MOTECH_OK &&
-           motech_console_register(e->console, RNG_RESET_COMMAND, cmd_rng_reset, e,
-                                   "rng_reset restarts the game random sequences from g_rngSeed") ==
-               MOTECH_OK &&
-           motech_console_mark_simulation(e->console, RNG_RESET_COMMAND) == MOTECH_OK;
+    bool ok = e->seed_cvar != nullptr &&
+              motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_BOOT_SEED, RNG_SEED_DEFAULT,
+                                   MOTECH_CVAR_READONLY) != nullptr &&
+              motech_cvar_set_validator(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_validate, nullptr) ==
+                  MOTECH_OK;
+    ok = ok && motech_cvar_observe(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_changed, e) == MOTECH_OK &&
+         motech_console_register(e->console, RNG_RESET_COMMAND, cmd_rng_reset, e,
+                                 "rng_reset restarts the game random sequences from g_rngSeed") ==
+             MOTECH_OK;
+    return ok && motech_console_mark_simulation(e->console, RNG_RESET_COMMAND) == MOTECH_OK;
 }
 
 /** Registers the live tick rate cvar: a set to it retimes the loop at once. */
 static bool register_tick_rate(MoTechEngine *e) {
     char text[RATE_TEXT_BYTES];
-    return format_rate(e->cfg.tick_rate, text) == MOTECH_OK &&
-           motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text,
-                                MOTECH_CVAR_SIMULATION) != nullptr &&
-           motech_cvar_set_validator(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, rate_validate,
-                                     nullptr) == MOTECH_OK &&
+    bool ok = format_rate(e->cfg.tick_rate, text) == MOTECH_OK &&
+              motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, text,
+                                   MOTECH_CVAR_SIMULATION) != nullptr &&
+              motech_cvar_set_validator(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, rate_validate,
+                                        nullptr) == MOTECH_OK;
+    return ok &&
            motech_cvar_observe(e->cvars, MOTECH_CVAR_ENGINE_TICK_RATE, retime_loop, e) == MOTECH_OK;
 }
 
@@ -383,8 +384,10 @@ static bool config_acceptable(const MoTechEngineConfig *config) {
         return true;
     }
     size_t required = MOTECH_TABLE_BYTES_THROUGH(MoTechEngineConfig, entropy_user);
-    return motech_table_check(&config->table, required) == MOTECH_OK &&
-           (rate_unset(config->tick_rate) || motech_tick_rate_valid(config->tick_rate));
+    if (motech_table_check(&config->table, required) != MOTECH_OK) {
+        return false;
+    }
+    return rate_unset(config->tick_rate) || motech_tick_rate_valid(config->tick_rate);
 }
 
 /** Every zero or nullptr field of the config selects its documented default. */
@@ -454,8 +457,9 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     e->plugins = motech_plugin_registry_create();
     e->cvars = motech_cvar_registry_create();
     e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
-    if (!e->plugins || !e->cvars || !e->console || !register_tick_rate(e) ||
-        !register_rng_seed(e) || !motech_tick_register_commands(e)) {
+    bool failed = !e->plugins || !e->cvars || !e->console;
+    failed = failed || !register_tick_rate(e) || !register_rng_seed(e);
+    if (failed || !motech_tick_register_commands(e)) {
         motech_engine_destroy(e);
         return nullptr;
     }
@@ -528,15 +532,19 @@ static int refuse(MoTechEngine *e, int status, const char *what) {
 
 /** True when the services that belong to a tick are wired. */
 static bool tick_services_complete(const MoTechHost *h) {
-    return h->tick_rate && h->cmd_register_simulation && h->tick && h->emit;
+    bool timed = h->tick_rate && h->cmd_register_simulation;
+    return timed && h->tick && h->emit;
 }
 
 /** Every host service a plugin may call must be wired. */
 static bool host_complete(const MoTechHost *h) {
-    return h->table.abi_version == MOTECH_ABI_VERSION && h->table.struct_size == sizeof(*h) &&
-           h->engine && h->log && h->cvar_register && h->cvar_set && h->cmd_register &&
-           h->cmd_exec && h->clock && h->pack_exists && h->pack_read && h->pack_free &&
-           h->query_plugin && tick_services_complete(h);
+    bool ok = h->table.abi_version == MOTECH_ABI_VERSION && h->table.struct_size == sizeof(*h);
+    ok = ok && h->engine && h->log;
+    ok = ok && h->cvar_register && h->cvar_set;
+    ok = ok && h->cmd_register && h->cmd_exec;
+    ok = ok && h->clock && h->pack_exists;
+    ok = ok && h->pack_read && h->pack_free;
+    return ok && h->query_plugin && tick_services_complete(h);
 }
 
 /** Refuses a boot when a part of the engine itself is missing. */
@@ -726,7 +734,8 @@ static void draw_frame(MoTechEngine *e, double dt, int steps) {
 }
 
 int motech_engine_advance(MoTechEngine *e, double dt) {
-    if (!e || !e->booted || e->in_tick || !(dt >= 0.0) || dt > DBL_MAX) {
+    bool busy = !e || !e->booted || e->in_tick;
+    if (busy || !(dt >= 0.0) || dt > DBL_MAX) {
         return MOTECH_ERR_INVALID;
     }
     int steps = 0;

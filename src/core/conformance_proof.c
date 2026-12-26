@@ -188,11 +188,13 @@ static void run_pass(Proof *p, const Pass *pass) {
 
 /** True when a plan has a size prefix, callbacks and bounds that fit. */
 static bool plan_ok(const MoTechConformanceProof *plan) {
-    return plan != nullptr &&
-           motech_table_check(&plan->table, MOTECH_TABLE_BYTES_THROUGH(MoTechConformanceProof,
-                                                                       user)) == MOTECH_OK &&
-           plan->open && plan->close && plan->inputs && plan->seed != 0 && plan->back >= 1 &&
-           plan->ticks >= 2 && plan->ticks % plan->back == 0 && plan->threads >= 2;
+    bool valid = plan != nullptr &&
+                 motech_table_check(&plan->table, MOTECH_TABLE_BYTES_THROUGH(MoTechConformanceProof,
+                                                                             user)) == MOTECH_OK;
+    valid = valid && plan->open && plan->close;
+    valid = valid && plan->inputs && plan->seed != 0;
+    valid = valid && plan->back >= 1 && plan->ticks >= 2;
+    return valid && plan->ticks % plan->back == 0 && plan->threads >= 2;
 }
 
 int motech_conformance_proof(MoTechConformance *report, const MoTechConformanceProof *plan,

@@ -25,11 +25,12 @@ typedef struct AddressText {
 
 /** True when every callback of a transport table is present. */
 static bool callbacks_present(const MoTechNetApi *api) {
-    bool control = api->open != nullptr && api->close != nullptr && api->connect != nullptr &&
-                   api->disconnect != nullptr;
+    bool control = api->open != nullptr && api->close != nullptr && api->connect != nullptr;
+    control = control && api->disconnect != nullptr;
     bool traffic = api->send != nullptr && api->send_unconnected != nullptr && api->poll != nullptr;
-    bool reports = api->stats != nullptr && api->peer_stats != nullptr &&
-                   api->local_address != nullptr && api->clock_ns != nullptr;
+    bool reports =
+        api->stats != nullptr && api->peer_stats != nullptr && api->local_address != nullptr;
+    reports = reports && api->clock_ns != nullptr;
     return control && traffic && reports;
 }
 
@@ -81,7 +82,8 @@ static uint32_t hex_value(char c) {
 /** Reads a decimal number up to `max` with no leading zero, and moves the cursor past it. */
 static bool read_number(const char **cursor, uint32_t max, uint32_t *out) {
     const char *p = *cursor;
-    if (hex_value(*p) >= DECIMAL_BASE || (*p == '0' && hex_value(p[1]) < DECIMAL_BASE)) {
+    bool leading_zero = *p == '0' && hex_value(p[1]) < DECIMAL_BASE;
+    if (hex_value(*p) >= DECIMAL_BASE || leading_zero) {
         return false;
     }
     uint64_t value = 0;
@@ -180,7 +182,11 @@ static bool starts_ipv4(const char *p) {
 /** Reads the groups and separators of an IPv6 address. */
 static bool read_groups(const char **cursor, Ipv6Groups *groups) {
     const char *p = *cursor;
-    if (p[0] == ':' && (p[1] != ':' || !take_gap(&p, groups))) {
+    bool colon_bad = p[0] == ':';
+    if (colon_bad) {
+        colon_bad = p[1] != ':' || !take_gap(&p, groups);
+    }
+    if (colon_bad) {
         return false;
     }
     while (groups->count < IPV6_GROUPS && hex_value(*p) < HEX_BASE) {

@@ -356,7 +356,8 @@ static bool side_valid(uint32_t side) {
 
 int motech_lighting_check_size(MoTechConformance *report, const MoTechSceneApi *api, uint32_t width,
                                uint32_t height, uint32_t parts) {
-    if (!report || !motech_scene_api_complete(api) || !side_valid(width) || !side_valid(height)) {
+    bool refused = !report || !motech_scene_api_complete(api) || !side_valid(width);
+    if (refused || !side_valid(height)) {
         return MOTECH_ERR_INVALID;
     }
     Stage stage = {.report = report, .api = api, .width = width, .height = height};

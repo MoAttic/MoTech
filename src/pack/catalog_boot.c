@@ -104,8 +104,9 @@ static bool probe_png(const MoTechAssetExpect *e, const unsigned char *d, size_t
     }
     bool rgba = d[PNG_DEPTH_OFFSET] == PNG_DEPTH_8 && d[PNG_COLOR_OFFSET] == PNG_COLOR_RGBA;
     bool indexed = d[PNG_COLOR_OFFSET] == PNG_COLOR_INDEXED;
-    if ((e->format == MOTECH_FORMAT_PNG_RGBA8 && !rgba) ||
-        (e->format == MOTECH_FORMAT_PNG_INDEXED && !indexed)) {
+    bool wants_rgba = e->format == MOTECH_FORMAT_PNG_RGBA8 && !rgba;
+    bool wants_indexed = e->format == MOTECH_FORMAT_PNG_INDEXED && !indexed;
+    if (wants_rgba || wants_indexed) {
         return probe_fail(p, MOTECH_BOOT_WRONG_FORMAT, "png pixel layout differs from the catalog");
     }
     uint32_t w = read_be32(d + PNG_WIDTH_OFFSET);
@@ -190,7 +191,7 @@ static void mask_mod(MoTechBootGate *g, size_t mod) {
 
 /** Skips JSON white space. */
 static const char *skip_space(const char *p) {
-    while (*p == ' ' || *p == '\n' || *p == '\t' || *p == '\r') {
+    while (*p != '\0' && strchr(" \n\t\r", *p) != nullptr) {
         p++;
     }
     return p;
@@ -246,8 +247,8 @@ static size_t put_utf8(uint32_t code, char out[UTF8_BYTES_MAX]) {
 static size_t unicode_escape(const char **p, char out[UTF8_BYTES_MAX]) {
     uint32_t code = read_hex4(*p + ESCAPE_BYTES);
     *p += ESCAPE_BYTES + UNICODE_DIGITS;
-    if (code >= HIGH_SURROGATE_FROM && code < LOW_SURROGATE_FROM && (*p)[0] == '\\' &&
-        (*p)[1] == 'u') {
+    bool high = code >= HIGH_SURROGATE_FROM && code < LOW_SURROGATE_FROM;
+    if (high && (*p)[0] == '\\' && (*p)[1] == 'u') {
         uint32_t low = read_hex4(*p + ESCAPE_BYTES);
         if (low >= LOW_SURROGATE_FROM && low < SURROGATE_END) {
             code = PAIR_FROM + ((code - HIGH_SURROGATE_FROM) << SURROGATE_BITS) +
@@ -571,7 +572,8 @@ int motech_boot_gate_create(const MoTechBootConfig *config, MoTechBootGate **out
     if (config == nullptr || out == nullptr || config->root == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    if (config->mod_count > MOTECH_BOOT_MODS_MAX || (config->mod_count && !config->mods)) {
+    bool mods_missing = config->mod_count && !config->mods;
+    if (config->mod_count > MOTECH_BOOT_MODS_MAX || mods_missing) {
         return MOTECH_ERR_INVALID;
     }
     int rc = motech_modpack_decl_validate(config->decl, true);
@@ -697,7 +699,8 @@ static void check_override(MoTechBootGate *g, const MoTechAssetExpect *e, bool r
         return; /* a mod copy was already refused as a collision */
     }
     for (size_t mod = g->view_count; mod-- > 0;) {
-        if ((repeat && g->mod_bad[mod]) || !motech_vfs_exists(g->views[mod], e->path)) {
+        bool known_bad = repeat && g->mod_bad[mod];
+        if (known_bad || !motech_vfs_exists(g->views[mod], e->path)) {
             continue;
         }
         judge_override(g, e, mod);
@@ -745,8 +748,8 @@ size_t motech_boot_gate_issue_count(const MoTechBootGate *gate) {
 }
 
 bool motech_boot_gate_issue(const MoTechBootGate *gate, size_t index, MoTechBootIssue *out) {
-    if (gate == nullptr || out == nullptr || index >= gate->issue_total ||
-        index >= MOTECH_BOOT_ISSUES_MAX) {
+    bool past_end = gate == nullptr || out == nullptr || index >= gate->issue_total;
+    if (past_end || index >= MOTECH_BOOT_ISSUES_MAX) {
         return false;
     }
     *out = gate->issues[index];

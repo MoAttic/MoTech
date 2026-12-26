@@ -9,7 +9,8 @@ static bool threshold_ok(double seconds) {
 
 int motech_frame_ring_init(MoTechFrameRing *ring, MoTechFrameSample *samples, size_t capacity,
                            double spike_seconds) {
-    if (ring == nullptr || samples == nullptr || capacity == 0 || !threshold_ok(spike_seconds)) {
+    bool unusable = ring == nullptr || samples == nullptr || capacity == 0;
+    if (unusable || !threshold_ok(spike_seconds)) {
         return MOTECH_ERR_INVALID;
     }
     *ring =
@@ -32,8 +33,9 @@ void motech_frame_ring_set_hook(MoTechFrameRing *ring, MoTechFrameSpikeFn fn, vo
 
 int motech_frame_ring_push(MoTechFrameRing *ring, double seconds, uint32_t ticks, double alpha) {
     /* a zeroed ring was never started, and its capacity of 0 must not reach the division */
-    if (ring == nullptr || ring->capacity == 0 || !(seconds >= 0.0) || seconds > DBL_MAX ||
-        !(alpha >= 0.0) || alpha > 1.0) {
+    bool refused = ring == nullptr || ring->capacity == 0 || !(seconds >= 0.0);
+    refused = refused || seconds > DBL_MAX || !(alpha >= 0.0);
+    if (refused || alpha > 1.0) {
         return MOTECH_ERR_INVALID;
     }
     const MoTechFrameSample sample = {

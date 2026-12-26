@@ -106,9 +106,10 @@ static bool get_record(const uint8_t **at, uint32_t max_participants, MoTechPart
     out->peer = (uint8_t)get_uint(at, U8_BYTES);
     out->seat = (uint8_t)get_uint(at, U8_BYTES);
     bool peer_ok = out->peer <= MOTECH_SESSION_PEERS_MAX || out->peer == MOTECH_PEER_SLOT_NONE;
-    return out->id < max_participants && out->controller >= MOTECH_CONTROLLER_LOCAL_HUMAN &&
-           out->controller <= MOTECH_CONTROLLER_REPLAY_DEMO && out->seat < MOTECH_PEER_SEATS_MAX &&
-           peer_ok;
+    bool controlled = out->controller >= MOTECH_CONTROLLER_LOCAL_HUMAN &&
+                      out->controller <= MOTECH_CONTROLLER_REPLAY_DEMO;
+    bool known = out->id < max_participants && controlled;
+    return known && out->seat < MOTECH_PEER_SEATS_MAX && peer_ok;
 }
 
 /** Gives the greatest common divisor of two numbers above 0. */
@@ -515,15 +516,15 @@ void motech_session_on_query(MoTechSession *session, uint32_t transport,
 
 /** Tests the counts and flags of an answer, which any machine on the LAN can send. */
 static bool host_in_range(const MoTechHostInfo *host) {
-    return host->max_participants >= 1 && host->max_participants <= MOTECH_PARTICIPANT_MAX &&
-           host->participants <= host->max_participants && host->same_rules <= 1 &&
-           host->needs_passphrase <= 1;
+    bool sized = host->max_participants >= 1 && host->max_participants <= MOTECH_PARTICIPANT_MAX;
+    bool flagged = host->same_rules <= 1 && host->needs_passphrase <= 1;
+    return sized && host->participants <= host->max_participants && flagged;
 }
 
 void motech_session_on_answer(MoTechSession *session, const MoTechNetEvent *event) {
     const uint8_t *data = event->data;
-    if (!session->client.queried || data == nullptr || event->size != ANSWER_BYTES ||
-        data[0] != MOTECH_WIRE_ANSWER ||
+    bool unsolicited = !session->client.queried || data == nullptr || event->size != ANSWER_BYTES;
+    if (unsolicited || data[0] != MOTECH_WIRE_ANSWER ||
         memchr(data + 1, 0, MOTECH_SESSION_NAME_BYTES) == nullptr) {
         return;
     }

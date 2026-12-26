@@ -9,8 +9,13 @@ constexpr size_t DRIVE_LEN = 2;
 
 /** Tells whether a path starts at a drive, as in "C:" or "C:/save". */
 static bool has_drive(const char *path) {
-    bool letter = (path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z');
-    return letter && path[1] == ':' && (path[DRIVE_LEN] == 0 || path[DRIVE_LEN] == '/');
+    bool upper = path[0] >= 'A' && path[0] <= 'Z';
+    bool lower = path[0] >= 'a' && path[0] <= 'z';
+    bool letter = upper || lower;
+    if (!letter || path[1] != ':') {
+        return false;
+    }
+    return path[DRIVE_LEN] == 0 || path[DRIVE_LEN] == '/';
 }
 
 /** Tells whether a byte of a path separates two components. */
@@ -29,7 +34,10 @@ static bool join(const char *root, const char *rel, char out[PATH_CAP]) {
         return false;
     }
     bool server = is_separator(out[0]) && is_separator(out[1]);
-    return !server || (is_separator(root[0]) && is_separator(root[1]));
+    if (!server) {
+        return true;
+    }
+    return is_separator(root[0]) && is_separator(root[1]);
 }
 
 /** Tells whether a relative path has a ".." component, which would climb out of its root. */
@@ -59,8 +67,9 @@ static bool names_file(const char *rel) {
 bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) {
     /* an empty root would turn "<root>/<rel>" into a path from the root of the disk */
     char buf[PATH_CAP];
-    if (fs == nullptr || root == nullptr || rel == nullptr || root[0] == 0 || climbs(rel) ||
-        !join(root, rel, buf)) {
+    bool refused = fs == nullptr || root == nullptr || rel == nullptr;
+    refused = refused || root[0] == 0 || climbs(rel);
+    if (refused || !join(root, rel, buf)) {
         return false;
     }
     size_t used = strlen(buf) - strlen(rel);
@@ -70,7 +79,10 @@ bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) 
      */
     for (const char *p = rel; *p != 0; p++) {
         buf[used++] = *p;
-        bool ends = *p != '/' && *p != '\\' && (p[1] == 0 || p[1] == '/' || p[1] == '\\');
+        bool ends = *p != '/' && *p != '\\';
+        if (ends) {
+            ends = p[1] == 0 || p[1] == '/' || p[1] == '\\';
+        }
         if (ends) {
             buf[used] = 0;
             if (fs->kind(fs->self, buf) == MOTECH_FS_SYMLINK) {
@@ -82,7 +94,8 @@ bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) 
 }
 
 int motech_fs_mkdirs(const MoTechFs *fs, const char *path) {
-    if (fs == nullptr || path == nullptr || path[0] == 0 || strlen(path) >= PATH_CAP) {
+    bool unnamed = fs == nullptr || path == nullptr || path[0] == 0;
+    if (unnamed || strlen(path) >= PATH_CAP) {
         return MOTECH_ERR_INVALID;
     }
     char buf[PATH_CAP];
@@ -109,8 +122,10 @@ int motech_fs_mkdirs(const MoTechFs *fs, const char *path) {
 
 int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, const void *data,
                          size_t size) {
-    if (fs == nullptr || root == nullptr || rel == nullptr || root[0] == 0 || !names_file(rel) ||
-        climbs(rel) || (data == nullptr && size > 0)) {
+    bool missing_data = data == nullptr && size > 0;
+    bool refused = fs == nullptr || root == nullptr || rel == nullptr;
+    refused = refused || root[0] == 0 || !names_file(rel);
+    if (refused || climbs(rel) || missing_data) {
         return MOTECH_ERR_INVALID;
     }
     char path[PATH_CAP];

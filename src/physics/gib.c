@@ -14,8 +14,10 @@ static bool below(MoTechVec3 a, MoTechVec3 b) {
 
 /** True when a point lies in the box of the limits, its faces included. */
 static bool inside(const MoTechGibLimits *limits, MoTechVec3 p) {
-    return p.x >= limits->low.x && p.x <= limits->high.x && p.y >= limits->low.y &&
-           p.y <= limits->high.y && p.z >= limits->low.z && p.z <= limits->high.z;
+    bool in_x = p.x >= limits->low.x && p.x <= limits->high.x;
+    bool in_y = p.y >= limits->low.y && p.y <= limits->high.y;
+    bool in_plane = in_x && in_y;
+    return in_plane && p.z >= limits->low.z && p.z <= limits->high.z;
 }
 
 int motech_gib_spawn(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
@@ -31,8 +33,8 @@ int motech_gib_spawn(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (thrown->body.motion != MOTECH_MOTION_FREE || !finite3(thrown->impulse) ||
-        (thrown->point && !finite3(*thrown->point))) {
+    bool point_bad = thrown->point && !finite3(*thrown->point);
+    if (thrown->body.motion != MOTECH_MOTION_FREE || !finite3(thrown->impulse) || point_bad) {
         return MOTECH_ERR_INVALID;
     }
     MoTechBodyId body = 0;
@@ -57,7 +59,8 @@ static int cull_one(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool done = !inside(limits, state.position) || (limits->cull_resting && state.resting);
+    bool resting = limits->cull_resting && state.resting;
+    bool done = !inside(limits, state.position) || resting;
     if (done) {
         rc = api->body_destroy(world, gib);
     }
@@ -71,8 +74,10 @@ int motech_gib_cull(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!world || !limits || !gibs || !count || !finite3(limits->low) || !finite3(limits->high) ||
-        !below(limits->low, limits->high) || limits->cull_resting > 1) {
+    bool absent = !world || !limits || !gibs;
+    bool unbounded = absent || !count || !finite3(limits->low);
+    unbounded = unbounded || !finite3(limits->high) || !below(limits->low, limits->high);
+    if (unbounded || limits->cull_resting > 1) {
         return MOTECH_ERR_INVALID;
     }
     size_t kept = 0;

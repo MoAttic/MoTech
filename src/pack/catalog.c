@@ -17,7 +17,8 @@ static MoTechRuleVerdict check_bounds(const MoTechAssetRule *r, uint32_t w, uint
         (uint64_t)h < (uint64_t)r->design_h * scale) {
         return MOTECH_VERDICT_TOO_SMALL;
     }
-    if (r->max_dim != 0 && (w > r->max_dim || h > r->max_dim)) {
+    bool oversize = w > r->max_dim || h > r->max_dim;
+    if (r->max_dim != 0 && oversize) {
         return MOTECH_VERDICT_TOO_LARGE;
     }
     return MOTECH_VERDICT_OK;
@@ -86,8 +87,9 @@ MoTechRuleVerdict motech_asset_rule_check(const MoTechAssetRule *rule, uint32_t 
     if (rule->kind == MOTECH_RULE_NONE) {
         return MOTECH_VERDICT_OK;
     }
-    if (!rule_kind_known(rule->kind) || rule->design_w == 0 || rule->design_h == 0 || w == 0 ||
-        h == 0) {
+    bool unsized = rule->design_w == 0 || rule->design_h == 0;
+    bool empty = w == 0 || h == 0;
+    if (!rule_kind_known(rule->kind) || unsized || empty) {
         return MOTECH_VERDICT_INVALID_RULE;
     }
     return run_stages(rule, w, h);
@@ -115,8 +117,9 @@ const char *motech_rule_verdict_name(MoTechRuleVerdict verdict) {
 
 int motech_asset_rule_scale(const MoTechAssetRule *rule, uint32_t w, uint32_t h, float *sx,
                             float *sy) {
-    if (rule == nullptr || sx == nullptr || sy == nullptr || rule->design_w == 0 ||
-        rule->design_h == 0 || w == 0 || h == 0) {
+    bool absent = rule == nullptr || sx == nullptr || sy == nullptr;
+    bool unsized = absent || rule->design_w == 0 || rule->design_h == 0;
+    if (unsized || w == 0 || h == 0) {
         return MOTECH_ERR_INVALID;
     }
     *sx = (float)w / (float)rule->design_w;
@@ -126,7 +129,8 @@ int motech_asset_rule_scale(const MoTechAssetRule *rule, uint32_t w, uint32_t h,
 
 int motech_asset_rule_cell(const MoTechAssetRule *rule, uint32_t w, uint32_t h, uint32_t *cell_w,
                            uint32_t *cell_h) {
-    if (rule == nullptr || cell_w == nullptr || cell_h == nullptr || w == 0 || h == 0) {
+    bool absent = rule == nullptr || cell_w == nullptr || cell_h == nullptr;
+    if (absent || w == 0 || h == 0) {
         return MOTECH_ERR_INVALID;
     }
     if (check_grid(rule, w, h) != MOTECH_VERDICT_OK) {
@@ -140,8 +144,10 @@ int motech_asset_rule_cell(const MoTechAssetRule *rule, uint32_t w, uint32_t h, 
 /** Tells whether some size can pass both the minimum scale and the size cap of a rule. */
 static bool cap_reachable(const MoTechAssetRule *r) {
     uint64_t scale = r->min_scale ? r->min_scale : 1;
-    return r->max_dim == 0 ||
-           (r->design_w * scale <= r->max_dim && r->design_h * scale <= r->max_dim);
+    if (r->max_dim == 0) {
+        return true;
+    }
+    return r->design_w * scale <= r->max_dim && r->design_h * scale <= r->max_dim;
 }
 
 /** Tells whether a rule is declared fully: design size, grid and size cap agree. */
@@ -149,13 +155,15 @@ static bool rule_declared(const MoTechAssetRule *r) {
     if (r->kind == MOTECH_RULE_NONE) {
         return true;
     }
-    if (!rule_kind_known(r->kind) || r->design_w == 0 || r->design_h == 0 || !cap_reachable(r)) {
+    bool unsized = r->design_w == 0 || r->design_h == 0;
+    if (!rule_kind_known(r->kind) || unsized || !cap_reachable(r)) {
         return false;
     }
     if (r->kind != MOTECH_RULE_FONT_GRID) {
         return true;
     }
-    return r->cols != 0 && r->rows != 0 && r->design_w % r->cols == 0 && r->design_h % r->rows == 0;
+    bool gridded = r->cols != 0 && r->rows != 0;
+    return gridded && r->design_w % r->cols == 0 && r->design_h % r->rows == 0;
 }
 
 /** Tells whether an asset of the kind can have the format at all. */
@@ -174,9 +182,9 @@ static bool format_fits(MoTechAssetKind kind, MoTechAssetFormat format) {
 
 /** Tells whether an expectation names a canonical path of the stated kind with a sound rule. */
 static bool expect_declared(const MoTechAssetExpect *e) {
-    return e->path != nullptr && motech_pack_validate_path(e->path) == MOTECH_OK &&
-           motech_pack_classify(e->path) == e->kind && format_fits(e->kind, e->format) &&
-           rule_declared(&e->rule);
+    bool placed = e->path != nullptr && motech_pack_validate_path(e->path) == MOTECH_OK &&
+                  motech_pack_classify(e->path) == e->kind;
+    return placed && format_fits(e->kind, e->format) && rule_declared(&e->rule);
 }
 
 /** Tells whether every expectation of a table is declared. */
@@ -197,18 +205,18 @@ static bool edition_declared(const MoTechEditionCatalog *ed) {
     bool manifest =
         ed->manifest_path == nullptr || motech_pack_validate_path(ed->manifest_path) == MOTECH_OK;
     /* a longer id could never equal the manifest value */
-    return ed->edition_id != nullptr && ed->edition_id[0] != 0 &&
-           strlen(ed->edition_id) < MOTECH_BOOT_DETAIL_MAX && manifest &&
-           table_declared(ed->common, ed->common_count) &&
-           table_declared(ed->extras, ed->extras_count);
+    bool named = ed->edition_id != nullptr && ed->edition_id[0] != 0 &&
+                 strlen(ed->edition_id) < MOTECH_BOOT_DETAIL_MAX;
+    bool declared = named && manifest && table_declared(ed->common, ed->common_count);
+    return declared && table_declared(ed->extras, ed->extras_count);
 }
 
 int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload) {
     if (decl == nullptr || decl->editions == nullptr || decl->edition_count == 0) {
         return MOTECH_ERR_CONTRACT;
     }
-    if ((decl->capabilities & ~MOTECH_MOD_ALL) != 0 ||
-        ((decl->capabilities & MOTECH_MOD_LIVE_RELOAD) != 0 && !has_reload)) {
+    bool reload_missing = (decl->capabilities & MOTECH_MOD_LIVE_RELOAD) != 0 && !has_reload;
+    if ((decl->capabilities & ~MOTECH_MOD_ALL) != 0 || reload_missing) {
         return MOTECH_ERR_CONTRACT;
     }
     if (decl->allowed_prefix_count != 0 && decl->allowed_prefixes == nullptr) {
@@ -259,8 +267,9 @@ static bool id_bounded(const char *id) {
 
 /** Tells whether an entry has a known kind, a known intent and an id that fits its kind. */
 static bool entry_formed(const MoTechEntry *e) {
-    if (e->kind <= MOTECH_ENTRY_NONE || e->kind > MOTECH_ENTRY_ASSET ||
-        (unsigned)e->intent > (unsigned)MOTECH_ENTRY_OVERRIDE || !id_bounded(e->id)) {
+    bool unknown_kind = e->kind <= MOTECH_ENTRY_NONE || e->kind > MOTECH_ENTRY_ASSET;
+    bool unknown_intent = (unsigned)e->intent > (unsigned)MOTECH_ENTRY_OVERRIDE;
+    if (unknown_kind || unknown_intent || !id_bounded(e->id)) {
         return false;
     }
     return e->kind != MOTECH_ENTRY_ASSET || motech_pack_validate_path(e->id) == MOTECH_OK;
@@ -302,7 +311,11 @@ static int entry_permitted(const MoTechModpackDecl *d, const MoTechEntry *e) {
 static int entry_status(const MoTechMergeInput *in, size_t layer, size_t index) {
     const MoTechEntryTable *t = layer_table(in, layer);
     const MoTechEntry *e = &t->entries[index];
-    if (!entry_formed(e) || (layer == 0 && e->intent != MOTECH_ENTRY_ADD)) {
+    bool refused = !entry_formed(e);
+    if (!refused) {
+        refused = layer == 0 && e->intent != MOTECH_ENTRY_ADD;
+    }
+    if (refused) {
         return MOTECH_ERR_INVALID;
     }
     int rc = layer == 0 ? MOTECH_OK : entry_permitted(in->decl, e);
@@ -321,8 +334,8 @@ static int entry_status(const MoTechMergeInput *in, size_t layer, size_t index) 
 
 /** Tells whether the capabilities are known and the open folders are canonical. */
 static bool merge_decl_readable(const MoTechModpackDecl *d) {
-    if ((d->capabilities & ~MOTECH_MOD_ALL) != 0 ||
-        (d->allowed_prefix_count != 0 && d->allowed_prefixes == nullptr)) {
+    bool prefixes_missing = d->allowed_prefix_count != 0 && d->allowed_prefixes == nullptr;
+    if ((d->capabilities & ~MOTECH_MOD_ALL) != 0 || prefixes_missing) {
         return false;
     }
     for (size_t i = 0; i < d->allowed_prefix_count; i++) {
@@ -335,9 +348,12 @@ static bool merge_decl_readable(const MoTechModpackDecl *d) {
 
 /** Tells whether the arguments of a merge can be read at all. */
 static bool merge_readable(const MoTechMergeInput *in) {
-    if (in == nullptr || in->decl == nullptr || in->base == nullptr ||
-        in->mod_count > MOTECH_BOOT_MODS_MAX || (in->mod_count != 0 && in->mods == nullptr) ||
-        !merge_decl_readable(in->decl)) {
+    bool refused = in == nullptr || in->decl == nullptr || in->base == nullptr;
+    refused = refused || in->mod_count > MOTECH_BOOT_MODS_MAX;
+    if (!refused) {
+        refused = in->mod_count != 0 && in->mods == nullptr;
+    }
+    if (refused || !merge_decl_readable(in->decl)) {
         return false;
     }
     for (size_t l = 0; l <= in->mod_count; l++) {
@@ -379,7 +395,8 @@ static void merge_one(MoTechMergedEntry *out, size_t *n, const MoTechEntry *e, s
 
 int motech_catalog_merge(const MoTechMergeInput *input, MoTechMergedEntry *out, size_t cap,
                          size_t *count, MoTechMergedEntry *refused) {
-    if (!merge_readable(input) || count == nullptr || (cap != 0 && out == nullptr)) {
+    bool out_missing = cap != 0 && out == nullptr;
+    if (!merge_readable(input) || count == nullptr || out_missing) {
         return MOTECH_ERR_INVALID;
     }
     size_t total = 0;

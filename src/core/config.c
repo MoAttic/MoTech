@@ -81,7 +81,8 @@ static bool parse_index(const char *s, uint32_t max, uint32_t *out) {
         }
         v = v * DECIMAL_BASE + (uint32_t)(*p - '0');
     }
-    if (v > max || (s[0] == '0' && s[1])) {
+    bool leading_zero = s[0] == '0' && s[1];
+    if (v > max || leading_zero) {
         return false;
     }
     *out = v;
@@ -90,7 +91,8 @@ static bool parse_index(const char *s, uint32_t max, uint32_t *out) {
 
 /** A name of one character is that character, when a bind line can hold it. */
 static bool parse_character(unsigned char c, MoTechInputSource *s) {
-    if (c <= ASCII_SPACE || c >= ASCII_DELETE || c == ';' || c == '"') {
+    bool unprintable = c <= ASCII_SPACE || c >= ASCII_DELETE;
+    if (unprintable || c == ';' || c == '"') {
         return false;
     }
     s->code = c;
@@ -129,7 +131,8 @@ static bool parse_word(const char *key, MoTechInputSource *s) {
 }
 
 int motech_config_key_parse(const char *name, MoTechInputSource *source) {
-    if (!name || !source || !name[0] || strlen(name) >= KEY_NAME_BYTES) {
+    bool unusable = !name || !source || !name[0];
+    if (unusable || strlen(name) >= KEY_NAME_BYTES) {
         return MOTECH_ERR_INVALID;
     }
     char key[KEY_NAME_BYTES] = {0};
@@ -178,8 +181,9 @@ bool motech_config_key_format(MoTechInputSource s, char out[KEY_NAME_BYTES]) {
 }
 
 bool motech_config_path_valid(const char *path) {
-    if (!path || !path[0] || strlen(path) > MAX_PATH || path[0] == '/' || strchr(path, '\\') ||
-        strstr(path, "..")) {
+    bool refused = !path || !path[0] || strlen(path) > MAX_PATH;
+    refused = refused || path[0] == '/' || strchr(path, '\\');
+    if (refused || strstr(path, "..")) {
         return false;
     }
     if (isalpha((unsigned char)path[0]) && path[1] == ':') {
@@ -440,8 +444,9 @@ int motech_config_load_text(MoTechConfig *c, const char *text) {
 
 int motech_config_read_file(const MoTechConfig *c, const char *path, char **text) {
     char full[FULL_PATH_BYTES];
-    if (!c || !text || !motech_config_path_valid(path) ||
-        join_path(c, path, full, sizeof(full)) != MOTECH_OK || !contained(c, path)) {
+    bool refused = !c || !text || !motech_config_path_valid(path);
+    refused = refused || join_path(c, path, full, sizeof(full)) != MOTECH_OK || !contained(c, path);
+    if (refused) {
         return MOTECH_ERR_INVALID;
     }
     void *data = nullptr;

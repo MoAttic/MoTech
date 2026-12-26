@@ -29,7 +29,9 @@ static bool id_ok(const char *id) {
         if (c == 0) {
             return true;
         }
-        if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-') {
+        bool lower = c >= 'a' && c <= 'z';
+        bool digit = c >= '0' && c <= '9';
+        if (!lower && !digit && c != '-') {
             return false;
         }
     }
@@ -38,8 +40,10 @@ static bool id_ok(const char *id) {
 
 /** True when the ranges of seats and teams agree with each other and with the traits. */
 static bool counts_ok(const MoTechGameModeDef *def) {
-    if (def->participants_min < 1 || def->participants_min > def->participants_max ||
-        def->teams_min == 1 || def->teams_max == 1 || def->teams_min > def->teams_max) {
+    bool participants_bad =
+        def->participants_min < 1 || def->participants_min > def->participants_max;
+    bool one_team = def->teams_min == 1 || def->teams_max == 1;
+    if (participants_bad || one_team || def->teams_min > def->teams_max) {
         return false;
     }
     constexpr uint32_t needs_teams = MOTECH_GAME_TRAIT_TEAMS | MOTECH_GAME_TRAIT_TEAM_CHANGE;
@@ -57,14 +61,16 @@ static bool rule_ok(const MoTechGameModeDef *def, uint32_t index) {
     if (rule->kind == MOTECH_GAME_RULE_ROUNDS && (def->traits & MOTECH_GAME_TRAIT_ROUNDS) == 0) {
         return false;
     }
-    return rule->kind >= MOTECH_GAME_RULE_SCORE && rule->kind <= MOTECH_GAME_RULE_LIVES &&
-           rule->min >= 0 && rule->min <= rule->initial && rule->initial <= rule->max &&
-           rule->step > 0 && text_ok(rule->label);
+    bool known = rule->kind >= MOTECH_GAME_RULE_SCORE && rule->kind <= MOTECH_GAME_RULE_LIVES;
+    bool ranged = rule->min >= 0 && rule->min <= rule->initial && rule->initial <= rule->max;
+    bool bounded = known && ranged && rule->step > 0;
+    return bounded && text_ok(rule->label);
 }
 
 /** True when every rule is in order. */
 static bool rules_ok(const MoTechGameModeDef *def) {
-    if (def->rule_count > MOTECH_GAME_RULES_MAX || (def->rule_count > 0 && def->rules == nullptr)) {
+    bool rules_missing = def->rule_count > 0 && def->rules == nullptr;
+    if (def->rule_count > MOTECH_GAME_RULES_MAX || rules_missing) {
         return false;
     }
     for (uint32_t i = 0; i < def->rule_count; i++) {
@@ -78,7 +84,13 @@ static bool rules_ok(const MoTechGameModeDef *def) {
 /** True when the callbacks that the mode needs are there. */
 static bool callbacks_ok(const MoTechGameModeDef *def) {
     bool carries = (def->traits & MOTECH_GAME_TRAIT_CARRY) != 0;
-    return def->match_start && def->decide && (!carries || (def->eliminated && def->left));
+    if (!def->match_start || !def->decide) {
+        return false;
+    }
+    if (!carries) {
+        return true;
+    }
+    return def->eliminated && def->left;
 }
 
 int motech_game_mode_check(const MoTechGameModeDef *def) {
@@ -89,9 +101,10 @@ int motech_game_mode_check(const MoTechGameModeDef *def) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool ok = id_ok(def->id) && text_ok(def->title) && text_ok(def->summary) &&
-              (def->traits & ~ALL_TRAITS) == 0 && (def->markers & ~ALL_MARKERS) == 0 &&
-              counts_ok(def) && rules_ok(def) && callbacks_ok(def);
+    bool ok = id_ok(def->id) && text_ok(def->title) && text_ok(def->summary);
+    ok = ok && (def->traits & ~ALL_TRAITS) == 0 && (def->markers & ~ALL_MARKERS) == 0;
+    ok = ok && counts_ok(def) && rules_ok(def);
+    ok = ok && callbacks_ok(def);
     return ok ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
@@ -130,8 +143,8 @@ bool motech_game_mode_fits(const MoTechGameModeDef *def, uint32_t markers, uint3
                            uint32_t teams) {
     bool teams_fit = teams == 0 ? def->teams_min == 0
                                 : teams > 1 && teams >= def->teams_min && teams <= def->teams_max;
-    return (def->markers & ~markers) == 0 && participants >= def->participants_min &&
-           participants <= def->participants_max && teams_fit;
+    bool fits = (def->markers & ~markers) == 0 && participants >= def->participants_min;
+    return fits && participants <= def->participants_max && teams_fit;
 }
 
 /* ---- reading the record ---- */
@@ -176,8 +189,10 @@ static bool index_ok(uint32_t index, uint32_t count) {
 
 /** True when a result names at most one side, and one that exists. */
 static bool result_ok(MoTechGameResult result, uint32_t seats, uint32_t teams) {
-    return index_ok(result.seat, seats) && index_ok(result.team, teams) &&
-           (result.seat == MOTECH_GAME_SEAT_NONE || result.team == MOTECH_GAME_TEAM_NONE);
+    if (!index_ok(result.seat, seats) || !index_ok(result.team, teams)) {
+        return false;
+    }
+    return result.seat == MOTECH_GAME_SEAT_NONE || result.team == MOTECH_GAME_TEAM_NONE;
 }
 
 int32_t motech_game_rule(const MoTechGameMatch *match, uint32_t kind) {
@@ -196,8 +211,11 @@ int32_t motech_game_rule(const MoTechGameMatch *match, uint32_t kind) {
 
 /** True when a step has a match, random numbers and sound room for effects. */
 static bool step_ok(const MoTechGameStep *step) {
-    return step && step->match && step->random && (step->effects || step->effect_capacity == 0) &&
-           step->effect_count <= step->effect_capacity;
+    if (!step || !step->match || !step->random) {
+        return false;
+    }
+    bool room = step->effects || step->effect_capacity == 0;
+    return room && step->effect_count <= step->effect_capacity;
 }
 
 /** True when the match of a step runs in this phase. */
@@ -278,9 +296,9 @@ static int64_t rule_value(const MoTechGameSetup *setup, uint32_t index) {
 /** True when the setup has one value in range for each rule. */
 static bool values_ok(const MoTechGameSetup *setup) {
     const MoTechGameModeDef *def = setup->mode;
-    if (setup->ticks_per_second < 1 || setup->ticks_per_second > INT32_MAX ||
-        setup->value_count != def->rule_count ||
-        (setup->value_count > 0 && setup->values == nullptr)) {
+    bool rate_bad = setup->ticks_per_second < 1 || setup->ticks_per_second > INT32_MAX;
+    bool values_missing = setup->value_count > 0 && setup->values == nullptr;
+    if (rate_bad || setup->value_count != def->rule_count || values_missing) {
         return false;
     }
     for (uint32_t i = 0; i < setup->value_count; i++) {
@@ -294,9 +312,10 @@ static bool values_ok(const MoTechGameSetup *setup) {
 
 /** Counts the present seats of a setup. Returns 0 when a seat or an array is wrong. */
 static uint32_t seats_of(const MoTechGameSetup *setup) {
-    if (setup->seats == nullptr || setup->seat_count == MOTECH_GAME_SEAT_NONE ||
-        setup->team_count == MOTECH_GAME_TEAM_NONE ||
-        (setup->team_count > 0 && setup->teams == nullptr)) {
+    bool teams_missing = setup->team_count > 0 && setup->teams == nullptr;
+    bool refused = setup->seats == nullptr || setup->seat_count == MOTECH_GAME_SEAT_NONE ||
+                   setup->team_count == MOTECH_GAME_TEAM_NONE;
+    if (refused || teams_missing) {
         return 0;
     }
     uint32_t present = 0;
@@ -450,8 +469,11 @@ int motech_game_match_eliminated(MoTechGameStep *step, uint32_t victim, uint32_t
     }
     MoTechGameMatch *match = step->match;
     bool caused = credited != MOTECH_GAME_SEAT_NONE;
-    if (!seat_has(match, victim, MOTECH_GAME_SEAT_ALIVE) ||
-        (caused && !seat_has(match, credited, MOTECH_GAME_SEAT_PRESENT))) {
+    bool refused = !seat_has(match, victim, MOTECH_GAME_SEAT_ALIVE);
+    if (!refused) {
+        refused = caused && !seat_has(match, credited, MOTECH_GAME_SEAT_PRESENT);
+    }
+    if (refused) {
         return MOTECH_ERR_INVALID;
     }
     match->seats[victim].flags &= ~(uint32_t)MOTECH_GAME_SEAT_ALIVE;
@@ -491,12 +513,14 @@ int motech_game_match_left(MoTechGameStep *step, uint32_t seat) {
 
 int motech_game_match_hud(const MoTechGameMatch *match, uint32_t viewer, MoTechGameHudItem *out,
                           uint32_t capacity, uint32_t *count) {
-    if (!match || !match->mode || viewer >= match->seat_count || !out || !count) {
+    bool viewless = !match || !match->mode || viewer >= match->seat_count;
+    if (viewless || !out || !count) {
         return MOTECH_ERR_INVALID;
     }
     uint32_t used = 0;
     int rc = match->mode->hud ? match->mode->hud(match, viewer, out, capacity, &used) : MOTECH_OK;
-    if (rc > 0 || (rc == MOTECH_OK && used > capacity)) {
+    bool overrun = rc == MOTECH_OK && used > capacity;
+    if (rc > 0 || overrun) {
         return MOTECH_ERR_CONTRACT;
     }
     if (rc == MOTECH_OK) {
@@ -616,8 +640,8 @@ int motech_game_score(MoTechGameStep *step, uint32_t seat, int32_t score, int32_
 }
 
 int motech_game_team_set(MoTechGameStep *step, uint32_t seat, uint32_t team) {
-    if (!step_ok(step) || !step->match->mode || team >= step->match->team_count ||
-        !seat_has(step->match, seat, MOTECH_GAME_SEAT_PRESENT)) {
+    bool refused = !step_ok(step) || !step->match->mode || team >= step->match->team_count;
+    if (refused || !seat_has(step->match, seat, MOTECH_GAME_SEAT_PRESENT)) {
         return MOTECH_ERR_INVALID;
     }
     bool changes = (step->match->mode->traits & MOTECH_GAME_TRAIT_TEAM_CHANGE) != 0;
@@ -679,8 +703,8 @@ static void end_with(MoTechGameMatch *match, MoTechGameResult result) {
 }
 
 int motech_game_decide_limit(MoTechGameStep *step, uint32_t kind) {
-    if (!step_ok(step) || !step->match->mode || kind < MOTECH_GAME_RULE_SCORE ||
-        kind >= MOTECH_GAME_RULE_LIVES) {
+    bool refused = !step_ok(step) || !step->match->mode || kind < MOTECH_GAME_RULE_SCORE;
+    if (refused || kind >= MOTECH_GAME_RULE_LIVES) {
         return MOTECH_ERR_INVALID;
     }
     MoTechGameMatch *match = step->match;

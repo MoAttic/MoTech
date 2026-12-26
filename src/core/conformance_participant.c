@@ -38,7 +38,9 @@ typedef struct Script {
 /** Fills a command that carries the button mark of the script. */
 static int script_fill(void *self, MoTechParticipantId id, uint64_t tick, MoTechMoveCmd *out) {
     Script *script = self;
-    script->ordered = script->ordered && (script->calls % FULL_SET == 0u || id > script->last_id);
+    if (script->ordered) {
+        script->ordered = script->calls % FULL_SET == 0u || id > script->last_id;
+    }
     script->calls++;
     script->last_id = id;
     if (script->silent) {

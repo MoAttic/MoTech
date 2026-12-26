@@ -89,8 +89,8 @@ static void forget_driver(MoTechSession *session, const MoTechParticipant *recor
         return;
     }
     const MoTechParticipant *old = &session->records[record->id];
-    bool same = !removed && old->controller == record->controller && old->peer == record->peer &&
-                old->seat == record->seat;
+    bool same = !removed && old->controller == record->controller && old->peer == record->peer;
+    same = same && old->seat == record->seat;
     if (!same) {
         uint64_t from = tick > session->next_tick ? tick : session->next_tick;
         motech_command_store_forget(session->store, record->id, from);
@@ -187,16 +187,20 @@ static bool common_valid(const MoTechSessionConfig *config) {
         config->name != nullptr && memchr(config->name, 0, MOTECH_SESSION_NAME_BYTES) != nullptr;
     bool tier = config->rules.tier >= MOTECH_SIM_TIER_LOCKSTEP &&
                 config->rules.tier <= MOTECH_SIM_TIER_ROLLBACK;
-    return role && transports && named && tier && config->clock != nullptr &&
-           config->sim != nullptr && config->reserved == 0 && config->rules.reserved == 0 &&
-           motech_tick_rate_valid(config->rules.tick_rate);
+    bool chosen = role && transports && named;
+    bool wired = chosen && tier && config->clock != nullptr;
+    bool clear = config->reserved == 0 && config->rules.reserved == 0;
+    bool usable = wired && config->sim != nullptr && clear;
+    return usable && motech_tick_rate_valid(config->rules.tick_rate);
 }
 
 /** Checks that a client names its seats and leaves every host limit at 0. */
 static bool client_limits_valid(const MoTechSessionConfig *config) {
-    return config->max_peers == 0 && config->max_participants == 0 && config->match_seed == 0 &&
-           config->bytes_per_second == 0 && config->snapshot_ticks == 0 && config->seat_mask != 0 &&
-           config->seat_mask < (1u << MOTECH_PEER_SEATS_MAX);
+    bool unhosted =
+        config->max_peers == 0 && config->max_participants == 0 && config->match_seed == 0;
+    bool unpaced = config->bytes_per_second == 0 && config->snapshot_ticks == 0;
+    bool idle = unhosted && unpaced && config->seat_mask != 0;
+    return idle && config->seat_mask < (1u << MOTECH_PEER_SEATS_MAX);
 }
 
 /** Checks the limits that a host sets. A host joins its own seats as a client. */
@@ -207,8 +211,8 @@ static bool host_limits_valid(const MoTechSessionConfig *config) {
         config->max_participants >= 1 && config->max_participants <= MOTECH_PARTICIPANT_MAX;
     bool interval = predict ? config->snapshot_ticks >= 1 && config->snapshot_ticks <= UINT8_MAX
                             : config->snapshot_ticks == 0;
-    return peers && participants && interval && config->bytes_per_second > 0 &&
-           config->seat_mask == 0;
+    bool hosted = peers && participants && interval;
+    return hosted && config->bytes_per_second > 0 && config->seat_mask == 0;
 }
 
 /** Checks every table that the config points to. */
@@ -355,8 +359,9 @@ static int reset_client(MoTechSession *session) {
 
 int motech_session_join(MoTechSession *session, uint32_t transport,
                         const MoTechNetAddress *address) {
-    if (session == nullptr || address == nullptr || session->config.role != MOTECH_NET_CLIENT ||
-        transport >= session->config.transport_count) {
+    bool refused =
+        session == nullptr || address == nullptr || session->config.role != MOTECH_NET_CLIENT;
+    if (refused || transport >= session->config.transport_count) {
         return MOTECH_ERR_INVALID;
     }
     if (session->links[0].state != MOTECH_LINK_FREE) {
@@ -655,10 +660,10 @@ int motech_session_match(const MoTechSession *session, MoTechMatchInfo *out) {
 
 /** Checks a record that a host title assigns. */
 static int record_check(const MoTechSession *session, const MoTechParticipant *record) {
-    bool shaped = record->id < MOTECH_PARTICIPANT_MAX &&
-                  record->controller >= MOTECH_CONTROLLER_LOCAL_HUMAN &&
-                  record->controller <= MOTECH_CONTROLLER_REPLAY_DEMO &&
-                  record->seat < MOTECH_PEER_SEATS_MAX;
+    bool controlled = record->controller >= MOTECH_CONTROLLER_LOCAL_HUMAN &&
+                      record->controller <= MOTECH_CONTROLLER_REPLAY_DEMO;
+    bool shaped =
+        record->id < MOTECH_PARTICIPANT_MAX && controlled && record->seat < MOTECH_PEER_SEATS_MAX;
     if (!shaped) {
         return MOTECH_ERR_INVALID;
     }

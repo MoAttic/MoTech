@@ -46,15 +46,16 @@ static bool part_ok(const MoTechStateSet *set, uint32_t index) {
             return false;
         }
     }
-    return part->save && part->restore && part->hash && part->max_bytes >= 1 &&
-           part->max_bytes <= MOTECH_STATE_PART_MAX_BYTES;
+    bool callable = part->save && part->restore && part->hash;
+    return callable && part->max_bytes >= 1 && part->max_bytes <= MOTECH_STATE_PART_MAX_BYTES;
 }
 
 int motech_state_check(const MoTechStateSet *set) {
     if (set == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    if (set->count > MOTECH_STATE_PARTS_MAX || (set->count > 0 && set->parts == nullptr)) {
+    bool parts_missing = set->count > 0 && set->parts == nullptr;
+    if (set->count > MOTECH_STATE_PARTS_MAX || parts_missing) {
         return MOTECH_ERR_CONTRACT;
     }
     for (uint32_t i = 0; i < set->count; i++) {
@@ -130,10 +131,11 @@ int motech_state_save(const MoTechStateSet *set, void *bytes, size_t capacity, s
 /** True when the header and the table of a block fit the set and the size. */
 static bool block_ok(const MoTechStateSet *set, const uint8_t *block, size_t size) {
     size_t at = table_bytes(set->count);
-    if (size < at || motech_state_get_u32(block + AT_MAGIC) != STATE_MAGIC ||
-        motech_state_get_u32(block + AT_FORMAT) != STATE_FORMAT ||
-        motech_state_get_u32(block + AT_COUNT) != set->count ||
-        motech_state_get_u64(block + AT_TOTAL) != size) {
+    bool foreign = size < at || motech_state_get_u32(block + AT_MAGIC) != STATE_MAGIC ||
+                   motech_state_get_u32(block + AT_FORMAT) != STATE_FORMAT;
+    foreign = foreign || motech_state_get_u32(block + AT_COUNT) != set->count ||
+              motech_state_get_u64(block + AT_TOTAL) != size;
+    if (foreign) {
         return false;
     }
     for (uint32_t i = 0; i < set->count; i++) {

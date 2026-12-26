@@ -442,8 +442,10 @@ static void check_scissor(MoTechBench *b) {
         bool inside = false;
         for (size_t k = 0; k < count; k++) {
             const MoTechGpuRect *s = &scissors[k];
-            inside =
-                inside || (x >= s->x && x < s->x + s->width && y >= s->y && y < s->y + s->height);
+            bool across = x >= s->x && x < s->x + s->width;
+            bool down = y >= s->y && y < s->y + s->height;
+            bool covered = across && down;
+            inside = inside || covered;
         }
         good = good && b->pixels[i] == (inside ? WHITE : BLACK);
     }

@@ -183,7 +183,8 @@ static uint32_t trace_reach(const MoTechToy *toy, uint32_t actor, const MoTechMo
         int32_t dy = toy->hit_y[id] - p->y;
         int32_t along = dx * TOY_DIR_X[dir] + dy * TOY_DIR_Y[dir];
         int32_t across = dx * TOY_DIR_Y[dir] - dy * TOY_DIR_X[dir] - spread;
-        if (along > 0 && along < nearest && across <= TOY_RADIUS && across >= -TOY_RADIUS) {
+        bool in_lane = across <= TOY_RADIUS && across >= -TOY_RADIUS;
+        if (along > 0 && along < nearest && in_lane) {
             target = id;
             nearest = along;
         }
@@ -238,8 +239,9 @@ static void throw_ball(MoTechToy *toy, uint32_t owner) {
 static bool ball_touches(const MoTechToy *toy, const MoTechToyBall *ball, uint32_t id) {
     int32_t dx = ball->x - toy->players[id].x;
     int32_t dy = ball->y - toy->players[id].y;
-    return id != ball->owner && (toy->active & (UINT64_C(1) << id)) != 0u && dx <= TOY_RADIUS &&
-           dx >= -TOY_RADIUS && dy <= TOY_RADIUS && dy >= -TOY_RADIUS;
+    bool target = id != ball->owner && (toy->active & (UINT64_C(1) << id)) != 0u;
+    target = target && dx <= TOY_RADIUS && dx >= -TOY_RADIUS;
+    return target && dy <= TOY_RADIUS && dy >= -TOY_RADIUS;
 }
 
 /** Moves one ball and lets it touch. */

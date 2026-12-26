@@ -58,8 +58,9 @@ static bool command_sendable(const MoTechMoveCmd *cmd) {
 
 int motech_session_submit(MoTechSession *session, uint32_t seat, uint64_t tick,
                           const MoTechMoveCmd *cmd, const MoTechTickTime *view) {
-    if (session == nullptr || cmd == nullptr || view == nullptr || seat >= MOTECH_PEER_SEATS_MAX ||
-        view->fraction >= MOTECH_TICK_FRACTIONS || !command_sendable(cmd)) {
+    bool absent = session == nullptr || cmd == nullptr || view == nullptr;
+    bool refused = absent || seat >= MOTECH_PEER_SEATS_MAX;
+    if (refused || view->fraction >= MOTECH_TICK_FRACTIONS || !command_sendable(cmd)) {
         return MOTECH_ERR_INVALID;
     }
     if (!client_joined(session) ||
@@ -69,7 +70,8 @@ int motech_session_submit(MoTechSession *session, uint32_t seat, uint64_t tick,
     }
     MoTechSeatHistory *history = &session->client.seats[seat];
     /* the last tick has no successor, so tick 0 never follows it */
-    if (history->count > 0 && (history->newest == UINT64_MAX || tick != history->newest + 1)) {
+    bool gap = history->newest == UINT64_MAX || tick != history->newest + 1;
+    if (history->count > 0 && gap) {
         return MOTECH_ERR_INVALID;
     }
     MoTechSeatCommands *recent = &history->recent;
@@ -338,8 +340,8 @@ int motech_session_command(const MoTechSession *session, MoTechParticipantId par
 
 int motech_session_provide(MoTechSession *session, MoTechParticipantId participant, uint64_t tick,
                            const MoTechMoveCmd *cmd) {
-    if (session == nullptr || cmd == nullptr || session->config.role != MOTECH_NET_HOST ||
-        tick < session->next_tick || !command_sendable(cmd)) {
+    bool refused = session == nullptr || cmd == nullptr || session->config.role != MOTECH_NET_HOST;
+    if (refused || tick < session->next_tick || !command_sendable(cmd)) {
         return MOTECH_ERR_INVALID;
     }
     if (participant >= MOTECH_PARTICIPANT_MAX ||
@@ -529,7 +531,8 @@ static int view_intervals(const MoTechSession *session, uint32_t *out) {
 }
 
 int motech_session_view_time(MoTechSession *session, double alpha, MoTechTickTime *out) {
-    if (session == nullptr || out == nullptr || !(alpha >= 0.0 && alpha <= 1.0)) {
+    bool in_range = alpha >= 0.0 && alpha <= 1.0;
+    if (session == nullptr || out == nullptr || !in_range) {
         return MOTECH_ERR_INVALID;
     }
     if (session->config.role != MOTECH_NET_CLIENT || !tier_predicts(session)) {
@@ -556,7 +559,8 @@ int motech_session_view_time(MoTechSession *session, double alpha, MoTechTickTim
     MoTechTickTime time = {.tick = motech_session_tick_after(base, ahead / MOTECH_TICK_FRACTIONS),
                            .fraction = (uint32_t)(ahead % MOTECH_TICK_FRACTIONS)};
     const MoTechTickTime *low = &client->view_floor;
-    if (time.tick > low->tick || (time.tick == low->tick && time.fraction > low->fraction)) {
+    bool same_tick_later = time.tick == low->tick && time.fraction > low->fraction;
+    if (time.tick > low->tick || same_tick_later) {
         client->view_floor = time;
     }
     *out = client->view_floor;
@@ -565,7 +569,8 @@ int motech_session_view_time(MoTechSession *session, double alpha, MoTechTickTim
 
 int motech_session_entities(const MoTechSession *session, const MoTechTickTime *time,
                             MoTechEntityView *out, uint32_t capacity) {
-    if (session == nullptr || time == nullptr || (out == nullptr && capacity > 0)) {
+    bool out_missing = out == nullptr && capacity > 0;
+    if (session == nullptr || time == nullptr || out_missing) {
         return MOTECH_ERR_INVALID;
     }
     if (session->config.role != MOTECH_NET_CLIENT || !tier_predicts(session)) {

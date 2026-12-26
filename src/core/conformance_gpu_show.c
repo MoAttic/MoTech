@@ -676,8 +676,8 @@ static void drop_target(MoTechBench *b) {
 
 /** True when a size has room for the shots and a target to show. */
 static bool size_usable(const MoTechConformanceGpuSize *size) {
-    return size && size->output_width >= SHOT_SIDE && size->output_height >= SHOT_SIDE &&
-           size->target_width >= 1 && size->target_height >= 1;
+    bool output = size && size->output_width >= SHOT_SIDE && size->output_height >= SHOT_SIDE;
+    return output && size->target_width >= 1 && size->target_height >= 1;
 }
 
 int motech_conformance_gpu_size(MoTechConformance *report, const MoTechConformanceGpu *stage,
@@ -771,7 +771,9 @@ static void run_second(MoTechBench *b, uint32_t shows, uint32_t lists) {
         motech_bench_show(b, &show, (MoTechGpuRect){(int32_t)ran - 1, 0, 1, RATE_ROWS}, MOTECH_OK,
                           __LINE__);
         newest = newest && (b->pixels[ROW_LAST] & CHANNEL_MAX) == ran - 1;
-        repeats = repeats && (fresh || memcmp(last, b->pixels, sizeof last) == 0);
+        if (repeats) {
+            repeats = fresh || memcmp(last, b->pixels, sizeof last) == 0;
+        }
         memcpy(last, b->pixels, sizeof last);
     }
     while (ran < lists) {

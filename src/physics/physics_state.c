@@ -19,8 +19,9 @@ static int hash_world(void *self, uint64_t *out) {
 }
 
 int motech_physics_state_part(MoTechPhysicsState *state, MoTechStatePart *out) {
-    if (!state || !out || !state->api || !state->world || state->state_bytes == 0 ||
-        state->state_bytes > MOTECH_STATE_PART_MAX_BYTES) {
+    bool unbound = !state || !out || !state->api;
+    bool unsized = unbound || !state->world || state->state_bytes == 0;
+    if (unsized || state->state_bytes > MOTECH_STATE_PART_MAX_BYTES) {
         return MOTECH_ERR_INVALID;
     }
     if ((state->api->capabilities & MOTECH_PHYSICS_CAP_SAVE_STATE) == 0) {

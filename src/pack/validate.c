@@ -35,7 +35,10 @@ static const struct {
 
 /** Tells whether c may appear in a pack or segment name. */
 static int name_char(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    bool lower = c >= 'a' && c <= 'z';
+    bool digit = c >= '0' && c <= '9';
+    bool alnum = lower || digit;
+    return alnum || c == '_' || c == '-';
 }
 
 constexpr size_t PACK_NAME_MAX_BYTES = 64;
@@ -54,7 +57,8 @@ bool motech_pack_name_valid(const char *name) {
 
 /** Tells whether c may stand after len bytes of a segment, so that no segment is hidden. */
 static bool segment_char(char c, size_t len) {
-    return name_char(c) || (c == '.' && len > 0); /* the leading dot also rejects ".." */
+    bool inner_dot = c == '.' && len > 0; /* the leading dot also rejects ".." */
+    return name_char(c) || inner_dot;
 }
 
 bool motech_pack_path_valid(const char *path) {
@@ -107,8 +111,9 @@ MoTechAssetKind motech_pack_classify(const char *path) {
     for (size_t i = 0; i < sizeof(kLayout) / sizeof(kLayout[0]); i++) {
         size_t dl = strlen(kLayout[i].dir);
         size_t el = strlen(kLayout[i].ext);
-        if (len > dl + 1 + el && strncmp(path, kLayout[i].dir, dl) == 0 && path[dl] == '/' &&
-            strcmp(path + len - el, kLayout[i].ext) == 0) {
+        bool in_dir =
+            len > dl + 1 + el && strncmp(path, kLayout[i].dir, dl) == 0 && path[dl] == '/';
+        if (in_dir && strcmp(path + len - el, kLayout[i].ext) == 0) {
             return kLayout[i].kind;
         }
     }
@@ -180,8 +185,8 @@ constexpr size_t PNG_MIN_BYTES = PNG_WIDTH_OFF + PNG_IHDR_DATA_BYTES + U32_BYTES
 /** Checks the signature and header chunk of a PNG image. */
 static int check_png(const unsigned char *d, size_t n) {
     static const unsigned char sig[PNG_SIG_BYTES] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-    if (n < PNG_MIN_BYTES || memcmp(d, sig, PNG_SIG_BYTES) != 0 ||
-        be32(d + PNG_SIG_BYTES) != PNG_IHDR_DATA_BYTES ||
+    bool unsigned_file = n < PNG_MIN_BYTES || memcmp(d, sig, PNG_SIG_BYTES) != 0;
+    if (unsigned_file || be32(d + PNG_SIG_BYTES) != PNG_IHDR_DATA_BYTES ||
         memcmp(d + PNG_IHDR_TAG_OFF, "IHDR", TAG_BYTES) != 0) {
         return MOTECH_ERR_FORMAT;
     }
@@ -199,8 +204,8 @@ constexpr size_t WAV_MIN_BYTES = WAV_FMT_BODY_OFF + WAV_FMT_MIN_BYTES;
 
 /** Checks that the format chunk comes first, holds its minimum size and ends inside the file. */
 static int check_wav(const unsigned char *d, size_t n) {
-    if (n < WAV_MIN_BYTES || memcmp(d, "RIFF", TAG_BYTES) != 0 ||
-        memcmp(d + WAV_FORM_OFF, "WAVE", TAG_BYTES) != 0 ||
+    bool not_riff = n < WAV_MIN_BYTES || memcmp(d, "RIFF", TAG_BYTES) != 0;
+    if (not_riff || memcmp(d + WAV_FORM_OFF, "WAVE", TAG_BYTES) != 0 ||
         memcmp(d + WAV_FMT_TAG_OFF, "fmt ", TAG_BYTES) != 0) {
         return MOTECH_ERR_FORMAT;
     }
@@ -232,9 +237,10 @@ constexpr size_t GLB_CHUNK_BODY_OFF = GLB_CHUNK_TAG_OFF + TAG_BYTES;
 
 /** Checks that the header length is the file size and that a JSON chunk comes first. */
 static int check_glb(const unsigned char *d, size_t n) {
-    if (n < GLB_CHUNK_BODY_OFF || memcmp(d, "glTF", TAG_BYTES) != 0 ||
-        le32(d + GLB_VERSION_OFF) != GLB_VERSION || le32(d + GLB_SIZE_OFF) != n ||
-        memcmp(d + GLB_CHUNK_TAG_OFF, "JSON", TAG_BYTES) != 0) {
+    bool not_gltf = n < GLB_CHUNK_BODY_OFF || memcmp(d, "glTF", TAG_BYTES) != 0;
+    bool misframed =
+        not_gltf || le32(d + GLB_VERSION_OFF) != GLB_VERSION || le32(d + GLB_SIZE_OFF) != n;
+    if (misframed || memcmp(d + GLB_CHUNK_TAG_OFF, "JSON", TAG_BYTES) != 0) {
         return MOTECH_ERR_FORMAT;
     }
     uint32_t chunk = le32(d + GLB_CHUNK_LEN_OFF);
@@ -252,7 +258,11 @@ typedef struct Json {
 
 /** Steps over any run of JSON white space. */
 static void skip_ws(Json *j) {
-    while (j->p < j->end && (*j->p == ' ' || *j->p == '\t' || *j->p == '\n' || *j->p == '\r')) {
+    while (j->p < j->end) {
+        bool space = *j->p == ' ' || *j->p == '\t' || *j->p == '\n';
+        if (!space && *j->p != '\r') {
+            break;
+        }
         j->p++;
     }
 }
@@ -315,7 +325,11 @@ static int json_string(Json *j) {
         if (c == '"') {
             return 1;
         }
-        if (c < JSON_FIRST_PRINTABLE_BYTE || (c == '\\' && !json_escape(j))) {
+        bool refused = c < JSON_FIRST_PRINTABLE_BYTE;
+        if (!refused) {
+            refused = c == '\\' && !json_escape(j);
+        }
+        if (refused) {
             return 0;
         }
     }
@@ -350,7 +364,8 @@ static int json_exponent(Json *j) {
 /** Reads a number, whose integer part has no leading zero. */
 static int json_number(Json *j) {
     (void)json_take(j, '-');
-    return (json_take(j, '0') || digits(j)) && json_fraction(j) && json_exponent(j);
+    bool whole = json_take(j, '0') || digits(j);
+    return whole && json_fraction(j) && json_exponent(j);
 }
 
 /** Reads the name of an object member and the colon after it. */

@@ -67,9 +67,10 @@ static bool peer_init(PeerRecord *peer, uint32_t state_bytes) {
 
 MoTechSnapshotSender *motech_snapshot_sender_create(const MoTechReplicationOps *ops,
                                                     const MoTechSimOps *sim, uint32_t max_peers) {
-    if (ops == nullptr || sim == nullptr || max_peers < 1 || max_peers > MOTECH_SESSION_PEERS_MAX ||
-        sim->participant_state_bytes < 1 ||
-        sim->participant_state_bytes > MOTECH_SIM_PARTICIPANT_STATE_MAX_BYTES) {
+    bool absent = ops == nullptr || sim == nullptr || max_peers < 1;
+    bool refused =
+        absent || max_peers > MOTECH_SESSION_PEERS_MAX || sim->participant_state_bytes < 1;
+    if (refused || sim->participant_state_bytes > MOTECH_SIM_PARTICIPANT_STATE_MAX_BYTES) {
         return nullptr;
     }
     MoTechSnapshotSender *sender = calloc(1, sizeof(*sender));
@@ -167,8 +168,9 @@ static int read_entity(MoTechSnapshotSender *sender, const MoTechEntityRef *ref)
 static int read_entities(MoTechSnapshotSender *sender, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         const MoTechEntityRef *ref = &sender->refs[i];
+        bool unordered = i > 0 && ref->id <= sender->refs[i - 1].id;
         if (ref->id >= MOTECH_ENTITY_MAX || ref->entity_class >= sender->ops->class_count ||
-            (i > 0 && ref->id <= sender->refs[i - 1].id)) {
+            unordered) {
             return MOTECH_ERR_CONTRACT;
         }
         int status = read_entity(sender, ref);
