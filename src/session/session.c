@@ -54,12 +54,15 @@ void motech_session_broadcast(MoTechSession *session, uint32_t channel, const vo
 
 MoTechParticipantId motech_session_seat_participant(const MoTechSession *session, uint32_t slot,
                                                     uint32_t seat) {
-    for (uint32_t id = 0; id < MOTECH_PARTICIPANT_MAX; id++) {
+    uint64_t left = session->active;
+    for (uint32_t id = 0; left != 0; id++, left >>= 1u) {
+        if ((left & 1u) == 0) {
+            continue;
+        }
         const MoTechParticipant *record = &session->records[id];
         bool human = record->controller == MOTECH_CONTROLLER_REMOTE_NET ||
                      record->controller == MOTECH_CONTROLLER_LOCAL_HUMAN;
-        if (participant_active(session, id) && human && record->peer == slot &&
-            record->seat == seat) {
+        if (human && record->peer == slot && record->seat == seat) {
             return (MoTechParticipantId)id;
         }
     }

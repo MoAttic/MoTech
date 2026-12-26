@@ -411,27 +411,44 @@ static void test_bake_replaces_sky(void) {
     CHECK_EQ(g_api->set_geometry(g_api->self, nullptr), MOTECH_OK);
 }
 
-int main(void) {
-    test_begin();
+static void test_rules(void) {
     test_styles();
     test_valid();
     test_weigh();
     test_ambient_and_rim();
     test_bend();
     test_backends();
+}
+
+static void test_bodies(void) {
+    test_body();
+    test_form();
+    test_bolt();
+}
+
+static void test_lamps(void) {
+    test_pool_is_no_disc();
+    test_lamp_in_projectile();
+}
+
+static void test_edges(void) {
+    test_soft_edge();
+    test_no_bands();
+    test_shadow_tint();
+    test_bake_replaces_sky();
+}
+
+int main(int argc, char **argv) {
+    static const TestPart parts[] = {{"rules", test_rules},
+                                     {"bodies", test_bodies},
+                                     {"lamps", test_lamps},
+                                     {"edges", test_edges}};
+    test_begin();
     MoTechSoftScene *scene = motech_soft_scene_create();
     CHECK(scene != nullptr);
     if (scene) {
         g_api = motech_soft_scene_api(scene);
-        test_pool_is_no_disc();
-        test_lamp_in_projectile();
-        test_soft_edge();
-        test_body();
-        test_form();
-        test_bolt();
-        test_no_bands();
-        test_shadow_tint();
-        test_bake_replaces_sky();
+        test_run_part(argc, argv, parts, sizeof parts / sizeof parts[0]);
         motech_soft_scene_destroy(scene);
     }
     return test_finish();

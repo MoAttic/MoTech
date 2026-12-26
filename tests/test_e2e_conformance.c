@@ -1,3 +1,4 @@
+#include "core/conformance_toy.h"
 #include "fake_game.h"
 #include "motech/conformance_proof.h"
 #include "stateless.h"
@@ -125,48 +126,94 @@ static void test_scratch_refused(void) {
     }
 }
 
-int main(void) {
-    test_begin();
-    test_audio_check();
-    make_game_files();
-    const char *mods[] = {"override"};
-    const Setup setup = {
+/* Boots the fake game with a mod layer. The caller tears it down. */
+static MoTechEngine *boot(Env *env) {
+    static const char *mods[] = {"override"};
+    static const Setup setup = {
         .fixed_hz = 64.0, .side = SMALL_SIDE, .physics = true, .mods = mods, .mod_count = 1};
-    Env env;
-    MoTechEngine *e = build(&env, &setup);
+    make_game_files();
+    MoTechEngine *e = build(env, &setup);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
+    return e;
+}
+
+/* A half of the suite passed on the booted game and skipped nothing. */
+static void check_half(const MoTechConformance *report) {
+    CHECK_EQ(report->failed, 0u);
+    CHECK(report->passed > 100u);
+    CHECK_EQ(report->skipped, 0u);
+}
+
+/* The one call that a game makes runs two halves. With sanitizers both together fill the budget,
+ * so each half runs on the booted game in a test of its own. */
+static void test_modules(void) {
+    Env env;
+    MoTechEngine *e = boot(&env);
     MoTechConformance report;
     motech_conformance_init(&report, report_line, nullptr);
-    CHECK_EQ(motech_conformance_run_all(&report, e, g_scratch), MOTECH_OK);
-    CHECK_EQ(report.failed, 0u);
-    CHECK(report.passed > 100u);
-    CHECK_EQ(report.skipped, 0u);
+    motech_modules_run_all(&report, e, g_scratch);
+    check_half(&report);
+    teardown(&env);
+}
 
-    /* exec runs a script from the layered pack (written late: scripts are text assets below data)
-     */
+static void test_netplay(void) {
+    Env env;
+    MoTechEngine *e = boot(&env);
+    MoTechConformance report;
+    motech_conformance_init(&report, report_line, nullptr);
+    motech_netplay_run_all(&report, e);
+    check_half(&report);
+    teardown(&env);
+}
+
+/* The one call itself. Without an engine it still runs both halves: it reports the missing engine,
+ * skips the three plugins and passes every check that needs none. */
+static void test_whole_call(void) {
+    MoTechConformance halves;
+    motech_conformance_init(&halves, nullptr, nullptr);
+    motech_modules_run_all(&halves, nullptr, "");
+    const uint32_t modules = halves.passed;
+    MoTechConformance report;
+    motech_conformance_init(&report, nullptr, nullptr);
+    CHECK_EQ(motech_conformance_run_all(&report, nullptr, ""), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(report.skipped, 3u);
+    CHECK(report.failed >= halves.failed && halves.failed > 0);
+    CHECK(report.passed > modules + 100u);
+}
+
+/* exec runs a script from the layered pack (written late: scripts are text assets below data) */
+static void check_exec(MoTechEngine *e) {
     memfs_text(&g_fs, g_root, "base/data/boot.cfg", "g_gravity -3\necho booted");
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "exec data/boot.cfg"), MOTECH_OK);
     CHECK_EQ(test_cvar(motech_engine_cvars(e), "g_gravity")->integer, -3);
+}
 
-    /* console open captures input so the game never sees it, closing releases it */
+/* console open captures input so the game never sees it, closing releases it */
+static void check_capture(MoTechEngine *e, Env *env) {
     MoTechConsole *con = motech_engine_console(e);
     MoTechInputEvent fire = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, KEY_FIRE, 1, 0, 0};
     MoTechInputEvent toggle = {
         MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, MOTECH_CONSOLE_TOGGLE_CODE, 1, 0, 0};
-    int shots = env.game.shots;
-    env.feed = (Feed){{toggle, fire}, 2, 0};
+    int shots = env->game.shots;
+    env->feed = (Feed){{toggle, fire}, 2, 0};
     CHECK_EQ(motech_engine_pump_input(e), 2);
     settle(e);
     CHECK(motech_console_is_open(con));
-    CHECK_EQ(env.game.shots, shots);
-    env.feed = (Feed){{toggle, fire}, 2, 0};
+    CHECK_EQ(env->game.shots, shots);
+    env->feed = (Feed){{toggle, fire}, 2, 0};
     CHECK_EQ(motech_engine_pump_input(e), 2);
     settle(e);
     CHECK(!motech_console_is_open(con));
-    CHECK_EQ(env.game.shots, shots + 1);
+    CHECK_EQ(env->game.shots, shots + 1);
+}
 
-    /* a conformance run reports a damaged console */
-    CHECK_EQ(motech_console_unregister(con, "toggle"), MOTECH_OK);
+/* The console of the booted game, and a conformance run that reports a damaged one. */
+static void test_console(void) {
+    Env env;
+    MoTechEngine *e = boot(&env);
+    check_exec(e);
+    check_capture(e, &env);
+    CHECK_EQ(motech_console_unregister(motech_engine_console(e), "toggle"), MOTECH_OK);
     MoTechConformance broken;
     motech_conformance_init(&broken, nullptr, nullptr);
     CHECK_EQ(motech_conformance_console(&broken, e), MOTECH_ERR_CONTRACT);
@@ -174,8 +221,23 @@ int main(void) {
     CHECK(broken.first_failure[0] != 0);
     test_scratch_refused();
     teardown(&env);
+}
+
+static void test_parts_alone(void) {
+    test_audio_check();
+    make_game_files();
     test_odd_rates();
     test_missing_arguments();
+}
+
+int main(int argc, char **argv) {
+    static const TestPart parts[] = {{"modules", test_modules},
+                                     {"netplay", test_netplay},
+                                     {"whole_call", test_whole_call},
+                                     {"console", test_console},
+                                     {"alone", test_parts_alone}};
+    test_begin();
+    test_run_part(argc, argv, parts, sizeof parts / sizeof parts[0]);
     memfs_free(&g_fs);
     return test_finish();
 }

@@ -97,22 +97,12 @@ static void test_broken_replay(void) {
 }
 
 int main(int argc, char **argv) {
-    static const struct {
-        const char *name;
-        void (*run)(void);
-    } parts[] = {
+    static const TestPart parts[] = {
         {"repeat", test_repeat}, {"stages", test_broken_stages}, {"replay", test_broken_replay}};
-    uint32_t ran = 0;
     test_begin();
     g_soft = motech_gpu_soft_create();
     CHECK(g_soft != nullptr);
-    for (size_t i = 0; argc == 2 && i < sizeof parts / sizeof parts[0]; i++) {
-        if (strcmp(argv[1], parts[i].name) == 0) {
-            parts[i].run();
-            ran++;
-        }
-    }
-    CHECK_EQ(ran, 1u); /* a part that nobody knows is no pass */
+    test_run_part(argc, argv, parts, sizeof parts / sizeof parts[0]);
     motech_gpu_soft_destroy(g_soft);
     return test_finish();
 }

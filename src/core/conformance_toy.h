@@ -149,7 +149,10 @@ typedef struct MoTechNetplayResult {
 /** motech_conformance_netplay with its measurements. */
 int motech_netplay_run(MoTechConformance *report, const MoTechConformanceSoak *soak,
                        MoTechNetplayResult *result);
-/** The netplay part of motech_conformance_run_all: every netplay check and one short soak. */
+/** The first part of motech_conformance_run_all: every check of the engine and its plugins. */
+void motech_modules_run_all(MoTechConformance *report, MoTechEngine *engine,
+                            const char *scratch_dir);
+/** The other part of motech_conformance_run_all: every netplay check and one short soak. */
 void motech_netplay_run_all(MoTechConformance *report, MoTechEngine *engine);
 /** motech_conformance_controllers on the toy world and its scripted bot. */
 void motech_controllers_run_all(MoTechConformance *report);

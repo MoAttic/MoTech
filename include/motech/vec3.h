@@ -85,8 +85,8 @@ static inline float motech_vec3_largest(MoTechVec3 a) {
  */
 static inline float motech_vec3_length(MoTechVec3 a) {
     float squares = motech_vec3_dot(a, a);
-    float largest = motech_vec3_largest(a);
-    if (squares < MOTECH_VEC3_MIN_SQUARES && largest > 0.0f) {
+    float largest = squares < MOTECH_VEC3_MIN_SQUARES ? motech_vec3_largest(a) : 0.0f;
+    if (largest > 0.0f) {
         MoTechVec3 u = motech_vec3(a.x / largest, a.y / largest, a.z / largest);
         return largest * sqrtf(motech_vec3_dot(u, u));
     }
@@ -100,8 +100,8 @@ static inline float motech_vec3_length(MoTechVec3 a) {
  */
 static inline MoTechVec3 motech_vec3_normalize(MoTechVec3 a) {
     float squares = motech_vec3_dot(a, a);
-    float largest = motech_vec3_largest(a);
-    if (squares < MOTECH_VEC3_MIN_SQUARES && largest > 0.0f) {
+    float largest = squares < MOTECH_VEC3_MIN_SQUARES ? motech_vec3_largest(a) : 0.0f;
+    if (largest > 0.0f) {
         a = motech_vec3(a.x / largest, a.y / largest, a.z / largest);
         squares = motech_vec3_dot(a, a);
     }

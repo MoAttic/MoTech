@@ -1,4 +1,4 @@
-#include "motech/conformance.h"
+#include "conformance_lighting.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -310,23 +310,44 @@ int motech_conformance_lighting(MoTechConformance *report, const MoTechSceneApi 
     return motech_toy_verdict(report);
 }
 
-/** Proves every toggle at the frame size of the stage with few frames. */
-static void check_size(const Stage *stage) {
+/** Every light moves its channel, and the normal map turns both dynamic ones. */
+static void check_looks(const Stage *stage, const Probe *none, const Probe *open) {
     MoTechConformance *r = stage->report;
-    Probe none = shoot(stage, 0);
-    Probe open = shoot(stage, ALL & ~(uint32_t)MOTECH_LIGHTING_SHADOWS);
     Probe flat = shoot(stage, ALL & ~(uint32_t)(MOTECH_LIGHTING_SHADOWS | MOTECH_LIGHTING_BUMP));
-    Probe all = shoot(stage, ALL);
     for (size_t i = 0; i < CHANNELS; i++) {
-        MOTECH_TOY_EXPECT(r, open.channel[i] > none.channel[i] + MARGIN);
+        MOTECH_TOY_EXPECT(r, open->channel[i] > none->channel[i] + MARGIN);
     }
-    MOTECH_TOY_EXPECT(r, all.channel[BAKED_CHANNEL] == open.channel[BAKED_CHANNEL]);
-    MOTECH_TOY_EXPECT(r, all.channel[DYNAMIC_CHANNEL] == none.channel[DYNAMIC_CHANNEL]);
-    MOTECH_TOY_EXPECT(r, all.channel[EFFECT_CHANNEL] == open.channel[EFFECT_CHANNEL]);
-    MOTECH_TOY_EXPECT(r, flat.channel[BAKED_CHANNEL] == open.channel[BAKED_CHANNEL]);
-    MOTECH_TOY_EXPECT(r, flat.channel[DYNAMIC_CHANNEL] + MARGIN < open.channel[DYNAMIC_CHANNEL]);
-    MOTECH_TOY_EXPECT(r, flat.channel[EFFECT_CHANNEL] > open.channel[EFFECT_CHANNEL] + MARGIN);
-    MOTECH_TOY_EXPECT(r, draw(stage).hash == all.hash);
+    MOTECH_TOY_EXPECT(r, flat.channel[BAKED_CHANNEL] == open->channel[BAKED_CHANNEL]);
+    MOTECH_TOY_EXPECT(r, flat.channel[DYNAMIC_CHANNEL] + MARGIN < open->channel[DYNAMIC_CHANNEL]);
+    MOTECH_TOY_EXPECT(r, flat.channel[EFFECT_CHANNEL] > open->channel[EFFECT_CHANNEL] + MARGIN);
+}
+
+/** Proves the toggles at the frame size of the stage, with no more frames than the parts need. */
+static void check_size(const Stage *stage, uint32_t parts) {
+    MoTechConformance *r = stage->report;
+    const uint32_t lights = MOTECH_LIGHTING_PART_LOOKS | MOTECH_LIGHTING_PART_SHADOWS;
+    const uint32_t whole = MOTECH_LIGHTING_PART_SHADOWS | MOTECH_LIGHTING_PART_REPEAT;
+    Probe none = {0};
+    Probe open = {0};
+    if ((parts & lights) != 0) {
+        none = shoot(stage, 0);
+        open = shoot(stage, ALL & ~(uint32_t)MOTECH_LIGHTING_SHADOWS);
+    }
+    if ((parts & MOTECH_LIGHTING_PART_LOOKS) != 0) {
+        check_looks(stage, &none, &open);
+    }
+    if ((parts & whole) == 0) {
+        return;
+    }
+    Probe all = shoot(stage, ALL);
+    if ((parts & MOTECH_LIGHTING_PART_SHADOWS) != 0) {
+        MOTECH_TOY_EXPECT(r, all.channel[BAKED_CHANNEL] == open.channel[BAKED_CHANNEL]);
+        MOTECH_TOY_EXPECT(r, all.channel[DYNAMIC_CHANNEL] == none.channel[DYNAMIC_CHANNEL]);
+        MOTECH_TOY_EXPECT(r, all.channel[EFFECT_CHANNEL] == open.channel[EFFECT_CHANNEL]);
+    }
+    if ((parts & MOTECH_LIGHTING_PART_REPEAT) != 0) {
+        MOTECH_TOY_EXPECT(r, draw(stage).hash == all.hash);
+    }
 }
 
 /** True for a frame side that the size check can draw. */
@@ -334,8 +355,8 @@ static bool side_valid(uint32_t side) {
     return side >= SIDE_MIN && side <= MOTECH_RENDER_MAX_DIMENSION;
 }
 
-int motech_conformance_lighting_size(MoTechConformance *report, const MoTechSceneApi *api,
-                                     uint32_t width, uint32_t height) {
+int motech_lighting_check_size(MoTechConformance *report, const MoTechSceneApi *api, uint32_t width,
+                               uint32_t height, uint32_t parts) {
     if (!report || !motech_scene_api_complete(api) || !side_valid(width) || !side_valid(height)) {
         return MOTECH_ERR_INVALID;
     }
@@ -348,8 +369,13 @@ int motech_conformance_lighting_size(MoTechConformance *report, const MoTechScen
         return MOTECH_ERR_NOMEM;
     }
     set_scene(&stage);
-    check_size(&stage);
+    check_size(&stage, parts);
     clear_scene(&stage);
     free(stage.frame);
     return motech_toy_verdict(report);
+}
+
+int motech_conformance_lighting_size(MoTechConformance *report, const MoTechSceneApi *api,
+                                     uint32_t width, uint32_t height) {
+    return motech_lighting_check_size(report, api, width, height, MOTECH_LIGHTING_PART_ALL);
 }

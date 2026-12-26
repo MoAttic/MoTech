@@ -13,6 +13,5 @@ Checks the lighting toggles of a Scene plugin on a probe scene in which every li
 ## Related
 
 - Module: `conformance`
-- Uses:
-  - [conformance](conformance.md)
+- Uses: none
 - Used By: none

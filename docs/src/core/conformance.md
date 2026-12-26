@@ -78,7 +78,6 @@ Reusable E2E conformance and clean code checks that a GameMod links into its CTe
   - [ui](../ui/ui.md)
 - Used By:
   - [conformance_animation](conformance_animation.md)
-  - [conformance_lighting](conformance_lighting.md)
   - [conformance_net](conformance_net.md)
   - [conformance_physics](conformance_physics.md)
   - [conformance_proof](conformance_proof.md)

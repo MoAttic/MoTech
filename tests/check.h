@@ -70,4 +70,30 @@ static inline int test_finish(void) {
     return 0;
 }
 
+/* One part of a test that is too long for one budget. */
+typedef struct TestPart {
+    const char *name;
+    void (*run)(void);
+} TestPart;
+
+/*
+ * Runs the part that the first argument names. The second one is how many parts CMake has, which
+ * registers each as a test of its own. A part that only one side knows is a failure, so none is
+ * lost.
+ */
+static inline void test_run_part(int argc, char **argv, const TestPart *parts, size_t count) {
+    char known[32];
+    size_t ran = 0;
+    test_format(known, sizeof known, "%zu", count);
+    CHECK(argc == 3);
+    CHECK_STR(argc == 3 ? argv[2] : nullptr, known);
+    for (size_t i = 0; argc == 3 && i < count; i++) {
+        if (strcmp(argv[1], parts[i].name) == 0) {
+            parts[i].run();
+            ran++;
+        }
+    }
+    CHECK_EQ(ran, 1u);
+}
+
 #endif

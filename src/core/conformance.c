@@ -940,11 +940,7 @@ static void run_scene(MoTechConformance *r) {
     }
 }
 
-int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
-                               const char *scratch_dir) {
-    if (!r) {
-        return MOTECH_ERR_INVALID;
-    }
+void motech_modules_run_all(MoTechConformance *r, MoTechEngine *engine, const char *scratch_dir) {
     (void)motech_conformance_console(r, engine);
     (void)motech_conformance_engine(r, engine);
     (void)motech_conformance_determinism(r, engine);
@@ -960,6 +956,14 @@ int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
     (void)motech_conformance_config(r, engine);
     (void)motech_conformance_timing(r, engine);
     (void)motech_conformance_viewport(r);
+}
+
+int motech_conformance_run_all(MoTechConformance *r, MoTechEngine *engine,
+                               const char *scratch_dir) {
+    if (!r) {
+        return MOTECH_ERR_INVALID;
+    }
+    motech_modules_run_all(r, engine, scratch_dir);
     motech_netplay_run_all(r, engine);
     return motech_toy_verdict(r);
 }

@@ -438,22 +438,30 @@ static void test_frame_without_two_axes(void) {
     }
 }
 
-int main(void) {
-    test_begin();
-    MoTechSoftScene *scene = motech_soft_scene_create();
-    CHECK(scene != nullptr);
-    g_api = motech_soft_scene_api(scene);
-    CHECK(motech_scene_api_complete(g_api));
-    test_every_combination();
+static void test_rules(void) {
     test_deterministic();
     test_tangent_directions();
     test_baked_mix();
     test_refusals();
+}
+
+static void test_edges(void) {
     test_full_cutoff_has_no_holes();
     test_unknown_surface_flags();
     test_scaled_coordinates();
     test_tiny_cutoff_drops_clear_pixels();
     test_frame_without_two_axes();
+}
+
+int main(int argc, char **argv) {
+    static const TestPart parts[] = {
+        {"combinations", test_every_combination}, {"rules", test_rules}, {"edges", test_edges}};
+    test_begin();
+    MoTechSoftScene *scene = motech_soft_scene_create();
+    CHECK(scene != nullptr);
+    g_api = motech_soft_scene_api(scene);
+    CHECK(motech_scene_api_complete(g_api));
+    test_run_part(argc, argv, parts, sizeof parts / sizeof parts[0]);
     motech_soft_scene_destroy(scene);
     return test_finish();
 }

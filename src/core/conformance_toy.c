@@ -89,17 +89,21 @@ void motech_toy_settle(MoTechConformance *report, MoTechEngine *engine) {
 
 /** Appends a little endian word and moves the cursor. */
 static void put_word(uint8_t **at, uint32_t value) {
+    uint8_t bytes[WORD_BYTES];
     for (uint32_t i = 0; i < WORD_BYTES; i++) {
-        (*at)[i] = (uint8_t)(value >> (BYTE_BITS * i));
+        bytes[i] = (uint8_t)(value >> (BYTE_BITS * i));
     }
+    memcpy(*at, bytes, sizeof(bytes));
     *at += WORD_BYTES;
 }
 
 /** Reads a little endian word and moves the cursor. */
 static uint32_t get_word(const uint8_t **at) {
+    uint8_t bytes[WORD_BYTES];
+    memcpy(bytes, *at, sizeof(bytes));
     uint32_t value = 0;
     for (uint32_t i = 0; i < WORD_BYTES; i++) {
-        value |= (uint32_t)(*at)[i] << (BYTE_BITS * i);
+        value |= (uint32_t)bytes[i] << (BYTE_BITS * i);
     }
     *at += WORD_BYTES;
     return value;

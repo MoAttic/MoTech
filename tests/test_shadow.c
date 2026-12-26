@@ -240,15 +240,28 @@ static float stretch(void) {
     return sqrtf((middle + root) / fmaxf(middle - root, 1.0e-3f));
 }
 
-static void test_matches_ray_tracing(void) {
+/* The map against ray tracing, for each kind of light. Each is a part of its own. */
+static void test_low_sun(void) {
     build_body();
     const MoTechLight low = sun((MoTechVec3){0.3f, -0.8f, 1.0f});
     compare(&low);
     CHECK(stretch() > 1.5f);
+}
+
+static void test_high_sun(void) {
+    build_body();
     const MoTechLight high = sun((MoTechVec3){-0.5f, -1.0f, 0.2f});
     compare(&high);
+}
+
+static void test_bulb(void) {
+    build_body();
     const MoTechLight bulb = lamp((MoTechVec3){-1.5f, 3.2f, -1.5f}, 20.0f);
     compare(&bulb);
+}
+
+static void test_spot(void) {
+    build_body();
     MoTechLight spot = lamp((MoTechVec3){-1.0f, 4.0f, -2.0f}, 20.0f);
     spot.type = MOTECH_LIGHT_SPOT;
     spot.direction = (MoTechVec3){1.0f, -4.0f, 2.0f};
@@ -546,17 +559,22 @@ static void test_pack(void) {
     CHECK(figure_same_bits(&kept, &row[2], sizeof(kept)));
 }
 
-int main(void) {
-    test_begin();
-    test_matches_ray_tracing();
+static void test_planner(void) {
     test_throw();
     test_snap();
     test_lamp_inside();
     test_no_tile();
     test_budget();
     test_each_body_has_one();
-    test_steady();
     test_refusals();
     test_pack();
+}
+
+int main(int argc, char **argv) {
+    static const TestPart parts[] = {{"low_sun", test_low_sun}, {"high_sun", test_high_sun},
+                                     {"bulb", test_bulb},       {"spot", test_spot},
+                                     {"steady", test_steady},   {"planner", test_planner}};
+    test_begin();
+    test_run_part(argc, argv, parts, sizeof parts / sizeof parts[0]);
     return test_finish();
 }

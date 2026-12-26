@@ -26,6 +26,20 @@ function(motech_test name)
   set_tests_properties(${name} PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
 endfunction()
 
+# A test that is too long for one budget. Each part is a test of its own, named by the argument. The
+# program also gets the number of parts, so a part that only one side knows fails.
+function(motech_test_parts name)
+  cmake_parse_arguments(TEST "" "" "SOURCES;PARTS" ${ARGN})
+  add_executable(${name} ${name}.c ${TEST_SOURCES})
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(${name} PRIVATE motech_flags motech_test_host ${MOTECH_TEST_LIBS})
+  list(LENGTH TEST_PARTS count)
+  foreach(part IN LISTS TEST_PARTS)
+    add_test(NAME ${name}_${part} COMMAND ${name} ${part} ${count})
+    set_tests_properties(${name}_${part} PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+  endforeach()
+endfunction()
+
 # A test of private seams also sees the source folder.
 function(motech_seam_test name)
   motech_test(${name})
@@ -162,10 +176,10 @@ if(TARGET motech_ui)
 endif()
 if(TARGET motech_render)
   set(MOTECH_TEST_LIBS motech_render)
-  motech_test(test_lighting)
+  motech_test_parts(test_lighting PARTS combinations rules edges)
   motech_test(test_lighting_sizes)
-  motech_test(test_light_style)
-  motech_test(test_shadow)
+  motech_test_parts(test_light_style PARTS rules bodies lamps edges)
+  motech_test_parts(test_shadow PARTS low_sun high_sun bulb spot steady planner)
 
   if(TARGET motech_interp)
     set(MOTECH_TEST_LIBS motech_render motech_interp)
@@ -261,19 +275,14 @@ if(TARGET motech_conformance)
   motech_test(test_timing)
   motech_test(test_conformance_rng)
   motech_test(test_e2e ref_physics.c ref_animation.c)
-  motech_test(test_e2e_conformance ref_physics.c ref_animation.c)
+  motech_test_parts(test_e2e_conformance SOURCES ref_physics.c ref_animation.c
+                    PARTS modules netplay whole_call console alone)
+  target_include_directories(test_e2e_conformance PRIVATE ${PROJECT_SOURCE_DIR}/src)
   motech_test(test_e2e_rates ref_physics.c ref_animation.c)
   motech_test(test_conformance_plugins ref_physics.c ref_animation.c)
   motech_test(test_conformance_proof ref_physics.c ref_animation.c)
-  # The GPU checks run whole for each kind of device, so each kind is a test of its own.
-  add_executable(test_conformance_gpu test_conformance_gpu.c)
-  target_include_directories(test_conformance_gpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(test_conformance_gpu PRIVATE motech_flags motech_test_host motech)
-  foreach(part repeat stages replay)
-    add_test(NAME test_conformance_gpu_${part} COMMAND test_conformance_gpu ${part})
-    set_tests_properties(test_conformance_gpu_${part}
-                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
-  endforeach()
+  # The GPU checks run whole for each kind of device.
+  motech_test_parts(test_conformance_gpu PARTS repeat stages replay)
   motech_test(test_conformance_gpu_sizes)
   # Broken plugins that the conformance checks must fail. Each one is a test of its own.
   add_executable(test_conformance test_conformance.c ref_physics.c ref_animation.c)
@@ -290,10 +299,11 @@ if(TARGET motech_conformance)
   set(MOTECH_TEST_LIBS motech motech_testing)
   motech_test(test_conformance_lighting ref_physics.c ref_animation.c)
   add_executable(test_conformance_lighting_sizes test_conformance_lighting_sizes.c)
-  target_include_directories(test_conformance_lighting_sizes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_include_directories(test_conformance_lighting_sizes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                                                                     ${PROJECT_SOURCE_DIR}/src)
   target_link_libraries(test_conformance_lighting_sizes
                         PRIVATE motech_flags motech_test_host ${MOTECH_TEST_LIBS})
-  foreach(surface max_wide max_tall mid tall)
+  foreach(surface max_wide max_tall_looks max_tall_shadows max_tall_repeat mid tall)
     add_test(NAME test_conformance_lighting_${surface}
              COMMAND test_conformance_lighting_sizes ${surface})
     set_tests_properties(test_conformance_lighting_${surface}
