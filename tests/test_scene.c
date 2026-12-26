@@ -564,13 +564,10 @@ static void test_shadows(void) {
     CHECK_EQ(shade_green(1.0f, both, 0, both, 5), outside);
     CHECK(outside > ambient_only + 30);
     /* the ray tracing flag asks for the same visible result from the software path */
-    CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_RT_SHADOW, both, 10),
-             shaded);
+    CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_RT_SHADOW, both, 10), shaded);
     /* a blocker that does not cast leaves the light alone, a floor that does not receive too */
-    CHECK_EQ(shade_green(1.0f, MOTECH_SURFACE_RECEIVE_SHADOW, 0, both, 10),
-             open);
-    CHECK_EQ(shade_green(1.0f, both, 0, MOTECH_SURFACE_CAST_SHADOW, 10),
-             open);
+    CHECK_EQ(shade_green(1.0f, MOTECH_SURFACE_RECEIVE_SHADOW, 0, both, 10), open);
+    CHECK_EQ(shade_green(1.0f, both, 0, MOTECH_SURFACE_CAST_SHADOW, 10), open);
     /* a half transparent blocker lets half of the light through */
     int half = shade_green(0.5f, both, 0, both, 10);
     CHECK(half > shaded + 10 && half < open - 10);

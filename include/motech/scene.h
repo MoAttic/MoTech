@@ -99,8 +99,8 @@ typedef enum MoTechLightType {
  * @invariant Each flag is one distinct bit. A zero flag word is a shadowed light.
  */
 typedef enum MoTechLightFlags : uint32_t {
-    MOTECH_LIGHT_NO_SHADOW = 1u << 0,   /* nothing occludes this light */
-    MOTECH_LIGHT_RT_SHADOW = 1u << 1,   /* a ray tracing backend may trace the shadow instead */
+    MOTECH_LIGHT_NO_SHADOW = 1u << 0, /* nothing occludes this light */
+    MOTECH_LIGHT_RT_SHADOW = 1u << 1, /* a ray tracing backend may trace the shadow instead */
     MOTECH_LIGHT_DISABLED = 1u << 2,
     MOTECH_LIGHT_EFFECT = 1u << 3 /* an effect light: the effect toggle switches it */
 } MoTechLightFlags;
