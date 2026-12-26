@@ -711,7 +711,7 @@ static void scene_pictures(MoTechConformance *r, const MoTechSceneApi *api, cons
     MoTechLight sun_shadow = l->sun;
     sun_shadow.direction = (MoTechVec3){1, -1, 0};
     MoTechLight sun_open = sun_shadow;
-    sun_shadow.flags = MOTECH_LIGHT_CAST_SHADOW;
+    sun_open.flags = MOTECH_LIGHT_NO_SHADOW;
     SceneCase c_base = {AMBIENT, nullptr, false, false};
     SceneCase c_point = {AMBIENT, &l->bulb, false, false};
     SceneCase c_on = {AMBIENT, &sun_shadow, true, false};

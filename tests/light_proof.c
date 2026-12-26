@@ -90,13 +90,11 @@ static void build_room(void) {
 /* The light that stays the same in every picture. */
 static uint32_t scene_lights(MoTechLight out[4], Shot shot) {
     MoTechLight sun = {.type = MOTECH_LIGHT_DIRECTIONAL,
-                       .flags = MOTECH_LIGHT_CAST_SHADOW,
                        .direction = {0.62f, -0.95f, -0.55f},
                        .color = {1.0f, 0.95f, 0.86f},
                        .intensity = 0.75f * PI,
                        .source_radius = 0.01f};
     MoTechLight torch = {.type = MOTECH_LIGHT_POINT,
-                         .flags = MOTECH_LIGHT_CAST_SHADOW,
                          .position = WARM_LAMP,
                          .color = {1.0f, 0.62f, 0.3f},
                          .intensity = 2.4f * PI,
@@ -113,7 +111,7 @@ static uint32_t scene_lights(MoTechLight out[4], Shot shot) {
         return 3;
     }
     MoTechLight effect = torch;
-    effect.flags = MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_EFFECT;
+    effect.flags = MOTECH_LIGHT_EFFECT;
     effect.position = shot == SHOT_FLASH ? MUZZLE : ROCKET;
     effect.color =
         shot == SHOT_FLASH ? (MoTechVec3){1.0f, 0.72f, 0.42f} : (MoTechVec3){1.0f, 0.55f, 0.22f};

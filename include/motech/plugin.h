@@ -14,7 +14,7 @@
  */
 
 /* ABI version: major breaks compatibility, minor only adds. */
-#define MOTECH_ABI_MAJOR 6U
+#define MOTECH_ABI_MAJOR 7U
 #define MOTECH_ABI_MINOR 0U
 #define MOTECH_ABI_VERSION ((MOTECH_ABI_MAJOR << 16U) | MOTECH_ABI_MINOR)
 #define MOTECH_ABI_VERSION_MAJOR(v) ((uint32_t)(v) >> 16U)

@@ -109,9 +109,9 @@ static void submit_frame(const Stage *stage) {
     MoTechConformance *r = stage->report;
     MoTechSceneCamera camera = probe_camera(stage->width, stage->height);
     MoTechSceneEnvironment env = {{AMBIENT, AMBIENT, AMBIENT}, {0, 0, 0}};
-    MoTechLight dynamic = probe_light(1.0f, DYNAMIC_CHANNEL, MOTECH_LIGHT_CAST_SHADOW);
+    MoTechLight dynamic = probe_light(1.0f, DYNAMIC_CHANNEL, 0);
     MoTechLight effect =
-        probe_light(0.0f, EFFECT_CHANNEL, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_EFFECT);
+        probe_light(0.0f, EFFECT_CHANNEL, MOTECH_LIGHT_EFFECT);
     MOTECH_TOY_EXPECT(r, api->set_camera(api->self, &camera) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, api->set_environment(api->self, &env) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, api->submit_light(api->self, &dynamic) == MOTECH_OK);

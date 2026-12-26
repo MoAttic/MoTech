@@ -28,7 +28,6 @@ static const MoTechShadowBudget BUDGET = {MAP_SIDE, MAP_SIDE, 32, 4, 4, 6.0f};
 static MoTechLight sun(MoTechVec3 direction) {
     MoTechLight l = {0};
     l.type = MOTECH_LIGHT_DIRECTIONAL;
-    l.flags = MOTECH_LIGHT_CAST_SHADOW;
     l.direction = direction;
     l.color = (MoTechVec3){1, 0, 0};
     l.intensity = PI;
@@ -316,15 +315,15 @@ static void test_lamp_inside(void) {
     CHECK_NEAR(g_plan.tiles[0].far_plane, 10.0, 0.0); /* the range ends before the throw */
 }
 
-/* No light without the flag, out of range, off, outside its cone or of the area type. */
+/* No light with the no shadow flag, out of range, off, outside its cone or of the area type. */
 static void test_no_tile(void) {
     const MoTechShadowCaster ball = {{0, 1, 0}, 0.5f, 1};
     MoTechLight none[5];
     none[0] = sun((MoTechVec3){0, -1, 0});
-    none[0].flags = 0;
+    none[0].flags = MOTECH_LIGHT_NO_SHADOW;
     none[1] = lamp((MoTechVec3){0, 1, 9}, 4.0f);
     none[2] = none[0];
-    none[2].flags = MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_DISABLED;
+    none[2].flags = MOTECH_LIGHT_DISABLED;
     none[3] = lamp((MoTechVec3){0, 5, 0}, 20.0f);
     none[3].type = MOTECH_LIGHT_SPOT;
     none[3].direction = (MoTechVec3){0, 1, 0};
@@ -503,7 +502,7 @@ static void test_pack(void) {
     const MoTechShadowCaster pair[2] = {{{0, 1, 0}, 0.5f, 1}, {{3, 1, 0}, 0.5f, 2}};
     MoTechLight lights[3] = {sun((MoTechVec3){0, -2, 0}), sun((MoTechVec3){0, -1, 0}),
                              lamp((MoTechVec3){0, 4, 0}, 8.0f)};
-    lights[1].flags = 0;
+    lights[1].flags = MOTECH_LIGHT_NO_SHADOW;
     lights[2].type = MOTECH_LIGHT_SPOT;
     lights[2].inner_cone = 0.5f;
     lights[2].outer_cone = 1.0f;

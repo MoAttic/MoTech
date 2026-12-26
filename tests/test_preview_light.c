@@ -5,11 +5,12 @@
 
 /*
  * The light of a 3D preview: its place on the screen for every way to look at a model, the lights
- * that a scene gets from it, and a ball that is lit from below left in a picture.
+ * that a scene gets from it, a ball that is lit from above left in a picture and a ledge that
+ * shades the face of its own mesh.
  */
 
 constexpr uint32_t SIZE = 32;
-constexpr double NEAR_PART = 0.005; /* the parts are stated with two digits */
+constexpr double NEAR_PART = 0.005; /* the parts are stated with three digits */
 
 static const MoTechPreviewBasis PLAIN = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 static const MoTechPreviewBasis MIRRORED = {{-1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
@@ -18,9 +19,9 @@ static void check_place(const MoTechPreviewBasis *basis) {
     MoTechPreviewLight light = {0};
     CHECK(motech_preview_light(basis, &light));
     CHECK_NEAR(motech_vec3_length(light.to_light), 1.0, 1e-6);
-    CHECK_NEAR(motech_vec3_dot(basis->right, light.to_light), -0.40, NEAR_PART);
-    CHECK_NEAR(motech_vec3_dot(basis->up, light.to_light), -0.55, NEAR_PART);
-    CHECK_NEAR(motech_vec3_dot(basis->front, light.to_light), 0.73, NEAR_PART);
+    CHECK_NEAR(motech_vec3_dot(basis->right, light.to_light), -0.361, NEAR_PART);
+    CHECK_NEAR(motech_vec3_dot(basis->up, light.to_light), 0.752, NEAR_PART);
+    CHECK_NEAR(motech_vec3_dot(basis->front, light.to_light), 0.551, NEAR_PART);
 }
 
 /* The light keeps its place on the screen, whichever axes a title mirrors or how it is turned. */
@@ -50,8 +51,8 @@ static void check_bytes(const MoTechPreviewBasis *basis, long long x, long long 
     CHECK_EQ(llroundf(d.x), x);
     CHECK_EQ(llroundf(d.y), y);
     CHECK_EQ(llroundf(d.z), z);
-    static const uint8_t ambient[] = {96, 102, 112};
-    static const uint8_t diffuse[] = {156, 148, 136};
+    static const uint8_t ambient[] = {72, 76, 84};
+    static const uint8_t diffuse[] = {128, 121, 111};
     CHECK_EQ(memcmp(light.ambient, ambient, sizeof ambient), 0);
     CHECK_EQ(memcmp(light.diffuse, diffuse, sizeof diffuse), 0);
 }
@@ -122,12 +123,10 @@ static uint8_t red_at(uint32_t x, uint32_t y) {
     return g_frame[((size_t)y * SIZE + x) * 4u];
 }
 
-/* Draws a ball from the front under the preview light of a basis. */
-static void draw_ball(const MoTechSceneApi *api, const MoTechPreviewBasis *basis) {
-    static FigureMesh ball;
-    ball.count = 0;
-    figure_ball(&ball, (MoTechVec3){0, 0, 0}, (MoTechVec3){1, 1, 1}, 12);
-    const MoTechSceneMesh mesh = figure_mesh(&ball, motech_material_default());
+/* Draws the mesh from the front under the preview light of a basis, with these flags on its sun. */
+static void draw(const MoTechSceneApi *api, const FigureMesh *figure,
+                 const MoTechPreviewBasis *basis, uint32_t flags) {
+    const MoTechSceneMesh mesh = figure_mesh(figure, motech_material_default());
     const MoTechSceneGeometry geometry = {&mesh, 1};
     const MoTechSceneCamera ahead = {{0, 0, 4}, {0, 0, -1}, {0, 1, 0}, 0.8f, 0.1f, 100.0f};
     const MoTechSceneEnvironment dark = {{0, 0, 0}, {0, 0, 0}};
@@ -136,8 +135,11 @@ static void draw_ball(const MoTechSceneApi *api, const MoTechPreviewBasis *basis
     MoTechLevelLight level = {0};
     uint32_t w = 0;
     uint32_t h = 0;
+    CHECK(!figure->full);
     CHECK(motech_preview_light(basis, &light));
     CHECK(motech_preview_light_scene(&light, &sun, &level));
+    CHECK_EQ(sun.flags, 0u);
+    sun.flags = flags;
     CHECK_EQ(api->set_geometry(api->self, &geometry), MOTECH_OK);
     CHECK_EQ(api->set_level_light(api->self, &level), MOTECH_OK);
     CHECK_EQ(api->begin_scene(api->self, SIZE, SIZE), MOTECH_OK);
@@ -149,35 +151,55 @@ static void draw_ball(const MoTechSceneApi *api, const MoTechPreviewBasis *basis
     CHECK_EQ(api->set_geometry(api->self, nullptr), MOTECH_OK);
 }
 
-/* The lower left of the ball is the brightest quarter. A mirrored basis moves it to the right. */
-static void test_picture(void) {
+/* The upper left of the ball is the brightest quarter. A mirrored basis moves it to the right. */
+static void test_picture(const MoTechSceneApi *api) {
     constexpr uint32_t low = 11;
     constexpr uint32_t high = SIZE - 1 - low;
+    static FigureMesh ball;
+    figure_ball(&ball, (MoTechVec3){0, 0, 0}, (MoTechVec3){1, 1, 1}, 12);
+    draw(api, &ball, &PLAIN, 0);
+    CHECK(red_at(low, low) > red_at(high, low)); /* row 0 is the top */
+    CHECK(red_at(low, low) > red_at(low, high));
+    CHECK(red_at(high, high) > 0); /* the light from all sides reaches the far side */
+    CHECK(red_at(low, low) > red_at(high, high) + 40);
+    draw(api, &ball, &MIRRORED, 0);
+    CHECK(red_at(high, low) > red_at(low, low));
+    CHECK(red_at(high, low) > red_at(low, high) + 40);
+}
+
+/* A ledge near the top of a plate shades the face below it, although both are one mesh. */
+static void test_ledge(const MoTechSceneApi *api) {
+    constexpr uint32_t middle = SIZE / 2;
+    constexpr uint32_t under = 12; /* just below the ledge */
+    constexpr uint32_t clear = 20;
+    static FigureMesh plate;
+    figure_box(&plate, (MoTechVec3){0, 0, -0.1f}, (MoTechVec3){1.0f, 1.0f, 0.1f});
+    figure_box(&plate, (MoTechVec3){0, 0.6f, 0.15f}, (MoTechVec3){0.8f, 0.08f, 0.15f});
+    draw(api, &plate, &PLAIN, 0);
+    CHECK(red_at(middle, clear) > red_at(middle, under) + 30);
+    draw(api, &plate, &PLAIN, MOTECH_LIGHT_NO_SHADOW);
+    CHECK(abs((int)red_at(middle, clear) - (int)red_at(middle, under)) <= 2);
+}
+
+static void test_pictures(void) {
     MoTechSoftScene *scene = motech_soft_scene_create();
     CHECK(scene != nullptr);
     if (!scene) {
         return;
     }
-    const MoTechSceneApi *api = motech_soft_scene_api(scene);
-    draw_ball(api, &PLAIN);
-    CHECK(red_at(low, high) > red_at(high, high)); /* row 0 is the top */
-    CHECK(red_at(low, high) > red_at(low, low));
-    CHECK(red_at(high, low) > 0); /* the light from all sides reaches the far side */
-    CHECK(red_at(low, high) > red_at(high, low) + 40);
-    draw_ball(api, &MIRRORED);
-    CHECK(red_at(high, high) > red_at(low, high));
-    CHECK(red_at(high, high) > red_at(low, low) + 40);
+    test_picture(motech_soft_scene_api(scene));
+    test_ledge(motech_soft_scene_api(scene));
     motech_soft_scene_destroy(scene);
 }
 
 int main(void) {
     test_begin();
     test_place();
-    check_bytes(&PLAIN, -48, -66, 88);
-    check_bytes(&MIRRORED, 48, -66, 88);
-    check_bytes(&(MoTechPreviewBasis){{1, 0, 0}, {0, 1, 0}, {0, 0, -1}}, -48, -66, -88);
+    check_bytes(&PLAIN, -43, 90, 66);
+    check_bytes(&MIRRORED, 43, 90, 66);
+    check_bytes(&(MoTechPreviewBasis){{1, 0, 0}, {0, 1, 0}, {0, 0, -1}}, -43, 90, -66);
     test_refusals();
     test_scene_lights();
-    test_picture();
+    test_pictures();
     return test_finish();
 }

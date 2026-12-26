@@ -601,7 +601,7 @@ static MoTechVec3 light_point(const MoTechSoftScene *s, size_t tri_count, const 
     }
     if ((s->lighting & MOTECH_LIGHTING_SHADOWS) != 0 &&
         (mat->flags & MOTECH_SURFACE_RECEIVE_SHADOW) != 0 &&
-        (light->flags & MOTECH_LIGHT_CAST_SHADOW) != 0) {
+        (light->flags & MOTECH_LIGHT_NO_SHADOW) == 0) {
         MoTechVec3 origin =
             motech_vec3_add(at->position, motech_vec3_scale(at->normal, SHADOW_BIAS));
         float visible = source_visibility(s, tri_count, light, origin, &sample);

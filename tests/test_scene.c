@@ -554,25 +554,25 @@ static int shade_green(float blocker_opacity, uint32_t blocker_flags, uint32_t l
 
 static void test_shadows(void) {
     constexpr uint32_t both = MOTECH_SURFACE_CAST_SHADOW | MOTECH_SURFACE_RECEIVE_SHADOW;
-    int open = shade_green(1.0f, both, 0, both, 10);
-    int shaded = shade_green(1.0f, both, MOTECH_LIGHT_CAST_SHADOW, both, 10);
+    int open = shade_green(1.0f, both, MOTECH_LIGHT_NO_SHADOW, both, 10);
+    int shaded = shade_green(1.0f, both, 0, both, 10);
     int ambient_only = 81; /* sqrt of 0.1, in bytes */
     CHECK(open > ambient_only + 30);
     CHECK(abs(shaded - ambient_only) <= 2);
     /* outside the shadow the light is the same with and without the flag */
-    int outside = shade_green(1.0f, both, 0, both, 5);
-    CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_CAST_SHADOW, both, 5), outside);
+    int outside = shade_green(1.0f, both, MOTECH_LIGHT_NO_SHADOW, both, 5);
+    CHECK_EQ(shade_green(1.0f, both, 0, both, 5), outside);
     CHECK(outside > ambient_only + 30);
     /* the ray tracing flag asks for the same visible result from the software path */
-    CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_RT_SHADOW, both, 10),
+    CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_RT_SHADOW, both, 10),
              shaded);
     /* a blocker that does not cast leaves the light alone, a floor that does not receive too */
-    CHECK_EQ(shade_green(1.0f, MOTECH_SURFACE_RECEIVE_SHADOW, MOTECH_LIGHT_CAST_SHADOW, both, 10),
+    CHECK_EQ(shade_green(1.0f, MOTECH_SURFACE_RECEIVE_SHADOW, 0, both, 10),
              open);
-    CHECK_EQ(shade_green(1.0f, both, MOTECH_LIGHT_CAST_SHADOW, MOTECH_SURFACE_CAST_SHADOW, 10),
+    CHECK_EQ(shade_green(1.0f, both, 0, MOTECH_SURFACE_CAST_SHADOW, 10),
              open);
     /* a half transparent blocker lets half of the light through */
-    int half = shade_green(0.5f, both, MOTECH_LIGHT_CAST_SHADOW, both, 10);
+    int half = shade_green(0.5f, both, 0, both, 10);
     CHECK(half > shaded + 10 && half < open - 10);
 }
 
@@ -717,7 +717,6 @@ static void test_determinism_and_present(void) {
     MoTechSceneGeometry geo = {floor, 1};
     CHECK_EQ(g_api->set_geometry(g_api->self, &geo), MOTECH_OK);
     MoTechLight l = bulb_light(1, 2, 0, 6.0f, 0.0f);
-    l.flags = MOTECH_LIGHT_CAST_SHADOW;
     uint64_t hashes[2];
     for (size_t i = 0; i < 2; i++) {
         begin_top_down(4.0f, 0.05f, 0.1f);
@@ -1099,7 +1098,6 @@ static void test_masked_shadow(void) {
     MoTechSceneMesh *floor = make_quad(0, 0.0f, 4.0f, true, motech_material_default());
     MoTechSceneMesh *blocker = make_quad(1, 5.0f, 2.0f, true, mask); /* above the camera */
     MoTechLight sun = sun_light(0, -1, 0, 3.0f);
-    sun.flags = MOTECH_LIGHT_CAST_SHADOW;
     begin_top_down(4.0f, 0.0f, 0.0f);
     CHECK_EQ(g_api->submit_light(g_api->self, &sun), MOTECH_OK);
     put(floor, motech_mat4_identity(), nullptr);

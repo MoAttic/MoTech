@@ -81,11 +81,11 @@ static MoTechLight sun(float dx, float dz, MoTechVec3 color, uint32_t flags) {
 
 /* The dynamic light travels toward +x and down, so the blocker shades x from 0.5 to 1.5. */
 static MoTechLight dynamic_light(void) {
-    return sun(1.0f, 0.0f, (MoTechVec3){0, 1, 0}, MOTECH_LIGHT_CAST_SHADOW);
+    return sun(1.0f, 0.0f, (MoTechVec3){0, 1, 0}, 0);
 }
 
 static MoTechLight effect_light(void) {
-    return sun(0.0f, 0.0f, (MoTechVec3){0, 0, 1}, MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_EFFECT);
+    return sun(0.0f, 0.0f, (MoTechVec3){0, 0, 1}, MOTECH_LIGHT_EFFECT);
 }
 
 static void open_scene(uint32_t w, uint32_t h) {

@@ -183,14 +183,14 @@ uint32_t motech_light_backend_toggles(MoTechLightBackend backend) {
 /* The preview light. */
 
 /* The place of the light along right, up and front, before it is normalized. */
-constexpr float PREVIEW_RIGHT = -0.40f;
-constexpr float PREVIEW_UP = -0.55f;
-constexpr float PREVIEW_FRONT = 0.73f;
+constexpr float PREVIEW_RIGHT = -0.36f;
+constexpr float PREVIEW_UP = 0.75f;
+constexpr float PREVIEW_FRONT = 0.55f;
 /* How far a basis may be from unit length and from square. */
 constexpr float BASIS_TOLERANCE = 1.0e-3f;
 
-static const uint8_t PREVIEW_AMBIENT[RGB_CHANNELS] = {96, 102, 112};
-static const uint8_t PREVIEW_DIFFUSE[RGB_CHANNELS] = {156, 148, 136};
+static const uint8_t PREVIEW_AMBIENT[RGB_CHANNELS] = {72, 76, 84};
+static const uint8_t PREVIEW_DIFFUSE[RGB_CHANNELS] = {128, 121, 111};
 
 /** True for three unit vectors that are square to each other. */
 static bool basis_valid(const MoTechPreviewBasis *b) {
@@ -238,7 +238,6 @@ bool motech_preview_light_scene(const MoTechPreviewLight *light, MoTechLight *su
     }
     MoTechVec3 around = linear_color(light->ambient);
     *sun = (MoTechLight){.type = MOTECH_LIGHT_DIRECTIONAL,
-                         .flags = MOTECH_LIGHT_CAST_SHADOW,
                          .direction = motech_vec3_scale(to_light, -1.0f),
                          .color = linear_color(light->diffuse),
                          .intensity = PI_F}; /* a matte surface sends back a pi-th of it */

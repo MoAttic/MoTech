@@ -93,11 +93,13 @@ typedef enum MoTechLightType {
 
 /**
  * Light flags.
- * @behavior Selects shadow casting, ray traced shadows, the disabled state and effect lights.
- * @invariant Each flag is one distinct bit.
+ * @behavior Selects an unshadowed light, ray traced shadows, the disabled state and effect lights.
+ * A light without MOTECH_LIGHT_NO_SHADOW is shadowed: surfaces with CAST_SHADOW occlude it, a body
+ * on itself too.
+ * @invariant Each flag is one distinct bit. A zero flag word is a shadowed light.
  */
 typedef enum MoTechLightFlags : uint32_t {
-    MOTECH_LIGHT_CAST_SHADOW = 1u << 0, /* surfaces with CAST_SHADOW occlude this light */
+    MOTECH_LIGHT_NO_SHADOW = 1u << 0,   /* nothing occludes this light */
     MOTECH_LIGHT_RT_SHADOW = 1u << 1,   /* a ray tracing backend may trace the shadow instead */
     MOTECH_LIGHT_DISABLED = 1u << 2,
     MOTECH_LIGHT_EFFECT = 1u << 3 /* an effect light: the effect toggle switches it */
@@ -107,7 +109,7 @@ typedef enum MoTechLightFlags : uint32_t {
  * The lighting features of a scene renderer, each switched on its own.
  * @behavior BAKED adds the light of set_baked_light. DYNAMIC lights the lights without
  * MOTECH_LIGHT_EFFECT and the level light, and EFFECT the lights with it. SHADOWS lets shadowed
- * lights be occluded.
+ * lights be occluded, self shadows included.
  * BUMP applies the normal maps.
  * @invariant Each toggle is one distinct bit and MOTECH_LIGHTING_ALL holds every one. No toggle
  * changes the ambient light, emission or MOTECH_SURFACE_UNLIT surfaces.
@@ -175,7 +177,7 @@ typedef struct MoTechLight {
 [[nodiscard]] bool motech_light_valid(const MoTechLight *light);
 /**
  * Turns the light of a preview into the lights of a scene.
- * @behavior Fills a sun that casts shadows and a level light without rim. A white, rough surface
+ * @behavior Fills a shadowed sun and a level light without rim. A white, rough surface
  * that faces the sun then shows about ambient plus diffuse.
  * @invariant Returns false and writes nothing for a null pointer or a light without a direction.
  */

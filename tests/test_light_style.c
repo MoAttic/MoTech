@@ -153,7 +153,6 @@ static void test_backends(void) {
 static MoTechLight lamp(MoTechVec3 position, float intensity, float source_radius) {
     MoTechLight l = {0};
     l.type = MOTECH_LIGHT_POINT;
-    l.flags = MOTECH_LIGHT_CAST_SHADOW;
     l.position = position;
     l.color = (MoTechVec3){1, 1, 1};
     l.intensity = intensity;

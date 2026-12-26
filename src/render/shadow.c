@@ -99,7 +99,7 @@ static bool cone_reaches(const MoTechLight *light, MoTechVec3 along, float sine)
 
 /** The light that arrives at a caster, 0 when the pair takes no tile. */
 static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster) {
-    if ((light->flags & MOTECH_LIGHT_CAST_SHADOW) == 0 ||
+    if ((light->flags & MOTECH_LIGHT_NO_SHADOW) != 0 ||
         (light->flags & MOTECH_LIGHT_DISABLED) != 0 || light->type == MOTECH_LIGHT_AREA) {
         return 0.0f;
     }
