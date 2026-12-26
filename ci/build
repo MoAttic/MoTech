@@ -1,0 +1,23 @@
+#!/bin/sh
+# The build and the lint of a checkout: every library, tool and test with GCC 14 and warnings as
+# errors, then the guard over the whole tree and the generated docs. It writes to build/ alone and
+# needs CMake and gcc-14. JOBS sets how many compilers run at once.
+#
+# The unit tests are no part of it, since each has a time limit that a busy machine breaks. Run them
+# with ctest --test-dir build/ci --output-on-failure.
+#
+#   sh ci/build
+
+set -eu
+cd "$(dirname -- "$0")/.."
+
+CC=${CC:-gcc-14} cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release
+cmake --build build/ci -j "${JOBS:-2}"
+ctest --test-dir build/ci --output-on-failure --no-tests=error -L '^guard$'
+
+build/ci/tools/guard/motech_guard --generate-docs tools/motech_guard.cfg
+changed=$(git status --porcelain -- docs)
+if [ -n "$changed" ]; then
+  printf '%s\n' "ci/build: the generated docs are not up to date" "$changed" >&2
+  exit 1
+fi
