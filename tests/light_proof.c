@@ -105,7 +105,7 @@ static uint32_t scene_lights(MoTechLight out[4], Shot shot) {
     effect.position = shot == SHOT_FLASH ? MUZZLE : ROCKET;
     effect.color =
         shot == SHOT_FLASH ? (MoTechVec3){1.0f, 0.8f, 0.45f} : (MoTechVec3){1.0f, 0.36f, 0.12f};
-    effect.intensity = 1.1f * PI;
+    effect.intensity = shot == SHOT_FLASH ? 3.0f * PI : 1.1f * PI;
     effect.source_radius = 0.24f;
     out[3] = effect;
     return 4;
@@ -114,8 +114,8 @@ static uint32_t scene_lights(MoTechLight out[4], Shot shot) {
 /* The palette that a level could have with each style. */
 static MoTechLevelLight level_of(MoTechLightStyleId id) {
     static const MoTechLevelLight looks[MOTECH_LIGHT_STYLE_COUNT] = {
-        [MOTECH_LIGHT_STYLE_CLEAN_DIRECTIONAL] = {.sky = {0.2f, 0.25f, 0.33f},
-                                                  .ground = {0.13f, 0.11f, 0.09f},
+        [MOTECH_LIGHT_STYLE_CLEAN_DIRECTIONAL] = {.sky = {0.16f, 0.2f, 0.27f},
+                                                  .ground = {0.1f, 0.09f, 0.07f},
                                                   .shadow_tint = {0.02f, 0.04f, 0.09f},
                                                   .rim = {0.35f, 0.4f, 0.5f},
                                                   .rim_direction = {-0.4f, -0.3f, 1.0f},
@@ -124,7 +124,7 @@ static MoTechLevelLight level_of(MoTechLightStyleId id) {
         [MOTECH_LIGHT_STYLE_AUTHENTIC_DARK] = {.sky = {0.05f, 0.07f, 0.06f},
                                                .ground = {0.03f, 0.04f, 0.03f},
                                                .shadow_tint = {0.0f, 0.02f, 0.01f},
-                                               .rim = {0.12f, 0.2f, 0.14f},
+                                               .rim = {0.24f, 0.36f, 0.5f},
                                                .rim_direction = {-0.4f, -0.3f, 1.0f},
                                                .exposure = 0.5f,
                                                .ceiling = 0.75f},
@@ -135,9 +135,9 @@ static MoTechLevelLight level_of(MoTechLightStyleId id) {
                                               .rim_direction = {-0.4f, -0.3f, 1.0f},
                                               .exposure = 0.5f,
                                               .ceiling = 0.95f},
-        [MOTECH_LIGHT_STYLE_WARM_TORCHLIGHT] = {.sky = {0.07f, 0.05f, 0.08f},
-                                                .ground = {0.16f, 0.07f, 0.03f},
-                                                .shadow_tint = {0.06f, 0.02f, 0.02f},
+        [MOTECH_LIGHT_STYLE_WARM_TORCHLIGHT] = {.sky = {0.03f, 0.05f, 0.1f},
+                                                .ground = {0.09f, 0.05f, 0.04f},
+                                                .shadow_tint = {0.0f, 0.03f, 0.1f},
                                                 .rim = {0.9f, 0.45f, 0.15f},
                                                 .rim_direction = {-0.4f, -0.3f, 1.0f},
                                                 .exposure = 0.7f,
@@ -251,7 +251,7 @@ int main(int argc, char **argv) {
         for (uint32_t shot = 0; shot < SHOT_COUNT; shot++) {
             const MoTechLightStyleId id = (MoTechLightStyleId)style;
             const char *name = motech_light_style_name(id);
-            if (only && strcmp(only, name) != 0) {
+            if (!name || (only && strcmp(only, name) != 0)) {
                 continue;
             }
             uint64_t hash[2] = {0, 1};

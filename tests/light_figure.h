@@ -2,12 +2,19 @@
 #define MOTECH_TEST_LIGHT_FIGURE_H
 
 #include <math.h>
+#include <string.h>
 
 #include "motech/scene.h"
 
 /* Meshes for the light tests, built in memory: boxes and round shapes with true normals. */
 
 enum { FIGURE_VERTICES_MAX = 6000 };
+
+/* True for two values with the same bits: a repeated call gives them and a refused one keeps them.
+ */
+static inline bool figure_same_bits(const void *a, const void *b, size_t bytes) {
+    return memcmp(a, b, bytes) == 0;
+}
 
 /* A growing triangle list without indices. */
 typedef struct FigureMesh {

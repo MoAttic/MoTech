@@ -169,8 +169,10 @@ static void size_pairs(const MoTechShadowBudget *b, Selection *s) {
     uint32_t used = 0;
     for (uint32_t i = 0; i < s->count; i++) {
         uint32_t side = largest;
-        for (float cover = s->pair[i].cover; side > 1u && cover < FULL_COVER_RATIO; cover *= 2.0f) {
+        float cover = s->pair[i].cover;
+        while (side > 1u && cover < FULL_COVER_RATIO) {
             side /= 2u;
+            cover *= 2.0f;
         }
         s->pair[i].side = side;
         used += side * side;

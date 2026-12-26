@@ -91,10 +91,10 @@ typedef struct MoTechShadowTile {
     float softness;     /* spread of the outer taps in texels */
     float throw_length; /* the shadow fades out over the last quarter of it */
 } MoTechShadowTile;
-static_assert(sizeof(MoTechShadowTile) == 7 * 4 * sizeof(float));
-static_assert(offsetof(MoTechShadowTile, offset) == 4 * 4 * sizeof(float));
-static_assert(offsetof(MoTechShadowTile, depth_bias) == 5 * 4 * sizeof(float));
-static_assert(offsetof(MoTechShadowTile, light) == 6 * 4 * sizeof(float));
+static_assert(sizeof(MoTechShadowTile) == sizeof(float[28]));
+static_assert(offsetof(MoTechShadowTile, offset) == sizeof(float[16]));
+static_assert(offsetof(MoTechShadowTile, depth_bias) == sizeof(float[20]));
+static_assert(offsetof(MoTechShadowTile, light) == sizeof(float[24]));
 
 /**
  * The tiles of one frame.
@@ -125,10 +125,10 @@ typedef struct MoTechLightRow {
     float tile_count;
     float flags; /* MoTechLightFlags */
 } MoTechLightRow;
-static_assert(sizeof(MoTechLightRow) == 4 * 4 * sizeof(float));
-static_assert(offsetof(MoTechLightRow, radiance) == 1 * 4 * sizeof(float));
-static_assert(offsetof(MoTechLightRow, direction) == 2 * 4 * sizeof(float));
-static_assert(offsetof(MoTechLightRow, inner_cosine) == 3 * 4 * sizeof(float));
+static_assert(sizeof(MoTechLightRow) == sizeof(float[16]));
+static_assert(offsetof(MoTechLightRow, radiance) == sizeof(float[4]));
+static_assert(offsetof(MoTechLightRow, direction) == sizeof(float[8]));
+static_assert(offsetof(MoTechLightRow, inner_cosine) == sizeof(float[12]));
 
 /**
  * Plans the shadow tiles of a frame.

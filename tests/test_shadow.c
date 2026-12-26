@@ -369,7 +369,7 @@ static void test_budget(void) {
         CHECK_EQ(g_plan.left_out, 60u - tiers[t].tile_count);
         check_layout(tiers[t].atlas_side);
         CHECK_EQ(motech_shadow_plan(&request, &g_again), MOTECH_OK);
-        CHECK_EQ(memcmp(&g_plan, &g_again, sizeof(g_plan)), 0);
+        CHECK(figure_same_bits(&g_plan, &g_again, sizeof(g_plan)));
     }
     /* Tiles shrink before any is left out, and what still does not fit is counted. */
     request.budget = (MoTechShadowBudget){256, 256, 64, 20, 5.0f};
@@ -413,7 +413,7 @@ static void test_refusals(void) {
     }
     CHECK_EQ(motech_shadow_plan(nullptr, &g_plan), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_shadow_plan(&good, nullptr), MOTECH_ERR_INVALID);
-    CHECK_EQ(memcmp(&g_plan, &g_again, sizeof(g_plan)), 0);
+    CHECK(figure_same_bits(&g_plan, &g_again, sizeof(g_plan)));
 }
 
 static MoTechLevelLight warm_level(void) {
@@ -479,7 +479,7 @@ static void test_pack(void) {
     MoTechLevelLight dim = level;
     dim.exposure = 0.0f;
     CHECK_EQ(motech_light_pack(&lights[2], 2, &dim, &g_plan, &kept), MOTECH_ERR_INVALID);
-    CHECK_EQ(memcmp(&kept, &row[2], sizeof(kept)), 0);
+    CHECK(figure_same_bits(&kept, &row[2], sizeof(kept)));
 }
 
 int main(void) {

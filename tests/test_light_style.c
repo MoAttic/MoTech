@@ -38,9 +38,9 @@ static void test_styles(void) {
         CHECK(motech_light_style_get((MoTechLightStyleId)i, &by_id[i]));
         CHECK(motech_light_style_valid(&by_id[i]));
         CHECK(motech_light_style_find(names[i], &found));
-        CHECK_EQ(memcmp(&found, &by_id[i], sizeof(found)), 0);
+        CHECK(figure_same_bits(&found, &by_id[i], sizeof(found)));
         for (uint32_t k = 0; k < i; k++) {
-            CHECK(memcmp(&by_id[k], &by_id[i], sizeof(found)) != 0);
+            CHECK(!figure_same_bits(&by_id[k], &by_id[i], sizeof(found)));
         }
     }
     MoTechLightStyle kept = by_id[2];
@@ -49,7 +49,7 @@ static void test_styles(void) {
     CHECK(!motech_light_style_find(nullptr, &kept));
     CHECK(!motech_light_style_find(names[0], nullptr));
     CHECK(!motech_light_style_get(MOTECH_LIGHT_STYLE_COUNT, &kept));
-    CHECK_EQ(memcmp(&kept, &by_id[2], sizeof(kept)), 0);
+    CHECK(figure_same_bits(&kept, &by_id[2], sizeof(kept)));
     CHECK(motech_light_style_name(MOTECH_LIGHT_STYLE_COUNT) == nullptr);
 }
 
@@ -125,7 +125,7 @@ static void test_ambient_and_rim(void) {
 static void test_bend(void) {
     const MoTechVec3 dim = {0.1f, 0.5f, 0.2f};
     MoTechVec3 same = motech_light_bend(dim, 0.9f);
-    CHECK_EQ(memcmp(&same, &dim, sizeof(dim)), 0);
+    CHECK(figure_same_bits(&same, &dim, sizeof(dim)));
     float last = 0.0f;
     for (uint32_t i = 1; i <= 40; i++) {
         float peak = (float)i * 0.05f;
