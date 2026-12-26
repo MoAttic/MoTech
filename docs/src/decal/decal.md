@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../cursor/cursor.md) | [Up](../../Home.md) | [Next](../gpu/gl_api.md)
+[Prev](../cursor/cursor.md) | [Up](../../Home.md) | [Next](../frame_limit/frame_limit.md)
 
 # decal
 

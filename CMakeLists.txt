@@ -228,6 +228,7 @@ endfunction()
 # Each leaf names the modules whose headers it includes, so a consumer links it with no
 # undefined symbols. Each list is a subset of its module line in tools/motech_guard.cfg.
 motech_leaf_module(look)
+motech_leaf_module(frame_limit DEPS motech_core)
 motech_leaf_module(pointer DEPS motech_viewport)
 motech_leaf_module(cursor DEPS motech_viewport motech_pack motech_render)
 motech_leaf_module(touch DEPS motech_input motech_viewport)

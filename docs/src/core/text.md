@@ -34,4 +34,5 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
   - [console](console.md)
   - [engine](engine.md)
   - [tick](tick.md)
+  - [frame_limit](../frame_limit/frame_limit.md)
   - [catalog_boot](../pack/catalog_boot.md)

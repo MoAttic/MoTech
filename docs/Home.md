@@ -1,7 +1,5 @@
 # MoTech Specs
-
 See the [sidebar](_Sidebar) for every page.
-
 <!-- motech:modules:begin -->
 ## Source Modules
 
@@ -72,6 +70,8 @@ See the [sidebar](_Sidebar) for every page.
   - [cursor](src/cursor/cursor.md): cursor, 6 functions, 5 types
 - decal
   - [decal](src/decal/decal.md): decal, 4 functions, 3 types
+- frame_limit
+  - [frame_limit](src/frame_limit/frame_limit.md): frame_limit, 12 functions, 4 types
 - gpu
   - [gl_api](src/gpu/gl_api.md): gpu
   - [gl_shader](src/gpu/gl_shader.md): gpu
