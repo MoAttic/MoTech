@@ -28,6 +28,8 @@ typedef struct MoTechSurfaceColor {
     float opacity; /* 0 for a masked pixel that is dropped, 1 for one that is kept */
 } MoTechSurfaceColor;
 
+/** Turns an sRGB byte into linear light of 0 to 1. */
+float motech_surface_linear(uint8_t level);
 /** Fills the table of sRGB bytes. */
 void motech_surface_srgb(MoTechSrgbTable *table);
 /** Multiplies the material, the texel and the vertex color and applies the alpha mode. */

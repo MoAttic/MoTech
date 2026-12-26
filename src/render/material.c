@@ -74,12 +74,15 @@ bool motech_material_valid(const MoTechMaterial *m) {
            (!m->texture || texture_valid(m->texture)) && normal_map_valid(m->normal_map);
 }
 
+float motech_surface_linear(uint8_t level) {
+    float v = (float)level / BYTE_MAX;
+    return v <= SRGB_KNEE ? v / SRGB_SLOPE
+                          : powf((v + SRGB_OFFSET) / (1.0f + SRGB_OFFSET), SRGB_GAMMA);
+}
+
 void motech_surface_srgb(MoTechSrgbTable *table) {
     for (uint32_t i = 0; i < MOTECH_SURFACE_BYTES; i++) {
-        float v = (float)i / BYTE_MAX;
-        table->linear[i] = v <= SRGB_KNEE
-                               ? v / SRGB_SLOPE
-                               : powf((v + SRGB_OFFSET) / (1.0f + SRGB_OFFSET), SRGB_GAMMA);
+        table->linear[i] = motech_surface_linear((uint8_t)i);
     }
 }
 

@@ -3,7 +3,7 @@
 
 # light_style
 
-The look of one level: its sky and ground light, the tint of its shadows, its rim light and the style that weighs all of them. The suns and lamps of a level are plain scene lights. A style holds nothing about a level, so any style shows any level. motech/scene.h includes this header. Colors are linear RGB.
+The look of one level: its sky and ground light, the tint of its shadows, its rim light and the style that weighs all of them. The suns and lamps of a level are plain scene lights. A style holds nothing about a level, so any style shows any level. The one light of a 3D preview is here too. motech/scene.h includes this header. Colors are linear RGB unless a field says bytes.
 
 - Module: `render`
 - Header: `include/motech/light_style.h`
@@ -16,6 +16,8 @@ The look of one level: its sky and ground light, the tint of its shadows, its ri
 - `MoTechLightPart`: Selects one weight of a style.
 - `MoTechLightBackend`: AUTHENTIC shows the baked light alone. BAKED adds live lights and shadows to a bake and is the default of every device. TRACED lights everything live and reads no bake.
 - `MoTechLevelLight`: A surface takes sky from above and ground from below, mixed by its normal. A shadowed sun leaves shadow_tint where it is held off. rim lights the outline of a surface with MOTECH_SURFACE_RIM from the side that rim_direction travels from. The sum of all light is multiplied by exposure and then bent under the ceiling, and a glow is added after both. A surface with baked light takes the bake in place of sky and ground, because a bake holds them already.
+- `MoTechPreviewBasis`: right, up and front point to the right of the screen, to its top and out of it toward the viewer. A title that mirrors an axis after projection gives the direction that ends up there. So one that shows +x on the left gives {-1, 0, 0} as right.
+- `MoTechPreviewLight`: One light from below, left and in front of the model, and an even light from all sides. It keeps its place on the screen while the model turns.
 
 ## Functions
 
@@ -29,6 +31,7 @@ The look of one level: its sky and ground light, the tint of its shadows, its ri
 - `motech_level_light_rim`: Returns the weighed rim radiance for a unit normal and a unit vector to the eye. It is strongest at the outline and black where the surface faces the eye or away from the light.
 - `motech_light_bend`: Returns the color unchanged up to six tenths of the ceiling. Past it the brightest channel nears the ceiling and the others keep their ratio to it, so the hue stays.
 - `motech_light_backend_toggles`: Returns the MoTechLightingToggle bits for set_lighting, or 0 for an unknown backend.
+- `motech_preview_light`: Returns true and fills the light for a preview that is seen this way.
 
 ---
 

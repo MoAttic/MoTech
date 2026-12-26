@@ -173,6 +173,14 @@ typedef struct MoTechLight {
  * @invariant The light is not changed.
  */
 [[nodiscard]] bool motech_light_valid(const MoTechLight *light);
+/**
+ * Turns the light of a preview into the lights of a scene.
+ * @behavior Fills a sun that casts shadows and a level light without rim. A white, rough surface
+ * that faces the sun then shows about ambient plus diffuse.
+ * @invariant Returns false and writes nothing for a null pointer or a light without a direction.
+ */
+[[nodiscard]] bool motech_preview_light_scene(const MoTechPreviewLight *light, MoTechLight *sun,
+                                              MoTechLevelLight *level);
 
 /**
  * The light as seen from one surface point.

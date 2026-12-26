@@ -167,6 +167,11 @@ if(TARGET motech_render)
   motech_test(test_light_style)
   motech_test(test_shadow)
 
+  if(TARGET motech_interp)
+    set(MOTECH_TEST_LIBS motech_render motech_interp)
+    motech_test(test_preview_light)
+  endif()
+
   # Draws a figure and a projectile in every built in style. It traces whole pictures for seconds,
   # so it is no test of the suite. It takes a folder for the pictures and the name of a style.
   add_executable(light_proof light_proof.c)

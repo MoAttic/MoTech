@@ -10,6 +10,9 @@ constexpr float UNIT_TOLERANCE = 1.0e-3f;
 /* The largest count a double holds exactly: 2 to the 53rd power. */
 constexpr uint64_t MAX_EXACT_COUNT = 1ULL << 53;
 
+/* The longest turn. A double still steps by less than a millionth of a radian there. */
+constexpr double MAX_SPIN_RADIANS = 0x1p32;
+
 /** Tells whether all three members of a vector are finite. */
 static bool finite3(MoTechVec3 v) {
     return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
@@ -184,6 +187,38 @@ int motech_interp_picture_window(double previous_seconds, double now_seconds, do
         return MOTECH_ERR_INVALID;
     }
     *out = (MoTechInterpPictureWindow){dt, alpha};
+    return MOTECH_OK;
+}
+
+int motech_interp_tick_seconds(uint64_t tick, double alpha, double fixed_dt, double *out) {
+    if (!out || !motech_interp_alpha_valid(alpha) || !rate_ok(fixed_dt) || tick > MAX_EXACT_COUNT) {
+        return MOTECH_ERR_INVALID;
+    }
+    double seconds = ((double)tick + alpha) * fixed_dt;
+    if (!finite_double(seconds)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = seconds;
+    return MOTECH_OK;
+}
+
+int motech_interp_spin(const MoTechInterpSpin *spin, double elapsed_seconds,
+                       MoTechInterpSpinPose *out) {
+    if (!spin || !out || fabsf(motech_vec3_length(spin->axis) - 1.0f) > UNIT_TOLERANCE ||
+        !finite3(spin->axis)) {
+        return MOTECH_ERR_INVALID;
+    }
+    double turned = spin->start_radians + spin->radians_per_second * elapsed_seconds;
+    if (!(fabs(turned) <= MAX_SPIN_RADIANS)) { /* also for a value that is not a number */
+        return MOTECH_ERR_INVALID;
+    }
+    float angle = wrap(turned);
+    double half = (double)angle * 0.5;
+    float along = (float)sin(half);
+    *out = (MoTechInterpSpinPose){
+        .angle = angle,
+        .rotation = motech_quat_normalize(motech_quat(spin->axis.x * along, spin->axis.y * along,
+                                                      spin->axis.z * along, (float)cos(half)))};
     return MOTECH_OK;
 }
 

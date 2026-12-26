@@ -78,7 +78,7 @@ See the [sidebar](_Sidebar) for every page.
 - input
   - [input](src/input/input.md): input, 19 functions, 6 types
 - interp
-  - [interp](src/interp/interp.md): interp, 13 functions, 3 types
+  - [interp](src/interp/interp.md): interp, 15 functions, 5 types
 - look
   - [look](src/look/look.md): look, 5 functions, 5 types
 - nav
@@ -109,11 +109,11 @@ See the [sidebar](_Sidebar) for every page.
   - [prompt](src/prompt/prompt.md): prompt, 6 functions, 3 types
 - render
   - [light](src/render/light.md): render, 0 functions, 0 types
-  - [light_style](src/render/light_style.md): render, 10 functions, 5 types
+  - [light_style](src/render/light_style.md): render, 11 functions, 7 types
   - [lighting](src/render/lighting.md): render, 0 functions, 0 types
   - [material](src/render/material.md): render, 2 functions, 6 types
   - [render](src/render/render.md): render, 6 functions, 10 types
-  - [scene](src/render/scene.md): render, 16 functions, 16 types
+  - [scene](src/render/scene.md): render, 17 functions, 16 types
   - [shadow](src/render/shadow.md): render, 3 functions, 6 types
 - rollback
   - [lag](src/rollback/lag.md): rollback, 0 functions, 0 types

@@ -60,6 +60,17 @@ Borders, paddings and sizes are fractions of the frame's shorter side, so no scr
 - [font](src/ui/font.md): a pixel size is finite and at least `FLT_MIN`.
 - [interp](src/interp/interp.md): `motech_interp_cadence_due` refuses a rate that is not finite and above 0, a tick count above 2 to the 53rd power, a total that reaches it and a `last_frame` ahead of the frames due.
 
+## 3D Previews
+
+A turning model in a menu, a showcase and a pickup in the world share one path.
+
+- `motech_viewport_embed_fit` puts the model into its bay.
+- `motech_interp_spin` gives its turn from elapsed seconds alone. A menu passes the seconds since it opened. A thing of the world passes those of `motech_interp_tick_seconds`, which lie between two ticks. No speed is a count of frames.
+- Draw the model and the shadow it casts with the one rotation of the pose, so both turn together.
+- `motech_preview_light` aims one light from below, left and in front. Give it the directions of the screen. A title that mirrors an axis gives the mirrored direction, and the light keeps its place on the screen. The light does not turn with the model.
+- `motech_preview_light_scene` makes a `MoTechLight` and a `MoTechLevelLight` of it. A title with its own lighting reads the sRGB bytes and `to_light`, which points from the model to the light.
+- A bump on the model is the `normal_map` of its `MoTechMaterial`.
+
 ## Refusals
 
 Every `motech/ui_region.h` call returns a status and leaves its output unchanged on failure. A size that is not finite or not usable is `MOTECH_ERR_INVALID`. More than `MOTECH_UI_REGION_MAX_SLOTS` slots on one axis is `MOTECH_ERR_FULL`. An empty region is not a failure: it gives a run of 0 columns and 0 rows.

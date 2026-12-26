@@ -438,8 +438,130 @@ static void test_vector_magnitudes(void) {
     }
 }
 
+/* How far two angles are apart, the short way around. */
+static double apart(double a, double b) {
+    return remainder(a - b, 2.0 * PI);
+}
+
+static MoTechInterpSpinPose spin_at(const MoTechInterpSpin *spin, double seconds) {
+    MoTechInterpSpinPose pose = {0};
+    CHECK_EQ(motech_interp_spin(spin, seconds, &pose), MOTECH_OK);
+    return pose;
+}
+
+/* Every display rate shows one turn: the same angle at the same time and even steps, also where the
+ * angle wraps, right after the start and after a third of a year. */
+static void test_spin_rates(void) {
+    static const double starts[] = {0.0, 1.0e7};
+    const MoTechInterpSpin spin = {
+        .axis = {0, 1, 0}, .radians_per_second = 1.7, .start_radians = 3};
+    for (size_t s = 0; s < sizeof starts / sizeof starts[0]; s++) {
+        for (size_t r = 0; r < MATRIX_RATE_COUNT; r++) {
+            const double hz = (double)MATRIX_RATES[r];
+            const double first = (double)spin_at(&spin, starts[s]).angle;
+            double last = first;
+            uint32_t wraps = 0;
+            for (uint32_t frame = 1; frame <= 4u * (uint32_t)MATRIX_RATES[r]; frame++) {
+                const double seconds = (double)frame / hz;
+                const MoTechInterpSpinPose pose = spin_at(&spin, starts[s] + seconds);
+                const double angle = (double)pose.angle;
+                CHECK(angle >= -PI - 1e-6 && angle < PI);
+                CHECK_NEAR(apart(angle, last), spin.radians_per_second / hz, 2e-6);
+                CHECK_NEAR(apart(angle, first + spin.radians_per_second * seconds), 0.0, 2e-6);
+                wraps += angle < last ? 1u : 0u;
+                last = angle;
+            }
+            CHECK(wraps == 1 || wraps == 2); /* 6.8 radians cross the end once or twice */
+        }
+    }
+}
+
+/* The rotation turns by the angle around the axis, stays a unit and never jumps at the wrap. */
+static void test_spin_rotation(void) {
+    const MoTechInterpSpin spin = {.axis = {0, 0.6f, 0.8f}, .radians_per_second = -2.0 * PI};
+    MoTechVec3 last = motech_quat_rotate(spin_at(&spin, 0.0).rotation, motech_vec3(1, 0, 0));
+    CHECK_NEAR(last.x, 1.0, 1e-6);
+    for (uint32_t i = 1; i <= 200; i++) {
+        const MoTechInterpSpinPose pose = spin_at(&spin, (double)i / 100.0);
+        CHECK_NEAR(motech_quat_dot(pose.rotation, pose.rotation), 1.0, 1e-6);
+        const MoTechVec3 at = motech_quat_rotate(pose.rotation, motech_vec3(1, 0, 0));
+        CHECK_NEAR(at.x, cos((double)pose.angle), 1e-6);
+        CHECK(motech_vec3_length(motech_vec3_sub(at, last)) < 0.07f);
+        const MoTechVec3 axis = motech_quat_rotate(pose.rotation, spin.axis);
+        CHECK_NEAR(motech_vec3_dot(axis, spin.axis), 1.0, 1e-6);
+        last = at;
+    }
+    /* a quarter turn around up is right handed: x goes to minus z */
+    const MoTechInterpSpin up = {.axis = {0, 1, 0}, .radians_per_second = PI / 2.0};
+    last = motech_quat_rotate(spin_at(&up, 1.0).rotation, motech_vec3(1, 0, 0));
+    CHECK_NEAR(last.z, -1.0, 1e-6);
+}
+
+/* A thing of the world turns between two ticks, evenly at any pair of rates. */
+static void test_spin_ticks(void) {
+    const MoTechInterpSpin spin = {.axis = {0, 1, 0}, .radians_per_second = 3.0};
+    double seconds = -1.0;
+    for (size_t t = 0; t < MATRIX_RATE_COUNT; t++) {
+        const double dt = 1.0 / (double)MATRIX_RATES[t];
+        double end = 0.0;
+        CHECK_EQ(motech_interp_tick_seconds(41, 1.0, dt, &end), MOTECH_OK);
+        CHECK_EQ(motech_interp_tick_seconds(42, 0.0, dt, &seconds), MOTECH_OK);
+        CHECK_EQ(end, seconds);
+        for (size_t r = 0; r < MATRIX_RATE_COUNT; r++) {
+            const double picture = 1.0 / (double)MATRIX_RATES[r];
+            double last = (double)spin_at(&spin, 0.0).angle;
+            for (uint32_t frame = 1; frame <= 100; frame++) {
+                const double steps = (double)frame * picture / dt;
+                const uint64_t tick = (uint64_t)steps;
+                CHECK_EQ(motech_interp_tick_seconds(tick, steps - (double)tick, dt, &seconds),
+                         MOTECH_OK);
+                const double angle = (double)spin_at(&spin, seconds).angle;
+                CHECK_NEAR(apart(angle, last), 3.0 * picture, 2e-6);
+                last = angle;
+            }
+        }
+    }
+    seconds = 7.0;
+    CHECK_EQ(motech_interp_tick_seconds(1, 1.1, 0.1, &seconds), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_tick_seconds(1, 0.5, 0.0, &seconds), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_tick_seconds(1, 0.5, (double)NAN, &seconds), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_tick_seconds(2, 0.5, DBL_MAX, &seconds), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_tick_seconds(UINT64_MAX, 0.5, 0.1, &seconds), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_tick_seconds(1, 0.5, 0.1, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(seconds, 7.0);
+}
+
+static void test_spin_refusals(void) {
+    const MoTechInterpSpin good = {.axis = {0, 1, 0}, .radians_per_second = 1.0};
+    MoTechInterpSpinPose out = {.angle = 7.0f};
+    MoTechInterpSpin bad[5];
+    for (size_t i = 0; i < 5; i++) {
+        bad[i] = good;
+    }
+    bad[0].axis = motech_vec3(0, 0, 0);
+    bad[1].axis = motech_vec3(0, 1.1f, 0);
+    bad[2].axis = motech_vec3(0, (float)NAN, 0);
+    bad[3].radians_per_second = (double)INFINITY;
+    bad[4].start_radians = (double)NAN;
+    for (size_t i = 0; i < 5; i++) {
+        CHECK_EQ(motech_interp_spin(&bad[i], 1.0, &out), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_interp_spin(&good, (double)NAN, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_spin(&good, nextafter(0x1p32, 0x1p33), &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_spin(nullptr, 1.0, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_interp_spin(&good, 1.0, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(out.angle, 7.0f);
+    CHECK_EQ(motech_interp_spin(&good, 0x1p32, &out), MOTECH_OK);
+    CHECK_EQ(motech_interp_spin(&good, -5.0, &out), MOTECH_OK); /* before the start */
+    CHECK_NEAR(out.angle, 2.0 * PI - 5.0, 1e-6);
+}
+
 int main(void) {
     test_begin();
+    test_spin_rates();
+    test_spin_rotation();
+    test_spin_ticks();
+    test_spin_refusals();
     test_vector_magnitudes();
     test_huge_yaw();
     test_rate_limits();

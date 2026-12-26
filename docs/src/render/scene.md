@@ -39,6 +39,7 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 - `motech_mat4_direction`: Returns the direction turned by the matrix.
 - `motech_attenuation_inverse_square`: Returns an attenuation with the inverse square law.
 - `motech_light_valid`: Returns true when the descriptor is finite, in range and its vectors fit its type.
+- `motech_preview_light_scene`: Fills a sun that casts shadows and a level light without rim. A white, rough surface that faces the sun then shows about ambient plus diffuse.
 - `motech_light_sample`: Fills the sample for the point or returns false when the light does not reach it.
 - `motech_pbr_shade`: Returns the outgoing radiance of the surface for one light sample.
 - `motech_scene_api_complete`: Returns true when every callback of the table is set.

@@ -8,7 +8,8 @@
 
 /**
  * @module Generic previous/current interpolation primitives driven only by the engine alpha in 0 to
- * 1. An interpolated pose MUST NOT go back into a simulation.
+ * 1, and steady turns driven only by elapsed seconds. An interpolated pose MUST NOT go back into a
+ * simulation.
  */
 
 /**
@@ -150,5 +151,50 @@ int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t tick
  */
 int motech_interp_picture_window(double previous_seconds, double now_seconds, double accumulator,
                                  double fixed_dt, MoTechInterpPictureWindow *out);
+/**
+ * The time of a picture between two simulation ticks, for things that turn or move by the world
+ * clock.
+ * @behavior Writes tick plus alpha steps of fixed_dt in seconds. The end of one step and the start
+ * of the next give the same time.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged on a null out, a bad alpha, a
+ * fixed_dt not finite or not above 0, a tick above 2 to the 53rd power or a time past the double
+ * range.
+ */
+[[nodiscard]] int motech_interp_tick_seconds(uint64_t tick, double alpha, double fixed_dt,
+                                             double *out);
+
+/**
+ * A steady turn around one axis, as of a shown item, a model in a menu or a pickup in the world.
+ * @behavior Holds the axis, the speed and the angle at time 0. A negative speed turns back.
+ * @invariant axis has unit length. The turn has no count of frames or ticks.
+ */
+typedef struct MoTechInterpSpin {
+    MoTechVec3 axis;
+    double radians_per_second;
+    double start_radians;
+} MoTechInterpSpin;
+
+/**
+ * Where a turn stands at one time.
+ * @behavior Holds the angle from minus pi up to, not including, pi, and the same turn as a unit
+ * rotation. Draw a model, its normals and the shadow it casts with this one rotation.
+ * @invariant A value is a plain copy with no hidden state.
+ */
+typedef struct MoTechInterpSpinPose {
+    float angle; /* radians, right handed around the axis */
+    MoTechQuat rotation;
+} MoTechInterpSpinPose;
+
+/**
+ * Turns a thing to a time.
+ * @behavior Writes the pose at elapsed_seconds, from the time alone. So every display rate shows
+ * the same turn, a late or lost picture never slows it and a clock that stands holds it. A menu
+ * passes the seconds since it opened, and a thing of the world those of motech_interp_tick_seconds.
+ * @invariant The step from picture to picture stays even across a full turn and after months.
+ * Returns MOTECH_ERR_INVALID and leaves out unchanged on a null pointer, a value that is not
+ * finite, an axis without unit length or a turn past 2 to the 32nd power radians.
+ */
+[[nodiscard]] int motech_interp_spin(const MoTechInterpSpin *spin, double elapsed_seconds,
+                                     MoTechInterpSpinPose *out);
 
 #endif

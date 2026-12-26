@@ -9,8 +9,8 @@
 /**
  * @module The look of one level: its sky and ground light, the tint of its shadows, its rim light
  * and the style that weighs all of them. The suns and lamps of a level are plain scene lights. A
- * style holds nothing about a level, so any style shows any level. motech/scene.h includes this
- * header. Colors are linear RGB.
+ * style holds nothing about a level, so any style shows any level. The one light of a 3D preview is
+ * here too. motech/scene.h includes this header. Colors are linear RGB unless a field says bytes.
  */
 
 /**
@@ -154,5 +154,36 @@ typedef struct MoTechLevelLight {
  * @invariant TRACED never adds the baked light, which would count the same light twice.
  */
 [[nodiscard]] uint32_t motech_light_backend_toggles(MoTechLightBackend backend);
+
+/**
+ * How a preview is seen: the three directions of the screen in the space of its light.
+ * @behavior right, up and front point to the right of the screen, to its top and out of it toward
+ * the viewer. A title that mirrors an axis after projection gives the direction that ends up there.
+ * So one that shows +x on the left gives {-1, 0, 0} as right.
+ * @invariant The three have unit length and are square to each other, in either handedness.
+ */
+typedef struct MoTechPreviewBasis {
+    MoTechVec3 right, up, front;
+} MoTechPreviewBasis;
+
+/**
+ * The light of a 3D preview, such as a model in a menu or a turning item.
+ * @behavior One light from below, left and in front of the model, and an even light from all sides.
+ * It keeps its place on the screen while the model turns.
+ * @invariant to_light has unit length. Its parts along right, up and front are -0.40, -0.55 and
+ * 0.73, so it stands 33 degrees below the horizon and 29 degrees left of the viewer.
+ */
+typedef struct MoTechPreviewLight {
+    MoTechVec3 to_light; /* from the model to the light, against the way that the light travels */
+    uint8_t ambient[3];  /* red, green, blue as sRGB bytes, for a title that lights in them */
+    uint8_t diffuse[3];  /* the same, on a surface that faces the light */
+} MoTechPreviewLight;
+
+/**
+ * Aims the light of a preview.
+ * @behavior Returns true and fills the light for a preview that is seen this way.
+ * @invariant Returns false and writes nothing for a null pointer or a basis that breaks its rule.
+ */
+[[nodiscard]] bool motech_preview_light(const MoTechPreviewBasis *basis, MoTechPreviewLight *out);
 
 #endif

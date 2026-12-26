@@ -7,8 +7,10 @@
 #include "motech/scene.h"
 #include "scene_const.h"
 #include "scene_math.h"
+#include "surface.h"
 
-/* The look of a level: the built in styles, and the light that is neither a sun nor a lamp. */
+/* The look of a level: the built in styles, and the light that is neither a sun nor a lamp. Then
+ * the one light of a 3D preview. */
 
 constexpr float FLOOR_MIN = 0.1f;
 constexpr float FLOOR_MAX = 4.0f;
@@ -176,4 +178,74 @@ uint32_t motech_light_backend_toggles(MoTechLightBackend backend) {
         return (uint32_t)MOTECH_LIGHTING_ALL & ~(uint32_t)MOTECH_LIGHTING_BAKED;
     }
     return 0;
+}
+
+/* The preview light. */
+
+/* The place of the light along right, up and front, before it is normalized. */
+constexpr float PREVIEW_RIGHT = -0.40f;
+constexpr float PREVIEW_UP = -0.55f;
+constexpr float PREVIEW_FRONT = 0.73f;
+/* How far a basis may be from unit length and from square. */
+constexpr float BASIS_TOLERANCE = 1.0e-3f;
+
+static const uint8_t PREVIEW_AMBIENT[RGB_CHANNELS] = {68, 74, 84};
+static const uint8_t PREVIEW_DIFFUSE[RGB_CHANNELS] = {180, 170, 156};
+
+/** True for three unit vectors that are square to each other. */
+static bool basis_valid(const MoTechPreviewBasis *b) {
+    const MoTechVec3 axes[] = {b->right, b->up, b->front};
+    constexpr size_t count = sizeof axes / sizeof axes[0];
+    for (size_t i = 0; i < count; i++) {
+        float length = motech_vec3_length(axes[i]);
+        float lean = motech_vec3_dot(axes[i], axes[(i + 1) % count]);
+        /* a value that is not a number is within nothing */
+        if (!within(length, 1.0f - BASIS_TOLERANCE, 1.0f + BASIS_TOLERANCE) ||
+            !within(lean, -BASIS_TOLERANCE, BASIS_TOLERANCE)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool motech_preview_light(const MoTechPreviewBasis *basis, MoTechPreviewLight *out) {
+    if (!basis || !out || !basis_valid(basis)) {
+        return false;
+    }
+    MoTechVec3 across = motech_vec3_add(motech_vec3_scale(basis->right, PREVIEW_RIGHT),
+                                        motech_vec3_scale(basis->up, PREVIEW_UP));
+    MoTechVec3 to_light = motech_vec3_add(across, motech_vec3_scale(basis->front, PREVIEW_FRONT));
+    out->to_light = motech_vec3_normalize(to_light);
+    memcpy(out->ambient, PREVIEW_AMBIENT, sizeof out->ambient);
+    memcpy(out->diffuse, PREVIEW_DIFFUSE, sizeof out->diffuse);
+    return true;
+}
+
+/** Turns three sRGB bytes into a linear color. */
+static MoTechVec3 linear_color(const uint8_t bytes[RGB_CHANNELS]) {
+    return motech_vec3(motech_surface_linear(bytes[0]), motech_surface_linear(bytes[1]),
+                       motech_surface_linear(bytes[2]));
+}
+
+bool motech_preview_light_scene(const MoTechPreviewLight *light, MoTechLight *sun,
+                                MoTechLevelLight *level) {
+    if (!light || !sun || !level) {
+        return false;
+    }
+    MoTechVec3 to_light = motech_vec3_normalize(light->to_light);
+    if (!(motech_vec3_length(to_light) > 0.5f)) {
+        return false;
+    }
+    MoTechVec3 around = linear_color(light->ambient);
+    *sun = (MoTechLight){.type = MOTECH_LIGHT_DIRECTIONAL,
+                         .flags = MOTECH_LIGHT_CAST_SHADOW,
+                         .direction = motech_vec3_scale(to_light, -1.0f),
+                         .color = linear_color(light->diffuse),
+                         .intensity = PI_F}; /* a matte surface sends back a pi-th of it */
+    *level = (MoTechLevelLight){.sky = around,
+                                .ground = around,
+                                .exposure = 1.0f,
+                                .ceiling = 1.0f,
+                                .style = STYLES[MOTECH_LIGHT_STYLE_CLEAN_DIRECTIONAL].style};
+    return true;
 }

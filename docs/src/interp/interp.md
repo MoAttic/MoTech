@@ -3,7 +3,7 @@
 
 # interp
 
-Generic previous/current interpolation primitives driven only by the engine alpha in 0 to 1. An interpolated pose MUST NOT go back into a simulation.
+Generic previous/current interpolation primitives driven only by the engine alpha in 0 to 1, and steady turns driven only by elapsed seconds. An interpolated pose MUST NOT go back into a simulation.
 
 - Module: `interp`
 - Header: `include/motech/interp.h`
@@ -14,6 +14,8 @@ Generic previous/current interpolation primitives driven only by the engine alph
 - `MoTechInterpVec2`: Holds two float components x and y.
 - `MoTechInterpTransform`: Holds the position, the yaw around the vertical axis and the per axis scale.
 - `MoTechInterpPictureWindow`: Holds dt in seconds and alpha from 0 to 1.
+- `MoTechInterpSpin`: Holds the axis, the speed and the angle at time 0. A negative speed turns back.
+- `MoTechInterpSpinPose`: Holds the angle from minus pi up to, not including, pi, and the same turn as a unit rotation. Draw a model, its normals and the shadow it casts with this one rotation.
 
 ## Functions
 
@@ -30,6 +32,8 @@ Generic previous/current interpolation primitives driven only by the engine alph
 - `motech_interp_progress2`: Writes the fraction of each axis like motech_interp_progress.
 - `motech_interp_cadence_due`: Writes how many authored frames at authored_hz have come due after ticks steps of fixed_hz, beyond the last_frame the caller already showed. The caller stores the total (last_frame plus the written count) as its next last_frame, so no state lives here. A fixed rate above the authored rate yields 0 or 1 per tick and a lower one yields several.
 - `motech_interp_picture_window`: Writes dt as now minus previous, both in seconds, and alpha as accumulator divided by fixed_dt.
+- `motech_interp_tick_seconds`: Writes tick plus alpha steps of fixed_dt in seconds. The end of one step and the start of the next give the same time.
+- `motech_interp_spin`: Writes the pose at elapsed_seconds, from the time alone. So every display rate shows the same turn, a late or lost picture never slows it and a clock that stands holds it. A menu passes the seconds since it opened, and a thing of the world those of motech_interp_tick_seconds.
 
 ---
 
