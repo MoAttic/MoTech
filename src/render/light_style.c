@@ -189,8 +189,8 @@ constexpr float PREVIEW_FRONT = 0.73f;
 /* How far a basis may be from unit length and from square. */
 constexpr float BASIS_TOLERANCE = 1.0e-3f;
 
-static const uint8_t PREVIEW_AMBIENT[RGB_CHANNELS] = {68, 74, 84};
-static const uint8_t PREVIEW_DIFFUSE[RGB_CHANNELS] = {180, 170, 156};
+static const uint8_t PREVIEW_AMBIENT[RGB_CHANNELS] = {96, 102, 112};
+static const uint8_t PREVIEW_DIFFUSE[RGB_CHANNELS] = {156, 148, 136};
 
 /** True for three unit vectors that are square to each other. */
 static bool basis_valid(const MoTechPreviewBasis *b) {

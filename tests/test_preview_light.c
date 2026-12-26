@@ -50,8 +50,8 @@ static void check_bytes(const MoTechPreviewBasis *basis, long long x, long long 
     CHECK_EQ(llroundf(d.x), x);
     CHECK_EQ(llroundf(d.y), y);
     CHECK_EQ(llroundf(d.z), z);
-    static const uint8_t ambient[] = {68, 74, 84};
-    static const uint8_t diffuse[] = {180, 170, 156};
+    static const uint8_t ambient[] = {96, 102, 112};
+    static const uint8_t diffuse[] = {156, 148, 136};
     CHECK_EQ(memcmp(light.ambient, ambient, sizeof ambient), 0);
     CHECK_EQ(memcmp(light.diffuse, diffuse, sizeof diffuse), 0);
 }
