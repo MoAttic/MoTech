@@ -159,12 +159,10 @@ if(TARGET motech_render)
   motech_test(test_light_style)
   motech_test(test_shadow)
 
-  # Draws a figure and a projectile in every built in style. It traces whole pictures, so it is no
-  # unit test. With a folder as its argument it writes the pictures there.
+  # Draws a figure and a projectile in every built in style. It traces whole pictures for seconds,
+  # so it is no test of the suite. It takes a folder for the pictures and the name of a style.
   add_executable(light_proof light_proof.c)
   target_link_libraries(light_proof PRIVATE motech_flags motech_render)
-  add_test(NAME light_proof COMMAND light_proof)
-  set_tests_properties(light_proof PROPERTIES TIMEOUT 60 LABELS proof)
 
   # The shared shader body in both languages that it is written for, where the compiler exists.
   find_program(MOTECH_GLSLANG glslangValidator)

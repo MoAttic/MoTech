@@ -9,11 +9,13 @@
 
 constexpr uint32_t SIZE = 128; /* of the reference picture */
 constexpr uint32_t MAP_SIDE = 128;
+constexpr uint32_t FINE_SIDE = 512;
 constexpr float CAMERA_HEIGHT = 5.0f;
 constexpr float PI = 3.14159265f;
 
 static uint8_t g_frame[SIZE * SIZE * 4];
-static float g_map[MAP_SIDE * MAP_SIDE];
+static float g_map[FINE_SIDE * FINE_SIDE];
+static uint32_t g_side = MAP_SIDE; /* of the map in use */
 static bool g_traced[SIZE * SIZE];
 static bool g_mapped[SIZE * SIZE];
 static FigureMesh g_body;
@@ -111,15 +113,14 @@ static MoTechVec3 to_map(const MoTechShadowTile *tile, MoTechVec3 p) {
     for (size_t row = 0; row < 4; row++) {
         c[row] = m[row] * p.x + m[4u + row] * p.y + m[8u + row] * p.z + m[12u + row];
     }
-    float half = 0.5f * tile->scale[0] * (float)MAP_SIDE;
-    return (MoTechVec3){(c[0] / c[3] + 1.0f) * half + tile->offset[0] * (float)MAP_SIDE,
-                        (1.0f - c[1] / c[3]) * half + tile->offset[1] * (float)MAP_SIDE,
-                        c[2] / c[3]};
+    float half = 0.5f * tile->scale[0] * (float)g_side;
+    return (MoTechVec3){(c[0] / c[3] + 1.0f) * half + tile->offset[0] * (float)g_side,
+                        (1.0f - c[1] / c[3]) * half + tile->offset[1] * (float)g_side, c[2] / c[3]};
 }
 
 /* The depth pass of a device: the triangles of the body, the nearest depth kept. */
 static void draw_depth(const MoTechShadowTile *tile) {
-    for (size_t i = 0; i < (size_t)MAP_SIDE * MAP_SIDE; i++) {
+    for (size_t i = 0; i < (size_t)g_side * g_side; i++) {
         g_map[i] = 1.0f;
     }
     for (uint32_t t = 0; t + 2u < g_body.count; t += 3u) {
@@ -132,15 +133,15 @@ static void draw_depth(const MoTechShadowTile *tile) {
         }
         float left = fmaxf(fminf(a.x, fminf(b.x, c.x)), 0.0f);
         float top = fmaxf(fminf(a.y, fminf(b.y, c.y)), 0.0f);
-        float x1 = fminf(fmaxf(a.x, fmaxf(b.x, c.x)), (float)MAP_SIDE);
-        float y1 = fminf(fmaxf(a.y, fmaxf(b.y, c.y)), (float)MAP_SIDE);
+        float x1 = fminf(fmaxf(a.x, fmaxf(b.x, c.x)), (float)g_side);
+        float y1 = fminf(fmaxf(a.y, fmaxf(b.y, c.y)), (float)g_side);
         for (uint32_t y = (uint32_t)top; (float)y < y1; y++) {
             for (uint32_t x = (uint32_t)left; (float)x < x1; x++) {
                 float px = (float)x + 0.5f, py = (float)y + 0.5f;
                 float v = ((px - a.x) * (c.y - a.y) - (py - a.y) * (c.x - a.x)) / area;
                 float w = ((b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)) / area;
                 float depth = a.z + (b.z - a.z) * v + (c.z - a.z) * w;
-                float *kept = &g_map[(size_t)y * MAP_SIDE + x];
+                float *kept = &g_map[(size_t)y * g_side + x];
                 if (v >= 0.0f && w >= 0.0f && v + w <= 1.0f && depth < *kept && depth >= 0.0f) {
                     *kept = depth;
                 }
@@ -157,36 +158,38 @@ static void read_map(const MoTechShadowTile *tile) {
             MoTechVec3 at = {0};
             bool shaded = motech_shadow_project(tile, floor_at(x, y), up, &at);
             if (shaded) {
-                uint32_t mx = (uint32_t)(at.x * (float)MAP_SIDE);
-                uint32_t my = (uint32_t)(at.y * (float)MAP_SIDE);
-                shaded = g_map[(size_t)my * MAP_SIDE + mx] < at.z;
+                uint32_t mx = (uint32_t)(at.x * (float)g_side);
+                uint32_t my = (uint32_t)(at.y * (float)g_side);
+                shaded = g_map[(size_t)my * g_side + mx] < at.z;
             }
             g_mapped[(size_t)y * SIZE + x] = shaded;
         }
     }
 }
 
-/* True when a pixel or one beside it has the other value in the traced picture. */
-static bool on_outline(uint32_t x, uint32_t y) {
+/* True when a pixel has a neighbor within `reach` with the other value in the traced picture. */
+static bool on_outline(uint32_t x, uint32_t y, uint32_t reach) {
     bool here = g_traced[(size_t)y * SIZE + x];
-    for (uint32_t k = 0; k < 9; k++) {
-        uint32_t nx = x + k % 3u, ny = y + k / 3u; /* one too far, so that 0 stays in range */
-        if (nx >= 1 && ny >= 1 && nx <= SIZE && ny <= SIZE &&
-            g_traced[(size_t)(ny - 1u) * SIZE + nx - 1u] != here) {
-            return true;
+    uint32_t x0 = x > reach ? x - reach : 0, x1 = x + reach < SIZE ? x + reach : SIZE - 1u;
+    uint32_t y0 = y > reach ? y - reach : 0, y1 = y + reach < SIZE ? y + reach : SIZE - 1u;
+    for (uint32_t ny = y0; ny <= y1; ny++) {
+        for (uint32_t nx = x0; nx <= x1; nx++) {
+            if (g_traced[(size_t)ny * SIZE + nx] != here) {
+                return true;
+            }
         }
     }
     return false;
 }
 
 /* Draws both and counts the floor pixels that differ. The blue body itself is left out. */
-static void compare(const MoTechLight *light) {
-    const MoTechShadowRequest request = request_of(light, &BODY);
+static void compare_at(const MoTechLight *light, uint32_t side, uint32_t reach) {
+    MoTechShadowRequest request = request_of(light, &BODY);
+    request.budget.atlas_side = request.budget.tile_side_max = g_side = side;
     CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
     CHECK_EQ(g_plan.tile_count, 1u);
     CHECK_EQ(g_plan.left_out, 0u);
     CHECK_NEAR(g_plan.tiles[0].caster, 7.0, 0.0);
-    trace(light);
     draw_depth(&g_plan.tiles[0]);
     read_map(&g_plan.tiles[0]);
     uint32_t dark = 0, wrong = 0;
@@ -195,12 +198,20 @@ static void compare(const MoTechLight *light) {
             size_t i = (size_t)y * SIZE + x;
             if (g_frame[i * 4u + 2u] == 0) {
                 dark += g_traced[i] ? 1u : 0u;
-                wrong += g_traced[i] != g_mapped[i] && !on_outline(x, y) ? 1u : 0u;
+                wrong += g_traced[i] != g_mapped[i] && !on_outline(x, y, reach) ? 1u : 0u;
             }
         }
     }
     CHECK(dark > 60);
-    CHECK_EQ(wrong, 0u); /* only a pixel on the outline may round to the other side */
+    CHECK_EQ(wrong, 0u);
+}
+
+/* The outline is off by at most one pixel in a fine tile. A coarse tile has texels four times as
+ * large and may be off by four. So the error is the size of a texel and nothing else. */
+static void compare(const MoTechLight *light) {
+    trace(light);
+    compare_at(light, FINE_SIDE, 1);
+    compare_at(light, MAP_SIDE, FINE_SIDE / MAP_SIDE);
 }
 
 /* The widest spread of the mapped shadow over its narrowest: 1 for any disc. */

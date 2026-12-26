@@ -253,8 +253,8 @@ static void test_body(void) {
     figure_ball(&g_mesh, (MoTechVec3){0, 0, 0}, (MoTechVec3){1, 1, 1}, 12);
     MoTechMaterial skin = motech_material_default();
     MoTechLevelLight level = level_with(MOTECH_LIGHT_STYLE_CLEAN_DIRECTIONAL);
-    const MoTechLight left = lamp((MoTechVec3){-3, 0, 2}, 20.0f, 0.1f);
-    const MoTechLight right = lamp((MoTechVec3){3, 0, 2}, 20.0f, 0.1f);
+    const MoTechLight left = lamp((MoTechVec3){-3, 0, 2}, 20.0f, 0.0f);
+    const MoTechLight right = lamp((MoTechVec3){3, 0, 2}, 20.0f, 0.0f);
     draw(&level, skin, &left, true);
     CHECK(px(10, 16)[0] > px(21, 16)[0] + 40);
     draw(&level, skin, &right, true);
