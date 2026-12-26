@@ -12,7 +12,7 @@ Shadow maps of real geometry. The planner turns lights and moving bodies into ti
 ## Types
 
 - `MoTechShadowCaster`: Bounds the triangles that the game draws into the tiles of this body.
-- `MoTechShadowBudget`: Bounds the atlas, its tiles and the length of a shadow.
+- `MoTechShadowBudget`: Bounds the atlas, its tiles and the length of a shadow. With tile_side_min equal to tile_side_max a tile never changes size, so no camera move changes how sharp a shadow is.
 - `MoTechShadowRequest`: Borrows the lights, the casters and the eye of every view.
 - `MoTechShadowTile`: Holds how the depth pass writes and how a receiver reads one light and one caster.
 - `MoTechShadowPlan`: Holds the tiles sorted by light, then by worth, and counts what did not fit.

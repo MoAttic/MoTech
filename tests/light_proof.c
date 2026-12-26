@@ -33,11 +33,15 @@ typedef struct Room {
     FigureMesh figure;
     FigureMesh weapon;
     FigureMesh rocket;
+    FigureMesh lantern[2];
 } Room;
 
 static Room g_room;
 
-static const MoTechVec3 MUZZLE = {1.0f, 1.38f, 0.75f};
+static const MoTechVec3 MUZZLE = {0.82f, 1.42f, 0.9f};
+/* Two lanterns that hang from a beam, far from every wall. */
+static const MoTechVec3 WARM_LAMP = {-1.7f, 2.75f, 0.0f};
+static const MoTechVec3 COOL_LAMP = {2.0f, 2.75f, 0.0f};
 static const MoTechVec3 ROCKET = {-0.55f, 1.1f, 1.35f};
 
 static void build_room(void) {
@@ -55,9 +59,17 @@ static void build_room(void) {
     figure_box(w, (MoTechVec3){3.0f, 1.6f, -1.9f}, (MoTechVec3){0.35f, 1.6f, 0.35f});
     figure_box(w, (MoTechVec3){2.3f, 0.35f, 0.5f}, (MoTechVec3){0.35f, 0.35f, 0.35f});
 
+    const MoTechVec3 lamps[2] = {WARM_LAMP, COOL_LAMP};
+    figure_box(w, (MoTechVec3){0, 4.0f, 0}, (MoTechVec3){4, 0.08f, 0.08f});
+    for (uint32_t i = 0; i < 2; i++) {
+        /* The glass lies inside the size of its light, so it does not shade it. */
+        figure_box(w, (MoTechVec3){lamps[i].x, 3.45f, 0}, (MoTechVec3){0.015f, 0.5f, 0.015f});
+        figure_box(&g_room.lantern[i], lamps[i], (MoTechVec3){0.09f, 0.12f, 0.09f});
+    }
+
     FigureMesh *f = &g_room.figure;
-    figure_ball(f, (MoTechVec3){0, 1.75f, 0}, (MoTechVec3){0.17f, 0.21f, 0.19f}, 12);
-    figure_ball(f, (MoTechVec3){0, 1.22f, 0}, (MoTechVec3){0.29f, 0.38f, 0.2f}, 12);
+    figure_ball(f, (MoTechVec3){0, 1.75f, 0}, (MoTechVec3){0.17f, 0.21f, 0.19f}, 16);
+    figure_ball(f, (MoTechVec3){0, 1.22f, 0}, (MoTechVec3){0.29f, 0.38f, 0.2f}, 18);
     figure_ball(f, (MoTechVec3){-0.16f, 0.46f, 0}, (MoTechVec3){0.12f, 0.48f, 0.14f}, 10);
     figure_ball(f, (MoTechVec3){0.16f, 0.46f, 0.08f}, (MoTechVec3){0.12f, 0.48f, 0.14f}, 10);
     figure_ball(f, (MoTechVec3){-0.31f, 1.17f, 0.05f}, (MoTechVec3){0.09f, 0.34f, 0.1f}, 8);
@@ -85,13 +97,13 @@ static uint32_t scene_lights(MoTechLight out[4], Shot shot) {
                        .source_radius = 0.01f};
     MoTechLight torch = {.type = MOTECH_LIGHT_POINT,
                          .flags = MOTECH_LIGHT_CAST_SHADOW,
-                         .position = {-1.7f, 2.9f, -0.2f},
+                         .position = WARM_LAMP,
                          .color = {1.0f, 0.62f, 0.3f},
                          .intensity = 2.4f * PI,
                          .attenuation = motech_attenuation_inverse_square(8.0f),
-                         .source_radius = 0.12f};
+                         .source_radius = 0.2f};
     MoTechLight glow = torch;
-    glow.position = (MoTechVec3){1.5f, 2.4f, -1.5f};
+    glow.position = COOL_LAMP;
     glow.color = (MoTechVec3){0.2f, 0.72f, 0.8f};
     glow.intensity = 1.2f * PI;
     out[0] = sun;
@@ -105,50 +117,10 @@ static uint32_t scene_lights(MoTechLight out[4], Shot shot) {
     effect.position = shot == SHOT_FLASH ? MUZZLE : ROCKET;
     effect.color =
         shot == SHOT_FLASH ? (MoTechVec3){1.0f, 0.8f, 0.45f} : (MoTechVec3){1.0f, 0.36f, 0.12f};
-    effect.intensity = shot == SHOT_FLASH ? 3.0f * PI : 1.1f * PI;
-    effect.source_radius = 0.24f;
+    effect.intensity = shot == SHOT_FLASH ? 5.0f * PI : 1.1f * PI;
+    effect.source_radius = shot == SHOT_FLASH ? 0.15f : 0.4f;
     out[3] = effect;
     return 4;
-}
-
-/* The palette that a level could have with each style. */
-static MoTechLevelLight level_of(MoTechLightStyleId id) {
-    static const MoTechLevelLight looks[MOTECH_LIGHT_STYLE_COUNT] = {
-        [MOTECH_LIGHT_STYLE_CLEAN_DIRECTIONAL] = {.sky = {0.16f, 0.2f, 0.27f},
-                                                  .ground = {0.1f, 0.09f, 0.07f},
-                                                  .shadow_tint = {0.02f, 0.04f, 0.09f},
-                                                  .rim = {0.35f, 0.4f, 0.5f},
-                                                  .rim_direction = {-0.4f, -0.3f, 1.0f},
-                                                  .exposure = 1.0f,
-                                                  .ceiling = 1.0f},
-        [MOTECH_LIGHT_STYLE_AUTHENTIC_DARK] = {.sky = {0.05f, 0.07f, 0.06f},
-                                               .ground = {0.03f, 0.04f, 0.03f},
-                                               .shadow_tint = {0.0f, 0.02f, 0.01f},
-                                               .rim = {0.24f, 0.36f, 0.5f},
-                                               .rim_direction = {-0.4f, -0.3f, 1.0f},
-                                               .exposure = 0.5f,
-                                               .ceiling = 0.75f},
-        [MOTECH_LIGHT_STYLE_HIGH_CONTRAST] = {.sky = {0.05f, 0.06f, 0.16f},
-                                              .ground = {0.08f, 0.02f, 0.1f},
-                                              .shadow_tint = {0.05f, 0.01f, 0.16f},
-                                              .rim = {0.45f, 0.35f, 1.0f},
-                                              .rim_direction = {-0.4f, -0.3f, 1.0f},
-                                              .exposure = 0.5f,
-                                              .ceiling = 0.95f},
-        [MOTECH_LIGHT_STYLE_WARM_TORCHLIGHT] = {.sky = {0.03f, 0.05f, 0.1f},
-                                                .ground = {0.09f, 0.05f, 0.04f},
-                                                .shadow_tint = {0.0f, 0.03f, 0.1f},
-                                                .rim = {0.9f, 0.45f, 0.15f},
-                                                .rim_direction = {-0.4f, -0.3f, 1.0f},
-                                                .exposure = 0.7f,
-                                                .ceiling = 0.9f},
-    };
-    MoTechLevelLight level = looks[id];
-    if (!motech_light_style_get(id, &level.style) || !motech_level_light_valid(&level)) {
-        (void)fprintf(stderr, "light_proof: style %d is broken\n", (int)id);
-        exit(1);
-    }
-    return level;
 }
 
 /* Draws one picture. Returns the first status that is no success. */
@@ -180,14 +152,19 @@ static int draw(const MoTechSceneApi *api, MoTechLightStyleId id, Shot shot, uin
     paving.texture = &tiles;
     const MoTechSceneMesh still[2] = {{g_room.floor, quad, 4, 6, paving},
                                       figure_mesh(&g_room.walls, stone)};
-    const MoTechSceneMesh moving[3] = {figure_mesh(&g_room.figure, skin),
-                                       figure_mesh(&g_room.weapon, steel),
-                                       figure_mesh(&g_room.rocket, shell)};
+    MoTechMaterial warm_glass = stone;
+    warm_glass.emissive = (MoTechVec3){1.0f, 0.62f, 0.3f};
+    MoTechMaterial cool_glass = stone;
+    cool_glass.emissive = (MoTechVec3){0.25f, 0.8f, 0.9f};
+    const MoTechSceneMesh moving[5] = {
+        figure_mesh(&g_room.figure, skin), figure_mesh(&g_room.weapon, steel),
+        figure_mesh(&g_room.rocket, shell), figure_mesh(&g_room.lantern[0], warm_glass),
+        figure_mesh(&g_room.lantern[1], cool_glass)};
     const MoTechSceneGeometry geometry = {still, 2};
     const MoTechSceneCamera camera = {
         {1.3f, 2.0f, 4.6f}, {-0.27f, -0.2f, -1.0f}, {0, 1, 0}, 0.85f, 0.1f, 60.0f};
     const MoTechSceneEnvironment night = {{0, 0, 0}, {0.004f, 0.005f, 0.008f}};
-    const MoTechLevelLight level = level_of(id);
+    const MoTechLevelLight level = figure_level(id);
     MoTechLight lights[4];
     uint32_t light_count = scene_lights(lights, shot);
     int rc = api->set_geometry(api->self, &geometry);
@@ -198,7 +175,7 @@ static int draw(const MoTechSceneApi *api, MoTechLightStyleId id, Shot shot, uin
     for (uint32_t i = 0; i < light_count && rc == MOTECH_OK; i++) {
         rc = api->submit_light(api->self, &lights[i]);
     }
-    for (uint32_t i = 0; i < 3 && rc == MOTECH_OK; i++) {
+    for (uint32_t i = 0; i < 5 && rc == MOTECH_OK; i++) {
         const MoTechSceneInstance instance = {&moving[i], motech_mat4_identity(), nullptr};
         rc = api->submit_instance(api->self, &instance);
     }

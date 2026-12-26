@@ -93,6 +93,45 @@ static inline void figure_ball(FigureMesh *m, MoTechVec3 center, MoTechVec3 half
     }
 }
 
+/* A palette for each style. It is test data and no level of a game has it. */
+static inline MoTechLevelLight figure_level(MoTechLightStyleId id) {
+    static const MoTechLevelLight looks[MOTECH_LIGHT_STYLE_COUNT] = {
+        [MOTECH_LIGHT_STYLE_CLEAN_DIRECTIONAL] = {.sky = {0.16f, 0.2f, 0.27f},
+                                                  .ground = {0.1f, 0.09f, 0.07f},
+                                                  .shadow_tint = {0.02f, 0.04f, 0.09f},
+                                                  .rim = {0.35f, 0.4f, 0.5f},
+                                                  .rim_direction = {-0.4f, -0.3f, 1.0f},
+                                                  .exposure = 1.0f,
+                                                  .ceiling = 1.0f},
+        [MOTECH_LIGHT_STYLE_AUTHENTIC_DARK] = {.sky = {0.05f, 0.07f, 0.06f},
+                                               .ground = {0.03f, 0.04f, 0.03f},
+                                               .shadow_tint = {0.0f, 0.02f, 0.01f},
+                                               .rim = {0.24f, 0.36f, 0.5f},
+                                               .rim_direction = {-0.4f, -0.3f, 1.0f},
+                                               .exposure = 0.5f,
+                                               .ceiling = 0.75f},
+        [MOTECH_LIGHT_STYLE_HIGH_CONTRAST] = {.sky = {0.08f, 0.09f, 0.16f},
+                                              .ground = {0.08f, 0.02f, 0.1f},
+                                              .shadow_tint = {0.05f, 0.01f, 0.16f},
+                                              .rim = {0.45f, 0.35f, 1.0f},
+                                              .rim_direction = {-0.4f, -0.3f, 1.0f},
+                                              .exposure = 0.77f,
+                                              .ceiling = 0.95f},
+        [MOTECH_LIGHT_STYLE_WARM_TORCHLIGHT] = {.sky = {0.03f, 0.05f, 0.1f},
+                                                .ground = {0.09f, 0.05f, 0.04f},
+                                                .shadow_tint = {0.0f, 0.03f, 0.1f},
+                                                .rim = {0.9f, 0.45f, 0.15f},
+                                                .rim_direction = {-0.4f, -0.3f, 1.0f},
+                                                .exposure = 0.7f,
+                                                .ceiling = 0.9f},
+    };
+    MoTechLevelLight level = looks[id];
+    if (!motech_light_style_get(id, &level.style)) {
+        level.exposure = 0.0f; /* no valid level */
+    }
+    return level;
+}
+
 static inline MoTechSceneMesh figure_mesh(const FigureMesh *m, MoTechMaterial material) {
     return (MoTechSceneMesh){.vertices = m->vertex, .vertex_count = m->count, .material = material};
 }

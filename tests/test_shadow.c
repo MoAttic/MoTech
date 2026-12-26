@@ -23,7 +23,7 @@ static MoTechShadowPlan g_plan;
 static MoTechShadowPlan g_again;
 
 static const MoTechVec3 EYE = {0, 2, 6};
-static const MoTechShadowBudget BUDGET = {MAP_SIDE, MAP_SIDE, 32, 4, 6.0f};
+static const MoTechShadowBudget BUDGET = {MAP_SIDE, MAP_SIDE, 32, 4, 4, 6.0f};
 
 static MoTechLight sun(MoTechVec3 direction) {
     MoTechLight l = {0};
@@ -355,7 +355,7 @@ static void test_budget(void) {
                                    lamp((MoTechVec3){5, 6, 3}, 100.0f)};
     /* The three tiers of a game: atlas, largest tile, smallest tile, tiles. */
     static const MoTechShadowBudget tiers[3] = {
-        {512, 128, 128, 4, 5.0f}, {1024, 256, 256, 12, 5.0f}, {2048, 512, 256, 24, 5.0f}};
+        {512, 128, 128, 4, 1, 5.0f}, {1024, 256, 256, 12, 2, 5.0f}, {2048, 512, 256, 24, 3, 5.0f}};
     MoTechShadowRequest request = {.lights = lights,
                                    .light_count = 3,
                                    .casters = crowd,
@@ -372,11 +372,73 @@ static void test_budget(void) {
         CHECK(figure_same_bits(&g_plan, &g_again, sizeof(g_plan)));
     }
     /* Tiles shrink before any is left out, and what still does not fit is counted. */
-    request.budget = (MoTechShadowBudget){256, 256, 64, 20, 5.0f};
+    request.budget = (MoTechShadowBudget){256, 256, 64, 20, 3, 5.0f};
     CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
     CHECK_EQ(g_plan.tile_count, 16u);
     CHECK_EQ(g_plan.left_out, 44u);
     check_layout(256);
+}
+
+/* Four bodies and three lights with four tiles: each body gets the one light that is strongest. */
+static void test_each_body_has_one(void) {
+    MoTechShadowCaster team[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        team[i] = (MoTechShadowCaster){{(float)i * 4.0f, 1, 0}, 1.0f, i};
+    }
+    const MoTechLight lights[3] = {sun((MoTechVec3){0.2f, -1, 0}), sun((MoTechVec3){-0.4f, -1, 0}),
+                                   lamp((MoTechVec3){12, 4, 0}, 100.0f)};
+    MoTechShadowRequest request = request_of(lights, team);
+    request.light_count = 3;
+    request.caster_count = 4;
+    request.budget = (MoTechShadowBudget){512, 128, 128, 4, 1, 5.0f};
+    CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+    CHECK_EQ(g_plan.tile_count, 4u);
+    CHECK_EQ(g_plan.left_out, 8u);
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < g_plan.tile_count; i++) {
+        uint32_t id = (uint32_t)g_plan.tiles[i].caster;
+        seen |= 1u << id;
+        CHECK_NEAR(g_plan.tiles[i].light, id == 3 ? 2.0 : 0.0, 0.0); /* the lamp hangs over id 3 */
+    }
+    CHECK_EQ(seen, 15u);
+}
+
+/* A shadow is steady. With tiles of one size a camera that moves changes no bit of them. A body
+ * that moves by small steps moves its shadow with it: the shaded floor never jumps in size and
+ * never vanishes. */
+static void test_steady(void) {
+    const MoTechLight slanted = sun((MoTechVec3){0.4f, -1.0f, 0.3f});
+    MoTechShadowRequest request = request_of(&slanted, &BODY);
+    request.budget.tile_side_min = request.budget.tile_side_max;
+    CHECK_EQ(motech_shadow_plan(&request, &g_again), MOTECH_OK);
+    for (uint32_t i = 0; i < 60; i++) {
+        const MoTechVec3 eye = {sinf((float)i * 0.1f) * 3.0f, 2, cosf((float)i * 0.1f) * 3.0f};
+        request.eyes = &eye;
+        CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+        CHECK(figure_same_bits(&g_plan, &g_again, sizeof(g_plan)));
+    }
+    request.eyes = &EYE;
+    g_side = MAP_SIDE;
+    uint32_t before = 0;
+    for (uint32_t step = 0; step < 24; step++) {
+        MoTechShadowCaster caster = BODY;
+        caster.center.x += (float)step * 0.011f;
+        g_body.count = 0;
+        figure_box(&g_body, (MoTechVec3){(float)step * 0.011f, 1.0f, 0},
+                   (MoTechVec3){0.15f, 0.9f, 0.15f});
+        request.casters = &caster;
+        CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+        draw_depth(&g_plan.tiles[0]);
+        read_map(&g_plan.tiles[0]);
+        uint32_t dark = 0;
+        for (size_t i = 0; i < (size_t)SIZE * SIZE; i++) {
+            dark += g_mapped[i] ? 1u : 0u;
+        }
+        uint32_t change = dark > before ? dark - before : before - dark;
+        CHECK(dark > 40);
+        CHECK(step == 0 || change * 6u < dark);
+        before = dark;
+    }
 }
 
 static void test_refusals(void) {
@@ -385,8 +447,8 @@ static void test_refusals(void) {
     CHECK_EQ(motech_shadow_plan(&good, &g_plan), MOTECH_OK);
     memset(&g_again, 0x5a, sizeof(g_again));
     g_plan = g_again;
-    MoTechShadowRequest bad[12];
-    for (size_t i = 0; i < 12; i++) {
+    MoTechShadowRequest bad[14];
+    for (size_t i = 0; i < 14; i++) {
         bad[i] = good;
     }
     MoTechLight broken = light;
@@ -408,7 +470,9 @@ static void test_refusals(void) {
     bad[9].casters = &huge;
     bad[10].eyes = &nowhere;
     bad[11].budget.throw_length = INFINITY;
-    for (size_t i = 0; i < 12; i++) {
+    bad[12].budget.tiles_per_caster = 0;
+    bad[13].budget.tiles_per_caster = 5;
+    for (size_t i = 0; i < 14; i++) {
         CHECK_EQ(motech_shadow_plan(&bad[i], &g_plan), MOTECH_ERR_INVALID);
     }
     CHECK_EQ(motech_shadow_plan(nullptr, &g_plan), MOTECH_ERR_INVALID);
@@ -490,6 +554,8 @@ int main(void) {
     test_lamp_inside();
     test_no_tile();
     test_budget();
+    test_each_body_has_one();
+    test_steady();
     test_refusals();
     test_pack();
     return test_finish();

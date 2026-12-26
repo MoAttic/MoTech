@@ -57,7 +57,8 @@ static bool budget_valid(const MoTechShadowBudget *b) {
     return side_valid(b->atlas_side) && side_valid(b->tile_side_max) &&
            side_valid(b->tile_side_min) && b->tile_side_min <= b->tile_side_max &&
            b->tile_side_max <= b->atlas_side && b->tile_count > 0 &&
-           b->tile_count <= MOTECH_SHADOW_MAX_TILES && isfinite(b->throw_length) &&
+           b->tile_count <= MOTECH_SHADOW_MAX_TILES && b->tiles_per_caster > 0 &&
+           b->tiles_per_caster <= b->tile_count && isfinite(b->throw_length) &&
            b->throw_length > 0.0f;
 }
 
@@ -148,16 +149,21 @@ static void select_pair(Selection *s, const Pair *pair) {
     s->count++;
 }
 
-/** Selects the pairs that show most. */
+/** Selects the pairs that show most, from the strongest lights of each caster. */
 static void select_pairs(const MoTechShadowRequest *r, Selection *s) {
     for (uint32_t c = 0; c < r->caster_count; c++) {
         float cover = cover_of(r, &r->casters[c]);
+        Selection own = {.limit = r->budget.tiles_per_caster};
         for (uint32_t l = 0; l < r->light_count; l++) {
             float light = arrival(&r->lights[l], &r->casters[c]);
             const Pair pair = {.light = l, .caster = c, .worth = light * cover, .cover = cover};
             if (light > 0.0f) {
-                select_pair(s, &pair);
+                select_pair(&own, &pair);
             }
+        }
+        s->left_out += own.left_out;
+        for (uint32_t i = 0; i < own.count; i++) {
+            select_pair(s, &own.pair[i]);
         }
     }
 }

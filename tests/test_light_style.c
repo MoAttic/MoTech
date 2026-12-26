@@ -283,6 +283,78 @@ static void test_body(void) {
     }
 }
 
+/* The light a pixel shows, linear, over all channels. */
+static float linear_at(uint32_t x, uint32_t y) {
+    float sum = 0.0f;
+    for (size_t i = 0; i < 3; i++) {
+        float v = (float)px(x, y)[i] / 255.0f;
+        sum += v * v;
+    }
+    return sum;
+}
+
+/* The light side of a body is at least three times as bright as its shade side in every style. */
+static void test_form(void) {
+    g_mesh.count = 0;
+    figure_ball(&g_mesh, (MoTechVec3){0, 0, 0}, (MoTechVec3){1, 1, 1}, 16);
+    MoTechMaterial skin = motech_material_default();
+    skin.base_color = (MoTechVec3){0.5f, 0.55f, 0.42f};
+    skin.flags |= MOTECH_SURFACE_RIM;
+    MoTechLight key = lamp((MoTechVec3){0, 0, 0}, 0.75f * PI, 0.0f);
+    key.type = MOTECH_LIGHT_DIRECTIONAL;
+    key.direction = (MoTechVec3){0.8f, -0.4f, -0.45f};
+    key.color = (MoTechVec3){1.0f, 0.95f, 0.86f};
+    for (uint32_t i = 0; i < MOTECH_LIGHT_STYLE_COUNT; i++) {
+        const MoTechLevelLight level = figure_level((MoTechLightStyleId)i);
+        CHECK(motech_level_light_valid(&level));
+        draw(&level, skin, &key, true);
+        CHECK(linear_at(10, 16) > 3.0f * linear_at(21, 16));
+    }
+}
+
+/* A bolt one meter from a wall raises it by 30 percent and more in its own hue. On a body it
+ * raises the near side only. */
+static void test_bolt(void) {
+    const MoTechLevelLight level = figure_level(MOTECH_LIGHT_STYLE_CLEAN_DIRECTIONAL);
+    MoTechLight bolt = lamp((MoTechVec3){0, 1, 0}, 5.0f * PI, 0.12f);
+    bolt.flags |= MOTECH_LIGHT_EFFECT;
+    bolt.color = (MoTechVec3){0.2f, 1.0f, 0.3f};
+    bolt.attenuation.range = 7.0f;
+    MoTechMaterial wall = motech_material_default();
+    wall.base_color = (MoTechVec3){0.3f, 0.3f, 0.3f};
+    floor_mesh(); /* seen from above it is a wall one meter behind the bolt */
+    draw(&level, wall, nullptr, false);
+    const float dark = linear_at(16, 16);
+    const int red = px(16, 16)[0];
+    draw(&level, wall, &bolt, false);
+    CHECK(linear_at(16, 16) > 1.3f * dark);
+    CHECK(px(16, 16)[1] - px(16, 16)[0] > px(16, 16)[0] - red);
+    CHECK(px(16, 16)[1] > px(16, 16)[2]);
+
+    g_mesh.count = 0;
+    figure_ball(&g_mesh, (MoTechVec3){0, 0, 0}, (MoTechVec3){1, 1, 1}, 16);
+    bolt.position = (MoTechVec3){-2, 0, 0};
+    draw(&level, wall, nullptr, true);
+    const float left = linear_at(8, 16), right = linear_at(21, 16);
+    draw(&level, wall, &bolt, true);
+    CHECK(linear_at(8, 16) > 1.3f * left);
+    CHECK_NEAR(linear_at(21, 16), right, 1e-6);
+}
+
+/* Light falls without bands: no step between two pixels is much larger than the one before. */
+static void test_no_bands(void) {
+    floor_mesh();
+    const MoTechLevelLight level = figure_level(MOTECH_LIGHT_STYLE_CLEAN_DIRECTIONAL);
+    const MoTechLight bright = lamp((MoTechVec3){0, 1.5f, 0}, 5.0f * PI, 0.15f);
+    draw(&level, motech_material_default(), &bright, false);
+    for (uint32_t x = SIZE / 2u; x + 2u < SIZE; x++) {
+        int first = px(x, 16)[1] - px(x + 1u, 16)[1];
+        int second = px(x + 1u, 16)[1] - px(x + 2u, 16)[1];
+        CHECK(first >= 0 && second >= 0);
+        CHECK(abs(second - first) <= 6);
+    }
+}
+
 /* A shadowed sun leaves the tint, and only there. */
 static void test_shadow_tint(void) {
     floor_mesh();
@@ -355,6 +427,9 @@ int main(void) {
         test_lamp_in_projectile();
         test_soft_edge();
         test_body();
+        test_form();
+        test_bolt();
+        test_no_bands();
         test_shadow_tint();
         test_bake_replaces_sky();
         motech_soft_scene_destroy(scene);

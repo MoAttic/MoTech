@@ -44,15 +44,18 @@ typedef struct MoTechShadowCaster {
 
 /**
  * What the shadows of one frame may cost.
- * @behavior Bounds the atlas, its tiles and the length of a shadow.
+ * @behavior Bounds the atlas, its tiles and the length of a shadow. With tile_side_min equal to
+ * tile_side_max a tile never changes size, so no camera move changes how sharp a shadow is.
  * @invariant The three sides are powers of two with tile_side_min <= tile_side_max <= atlas_side.
- * tile_count is from 1 to MOTECH_SHADOW_MAX_TILES. throw_length is finite and greater than 0.
+ * tile_count is from 1 to MOTECH_SHADOW_MAX_TILES and tiles_per_caster from 1 to tile_count.
+ * throw_length is finite and greater than 0.
  */
 typedef struct MoTechShadowBudget {
     uint32_t atlas_side;
     uint32_t tile_side_max; /* of a caster that fills the view */
     uint32_t tile_side_min; /* of a small or far one */
     uint32_t tile_count;
+    uint32_t tiles_per_caster; /* the strongest lights of one body, so no body takes them all */
     float throw_length; /* a shadow ends this far behind its caster, so it passes no floor below */
 } MoTechShadowBudget;
 
