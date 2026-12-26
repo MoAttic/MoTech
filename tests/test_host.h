@@ -4,13 +4,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/safety.h"
+
 /*
  * What a test needs from the machine and ISO C does not give. CMake builds host_posix.c or
  * host_win32.c for it, so no test names a platform.
  */
 
 /* Formats into a test buffer and ends the run when the text fails or does not fit. */
-[[gnu::format(gnu_printf, 3, 4)]] void test_format(char *dst, size_t cap, const char *fmt, ...);
+[[gnu::format(MOTECH_PRINTF_RULES, 3, 4)]] void test_format(char *dst, size_t cap, const char *fmt,
+                                                            ...);
 
 /* The CPU time this process has used, in microseconds. */
 int64_t test_host_cpu_us(void);

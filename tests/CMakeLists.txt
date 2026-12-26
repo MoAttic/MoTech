@@ -14,7 +14,8 @@ endif()
 
 # The CPU limit, the scratch folder and the links of the tests, on the system of this build.
 add_library(motech_test_host STATIC ${MOTECH_TEST_HOST} test_format.c)
-target_include_directories(motech_test_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(motech_test_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+                                                   ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(motech_test_host PRIVATE motech_flags)
 
 function(motech_test name)
