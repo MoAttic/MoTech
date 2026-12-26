@@ -86,6 +86,11 @@ static void test_wraps(void) {
         }
         CHECK(folded > 0);
     }
+    /* a hit right on the line marks both faces, half on each */
+    const MoTechDecal on_line = mark_at(1.0f);
+    for (size_t s = 0; s < 3; s++) {
+        CHECK_NEAR(area_of(out, project(shapes[s], &on_line, out)), 1.0, 1e-4);
+    }
 }
 
 static void test_facing(void) {

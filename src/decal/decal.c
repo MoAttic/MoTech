@@ -4,6 +4,9 @@
 
 /* A face with a dot below this with the hit normal is turned: it is unfolded and has a side. */
 static constexpr float TURNED = 0.9f;
+/* A face plane nearer to the hit than this share of the depth runs through the hit point. */
+static constexpr float ON_PLANE = 1.0e-3f;
+/* The corners of a level triangle. */
 static constexpr size_t CORNERS = 3;
 /* The channels of a color: red, green, blue and alpha. */
 static constexpr size_t CHANNELS = 4;
@@ -96,9 +99,10 @@ static bool face_of(const MoTechDecal *d, const Frame *frame, const MoTechVec3 p
                              {0, 0, 1, d->depth},
                              {0, 0, -1, d->depth}},
                   .plane_count = PLANES - 1};
-    if (turned) {
-        /* The plane of the face lies `side` from the hit. Below 0 the face looks at it. */
-        float side = motech_vec3_dot(normal, motech_vec3_sub(p[0], d->center));
+    /* The plane of the face lies `side` from the hit. Below 0 the face looks at it. A face through
+     * the hit point, as at a hit on an edge, takes the mark on both sides. */
+    float side = motech_vec3_dot(normal, motech_vec3_sub(p[0], d->center));
+    if (turned && fabsf(side) > ON_PLANE * d->depth) {
         out->planes[PLANES - 1] = (Plane){0, 0, side > 0.0f ? 1.0f : -1.0f, 0.0f};
         out->plane_count = PLANES;
     }
