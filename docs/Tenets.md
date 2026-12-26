@@ -4,6 +4,7 @@
 
 Rules that shape the public UI calls and game files. [Guardrails](Guardrails) lists what CI enforces.
 
+- The engine takes no shape from one game. MoTech offers thin, generic contracts: scene geometry, shadows that all geometry casts and takes, physics, IK, decals, input and audio. The heuristics, the tuning numbers and the features of a game stay in that game and reach the engine as plain values. A module that only makes sense in one game lives there.
 - No assumed screen. Layout follows the surface size it is given, in landscape and portrait, with no built in resolution or aspect.
 - Symmetry. Extra room goes evenly to both sides of a centered layout.
 - Nothing is cut off. Content that does not fit shrinks.

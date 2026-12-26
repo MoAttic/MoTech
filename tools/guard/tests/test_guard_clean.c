@@ -15,7 +15,9 @@ static int judged(const char *code, const char *declared, bool env_allowed, cons
     if (declared != nullptr) {
         gd_list_add(&names, declared);
     }
-    GdCleanFile file = {.parsed = &parsed, .declared = &names, .env_allowed = env_allowed};
+    GdVec features = gd_list_make();
+    GdCleanFile file = {
+        .parsed = &parsed, .declared = &names, .features = &features, .env_allowed = env_allowed};
     GdVec registry = gd_registry_default();
     GdVec found = gd_vec_make(sizeof(GdFinding));
     for (size_t i = 0; i < registry.count; i++) {
@@ -25,6 +27,7 @@ static int judged(const char *code, const char *declared, bool env_allowed, cons
     int count = rule != nullptr ? fx_count(&found, rule) : (int)found.count;
     gd_vec_free(&found);
     gd_vec_free(&registry);
+    gd_list_free(&features);
     gd_list_free(&names);
     gd_parsed_free(&parsed);
     return count;
@@ -172,7 +175,7 @@ static void test_doc_signature(void) {
 
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
-    CHECK(registry.count == 17);
+    CHECK(registry.count == 18);
     GdRule rule = {"clean.function-size", gd_judge_function_size, GD_REACH_CLEAN};
     CHECK(!gd_registry_add(&registry, rule));
     rule.id = "clean.custom";

@@ -29,6 +29,10 @@ These read the clean folders and `suppress_dirs`, tests included.
 - `clean.no-pointer-punning`: no `*(Type *)&value` or the `reinterpret_cast` form of it. Copy with `memcpy`. It also reads every CMake file and bans `-fno-strict-aliasing`.
 - `safety.unchecked-allocation`: a pointer from `malloc`, `calloc`, `realloc`, `reallocarray`, `aligned_alloc`, `strdup` or `strndup` is tested, or returned, before anything uses it.
 
+## Boundary to the Games
+
+- `boundary.game-feature`: no file and no identifier is named after a feature of one game. `game_features` in the config lists them. Any spelling counts: `deckshadow` finds `deck_shadow.c`, `MoTechDeckShadow` and `r_deckShadows`. The rule reads code, text literals, includes, shaders, C++ and CMake files, and leaves comments alone. Each different identifier of a file counts once. The code belongs in that game, behind a generic call of the engine. See [Tenets](Tenets).
+
 ## Baseline
 
 Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered. Rules that start with `tidy.` hold findings of clang-tidy in the same file, such as `tidy.bugprone-branch-clone src/a.c 2`.

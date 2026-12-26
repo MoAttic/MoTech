@@ -119,10 +119,10 @@ static const char *gd_private_token(GdSpan low) {
     return gd_find_citation(low) ? "ruling number" : nullptr;
 }
 
-/** Names the first game name of the config that a lower case line holds, or returns null. */
-static const char *gd_game_name(GdSpan low, const GdVec *names) {
+/** Names the first game name of the config that a text holds, or returns null. */
+static const char *gd_game_name(GdSpan text, const GdVec *names) {
     for (size_t i = 0; i < names->count; i++) {
-        if (gd_find_word(low, gd_list_get(names, i)) < low.len) {
+        if (gd_find_part(text, gd_list_get(names, i)) < text.len) {
             return gd_list_get(names, i);
         }
     }
@@ -141,14 +141,9 @@ static bool gd_is_public(const GdFile *file, const GdConfig *cfg) {
 }
 
 /** True when the lower case text of a file holds any token worth a line by line scan. */
-static bool gd_may_leak(GdSpan low, const GdVec *games) {
+static bool gd_may_leak(GdSpan low) {
     for (size_t i = 0; i < sizeof GD_PRIVATE_WORDS / sizeof GD_PRIVATE_WORDS[0]; i++) {
         if (gd_find_text(low, GD_PRIVATE_WORDS[i]) < low.len) {
-            return true;
-        }
-    }
-    for (size_t i = 0; i < games->count; i++) {
-        if (gd_find_text(low, gd_list_get(games, i)) < low.len) {
             return true;
         }
     }
@@ -156,15 +151,38 @@ static bool gd_may_leak(GdSpan low, const GdVec *games) {
            gd_find_text(low, GD_CITATION) < low.len;
 }
 
-/** Scans the lines of one public file for private tokens and game names. */
-static void gd_hygiene_file(const GdFile *file, const GdConfig *cfg, GdVec *out) {
+/** Reports the path and every line of one public file that hold a game name. */
+static void gd_games_of_file(const GdFile *file, const GdConfig *cfg, GdVec *out) {
+    const GdVec *names = gd_cfg_list(cfg, GD_KEY_GAME_NAMES);
+    if (gd_list_has(gd_cfg_list(cfg, GD_KEY_GAME_EXEMPT), file->path)) {
+        return;
+    }
+    const char *game = gd_game_name(gd_span_of(file->path), names);
+    if (game != nullptr) {
+        gd_report(out, (GdSite){.rule = RULE_GAME, .path = file->path, .line = 0},
+                  "The file is named after the game \"%s\"", game);
+    }
+    size_t pos = 0;
+    GdSpan line;
+    int number = 0;
+    while (gd_next_line(file->text, file->len, &pos, &line)) {
+        number++;
+        game = gd_game_name(line, names);
+        if (game != nullptr) {
+            gd_report(out, (GdSite){.rule = RULE_GAME, .path = file->path, .line = number},
+                      "Game specific name \"%s\" is forbidden outside the exempt files", game);
+        }
+    }
+}
+
+/** Reports every line of one public file that holds a private token. */
+static void gd_leaks_of_file(const GdFile *file, GdVec *out) {
     char *lower = gd_lower(file->text, file->len);
     GdSpan whole = {.ptr = lower, .len = file->len}; /* a NUL byte ends no file */
-    if (!gd_may_leak(whole, gd_cfg_list(cfg, GD_KEY_GAME_NAMES))) {
+    if (!gd_may_leak(whole)) {
         free(lower);
         return;
     }
-    bool names_ok = gd_list_has(gd_cfg_list(cfg, GD_KEY_GAME_EXEMPT), file->path);
     size_t pos = 0;
     GdSpan line;
     int number = 0;
@@ -175,12 +193,6 @@ static void gd_hygiene_file(const GdFile *file, const GdConfig *cfg, GdVec *out)
             gd_report(out, (GdSite){.rule = RULE_LEAK, .path = file->path, .line = number},
                       "Forbidden internal token \"%s\"", token);
         }
-        const char *game =
-            names_ok ? nullptr : gd_game_name(line, gd_cfg_list(cfg, GD_KEY_GAME_NAMES));
-        if (game != nullptr) {
-            gd_report(out, (GdSite){.rule = RULE_GAME, .path = file->path, .line = number},
-                      "Game specific name \"%s\" is forbidden outside the exempt files", game);
-        }
     }
     free(lower);
 }
@@ -189,7 +201,8 @@ void gd_check_hygiene(const GdCtx *ctx, GdVec *out) {
     for (size_t i = 0; i < ctx->tree->files.count; i++) {
         const GdFile *file = gd_tree_at(ctx->tree, i);
         if (gd_is_public(file, ctx->cfg)) {
-            gd_hygiene_file(file, ctx->cfg, out);
+            gd_leaks_of_file(file, out);
+            gd_games_of_file(file, ctx->cfg, out);
         }
     }
 }

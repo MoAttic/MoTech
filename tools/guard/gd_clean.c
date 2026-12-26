@@ -50,6 +50,7 @@ GdVec gd_registry_default(void) {
         {"clean.no-bare-long", gd_judge_bare_long, GD_REACH_WIDE},
         {"clean.no-pointer-punning", gd_judge_pointer_punning, GD_REACH_BUILD},
         {"safety.unchecked-allocation", gd_judge_unchecked_allocation, GD_REACH_WIDE},
+        {"boundary.game-feature", gd_judge_game_feature, GD_REACH_ALL},
     };
     GdVec registry = gd_registry_make();
     for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++) {
@@ -117,18 +118,26 @@ static size_t gd_judge_file(const GdFile *file, const GdCleanFile *shared, const
     return judged;
 }
 
-/** Runs the build rules over one CMake file, which is read as text and never parsed as C. */
-static void gd_judge_cmake(const GdFile *file, const GdVec *registry, GdVec *out) {
+/** Runs the rules that reach a file which is read as text and never parsed as C. */
+static void gd_judge_text(const GdFile *file, const GdCleanFile *shared, const GdVec *registry,
+                          GdVec *out) {
     GdParsed parsed = {.path = file->path, .raw = file->text, .len = file->len};
     parsed.lines = gd_lines_build(file->text, file->len);
-    GdCleanFile clean = {.parsed = &parsed, .cmake = true};
+    GdCleanFile clean = *shared;
+    clean.parsed = &parsed;
+    GdReach least = shared->cmake ? GD_REACH_BUILD : GD_REACH_ALL;
     for (size_t i = 0; i < registry->count; i++) {
         const GdRule *rule = gd_vec_at(registry, i);
-        if (rule->reach == GD_REACH_BUILD) {
+        if (rule->reach >= least) {
             rule->judge(&clean, out);
         }
     }
     gd_parsed_free(&parsed);
+}
+
+/** True for a shader and for a C++ file, which a C profile does not parse. */
+static bool gd_is_text_code(const char *path) {
+    return gd_ends_with(path, ".glsl") || gd_is_source_ext(path, true);
 }
 
 size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *registry, GdVec *out) {
@@ -141,19 +150,21 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
     for (size_t i = 0; i < tree->files.count; i++) {
         const GdFile *file = gd_tree_at(tree, i);
         bool inside = gd_path_under(file->path, dirs);
-        if (gd_is_cmake(file->path)) {
-            gd_judge_cmake(file, registry, out);
-            continue;
-        }
-        if (!(inside || gd_path_under(file->path, wide)) || !gd_is_source_ext(file->path, cpp)) {
-            continue;
-        }
+        bool read = inside || gd_path_under(file->path, wide);
         GdCleanFile shared = {.parsed = nullptr,
                               .declared = &declared,
+                              .features = gd_cfg_list(cfg, GD_KEY_GAME_FEATURES),
                               .env_allowed =
                                   gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_ENV_ALLOW)),
-                              .clean = inside && !gd_is_fixture(file->path)};
-        judged += gd_judge_file(file, &shared, registry, out);
+                              .clean = inside && !gd_is_fixture(file->path),
+                              .cmake = gd_is_cmake(file->path)};
+        bool parsed = read && gd_is_source_ext(file->path, cpp);
+        bool text = read && gd_is_text_code(file->path);
+        if (parsed) {
+            judged += gd_judge_file(file, &shared, registry, out);
+        } else if (shared.cmake || text) {
+            gd_judge_text(file, &shared, registry, out);
+        }
     }
     gd_list_free(&declared);
     return judged;

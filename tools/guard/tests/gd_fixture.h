@@ -9,7 +9,8 @@
 
 /* Every check and every rule family of the guard. */
 #define FX_CHECKS                                                                                  \
-    "checks = graph plugins c23 docblocks docs hygiene colocated timing clean safety\n"
+    "checks = graph plugins c23 docblocks docs hygiene colocated timing clean safety "             \
+    "boundary\n"
 
 /* A config without the checks key, which a test that selects its own checks adds to. */
 #define FX_CFG_CORE                                                                                \

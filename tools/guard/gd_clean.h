@@ -9,6 +9,7 @@
 typedef struct GdCleanFile {
     const GdParsed *parsed;
     const GdVec *declared;
+    const GdVec *features; /* the features of one game that the config lists */
     bool env_allowed;
     bool clean;
     bool cmake;
@@ -20,9 +21,9 @@ typedef void (*GdJudgeFn)(const GdCleanFile *file, GdVec *out);
 /**
  * The files a rule judges. A clean rule reads the clean folders without tests. A wide rule also
  * reads the suppression folders, tests included. A build rule is wide and also reads every CMake
- * file of the tree.
+ * file of the tree. An all rule also reads the shaders and the C++ files of a C profile there.
  */
-typedef enum GdReach { GD_REACH_CLEAN, GD_REACH_WIDE, GD_REACH_BUILD } GdReach;
+typedef enum GdReach { GD_REACH_CLEAN, GD_REACH_WIDE, GD_REACH_BUILD, GD_REACH_ALL } GdReach;
 
 /** One registered clean rule: a stable id, its judge, and the files it reads. */
 typedef struct GdRule {
@@ -103,6 +104,9 @@ void gd_judge_boolean_chain(const GdCleanFile *file, GdVec *out);
 
 /** Judges memory that is used before its pointer was tested for null. */
 void gd_judge_unchecked_allocation(const GdCleanFile *file, GdVec *out);
+
+/** Judges files and identifiers that are named after a feature of one game. */
+void gd_judge_game_feature(const GdCleanFile *file, GdVec *out);
 
 /** Collects the names of functions whose prototype in a header carries a docblock. */
 void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names);

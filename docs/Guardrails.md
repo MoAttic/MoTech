@@ -11,7 +11,7 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 - `motech_enable_guardrails(CONFIG <file>)` in `cmake/MoTechGuardrails.cmake` registers CTest `motech_guard`. A game that fetches MoTech passes its own tracked config.
 - An unreadable file or folder fails the run and is named.
 - Profile `c23` bans `#pragma once` and compiler extensions. `cpp` allows `#pragma once` and reads `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp` and `.inl` files.
-- `checks` names what runs and what `--baseline` covers: `graph plugins c23 docblocks docs hygiene colocated timing`, the families `clean` and `safety`, or a rule id. A config without it, or with an unknown name, fails.
+- `checks` names what runs and what `--baseline` covers: `graph plugins c23 docblocks docs hygiene colocated timing`, the families `clean`, `safety` and `boundary`, or a rule id. A config without it, or with an unknown name, fails.
 
 ## Module Dependency Graph
 
@@ -59,12 +59,12 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 - Bounds: headers `<= 400` lines, sources `<= 1050` lines, docs `<= 150` lines and `<= 8 KiB`.
 - Public headers MUST carry `@module`. Public functions MUST carry `@behavior`.
 - Docs: every source unit, and every header without one, has a generated page under `docs/src/` or `docs/include/`. A stale, missing, or leftover page fails.
-- Public hygiene: no internal token, ruling citation, or game name in public files.
+- Public hygiene: no internal token or ruling citation in public files, and no game name in a line or a path, joined to other words or not.
 - Timing and resolution: code MUST NOT hold bare rates (`30.0`, `60.0`, `1000.0 / 60`, `16.66`, `33.33`), VI retrace floor clamps, bare pixel sizes (`284`, `222`, `320`, `240`, `480`, `360`, `640`, `1920`, `1080`) or bare aspects (`1.333`, `1.777`, `2.666`). Read the step from the engine and derive sizes with `motech/viewport.h`. A file that owns one declares the `boundary_marker` comment. Test fixtures are exempt.
 
 ## Clean Code Rules
 
-The `clean.*` and `safety.*` rules and the shrinking baseline are listed in [CleanCodeRules](CleanCodeRules).
+The `clean.*`, `safety.*` and `boundary.*` rules and the shrinking baseline are listed in [CleanCodeRules](CleanCodeRules).
 
 ## Colocated Tests
 

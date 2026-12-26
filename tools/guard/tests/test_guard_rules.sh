@@ -20,7 +20,7 @@ fail() {
 mkdir "$work/src"
 printf '%s\n' 'root = .' 'profile = cpp' 'boundary_marker = m' 'baseline = base.txt' \
   'clean_dirs = src' 'source_dirs = src' 'suppress_dirs = src' 'symbol_prefix = p_' \
-  'checks = c23 clean safety' \
+  'game_features = zapshadow' 'checks = c23 clean safety boundary' \
   > "$work/guard.cfg"
 : > "$work/base.txt"
 
@@ -49,6 +49,7 @@ bad_tree() {
     '    return any ? a : b ? c : 0;' \
     '}' > "$work/src/a.c"
   printf '%s\n' 'extern "C" int p_more(int value);' > "$work/src/b.cpp"
+  printf '%s\n' 'float p_reach(float x);' 'float p_zap_shadow(float x);' > "$work/src/light.glsl"
 
   if "$guard" "$work/guard.cfg" > "$work/out" 2> "$work/err"; then
     fail "the broken tree passed"
@@ -69,7 +70,8 @@ bad_tree() {
     'src/a.c:12: safety.unchecked-allocation' \
     'src/a.c:17: clean.boolean-chain: ' \
     'src/a.c:18: clean.ternary' \
-    'src/b.cpp:1: clean.no-local-extern'; do
+    'src/b.cpp:1: clean.no-local-extern' \
+    'src/light.glsl:2: boundary.game-feature'; do
     case $found in
       *"$want"*) ;;
       *) fail "no finding $want" ;;

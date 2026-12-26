@@ -50,6 +50,13 @@ bool gd_span_starts(GdSpan span, const char *text);
 /** Finds a whole word in a span and returns its offset, or the span length when absent. */
 size_t gd_find_word(GdSpan span, const char *word);
 
+/**
+ * Finds a name that is a part of its own, in any spelling: BigName, big_name and BIG_NAME hold
+ * bigname, and so does BigName2 or a plural. Returns its offset, or the span length when absent.
+ * The name has lower case letters and digits alone.
+ */
+size_t gd_find_part(GdSpan span, const char *name);
+
 /** Finds a piece of text anywhere in a span and returns its offset, or the span length. */
 size_t gd_find_text(GdSpan span, const char *needle);
 

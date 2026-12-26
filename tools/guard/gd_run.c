@@ -22,7 +22,7 @@ static const size_t GD_CHECK_ROWS = sizeof GD_CHECKS / sizeof GD_CHECKS[0];
 static const char *const GD_TIMING = "timing";
 
 /** The rule families. The name of one selects every rule whose id starts with it. */
-static const char *const GD_FAMILIES[] = {"clean", "safety"};
+static const char *const GD_FAMILIES[] = {"clean", "safety", "boundary"};
 
 /** True when the config runs this name. */
 static bool gd_selected(const GdConfig *cfg, const char *name) {
@@ -41,7 +41,7 @@ static bool gd_rule_selected(const GdConfig *cfg, const char *id) {
     return gd_selected(cfg, id);
 }
 
-/** Makes the registry of the clean and safety rules the config runs. */
+/** Makes the registry of the clean, safety and boundary rules the config runs. */
 static GdVec gd_selected_rules(const GdConfig *cfg) {
     GdVec all = gd_registry_default();
     GdVec chosen = gd_registry_make();

@@ -75,6 +75,75 @@ size_t gd_find_word(GdSpan span, const char *word) {
     return span.len;
 }
 
+/** True for a capital letter. */
+static bool gd_is_upper(char ch) {
+    return ch >= 'A' && ch <= 'Z';
+}
+
+/** True for a small letter. */
+static bool gd_is_lower(char ch) {
+    return ch >= 'a' && ch <= 'z';
+}
+
+/** Returns the lower case form of a letter and any other byte as it is. */
+static char gd_to_lower(char ch) {
+    return gd_is_upper(ch) ? (char)(ch - 'A' + 'a') : ch;
+}
+
+/** True when the byte is no letter, which no part of an identifier runs across. */
+static bool gd_separates(char ch) {
+    return !gd_is_word(ch) || ch == '_' || gd_is_digit(ch);
+}
+
+/** True when a part of an identifier can start at the offset. */
+static bool gd_part_starts(GdSpan span, size_t at) {
+    if (at == 0 || gd_separates(span.ptr[at - 1])) {
+        return true;
+    }
+    if (!gd_is_upper(span.ptr[at])) {
+        return false;
+    }
+    bool next_lower = at + 1 < span.len && gd_is_lower(span.ptr[at + 1]);
+    return !gd_is_upper(span.ptr[at - 1]) || next_lower;
+}
+
+/** True when a part of an identifier can end before the offset. */
+static bool gd_part_ends(GdSpan span, size_t at) {
+    if (at >= span.len || gd_separates(span.ptr[at])) {
+        return true;
+    }
+    return gd_is_upper(span.ptr[at]) && !gd_is_upper(span.ptr[at - 1]);
+}
+
+/** True when the name stands at the offset, underscores between its letters aside. */
+static bool gd_part_at(GdSpan span, size_t at, const char *name) {
+    size_t used = 0;
+    while (at < span.len && name[used] != '\0') {
+        bool joint = used > 0 && span.ptr[at] == '_';
+        if (!joint && gd_to_lower(span.ptr[at]) != name[used]) {
+            return false;
+        }
+        used += joint ? 0 : 1;
+        at++;
+    }
+    if (name[used] != '\0') {
+        return false;
+    }
+    bool s_next = at < span.len && gd_to_lower(span.ptr[at]) == 's';
+    bool plural = s_next && gd_part_ends(span, at + 1);
+    return plural || gd_part_ends(span, at);
+}
+
+size_t gd_find_part(GdSpan span, const char *name) {
+    for (size_t i = 0; i < span.len; i++) {
+        bool same = gd_to_lower(span.ptr[i]) == name[0];
+        if (same && gd_part_starts(span, i) && gd_part_at(span, i, name)) {
+            return i;
+        }
+    }
+    return span.len;
+}
+
 size_t gd_find_text(GdSpan span, const char *needle) {
     size_t nlen = strlen(needle);
     for (size_t i = 0; i + nlen <= span.len; i++) {

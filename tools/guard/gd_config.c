@@ -45,6 +45,7 @@ static const GdKeyInfo GD_KEYS[] = {
     {"skip_dirs", GD_KEY_SKIP_DIRS, GD_MODE_WORDS, false},
     {"game_names", GD_KEY_GAME_NAMES, GD_MODE_WORDS, false},
     {"game_exempt", GD_KEY_GAME_EXEMPT, GD_MODE_WORDS, false},
+    {"game_features", GD_KEY_GAME_FEATURES, GD_MODE_WORDS, false},
     {"banned_calls", GD_KEY_BANNED_CALLS, GD_MODE_WORDS, false},
     {"banned_includes", GD_KEY_BANNED_INCLUDES, GD_MODE_WORDS, false},
     {"stdio_calls", GD_KEY_STDIO_CALLS, GD_MODE_WORDS, false},
@@ -74,10 +75,10 @@ static const GdKeyInfo *gd_key_lookup(GdSpan name) {
 
 /** Stores one value according to the storage mode of its key. */
 static bool gd_store(GdConfig *cfg, const GdKeyInfo *info, GdSpan value) {
-    /* game names are matched against lower case text */
-    char *text =
-        info->key == GD_KEY_GAME_NAMES ? gd_lower(value.ptr, value.len) : gd_xalloc(value.len + 1);
-    if (info->key != GD_KEY_GAME_NAMES) {
+    /* the words of games are matched in lower case */
+    bool lowered = info->key == GD_KEY_GAME_NAMES || info->key == GD_KEY_GAME_FEATURES;
+    char *text = lowered ? gd_lower(value.ptr, value.len) : gd_xalloc(value.len + 1);
+    if (!lowered) {
         memcpy(text, value.ptr, value.len);
         text[value.len] = '\0';
     }
@@ -208,6 +209,25 @@ static bool gd_check_paths(const GdConfig *cfg, GdVec *out) {
     return ok;
 }
 
+/** Reports every word of a game that has more than letters and digits, which matches nothing. */
+static bool gd_check_game_words(const GdConfig *cfg, GdVec *out) {
+    static const GdKey keys[] = {GD_KEY_GAME_NAMES, GD_KEY_GAME_FEATURES};
+    bool ok = true;
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+        const GdVec *words = &cfg->lists[keys[i]];
+        for (size_t w = 0; w < words->count; w++) {
+            const char *word = gd_list_get(words, w);
+            if (word[strspn(word, "abcdefghijklmnopqrstuvwxyz0123456789")] != '\0') {
+                gd_report(out, site, "%s needs letters and digits alone, not %s",
+                          GD_KEYS[keys[i]].name, word);
+                ok = false;
+            }
+        }
+    }
+    return ok;
+}
+
 /** Reports every required key that no line set. */
 static bool gd_check_required(const GdConfig *cfg, GdVec *out) {
     bool ok = gd_check_needs(cfg, out);
@@ -246,6 +266,7 @@ bool gd_config_parse(GdConfig *cfg, const char *path, const char *text, GdVec *o
         ok = gd_parse_line(cfg, body, number, out) && ok;
     }
     ok = gd_check_paths(cfg, out) && ok;
+    ok = gd_check_game_words(cfg, out) && ok;
     return gd_check_required(cfg, out) && ok;
 }
 
