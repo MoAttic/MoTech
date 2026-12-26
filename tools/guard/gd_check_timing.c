@@ -62,6 +62,11 @@ static bool gd_match_rate(GdSpan line, GdSpan lower, GdSpan *match) {
     return false;
 }
 
+/** True for a divisor that spells sixty. */
+static bool gd_is_sixty(GdSpan divisor) {
+    return gd_token_with(divisor, "60.", true) || gd_span_is(divisor, "60");
+}
+
 /** Matches the bare frame time written as one thousand over sixty. */
 static bool gd_match_frame_ratio(GdSpan line, GdSpan lower, GdSpan *match) {
     size_t pos = 0;
@@ -81,8 +86,8 @@ static bool gd_match_frame_ratio(GdSpan line, GdSpan lower, GdSpan *match) {
         GdSpan rest = {.ptr = line.ptr + at + 1, .len = line.len - at - 1};
         size_t next = 0;
         GdSpan divisor;
-        if (gd_next_number(rest, &next, &divisor) &&
-            (gd_token_with(divisor, "60.", true) || gd_span_is(divisor, "60"))) {
+        bool numbered = gd_next_number(rest, &next, &divisor);
+        if (numbered && gd_is_sixty(divisor)) {
             *match = token;
             return true;
         }
@@ -157,7 +162,8 @@ static size_t gd_skip_space(GdSpan text, size_t pos) {
 static size_t gd_find_clamp(GdSpan text, size_t from) {
     size_t i = from;
     while (i < text.len) {
-        if (!gd_is_word(text.ptr[i]) || (i > 0 && gd_is_word(text.ptr[i - 1]))) {
+        bool inside_word = i > 0 && gd_is_word(text.ptr[i - 1]);
+        if (!gd_is_word(text.ptr[i]) || inside_word) {
             i++;
             continue;
         }
@@ -199,9 +205,10 @@ static size_t gd_compare_at(GdSpan text, size_t pos) {
 /** Matches a retrace word compared with a number, in either order. */
 static bool gd_retrace_compare(GdSpan lower, GdSpan *match) {
     for (size_t i = 0; i < lower.len; i++) {
+        bool opens = i == 0 || !gd_is_word(lower.ptr[i - 1]);
         bool starts =
             gd_span_starts((GdSpan){.ptr = lower.ptr + i, .len = lower.len - i}, GD_RETRACE) &&
-            (i == 0 || !gd_is_word(lower.ptr[i - 1]));
+            opens;
         size_t at = i;
         while (starts && at < lower.len && gd_is_word(lower.ptr[at])) {
             at++;
@@ -249,7 +256,8 @@ static bool gd_retrace_floor(GdSpan lower, GdSpan *match) {
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         for (size_t from = 0; from < lower.len; from++) {
             GdSpan rest = {.ptr = lower.ptr + from, .len = lower.len - from};
-            if (gd_span_starts(rest, names[i]) && (from == 0 || !gd_is_word(lower.ptr[from - 1]))) {
+            bool opens = from == 0 || !gd_is_word(lower.ptr[from - 1]);
+            if (opens && gd_span_starts(rest, names[i])) {
                 *match = (GdSpan){.ptr = rest.ptr, .len = strlen(names[i])};
                 return true;
             }
@@ -326,7 +334,8 @@ static void gd_retrace_lines(const char *lower, size_t len, const GdLines *lines
     gd_fence_directives(text, len);
     size_t start = 0;
     for (size_t i = 0; i <= len; i++) {
-        if (i < len && text[i] != ';' && text[i] != '{' && text[i] != '}') {
+        bool ends = i >= len || text[i] == ';' || text[i] == '{';
+        if (!ends && text[i] != '}') {
             continue;
         }
         GdSpan statement = {.ptr = text + start, .len = i - start};

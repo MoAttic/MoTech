@@ -87,9 +87,10 @@ static size_t gd_cast_operand(GdSpan code, size_t word) {
     if (gd_code_take_back(code, &before, "(")) {
         return gd_code_take(code, &after, ")") ? after : 0;
     }
-    bool named = gd_code_take_back(code, &before, "<") &&
-                 gd_code_take_back(code, &before, "static_cast") &&
-                 (before == 0 || !gd_is_word(code.ptr[before - 1]));
+    bool named =
+        gd_code_take_back(code, &before, "<") && gd_code_take_back(code, &before, "static_cast");
+    bool glued = before > 0 && gd_is_word(code.ptr[before - 1]);
+    named = named && !glued;
     return named && gd_code_take(code, &after, ">") && gd_code_take(code, &after, "(") ? after : 0;
 }
 

@@ -40,38 +40,53 @@ static bool in_unit(float v) {
 
 /** True for finite components of 0 or more. */
 static bool radiance_valid(MoTechVec3 v) {
-    return isfinite(v.x) && isfinite(v.y) && isfinite(v.z) && v.x >= 0.0f && v.y >= 0.0f &&
-           v.z >= 0.0f;
+    bool finite = isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
+    bool signs = v.x >= 0.0f && v.y >= 0.0f && v.z >= 0.0f;
+    return finite && signs;
 }
 
 /** True for a texture with pixels, an id and known modes. */
 static bool texture_valid(const MoTechSceneTexture *t) {
     const MoTechImage *i = t->image;
-    if (!i || !i->rgba || i->width == 0 || i->height == 0 ||
-        i->width > MOTECH_RENDER_MAX_DIMENSION || i->height > MOTECH_RENDER_MAX_DIMENSION) {
+    if (!i || !i->rgba) {
         return false;
     }
-    return t->id != 0 && t->reserved == 0 && t->color_space <= MOTECH_SCENE_SRGB &&
-           t->wrap_u <= MOTECH_SCENE_WRAP_CLAMP && t->wrap_v <= MOTECH_SCENE_WRAP_CLAMP;
+    bool empty = i->width == 0 || i->height == 0;
+    bool huge = i->width > MOTECH_RENDER_MAX_DIMENSION || i->height > MOTECH_RENDER_MAX_DIMENSION;
+    if (empty || huge) {
+        return false;
+    }
+    bool named = t->id != 0 && t->reserved == 0 && t->color_space <= MOTECH_SCENE_SRGB;
+    return named && t->wrap_u <= MOTECH_SCENE_WRAP_CLAMP && t->wrap_v <= MOTECH_SCENE_WRAP_CLAMP;
 }
 
 /** True for no normal map, or a valid texture that holds linear values. */
 static bool normal_map_valid(const MoTechSceneTexture *t) {
-    return !t || (texture_valid(t) && t->color_space == MOTECH_SCENE_LINEAR);
+    if (!t) {
+        return true;
+    }
+    return texture_valid(t) && t->color_space == MOTECH_SCENE_LINEAR;
 }
 
 /** True for a known alpha mode with a cutoff that fits it. */
 static bool alpha_valid(const MoTechMaterial *m) {
-    return in_unit(m->opacity) && m->alpha_mode <= MOTECH_SCENE_ALPHA_BLEND &&
-           in_unit(m->alpha_cutoff) &&
-           (m->alpha_mode == MOTECH_SCENE_ALPHA_MASK || m->alpha_cutoff == 0.0f);
+    bool cut = m->alpha_mode == MOTECH_SCENE_ALPHA_MASK || m->alpha_cutoff == 0.0f;
+    bool known = in_unit(m->opacity) && m->alpha_mode <= MOTECH_SCENE_ALPHA_BLEND;
+    return known && in_unit(m->alpha_cutoff) && cut;
 }
 
 bool motech_material_valid(const MoTechMaterial *m) {
-    return m && in_unit(m->base_color.x) && in_unit(m->base_color.y) && in_unit(m->base_color.z) &&
-           in_unit(m->metallic) && in_unit(m->roughness) && radiance_valid(m->emissive) &&
-           alpha_valid(m) && (m->flags & ~KNOWN_FLAGS) == 0 &&
-           (!m->texture || texture_valid(m->texture)) && normal_map_valid(m->normal_map);
+    if (!m) {
+        return false;
+    }
+    bool base = in_unit(m->base_color.x) && in_unit(m->base_color.y) && in_unit(m->base_color.z);
+    bool surface = in_unit(m->metallic) && in_unit(m->roughness) && radiance_valid(m->emissive);
+    bool flagged = alpha_valid(m) && (m->flags & ~KNOWN_FLAGS) == 0;
+    if (!base || !surface || !flagged) {
+        return false;
+    }
+    bool textured = !m->texture || texture_valid(m->texture);
+    return textured && normal_map_valid(m->normal_map);
 }
 
 float motech_surface_linear(uint8_t level) {

@@ -233,8 +233,8 @@ static void gd_check_include(const GdIncludeUnit *unit, const char *inc, int lin
 static bool gd_quoted_include(GdSpan line, GdSpan *name) {
     GdSpan word;
     GdSpan rest;
-    if (!gd_directive(line, &word, &rest) || !gd_span_is(word, "include") || rest.len < 2 ||
-        rest.ptr[0] != '"') {
+    bool include = gd_directive(line, &word, &rest) && gd_span_is(word, "include");
+    if (!include || rest.len < 2 || rest.ptr[0] != '"') {
         return false;
     }
     size_t end = 1;

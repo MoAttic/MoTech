@@ -100,8 +100,9 @@ static bool gd_tidy_rule(GdSpan message, GdFinding *item) {
 static void gd_tidy_add(GdVec *found, const GdFinding *item) {
     for (size_t i = 0; i < found->count; i++) {
         const GdFinding *have = gd_vec_at(found, i);
-        if (have->line == item->line && strcmp(have->rule, item->rule) == 0 &&
-            strcmp(have->path, item->path) == 0 && strcmp(have->message, item->message) == 0) {
+        bool placed = have->line == item->line && strcmp(have->rule, item->rule) == 0 &&
+                      strcmp(have->path, item->path) == 0;
+        if (placed && strcmp(have->message, item->message) == 0) {
             return;
         }
     }
@@ -113,9 +114,12 @@ static void gd_tidy_line(GdSpan line, GdVec *found) {
     GdFinding item = {.line = 0};
     GdSpan rest;
     GdSpan message;
-    if (gd_tidy_place(line, &item, &rest) &&
-        (gd_line_after(rest, "warning:", &message) || gd_line_after(rest, "error:", &message)) &&
-        gd_tidy_rule(message, &item)) {
+    if (!gd_tidy_place(line, &item, &rest)) {
+        return;
+    }
+    bool said =
+        gd_line_after(rest, "warning:", &message) || gd_line_after(rest, "error:", &message);
+    if (said && gd_tidy_rule(message, &item)) {
         gd_tidy_add(found, &item);
     }
 }
@@ -165,8 +169,11 @@ void gd_tidy_free(GdTidyRun *run) {
 
 /** True when the run would have seen every finding that a baseline line allows. */
 static bool gd_tidy_saw(const GdTidyRun *run, const GdBaseEntry *entry) {
-    return run->full || (gd_list_has(&run->files, entry->path) &&
-                         (run->analyzer || !gd_starts_with(entry->rule, GD_ANALYZER_RULES)));
+    if (run->full) {
+        return true;
+    }
+    bool ran = run->analyzer || !gd_starts_with(entry->rule, GD_ANALYZER_RULES);
+    return ran && gd_list_has(&run->files, entry->path);
 }
 
 void gd_tidy_check(const GdCtx *ctx, const GdTidyRun *run, GdVec *out) {

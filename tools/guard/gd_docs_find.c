@@ -25,8 +25,8 @@ static void gd_collect_includes(const GdFile *file, GdVec *list) {
     while (gd_next_line(file->text, file->len, &pos, &line)) {
         GdSpan word;
         GdSpan rest;
-        if (!gd_directive(line, &word, &rest) || !gd_span_is(word, "include") || rest.len < 2 ||
-            rest.ptr[0] != '"') {
+        bool include = gd_directive(line, &word, &rest) && gd_span_is(word, "include");
+        if (!include || rest.len < 2 || rest.ptr[0] != '"') {
             continue;
         }
         char name[GD_PATH_CAP];

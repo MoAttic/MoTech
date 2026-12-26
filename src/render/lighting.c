@@ -54,7 +54,8 @@ bool motech_lighting_reaches(uint32_t toggles, const MoTechLight *light) {
 }
 
 bool motech_lighting_bake_valid(const MoTechSceneBake *bake, const MoTechSceneGeometry *geometry) {
-    if (bake->mesh_count != geometry->mesh_count || (bake->mesh_count > 0 && !bake->mesh_light)) {
+    bool lost = bake->mesh_count > 0 && !bake->mesh_light;
+    if (bake->mesh_count != geometry->mesh_count || lost) {
         return false;
     }
     for (uint32_t i = 0; i < bake->mesh_count; i++) {

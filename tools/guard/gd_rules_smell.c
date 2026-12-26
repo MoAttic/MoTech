@@ -81,7 +81,8 @@ static bool gd_is_prototype(GdSpan code, size_t at) {
             at = gd_skip_attribute(code, at);
             continue;
         }
-        if (depth == 0 && (ch == ';' || ch == '{' || ch == '=')) {
+        bool ends = ch == ';' || ch == '{' || ch == '=';
+        if (depth == 0 && ends) {
             return ch == ';' && kind == GD_PAREN_FUNCTION;
         }
         if (ch == '(' && depth == 0 && kind == GD_PAREN_SKIP) {
@@ -216,9 +217,10 @@ static bool gd_takes_address(GdSpan code, size_t at) {
 /** True when a reinterpret_cast to a pointer of an address is next. */
 static bool gd_is_named_punning(GdSpan code, size_t at) {
     GdSpan name = gd_code_take_word(code, &at);
-    return gd_span_is(name, "reinterpret_cast") && gd_code_take(code, &at, "<") &&
-           gd_take_pointer_type(code, &at) && gd_code_take(code, &at, ">") &&
-           gd_code_take(code, &at, "(") && gd_takes_address(code, at);
+    bool typed = gd_span_is(name, "reinterpret_cast") && gd_code_take(code, &at, "<") &&
+                 gd_take_pointer_type(code, &at);
+    bool cast = typed && gd_code_take(code, &at, ">") && gd_code_take(code, &at, "(");
+    return cast && gd_takes_address(code, at);
 }
 
 /** True when the dereference star at the position reads an address cast to another type. */

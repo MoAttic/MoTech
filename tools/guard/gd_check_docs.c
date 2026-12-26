@@ -159,8 +159,8 @@ static void gd_check_page_lines(const GdFile *file, GdVec *out) {
 
 /** True when a link target points outside the docs folder tree. */
 static bool gd_is_external(const char *target) {
-    return gd_starts_with(target, "http://") || gd_starts_with(target, "https://") ||
-           gd_starts_with(target, "#") || gd_starts_with(target, "mailto:");
+    bool web = gd_starts_with(target, "http://") || gd_starts_with(target, "https://");
+    return web || gd_starts_with(target, "#") || gd_starts_with(target, "mailto:");
 }
 
 /** Finds the bracket that closes the one at open, counting the pairs between, or the length. */

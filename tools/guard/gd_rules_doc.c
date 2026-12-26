@@ -69,7 +69,8 @@ static void gd_doc_paragraph(const char *raw, size_t begin, size_t end, GdBuf *o
 static size_t gd_sentence_end(const GdBuf *paragraph) {
     for (size_t i = 0; i < paragraph->len; i++) {
         bool stop = paragraph->data[i] == '.';
-        if (stop && (i + 1 == paragraph->len || paragraph->data[i + 1] == ' ')) {
+        bool ends = i + 1 == paragraph->len || paragraph->data[i + 1] == ' ';
+        if (stop && ends) {
             return i;
         }
     }

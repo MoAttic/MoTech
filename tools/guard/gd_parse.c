@@ -43,8 +43,9 @@ static bool gd_next_token(GdSpan text, size_t *pos, GdSpan *token) {
 
 /** True when the token is one of the aggregate keywords. */
 static bool gd_is_aggregate_word(GdSpan token) {
-    return gd_span_is(token, "struct") || gd_span_is(token, "union") || gd_span_is(token, "enum") ||
-           gd_span_is(token, "class");
+    bool record =
+        gd_span_is(token, "struct") || gd_span_is(token, "union") || gd_span_is(token, "enum");
+    return record || gd_span_is(token, "class");
 }
 
 /** Decides whether a header after the last aggregate keyword is a bare name or a base clause. */
@@ -136,7 +137,10 @@ int gd_count_params(GdSpan header) {
     int commas = 0;
     size_t start = (size_t)(open - header.ptr);
     size_t end = start;
-    for (size_t i = start; i < header.len && (i == start || depth > 0); i++) {
+    for (size_t i = start; i < header.len; i++) {
+        if (i != start && depth <= 0) {
+            break;
+        }
         char ch = header.ptr[i];
         depth += ch == '(' ? 1 : 0;
         depth -= ch == ')' ? 1 : 0;

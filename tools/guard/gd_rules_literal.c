@@ -108,8 +108,9 @@ static void gd_magic_segment(const GdMagicScan *scan, size_t end) {
 
 /** True when a segment declares a named constant, so its numbers are the definition. */
 static bool gd_declares_constant(GdSpan segment, int depth) {
-    return gd_find_word(segment, "constexpr") < segment.len ||
-           (depth == 0 && gd_find_word(segment, "const") < segment.len);
+    bool fixed = gd_find_word(segment, "constexpr") < segment.len;
+    bool file_const = !fixed && depth == 0 && gd_find_word(segment, "const") < segment.len;
+    return fixed || file_const;
 }
 
 /** True when the header of a brace opens an enum or a constant table. */

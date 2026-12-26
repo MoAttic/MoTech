@@ -49,7 +49,8 @@ static bool gd_find_numbered(GdSpan low, const char *stem) {
         while (end < low.len && gd_is_digit(low.ptr[end])) {
             end++;
         }
-        if (gd_boundary_before(low, from + at) && (end == low.len || !gd_is_word(low.ptr[end]))) {
+        bool closed = end == low.len || !gd_is_word(low.ptr[end]);
+        if (closed && gd_boundary_before(low, from + at)) {
             return true;
         }
         from += at + 1;
@@ -75,7 +76,8 @@ static bool gd_find_citation(GdSpan low) {
         while (digits < low.len && gd_is_digit(low.ptr[digits])) {
             digits++;
         }
-        if (gap > end && digits > gap && (digits == low.len || !gd_is_word(low.ptr[digits]))) {
+        bool closed = digits == low.len || !gd_is_word(low.ptr[digits]);
+        if (gap > end && digits > gap && closed) {
             return true;
         }
         from += at + 1;

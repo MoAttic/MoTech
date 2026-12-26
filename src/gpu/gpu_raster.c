@@ -262,17 +262,19 @@ static Corner place(const MoTechGpuRaster *job, const MoTechGpuVertex *v) {
 
 /** Builds the edge from a to b of a triangle of positive area. */
 static Edge edge_between(const Corner *a, const Corner *b) {
-    bool forward = a->x < b->x || (a->x == b->x && a->y <= b->y);
+    bool upright = a->x == b->x && a->y <= b->y;
+    bool forward = a->x < b->x || upright;
     const Corner *from = forward ? a : b;
     const Corner *to = forward ? b : a;
     double dx = b->x - a->x;
     double dy = b->y - a->y;
+    bool top = dy == 0.0 && dx > 0.0;
     return (Edge){.x = from->x,
                   .y = from->y,
                   .dx = to->x - from->x,
                   .dy = to->y - from->y,
                   .sign = forward ? 1.0 : -1.0,
-                  .owns = dy < 0.0 || (dy == 0.0 && dx > 0.0)};
+                  .owns = dy < 0.0 || top};
 }
 
 /** The value of an edge at a point, positive on the inner side. */
@@ -476,7 +478,8 @@ static void draw_row(const Triangle *t, int32_t row, int32_t first, int32_t last
         bool covered = true;
         for (size_t k = 0; k < CORNERS && covered; k++) {
             double at = edge_at(&t->edge[k], column + 0.5, y);
-            covered = at > 0.0 || (at == 0.0 && t->edge[k].owns);
+            bool on_edge = at == 0.0 && t->edge[k].owns;
+            covered = at > 0.0 || on_edge;
             depth += at * t->inv_area * t->corner[k].depth;
         }
         if (covered) {

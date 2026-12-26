@@ -32,7 +32,8 @@ typedef struct Raster {
 
 /** Sets the edge from a to b up. */
 static inline RasterEdge raster_edge(ScreenPoint a, ScreenPoint b) {
-    bool forward = a.x < b.x || (a.x == b.x && a.y <= b.y);
+    bool upright = a.x == b.x && a.y <= b.y;
+    bool forward = a.x < b.x || upright;
     ScreenPoint from = forward ? a : b;
     ScreenPoint to = forward ? b : a;
     return (RasterEdge){
@@ -58,7 +59,8 @@ static inline bool raster_setup(const ScreenPoint sp[CORNERS], Raster *out) {
         out->edge[i] = raster_edge(a, b);
         ScreenPoint start = area < 0.0f ? b : a;
         ScreenPoint end = area < 0.0f ? a : b;
-        out->edge[i].owns = end.y < start.y || (end.y == start.y && end.x > start.x);
+        bool top = end.y == start.y && end.x > start.x;
+        out->edge[i].owns = end.y < start.y || top;
     }
     return true;
 }
@@ -67,7 +69,8 @@ static inline bool raster_setup(const ScreenPoint sp[CORNERS], Raster *out) {
 static inline bool raster_covers(const Raster *r, float px, float py, float w[CORNERS]) {
     for (size_t i = 0; i < CORNERS; i++) {
         w[i] = raster_edge_at(&r->edge[i], px, py) * r->inv_area;
-        if (!(w[i] > 0.0f || (w[i] == 0.0f && r->edge[i].owns))) {
+        bool on_edge = w[i] == 0.0f && r->edge[i].owns;
+        if (!(w[i] > 0.0f || on_edge)) {
             return false;
         }
     }

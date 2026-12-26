@@ -40,8 +40,13 @@ struct MoTechSoftRenderer {
 };
 
 bool motech_renderer_api_complete(const MoTechRendererApi *a) {
-    return a && a->begin_frame && a->clear && a->set_viewport && a->set_camera && a->draw_quad &&
-           a->draw_9slice && a->draw_mesh && a->end_frame && a->readback_rgba;
+    if (!a) {
+        return false;
+    }
+    bool framed = a->begin_frame && a->end_frame && a->readback_rgba;
+    bool viewed = a->clear && a->set_viewport && a->set_camera;
+    bool drawn = a->draw_quad && a->draw_9slice && a->draw_mesh;
+    return framed && viewed && drawn;
 }
 
 int motech_renderer_reload(const MoTechRendererApi *a) {
@@ -116,13 +121,18 @@ static float to_screen_y(const MoTechSoftRenderer *r, float wy) {
 
 /** Tells whether an image has pixels and an accepted size. */
 static bool image_valid(const MoTechImage *img) {
-    return img && img->rgba && img->width > 0 && img->height > 0 && img->width <= MAX_DIMENSION &&
-           img->height <= MAX_DIMENSION;
+    if (!img || !img->rgba) {
+        return false;
+    }
+    bool filled = img->width > 0 && img->height > 0;
+    return filled && img->width <= MAX_DIMENSION && img->height <= MAX_DIMENSION;
 }
 
 /** Tells whether every member of a rectangle is finite. */
 static bool rect_finite(const MoTechRect *a) {
-    return isfinite(a->x) && isfinite(a->y) && isfinite(a->w) && isfinite(a->h);
+    bool placed = isfinite(a->x) && isfinite(a->y);
+    bool sized = isfinite(a->w) && isfinite(a->h);
+    return placed && sized;
 }
 
 /** Picks the texel under an image coordinate, held to the image. A lost coordinate gives 0. */
@@ -138,8 +148,9 @@ static int need_frame(const MoTechSoftRenderer *r) {
 
 /** Tells whether a frame of this size is inside the accepted range. */
 static bool frame_size_ok(uint32_t width, uint32_t height) {
-    return width > 0 && height > 0 && width <= MAX_DIMENSION && height <= MAX_DIMENSION &&
-           (uint64_t)width * height <= MOTECH_RENDER_MAX_PIXELS;
+    bool filled = width > 0 && height > 0;
+    bool sided = width <= MAX_DIMENSION && height <= MAX_DIMENSION;
+    return filled && sided && (uint64_t)width * height <= MOTECH_RENDER_MAX_PIXELS;
 }
 
 /** Grows the pixel buffer to hold need bytes. A failure keeps the old buffer. */
@@ -220,8 +231,12 @@ static int sr_set_camera(void *self, const MoTechCamera *cam) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!cam || !(cam->zoom > 0.0f) || !isfinite(cam->x) || !isfinite(cam->y) ||
-        !isfinite(cam->zoom)) {
+    if (!cam) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool lost = !isfinite(cam->x) || !isfinite(cam->y);
+    bool unzoomed = !(cam->zoom > 0.0f) || !isfinite(cam->zoom);
+    if (lost || unzoomed) {
         return MOTECH_ERR_INVALID;
     }
     r->camera = *cam;
@@ -245,8 +260,13 @@ static uint8_t *pixel_at(const MoTechSoftRenderer *r, int64_t x, int64_t y) {
 
 /** Tells whether a quad is finite and has a finite source when it has an image. */
 static bool quad_valid(const MoTechQuad *q) {
-    return q && rect_finite(&q->dst) &&
-           (!q->image || (image_valid(q->image) && rect_finite(&q->src)));
+    if (!q || !rect_finite(&q->dst)) {
+        return false;
+    }
+    if (!q->image) {
+        return true;
+    }
+    return image_valid(q->image) && rect_finite(&q->src);
 }
 
 /** Places a rectangle on the screen. A result beyond the float range is infinite. */
@@ -345,7 +365,9 @@ static int sr_draw_quad(void *self, const MoTechQuad *q) {
 
 /** Tells whether a part of a panel has pixels both in the image and on the target. */
 static bool part_shows(const MoTechRect *dst, const MoTechRect *src) {
-    return src->w > 0.0f && src->h > 0.0f && dst->w > 0.0f && dst->h > 0.0f;
+    bool read = src->w > 0.0f && src->h > 0.0f;
+    bool written = dst->w > 0.0f && dst->h > 0.0f;
+    return read && written;
 }
 
 /** Tells whether a part of a panel can be drawn: finite, and on the screen in the float range. */
@@ -418,12 +440,14 @@ static int64_t edge(FixPoint a, FixPoint b, int64_t px, int64_t py) {
 /** Tells whether an edge of a wound triangle is a top or a left edge. */
 static bool top_left(FixPoint a, FixPoint b) {
     int64_t dx = b.x - a.x, dy = b.y - a.y;
-    return dy < 0 || (dy == 0 && dx > 0);
+    bool top = dy == 0 && dx > 0;
+    return dy < 0 || top;
 }
 
 /** Applies the top left rule, so a point on a shared edge is drawn once. */
 static bool inside(int64_t e, bool tl) {
-    return e > 0 || (e == 0 && tl);
+    bool on_edge = e == 0 && tl;
+    return e > 0 || on_edge;
 }
 
 /** The smallest of three fixed point coordinates. */
@@ -531,7 +555,8 @@ static int sr_draw_mesh(void *self, const MoTechMesh *m) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (!m || (m->vertex_count > 0 && !m->vertices)) {
+    bool lost = m && m->vertex_count > 0 && !m->vertices;
+    if (!m || lost) {
         return MOTECH_ERR_INVALID;
     }
     uint32_t count = m->indices ? m->index_count : m->vertex_count;

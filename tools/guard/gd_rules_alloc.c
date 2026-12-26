@@ -118,9 +118,12 @@ static size_t gd_next_mention(GdSpan code, size_t from, GdSpan place) {
             continue;
         }
         size_t end = at + place.len;
-        bool inside = at > 0 && (gd_is_word(code.ptr[at - 1]) || code.ptr[at - 1] == '.' ||
-                                 (at > 1 && memcmp(code.ptr + at - 2, "->", 2) == 0));
-        if (!inside && (end == code.len || !gd_is_word(code.ptr[end]))) {
+        bool glued = at > 0 && gd_is_word(code.ptr[at - 1]);
+        bool dotted = at > 0 && code.ptr[at - 1] == '.';
+        bool arrowed = at > 1 && memcmp(code.ptr + at - 2, "->", 2) == 0;
+        bool inside = glued || dotted || arrowed;
+        bool closed = end == code.len || !gd_is_word(code.ptr[end]);
+        if (!inside && closed) {
             return at;
         }
     }
@@ -134,7 +137,8 @@ static bool gd_is_macro_name(GdSpan word) {
         if (word.ptr[i] >= 'a' && word.ptr[i] <= 'z') {
             return false;
         }
-        capital = capital || (word.ptr[i] >= 'A' && word.ptr[i] <= 'Z');
+        bool upper = word.ptr[i] >= 'A' && word.ptr[i] <= 'Z';
+        capital = capital || upper;
     }
     return capital;
 }
@@ -152,8 +156,9 @@ static GdPointerUse gd_alone_in(GdSpan word) {
 static bool gd_reads_through(GdSpan code, size_t begin, size_t end) {
     size_t next = end;
     size_t before = begin;
-    return gd_code_take(code, &next, "->") || gd_code_take(code, &next, "[") ||
-           gd_code_take(code, &next, ".") || gd_code_take_back(code, &before, "*");
+    bool reached = gd_code_take(code, &next, "->") || gd_code_take(code, &next, "[") ||
+                   gd_code_take(code, &next, ".");
+    return reached || gd_code_take_back(code, &before, "*");
 }
 
 /** True when the pointer that starts at the position is only measured by sizeof. */
@@ -201,8 +206,9 @@ static GdPointerUse gd_use_at(GdSpan code, size_t begin, size_t end) {
         }
     }
     size_t before = begin;
-    if (gd_code_take_back(code, &before, "!") || gd_code_take_back(code, &before, "&&") ||
-        gd_code_take_back(code, &before, "||") || gd_code_take(code, &next, "=")) {
+    bool tested = gd_code_take_back(code, &before, "!") || gd_code_take_back(code, &before, "&&") ||
+                  gd_code_take_back(code, &before, "||");
+    if (tested || gd_code_take(code, &next, "=")) {
         return GD_USE_SAFE;
     }
     if (gd_code_take_back(code, &before, "(") && gd_code_take(code, &next, ")")) {
@@ -272,9 +278,11 @@ static void gd_alloc_body(const GdParsed *parsed, GdSpan body, size_t offset, Gd
         size_t begin = at;
         GdSpan word = gd_code_take_word(body, &at);
         size_t open = at;
-        bool member = begin > 0 && (body.ptr[begin - 1] == '.' || body.ptr[begin - 1] == '>');
-        if (member || !gd_is_allocator(word) || !gd_code_take(body, &open, "(") ||
-            gd_call_is_checked(body, begin)) {
+        bool dotted = begin > 0 && body.ptr[begin - 1] == '.';
+        bool arrowed = begin > 0 && body.ptr[begin - 1] == '>';
+        bool member = dotted || arrowed;
+        bool call = !member && gd_is_allocator(word) && gd_code_take(body, &open, "(");
+        if (!call || gd_call_is_checked(body, begin)) {
             continue;
         }
         GdSite site = {.rule = RULE_ALLOC,

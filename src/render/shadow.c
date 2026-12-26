@@ -54,18 +54,23 @@ static bool side_valid(uint32_t side) {
 
 /** True for a budget whose sides nest and whose count and length are usable. */
 static bool budget_valid(const MoTechShadowBudget *b) {
-    return side_valid(b->atlas_side) && side_valid(b->tile_side_max) &&
-           side_valid(b->tile_side_min) && b->tile_side_min <= b->tile_side_max &&
-           b->tile_side_max <= b->atlas_side && b->tile_count > 0 &&
-           b->tile_count <= MOTECH_SHADOW_MAX_TILES && b->tiles_per_caster > 0 &&
-           b->tiles_per_caster <= b->tile_count && isfinite(b->throw_length) &&
-           b->throw_length > 0.0f;
+    bool sides =
+        side_valid(b->atlas_side) && side_valid(b->tile_side_max) && side_valid(b->tile_side_min);
+    bool nested = b->tile_side_min <= b->tile_side_max && b->tile_side_max <= b->atlas_side;
+    bool counted = b->tile_count > 0 && b->tile_count <= MOTECH_SHADOW_MAX_TILES;
+    bool shared = b->tiles_per_caster > 0 && b->tiles_per_caster <= b->tile_count;
+    bool thrown = isfinite(b->throw_length) && b->throw_length > 0.0f;
+    bool shaped = sides && nested && counted;
+    return shaped && shared && thrown;
 }
 
 /** True when each counted array of the request exists. */
 static bool arrays_valid(const MoTechShadowRequest *r) {
-    return (r->light_count == 0 || r->lights) && (r->caster_count == 0 || r->casters) &&
-           r->eye_count > 0 && r->eyes && r->light_count <= MOTECH_SHADOW_MAX_ID;
+    bool lit = r->light_count == 0 || r->lights;
+    bool cast = r->caster_count == 0 || r->casters;
+    bool seen = r->eye_count > 0 && r->eyes;
+    bool filled = lit && cast && seen;
+    return filled && r->light_count <= MOTECH_SHADOW_MAX_ID;
 }
 
 /** True when every light, caster and eye of the request is usable. */
@@ -77,8 +82,8 @@ static bool contents_valid(const MoTechShadowRequest *r) {
     }
     for (uint32_t i = 0; i < r->caster_count; i++) {
         const MoTechShadowCaster *c = &r->casters[i];
-        if (!finite3(c->center) || !isfinite(c->radius) || !(c->radius > 0.0f) ||
-            c->id > MOTECH_SHADOW_MAX_ID) {
+        bool shapeless = !finite3(c->center) || !isfinite(c->radius) || !(c->radius > 0.0f);
+        if (shapeless || c->id > MOTECH_SHADOW_MAX_ID) {
             return false;
         }
     }
@@ -110,9 +115,10 @@ static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster)
     MoTechVec3 along = motech_vec3_sub(caster->center, light->position);
     float distance = motech_vec3_length(along);
     float range = light->attenuation.range;
-    if (!isfinite(distance) || !(caster->radius < distance * MAX_CASTER_SINE) ||
-        distance - caster->radius < light->source_radius ||
-        (range > 0.0f && distance - caster->radius >= range)) {
+    bool enclosing = !isfinite(distance) || !(caster->radius < distance * MAX_CASTER_SINE) ||
+                     distance - caster->radius < light->source_radius;
+    bool beyond = range > 0.0f && distance - caster->radius >= range;
+    if (enclosing || beyond) {
         return 0.0f;
     }
     if (light->type == MOTECH_LIGHT_SPOT &&
@@ -340,8 +346,10 @@ static MoTechShadowTile build_tile(const MoTechShadowRequest *r, const Pair *pai
 }
 
 int motech_shadow_plan(const MoTechShadowRequest *request, MoTechShadowPlan *out) {
-    if (!request || !out || !budget_valid(&request->budget) || !arrays_valid(request) ||
-        !contents_valid(request)) {
+    if (!request || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!budget_valid(&request->budget) || !arrays_valid(request) || !contents_valid(request)) {
         return MOTECH_ERR_INVALID;
     }
     Selection s = {.limit = request->budget.tile_count};
@@ -379,7 +387,9 @@ bool motech_shadow_project(const MoTechShadowTile *tile, MoTechVec3 position, Mo
         return false;
     }
     MoTechVec3 ndc = {row_dot(m, 0, p) / w, row_dot(m, 1, p) / w, row_dot(m, 2, p) / w};
-    if (!(fabsf(ndc.x) < 1.0f) || !(fabsf(ndc.y) < 1.0f) || !(ndc.z > 0.0f) || !(ndc.z < 1.0f)) {
+    bool beside = !(fabsf(ndc.x) < 1.0f) || !(fabsf(ndc.y) < 1.0f);
+    bool past = !(ndc.z > 0.0f) || !(ndc.z < 1.0f);
+    if (beside || past) {
         return false;
     }
     *out = (MoTechVec3){(ndc.x * 0.5f + 0.5f) * tile->scale[0] + tile->offset[0],
@@ -394,8 +404,9 @@ static bool packable(const MoTechLight *light) {
     if (light->type == MOTECH_LIGHT_DIRECTIONAL) {
         return true;
     }
-    return light->type != MOTECH_LIGHT_AREA && a->range > 0.0f && !(a->constant > 0.0f) &&
-           !(a->linear > 0.0f) && a->quadratic == 1.0f;
+    bool ranged = light->type != MOTECH_LIGHT_AREA && a->range > 0.0f;
+    bool squared = !(a->constant > 0.0f) && !(a->linear > 0.0f) && a->quadratic == 1.0f;
+    return ranged && squared;
 }
 
 /** The radiance of a light with the weights of the level. An effect light takes none. */
@@ -412,9 +423,13 @@ static MoTechVec3 weighed_radiance(const MoTechLight *light, const MoTechLevelLi
 /** True when a light, its number, its level and the plan can be packed together. */
 static bool pack_valid(const MoTechLight *light, uint32_t index, const MoTechLevelLight *level,
                        const MoTechShadowPlan *plan) {
-    return motech_light_valid(light) && (light->flags & MOTECH_LIGHT_DISABLED) == 0 && plan &&
-           plan->tile_count <= MOTECH_SHADOW_MAX_TILES && index <= MOTECH_SHADOW_MAX_ID &&
-           (!level || motech_level_light_valid(level));
+    bool lit = motech_light_valid(light) && (light->flags & MOTECH_LIGHT_DISABLED) == 0;
+    if (!lit || !plan) {
+        return false;
+    }
+    bool fits = plan->tile_count <= MOTECH_SHADOW_MAX_TILES && index <= MOTECH_SHADOW_MAX_ID;
+    bool levelled = !level || motech_level_light_valid(level);
+    return fits && levelled;
 }
 
 /** The tiles of a plan that come before those of light number `index`. */

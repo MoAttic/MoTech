@@ -49,14 +49,19 @@ void gd_judge_env(const GdCleanFile *file, GdVec *out) {
     }
 }
 
+/** True for a byte that opens, closes or leads a comment line. */
+static bool gd_is_comment_mark(char ch) {
+    return ch == '/' || ch == '*';
+}
+
 /** Reduces one comment line to its text without comment markers. */
 static GdSpan gd_comment_text(GdSpan line) {
     line = gd_span_trim(line);
-    while (line.len > 0 && (line.ptr[0] == '/' || line.ptr[0] == '*')) {
+    while (line.len > 0 && gd_is_comment_mark(line.ptr[0])) {
         line.ptr++;
         line.len--;
     }
-    while (line.len > 0 && (line.ptr[line.len - 1] == '/' || line.ptr[line.len - 1] == '*')) {
+    while (line.len > 0 && gd_is_comment_mark(line.ptr[line.len - 1])) {
         line.len--;
     }
     return gd_span_trim(line);
@@ -74,7 +79,8 @@ static bool gd_looks_like_code(GdSpan text) {
     if (gd_span_starts(text, "#include") || gd_span_starts(text, "#define")) {
         return true;
     }
-    return last == ';' || (last == '{' && memchr(text.ptr, '(', text.len) != nullptr);
+    bool opens_call = last == '{' && memchr(text.ptr, '(', text.len) != nullptr;
+    return last == ';' || opens_call;
 }
 
 /** True when any line of a comment looks like code. */

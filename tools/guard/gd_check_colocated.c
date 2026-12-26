@@ -55,7 +55,10 @@ static bool gd_has_sibling(const GdTree *tree, const GdUnit *unit, const char *s
 
 /** True when an include names the unit, by its file name with any unit extension. */
 static bool gd_names_unit(GdSpan rest, const char *stem) {
-    if (rest.len < 2 || (rest.ptr[0] != '"' && rest.ptr[0] != '<')) {
+    if (rest.len < 2) {
+        return false;
+    }
+    if (rest.ptr[0] != '"' && rest.ptr[0] != '<') {
         return false;
     }
     char close = rest.ptr[0] == '"' ? '"' : '>';
@@ -125,8 +128,9 @@ static void gd_check_source(const GdCtx *ctx, const GdFile *file, const GdUnit *
 
 /** True for a source file, which a header or an inline file is not. */
 static bool gd_is_unit_source(const char *path, bool cpp) {
-    return gd_is_source_ext(path, cpp) && !gd_ends_with(path, ".h") &&
-           !gd_ends_with(path, ".hpp") && !gd_ends_with(path, ".hh") && !gd_ends_with(path, ".inl");
+    bool unit =
+        gd_is_source_ext(path, cpp) && !gd_ends_with(path, ".h") && !gd_ends_with(path, ".hpp");
+    return unit && !gd_ends_with(path, ".hh") && !gd_ends_with(path, ".inl");
 }
 
 /** Checks every source and test of one folder and reports a folder with neither. */

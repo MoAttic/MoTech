@@ -23,6 +23,9 @@ bool gd_is_word(char ch);
 /** True for a space, tab, newline or carriage return. */
 bool gd_is_space(char ch);
 
+/** True for a space or a tab, which keeps a reader on its line. */
+bool gd_is_blank(char ch);
+
 /** True for a decimal digit. */
 bool gd_is_digit(char ch);
 

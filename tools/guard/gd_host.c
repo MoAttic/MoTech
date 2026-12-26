@@ -47,7 +47,8 @@ bool gd_host_read_input(char **text, size_t *len) {
 static bool gd_skip_name(const char *name, const GdVec *skip) {
     bool hidden = name[0] == '.' && strcmp(name, ".github") != 0;
     bool build = strcmp(name, "build") == 0 || gd_starts_with(name, "build-") ||
-                 gd_starts_with(name, "build_") || gd_starts_with(name, "cmake-build");
+                 gd_starts_with(name, "build_");
+    build = build || gd_starts_with(name, "cmake-build");
     return hidden || build || gd_list_has(skip, name);
 }
 

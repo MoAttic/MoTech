@@ -26,8 +26,8 @@ typedef struct GdScope {
 static GdSpan gd_declared_name(GdSpan code, size_t pos, const char *prefix) {
     size_t plen = strlen(prefix);
     GdSpan none = {.ptr = code.ptr, .len = 0};
-    if (pos + plen > code.len || (pos > 0 && gd_is_word(code.ptr[pos - 1])) ||
-        memcmp(code.ptr + pos, prefix, plen) != 0) {
+    bool inside_word = pos + plen <= code.len && pos > 0 && gd_is_word(code.ptr[pos - 1]);
+    if (pos + plen > code.len || inside_word || memcmp(code.ptr + pos, prefix, plen) != 0) {
         return none;
     }
     size_t end = pos + plen;
@@ -115,8 +115,9 @@ static bool gd_opens_conditional(GdSpan word) {
 
 /** True when the directive word starts the next branch of a conditional block. */
 static bool gd_next_branch(GdSpan word) {
-    return gd_span_is(word, "else") || gd_span_is(word, "elif") || gd_span_is(word, "elifdef") ||
-           gd_span_is(word, "elifndef");
+    bool branch =
+        gd_span_is(word, "else") || gd_span_is(word, "elif") || gd_span_is(word, "elifdef");
+    return branch || gd_span_is(word, "elifndef");
 }
 
 /** Takes the scan back to where its conditional block began, so only one branch counts. */

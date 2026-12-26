@@ -85,10 +85,12 @@ static bool gd_store(GdConfig *cfg, const GdKeyInfo *info, GdSpan value) {
     bool ok = true;
     if (info->mode == GD_MODE_WORDS) {
         gd_split_words(text, list);
-    } else if (info->mode == GD_MODE_RECORD || (list->count == 0 && value.len > 0)) {
-        gd_list_add(list, text);
     } else {
-        ok = false;
+        bool first = list->count == 0 && value.len > 0;
+        ok = info->mode == GD_MODE_RECORD || first;
+        if (ok) {
+            gd_list_add(list, text);
+        }
     }
     free(text);
     return ok;
@@ -183,8 +185,8 @@ static const GdKey GD_PATH_KEYS[] = {
 
 /** True when a value is written the way tree paths are, so it can match one. */
 static bool gd_is_tree_path(const char *value) {
-    return value[0] != '/' && strcmp(value, ".") != 0 && !gd_starts_with(value, "./") &&
-           !gd_ends_with(value, "/") && value[strcspn(value, " \t")] == '\0';
+    bool relative = value[0] != '/' && strcmp(value, ".") != 0 && !gd_starts_with(value, "./");
+    return relative && !gd_ends_with(value, "/") && value[strcspn(value, " \t")] == '\0';
 }
 
 /** Reports every path that could match nothing and so would switch its check off in silence. */

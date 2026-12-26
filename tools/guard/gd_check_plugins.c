@@ -49,8 +49,11 @@ static bool gd_plugin_root(const GdPlugins *p, const char *path, char *out, size
 static bool gd_included(GdSpan line, char *out, size_t cap, bool *quoted) {
     GdSpan word;
     GdSpan rest;
-    if (!gd_directive(line, &word, &rest) || !gd_span_is(word, "include") || rest.len < 2 ||
-        (rest.ptr[0] != '"' && rest.ptr[0] != '<')) {
+    bool include = gd_directive(line, &word, &rest) && gd_span_is(word, "include");
+    if (!include || rest.len < 2) {
+        return false;
+    }
+    if (rest.ptr[0] != '"' && rest.ptr[0] != '<') {
         return false;
     }
     *quoted = rest.ptr[0] == '"';
@@ -78,8 +81,8 @@ static bool gd_in_plugin(const GdPlugins *p, const char *root, const char *inclu
     for (size_t i = 0; i < p->ctx->tree->files.count; i++) {
         const char *path = gd_tree_at(p->ctx->tree, i)->path;
         size_t len = strlen(path);
-        if (gd_path_in_dir(path, root) && len > want && path[len - want - 1] == '/' &&
-            strcmp(path + len - want, tail) == 0) {
+        bool nested = gd_path_in_dir(path, root) && len > want && path[len - want - 1] == '/';
+        if (nested && strcmp(path + len - want, tail) == 0) {
             return true;
         }
     }
@@ -105,7 +108,8 @@ static void gd_plugin_include(const GdPlugins *p, const GdPluginInclude *inc, Gd
     }
     bool climbs =
         inc->name[0] == '/' || gd_find_text(gd_span_of(inc->name), "..") < strlen(inc->name);
-    if (climbs || (inc->quoted && !gd_in_plugin(p, inc->root, inc->name))) {
+    bool strays = !climbs && inc->quoted && !gd_in_plugin(p, inc->root, inc->name);
+    if (climbs || strays) {
         site.rule = RULE_SCOPE;
         gd_report(out, site,
                   "\"%s\" is no file of this plugin. Outside code uses angle brackets and "
@@ -225,6 +229,11 @@ static bool gd_enters_plugins(const GdPlugins *p, const char *name) {
     return gd_path_in_dir(at, p->dir);
 }
 
+/** True when an included name leads into the plugin tree or names a header of a plugin. */
+static bool gd_reaches_plugin(const GdPlugins *p, const char *name) {
+    return gd_enters_plugins(p, name) || gd_is_plugin_header(p, name);
+}
+
 /** Checks that an engine file includes no header of a plugin. */
 static void gd_engine_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
     char *code = gd_strip_comments(file->text, file->len);
@@ -235,8 +244,8 @@ static void gd_engine_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
         char name[GD_PATH_CAP];
         bool quoted = false;
         site.line++;
-        if (gd_included(line, name, sizeof name, &quoted) &&
-            (gd_enters_plugins(p, name) || gd_is_plugin_header(p, name))) {
+        bool included = gd_included(line, name, sizeof name, &quoted);
+        if (included && gd_reaches_plugin(p, name)) {
             gd_report(out, site, "the engine must not include the plugin header \"%s\"", name);
         }
     }

@@ -168,7 +168,8 @@ static size_t gd_on_punct(GdMeasure *state, const char *body, size_t len, size_t
         gd_score_nested(state);
         return 1;
     }
-    if ((ch == '&' || ch == '|') && i + 1 < len && body[i + 1] == ch) {
+    bool logical = ch == '&' || ch == '|';
+    if (logical && i + 1 < len && body[i + 1] == ch) {
         gd_on_bool(state, ch);
         return 2;
     }

@@ -136,8 +136,10 @@ int32_t motech_gpu_level_side(int32_t side, uint32_t level) {
 
 /** True when a rectangle has pixels and lies inside a surface of the given sides. */
 static bool inside(MoTechGpuRect r, int32_t width, int32_t height) {
-    return r.x >= 0 && r.y >= 0 && r.width >= 1 && r.height >= 1 &&
-           (int64_t)r.x + r.width <= width && (int64_t)r.y + r.height <= height;
+    bool placed = r.x >= 0 && r.y >= 0;
+    bool sized = r.width >= 1 && r.height >= 1;
+    bool fits = (int64_t)r.x + r.width <= width && (int64_t)r.y + r.height <= height;
+    return placed && sized && fits;
 }
 
 /** True when `count` is exactly the pixels of a grid. */
@@ -174,10 +176,10 @@ static uint32_t full_levels(int32_t width, int32_t height) {
 
 /** True when a blend names known terms and finite numbers. */
 static bool blend_valid(const MoTechGpuBlend *b) {
-    return b->equation <= MOTECH_GPU_BLEND_REVERSE_SUBTRACT &&
-           b->source <= MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT &&
-           b->destination <= MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT && isfinite(b->constant) &&
-           isfinite(b->source_scale);
+    bool terms = b->equation <= MOTECH_GPU_BLEND_REVERSE_SUBTRACT &&
+                 b->source <= MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT &&
+                 b->destination <= MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT;
+    return terms && isfinite(b->constant) && isfinite(b->source_scale);
 }
 
 /** True when a sampler names known modes, finite numbers and limits of 0 or more. */
@@ -185,20 +187,25 @@ static bool sampler_valid(const MoTechGpuSampler *s) {
     bool modes = s->wrap_u <= MOTECH_GPU_WRAP_REGION_REPEAT &&
                  s->wrap_v <= MOTECH_GPU_WRAP_REGION_REPEAT &&
                  s->function <= MOTECH_GPU_TEX_HIGHLIGHT2;
-    bool limits = s->min_u >= 0 && s->max_u >= 0 && s->min_v >= 0 && s->max_v >= 0;
-    return modes && limits && isfinite(s->lod_bias) && isfinite(s->uv_scale) && s->uv_scale > 0.0f;
+    bool across = s->min_u >= 0 && s->max_u >= 0;
+    bool down = s->min_v >= 0 && s->max_v >= 0;
+    bool numbers = isfinite(s->lod_bias) && isfinite(s->uv_scale) && s->uv_scale > 0.0f;
+    bool limits = across && down;
+    return modes && limits && numbers;
 }
 
 /** True when every field of a pipeline that a draw reads is in range. */
 static bool pipeline_valid(const MoTechGpuPipeline *p) {
-    bool modes = p->space <= MOTECH_GPU_SPACE_CLIP &&
-                 p->alpha_compare <= MOTECH_GPU_COMPARE_NOT_EQUAL &&
-                 p->depth_compare <= MOTECH_GPU_COMPARE_NOT_EQUAL && p->color_mask <= ALL_CHANNELS;
-    bool numbers = p->one > 0.0f && p->one <= 1.0f && isfinite(p->alpha_reference) &&
-                   isfinite(p->fog_color[0]) && isfinite(p->fog_color[1]) &&
-                   isfinite(p->fog_color[2]);
-    return modes && numbers && p->scissor.width >= 0 && p->scissor.height >= 0 &&
-           blend_valid(&p->blend) && (!p->textured || sampler_valid(&p->sampler));
+    bool compares = p->alpha_compare <= MOTECH_GPU_COMPARE_NOT_EQUAL &&
+                    p->depth_compare <= MOTECH_GPU_COMPARE_NOT_EQUAL;
+    bool modes = p->space <= MOTECH_GPU_SPACE_CLIP && compares && p->color_mask <= ALL_CHANNELS;
+    bool fog = isfinite(p->fog_color[0]) && isfinite(p->fog_color[1]) && isfinite(p->fog_color[2]);
+    bool scaled = p->one > 0.0f && p->one <= 1.0f && isfinite(p->alpha_reference);
+    bool scissor = p->scissor.width >= 0 && p->scissor.height >= 0;
+    bool sampled = !p->textured || sampler_valid(&p->sampler);
+    bool fields = modes && scaled && fog;
+    bool bounded = fields && scissor;
+    return bounded && blend_valid(&p->blend) && sampled;
 }
 
 /** Checks one draw against the list and the surfaces it needs. */
@@ -212,7 +219,8 @@ static int check_draw(MoTechGpuCore *core, const MoTechGpuPass *pass, const MoTe
     if (!pipeline_valid(p)) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "a pipeline field is out of range");
     }
-    if ((p->depth_test || p->depth_write) && !pass->depth) {
+    bool uses_depth = p->depth_test || p->depth_write;
+    if (uses_depth && !pass->depth) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "a draw needs depth and the pass has none");
     }
@@ -225,7 +233,9 @@ static int check_draw(MoTechGpuCore *core, const MoTechGpuPass *pass, const MoTe
 /** Checks the clears of a pass and every draw. */
 static int check_pass(MoTechGpuCore *core, const MoTechGpuPass *pass) {
     const MoTechGpuPassCommand *c = pass->command;
-    if (c->clears_depth && (!pass->depth || !(c->clear_depth >= 0.0f && c->clear_depth <= 1.0f))) {
+    bool in_range = c->clear_depth >= 0.0f && c->clear_depth <= 1.0f;
+    bool unusable = !pass->depth || !in_range;
+    if (c->clears_depth && unusable) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "a depth clear has no depth target or is not from 0 to 1");
     }
@@ -360,17 +370,22 @@ static int copy_target(MoTechGpuCore *core, const MoTechGpuCopyCommand *c) {
     return core->backend->copy(core->device, target, texture, c->rect);
 }
 
+/** True when a surface can hold the depth of a color target. */
+static bool depth_fits(const MoTechGpuSurface *depth, const MoTechGpuSurface *color) {
+    return depth->with_depth && depth->width == color->width && depth->height == color->height;
+}
+
 /** Checks a pass and runs it. */
 static int run_pass(MoTechGpuCore *core, const MoTechGpuPassCommand *c, const MoTechGpuList *list) {
     MoTechGpuPass pass = {.command = c,
                           .list = list,
                           .color = motech_gpu_find(&core->targets, c->color),
                           .depth = motech_gpu_find(&core->targets, c->depth)};
-    if (!pass.color || (c->depth != MOTECH_GPU_NO_NAME && !pass.depth)) {
+    bool lost_depth = c->depth != MOTECH_GPU_NO_NAME && !pass.depth;
+    if (!pass.color || lost_depth) {
         return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TARGET);
     }
-    if (pass.depth && (!pass.depth->with_depth || pass.depth->width != pass.color->width ||
-                       pass.depth->height != pass.color->height)) {
+    if (pass.depth && !depth_fits(pass.depth, pass.color)) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "the depth target has no depth or another size");
     }
@@ -585,7 +600,9 @@ static bool corner_valid(const MoTechGpuOverlayVertex *v) {
 
 /** Checks the triangles of one overlay run. */
 static int check_mesh(MoTechGpuCore *core, const MoTechGpuOverlayRun *run) {
-    if ((run->vertex_count > 0 && !run->vertices) || (run->index_count > 0 && !run->indices)) {
+    bool lost_vertices = run->vertex_count > 0 && !run->vertices;
+    bool lost_indices = run->index_count > 0 && !run->indices;
+    if (lost_vertices || lost_indices) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "the vertices or the indices of an overlay run are missing");
     }
@@ -763,7 +780,8 @@ static int check_show(MoTechGpuCore *core, MoTechGpuFrame *frame) {
         return motech_gpu_fail(core, MOTECH_ERR_FULL, "the output is past the limit of the device");
     }
     bool draws = show->target != MOTECH_GPU_NO_NAME || show->overlay_count > 0;
-    if (draws && (show->dest.width < 1 || show->dest.height < 1)) {
+    bool flat = show->dest.width < 1 || show->dest.height < 1;
+    if (draws && flat) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "dest has no size");
     }
     frame->clip = clip_dest(show->dest, frame->width, frame->height);

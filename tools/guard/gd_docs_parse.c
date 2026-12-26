@@ -211,7 +211,8 @@ static size_t gd_attribute_end(const char *mask, size_t len, size_t pos) {
     if (mask[pos] == '[' && pos + 1 < len && mask[pos + 1] == '[') {
         return gd_group_end(mask, len, pos);
     }
-    if (!gd_is_word(mask[pos]) || (pos > 0 && gd_is_word(mask[pos - 1]))) {
+    bool inside_word = pos > 0 && gd_is_word(mask[pos - 1]);
+    if (!gd_is_word(mask[pos]) || inside_word) {
         return pos;
     }
     size_t after = gd_template_end(mask, len, pos);

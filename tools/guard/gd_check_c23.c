@@ -86,7 +86,7 @@ typedef struct GdUnit {
 /** Returns the listed name that the word between start and end calls, or null. */
 static const char *gd_called_name(GdSpan code, size_t start, size_t end, const GdVec *names) {
     size_t at = end;
-    while (at < code.len && (code.ptr[at] == ' ' || code.ptr[at] == '\t')) {
+    while (at < code.len && gd_is_blank(code.ptr[at])) {
         at++;
     }
     if (at >= code.len || code.ptr[at] != '(') {
@@ -186,11 +186,22 @@ static size_t gd_read_ident(GdSpan text, size_t pos, GdSpan *ident) {
     return end;
 }
 
+/** True for a blank, and for a pointer star when stars is set. */
+static bool gd_in_run(char ch, bool stars) {
+    bool star = stars && ch == '*';
+    return gd_is_blank(ch) || star;
+}
+
+/** True for a word that stands before the type name of a declaration. */
+static bool gd_is_type_lead(GdSpan ident) {
+    bool tagged = gd_span_is(ident, "struct") || gd_span_is(ident, "enum");
+    return gd_span_is(ident, "const") || tagged;
+}
+
 /** Counts the blanks, and the pointer stars when stars is set, that start at pos. */
 static size_t gd_blank_run(GdSpan text, size_t pos, bool stars) {
     size_t at = pos;
-    while (at < text.len &&
-           (text.ptr[at] == ' ' || text.ptr[at] == '\t' || (stars && text.ptr[at] == '*'))) {
+    while (at < text.len && gd_in_run(text.ptr[at], stars)) {
         at++;
     }
     return at - pos;
@@ -200,8 +211,7 @@ static size_t gd_blank_run(GdSpan text, size_t pos, bool stars) {
 static bool gd_read_type(GdSpan line, size_t *pos) {
     GdSpan ident;
     *pos = gd_read_ident(line, *pos, &ident);
-    while (ident.len > 0 && (gd_span_is(ident, "const") || gd_span_is(ident, "struct") ||
-                             gd_span_is(ident, "enum"))) {
+    while (ident.len > 0 && gd_is_type_lead(ident)) {
         size_t gap = gd_blank_run(line, *pos, false);
         if (gap == 0) {
             break;
@@ -313,8 +323,8 @@ static void gd_unit_os(const GdUnit *unit, GdSpan raw, int line, GdVec *out) {
         }
         return;
     }
-    if (gd_span_is(word, "if") || gd_span_is(word, "ifdef") || gd_span_is(word, "ifndef") ||
-        gd_span_is(word, "elif")) {
+    bool opens = gd_span_is(word, "if") || gd_span_is(word, "ifdef") || gd_span_is(word, "ifndef");
+    if (opens || gd_span_is(word, "elif")) {
         gd_unit_platform(unit, rest, line, out);
     }
 }
@@ -351,8 +361,10 @@ static void gd_unit_placeholder(const GdUnit *unit, GdSpan raw, int line, GdVec 
 
 /** True when a line holds a capital letter that starts an unfinished work marker. */
 static bool gd_may_mark(GdSpan raw) {
-    return memchr(raw.ptr, 'T', raw.len) != nullptr || memchr(raw.ptr, 'F', raw.len) != nullptr ||
-           memchr(raw.ptr, 'X', raw.len) != nullptr || memchr(raw.ptr, 'H', raw.len) != nullptr;
+    bool marked = memchr(raw.ptr, 'T', raw.len) != nullptr ||
+                  memchr(raw.ptr, 'F', raw.len) != nullptr ||
+                  memchr(raw.ptr, 'X', raw.len) != nullptr;
+    return marked || memchr(raw.ptr, 'H', raw.len) != nullptr;
 }
 
 /** Walks the lines of a file, giving each check the code view and the raw view of one line. */

@@ -54,7 +54,8 @@ static int soft_make(void *device, MoTechGpuSurface *surface, [[maybe_unused]] b
         surface->depth =
             surface->with_depth ? (float *)calloc((size_t)count, sizeof(float)) : nullptr;
     }
-    if (!surface->color || (surface->with_depth && !surface->depth)) {
+    bool lost_depth = surface->with_depth && !surface->depth;
+    if (!surface->color || lost_depth) {
         soft_drop(soft, surface);
         return motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the pixels");
     }

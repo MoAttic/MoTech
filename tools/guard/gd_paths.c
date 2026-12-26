@@ -92,8 +92,9 @@ static bool gd_has_ext(const char *path, const char *const *exts, size_t count) 
 
 bool gd_is_source_ext(const char *path, bool cpp) {
     bool is_c = gd_has_ext(path, GD_C_EXTS, sizeof GD_C_EXTS / sizeof GD_C_EXTS[0]);
-    return is_c ||
-           (cpp && gd_has_ext(path, GD_CPP_EXTS, sizeof GD_CPP_EXTS / sizeof GD_CPP_EXTS[0]));
+    bool is_cpp =
+        !is_c && cpp && gd_has_ext(path, GD_CPP_EXTS, sizeof GD_CPP_EXTS / sizeof GD_CPP_EXTS[0]);
+    return is_c || is_cpp;
 }
 
 bool gd_is_header(const char *path) {
@@ -190,8 +191,12 @@ void gd_relpath(const char *from_dir, const char *target, char *out, size_t cap)
     size_t nfrom = gd_segments(from_dir, from, GD_SEGMENT_CAP);
     size_t nto = gd_segments(target, to, GD_SEGMENT_CAP);
     size_t common = 0;
-    while (common < nfrom && common + 1 < nto && from[common].len == to[common].len &&
-           memcmp(from[common].ptr, to[common].ptr, from[common].len) == 0) {
+    while (common < nfrom && common + 1 < nto) {
+        bool same = from[common].len == to[common].len &&
+                    memcmp(from[common].ptr, to[common].ptr, from[common].len) == 0;
+        if (!same) {
+            break;
+        }
         common++;
     }
     GdBuf buf = {.data = nullptr, .len = 0, .cap = 0};

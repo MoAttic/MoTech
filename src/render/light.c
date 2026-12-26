@@ -13,9 +13,11 @@ MoTechAttenuation motech_attenuation_inverse_square(float range) {
 
 /** True when the falloff is finite, not negative and not zero in every term. */
 static bool attenuation_valid(const MoTechAttenuation *a) {
-    return isfinite(a->constant) && isfinite(a->linear) && isfinite(a->quadratic) &&
-           isfinite(a->range) && a->constant >= 0.0f && a->linear >= 0.0f && a->quadratic >= 0.0f &&
-           a->range >= 0.0f && (a->constant + a->linear + a->quadratic) > 0.0f;
+    bool finite = isfinite(a->constant) && isfinite(a->linear) && isfinite(a->quadratic);
+    bool signs = a->constant >= 0.0f && a->linear >= 0.0f && a->quadratic >= 0.0f;
+    bool ranged = isfinite(a->range) && a->range >= 0.0f;
+    bool usable = finite && signs && ranged;
+    return usable && (a->constant + a->linear + a->quadratic) > 0.0f;
 }
 
 /** The up axis of a rectangle light, perpendicular to both the normal and its right axis. */
@@ -31,25 +33,28 @@ static bool light_values_valid(const MoTechLight *l) {
     if (!l || (int)l->type < MOTECH_LIGHT_DIRECTIONAL || (int)l->type > MOTECH_LIGHT_AREA) {
         return false;
     }
-    return nonneg3(l->color) && isfinite(l->intensity) && l->intensity >= 0.0f &&
-           finite3(l->position) && finite3(l->direction) && finite3(l->right) &&
-           finite3(motech_vec3_scale(l->color, l->intensity)) && isfinite(l->source_radius) &&
-           l->source_radius >= 0.0f;
+    bool colored = nonneg3(l->color) && isfinite(l->intensity) && l->intensity >= 0.0f;
+    bool placed = finite3(l->position) && finite3(l->direction) && finite3(l->right);
+    bool sized = isfinite(l->source_radius) && l->source_radius >= 0.0f;
+    bool scaled = colored && placed && finite3(motech_vec3_scale(l->color, l->intensity));
+    return scaled && sized;
 }
 
 /** True when the cone or the rectangle around a unit axis has a usable shape. */
 static bool light_shape_valid(const MoTechLight *l, MoTechVec3 axis) {
     if (l->type == MOTECH_LIGHT_SPOT) {
-        return isfinite(l->inner_cone) && isfinite(l->outer_cone) && l->inner_cone >= 0.0f &&
-               l->inner_cone <= l->outer_cone && l->outer_cone <= PI_F * 0.5f;
+        bool finite = isfinite(l->inner_cone) && isfinite(l->outer_cone);
+        bool nested = l->inner_cone >= 0.0f && l->inner_cone <= l->outer_cone;
+        return finite && nested && l->outer_cone <= PI_F * 0.5f;
     }
     MoTechVec3 r;
     (void)area_up(l, axis, &r);
     /* along the normal, what is left of `right` is rounding noise that still normalizes */
     MoTechVec3 across = motech_vec3_cross(axis, motech_vec3_normalize(l->right));
-    return !(l->source_radius > 0.0f) && isfinite(l->half_width) && isfinite(l->half_height) &&
-           l->half_width >= 0.0f && l->half_height >= 0.0f &&
-           motech_vec3_length(across) > MIN_AXIS_SINE && motech_vec3_length(r) > 0.5f;
+    bool finite = isfinite(l->half_width) && isfinite(l->half_height);
+    bool signs = l->half_width >= 0.0f && l->half_height >= 0.0f;
+    bool flat = !(l->source_radius > 0.0f) && finite && signs;
+    return flat && motech_vec3_length(across) > MIN_AXIS_SINE && motech_vec3_length(r) > 0.5f;
 }
 
 bool motech_light_valid(const MoTechLight *l) {

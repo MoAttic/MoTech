@@ -235,7 +235,8 @@ static void gd_walk_bracket(GdWalk *walk, size_t at) {
 static size_t gd_walk_byte(GdWalk *walk, size_t at) {
     char ch = walk->code.ptr[at];
     bool doubled = at + 1 < walk->code.len && walk->code.ptr[at + 1] == ch;
-    if (doubled && (ch == '&' || ch == '|')) {
+    bool logical = ch == '&' || ch == '|';
+    if (doubled && logical) {
         gd_count_operator(walk, at);
         return at + GD_OPERATOR_LEN;
     }
@@ -278,7 +279,8 @@ static void gd_walk_directives(GdWalk *walk, char *text) {
     while (gd_next_line(text, walk->code.len, &pos, &line)) {
         size_t at = (size_t)(line.ptr - text);
         GdSpan body = gd_span_trim(line);
-        if (!open && (body.len == 0 || body.ptr[0] != '#')) {
+        bool plain = body.len == 0 || body.ptr[0] != '#';
+        if (!open && plain) {
             continue;
         }
         begin = open ? begin : at;

@@ -37,7 +37,8 @@ static inline bool finite3(MoTechVec3 v) {
 
 /** True when every component of the vector is finite and 0 or more. */
 static inline bool nonneg3(MoTechVec3 v) {
-    return finite3(v) && v.x >= 0.0f && v.y >= 0.0f && v.z >= 0.0f;
+    bool signs = v.x >= 0.0f && v.y >= 0.0f && v.z >= 0.0f;
+    return finite3(v) && signs;
 }
 
 /** Holds radiance in the float range, so that no blend subtracts infinity. A lost one gives 0. */

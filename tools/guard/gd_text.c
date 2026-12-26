@@ -4,12 +4,21 @@
 #include <string.h>
 
 bool gd_is_word(char ch) {
-    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-           ch == '_';
+    bool lower = ch >= 'a' && ch <= 'z';
+    bool upper = ch >= 'A' && ch <= 'Z';
+    bool digit = ch >= '0' && ch <= '9';
+    bool letter = lower || upper;
+    return letter || digit || ch == '_';
 }
 
 bool gd_is_space(char ch) {
-    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
+    bool blank = gd_is_blank(ch);
+    bool newline = ch == '\n' || ch == '\r';
+    return blank || newline;
+}
+
+bool gd_is_blank(char ch) {
+    return ch == ' ' || ch == '\t';
 }
 
 bool gd_is_digit(char ch) {
@@ -86,7 +95,7 @@ size_t gd_find_call(GdSpan span, const char *name) {
             break;
         }
         size_t next = from + at + wlen;
-        while (next < span.len && (span.ptr[next] == ' ' || span.ptr[next] == '\t')) {
+        while (next < span.len && gd_is_blank(span.ptr[next])) {
             next++;
         }
         if (next < span.len && span.ptr[next] == '(') {
@@ -202,8 +211,8 @@ static bool gd_has_char_prefix(const char *text, size_t i) {
         start--;
     }
     GdSpan word = {.ptr = text + start, .len = i - start};
-    return gd_span_is(word, "L") || gd_span_is(word, "u") || gd_span_is(word, "U") ||
-           gd_span_is(word, "u8");
+    bool prefix = gd_span_is(word, "L") || gd_span_is(word, "u") || gd_span_is(word, "U");
+    return prefix || gd_span_is(word, "u8");
 }
 
 /** Tells whether a quote character at index i opens a literal and not a digit separator. */
@@ -211,7 +220,10 @@ static bool gd_opens_literal(const char *text, size_t i) {
     if (text[i] == '"') {
         return true;
     }
-    return text[i] == '\'' && (i == 0 || !gd_is_word(text[i - 1]) || gd_has_char_prefix(text, i));
+    if (text[i] != '\'') {
+        return false;
+    }
+    return i == 0 || !gd_is_word(text[i - 1]) || gd_has_char_prefix(text, i);
 }
 
 /** Offset of the byte that follows the three bytes of an opening docblock mark. */
@@ -237,8 +249,8 @@ static bool gd_comment_at(const char *text, size_t len, size_t i, GdComment *out
         end++;
     }
     end = end + 1 < len ? end + 2 : len;
-    bool doc = i + 2 < len && text[i + 2] == '*' &&
-               !(i + GD_EMPTY_BLOCK < len && text[i + GD_EMPTY_BLOCK] == '/');
+    bool empty = i + GD_EMPTY_BLOCK < len && text[i + GD_EMPTY_BLOCK] == '/';
+    bool doc = i + 2 < len && text[i + 2] == '*' && !empty;
     *out = (GdComment){.begin = i, .end = end, .block = true, .doc = doc};
     return true;
 }
@@ -307,7 +319,8 @@ void gd_blank_preprocessor(char *code, size_t len) {
     bool continued = false;
     while (gd_next_line(code, len, &pos, &line)) {
         GdSpan head = gd_span_trim(line);
-        bool directive = continued || (head.len > 0 && head.ptr[0] == '#');
+        bool hashed = head.len > 0 && head.ptr[0] == '#';
+        bool directive = continued || hashed;
         continued = directive && gd_line_continues(line);
         if (directive) {
             memset(code + (line.ptr - code), ' ', line.len);
@@ -324,8 +337,11 @@ static int gd_depth_step(char ch, char open, char close) {
 static size_t gd_template_open(const char *code, size_t len, size_t pos) {
     static const char keyword[] = "template";
     size_t at = pos + sizeof keyword - 1;
-    if (at > len || (pos > 0 && gd_is_word(code[pos - 1])) ||
-        memcmp(code + pos, keyword, sizeof keyword - 1) != 0) {
+    bool glued = pos > 0 && gd_is_word(code[pos - 1]);
+    if (at > len || glued) {
+        return len;
+    }
+    if (memcmp(code + pos, keyword, sizeof keyword - 1) != 0) {
         return len;
     }
     while (at < len && gd_is_space(code[at])) {
@@ -377,7 +393,8 @@ bool gd_next_string(const char *text, size_t len, size_t *pos, GdSpan *literal) 
 /** True when a sign at index i continues an exponent such as 1e-5 inside a number token. */
 static bool gd_exponent_sign(GdSpan code, size_t start, size_t i) {
     char ch = code.ptr[i];
-    if ((ch != '+' && ch != '-') || i <= start) {
+    bool sign = ch == '+' || ch == '-';
+    if (!sign || i <= start) {
         return false;
     }
     return strchr("eEpP", code.ptr[i - 1]) != nullptr;
@@ -385,8 +402,14 @@ static bool gd_exponent_sign(GdSpan code, size_t start, size_t i) {
 
 /** True when the quote at index i separates two digits of one number. */
 static bool gd_is_separator(const char *text, size_t len, size_t i) {
-    return text[i] == '\'' && i > 0 && gd_is_word(text[i - 1]) && i + 1 < len &&
-           gd_is_word(text[i + 1]);
+    bool after_digit = text[i] == '\'' && i > 0 && gd_is_word(text[i - 1]);
+    return after_digit && i + 1 < len && gd_is_word(text[i + 1]);
+}
+
+/** True when the byte at index i still belongs to the number token that starts at start. */
+static bool gd_in_number(GdSpan code, size_t start, size_t i) {
+    bool plain = gd_is_word(code.ptr[i]) || code.ptr[i] == '.';
+    return plain || gd_exponent_sign(code, start, i) || gd_is_separator(code.ptr, code.len, i);
 }
 
 size_t gd_drop_separators(char *code, size_t len) {
@@ -402,14 +425,15 @@ size_t gd_drop_separators(char *code, size_t len) {
 
 bool gd_next_number(GdSpan code, size_t *pos, GdSpan *token) {
     for (size_t i = *pos; i < code.len; i++) {
-        bool boundary = i == 0 || (!gd_is_word(code.ptr[i - 1]) && code.ptr[i - 1] != '.');
+        bool boundary = i == 0;
+        if (!boundary) {
+            boundary = !gd_is_word(code.ptr[i - 1]) && code.ptr[i - 1] != '.';
+        }
         if (!gd_is_digit(code.ptr[i]) || !boundary) {
             continue;
         }
         size_t end = i;
-        while (end < code.len &&
-               (gd_is_word(code.ptr[end]) || code.ptr[end] == '.' ||
-                gd_exponent_sign(code, i, end) || gd_is_separator(code.ptr, code.len, end))) {
+        while (end < code.len && gd_in_number(code, i, end)) {
             end++;
         }
         token->ptr = code.ptr + i;

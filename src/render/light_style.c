@@ -91,22 +91,31 @@ static bool within(float v, float low, float high) {
 }
 
 bool motech_light_style_valid(const MoTechLightStyle *style) {
-    return style && nonneg3(style->suns) && nonneg3(style->lamps) && nonneg3(style->sky) &&
-           nonneg3(style->bounce) && within(style->floor, FLOOR_MIN, FLOOR_MAX) &&
-           within(style->saturation, 0.0f, SATURATION_MAX);
+    if (!style) {
+        return false;
+    }
+    bool direct = nonneg3(style->suns) && nonneg3(style->lamps);
+    bool indirect = nonneg3(style->sky) && nonneg3(style->bounce);
+    bool floored = direct && indirect && within(style->floor, FLOOR_MIN, FLOOR_MAX);
+    return floored && within(style->saturation, 0.0f, SATURATION_MAX);
 }
 
 /** True for a rim that is black or has a direction. */
 static bool rim_valid(const MoTechLevelLight *level) {
     bool black = !(motech_vec3_largest(level->rim) > 0.0f);
-    return nonneg3(level->rim) && finite3(level->rim_direction) &&
-           (black || motech_vec3_length(motech_vec3_normalize(level->rim_direction)) > 0.5f);
+    bool aimed = black || motech_vec3_length(motech_vec3_normalize(level->rim_direction)) > 0.5f;
+    return nonneg3(level->rim) && finite3(level->rim_direction) && aimed;
 }
 
 bool motech_level_light_valid(const MoTechLevelLight *level) {
-    return level && nonneg3(level->sky) && nonneg3(level->ground) && nonneg3(level->shadow_tint) &&
-           rim_valid(level) && isfinite(level->exposure) && level->exposure > 0.0f &&
-           within(level->ceiling, CEILING_MIN, 1.0f) && motech_light_style_valid(&level->style);
+    if (!level) {
+        return false;
+    }
+    bool colored = nonneg3(level->sky) && nonneg3(level->ground) && nonneg3(level->shadow_tint);
+    bool exposed = isfinite(level->exposure) && level->exposure > 0.0f;
+    bool lit = colored && rim_valid(level) && exposed;
+    bool capped = lit && within(level->ceiling, CEILING_MIN, 1.0f);
+    return capped && motech_light_style_valid(&level->style);
 }
 
 /** The weight that a style gives to a part of the light. */

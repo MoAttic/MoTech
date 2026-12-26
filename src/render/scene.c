@@ -133,14 +133,16 @@ static size_t mesh_triangles(const MoTechSceneMesh *mesh) {
 static bool vertex_valid(const MoTechSceneVertex *v) {
     MoTechVec3 rgb = {v->color[0], v->color[1], v->color[2]};
     float alpha = v->color[ALPHA];
-    return finite3(v->position) && finite3(v->normal) && isfinite(v->u) && isfinite(v->v) &&
-           nonneg3(rgb) && alpha >= 0.0f && alpha <= 1.0f;
+    bool shaped = finite3(v->position) && finite3(v->normal);
+    bool mapped = isfinite(v->u) && isfinite(v->v);
+    bool tinted = nonneg3(rgb) && alpha >= 0.0f && alpha <= 1.0f;
+    return shaped && mapped && tinted;
 }
 
 /** True when the material, the indices and every vertex of a mesh can be drawn. */
 static bool mesh_valid(const MoTechSceneMesh *mesh) {
-    if (!mesh || (mesh->vertex_count > 0 && !mesh->vertices) ||
-        !motech_material_valid(&mesh->material)) {
+    bool lost = mesh && mesh->vertex_count > 0 && !mesh->vertices;
+    if (!mesh || lost || !motech_material_valid(&mesh->material)) {
         return false;
     }
     uint32_t count = mesh->indices ? mesh->index_count : mesh->vertex_count;
@@ -173,7 +175,8 @@ static int ss_set_geometry(void *self, const MoTechSceneGeometry *geo) {
         s->bake = (MoTechSceneBake){nullptr, 0};
         return MOTECH_OK;
     }
-    if (geo->mesh_count > MAX_MESHES || (geo->mesh_count > 0 && !geo->meshes)) {
+    bool lost = geo->mesh_count > 0 && !geo->meshes;
+    if (geo->mesh_count > MAX_MESHES || lost) {
         return MOTECH_ERR_INVALID;
     }
     size_t total = 0;
@@ -194,7 +197,10 @@ static int ss_set_geometry(void *self, const MoTechSceneGeometry *geo) {
 /** Takes the baked light of the geometry that is set, or drops it. */
 static int ss_set_baked_light(void *self, const MoTechSceneBake *bake) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || s->in_scene || (bake && !motech_lighting_bake_valid(bake, &s->geometry))) {
+    if (!s || s->in_scene) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (bake && !motech_lighting_bake_valid(bake, &s->geometry)) {
         return MOTECH_ERR_INVALID;
     }
     s->bake = bake ? *bake : (MoTechSceneBake){nullptr, 0};
@@ -204,7 +210,8 @@ static int ss_set_baked_light(void *self, const MoTechSceneBake *bake) {
 /** Takes the level light of the frames that follow, or drops it. */
 static int ss_set_level_light(void *self, const MoTechLevelLight *level) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || s->in_scene || (level && !motech_level_light_valid(level))) {
+    bool refused = level && !motech_level_light_valid(level);
+    if (!s || s->in_scene || refused) {
         return MOTECH_ERR_INVALID;
     }
     s->have_level = level != nullptr;
@@ -225,8 +232,10 @@ static int ss_set_lighting(void *self, uint32_t toggles) {
 /** Opens a frame of the size and grows the buffers to it. */
 static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || s->in_scene || width == 0 || height == 0 || width > MAX_DIMENSION ||
-        height > MAX_DIMENSION) {
+    bool empty = width == 0 || height == 0;
+    bool huge = width > MAX_DIMENSION || height > MAX_DIMENSION;
+    bool missized = empty || huge;
+    if (!s || s->in_scene || missized) {
         return MOTECH_ERR_INVALID;
     }
     uint64_t wanted = (uint64_t)width * height;
@@ -264,10 +273,12 @@ static int ss_begin_scene(void *self, uint32_t width, uint32_t height) {
 
 /** True when the camera is finite and its field of view and planes are in order. */
 static bool camera_values_valid(const MoTechSceneCamera *cam) {
-    return finite3(cam->position) && finite3(cam->forward) && finite3(cam->up) &&
-           isfinite(cam->fov_y) && cam->fov_y > 0.0f && cam->fov_y < PI_F &&
-           isfinite(cam->near_plane) && cam->near_plane > 0.0f && isfinite(cam->far_plane) &&
-           cam->far_plane > cam->near_plane;
+    bool placed = finite3(cam->position) && finite3(cam->forward) && finite3(cam->up);
+    bool lensed = isfinite(cam->fov_y) && cam->fov_y > 0.0f && cam->fov_y < PI_F;
+    bool near_set = isfinite(cam->near_plane) && cam->near_plane > 0.0f;
+    bool far_set = isfinite(cam->far_plane) && cam->far_plane > cam->near_plane;
+    bool planes = near_set && far_set;
+    return placed && lensed && planes;
 }
 
 /** True when the forward and up directions span a view. */
@@ -278,10 +289,16 @@ static bool camera_basis_valid(const MoTechSceneCamera *cam) {
     return motech_vec3_length(f) > 0.5f && motech_vec3_length(r) > 0.5f && up_sine > MIN_AXIS_SINE;
 }
 
+/** True for a scene that exists and has a frame open. */
+static bool frame_open(const MoTechSoftScene *s) {
+    return s && s->in_scene;
+}
+
 /** Sets the camera of the open frame. */
 static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || !s->in_scene || !cam || !camera_values_valid(cam) || !camera_basis_valid(cam)) {
+    bool usable = cam && camera_values_valid(cam) && camera_basis_valid(cam);
+    if (!frame_open(s) || !usable) {
         return MOTECH_ERR_INVALID;
     }
     s->camera = *cam;
@@ -292,7 +309,8 @@ static int ss_set_camera(void *self, const MoTechSceneCamera *cam) {
 /** Sets the ambient light and the background of the open frame. */
 static int ss_set_environment(void *self, const MoTechSceneEnvironment *env) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || !s->in_scene || !env || !nonneg3(env->ambient) || !nonneg3(env->background)) {
+    bool usable = env && nonneg3(env->ambient) && nonneg3(env->background);
+    if (!frame_open(s) || !usable) {
         return MOTECH_ERR_INVALID;
     }
     s->environment = *env;
@@ -303,7 +321,7 @@ static int ss_set_environment(void *self, const MoTechSceneEnvironment *env) {
 /** Adds a light to the open frame. */
 static int ss_submit_light(void *self, const MoTechLight *light) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || !s->in_scene || !motech_light_valid(light)) {
+    if (!frame_open(s) || !motech_light_valid(light)) {
         return MOTECH_ERR_INVALID;
     }
     if (s->light_count >= MOTECH_SCENE_MAX_LIGHTS) {
@@ -316,8 +334,10 @@ static int ss_submit_light(void *self, const MoTechLight *light) {
 /** Adds a mesh with its transform to the open frame. */
 static int ss_submit_instance(void *self, const MoTechSceneInstance *inst) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || !s->in_scene || !inst || !mesh_valid(inst->mesh) ||
-        (inst->material_override && !motech_material_valid(inst->material_override))) {
+    if (!frame_open(s) || !inst || !mesh_valid(inst->mesh)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (inst->material_override && !motech_material_valid(inst->material_override)) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < MAT4_CELLS; i++) {
@@ -591,8 +611,8 @@ static MoTechVec3 light_point(const MoTechSoftScene *s, size_t tri_count, const 
         return motech_vec3(0.0f, 0.0f, 0.0f);
     }
     MoTechLightSample sample = lit->sun;
-    if ((!sun && !motech_light_sample(light, at->position, &sample)) ||
-        !(motech_vec3_dot(at->normal, sample.to_light) > 0.0f) ||
+    bool missed = !sun && !motech_light_sample(light, at->position, &sample);
+    if (missed || !(motech_vec3_dot(at->normal, sample.to_light) > 0.0f) ||
         !(motech_vec3_dot(at->bumped, sample.to_light) > 0.0f)) {
         return motech_vec3(0.0f, 0.0f, 0.0f);
     }
@@ -897,7 +917,7 @@ static uint8_t encode(float linear) {
 /** Draws the frame, the opaque triangles first and the blended ones after them. */
 static int ss_end_scene(void *self) {
     MoTechSoftScene *s = (MoTechSoftScene *)self;
-    if (!s || !s->in_scene || !s->have_camera || !s->have_environment) {
+    if (!frame_open(s) || !s->have_camera || !s->have_environment) {
         return MOTECH_ERR_INVALID;
     }
     size_t tri_count = 0;
@@ -962,9 +982,15 @@ static int ss_readback(void *self, uint8_t *out, size_t capacity, uint32_t *widt
 }
 
 bool motech_scene_api_complete(const MoTechSceneApi *a) {
-    return a && a->set_geometry && a->set_baked_light && a->set_level_light && a->set_lighting &&
-           a->begin_scene && a->set_camera && a->set_environment && a->submit_light &&
-           a->submit_instance && a->end_scene && a->readback_rgba;
+    if (!a) {
+        return false;
+    }
+    bool loaded = a->set_geometry && a->set_baked_light && a->set_level_light;
+    bool framed = a->set_lighting && a->begin_scene && a->end_scene;
+    bool viewed = a->set_camera && a->set_environment && a->readback_rgba;
+    bool submitted = a->submit_light && a->submit_instance;
+    bool set_up = loaded && framed && viewed;
+    return set_up && submitted;
 }
 
 MoTechSoftScene *motech_soft_scene_create(void) {
@@ -1006,7 +1032,8 @@ const MoTechSceneApi *motech_soft_scene_api(const MoTechSoftScene *s) {
 }
 
 int motech_soft_scene_present(const MoTechSoftScene *s, const MoTechRendererApi *renderer) {
-    if (!s || !s->have_frame || s->in_scene || !motech_renderer_api_complete(renderer)) {
+    bool ready = s && s->have_frame && !s->in_scene;
+    if (!ready || !motech_renderer_api_complete(renderer)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechImage image = {s->width, s->height, s->pixels};
