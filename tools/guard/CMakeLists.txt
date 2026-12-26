@@ -12,13 +12,14 @@ target_link_libraries(motech_guard_lib PUBLIC motech_flags)
 add_executable(motech_guard gd_main.c)
 target_link_libraries(motech_guard PRIVATE motech_guard_lib)
 
-# Every guard unit test has the same 100 ms budget as the engine tests, enforced by check.h and CTest.
+# Every guard unit test has the same 100 ms CPU budget as the engine tests, enforced by check.h and
+# ci/unit-duration-gate.sh.
 function(motech_guard_test name)
   add_executable(${name} tests/${name}.c)
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
   target_link_libraries(${name} PRIVATE motech_guard_lib motech_test_host)
   add_test(NAME ${name} COMMAND ${name})
-  set_tests_properties(${name} PROPERTIES TIMEOUT 0.1 LABELS unit)
+  set_tests_properties(${name} PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
 endfunction()
 
 if(MOTECH_BUILD_TESTS)
@@ -38,13 +39,13 @@ if(MOTECH_BUILD_TESTS)
       add_test(NAME test_guard_main_${case}
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_main.sh
           $<TARGET_FILE:motech_guard> ${case})
-      set_tests_properties(test_guard_main_${case} PROPERTIES TIMEOUT 0.1 LABELS unit)
+      set_tests_properties(test_guard_main_${case} PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
     endforeach()
     foreach(case all one baseline several group unknown missing)
       add_test(NAME test_guard_select_${case}
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_select.sh
           $<TARGET_FILE:motech_guard> ${case})
-      set_tests_properties(test_guard_select_${case} PROPERTIES TIMEOUT 0.1 LABELS unit)
+      set_tests_properties(test_guard_select_${case} PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
     endforeach()
     # Each case drives Git, the tidy script and the guard, so it is a proof and no unit test.
     foreach(case full fast changed broken launcher)
@@ -57,7 +58,7 @@ if(MOTECH_BUILD_TESTS)
       add_test(NAME test_guard_rules_${tree}
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_rules.sh
           $<TARGET_FILE:motech_guard> ${tree})
-      set_tests_properties(test_guard_rules_${tree} PROPERTIES TIMEOUT 0.1 LABELS unit)
+      set_tests_properties(test_guard_rules_${tree} PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
     endforeach()
   endif()
 endif()

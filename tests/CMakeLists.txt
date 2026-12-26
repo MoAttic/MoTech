@@ -1,20 +1,12 @@
 # Every unit test has a hard budget of 100 ms CPU time, enforced inside the test by
-# check.h (test_begin sets a CPU limit, test_finish checks it). CTest stops a test after
-# 100 ms of wall time. Tests use in memory seams and never touch the disk, except
-# test_fs, which needs a real disk to prove that symbolic links never escape a folder.
-# Windows may take longer than that to start a process at all, so its wall time is wider and the
-# CPU budget stays the same. WebAssembly tests run under node, which also takes that long to start.
+# check.h (test_begin sets a CPU limit, test_finish checks it) and for the whole program by
+# ci/unit-duration-gate.sh. CTest ends a test that hangs. Tests use in memory seams and never
+# touch the disk, except test_fs, which needs a real disk to prove that symbolic links never
+# escape a folder.
 if(WIN32)
   set(MOTECH_TEST_HOST host_win32.c)
-  set(MOTECH_TEST_WALL_SECONDS 5)
-elseif(EMSCRIPTEN)
-  set(MOTECH_TEST_HOST host_posix.c)
-  set(MOTECH_TEST_WALL_SECONDS 5)
-  # The stack and memory of a native program, and an exit code and flushed output for CTest.
-  add_link_options(-sSTACK_SIZE=8MB -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1)
 else()
   set(MOTECH_TEST_HOST host_posix.c)
-  set(MOTECH_TEST_WALL_SECONDS 0.1)
 endif()
 
 # The CPU limit, the scratch folder and the links of the tests, on the system of this build.
@@ -28,7 +20,7 @@ function(motech_test name)
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${name} PRIVATE motech_flags motech_test_host ${MOTECH_TEST_LIBS})
   add_test(NAME ${name} COMMAND ${name})
-  set_tests_properties(${name} PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+  set_tests_properties(${name} PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
 endfunction()
 
 # A test that is too long for one budget. Each part is a test of its own, named by the argument. The
@@ -41,13 +33,24 @@ function(motech_test_parts name)
   list(LENGTH TEST_PARTS count)
   foreach(part IN LISTS TEST_PARTS)
     add_test(NAME ${name}_${part} COMMAND ${name} ${part} ${count})
-    set_tests_properties(${name}_${part} PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+    set_tests_properties(${name}_${part} PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
   endforeach()
 endfunction()
 
 # The helper of the plugins that fetch a library. It runs git, so it is no unit test.
 add_test(NAME test_shared_source COMMAND "${CMAKE_COMMAND}" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/shared-source"
          -P "${CMAKE_CURRENT_SOURCE_DIR}/test_shared_source.cmake")
+
+# The processor time gate, against a faked ctest and a faked measurement.
+if(UNIX AND NOT ANDROID AND NOT EMSCRIPTEN)
+  foreach(case within over retry wall broken no_result empty excepted_slow excepted_fast
+               excepted_unknown excepted_twice)
+    add_test(NAME test_unit_duration_gate_${case}
+             COMMAND sh ${PROJECT_SOURCE_DIR}/ci/test_unit_duration_gate.sh ${case})
+    set_tests_properties(test_unit_duration_gate_${case}
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
+  endforeach()
+endif()
 
 # A test of private seams also sees the source folder.
 function(motech_seam_test name)
@@ -269,7 +272,7 @@ foreach(unit param mock)
   target_include_directories(${unit}_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${unit}_test PRIVATE motech_flags motech_test_host motech_testing)
   add_test(NAME ${unit}_test COMMAND ${unit}_test)
-  set_tests_properties(${unit}_test PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+  set_tests_properties(${unit}_test PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
 endforeach()
 
 # One test per leaf module, registered when its test file exists next to its module. A leaf test
@@ -324,7 +327,7 @@ if(TARGET motech_conformance)
   foreach(broken net gpu impulse move render scene animation)
     add_test(NAME test_conformance_broken_${broken} COMMAND test_conformance ${broken})
     set_tests_properties(test_conformance_broken_${broken}
-                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
   endforeach()
 
   # The lighting toggles of the scene renderer. Each weird surface is a test of its own, so that
@@ -340,7 +343,7 @@ if(TARGET motech_conformance)
     add_test(NAME test_conformance_lighting_${surface}
              COMMAND test_conformance_lighting_sizes ${surface})
     set_tests_properties(test_conformance_lighting_${surface}
-                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
   endforeach()
   set(MOTECH_TEST_LIBS motech)
 
@@ -355,12 +358,12 @@ if(TARGET motech_conformance)
   foreach(hz 60 144 240 500 1000 2000)
     add_test(NAME test_unlocked_${hz}hz COMMAND test_unlocked_rates ${hz})
     set_tests_properties(test_unlocked_${hz}hz
-                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
   endforeach()
   foreach(part clamp frame scene gpu)
     add_test(NAME test_huge_sizes_${part} COMMAND test_huge_sizes ${part})
     set_tests_properties(test_huge_sizes_${part}
-                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
   endforeach()
 
   # The full determinism proof runs some thousand ticks in six passes, so it is no unit test and has

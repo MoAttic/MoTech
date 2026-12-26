@@ -27,6 +27,9 @@ endif()
 option(MOTECH_BUILD_TESTS "Build the tests" ON)
 option(MOTECH_PROFILE "Compile the profiler seam in, for debug and profile builds" OFF)
 set(MOTECH_SANITIZE_FLAGS "" CACHE STRING "Sanitizer flags of every target, set by the sanitize preset")
+# Where CTest ends a unit test that hangs. It is no time budget: ci/unit-duration-gate.sh judges
+# the processor time.
+set(MOTECH_TEST_HANG_SECONDS 10)
 
 # The flags of the lint profile, shared by every target.
 include(cmake/MoTechSafety.cmake)

@@ -1,13 +1,11 @@
 #!/bin/sh
 # The build and the lint of a checkout: every library, tool and test with GCC 14 and warnings as
-# errors, then the guard over the whole tree and the generated docs. Last it builds the tree again
+# errors, then the guard over the whole tree, the generated docs and the 100 ms CPU time gate of
+# every unit test, which runs each one alone. Last it builds the tree again
 # under AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer and runs every test there.
 # That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime it
 # says that no sanitizer ran. It writes to build/ alone and needs CMake, Ninja for the sanitizers
 # and gcc-14. JOBS sets how many compilers and tests run at once.
-#
-# Each unit test has a time limit that a busy machine and the sanitizers break, so the sanitizer pass
-# gives a unit test 10 seconds. The 100 ms budget is judged by the CI workflow.
 #
 #   sh ci/build
 
@@ -38,6 +36,8 @@ if [ -n "$changed" ]; then
   exit 1
 fi
 
+sh ci/unit-duration-gate.sh build/ci
+
 printf 'int main(void) { return 0; }\n' > build/probe.c
 if sanitizes clang-23; then
   compiler=clang-23
@@ -51,6 +51,5 @@ fi
 echo "ci/build: sanitizing with $compiler"
 CC=$compiler cmake --preset sanitize -B build/sanitize
 cmake --build build/sanitize -j "${JOBS:-2}"
-find build/sanitize -name CTestTestfile.cmake -exec sed -i 's/TIMEOUT "0\.1"/TIMEOUT "10"/g' {} +
 ctest --test-dir build/sanitize -j "${JOBS:-2}" --output-on-failure --no-tests=error
 echo "ci/build: ASan UBSan LSan passed with $compiler"

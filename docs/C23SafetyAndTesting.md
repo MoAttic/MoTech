@@ -45,7 +45,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 ## Test Contract
 
 - Every module MUST have a unit test in `tests/`. The guard has its own unit tests in `tools/guard/tests/`.
-- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. CTest stops a unit test after `0.1` seconds, and after `5` on Windows and under node, where the CPU budget is the same. The proofs that start other programs or run whole matches (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
+- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and stay within 100 ms of CPU time. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. `sh ci/unit-duration-gate.sh <build dir> [exceptions file]` runs each unit test alone and fails one whose whole program takes over 100 ms of CPU time in three runs. Wall time is only a hint, and CTest ends a unit test that hangs after `10` seconds. A repository that fetches MoTech runs the same script. Its exceptions file names pre-existing slow tests, one a line, and only shrinks: a name that is no longer a test or no longer slow fails the gate. The proofs that start other programs or run whole matches (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
 - `tests/fake_game.h` holds a fake GameMod on `tests/ref_physics.c`. `tests/test_e2e.c` plays it, `tests/test_e2e_conformance.c` runs `motech_conformance_run_all` on it and `tests/test_e2e_rates.c` runs it at odd rates.
 - `tests/test_host.h` holds the CPU limit, the scratch folder and the links of the tests. CMake builds `host_posix.c` or `host_win32.c` for it.
 - The CTest entry `motech_guard` runs the real guard binary against `tools/motech_guard.cfg`, beside the mocked unit tests.
@@ -59,5 +59,5 @@ cmake --build --preset sanitize
 ctest --preset sanitize
 ```
 
-`ci/build` builds with GCC 14, runs the guard and checks the generated docs. Then it runs the same sanitized build and every test in `build/sanitize`. That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime its last line says that no sanitizer ran. There a unit test has 10 seconds in place of 0.1, since a busy machine and the sanitizers both slow it. `JOBS` sets the width, 2 when unset.
+`ci/build` builds with GCC 14, runs the guard and checks the generated docs. Then it runs the CPU time gate over `build/ci` and the same sanitized build and every test in `build/sanitize`. That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime its last line says that no sanitizer ran. `JOBS` sets the width, 2 when unset.
 A game repository that fetches MoTech registers the guard on its own tracked config with `motech_enable_guardrails(CONFIG <file>)`.
