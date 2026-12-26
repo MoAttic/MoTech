@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../cursor/cursor.md) | [Up](../../Home.md) | [Next](gl_shader.md)
+[Prev](../decal/decal.md) | [Up](../../Home.md) | [Next](gl_shader.md)
 
 # gl_api
 

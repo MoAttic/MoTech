@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../core/weapon.md) | [Up](../../Home.md) | [Next](../gpu/gl_api.md)
+[Prev](../core/weapon.md) | [Up](../../Home.md) | [Next](../decal/decal.md)
 
 # cursor
 

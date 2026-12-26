@@ -70,6 +70,8 @@ See the [sidebar](_Sidebar) for every page.
   - [weapon](src/core/weapon.md): weapon, 7 functions, 10 types
 - cursor
   - [cursor](src/cursor/cursor.md): cursor, 6 functions, 5 types
+- decal
+  - [decal](src/decal/decal.md): decal, 4 functions, 3 types
 - gpu
   - [gl_api](src/gpu/gl_api.md): gpu
   - [gl_shader](src/gpu/gl_shader.md): gpu

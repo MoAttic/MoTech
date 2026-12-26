@@ -293,6 +293,12 @@ if(MOTECH_BUILD_WEAPON)
   list(APPEND MOTECH_MODULES motech_weapon)
 endif()
 
+# Marks projected onto level triangles, in equal bits everywhere.
+motech_leaf_module(decal DEPS motech_physics motech_render)
+if(TARGET motech_decal)
+  target_compile_options(motech_decal PRIVATE ${MOTECH_EXACT_FLOATS})
+endif()
+
 # Umbrella target: links every enabled module.
 add_library(motech INTERFACE)
 target_link_libraries(motech INTERFACE ${MOTECH_MODULES})

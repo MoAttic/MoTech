@@ -67,6 +67,8 @@
     * [weapon](src/core/weapon.md)
   * cursor
     * [cursor](src/cursor/cursor.md)
+  * decal
+    * [decal](src/decal/decal.md)
   * gpu
     * [gl_api](src/gpu/gl_api.md)
     * [gl_shader](src/gpu/gl_shader.md)
