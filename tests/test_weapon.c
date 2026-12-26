@@ -108,7 +108,7 @@ static int check_roster(const Bench *b, MoTechWeaponRefusal *refusal) {
 static bool refused(const Bench *b, int status, uint32_t fault, const char *id) {
     MoTechWeaponRefusal got = {0};
     return check_roster(b, &got) == status && got.fault == fault && got.pack == 1 &&
-           strcmp(got.id, id) == 0;
+           got.id != nullptr && id != nullptr && strcmp(got.id, id) == 0;
 }
 
 static void test_good_roster(void) {
