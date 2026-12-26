@@ -58,6 +58,14 @@ gcc-arm64 apt qemu-user
 # The file system test, the random tests, the proof and the soak on Windows. The block pins the archive by checksum.
 windows toolchain winlibs=14.2.0posix-12.0.0-ucrt-r3
 
+# Every library and test as WebAssembly under node. Emscripten brings its own compiler and node.
+wasm toolchain emsdk=7.0.5
+wasm apt cmake
+wasm apt ninja-build
+wasm apt python3 # emcc of the emsdk runs on it
+wasm apt xz-utils # the emsdk archives are tar.xz
+source dep emsdk=https://github.com/emscripten-core/emsdk.git@99c1928d46a29232be300eb18ebe8b3a8069b414
+
 # Each plugin alone against a copy of the engine, on x86 and under qemu-user for arm64.
 # A plugin pins its library once, in its own build file below plugins, so its folder can move alone.
 plugins apt cmake

@@ -3,10 +3,15 @@
 # 100 ms of wall time. Tests use in memory seams and never touch the disk, except
 # test_fs, which needs a real disk to prove that symbolic links never escape a folder.
 # Windows may take longer than that to start a process at all, so its wall time is wider and the
-# CPU budget stays the same.
+# CPU budget stays the same. WebAssembly tests run under node, which also takes that long to start.
 if(WIN32)
   set(MOTECH_TEST_HOST host_win32.c)
   set(MOTECH_TEST_WALL_SECONDS 5)
+elseif(EMSCRIPTEN)
+  set(MOTECH_TEST_HOST host_posix.c)
+  set(MOTECH_TEST_WALL_SECONDS 5)
+  # The stack and memory of a native program, and an exit code and flushed output for CTest.
+  add_link_options(-sSTACK_SIZE=8MB -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1)
 else()
   set(MOTECH_TEST_HOST host_posix.c)
   set(MOTECH_TEST_WALL_SECONDS 0.1)
@@ -56,7 +61,10 @@ endfunction()
 if(UNIX AND NOT ANDROID AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|GNU)$")
   set(kinds array)
   if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
-    list(APPEND kinds flexible pointer)
+    # The count marks need MOTECH_SAFETY_LATE, which the profile does not set for Emscripten.
+    if(NOT EMSCRIPTEN)
+      list(APPEND kinds flexible pointer)
+    endif()
     if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
       list(APPEND kinds heap)
     endif()
@@ -64,14 +72,21 @@ if(UNIX AND NOT ANDROID AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|GNU)$")
   add_executable(safety_trap safety_trap.c safety_trap_index.c)
   target_include_directories(safety_trap PRIVATE ${PROJECT_SOURCE_DIR}/include)
   target_link_libraries(safety_trap PRIVATE motech_flags)
+  # env starts a native program. A WebAssembly program needs the emulator of the toolchain.
+  set(trap_runner env)
+  if(EMSCRIPTEN)
+    set(trap_runner ${CMAKE_CROSSCOMPILING_EMULATOR})
+  endif()
   add_test(NAME safety_trap_proof
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/safety_trap_proof.sh $<TARGET_FILE:safety_trap> ${kinds})
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/safety_trap_proof.sh ${trap_runner}
+      $<TARGET_FILE:safety_trap> ${kinds})
   set_tests_properties(safety_trap_proof PROPERTIES TIMEOUT 5 LABELS proof)
 endif()
 
 # Each planted bug must be refused by the check that names it. The proof starts the compiler once
-# for each bug, so it is no unit test. The NDK lacks the lifetime checks that two of the cases need.
-if(UNIX AND NOT ANDROID AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+# for each bug, so it is no unit test. The Clang of the NDK and of Emscripten runs without the
+# lifetime checks that two of the cases need.
+if(UNIX AND NOT ANDROID AND NOT EMSCRIPTEN AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
   get_property(proof_flags GLOBAL PROPERTY MOTECH_LINT_OPTIONS)
   get_property(proof_c_flags GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS)
   foreach(option IN LISTS proof_c_flags)
@@ -153,6 +168,10 @@ if(TARGET motech_pack)
   motech_test(test_pack)
   motech_test(test_catalog)
   motech_test(test_fs)
+  # The test needs the real disk and its links, which node gives a program only with this.
+  if(EMSCRIPTEN)
+    target_link_options(test_fs PRIVATE -sNODERAWFS=1)
+  endif()
 endif()
 if(TARGET motech_nav)
   set(MOTECH_TEST_LIBS motech_nav)

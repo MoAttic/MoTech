@@ -13,6 +13,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
   - `TIER 2 CONFIG <guard config> DIRS <folders>` adds the clang-tidy targets. Tier 1 is `motech_guard` and tier 3 is CI.
 - Clang 23 adds `-Wlifetime-safety`, `-Wthread-safety` and `-Wnullable-to-nonnull-conversion`. Another Clang stops the configure, since the lifetime flags of C change between versions.
 - Android builds with the Clang of its NDK, version 21 or newer. It keeps the warnings, the null, borrow and lock marks and the bounds traps. It lacks the lifetime checks and the marks in C that name another field, the count and guarded field marks. Clang 23 holds the same files to those.
+- WebAssembly builds with emsdk 7.0.5, whose Clang 24 is the one Emscripten compiler the profile takes. It keeps and lacks what Android does. The `wasm` preset reads the `EMSDK` variable, builds every library and test without `motech_guard`, and `ctest --preset wasm` runs the tests under node.
 - C++ files leave out `-Wlifetime-safety-invalidation`, which takes a changed container for a dead one, and `-Wstrict-overflow`, which fires inside the standard headers of GCC. C keeps both.
 - `-Wconditional-uninitialized` is off for its false alarms, and `-Wunsafe-buffer-usage` because it reports style.
 - On Windows the C runtime holds the math library, so nothing links `-lm`. MinGW-w64 GCC 14 or newer builds the engine with `-DMOTECH_BUILD_GUARD=OFF`, since the guard runs on POSIX systems only.
@@ -44,7 +45,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 ## Test Contract
 
 - Every module MUST have a unit test in `tests/`. The guard has its own unit tests in `tools/guard/tests/`.
-- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. CTest stops a unit test after `0.1` seconds, and after `5` on Windows, where the CPU budget is the same. The proofs that start other programs or run whole matches (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
+- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. CTest stops a unit test after `0.1` seconds, and after `5` on Windows and under node, where the CPU budget is the same. The proofs that start other programs or run whole matches (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
 - `tests/fake_game.h` holds a fake GameMod on `tests/ref_physics.c`. `tests/test_e2e.c` plays it, `tests/test_e2e_conformance.c` runs `motech_conformance_run_all` on it and `tests/test_e2e_rates.c` runs it at odd rates.
 - `tests/test_host.h` holds the CPU limit, the scratch folder and the links of the tests. CMake builds `host_posix.c` or `host_win32.c` for it.
 - The CTest entry `motech_guard` runs the real guard binary against `tools/motech_guard.cfg`, beside the mocked unit tests.

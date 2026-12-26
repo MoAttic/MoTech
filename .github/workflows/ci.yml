@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@5775a140c8a6
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@6c2112baa28e ClangSanitize@d966495a5099 ClangRelease@e7b868e48924 ClangTidy@77e67b6ef0fd GccBuild@593f82e792b8 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Plugins@34ff3995a7b3 ClangFormat@3de3dbac489d
-# ci-blocks: body sha256 d38fe294fd42  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@10bf3be1d8b0
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@6c2112baa28e ClangSanitize@d966495a5099 ClangRelease@e7b868e48924 ClangTidy@77e67b6ef0fd GccBuild@593f82e792b8 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Wasm@f32d0ee08b22 Plugins@34ff3995a7b3 ClangFormat@3de3dbac489d
+# ci-blocks: body sha256 07c5e31241dc  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -269,6 +269,34 @@ jobs:
         run: |
           cat windows.log soak.log 2> /dev/null | grep -E 'error|Error|undefined reference|CHECK failed|cannot|no symbolic link|budget|differs|FAILED|Failed|Timeout' | sort -u | head -60 > errors.log || true
           awk 'BEGIN { printf "::error::" } { sub(/\r$/, ""); gsub(/%/, "%25"); printf "%s%%0A", $0 } END { print "" }' errors.log
+  wasm:
+    name: WebAssembly build and tests
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    timeout-minutes: 30
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install build tools
+        run: apt-get install -y --no-install-recommends cmake ninja-build python3 xz-utils
+      - name: Install the pinned Emscripten SDK
+        run: |
+          git clone https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          git -C "$RUNNER_TEMP/emsdk" checkout 99c1928d46a29232be300eb18ebe8b3a8069b414
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.5
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.5
+      - name: Configure, build and test WebAssembly
+        shell: bash
+        run: |
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          cmake --preset wasm
+          cmake --build --preset wasm
+          ctest --preset wasm
   plugins:
     name: GCC 14 plugins alone, x86 and arm64
     runs-on: ubuntu-latest

@@ -11,13 +11,30 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "MOTECH_SANITIZE_FLAGS": "-fsanitize=address,undefined,leak;-fno-omit-frame-pointer;-fno-sanitize-recover=all"
       }
+    },
+    {
+      "name": "wasm",
+      "displayName": "WebAssembly with the Emscripten SDK of the EMSDK variable",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/wasm",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
     }
   ],
-  "buildPresets": [{"name": "sanitize", "configurePreset": "sanitize"}],
+  "buildPresets": [
+    {"name": "sanitize", "configurePreset": "sanitize"},
+    {"name": "wasm", "configurePreset": "wasm"}
+  ],
   "testPresets": [
     {
       "name": "sanitize",
       "configurePreset": "sanitize",
+      "output": {"outputOnFailure": true},
+      "execution": {"noTestsAction": "error"}
+    },
+    {
+      "name": "wasm",
+      "configurePreset": "wasm",
       "output": {"outputOnFailure": true},
       "execution": {"noTestsAction": "error"}
     }

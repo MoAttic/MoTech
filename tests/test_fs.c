@@ -519,11 +519,34 @@ static void test_fs_content(const MoTechFs *fs) {
     CHECK_EQ(fs->remove_all(fs->self, path), MOTECH_OK);
 }
 
-/* Only an absent path is not found. A name the disk refuses is a failure and says so. */
-static void test_fs_failures(const MoTechFs *fs) {
+/*
+ * A name the disk refuses is a failure and says so. The open call of the Node file system of
+ * Emscripten cuts each part of a path to 255 bytes, so no name is refused there.
+ */
+static void test_fs_long_names([[maybe_unused]] const MoTechFs *fs) {
+#ifndef __EMSCRIPTEN__
     char name[400];
     memset(name, 'n', sizeof(name) - 1);
     name[sizeof(name) - 1] = 0;
+    void *data = nullptr;
+    size_t size = 0;
+    int seen = 0;
+    CHECK_EQ(fs->read(fs->self, name, 64, &data, &size), MOTECH_ERR_IO);
+    CHECK(data == nullptr);
+    CHECK_EQ(fs->list(fs->self, name, stop_at_first, &seen), MOTECH_ERR_IO);
+    CHECK_EQ(seen, 0);
+#ifndef _WIN32
+    /* 4096 bytes still reach the disk, which refuses the name */
+    char longest[4097];
+    memset(longest, 'n', sizeof(longest) - 1);
+    longest[sizeof(longest) - 1] = 0;
+    CHECK_EQ(fs->write(fs->self, longest, "x", 1), MOTECH_ERR_IO);
+#endif
+#endif
+}
+
+/* Only an absent path is not found. */
+static void test_fs_failures(const MoTechFs *fs) {
     char p[256];
     void *data = nullptr;
     size_t size = 0;
@@ -532,22 +555,18 @@ static void test_fs_failures(const MoTechFs *fs) {
              MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(fs->read(fs->self, at(p, sizeof(p), "cfg/placeholder/x"), 64, &data, &size),
              MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(fs->read(fs->self, name, 64, &data, &size), MOTECH_ERR_IO);
     CHECK(data == nullptr);
     CHECK_EQ(fs->list(fs->self, at(p, sizeof(p), "none"), stop_at_first, &seen),
              MOTECH_ERR_NOT_FOUND);
-    CHECK_EQ(fs->list(fs->self, name, stop_at_first, &seen), MOTECH_ERR_IO);
     CHECK_EQ(seen, 0);
     CHECK_EQ(fs->list(fs->self, at(p, sizeof(p), "cfg"), stop_at_first, &seen), MOTECH_ERR_FULL);
     CHECK_EQ(seen, 1);
 #ifndef _WIN32
-    /* 4096 bytes still reach the disk, which refuses the name. One more byte is refused first */
+    /* a path longer than 4096 bytes is refused before it reaches the disk */
     char longest[4098];
     memset(longest, 'n', sizeof(longest) - 1);
     longest[sizeof(longest) - 1] = 0;
     CHECK_EQ(fs->write(fs->self, longest, "x", 1), MOTECH_ERR_INVALID);
-    longest[sizeof(longest) - 2] = 0;
-    CHECK_EQ(fs->write(fs->self, longest, "x", 1), MOTECH_ERR_IO);
 #endif
 }
 
@@ -679,6 +698,7 @@ int main(void) {
 #endif
     test_fs_links(fs);
     test_fs_content(fs);
+    test_fs_long_names(fs);
     test_fs_failures(fs);
     test_vfs_links(fs);
     test_config_links();

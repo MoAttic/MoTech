@@ -25,6 +25,9 @@ set(MOTECH_LINT_CLANG 23)
 # Android builds with the Clang of its NDK. It takes the same warnings, marks and bounds traps, but not
 # the lifetime checks and the late parsed marks of C, which the Clang above holds the same files to.
 set(MOTECH_LINT_NDK_CLANG 21)
+# Emscripten brings its own Clang, this one in emsdk 7.0.5. It takes what Android takes, and only
+# this Clang, so a newer SDK is tested before it configures.
+set(MOTECH_LINT_EMSCRIPTEN_CLANG 24)
 set(MOTECH_TIDY_BASE "" CACHE STRING "Git revision that motech_tidy_changed compares with")
 find_program(MOTECH_CLANG_TIDY NAMES clang-tidy-${MOTECH_LINT_CLANG})
 define_property(GLOBAL PROPERTY MOTECH_LINT_OPTIONS)
@@ -61,6 +64,12 @@ function(motech_lint_load)
       if(major LESS MOTECH_LINT_NDK_CLANG)
         message(FATAL_ERROR "The lint profile needs an Android NDK with Clang ${MOTECH_LINT_NDK_CLANG} "
                             "or newer, not ${CMAKE_C_COMPILER_VERSION}. NDK r29 has it.")
+      endif()
+    elseif(EMSCRIPTEN)
+      if(NOT major EQUAL MOTECH_LINT_EMSCRIPTEN_CLANG)
+        message(FATAL_ERROR "The lint profile needs the Emscripten SDK with Clang "
+                            "${MOTECH_LINT_EMSCRIPTEN_CLANG}, not ${CMAKE_C_COMPILER_VERSION}. "
+                            "emsdk 7.0.5 has it.")
       endif()
     elseif(NOT major EQUAL MOTECH_LINT_CLANG)
       message(FATAL_ERROR "The lint profile was tested with Clang ${MOTECH_LINT_CLANG}, "
