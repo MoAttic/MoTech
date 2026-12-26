@@ -37,7 +37,6 @@ typedef enum MoTechShape {
     MOTECH_SHAPE_CAPSULE,
     MOTECH_SHAPE_MESH
 } MoTechShape;
-
 /**
  * How a body moves.
  * @behavior `FIXED` never moves, `MOVED` follows body_move and pushes others, and `FREE` obeys
@@ -49,7 +48,6 @@ typedef enum MoTechMotion {
     MOTECH_MOTION_MOVED,
     MOTECH_MOTION_FREE
 } MoTechMotion;
-
 /**
  * Describes a body to create.
  * @behavior Holds the shape, the motion, the start state, the surface and the collision bits.
@@ -76,7 +74,6 @@ typedef struct MoTechBodyDesc {
     uint16_t mask;
     uint32_t fast; /* 1 sweeps the body so it never skips through a thin wall */
 } MoTechBodyDesc;
-
 /**
  * The state of a body.
  * @behavior Reports the pose, the velocity, the spin and whether the body sleeps.
@@ -89,7 +86,6 @@ typedef struct MoTechBodyState {
     MoTechVec3 spin;
     uint32_t resting;
 } MoTechBodyState;
-
 /**
  * What a live body is made of.
  * @behavior Holds the mass and the surface values of a body, with the meaning of MoTechBodyDesc.
@@ -102,7 +98,6 @@ typedef struct MoTechBodyMatter {
     float damping;
     float spin_damping;
 } MoTechBodyMatter;
-
 /**
  * A ray.
  * @behavior Starts at the origin and reaches max_distance along a unit direction.
@@ -114,7 +109,6 @@ typedef struct MoTechRay {
     float max_distance;
     uint32_t mask;
 } MoTechRay;
-
 /**
  * The result of a raycast.
  * @behavior Names the body hit, its ragdoll and joint, the level surface, the distance, the point
@@ -131,7 +125,6 @@ typedef struct MoTechRayHit {
     MoTechVec3 point;
     MoTechVec3 normal;
 } MoTechRayHit;
-
 /**
  * How far a shape sits inside the level.
  * @behavior Names the deepest `FIXED` or `MOVED` body, the depth and the unit way out.
@@ -142,7 +135,6 @@ typedef struct MoTechOverlap {
     float depth;
     MoTechVec3 way_out;
 } MoTechOverlap;
-
 /**
  * A level mesh.
  * @behavior Lists the corners, three indices and one surface number for each triangle.
@@ -162,7 +154,6 @@ typedef struct MoTechLevelMesh {
  * @invariant 0 is not a kind. The root of a ragdoll has no joint and ignores the kind.
  */
 typedef enum MoTechJointKind { MOTECH_JOINT_BALL = 1, MOTECH_JOINT_HINGE } MoTechJointKind;
-
 /**
  * One bone of a ragdoll skeleton.
  * @behavior Names a bone, its parent, its body and the joint that ties it to the parent. The
@@ -183,7 +174,6 @@ typedef struct MoTechRagdollJoint {
     float twist_max;
     float friction_torque;
 } MoTechRagdollJoint;
-
 /**
  * Describes a ragdoll to create.
  * @behavior Holds the joints of the skeleton and their count.
@@ -194,7 +184,6 @@ typedef struct MoTechRagdollDesc {
     const MoTechRagdollJoint *joints MOTECH_COUNTED_BY(joint_count);
     size_t joint_count;
 } MoTechRagdollDesc;
-
 /**
  * Pulls the joints of a ragdoll towards a pose.
  * @behavior Gives each bone its wanted rotation in the space of its parent and a strength from 0
@@ -232,7 +221,6 @@ typedef struct MoTechPhysicsConfig {
     float rest_seconds;
     size_t state_bytes; /* the largest state_save, 0 without SAVE_STATE */
 } MoTechPhysicsConfig;
-
 /**
  * What a plugin offers.
  * @behavior SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor.
@@ -245,14 +233,12 @@ typedef enum MoTechPhysicsCaps : uint32_t {
     MOTECH_PHYSICS_CAP_POSE_DRIVE = 4,
     MOTECH_PHYSICS_CAP_LEVEL_MESH = 8
 } MoTechPhysicsCaps;
-
 /**
  * One world of a plugin.
  * @behavior Holds bodies, ragdolls and meshes that never touch those of another world.
  * @invariant Equal calls in equal order give equal results.
  */
 typedef struct MoTechPhysicsWorld MoTechPhysicsWorld;
-
 /**
  * The Physics plugin table.
  * @behavior step runs one tick of the configured rate. body_move brings a `MOVED` body to a pose
@@ -364,7 +350,6 @@ typedef struct MoTechRagdollEntry {
     MoTechTickRate tick_rate;
     float max_spin;
 } MoTechRagdollEntry;
-
 /**
  * Starts a ragdoll from the running animation.
  * @behavior Writes the current pose into every joint body, with the velocity and the spin between
@@ -379,12 +364,32 @@ typedef struct MoTechRagdollEntry {
  * Casts a ray and pushes what it hits. Bones are plain bodies, so one path serves both.
  * @behavior Applies `magnitude` along the ray at the hit point. Returns 1 on a hit, 0 on a miss or
  * a negative status.
- * @invariant A miss applies no impulse. The direction need not have unit length. A ray origin that
- * is not finite and a max_distance that is not finite and above 0 return MOTECH_ERR_INVALID, and
- * so do a null api, world or ray, a magnitude that is not finite and a direction of no length.
+ * @invariant A miss applies no impulse. The direction need not have unit length. A null api, world
+ * or ray, a value that is not finite, a max_distance not above 0 and a direction of no length
+ * return MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
                                              const MoTechRay *ray, float magnitude,
                                              MoTechRayHit *hit);
+/**
+ * An explosion.
+ * @behavior The push falls evenly from impulse at the center to nothing at radius. lift adds that
+ * share of it along up, so a body leaves the ground. max_impulse limits the whole push.
+ * @invariant center is finite, up has unit length, lift is not negative and the others are above 0.
+ */
+typedef struct MoTechBlast {
+    MoTechVec3 center, up;
+    float radius, impulse, lift, max_impulse;
+} MoTechBlast;
+/**
+ * Pushes the listed FREE bodies that a blast reaches. Bones are plain bodies, so list them too.
+ * @behavior Pushes the center of each body away from the blast, or along up when it lies on the
+ * center. Returns how many the blast reached, or a negative status.
+ * @invariant A bad argument, more than 32768 bodies or an id that body_state refuses pushes none. A
+ * body that is not FREE ends the call there with the refusal of body_impulse.
+ */
+[[nodiscard]] int motech_physics_blast_impulse(const MoTechPhysicsApi *api,
+                                               MoTechPhysicsWorld *world, const MoTechBlast *blast,
+                                               const MoTechBodyId *bodies, size_t count);
 
 #endif

@@ -100,7 +100,7 @@ See the [sidebar](_Sidebar) for every page.
   - [replay](src/participant/replay.md): participant, 0 functions, 0 types
 - physics
   - [gib](src/physics/gib.md): physics, 2 functions, 2 types
-  - [physics](src/physics/physics.md): physics, 8 functions, 18 types
+  - [physics](src/physics/physics.md): physics, 9 functions, 19 types
   - [physics_state](src/physics/physics_state.md): physics, 1 functions, 1 types
 - pointer
   - [pointer](src/pointer/pointer.md): pointer, 4 functions, 10 types

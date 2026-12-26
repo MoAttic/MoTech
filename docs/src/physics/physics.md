@@ -29,6 +29,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 - `MoTechPhysicsWorld`: Holds bodies, ragdolls and meshes that never touch those of another world.
 - `MoTechPhysicsApi`: step runs one tick of the configured rate. body_move brings a `MOVED` body to a pose during the next step. body_impulse pushes at a world point, or at the center for a null point. raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of every bone. state_save writes the bodies with their mask and matter, the joints, the drives, the contacts and what it takes to build them again. state_restore removes what did not exist then and brings back what did, under the same ids. state_hash digests all of it but the contacts.
 - `MoTechRagdollEntry`: Gives the world pose of every bone one tick apart, and the exact rate.
+- `MoTechBlast`: The push falls evenly from impulse at the center to nothing at radius. lift adds that share of it along up, so a body leaves the ground. max_impulse limits the whole push.
 
 ## Functions
 
@@ -40,6 +41,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 - `motech_ragdoll_drive_validate`: Checks the arrays, every target, every strength, the frequency, damping and torque.
 - `motech_ragdoll_enter`: Writes the current pose into every joint body, with the velocity and the spin between the two poses, limited to MOTECH_RAGDOLL_ENTRY_SPEED and to max_spin.
 - `motech_physics_hit_impulse`: Applies `magnitude` along the ray at the hit point. Returns 1 on a hit, 0 on a miss or a negative status.
+- `motech_physics_blast_impulse`: Pushes the center of each body away from the blast, or along up when it lies on the center. Returns how many the blast reached, or a negative status.
 
 ---
 

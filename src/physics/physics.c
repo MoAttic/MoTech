@@ -320,3 +320,59 @@ int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *
         api->body_impulse(world, h->body, motech_vec3_scale(unit.direction, magnitude), &h->point);
     return rc == MOTECH_OK ? 1 : rc;
 }
+
+/** True when every value of a blast is in range, and its strongest push is finite. */
+static bool blast_ok(const MoTechBlast *blast) {
+    return finite3(blast->center) &&
+           fabsf(motech_vec3_length(blast->up) - 1.0f) <= UNIT_TOLERANCE &&
+           positive(blast->radius) && positive(blast->impulse) && not_negative(blast->lift) &&
+           positive(blast->max_impulse) && isfinite(blast->impulse * (1.0f + blast->lift));
+}
+
+/** Tells whether a blast reaches a place, and writes the push it gives there. */
+static bool blast_reaches(const MoTechBlast *blast, MoTechVec3 place, MoTechVec3 *push) {
+    MoTechVec3 offset = motech_vec3_sub(place, blast->center);
+    float distance = motech_vec3_length(offset);
+    if (!(distance < blast->radius)) { /* also when the offset leaves the float range */
+        return false;
+    }
+    float strength = blast->impulse * (1.0f - distance / blast->radius);
+    MoTechVec3 away = distance > 0.0f ? direction_of(offset) : blast->up;
+    MoTechVec3 lifted = motech_vec3_add(away, motech_vec3_scale(blast->up, blast->lift));
+    *push = limited(motech_vec3_scale(lifted, strength), blast->max_impulse);
+    return true;
+}
+
+/** True when a list of bodies is there and no longer than the largest world. */
+static bool list_ok(const MoTechBodyId *bodies, size_t count) {
+    return count <= BODIES_MAX && (count == 0 || bodies);
+}
+
+int motech_physics_blast_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
+                                 const MoTechBlast *blast, const MoTechBodyId *bodies,
+                                 size_t count) {
+    if (!api || !api->body_state || !api->body_impulse || !world || !blast || !blast_ok(blast) ||
+        !list_ok(bodies, count)) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechBodyState state;
+    for (size_t i = 0; i < count; i++) { /* a list with a dead id pushes nobody */
+        int rc = api->body_state(world, bodies[i], &state);
+        if (rc != MOTECH_OK) {
+            return rc;
+        }
+    }
+    int reached = 0;
+    for (size_t i = 0; i < count; i++) {
+        MoTechVec3 push;
+        int rc = api->body_state(world, bodies[i], &state);
+        if (rc == MOTECH_OK && blast_reaches(blast, state.position, &push)) {
+            rc = api->body_impulse(world, bodies[i], push, nullptr);
+            reached++;
+        }
+        if (rc != MOTECH_OK) {
+            return rc;
+        }
+    }
+    return reached;
+}

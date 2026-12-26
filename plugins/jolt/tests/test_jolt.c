@@ -398,6 +398,50 @@ static void test_pile(uint32_t threads) {
     g_api->world_destroy(world);
 }
 
+/* A blast under a person throws every bone up and away from it. The flight has the same bits on any
+ * number of threads. */
+static uint64_t play_blast(uint32_t threads) {
+    MoTechPhysicsWorld *world = open_world(threads);
+    add_level(world);
+    static MoTechRagdollJoint joints[BONES];
+    const MoTechRagdollId doll = kill(world, 0, joints);
+    MoTechBodyId bones[BONES];
+    MoTechVec3 before[BONES];
+    MoTechBodyState state = {0};
+    for (size_t i = 0; i < BONES; i++) {
+        CHECK(g_api->ragdoll_bone(world, doll, PERSON[i].name, &bones[i]) == MOTECH_OK);
+        CHECK(g_api->body_state(world, bones[i], &state) == MOTECH_OK);
+        before[i] = state.velocity;
+    }
+    CHECK(g_api->body_state(world, bones[0], &state) == MOTECH_OK);
+    MoTechBlast blast = {.center = motech_vec3_sub(state.position, motech_vec3(0, 3, 0)),
+                         .up = {0, 1, 0},
+                         .radius = 8.0f,
+                         .impulse = 20.0f,
+                         .lift = 0.5f,
+                         .max_impulse = 12.0f};
+    CHECK(motech_physics_blast_impulse(g_api, world, &blast, bones, BONES) == (int)BONES);
+    for (size_t i = 0; i < BONES; i++) {
+        CHECK(g_api->body_state(world, bones[i], &state) == MOTECH_OK);
+        CHECK(state.velocity.y > before[i].y);
+    }
+    const uint64_t thrown = hash_of(world);
+    blast.center.x += 100.0f; /* out of reach, so not a bit changes */
+    CHECK(motech_physics_blast_impulse(g_api, world, &blast, bones, BONES) == 0);
+    CHECK(hash_of(world) == thrown);
+    for (int tick = 0; tick < RATE; tick++) {
+        CHECK(g_api->step(world) == MOTECH_OK);
+    }
+    for (size_t i = 0; i < BONES; i++) {
+        CHECK(g_api->body_state(world, bones[i], &state) == MOTECH_OK);
+        CHECK(motech_vec3_length(state.velocity) <= MAX_SPEED + 0.01f);
+        CHECK(state.position.y > 0.0f);
+    }
+    const uint64_t hash = hash_of(world);
+    g_api->world_destroy(world);
+    return hash;
+}
+
 /* The deaths and shots of one tick, the same on every pass. */
 static void play_tick(MoTechPhysicsWorld *world, int tick) {
     static MoTechRagdollJoint joints[BONES];
@@ -1633,6 +1677,7 @@ int main(void) {
     (void)printf("conformance: %u passed, %u failed\n", report.passed, report.failed);
     test_pile(1);
     test_pile(THREADS);
+    CHECK(play_blast(1) == play_blast(THREADS));
     test_rollback(1);
     test_rollback(THREADS);
     test_proof();
