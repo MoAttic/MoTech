@@ -41,6 +41,7 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
 - Uses: none
 - Used By:
   - [animation](../../src/animation/animation.md)
+  - [audio_spatial](../../src/audio/audio_spatial.md)
   - [character_blend](../../src/character_blend/character_blend.md)
   - [tick](../../src/core/tick.md)
   - [interp](../../src/interp/interp.md)

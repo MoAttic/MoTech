@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](audio.md) | [Up](../../Home.md) | [Next](../character_blend/character_blend.md)
+[Prev](audio.md) | [Up](../../Home.md) | [Next](audio_spatial.md)
 
 # audio_options
 
@@ -49,4 +49,5 @@ The live audio options of a game: the engine controls and the game's own, in one
   - [audio](audio.md)
   - [cvar](../core/cvar.md)
   - [text](../core/text.md)
-- Used By: none
+- Used By:
+  - [audio_spatial](audio_spatial.md)

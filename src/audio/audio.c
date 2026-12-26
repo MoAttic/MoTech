@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "internal.h"
 #include "motech/profiler.h"
 
 constexpr int64_t UNITY = 4096; /* Q12 */
@@ -283,16 +284,6 @@ size_t motech_soft_mixer_active_voices(const MoTechSoftMixer *m) {
     return n;
 }
 
-/** True when every sample of the run is a finite number. */
-static bool all_finite(const float *samples, size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        if (!isfinite(samples[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /** Counts an interleaved sample on its side when it is beyond full scale. */
 static void count_clipped(MoTechAudioChannels *counts, size_t index, float sample) {
     if (fabsf(sample) <= FULL_SCALE) {
@@ -311,7 +302,7 @@ static bool buses_valid(const float *const *buses, size_t bus_count, size_t fram
         return false;
     }
     for (size_t b = 0; b < bus_count; b++) {
-        if (!buses[b] || !all_finite(buses[b], frames * 2u)) {
+        if (!buses[b] || !motech_audio_all_finite(buses[b], frames * 2u)) {
             return false;
         }
     }
@@ -410,7 +401,7 @@ static void fade_frame(MoTechAudioDryFade *fade, float *frame, bool real) {
 int motech_audio_dry_fade_apply(MoTechAudioDryFade *fade, float *block, size_t frames,
                                 size_t real_frames) {
     if (!fade || fade->length == 0 || frames > (size_t)INT_MAX || (frames > 0 && !block) ||
-        real_frames > frames || !all_finite(block, real_frames * 2u)) {
+        real_frames > frames || !motech_audio_all_finite(block, real_frames * 2u)) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t f = 0; f < frames; f++) {

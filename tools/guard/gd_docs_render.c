@@ -227,9 +227,13 @@ void gd_render_home_block(const GdVec *mods, GdBuf *out) {
         int funcs;
         int types;
         gd_count_syms(mod, &funcs, &types);
-        gd_buf_addf(out, "%s- [%s](%s): %s, %d functions, %d types\n",
-                    mod->dir[0] != '\0' ? "  " : "", mod->stem, mod->doc_rel, mod->module, funcs,
-                    types);
+        gd_buf_addf(out, "%s- [%s](%s): %s", mod->dir[0] != '\0' ? "  " : "", mod->stem,
+                    mod->doc_rel, mod->module);
+        /* A unit without a public symbol has no counts, which keeps the page within its budget. */
+        if (funcs + types > 0) {
+            gd_buf_addf(out, ", %d functions, %d types", funcs, types);
+        }
+        gd_buf_puts(out, "\n");
     }
     gd_buf_addf(out, "%s", GD_BLOCK_END);
 }

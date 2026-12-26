@@ -94,7 +94,9 @@ static void test_generated_pages_match(void) {
     CHECK(hazards != nullptr && strstr(hazards->text, "The caller owns nothing.") != nullptr);
     const GdFile *home = gd_tree_find(&tree, "docs/Home.md");
     CHECK(home != nullptr &&
-          strstr(home->text, "[a](src/core/a.md): core, 1 functions, 1 types") != nullptr);
+          strstr(home->text, "[a](src/core/a.md): core, 1 functions, 1 types\n") != nullptr);
+    /* A unit without a public symbol shows its module alone. */
+    CHECK(home != nullptr && strstr(home->text, "[b](src/core/b.md): core\n") != nullptr);
     gd_tree_free(&tree);
 }
 

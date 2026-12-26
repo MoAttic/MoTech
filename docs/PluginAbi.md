@@ -100,6 +100,15 @@ A GameMod receives a host table with `log`, `cvar_register`, `cvar_set`, `cmd_re
 
 A GameMod MUST supply each of those eight. Boot refuses a missing one with `MOTECH_ERR_CONTRACT`. Only `reload`, `reconfigure(rate)` and `on_view_input(event)` are optional. The last one gets every event at once, also while paused, for menus and the own view angle.
 
+## Spatial sound hooks
+
+`motech/audio_spatial.h` is the one spatializer. It is no kind of the registry. A game passes `MoTechSpatialHooks` to it, a table with the prefix, and each callback is optional. It is new in 6.0 and changes no older table.
+
+- `motech_spatial_place` turns listeners and an emitter into gain, pan and direction. `occlude` answers what stands between them.
+- `motech_spatial_voice_render` adds a voice to a stereo bus. `hrtf` replaces the split by left and right.
+- `motech_spatial_output_apply` ends the chain: a crossfeed for headphones or a spread for 5.1 and 7.1. A game MUST NOT keep one of its own.
+- No call assumes a sample rate. Times are seconds and hertz.
+
 ## External plugins
 
 - Concrete backends implement the C ABI headers of their subsystem and stay outside the engine build.
