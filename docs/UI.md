@@ -76,8 +76,8 @@ A turning model in a menu, a showcase and a pickup in the world share one path.
 - `motech_viewport_embed_fit` puts the model into its bay.
 - `motech_interp_spin` gives its turn from elapsed seconds alone. A menu passes the seconds since it opened. A thing of the world passes those of `motech_interp_tick_seconds`, which lie between two ticks. No speed is a count of frames.
 - Draw the model and the shadow it casts with the one rotation of the pose, so both turn together.
-- `motech_preview_light` aims one light from above, left and in front, so a ledge casts its shadow on the face below it. Give it the directions of the screen. A title that mirrors an axis gives the mirrored direction, and the light keeps its place on the screen. The light does not turn with the model.
-- `motech_preview_light_scene` makes a `MoTechLight` and a `MoTechLevelLight` of it. A title with its own lighting reads the sRGB bytes, ambient 72, 76, 84 and diffuse 128, 121, 111, and `to_light`, which points from the model to the light.
+- `motech_preview_light` aims one light from above, left and in front, so a ledge casts its shadow on the face below it. A preview shades itself by default. A title that draws with the shadow atlas of `motech/shadow.h` names the model as a caster. Give it the directions of the screen. A title that mirrors an axis gives the mirrored direction, and the light keeps its place on the screen. The light does not turn with the model.
+- `motech_preview_light_scene` makes a `MoTechLight` and a `MoTechLevelLight` of it. A title with its own lighting reads the sRGB bytes, ambient 64, 70, 82 and diffuse 182, 174, 162, and `to_light`, which points from the model to the light.
 - A bump on the model is the `normal_map` of its `MoTechMaterial`.
 
 ## Refusals

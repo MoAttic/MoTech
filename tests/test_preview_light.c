@@ -2,11 +2,12 @@
 #include "light_figure.h"
 #include "motech/interp.h"
 #include "motech/scene.h"
+#include "motech/shadow.h"
 
 /*
  * The light of a 3D preview: its place on the screen for every way to look at a model, the lights
- * that a scene gets from it, a ball that is lit from above left in a picture and a ledge that
- * shades the face of its own mesh.
+ * that a scene gets from it, the shadow tile that a model takes by default, a ball that is lit from
+ * above left in a picture and a ledge that shades the face of its own mesh.
  */
 
 constexpr uint32_t SIZE = 32;
@@ -19,9 +20,9 @@ static void check_place(const MoTechPreviewBasis *basis) {
     MoTechPreviewLight light = {0};
     CHECK(motech_preview_light(basis, &light));
     CHECK_NEAR(motech_vec3_length(light.to_light), 1.0, 1e-6);
-    CHECK_NEAR(motech_vec3_dot(basis->right, light.to_light), -0.361, NEAR_PART);
-    CHECK_NEAR(motech_vec3_dot(basis->up, light.to_light), 0.752, NEAR_PART);
-    CHECK_NEAR(motech_vec3_dot(basis->front, light.to_light), 0.551, NEAR_PART);
+    CHECK_NEAR(motech_vec3_dot(basis->right, light.to_light), -0.281, NEAR_PART);
+    CHECK_NEAR(motech_vec3_dot(basis->up, light.to_light), 0.763, NEAR_PART);
+    CHECK_NEAR(motech_vec3_dot(basis->front, light.to_light), 0.582, NEAR_PART);
 }
 
 /* The light keeps its place on the screen, whichever axes a title mirrors or how it is turned. */
@@ -51,8 +52,8 @@ static void check_bytes(const MoTechPreviewBasis *basis, long long x, long long 
     CHECK_EQ(llroundf(d.x), x);
     CHECK_EQ(llroundf(d.y), y);
     CHECK_EQ(llroundf(d.z), z);
-    static const uint8_t ambient[] = {72, 76, 84};
-    static const uint8_t diffuse[] = {128, 121, 111};
+    static const uint8_t ambient[] = {64, 70, 82};
+    static const uint8_t diffuse[] = {182, 174, 162};
     CHECK_EQ(memcmp(light.ambient, ambient, sizeof ambient), 0);
     CHECK_EQ(memcmp(light.diffuse, diffuse, sizeof diffuse), 0);
 }
@@ -114,6 +115,33 @@ static void test_scene_lights(void) {
         CHECK_NEAR(around.y, linear_of(light.ambient[1]), 1e-5);
         CHECK_NEAR(around.z, linear_of(light.ambient[2]), 1e-5);
     }
+}
+
+/* The sun of a preview gives the model a shadow tile with no flag set by the title. */
+static void test_self_shadow_tile(void) {
+    MoTechPreviewLight light = {0};
+    MoTechLight sun = {0};
+    MoTechLevelLight level = {0};
+    CHECK(motech_preview_light(&PLAIN, &light));
+    CHECK(motech_preview_light_scene(&light, &sun, &level));
+    const MoTechShadowCaster model = {.center = {0, 0, 0}, .radius = 1.0f, .id = 1};
+    const MoTechVec3 eye = {0, 0, 4};
+    const MoTechShadowRequest request = {.lights = &sun,
+                                         .casters = &model,
+                                         .eyes = &eye,
+                                         .light_count = 1,
+                                         .caster_count = 1,
+                                         .eye_count = 1,
+                                         .budget = {.atlas_side = 256,
+                                                    .tile_side_max = 256,
+                                                    .tile_side_min = 256,
+                                                    .tile_count = 1,
+                                                    .tiles_per_caster = 1,
+                                                    .throw_length = 1.0f}};
+    static MoTechShadowPlan plan;
+    CHECK_EQ(motech_shadow_plan(&request, &plan), MOTECH_OK);
+    CHECK_EQ(plan.tile_count, 1u);
+    CHECK_EQ(plan.left_out, 0u);
 }
 
 static uint8_t g_frame[SIZE * SIZE * 4];
@@ -195,11 +223,12 @@ static void test_pictures(void) {
 int main(void) {
     test_begin();
     test_place();
-    check_bytes(&PLAIN, -43, 90, 66);
-    check_bytes(&MIRRORED, 43, 90, 66);
-    check_bytes(&(MoTechPreviewBasis){{1, 0, 0}, {0, 1, 0}, {0, 0, -1}}, -43, 90, -66);
+    check_bytes(&PLAIN, -34, 92, 70);
+    check_bytes(&MIRRORED, 34, 92, 70);
+    check_bytes(&(MoTechPreviewBasis){{1, 0, 0}, {0, 1, 0}, {0, 0, -1}}, -34, 92, -70);
     test_refusals();
     test_scene_lights();
+    test_self_shadow_tile();
     test_pictures();
     return test_finish();
 }

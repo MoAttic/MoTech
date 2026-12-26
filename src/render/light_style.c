@@ -183,14 +183,14 @@ uint32_t motech_light_backend_toggles(MoTechLightBackend backend) {
 /* The preview light. */
 
 /* The place of the light along right, up and front, before it is normalized. */
-constexpr float PREVIEW_RIGHT = -0.36f;
-constexpr float PREVIEW_UP = 0.75f;
-constexpr float PREVIEW_FRONT = 0.55f;
+constexpr float PREVIEW_RIGHT = -0.28f;
+constexpr float PREVIEW_UP = 0.76f;
+constexpr float PREVIEW_FRONT = 0.58f;
 /* How far a basis may be from unit length and from square. */
 constexpr float BASIS_TOLERANCE = 1.0e-3f;
 
-static const uint8_t PREVIEW_AMBIENT[RGB_CHANNELS] = {72, 76, 84};
-static const uint8_t PREVIEW_DIFFUSE[RGB_CHANNELS] = {128, 121, 111};
+static const uint8_t PREVIEW_AMBIENT[RGB_CHANNELS] = {64, 70, 82};
+static const uint8_t PREVIEW_DIFFUSE[RGB_CHANNELS] = {182, 174, 162};
 
 /** True for three unit vectors that are square to each other. */
 static bool basis_valid(const MoTechPreviewBasis *b) {

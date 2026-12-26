@@ -17,7 +17,7 @@ The look of one level: its sky and ground light, the tint of its shadows, its ri
 - `MoTechLightBackend`: AUTHENTIC shows the baked light alone. BAKED adds live lights and shadows to a bake and is the default of every device. TRACED lights everything live and reads no bake.
 - `MoTechLevelLight`: A surface takes sky from above and ground from below, mixed by its normal. A shadowed sun leaves shadow_tint where it is held off. rim lights the outline of a surface with MOTECH_SURFACE_RIM from the side that rim_direction travels from. The sum of all light is multiplied by exposure and then bent under the ceiling, and a glow is added after both. A surface with baked light takes the bake in place of sky and ground, because a bake holds them already.
 - `MoTechPreviewBasis`: right, up and front point to the right of the screen, to its top and out of it toward the viewer. A title that mirrors an axis after projection gives the direction that ends up there. So one that shows +x on the left gives {-1, 0, 0} as right.
-- `MoTechPreviewLight`: One light from above, left and in front of the model, and an even light from all sides. It keeps its place on the screen while the model turns.
+- `MoTechPreviewLight`: One warm light from above, left and in front of the model, and an even cool light from all sides. It keeps its place on the screen while the model turns, and it is shadowed, so a model shades itself.
 
 ## Functions
 

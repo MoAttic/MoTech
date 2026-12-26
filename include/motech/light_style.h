@@ -168,11 +168,13 @@ typedef struct MoTechPreviewBasis {
 
 /**
  * The light of a 3D preview, such as a model in a menu or a turning item.
- * @behavior One light from above, left and in front of the model, and an even light from all sides.
- * It keeps its place on the screen while the model turns.
- * @invariant to_light has unit length. Its parts along right, up and front are -0.36, 0.75 and
- * 0.55 before it is normalized, so it stands 49 degrees above the horizon and 33 degrees left of
- * the viewer. A ledge casts its shadow down on the face below it.
+ * @behavior One warm light from above, left and in front of the model, and an even cool light from
+ * all sides. It keeps its place on the screen while the model turns, and it is shadowed, so a model
+ * shades itself.
+ * @invariant to_light has unit length. Its parts along right, up and front are -0.28, 0.76 and
+ * 0.58 before it is normalized, so it stands 50 degrees above the horizon and 26 degrees left of
+ * the viewer. A ledge casts its shadow down on the face below it. ambient is 64, 70, 82 and
+ * diffuse 182, 174, 162, so no channel of their sum passes 255.
  */
 typedef struct MoTechPreviewLight {
     MoTechVec3 to_light; /* from the model to the light, against the way that the light travels */
