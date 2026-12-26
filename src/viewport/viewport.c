@@ -146,7 +146,10 @@ int motech_viewport_clamp(MoTechViewportSize size, MoTechViewportLimit limit,
         to = fitted < to ? fitted : to;
     }
     uint32_t other = kept_side(short_side, long_side, to);
-    *out = (MoTechViewportSize){wide ? to : other, wide ? other : to};
+    *out = (MoTechViewportSize){to, other};
+    if (!wide) {
+        *out = (MoTechViewportSize){other, to};
+    }
     return MOTECH_OK;
 }
 
@@ -383,7 +386,14 @@ static bool pixel_span(float origin, float length, PixelSpan *out) {
 
 /** The part of a span on a target that starts at 0. It is empty or reversed off the target. */
 static PixelSpan cut_span(PixelSpan span, uint32_t size) {
-    return (PixelSpan){span.from > 0 ? span.from : 0, span.to < size ? span.to : size};
+    PixelSpan cut = span;
+    if (cut.from < 0) {
+        cut.from = 0;
+    }
+    if (!(cut.to < size)) {
+        cut.to = size;
+    }
+    return cut;
 }
 
 /** Joins two spans that hold pixels into a rectangle. */

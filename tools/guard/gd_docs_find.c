@@ -174,7 +174,10 @@ static int gd_mod_order(const void *left, const void *right) {
     const GdModDoc *b = right;
     int by_root = strcmp(a->root, b->root);
     int by_dir = strcmp(a->dir, b->dir);
-    return by_root != 0 ? by_root : (by_dir != 0 ? by_dir : strcmp(a->stem, b->stem));
+    if (by_root != 0) {
+        return by_root;
+    }
+    return by_dir != 0 ? by_dir : strcmp(a->stem, b->stem);
 }
 
 /** True when a path is a source file one folder below one of the source roots. */

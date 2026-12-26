@@ -219,9 +219,13 @@ static float surface_shape(MoTechConformance *r, float w, float h) {
     EXPECT(r, near_eq(derived, h));
     MoTechViewportOrientation orient = MOTECH_VIEWPORT_SQUARE;
     EXPECT(r, motech_viewport_orientation(w, h, &orient) == MOTECH_OK);
-    EXPECT(r, orient == (w > h   ? MOTECH_VIEWPORT_LANDSCAPE
-                         : w < h ? MOTECH_VIEWPORT_PORTRAIT
-                                 : MOTECH_VIEWPORT_SQUARE));
+    MoTechViewportOrientation shape = MOTECH_VIEWPORT_SQUARE;
+    if (w > h) {
+        shape = MOTECH_VIEWPORT_LANDSCAPE;
+    } else if (w < h) {
+        shape = MOTECH_VIEWPORT_PORTRAIT;
+    }
+    EXPECT(r, orient == shape);
     float unit = 0.0f;
     EXPECT(r, motech_viewport_unit(w, h, &unit) == MOTECH_OK);
     EXPECT(r, near_eq(unit, w < h ? w : h));
@@ -354,7 +358,10 @@ static void render_texture(uint8_t *tex) {
     static const MoTechColor center = {255, 0, 255, 255};
     for (size_t i = 0; i < (size_t)TEX_SIDE * TEX_SIDE; i++) {
         bool is_corner = (i % TEX_SIDE != 1) && (i / TEX_SIDE != 1);
-        MoTechColor c = i == TEX_CENTER ? center : (is_corner ? corner : edge);
+        MoTechColor c = is_corner ? corner : edge;
+        if (i == TEX_CENTER) {
+            c = center;
+        }
         const uint8_t texel[RGBA_BYTES] = {c.r, c.g, c.b, c.a};
         memcpy(tex + i * RGBA_BYTES, texel, sizeof(texel));
     }

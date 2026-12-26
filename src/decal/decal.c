@@ -89,9 +89,15 @@ static bool face_of(const MoTechDecal *d, const Frame *frame, const MoTechVec3 p
         return false;
     }
     bool turned = facing < TURNED;
+    float fold_u = 0.0f;
+    float fold_v = 0.0f;
+    if (turned) {
+        fold_u = motech_vec3_dot(normal, frame->t) / (1.0f + facing);
+        fold_v = motech_vec3_dot(normal, frame->b) / (1.0f + facing);
+    }
     *out = (Face){.normal = normal,
-                  .fold_u = turned ? motech_vec3_dot(normal, frame->t) / (1.0f + facing) : 0.0f,
-                  .fold_v = turned ? motech_vec3_dot(normal, frame->b) / (1.0f + facing) : 0.0f,
+                  .fold_u = fold_u,
+                  .fold_v = fold_v,
                   .planes = {{1, 0, 0, d->half_width},
                              {-1, 0, 0, d->half_width},
                              {0, 1, 0, d->half_height},

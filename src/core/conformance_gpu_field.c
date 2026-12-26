@@ -62,13 +62,14 @@ static void show_ramp(MoTechBench *b, const RampCase *c, MoTechGpuOverlayRun run
     fill_ramp(texels);
     float width = (float)RAMP_WIDTH * c->scale_x * HALF;
     float height = (float)RAMP_HEIGHT * c->scale_y * HALF;
+    float left_u = c->mirrored ? 1.0f : 0.0f;
     MoTechGpuOverlayQuad quad = {
         .x = ((float)SIDE * HALF - width) * HALF,
         .y = ((float)SIDE * HALF - height) * HALF,
         .width = width,
         .height = height,
-        .u0 = c->mirrored ? 1.0f : 0.0f,
-        .u1 = c->mirrored ? 0.0f : 1.0f,
+        .u0 = left_u,
+        .u1 = 1.0f - left_u,
         .v1 = 1.0f,
         .color = {RAMP_COLOR[RED], RAMP_COLOR[GREEN], RAMP_COLOR[BLUE], RAMP_COLOR[ALPHA]}};
     run.key = KEY_RAMP;
@@ -249,7 +250,7 @@ static int draw_sheet(Sheet *sheet, const MoTechGpuApi *api, uint32_t *pixels) {
                                         .texture_width = GLYPH_SIDE,
                                         .texture_height = GLYPH_SIDE,
                                         .texels = sheet->texels,
-                                        .linear = i > 0 ? 1u : 0u,
+                                        .linear = (uint32_t)(i > 0),
                                         .quads = sheet->quads + i * count,
                                         .quad_count = count,
                                         .field_spread = plain ? 0.0f : SPREAD};

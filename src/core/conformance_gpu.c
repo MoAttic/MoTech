@@ -459,12 +459,18 @@ static int32_t wrapped(uint32_t wrap, int32_t i, int32_t n, int32_t low, int32_t
     case MOTECH_GPU_WRAP_REPEAT:
         return ((i % n) + n) % n;
     case MOTECH_GPU_WRAP_REGION_CLAMP:
-        return i < low ? low : (i > high ? high : i);
+        if (i < low) {
+            return low;
+        }
+        return i > high ? high : i;
     case MOTECH_GPU_WRAP_REGION_REPEAT:
         i = (int32_t)(((uint32_t)i & (uint32_t)low) | (uint32_t)high);
         return i > last ? last : i;
     default:
-        return i < 0 ? 0 : (i > last ? last : i);
+        if (i < 0) {
+            return 0;
+        }
+        return i > last ? last : i;
     }
 }
 

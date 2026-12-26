@@ -174,8 +174,8 @@ static int make_room(Proof *p, MoTechEngine *engine) {
 static void run_pass(Proof *p, const Pass *pass) {
     p->pass = pass;
     MoTechEngine *engine = nullptr;
-    if (!passed(p, p->plan->open(p->plan->user, pass->many ? p->plan->threads : 1, &engine), 0,
-                "open") ||
+    auto threads = pass->many ? p->plan->threads : 1;
+    if (!passed(p, p->plan->open(p->plan->user, threads, &engine), 0, "open") ||
         !passed(p, engine ? MOTECH_OK : MOTECH_ERR_INVALID, 0, "open")) {
         return;
     }

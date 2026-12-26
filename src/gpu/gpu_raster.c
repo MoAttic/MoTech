@@ -67,7 +67,10 @@ typedef struct Region {
 
 /** Limits a value to 0 to 1. */
 static float unit(float v) {
-    return v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f;
+    if (!(v > 0.0f)) {
+        return 0.0f;
+    }
+    return v < 1.0f ? v : 1.0f;
 }
 
 /** Rounds a channel of 0 to 1 to a byte. */
@@ -135,14 +138,18 @@ static Level level_of(const MoTechGpuSurface *texture, uint32_t number) {
 
 /** Limits an index to the range from low to high. */
 static int32_t clamp_index(int32_t i, int32_t low, int32_t high) {
-    return i < low ? low : (i > high ? high : i);
+    if (i < low) {
+        return low;
+    }
+    return i > high ? high : i;
 }
 
 /** Moves the limits of an axis to a level, and those of a clamp to the scale of a copy. */
 static Region region_of(const MoTechGpuSampler *s, bool vertical, uint32_t level) {
     uint32_t wrap = vertical ? s->wrap_v : s->wrap_u;
-    Region region = {(int32_t)((uint32_t)(vertical ? s->min_v : s->min_u) >> level),
-                     (int32_t)((uint32_t)(vertical ? s->max_v : s->max_u) >> level)};
+    uint32_t least = (uint32_t)(vertical ? s->min_v : s->min_u);
+    uint32_t most = (uint32_t)(vertical ? s->max_v : s->max_u);
+    Region region = {(int32_t)(least >> level), (int32_t)(most >> level)};
     if (wrap == MOTECH_GPU_WRAP_REGION_CLAMP) {
         float low = (float)region.low * s->uv_scale;
         float high = ((float)region.high + 1.0f) * s->uv_scale;
@@ -180,7 +187,10 @@ static MoTechGpuColor fetch(const MoTechGpuSampler *s, const Level *level, int32
 /** Turns a coordinate of 0 to 1 into texels, limited so it fits an integer. */
 static float to_texels(float coordinate, int32_t side) {
     float at = coordinate * (float)side;
-    return at > -COORD_LIMIT ? (at < COORD_LIMIT ? at : COORD_LIMIT) : -COORD_LIMIT;
+    if (!(at > -COORD_LIMIT)) {
+        return -COORD_LIMIT;
+    }
+    return at < COORD_LIMIT ? at : COORD_LIMIT;
 }
 
 /** Samples one level at u and v, nearest or bilinear. */
@@ -322,7 +332,10 @@ static uint32_t pick_level(const Triangle *t, double x, double y, const float *h
     }
     float level = floorf(0.5f * log2f(spread) + s->lod_bias + 0.5f);
     float last = (float)(texture->levels - 1);
-    return level > 0.0f ? (uint32_t)(level < last ? level : last) : 0;
+    if (!(level > 0.0f)) {
+        return 0;
+    }
+    return (uint32_t)(level < last ? level : last);
 }
 
 /** Runs texture, fog, alpha test, forced alpha and the source scale. False drops the fragment. */
@@ -434,7 +447,10 @@ static void draw_pixel(const Triangle *t, int32_t column, int32_t row, float dep
 /** Limits a position in pixels to the range from low to high and rounds it down. */
 static int32_t to_pixel(double at, int32_t low, int32_t high) {
     double whole = floor(at);
-    return whole > low ? (whole < high ? (int32_t)whole : high) : low;
+    if (!(whole > low)) {
+        return low;
+    }
+    return whole < high ? (int32_t)whole : high;
 }
 
 /** The pixels of a target that a scissor leaves, as the first one and one past the last. */

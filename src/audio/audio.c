@@ -129,7 +129,12 @@ static int sm_play_pcm(void *self, const MoTechPlayDesc *d) {
     if (!v) {
         return MOTECH_ERR_FULL;
     }
-    float pan = d->pan < -1.0f ? -1.0f : (d->pan > 1.0f ? 1.0f : d->pan);
+    float pan = d->pan;
+    if (pan < -1.0f) {
+        pan = -1.0f;
+    } else if (pan > 1.0f) {
+        pan = 1.0f;
+    }
     v->pcm = d->pcm;
     v->audio_class = d->audio_class;
     v->gain = to_q12(d->gain);
@@ -169,7 +174,10 @@ static int sm_set_gain(void *self, int voice, float gain) {
 
 /** Holds a mixed sample in the 16 bit range. */
 static int16_t clip16(int32_t v) {
-    return (int16_t)(v > INT16_MAX ? INT16_MAX : (v < INT16_MIN ? INT16_MIN : v));
+    if (v > INT16_MAX) {
+        return INT16_MAX;
+    }
+    return (int16_t)(v < INT16_MIN ? INT16_MIN : v);
 }
 
 /** Adds the next frames of one voice to the sum and frees a one shot that ended. */

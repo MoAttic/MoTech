@@ -311,7 +311,11 @@ static void cross_edge(Writer *w, const MoTechNavMesh *mesh, int from, int to) {
     MoTechVec3 a = poly->verts[edge];
     MoTechVec3 b = poly->verts[(edge + 1) % poly->vert_count];
     bool a_left = area2(centre, mid, a) < 0.0F;
-    w->portals[w->count++] = (Portal){{a_left ? b : a, a_left ? a : b}};
+    Portal portal = {{a, b}};
+    if (a_left) {
+        portal = (Portal){{b, a}};
+    }
+    w->portals[w->count++] = portal;
 }
 
 /** Takes an off mesh link from the near end to the far one. */

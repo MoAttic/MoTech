@@ -361,7 +361,11 @@ float motech_input_axis_value(const MoTechInputMap *map, int id) {
         sum = saturated(sum + saturated(b->value * b->scale));
     }
     if (a->clamp_unit) {
-        sum = sum < -1.0f ? -1.0f : (sum > 1.0f ? 1.0f : sum);
+        if (sum < -1.0f) {
+            sum = -1.0f;
+        } else if (sum > 1.0f) {
+            sum = 1.0f;
+        }
     }
     return sum;
 }

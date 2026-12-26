@@ -52,19 +52,22 @@ typedef struct Probe {
 /** The settings of a ring of one tier. */
 static MoTechRollbackConfig ring_config(Rig *rig, uint32_t tier, uint32_t authority, bool lag) {
     bool rollback = tier == MOTECH_SIM_TIER_ROLLBACK;
-    return (MoTechRollbackConfig){
+    MoTechRollbackConfig config = {
         .table = MOTECH_TABLE_HEADER(MoTechRollbackConfig),
         .tier = tier,
         .authority = authority,
         .tick_rate = {rig->rate, MOTECH_NS_PER_SECOND},
         .sim = &rig->sim,
-        .lag = lag ? &rig->lag : nullptr,
         .history_ticks = MOTECH_ROLLBACK_HISTORY_USUAL_TICKS,
         .resim_ticks = rollback ? MOTECH_ROLLBACK_RESIM_USUAL_TICKS : 0,
-        .lag_ticks = lag ? MOTECH_ROLLBACK_LAG_USUAL_TICKS : 0,
-        .lag_cap_us = lag ? MOTECH_ROLLBACK_LAG_CAP_USUAL_US : 0,
         .blend_us = MOTECH_ROLLBACK_BLEND_USUAL_US,
     };
+    if (lag) {
+        config.lag = &rig->lag;
+        config.lag_ticks = MOTECH_ROLLBACK_LAG_USUAL_TICKS;
+        config.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_USUAL_US;
+    }
+    return config;
 }
 
 /** Builds the tables of a fresh world that ticks at a rate. */

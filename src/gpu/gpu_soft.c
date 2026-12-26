@@ -173,7 +173,10 @@ typedef struct Picture {
 /** Limits an index to a range of `count` from `first` on. */
 static int32_t limited(int32_t i, int32_t first, int32_t count) {
     int32_t last = first + count - 1;
-    return i < first ? first : (i > last ? last : i);
+    if (i < first) {
+        return first;
+    }
+    return i > last ? last : i;
 }
 
 /** Wraps an index into a range of `count` from `first` on. */
@@ -242,11 +245,12 @@ static uint32_t *captured(const MoTechGpuFrame *f, int32_t x, int32_t y) {
 /** Draws the shown target into the captured pixels. */
 static void draw_shown(const MoTechGpuFrame *f, MoTechGpuRect part) {
     const MoTechGpuShow *show = f->show;
-    bool swapped = show->parity != 0;
-    Picture picture = {.even = swapped ? f->other : f->shown,
-                       .odd = swapped ? f->shown : f->other,
-                       .box = show->source,
-                       .linear = show->linear != 0};
+    Picture picture = {
+        .even = f->shown, .odd = f->other, .box = show->source, .linear = show->linear != 0};
+    if (show->parity != 0) {
+        picture.even = f->other;
+        picture.odd = f->shown;
+    }
     for (int32_t y = part.y; y < part.y + part.height; y++) {
         float v =
             source_at(y, show->dest.y, show->dest.height, show->source.y, show->source.height);
@@ -263,7 +267,10 @@ static void draw_shown(const MoTechGpuFrame *f, MoTechGpuRect part) {
 /** Rounds a place on the output up to the first pixel whose center lies at or past it. */
 static int32_t first_center(double at, int32_t low, int32_t high) {
     double pixel = ceil(at - 0.5);
-    return pixel > low ? (pixel < high ? (int32_t)pixel : high) : low;
+    if (!(pixel > low)) {
+        return low;
+    }
+    return pixel < high ? (int32_t)pixel : high;
 }
 
 /** An overlay quad placed on the output in pixels. Doubles hold every int32_t pixel and every
@@ -363,7 +370,7 @@ static MoTechGpuPipeline mesh_pipeline(const RunLook *look) {
                       adds ? MOTECH_GPU_FACTOR_ONE : MOTECH_GPU_FACTOR_ONE_MINUS_SOURCE_ALPHA,
                   .source_scale = 1.0f},
         .color_mask = COLOR_ONLY,
-        .textured = look->surface ? 1u : 0u,
+        .textured = (uint32_t)(look->surface != nullptr),
         .sampler = {.linear = look->run->linear,
                     .wrap_u = wrap,
                     .wrap_v = wrap,

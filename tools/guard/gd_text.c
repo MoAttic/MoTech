@@ -317,7 +317,7 @@ void gd_blank_preprocessor(char *code, size_t len) {
 
 /** How a character changes the depth of the bracket pair made of open and close. */
 static int gd_depth_step(char ch, char open, char close) {
-    return (ch == open ? 1 : 0) - (ch == close ? 1 : 0);
+    return (ch == open) - (ch == close);
 }
 
 /** Returns where the list of the template keyword at pos opens, or len when none does. */

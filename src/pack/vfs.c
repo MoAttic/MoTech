@@ -403,7 +403,7 @@ static int found_cmp(const void *a, const void *b) {
     if (c != 0) {
         return c;
     }
-    return x->layer < y->layer ? -1 : (x->layer > y->layer ? 1 : 0);
+    return (x->layer > y->layer) - (x->layer < y->layer);
 }
 
 /** Releases every path and the array of a found list. */

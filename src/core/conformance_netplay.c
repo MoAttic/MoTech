@@ -284,15 +284,20 @@ static bool open_ring(Netplay *p, uint32_t node) {
     MoTechRollbackConfig config = {
         .table = MOTECH_TABLE_HEADER(MoTechRollbackConfig),
         .tier = p->soak->tier,
-        .authority = predict && node != 0 ? 0u : 1u,
+        .authority = 1u,
         .tick_rate = p->soak->tick_rate,
         .sim = &n->sim,
-        .lag = rewinds ? &lag : nullptr,
         .history_ticks = MOTECH_ROLLBACK_HISTORY_USUAL_TICKS,
         .resim_ticks = rollback ? MOTECH_ROLLBACK_RESIM_USUAL_TICKS : 0,
-        .lag_ticks = rewinds ? MOTECH_ROLLBACK_LAG_USUAL_TICKS : 0,
-        .lag_cap_us = rewinds ? MOTECH_ROLLBACK_LAG_CAP_USUAL_US : 0,
     };
+    if (predict && node != 0) {
+        config.authority = 0u;
+    }
+    if (rewinds) {
+        config.lag = &lag;
+        config.lag_ticks = MOTECH_ROLLBACK_LAG_USUAL_TICKS;
+        config.lag_cap_us = MOTECH_ROLLBACK_LAG_CAP_USUAL_US;
+    }
     bool ok =
         motech_rollback_create(&config, &p->ring[node]) == MOTECH_OK &&
         motech_rollback_reset(p->ring[node], 0) == MOTECH_OK &&

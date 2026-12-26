@@ -28,7 +28,7 @@ int motech_animation_api_check(const MoTechAnimationApi *api) {
     bool content =
         api->skeleton_create && api->skeleton_destroy && api->clip_create && api->clip_destroy;
     bool poses = api->sample && api->blend && api->model_matrices;
-    int solvers = (api->two_bone_ik ? 1 : 0) + (api->aim_ik ? 1 : 0);
+    int solvers = (api->two_bone_ik != nullptr) + (api->aim_ik != nullptr);
     bool ik = solvers == ((api->capabilities & MOTECH_ANIMATION_CAP_IK) != 0 ? 2 : 0);
     bool known = (api->capabilities & ~KNOWN_CAPS) == 0;
     return content && poses && ik && known ? MOTECH_OK : MOTECH_ERR_CONTRACT;

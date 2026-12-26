@@ -20,7 +20,10 @@ static double smoothstep(double x) {
 
 /** A side or an inset: 0 for one that is not above 0, and never past the largest float. */
 static float extent(float v) {
-    return v > 0.0f ? (v < FLT_MAX ? v : FLT_MAX) : 0.0f;
+    if (!(v > 0.0f)) {
+        return 0.0f;
+    }
+    return v < FLT_MAX ? v : FLT_MAX;
 }
 
 /** An origin that is no finite number counts as 0. */
@@ -197,7 +200,10 @@ float motech_ui_transition_value(const MoTechUiTransition *t) {
 
 /** A shown amount kept in 0 to 1, with a NaN as 0. */
 static float unit(float v) {
-    return v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f;
+    if (!(v > 0.0f)) {
+        return 0.0f;
+    }
+    return v < 1.0f ? v : 1.0f;
 }
 
 /** A page duration is a finite number of seconds that is not negative. */

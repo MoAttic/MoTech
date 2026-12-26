@@ -95,7 +95,7 @@ MoTechSessionConfig motech_toy_match_config(MoTechToyMatch *match, uint32_t node
     bool predict = tier == MOTECH_SIM_TIER_PREDICT;
     MoTechSessionConfig config = {
         .table = MOTECH_TABLE_HEADER(MoTechSessionConfig),
-        .role = node == 0 ? MOTECH_NET_HOST : MOTECH_NET_CLIENT,
+        .role = MOTECH_NET_CLIENT,
         .transport_count = 1,
         .sim = &n->sim,
         .replication = predict ? &n->replication : nullptr,
@@ -110,6 +110,7 @@ MoTechSessionConfig motech_toy_match_config(MoTechToyMatch *match, uint32_t node
         config.seat_mask = 1;
         return config;
     }
+    config.role = MOTECH_NET_HOST;
     config.match_seed = MATCH_SEED;
     config.max_peers = match->nodes - 1;
     config.max_participants = MOTECH_TOY_PARTICIPANTS;
@@ -122,11 +123,15 @@ MoTechSessionConfig motech_toy_match_config(MoTechToyMatch *match, uint32_t node
 static int open_transport(const MoTechToyMatch *match, const MoTechNetApi *api, uint32_t node) {
     MoTechNetConfig config = {
         .table = MOTECH_TABLE_HEADER(MoTechNetConfig),
-        .role = node == 0 ? MOTECH_NET_HOST : MOTECH_NET_CLIENT,
+        .role = MOTECH_NET_CLIENT,
         .options = MOTECH_NET_OPTION_IPV4 | MOTECH_NET_OPTION_OPEN_MATCH,
-        .max_peers = node == 0 ? match->nodes - 1 : 1,
-        .port = node == 0 ? HOST_PORT : 0,
+        .max_peers = 1,
     };
+    if (node == 0) {
+        config.role = MOTECH_NET_HOST;
+        config.max_peers = match->nodes - 1;
+        config.port = HOST_PORT;
+    }
     return api->open(api->self, &config);
 }
 

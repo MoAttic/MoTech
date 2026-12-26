@@ -451,7 +451,10 @@ static void set_blend(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
         fn->disable(GLV_BLEND);
         return;
     }
-    float k = b->constant > 0.0f ? (b->constant < 1.0f ? b->constant : 1.0f) : 0.0f;
+    float k = 0.0f;
+    if (b->constant > 0.0f) {
+        k = b->constant < 1.0f ? b->constant : 1.0f;
+    }
     fn->enable(GLV_BLEND);
     fn->blend_color(k, k, k, k);
     fn->blend_equation_separate(equations[b->equation], GLV_FUNC_ADD);
@@ -473,7 +476,10 @@ static void set_color_mask(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
 
 /** Limits an edge of a scissor to a side of its target. */
 static int32_t on_side(int64_t edge, int32_t side) {
-    return edge < 0 ? 0 : (edge < side ? (int32_t)edge : side);
+    if (edge < 0) {
+        return 0;
+    }
+    return edge < side ? (int32_t)edge : side;
 }
 
 /** Sets the pixels a draw may write. A driver adds the sides of a scissor in 32 bits, so the box it
@@ -503,13 +509,13 @@ static DrawBlock draw_block(const MoTechGpuSurface *target, const MoTechGpuPipel
     int32_t last = texture && s->mip_linear ? (int32_t)texture->levels - 1 : 0;
     return (DrawBlock){
         .frame = {(float)target->width, (float)target->height,
-                  p->space == MOTECH_GPU_SPACE_CLIP ? 1.0f : 0.0f,
+                  (float)(p->space == MOTECH_GPU_SPACE_CLIP),
                   p->blend.enabled ? p->blend.source_scale : 1.0f},
         .scale = {p->one, p->alpha_reference, s->lod_bias, s->uv_scale},
-        .fog = {p->fog_color[0], p->fog_color[1], p->fog_color[2], p->fog ? 1.0f : 0.0f},
-        .tests = {p->alpha_test ? 1 : 0, (int32_t)p->alpha_compare, p->force_alpha ? 1 : 0,
-                  texture ? 1 : 0},
-        .mode = {(int32_t)s->function, s->alpha_from_texture ? 1 : 0, s->linear ? 1 : 0, last},
+        .fog = {p->fog_color[0], p->fog_color[1], p->fog_color[2], (float)(p->fog != 0)},
+        .tests = {p->alpha_test != 0, (int32_t)p->alpha_compare, p->force_alpha != 0,
+                  texture != nullptr},
+        .mode = {(int32_t)s->function, s->alpha_from_texture != 0, s->linear != 0, last},
         .wrap = {(int32_t)s->wrap_u, (int32_t)s->wrap_v, 0, 0},
         .region = {s->min_u, s->max_u, s->min_v, s->max_v}};
 }
@@ -723,7 +729,7 @@ static int draw_run(MoTechGpuGl *gl, const MoTechGpuFrame *f, const MoTechGpuOve
                                GLV_ZERO);
     bool linear = run->linear != 0 || run->field_spread > 0.0f;
     gl->fn.bind_texture(GLV_TEXTURE_2D, texture ? texture->gl_color : 0);
-    gl->fn.uniform_4i(gl->overlay_kind, texture ? 1 : 0, linear ? 1 : 0, run->repeat ? 1 : 0, 0);
+    gl->fn.uniform_4i(gl->overlay_kind, texture != nullptr, linear, run->repeat != 0, 0);
     gl->fn.buffer_data(GLV_ARRAY_BUFFER, (ptrdiff_t)(count * sizeof(OverlayVertex)), corners,
                        GLV_STREAM_DRAW);
     gl->fn.draw_arrays(GLV_TRIANGLES, 0, (int32_t)count);

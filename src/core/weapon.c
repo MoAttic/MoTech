@@ -282,11 +282,12 @@ static bool in_range(const MoTechWeapon *weapon) {
 
 /** The numbers of a weapon that are above 0. */
 static uint32_t numbers_of(const MoTechWeapon *weapon) {
-    return (weapon->range > 0.0f ? (uint32_t)NUMBER_RANGE : 0u) |
-           (weapon->radius > 0.0f ? (uint32_t)NUMBER_RADIUS : 0u) |
-           (weapon->speed > 0.0f ? (uint32_t)NUMBER_SPEED : 0u) |
-           (weapon->spread > 0.0f ? (uint32_t)NUMBER_SPREAD : 0u) |
-           (weapon->count > 0 ? (uint32_t)NUMBER_COUNT : 0u);
+    uint32_t has = weapon->range > 0.0f ? (uint32_t)NUMBER_RANGE : 0u;
+    has |= weapon->radius > 0.0f ? (uint32_t)NUMBER_RADIUS : 0u;
+    has |= weapon->speed > 0.0f ? (uint32_t)NUMBER_SPEED : 0u;
+    has |= weapon->spread > 0.0f ? (uint32_t)NUMBER_SPREAD : 0u;
+    has |= weapon->count > 0 ? (uint32_t)NUMBER_COUNT : 0u;
+    return has;
 }
 
 /** True when the weapon has the numbers that its archetype reads and no other. */

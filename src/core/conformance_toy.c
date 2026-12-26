@@ -665,7 +665,9 @@ static uint8_t toy_priority(void *self, const MoTechEntityRef *entity, MoTechPar
     }
     int32_t dx = toy->players[entity->id].x - toy->players[viewer].x;
     int32_t dy = toy->players[entity->id].y - toy->players[viewer].y;
-    int32_t far = ((dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy)) / NEAR_UNIT;
+    int32_t across = dx < 0 ? -dx : dx;
+    int32_t along = dy < 0 ? -dy : dy;
+    int32_t far = (across + along) / NEAR_UNIT;
     return (uint8_t)(URGENT - (far > FAR_LIMIT ? FAR_LIMIT : far));
 }
 

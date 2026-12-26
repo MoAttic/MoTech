@@ -135,7 +135,9 @@ static MoTechSeatVec stick(float x, float y, StickShape s) {
     if (s.shape == MOTECH_SEAT_SHAPE_AXIAL) {
         const float vx = curve_apply(rescale(clamp_unit(fabsf(x)), s.dead, s.outer), s.curve);
         const float vy = curve_apply(rescale(clamp_unit(fabsf(y)), s.dead, s.outer), s.curve);
-        return (MoTechSeatVec){x < 0 ? -vx : vx, y < 0 ? -vy : vy};
+        const float side_x = x < 0 ? -vx : vx;
+        const float side_y = y < 0 ? -vy : vy;
+        return (MoTechSeatVec){side_x, side_y};
     }
     /* A far out stick keeps its direction, and its squares cannot overflow. */
     const float largest = fmaxf(fabsf(x), fabsf(y));

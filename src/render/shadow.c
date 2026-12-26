@@ -300,7 +300,8 @@ static void put_matrix(float m[MAT4_CELLS], const TileView *v, bool lamp) {
     put_row(m, 0, right, -motech_vec3_dot(right, v->origin));
     put_row(m, 1, up, -motech_vec3_dot(up, v->origin));
     put_row(m, depth_row, motech_vec3_scale(v->forward, slope), start - at * slope);
-    put_row(m, w_row, lamp ? v->forward : motech_vec3(0.0f, 0.0f, 0.0f), lamp ? -at : 1.0f);
+    MoTechVec3 w_axis = lamp ? v->forward : motech_vec3(0.0f, 0.0f, 0.0f);
+    put_row(m, w_row, w_axis, lamp ? -at : 1.0f);
 }
 
 /** Builds the tile of a placed pair. */
@@ -441,13 +442,15 @@ int motech_light_pack(const MoTechLight *light, uint32_t index,
     MoTechVec3 radiance = weighed_radiance(light, level);
     MoTechVec3 aim = light->type == MOTECH_LIGHT_POINT ? motech_vec3(0.0f, 0.0f, 0.0f)
                                                        : motech_vec3_normalize(light->direction);
+    float outer_cosine = spot ? cosf(light->outer_cone) : NO_CONE_COSINE;
+    float inner_cosine = spot ? cosf(light->inner_cone) : NO_CONE_COSINE;
     *out = (MoTechLightRow){.position = {light->position.x, light->position.y, light->position.z},
                             .inverse_range = sun ? 0.0f : 1.0f / light->attenuation.range,
                             .radiance = {radiance.x, radiance.y, radiance.z},
                             .source_radius = light->source_radius,
                             .direction = {aim.x, aim.y, aim.z},
-                            .outer_cosine = spot ? cosf(light->outer_cone) : NO_CONE_COSINE,
-                            .inner_cosine = spot ? cosf(light->inner_cone) : NO_CONE_COSINE,
+                            .outer_cosine = outer_cosine,
+                            .inner_cosine = inner_cosine,
                             .first_tile = (float)first,
                             .tile_count = (float)(end - first),
                             .flags = (float)light->flags};

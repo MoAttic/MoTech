@@ -357,7 +357,7 @@ static int show_grid(Grid *g, const MoTechGpuApi *api, const MoTechGpuOverlayQua
                                .linear = 1,
                                .repeat = 1,
                                .quads = quad,
-                               .quad_count = quad ? 1 : 0,
+                               .quad_count = (size_t)(quad != nullptr),
                                .vertices = g->vertices,
                                .vertex_count = GRID_CORNERS,
                                .indices = g->indices,
@@ -515,19 +515,25 @@ static void bar_triangle(Bar *bar, uint32_t index) {
         float w = clip ? 1.0f + n[N_W] : 1.0f;
         float x = n[N_X];
         float y = n[N_Y];
-        bar->vertices[first + i] =
-            (MoTechGpuVertex){.x = clip ? (x * 2.0f - 1.0f) * w : x * (float)BAR_SIDE,
-                              .y = clip ? (y * 2.0f - 1.0f) * w : y * (float)BAR_SIDE,
-                              .z = n[N_Z] * w,
-                              .w = w,
-                              .s = n[N_S],
-                              .t = n[N_T],
-                              .q = 1.0f,
-                              .r = n[N_R],
-                              .g = n[N_G],
-                              .b = n[N_B],
-                              .a = n[N_A],
-                              .fog = n[N_FOG]};
+        if (clip) {
+            x = (x * 2.0f - 1.0f) * w;
+            y = (y * 2.0f - 1.0f) * w;
+        } else {
+            x *= (float)BAR_SIDE;
+            y *= (float)BAR_SIDE;
+        }
+        bar->vertices[first + i] = (MoTechGpuVertex){.x = x,
+                                                     .y = y,
+                                                     .z = n[N_Z] * w,
+                                                     .w = w,
+                                                     .s = n[N_S],
+                                                     .t = n[N_T],
+                                                     .q = 1.0f,
+                                                     .r = n[N_R],
+                                                     .g = n[N_G],
+                                                     .b = n[N_B],
+                                                     .a = n[N_A],
+                                                     .fog = n[N_FOG]};
     }
 }
 
