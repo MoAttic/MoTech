@@ -26,7 +26,7 @@ option(MOTECH_PROFILER_BUILD_TESTS "Build the plugin test" ${PROJECT_IS_TOP_LEVE
 # may carry it. A Release build drives the table of the plugin without the seam.
 if(NOT TARGET motech_contracts)
   if(NOT MOTECH_SOURCE_DIR)
-    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 5.0.")
+    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 6.0.")
   endif()
   set(MOTECH_BUILD_TESTS OFF)
   set(MOTECH_BUILD_GUARD OFF)

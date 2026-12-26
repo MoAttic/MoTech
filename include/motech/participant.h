@@ -40,7 +40,7 @@ typedef struct MoTechTickTime {
 /**
  * The flag bits of a move command.
  * @behavior MOTECH_MOVE_TIMED marks a command whose action_fraction holds the instant of an action.
- * @invariant Every other bit is 0 in ABI 5.0 and a reader refuses a command that sets one.
+ * @invariant Every other bit is 0 in ABI 6.0 and a reader refuses a command that sets one.
  */
 typedef enum MoTechMoveFlags : uint32_t { MOTECH_MOVE_TIMED = 1 } MoTechMoveFlags;
 

@@ -172,6 +172,202 @@ static void test_field(void) {
     CHECK_EQ(red, 255u);
 }
 
+/* A zeroed blend and repeat draw as before, and a triangle joins the quads of a run. */
+static void test_blend_and_repeat(void) {
+    static const uint32_t texels[2] = {0xff000000u, 0xff0000ffu}; /* black, then red */
+    static const uint32_t indices[3] = {0, 1, 2};
+    /* one pixel, whose center reads u 1.25 */
+    MoTechGpuOverlayQuad q = {0.0f, 0.0f, 1.0f, 1.0f, 1.25f, 0.5f, 1.25f, 0.5f, {1, 1, 1, 1}};
+    MoTechGpuOverlayRun run = {.key = 2,
+                               .texture_width = 2,
+                               .texture_height = 1,
+                               .texels = texels,
+                               .quads = &q,
+                               .quad_count = 1};
+    uint32_t red = 0;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 255u); /* clamped to the last texel */
+    run.repeat = 1;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 0u); /* wrapped to the first */
+    q.u0 = q.u1 = -0.25f;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 255u);
+    q.u0 = q.u1 = -1.0e-12f; /* the wrap rounds up to 1, which is texel 0 again */
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 0u);
+
+    MoTechGpuOverlayQuad lights[2] = {{.width = 1.0f, .height = 1.0f, .color = {0.4f, 0, 0, 0.5f}},
+                                      {.width = 1.0f, .height = 1.0f, .color = {0.2f, 0, 0, 1}}};
+    run = (MoTechGpuOverlayRun){
+        .quads = lights, .quad_count = 2, .blend = MOTECH_GPU_OVERLAY_BLEND_ADDITIVE};
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 102u); /* 0.4 * 0.5 + 0.2 */
+    run.blend = MOTECH_GPU_OVERLAY_BLEND_SOURCE_OVER;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 51u);
+    run.blend = MOTECH_GPU_OVERLAY_BLEND_ADDITIVE;
+    const MoTechGpuOverlayVertex v[3] = {{.x = 0.0f, .y = 0.0f, .color = {0.2f, 0, 0, 1}},
+                                         {.x = 2.0f, .y = 0.0f, .color = {0.2f, 0, 0, 1}},
+                                         {.x = 0.0f, .y = 2.0f, .color = {0.2f, 0, 0, 1}}};
+    run.vertices = v;
+    run.vertex_count = 3;
+    run.indices = indices;
+    run.index_count = 3;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 153u); /* the triangle adds its light too */
+    run.quads = nullptr;
+    run.quad_count = 0;
+    CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+    CHECK_EQ(red, 51u);
+}
+
+/* The color of a mesh with a texture: nearest between texels as a quad reads it. */
+static void test_mesh_texels(void) {
+    static const uint32_t texels[4] = {0xff000010u, 0xff000020u, 0xff000030u, 0xff000040u};
+    static const uint32_t indices[3] = {2, 1, 0}; /* the other winding */
+    for (int32_t i = -8; i <= 8; i++) {
+        float u = (float)i / 8.0f;
+        const MoTechGpuOverlayQuad q = {0.0f, 0.0f, 1.0f, 1.0f, u, 0.5f, u, 0.5f, {1, 1, 1, 1}};
+        const MoTechGpuOverlayVertex v[3] = {{0.0f, 0.0f, u, 0.5f, {1, 1, 1, 1}},
+                                             {2.0f, 0.0f, u, 0.5f, {1, 1, 1, 1}},
+                                             {0.0f, 2.0f, u, 0.5f, {1, 1, 1, 1}}};
+        for (uint32_t look = 0; look < 4; look++) {
+            MoTechGpuOverlayRun quad = {.key = 3,
+                                        .texture_width = 4,
+                                        .texture_height = 1,
+                                        .texels = texels,
+                                        .linear = look % 2,
+                                        .repeat = look / 2,
+                                        .quads = &q,
+                                        .quad_count = 1};
+            MoTechGpuOverlayRun mesh = quad;
+            mesh.quads = nullptr;
+            mesh.quad_count = 0;
+            mesh.vertices = v;
+            mesh.vertex_count = 3;
+            mesh.indices = indices;
+            mesh.index_count = 3;
+            uint32_t want = 0;
+            uint32_t got = 1;
+            CHECK_EQ(show_run(&quad, &want), MOTECH_OK);
+            CHECK_EQ(show_run(&mesh, &got), MOTECH_OK);
+            CHECK_EQ(got, want);
+        }
+    }
+}
+
+/* Every broken mesh is refused with its reason, and hostile corners draw without harm. */
+static void test_hostile_mesh(void) {
+    static const float broken[] = {NAN, INFINITY, -INFINITY};
+    uint32_t indices[3] = {0, 1, 2};
+    MoTechGpuOverlayVertex v[3] = {0};
+    const MoTechGpuOverlayRun good = {
+        .vertices = v, .vertex_count = 3, .indices = indices, .index_count = 3};
+    uint32_t red = 0;
+    CHECK_EQ(show_run(&good, &red), MOTECH_OK);
+    float *const fields[] = {&v[2].x,        &v[2].y,        &v[2].u,        &v[2].v,
+                             &v[2].color[0], &v[2].color[1], &v[2].color[2], &v[2].color[3]};
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        for (size_t k = 0; k < sizeof broken / sizeof broken[0]; k++) {
+            *fields[i] = broken[k];
+            CHECK_EQ(show_run(&good, &red), MOTECH_ERR_INVALID);
+            CHECK(strstr(g_api->error(g_api->self), "vertex is not finite") != nullptr);
+        }
+        *fields[i] = 0.0f;
+    }
+    indices[1] = 3;
+    CHECK_EQ(show_run(&good, &red), MOTECH_ERR_INVALID);
+    CHECK(strstr(g_api->error(g_api->self), "past its vertices") != nullptr);
+    indices[1] = UINT32_MAX;
+    CHECK_EQ(show_run(&good, &red), MOTECH_ERR_INVALID);
+    indices[1] = 1;
+    MoTechGpuOverlayRun run = good;
+    run.index_count = 2;
+    CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+    CHECK(strstr(g_api->error(g_api->self), "three for each") != nullptr);
+    run = good;
+    run.vertices = nullptr;
+    CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+    run = good;
+    run.indices = nullptr;
+    CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+    run = good;
+    run.blend = 2;
+    CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+    CHECK(strstr(g_api->error(g_api->self), "blend") != nullptr);
+    run = good;
+    run.key = 1;
+    run.field_spread = 1.0f;
+    CHECK_EQ(show_run(&run, &red), MOTECH_ERR_INVALID);
+    CHECK(strstr(g_api->error(g_api->self), "spread and triangles") != nullptr);
+
+    static const uint32_t texel = 0xff0000ffu;
+    v[0] = (MoTechGpuOverlayVertex){-FLT_MAX, -FLT_MAX, -FLT_MAX, FLT_MAX, {1, 1, 1, 1}};
+    v[1] = (MoTechGpuOverlayVertex){FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX, {1, 1, 1, 1}};
+    v[2] = (MoTechGpuOverlayVertex){0.0f, FLT_MAX, FLT_MAX, -FLT_MAX, {1, 1, 1, 1}};
+    run = good;
+    run.key = 4;
+    run.texture_width = 1;
+    run.texture_height = 1;
+    run.texels = &texel;
+    for (uint32_t look = 0; look < 4; look++) {
+        run.linear = look % 2;
+        run.repeat = look / 2;
+        CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+        CHECK_EQ(red, 255u);
+    }
+}
+
+/* A corner within half a step of a pixel center lies on it, as a driver rounds it. */
+static void test_mesh_grid(void) {
+    static const uint32_t indices[3] = {0, 1, 2};
+    static const struct {
+        float left;
+        uint32_t red;
+    } cases[] = {{0.5f, 255}, {0.5f + 1.0f / 1024.0f, 255}, {0.5f + 3.0f / 1024.0f, 0}};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const MoTechGpuOverlayVertex v[3] = {
+            {.x = cases[i].left, .color = {1, 1, 1, 1}},
+            {.x = 4.0f, .color = {1, 1, 1, 1}},
+            {.x = cases[i].left, .y = 4.0f, .color = {1, 1, 1, 1}}};
+        const MoTechGpuOverlayRun run = {
+            .vertices = v, .vertex_count = 3, .indices = indices, .index_count = 3};
+        uint32_t red = 1;
+        CHECK_EQ(show_run(&run, &red), MOTECH_OK);
+        CHECK_EQ(red, cases[i].red);
+    }
+}
+
+/* A mesh keeps its place in a capture far from the origin and never draws outside of dest. */
+static void test_mesh_capture(void) {
+    static const uint32_t indices[6] = {0, 1, 2, 2, 1, 3};
+    constexpr int32_t away = 100000;
+    const MoTechGpuOverlayVertex v[4] = {{.x = 0.5f, .y = 0.5f, .color = {0, 1, 0, 1}},
+                                         {.x = 9.0f, .y = 0.5f, .color = {0, 1, 0, 1}},
+                                         {.x = 0.5f, .y = 9.0f, .color = {0, 1, 0, 1}},
+                                         {.x = 9.0f, .y = 9.0f, .color = {0, 1, 0, 1}}};
+    const MoTechGpuOverlayRun run = {
+        .vertices = v, .vertex_count = 4, .indices = indices, .index_count = 6};
+    uint32_t shown[16] = {0};
+    MoTechGpuReadback capture = {0, {away - 1, away - 1, 4, 4}, shown, 16, done, nullptr};
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                          .dest = {away, away, 2, 2},
+                          .design_width = 1,
+                          .design_height = 1,
+                          .overlay = &run,
+                          .overlay_count = 1,
+                          .capture = &capture};
+    CHECK_EQ(motech_gpu_soft_set_output(g_soft, away * 2, away * 2), MOTECH_OK);
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_OK);
+    for (size_t i = 0; i < 16; i++) {
+        CHECK_EQ(shown[i], i == 10 ? 0xff00ff00u : 0xff000000u); /* half of dest is free */
+    }
+    show.dest.x = -away; /* dest is off the output, so the whole capture stays black */
+    CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_OK);
+    CHECK_EQ(shown[10], 0xff000000u);
+}
+
 constexpr int32_t BLOCK = 8;
 constexpr size_t BLOCK_PIXELS = 64; /* BLOCK by BLOCK */
 constexpr uint32_t RED = 0xff0000ffu;
@@ -687,6 +883,11 @@ int main(void) {
     test_no_memory();
     test_names();
     test_field();
+    test_blend_and_repeat();
+    test_mesh_texels();
+    test_hostile_mesh();
+    test_mesh_grid();
+    test_mesh_capture();
     test_weird_sizes();
     test_hostile_rects();
     test_hostile_vertices();

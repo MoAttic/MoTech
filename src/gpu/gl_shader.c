@@ -131,23 +131,27 @@ static const char *const SHOW_VERTEX =
     "                       float(gl_VertexID / 2) * 2.0 - 1.0, 0.0, 1.0);\n"
     "}\n";
 
-/** Samples a block of two textures that are woven by row. Both show programs use it. */
+/** Samples a block of two textures that are woven by row. The look says linear and wrapped. Both
+ * show programs use it. */
 static const char *const PICTURE =
     "out vec4 o_color;\n"
     "const float TIE = 1.0 / 256.0;\n"
-    "vec4 pixel(sampler2D even, sampler2D odd, ivec2 at, ivec4 box) {\n"
-    "    ivec2 p = clamp(at, box.xy, box.xy + box.zw - 1);\n"
+    "// a wrapped place is at most one pixel outside of the block\n"
+    "vec4 pixel(sampler2D even, sampler2D odd, ivec2 at, ivec4 box, bool wraps) {\n"
+    "    ivec2 p = wraps ? (at - box.xy + box.zw) % box.zw + box.xy\n"
+    "                    : clamp(at, box.xy, box.xy + box.zw - 1);\n"
     "    return p.y % 2 == 0 ? texelFetch(even, p, 0) : texelFetch(odd, p, 0);\n"
     "}\n"
-    "vec4 picture(sampler2D even, sampler2D odd, vec2 at, ivec4 box, bool smoothed) {\n"
-    "    if (!smoothed) { return pixel(even, odd, ivec2(floor(at + TIE)), box); }\n"
+    "vec4 picture(sampler2D even, sampler2D odd, vec2 at, ivec4 box, bvec2 look) {\n"
+    "    bool wraps = look.y;\n"
+    "    if (!look.x) { return pixel(even, odd, ivec2(floor(at + TIE)), box, wraps); }\n"
     "    at -= 0.5;\n"
     "    ivec2 p = ivec2(floor(at));\n"
     "    vec2 part = at - vec2(p);\n"
-    "    vec4 top = mix(pixel(even, odd, p, box), pixel(even, odd, p + ivec2(1, 0), box), "
-    "part.x);\n"
-    "    vec4 low = mix(pixel(even, odd, p + ivec2(0, 1), box),\n"
-    "                   pixel(even, odd, p + ivec2(1, 1), box), part.x);\n"
+    "    vec4 top = mix(pixel(even, odd, p, box, wraps),\n"
+    "                   pixel(even, odd, p + ivec2(1, 0), box, wraps), part.x);\n"
+    "    vec4 low = mix(pixel(even, odd, p + ivec2(0, 1), box, wraps),\n"
+    "                   pixel(even, odd, p + ivec2(1, 1), box, wraps), part.x);\n"
     "    return mix(top, low, part.y);\n"
     "}\n";
 
@@ -161,7 +165,7 @@ static const char *const SHOW_FRAGMENT =
     "void main() { ivec2 p = ivec2(int(gl_FragCoord.x), int(u_look.z) - 1 - int(gl_FragCoord.y));\n"
     "    vec2 at = vec2(p - u_dest.xy) + 0.5;\n"
     "    at = vec2(u_source.xy) + at * vec2(u_source.zw) / vec2(u_dest.zw);\n"
-    "    vec4 c = picture(even, odd, at, u_source, u_look.y > 0.5);\n"
+    "    vec4 c = picture(even, odd, at, u_source, bvec2(u_look.y > 0.5, false));\n"
     "    o_color = vec4(c.rgb * u_look.x, 1.0);\n"
     "}\n";
 
@@ -186,7 +190,7 @@ static const char *const OVERLAY_VERTEX =
  * texel, which is then a distance, into the cover of the pixel. */
 static const char *const OVERLAY_FRAGMENT =
     "uniform sampler2D atlas;\n"
-    "uniform ivec4 u_kind;   // textured, linear\n"
+    "uniform ivec4 u_kind;   // textured, linear, repeated\n"
     "in vec2 v_uv;\n"
     "in vec4 v_tint;\n"
     "flat in float v_range;\n"
@@ -194,8 +198,9 @@ static const char *const OVERLAY_FRAGMENT =
     "void main() { vec4 c = vec4(1.0);\n"
     "    if (u_kind.x != 0) {\n"
     "        ivec2 size = textureSize(atlas, 0);\n"
-    "        vec2 at = clamp(v_uv, 0.0, 1.0) * vec2(size);\n"
-    "        c = picture(atlas, atlas, at, ivec4(0, 0, size), u_kind.y != 0);\n"
+    "        vec2 uv = u_kind.z != 0 ? v_uv - floor(v_uv) : v_uv;\n"
+    "        vec2 at = clamp(uv, 0.0, 1.0) * vec2(size);\n"
+    "        c = picture(atlas, atlas, at, ivec4(0, 0, size), bvec2(u_kind.yz));\n"
     "    }\n"
     "    if (v_range > 0.0) {\n"
     "        c = vec4(1.0, 1.0, 1.0, clamp((c.a - EDGE) * v_range + 0.5, 0.0, 1.0));\n"

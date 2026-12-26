@@ -259,7 +259,15 @@ if(TARGET motech_conformance)
   motech_test(test_e2e_rates ref_physics.c ref_animation.c)
   motech_test(test_conformance_plugins ref_physics.c ref_animation.c)
   motech_test(test_conformance_proof ref_physics.c ref_animation.c)
-  motech_test(test_conformance_gpu)
+  # The GPU checks run whole for each kind of device, so each kind is a test of its own.
+  add_executable(test_conformance_gpu test_conformance_gpu.c)
+  target_include_directories(test_conformance_gpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(test_conformance_gpu PRIVATE motech_flags motech_test_host motech)
+  foreach(part repeat stages replay)
+    add_test(NAME test_conformance_gpu_${part} COMMAND test_conformance_gpu ${part})
+    set_tests_properties(test_conformance_gpu_${part}
+                         PROPERTIES TIMEOUT ${MOTECH_TEST_WALL_SECONDS} LABELS unit)
+  endforeach()
   motech_test(test_conformance_gpu_sizes)
   # Broken plugins that the conformance checks must fail. Each one is a test of its own.
   add_executable(test_conformance test_conformance.c ref_physics.c ref_animation.c)

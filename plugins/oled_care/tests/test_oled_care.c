@@ -18,7 +18,7 @@
         }                                                                                          \
     } while (0)
 
-enum { RUNS = 2, QUADS = 3, SIZES = 3, RATES = 2 };
+enum { RUNS = 2, QUADS = 3, VERTICES = QUADS * 4, SIZES = 3, RATES = 2 };
 enum { SIDE = 128, PIXELS = SIDE * SIDE };
 
 constexpr uint64_t NS_PER_SECOND = 1000000000ull;
@@ -63,6 +63,7 @@ typedef struct Mock {
     MoTechGpuShow show;
     MoTechGpuOverlayRun runs[RUNS];
     MoTechGpuOverlayQuad quads[QUADS];
+    MoTechGpuOverlayVertex vertices[VERTICES];
     int shows, replays, others;
 } Mock;
 
@@ -75,10 +76,14 @@ static int mock_show(void *self, const MoTechGpuShow *show) {
     }
     mock->show = *show;
     size_t used = 0;
+    size_t corners = 0;
     for (size_t i = 0; show->overlay && i < show->overlay_count && i < RUNS; i++) {
         mock->runs[i] = show->overlay[i];
         for (size_t k = 0; k < show->overlay[i].quad_count && used < QUADS; k++) {
             mock->quads[used++] = show->overlay[i].quads[k];
+        }
+        for (size_t k = 0; k < show->overlay[i].vertex_count && corners < VERTICES; k++) {
+            mock->vertices[corners++] = show->overlay[i].vertices[k];
         }
     }
     return MOTECH_OK;
@@ -439,6 +444,55 @@ static void check_run_room(MoTechOledHealthFilter *filter, Mock *mock) {
     refused(filter, mock, show, MOTECH_ERR_INVALID);
 }
 
+/** Triangles are dimmed like quads. Their indices, blend and repeat go through, and each quad of
+ * the capacity gives room for four vertices, which all runs share. */
+static void check_triangles(MoTechOledHealthFilter *filter, Mock *mock) {
+    static const uint32_t indices[] = {0, 1, 2};
+    MoTechGpuOverlayVertex corners[VERTICES + 1];
+    for (size_t i = 0; i < VERTICES + 1; i++) {
+        corners[i] =
+            (MoTechGpuOverlayVertex){.x = (float)i, .u = 1.5f, .color = {1.0f, 0.5f, 0.25f, 0.75f}};
+    }
+    const MoTechOledCareConfig config = preset(MOTECH_OLED_CARE_STRONG);
+    use(filter, config);
+    MoTechGpuShow show = hud_show(SIZE_LIST[1][0], SIZE_LIST[1][1]);
+    MoTechGpuOverlayRun runs[RUNS] = {{.vertices = corners,
+                                       .vertex_count = VERTICES - 4,
+                                       .indices = indices,
+                                       .index_count = 3,
+                                       .blend = MOTECH_GPU_OVERLAY_BLEND_ADDITIVE,
+                                       .repeat = 1},
+                                      {.quads = HUD,
+                                       .quad_count = 1,
+                                       .vertices = corners,
+                                       .vertex_count = 4,
+                                       .indices = indices,
+                                       .index_count = 3}};
+    show.overlay = runs;
+    CHECK(show_at(filter, 0, &show) == MOTECH_OK);
+    CHECK(mock->runs[0].indices == indices && mock->runs[0].index_count == 3);
+    CHECK(mock->runs[0].blend == MOTECH_GPU_OVERLAY_BLEND_ADDITIVE && mock->runs[0].repeat == 1);
+    CHECK(mock->runs[0].vertices != corners && corners[0].color[0] == 1.0f);
+    for (size_t i = 0; i < VERTICES; i++) {
+        const MoTechGpuOverlayVertex *got = &mock->vertices[i];
+        const MoTechGpuOverlayVertex *from = &corners[i < VERTICES - 4 ? i : i - (VERTICES - 4)];
+        CHECK(got->x == from->x && got->u == from->u && got->color[3] == from->color[3]);
+        for (size_t c = 0; c < 3; c++) {
+            CHECK(got->color[c] == from->color[c] * config.overlay_scale);
+        }
+    }
+    runs[1].vertex_count = 5;
+    refused(filter, mock, show, MOTECH_ERR_FULL);
+    runs[1].vertex_count = SIZE_MAX;
+    refused(filter, mock, show, MOTECH_ERR_FULL);
+    runs[1].vertex_count = 4;
+    runs[1].vertices = nullptr;
+    refused(filter, mock, show, MOTECH_ERR_INVALID);
+    corners[1].color[1] = NAN;
+    runs[1].vertices = corners;
+    refused(filter, mock, show, MOTECH_ERR_INVALID);
+}
+
 /** Shows one white overlay square and reads the output back. */
 static void capture_square(const MoTechGpuApi *api, uint32_t *pixels) {
     static const MoTechGpuOverlayQuad square = {.x = (float)SIDE / 4.0f,
@@ -502,6 +556,7 @@ int main(void) {
     check_hostile_setup(filter, &inner);
     check_config_bounds(filter, &mock);
     check_run_room(filter, &mock);
+    check_triangles(filter, &mock);
     CHECK(heap_calls == made);
     motech_oled_care_destroy(filter);
     motech_oled_care_destroy(nullptr);

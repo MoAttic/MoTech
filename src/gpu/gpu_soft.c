@@ -12,7 +12,8 @@
 /* The software device. Its core holds the surfaces, so the device adds only the output size. */
 
 constexpr uint32_t BLACK = 0xff000000u;
-constexpr size_t ALPHA = 3; /* the last channel of a color */
+constexpr size_t ALPHA = 3;        /* the last channel of a color */
+constexpr uint32_t COLOR_ONLY = 7; /* the mask of red, green and blue */
 constexpr size_t MAX_BYTES = (size_t)PTRDIFF_MAX;
 
 /** The software device. */
@@ -166,6 +167,7 @@ typedef struct Picture {
     const MoTechGpuSurface *odd;
     MoTechGpuRect box;
     bool linear;
+    bool repeat; /* a place outside the block wraps around */
 } Picture;
 
 /** Limits an index to a range of `count` from `first` on. */
@@ -174,10 +176,17 @@ static int32_t limited(int32_t i, int32_t first, int32_t count) {
     return i < first ? first : (i > last ? last : i);
 }
 
-/** Reads one pixel of a picture, limited to its block. */
+/** Wraps an index into a range of `count` from `first` on. */
+static int32_t wrapped(int32_t i, int32_t first, int32_t count) {
+    int64_t rest = ((int64_t)i - first) % count;
+    return first + (int32_t)(rest < 0 ? rest + count : rest);
+}
+
+/** Reads one pixel of a picture, limited to its block or wrapped into it. */
 static MoTechGpuColor picture_pixel(const Picture *p, int32_t x, int32_t y) {
-    int32_t column = limited(x, p->box.x, p->box.width);
-    int32_t row = limited(y, p->box.y, p->box.height);
+    const MoTechGpuRect *box = &p->box;
+    int32_t column = p->repeat ? wrapped(x, box->x, box->width) : limited(x, box->x, box->width);
+    int32_t row = p->repeat ? wrapped(y, box->y, box->height) : limited(y, box->y, box->height);
     const MoTechGpuSurface *s = row % 2 == 0 ? p->even : p->odd;
     return motech_gpu_unpack(s->color[(size_t)row * (size_t)s->width + (size_t)column]);
 }
@@ -271,6 +280,20 @@ static float unit(float v) {
     return fminf(fmaxf(v, 0.0f), 1.0f);
 }
 
+/** One overlay run with what all of its shapes share. */
+typedef struct RunLook {
+    const MoTechGpuFrame *frame;
+    const MoTechGpuOverlayRun *run;
+    const MoTechGpuSurface *surface; /* nullptr for none */
+    const Picture *texture;          /* over the surface, or nullptr */
+    MoTechGpuRect part;              /* the captured pixels that it may change */
+} RunLook;
+
+/** A texture place that a run reads, from 0 to 1. Without a repeat it stops at the edges. */
+static float texture_place(const Picture *texture, float at) {
+    return unit(texture->repeat ? at - floorf(at) : at);
+}
+
 /** The texel or the cover of a quad at the center of an output pixel times its color. */
 static MoTechGpuColor quad_color(const PlacedQuad *p, int32_t x, int32_t y) {
     const MoTechGpuOverlayQuad *q = p->quad;
@@ -278,8 +301,8 @@ static MoTechGpuColor quad_color(const PlacedQuad *p, int32_t x, int32_t y) {
     if (p->texture) {
         float u = q->u0 + (float)((x + 0.5 - p->left) / p->width) * (q->u1 - q->u0);
         float v = q->v0 + (float)((y + 0.5 - p->top) / p->height) * (q->v1 - q->v0);
-        c = picture_sample(p->texture, unit(u) * (float)p->texture->box.width,
-                           unit(v) * (float)p->texture->box.height);
+        c = picture_sample(p->texture, texture_place(p->texture, u) * (float)p->texture->box.width,
+                           texture_place(p->texture, v) * (float)p->texture->box.height);
     }
     if (p->range > 0.0f) {
         float cover = unit((c.a - MOTECH_GPU_FIELD_EDGE) * p->range + 0.5f);
@@ -289,15 +312,27 @@ static MoTechGpuColor quad_color(const PlacedQuad *p, int32_t x, int32_t y) {
                             unit(c.b * q->color[2]), unit(c.a * q->color[ALPHA])};
 }
 
+/** Combines the color of a quad with the pixel below it. The output stays opaque. */
+static uint32_t overlaid(uint32_t pixel, MoTechGpuColor c, uint32_t blend) {
+    MoTechGpuColor below = motech_gpu_unpack(pixel);
+    MoTechGpuColor mixed = motech_gpu_mix(below, c, c.a);
+    if (blend == MOTECH_GPU_OVERLAY_BLEND_ADDITIVE) {
+        mixed =
+            (MoTechGpuColor){below.r + c.r * c.a, below.g + c.g * c.a, below.b + c.b * c.a, 1.0f};
+    }
+    mixed.a = 1.0f;
+    return motech_gpu_pack(mixed);
+}
+
 /** Draws one overlay quad into the captured pixels. */
-static void draw_quad(const MoTechGpuFrame *f, MoTechGpuRect part, const MoTechGpuOverlayQuad *q,
-                      const Picture *texture, float range) {
-    const MoTechGpuShow *show = f->show;
+static void draw_quad(const RunLook *look, const MoTechGpuOverlayQuad *q) {
+    const MoTechGpuShow *show = look->frame->show;
+    MoTechGpuRect part = look->part;
     double scale_x = (double)show->dest.width / show->design_width;
     double scale_y = (double)show->dest.height / show->design_height;
     PlacedQuad placed = {.quad = q,
-                         .texture = texture,
-                         .range = range,
+                         .texture = look->texture,
+                         .range = motech_gpu_field_range(show, look->run, look->surface, q),
                          .left = show->dest.x + (double)q->x * scale_x,
                          .top = show->dest.y + (double)q->y * scale_y,
                          .width = (double)q->width * scale_x,
@@ -308,12 +343,73 @@ static void draw_quad(const MoTechGpuFrame *f, MoTechGpuRect part, const MoTechG
     int32_t y1 = first_center(placed.top + placed.height, part.y, part.y + part.height);
     for (int32_t y = y0; y < y1; y++) {
         for (int32_t x = x0; x < x1; x++) {
-            uint32_t *pixel = captured(f, x, y);
-            MoTechGpuColor c = quad_color(&placed, x, y);
-            MoTechGpuColor mixed = motech_gpu_mix(motech_gpu_unpack(*pixel), c, c.a);
-            mixed.a = 1.0f;
-            *pixel = motech_gpu_pack(mixed);
+            uint32_t *pixel = captured(look->frame, x, y);
+            *pixel = overlaid(*pixel, quad_color(&placed, x, y), look->run->blend);
         }
+    }
+}
+
+/** The pipeline that draws the triangles of a run as the overlay program does. */
+static MoTechGpuPipeline mesh_pipeline(const RunLook *look) {
+    const MoTechGpuRect *origin = &look->frame->show->capture->rect;
+    const MoTechGpuRect *part = &look->part;
+    bool adds = look->run->blend == MOTECH_GPU_OVERLAY_BLEND_ADDITIVE;
+    uint32_t wrap = look->run->repeat != 0 ? MOTECH_GPU_WRAP_REPEAT : MOTECH_GPU_WRAP_CLAMP;
+    return (MoTechGpuPipeline){
+        .one = 1.0f,
+        .blend = {.enabled = 1,
+                  .source = MOTECH_GPU_FACTOR_SOURCE_ALPHA,
+                  .destination =
+                      adds ? MOTECH_GPU_FACTOR_ONE : MOTECH_GPU_FACTOR_ONE_MINUS_SOURCE_ALPHA,
+                  .source_scale = 1.0f},
+        .color_mask = COLOR_ONLY,
+        .textured = look->surface ? 1u : 0u,
+        .sampler = {.linear = look->run->linear,
+                    .wrap_u = wrap,
+                    .wrap_v = wrap,
+                    .alpha_from_texture = 1,
+                    .uv_scale = 1.0f},
+        .scissor = {part->x - origin->x, part->y - origin->y, part->width, part->height}};
+}
+
+/** Draws the triangles of a run into the captured pixels. */
+static void draw_mesh(const RunLook *look) {
+    const MoTechGpuShow *show = look->frame->show;
+    const MoTechGpuOverlayRun *run = look->run;
+    const MoTechGpuReadback *capture = show->capture;
+    if (look->part.width == 0) {
+        return; /* a scissor without sides would be the whole capture */
+    }
+    MoTechGpuSurface pixels = {.width = capture->rect.width,
+                               .height = capture->rect.height,
+                               .levels = 1,
+                               .color = capture->pixels};
+    MoTechGpuPipeline pipeline = mesh_pipeline(look);
+    /* a nearest sample between two texels takes the same one as in a quad */
+    bool nearest = look->surface && !run->linear;
+    float tie_u = nearest ? MOTECH_GPU_TIE / (float)look->surface->width : 0.0f;
+    float tie_v = nearest ? MOTECH_GPU_TIE / (float)look->surface->height : 0.0f;
+    for (size_t i = 0; i < run->index_count; i += MOTECH_GPU_TRIANGLE_VERTICES) {
+        MoTechGpuVertex corners[MOTECH_GPU_TRIANGLE_VERTICES];
+        for (size_t k = 0; k < MOTECH_GPU_TRIANGLE_VERTICES; k++) {
+            const MoTechGpuOverlayVertex *v = &run->vertices[run->indices[i + k]];
+            MoTechGpuPlace at = motech_gpu_place(show, v, capture->rect.x, capture->rect.y);
+            corners[k] = (MoTechGpuVertex){.x = at.x,
+                                           .y = at.y,
+                                           .w = 1.0f,
+                                           .s = v->u + tie_u,
+                                           .t = v->v + tie_v,
+                                           .q = 1.0f,
+                                           .r = v->color[0],
+                                           .g = v->color[1],
+                                           .b = v->color[2],
+                                           .a = v->color[ALPHA]};
+        }
+        motech_gpu_raster(&(MoTechGpuRaster){.color = &pixels,
+                                             .texture = look->surface,
+                                             .pipeline = &pipeline,
+                                             .vertices = corners,
+                                             .vertex_count = MOTECH_GPU_TRIANGLE_VERTICES});
     }
 }
 
@@ -323,15 +419,19 @@ static void draw_overlay(const MoTechGpuSoft *soft, const MoTechGpuFrame *f, MoT
         const MoTechGpuOverlayRun *run = &f->show->overlay[i];
         const MoTechGpuSurface *s =
             run->key != 0 ? motech_gpu_find(&soft->core.overlays, run->key) : nullptr;
-        Picture texture = {
-            .even = s, .odd = s, .linear = run->linear != 0 || run->field_spread > 0.0f};
+        Picture texture = {.even = s,
+                           .odd = s,
+                           .linear = run->linear != 0 || run->field_spread > 0.0f,
+                           .repeat = run->repeat != 0};
         if (s) {
             texture.box = (MoTechGpuRect){0, 0, s->width, s->height};
         }
+        RunLook look = {
+            .frame = f, .run = run, .surface = s, .texture = s ? &texture : nullptr, .part = part};
         for (size_t k = 0; k < run->quad_count; k++) {
-            draw_quad(f, part, &run->quads[k], s ? &texture : nullptr,
-                      motech_gpu_field_range(f->show, run, s, &run->quads[k]));
+            draw_quad(&look, &run->quads[k]);
         }
+        draw_mesh(&look);
     }
 }
 

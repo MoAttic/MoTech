@@ -6,10 +6,20 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 5.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 6.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
+
+## From 5.0 to 6.0
+
+`MoTechGpuOverlayRun` gained `blend`, `repeat`, `vertices` and `indices` with their counts. A show holds the runs in an array, so each run after the first moved and this is no minor change. No member changed its name or its meaning.
+
+- A zeroed new member keeps what 5.0 drew: source over, clamped texture places and no triangles.
+- `quads` may be nullptr when `quad_count` is 0.
+- `blend` stands right after `linear`, so a list by position no longer compiles. Write the members of a run by name.
+
+A game moves its engine pin and builds the engine, the game and every plugin together.
 
 ## From 4.0 to 5.0
 
@@ -37,7 +47,7 @@ Every table and config record that can grow starts with `MoTechTableHeader table
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.
 - Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
-- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 5.0 member)`, never `sizeof`.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 6.0 member)`, never `sizeof`.
 - A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
 - A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
 

@@ -1,6 +1,6 @@
 # MoTech Specs
 
-The [sidebar](_Sidebar) lists every page. Start with [Architecture](Architecture).
+See the [sidebar](_Sidebar) for every page.
 
 <!-- motech:modules:begin -->
 ## Source Modules
@@ -71,7 +71,7 @@ The [sidebar](_Sidebar) lists every page. Start with [Architecture](Architecture
 - gpu
   - [gl_api](src/gpu/gl_api.md): gpu, 0 functions, 0 types
   - [gl_shader](src/gpu/gl_shader.md): gpu, 0 functions, 0 types
-  - [gpu](src/gpu/gpu.md): gpu, 8 functions, 18 types
+  - [gpu](src/gpu/gpu.md): gpu, 8 functions, 20 types
   - [gpu_gl](src/gpu/gpu_gl.md): gpu, 0 functions, 0 types
   - [gpu_raster](src/gpu/gpu_raster.md): gpu, 0 functions, 0 types
   - [gpu_soft](src/gpu/gpu_soft.md): gpu, 0 functions, 0 types

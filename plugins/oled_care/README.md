@@ -12,7 +12,7 @@ rc = rc == MOTECH_OK ? motech_oled_care_preset(MOTECH_OLED_CARE_GENTLE, &config)
 rc = rc == MOTECH_OK ? motech_oled_care_set_config(filter, &config) : rc;
 ```
 
-Drive the device through `motech_oled_care_api(filter)`. Call `motech_oled_care_set_time` with a monotonic clock before each show. The two numbers of the create call are the most overlay runs and quads that one show may hold.
+Drive the device through `motech_oled_care_api(filter)`. Call `motech_oled_care_set_time` with a monotonic clock before each show. The two numbers of the create call are the most overlay runs and quads that one show may hold. Each quad also gives room for four vertices of overlay triangles.
 
 ## Modes
 

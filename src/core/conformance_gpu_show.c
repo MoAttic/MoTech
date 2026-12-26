@@ -167,6 +167,255 @@ static void check_overlay(MoTechBench *b) {
     show_all(b, &show, MOTECH_ERR_INVALID, __LINE__);
 }
 
+/** Shows one run over the painted target with the whole output as its design space. */
+static void show_run(MoTechBench *b, const MoTechGpuOverlayRun *run, int status, int line) {
+    MoTechGpuShow show = plain_show();
+    show.overlay = run;
+    show.overlay_count = 1;
+    show_all(b, &show, status, line);
+}
+
+/** Added light keeps the pixel below, counts by its alpha and stops at white. */
+static void check_additive(MoTechBench *b) {
+    constexpr uint32_t lit = 0xff0080ffu;    /* half green on red */
+    constexpr uint32_t veiled = 0xff008080u; /* half green over red */
+    MoTechGpuOverlayQuad quad = {
+        .width = (float)SIDE, .height = (float)SIDE, .color = {0.0f, 1.0f, 0.0f, HALF}};
+    MoTechGpuOverlayRun run = {.quads = &quad, .quad_count = 1};
+    show_run(b, &run, MOTECH_OK, __LINE__);
+    motech_bench_expect_pixel(b, 0, veiled, __LINE__);
+    run.blend = MOTECH_GPU_OVERLAY_BLEND_ADDITIVE;
+    show_run(b, &run, MOTECH_OK, __LINE__);
+    motech_bench_expect_pixel(b, 0, lit, __LINE__);
+    motech_bench_expect_pixel(b, (size_t)SIDE - 1, WHITE, __LINE__);
+    quad.color[1] = HALF;
+    quad.color[MOTECH_BENCH_CHANNELS - 1] = 1.0f;
+    show_run(b, &run, MOTECH_OK, __LINE__);
+    motech_bench_expect_pixel(b, 0, lit, __LINE__);
+    run.blend = MOTECH_GPU_OVERLAY_BLEND_ADDITIVE + 1;
+    show_run(b, &run, MOTECH_ERR_INVALID, __LINE__);
+}
+
+/** A texture of two texels shown twice across the output, before its start, and across its seam. */
+static void check_repeat(MoTechBench *b) {
+    static const uint32_t texels[] = {GREEN, WHITE};
+    constexpr uint64_t key = 0x200;
+    constexpr int32_t texel = SIDE / 4; /* output pixels of one texel when it shows twice */
+    constexpr uint32_t seam = 0xff70ff70u;
+    MoTechGpuOverlayQuad quad = {.width = (float)SIDE,
+                                 .height = (float)SIDE,
+                                 .u1 = 2.0f,
+                                 .v1 = 2.0f,
+                                 .color = {1.0f, 1.0f, 1.0f, 1.0f}};
+    MoTechGpuOverlayRun run = {.key = key,
+                               .texture_width = 2,
+                               .texture_height = 1,
+                               .texels = texels,
+                               .quads = &quad,
+                               .quad_count = 1};
+    show_run(b, &run, MOTECH_OK, __LINE__);
+    for (int32_t x = 0; x < SIDE; x++) { /* clamped, as a zeroed member says */
+        motech_bench_expect_pixel(b, (size_t)x, x < texel ? GREEN : WHITE, __LINE__);
+    }
+    run.repeat = 1;
+    for (int round = 0; round < 2; round++) {
+        show_run(b, &run, MOTECH_OK, __LINE__);
+        for (int32_t x = 0; x < SIDE; x++) {
+            motech_bench_expect_pixel(b, (size_t)x, x / texel % 2 == 0 ? GREEN : WHITE, __LINE__);
+        }
+        quad.u0 = -2.0f; /* the same texels from below 0 up to 0 */
+        quad.u1 = 0.0f;
+    }
+    quad.u0 = 0.0f;
+    quad.u1 = 1.0f;
+    run.linear = 1;
+    show_run(b, &run, MOTECH_OK, __LINE__);
+    motech_bench_expect_pixel(b, 0, seam, __LINE__); /* the last texel lies before the first */
+    run.repeat = 0;
+    show_run(b, &run, MOTECH_OK, __LINE__);
+    motech_bench_expect_pixel(b, 0, GREEN, __LINE__);
+}
+
+/** Triangles alone, with a color for each corner, after quads, and what a run may not hold. */
+static void check_triangles(MoTechBench *b) {
+    static const uint32_t indices[] = {0, 1, 2, 2, 1, 3, 0};
+    constexpr size_t corners = 4;
+    constexpr size_t used = 6;
+    constexpr float side = (float)SIDE;
+    MoTechGpuOverlayVertex v[] = {{0.0f, 0.0f, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f, 1.0f}},
+                                  {side, 0.0f, 1.0f, 0.0f, {0.0f, 1.0f, 0.0f, 1.0f}},
+                                  {0.0f, side, 0.0f, 1.0f, {0.0f, 0.0f, 0.0f, 1.0f}},
+                                  {side, side, 1.0f, 1.0f, {0.0f, 1.0f, 0.0f, 1.0f}}};
+    static_assert(sizeof v / sizeof v[0] == corners, "a square has four corners");
+    const MoTechGpuOverlayRun good = {
+        .vertices = v, .vertex_count = corners, .indices = indices, .index_count = used};
+    MoTechGpuOverlayRun run = good;
+    show_run(b, &run, MOTECH_OK, __LINE__);
+    for (int32_t i = 0; i < MOTECH_BENCH_PIXELS; i++) { /* both windings draw, and no seam shows */
+        float green = ((float)(i % SIDE) + HALF) / side;
+        motech_bench_expect_pixel(b, (size_t)i, motech_bench_pack(0.0f, green, 0.0f, 1.0f),
+                                  __LINE__);
+    }
+    MoTechGpuOverlayQuad quad = {.width = side, .height = side, .color = {1.0f, 0.0f, 0.0f, 1.0f}};
+    run.quads = &quad;
+    run.quad_count = 1;
+    run.index_count = MOTECH_GPU_TRIANGLE_VERTICES;
+    show_run(b, &run, MOTECH_OK, __LINE__);
+    motech_bench_expect_pixel(b, 0, motech_bench_pack(0.0f, HALF / side, 0.0f, 1.0f), __LINE__);
+    motech_bench_expect_pixel(b, MOTECH_BENCH_PIXELS - 1, RED, __LINE__);
+    run = good;
+    run.index_count = used + 1;
+    show_run(b, &run, MOTECH_ERR_INVALID, __LINE__);
+    run = good;
+    run.vertex_count = corners - 1;
+    show_run(b, &run, MOTECH_ERR_INVALID, __LINE__);
+    run = good;
+    run.indices = nullptr;
+    show_run(b, &run, MOTECH_ERR_INVALID, __LINE__);
+    run = good;
+    run.vertices = nullptr;
+    show_run(b, &run, MOTECH_ERR_INVALID, __LINE__);
+    v[corners - 1].u = NAN;
+    show_run(b, &good, MOTECH_ERR_INVALID, __LINE__);
+}
+
+/* A warped grid. */
+
+/** Sizes of the warped grid and of the output that shows it. */
+enum {
+    GRID_COLUMNS = 15,
+    GRID_ROWS = 7,
+    GRID_CORNERS = (GRID_COLUMNS + 1) * (GRID_ROWS + 1),
+    GRID_INDICES = GRID_COLUMNS * GRID_ROWS * 6,
+    GRID_SIDE = 32,
+    GRID_PIXELS = GRID_SIDE * GRID_SIDE,
+    GRID_TEXELS = 8,
+    GRID_SHOWS = 4 /* of one check */
+};
+constexpr uint32_t GRID_MISSES = GRID_PIXELS / 200; /* half a percent */
+constexpr float GRID_TURNS = 2.5f;                  /* how often the texture repeats */
+
+/** The grid and the pictures of the device, of the software device and of plain quads. */
+typedef struct Grid {
+    uint32_t calls;
+    uint32_t texels[GRID_TEXELS * GRID_TEXELS];
+    uint32_t indices[GRID_INDICES];
+    MoTechGpuOverlayVertex vertices[GRID_CORNERS];
+    uint32_t pixels[2][GRID_PIXELS];
+} Grid;
+
+/** Counts the calls of done. */
+static void grid_done(void *user, int status) {
+    ((Grid *)user)->calls += status == MOTECH_OK ? 1u : 0u;
+}
+
+/** Fills the texture with soft waves, so a small step gives nearly the same color. */
+static void fill_waves(Grid *g) {
+    constexpr float turn = 6.2831853f / (float)GRID_TEXELS;
+    for (int32_t i = 0; i < GRID_TEXELS * GRID_TEXELS; i++) {
+        int32_t column = i % GRID_TEXELS;
+        int32_t row = i / GRID_TEXELS;
+        float across = HALF + HALF * sinf((float)column * turn);
+        float down = HALF + HALF * cosf((float)row * turn);
+        g->texels[i] = motech_bench_pack(across, down, HALF, 1.0f);
+    }
+}
+
+/** Places the corners of the grid, pushed aside by `warp` design units, and joins its cells. */
+static void fill_grid(Grid *g, float warp) {
+    constexpr float cell = (float)GRID_SIDE / (float)GRID_COLUMNS;
+    constexpr float line = (float)GRID_SIDE / (float)GRID_ROWS;
+    static const uint32_t cell_corners[] = {
+        0, 1, GRID_COLUMNS + 1, GRID_COLUMNS + 1, 1, GRID_COLUMNS + 2};
+    for (int32_t i = 0; i < GRID_CORNERS; i++) {
+        int32_t across = i % (GRID_COLUMNS + 1);
+        int32_t down = i / (GRID_COLUMNS + 1);
+        float column = (float)across;
+        float row = (float)down;
+        g->vertices[i] = (MoTechGpuOverlayVertex){.x = column * cell + warp * sinf(row),
+                                                  .y = row * line + warp * cosf(column),
+                                                  .u = column / (float)GRID_COLUMNS * GRID_TURNS,
+                                                  .v = row / (float)GRID_ROWS * GRID_TURNS,
+                                                  .color = {1.0f, 1.0f, 1.0f, 1.0f}};
+    }
+    constexpr size_t each = sizeof cell_corners / sizeof cell_corners[0];
+    for (size_t i = 0; i < GRID_INDICES; i++) {
+        size_t at = i / each;
+        size_t first = at / GRID_COLUMNS * (GRID_COLUMNS + 1) + at % GRID_COLUMNS;
+        g->indices[i] = (uint32_t)first + cell_corners[i % each];
+    }
+}
+
+/** Shows the grid, or with `quad` one quad with the same texture, on a black output. */
+static int show_grid(Grid *g, const MoTechGpuApi *api, const MoTechGpuOverlayQuad *quad,
+                     uint32_t *pixels) {
+    constexpr uint64_t key = 0x201;
+    MoTechGpuOverlayRun run = {.key = key,
+                               .texture_width = GRID_TEXELS,
+                               .texture_height = GRID_TEXELS,
+                               .texels = g->texels,
+                               .linear = 1,
+                               .repeat = 1,
+                               .quads = quad,
+                               .quad_count = quad ? 1 : 0,
+                               .vertices = g->vertices,
+                               .vertex_count = GRID_CORNERS,
+                               .indices = g->indices,
+                               .index_count = quad ? 0 : GRID_INDICES};
+    MoTechGpuRect all = {0, 0, GRID_SIDE, GRID_SIDE};
+    MoTechGpuReadback capture = {MOTECH_GPU_NO_NAME, all, pixels, GRID_PIXELS, grid_done, g};
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                          .dest = all,
+                          .design_width = GRID_SIDE,
+                          .design_height = GRID_SIDE,
+                          .overlay = &run,
+                          .overlay_count = 1,
+                          .capture = &capture};
+    return api->show(api->self, &show);
+}
+
+/** True when both pictures of a grid agree and most of the output is drawn. */
+static bool grids_agree(const Grid *g) {
+    uint32_t misses = 0;
+    uint32_t drawn = 0;
+    for (size_t i = 0; i < GRID_PIXELS; i++) {
+        misses += motech_bench_past_bar(g->pixels[0][i], g->pixels[1][i]) ? 1u : 0u;
+        drawn += g->pixels[1][i] != BLACK ? 1u : 0u;
+    }
+    return misses <= GRID_MISSES && drawn > GRID_PIXELS / 2;
+}
+
+/** A flat grid is one quad, and a warped one is that of the software device. */
+static void check_grid(MoTechBench *b) {
+    static const MoTechGpuOverlayQuad whole = {.width = GRID_SIDE,
+                                               .height = GRID_SIDE,
+                                               .u1 = GRID_TURNS,
+                                               .v1 = GRID_TURNS,
+                                               .color = {1.0f, 1.0f, 1.0f, 1.0f}};
+    constexpr float warp = 1.7f;
+    Grid *g = (Grid *)calloc(1, sizeof(Grid));
+    MoTechGpuSoft *soft = motech_gpu_soft_create();
+    EXPECT_SHOW(b, g && soft);
+    if (g && soft) {
+        const MoTechGpuApi *reference = motech_gpu_soft_api(soft);
+        EXPECT_SHOW(b, motech_gpu_soft_set_output(soft, GRID_SIDE, GRID_SIDE) == MOTECH_OK);
+        EXPECT_SHOW(b, b->stage->set_output(b->stage->user, GRID_SIDE, GRID_SIDE) == MOTECH_OK);
+        fill_waves(g);
+        fill_grid(g, 0.0f);
+        EXPECT_SHOW(b, show_grid(g, b->api, nullptr, g->pixels[0]) == MOTECH_OK);
+        EXPECT_SHOW(b, show_grid(g, b->api, &whole, g->pixels[1]) == MOTECH_OK);
+        EXPECT_SHOW(b, grids_agree(g));
+        fill_grid(g, warp);
+        EXPECT_SHOW(b, show_grid(g, b->api, nullptr, g->pixels[0]) == MOTECH_OK);
+        EXPECT_SHOW(b, show_grid(g, reference, nullptr, g->pixels[1]) == MOTECH_OK);
+        EXPECT_SHOW(b, grids_agree(g));
+        EXPECT_SHOW(b, g->calls == GRID_SHOWS);
+        EXPECT_SHOW(b, b->stage->set_output(b->stage->user, SIDE, SIDE) == MOTECH_OK);
+    }
+    motech_gpu_soft_destroy(soft);
+    free(g);
+}
+
 /** The refusals of a show. */
 static void check_show_refusals(MoTechBench *b) {
     MoTechGpuShow show = plain_show();
@@ -368,6 +617,10 @@ void motech_conformance_gpu_shows(MoTechBench *b) {
     check_fields(b);
     check_dest(b);
     check_overlay(b);
+    check_additive(b);
+    check_repeat(b);
+    check_triangles(b);
+    check_grid(b);
     check_show_refusals(b);
     motech_conformance_gpu_fields(b);
     check_bar(b);

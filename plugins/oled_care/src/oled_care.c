@@ -12,6 +12,8 @@ constexpr uint32_t ORBIT_SIDES = 4;
 constexpr size_t DIMMED_CHANNELS = 3;
 /* All channels of a quad color. */
 constexpr size_t COLOR_CHANNELS = 4;
+/* The mesh vertices that the filter holds for each quad of its capacity. */
+constexpr uint32_t VERTICES_PER_QUAD = 4;
 
 /* The settings that ship for Gentle. */
 constexpr uint32_t GENTLE_SHIFT_PX = 2;
@@ -32,8 +34,10 @@ struct MoTechOledHealthFilter {
     const char *refusal; /* why the filter refused the last call, or nullptr */
     MoTechGpuOverlayRun *runs;
     MoTechGpuOverlayQuad *quads;
+    MoTechGpuOverlayVertex *vertices;
     uint32_t run_capacity;
     uint32_t quad_capacity;
+    uint32_t vertex_capacity;
 };
 
 int motech_oled_care_preset(uint32_t mode, MoTechOledCareConfig *out) {
@@ -149,19 +153,59 @@ static bool color_finite(const float *color) {
     return finite;
 }
 
-/** Copies the quads of one run with their color dimmed. */
-static int dim_quads(MoTechOledHealthFilter *filter, const MoTechGpuOverlayRun *run,
-                     MoTechGpuOverlayQuad *out) {
-    for (size_t i = 0; i < run->quad_count; i++) {
-        out[i] = run->quads[i];
-        if (!color_finite(out[i].color)) {
-            return refuse(filter, MOTECH_ERR_INVALID, "an overlay color is not finite");
-        }
-        for (size_t c = 0; c < DIMMED_CHANNELS; c++) {
-            out[i].color[c] *= filter->config.overlay_scale;
-        }
+/** Dims a color, or refuses one that is not finite. */
+static int dim_color(MoTechOledHealthFilter *filter, float *color) {
+    if (!color_finite(color)) {
+        return refuse(filter, MOTECH_ERR_INVALID, "an overlay color is not finite");
+    }
+    for (size_t c = 0; c < DIMMED_CHANNELS; c++) {
+        color[c] *= filter->config.overlay_scale;
     }
     return MOTECH_OK;
+}
+
+/** What the runs of a show have taken of the room of the filter. */
+typedef struct Room {
+    size_t quads, vertices;
+} Room;
+
+/** Copies the quads of one run with their color dimmed. */
+static int dim_quads(MoTechOledHealthFilter *filter, MoTechGpuOverlayRun *run, Room *used) {
+    if (run->quad_count > 0 && !run->quads) {
+        return refuse(filter, MOTECH_ERR_INVALID, "the quads of an overlay run are missing");
+    }
+    if (run->quad_count > filter->quad_capacity - used->quads) {
+        return refuse(filter, MOTECH_ERR_FULL, "the overlay has more quads than the filter holds");
+    }
+    MoTechGpuOverlayQuad *out = &filter->quads[used->quads];
+    int rc = MOTECH_OK;
+    for (size_t i = 0; i < run->quad_count && rc == MOTECH_OK; i++) {
+        out[i] = run->quads[i];
+        rc = dim_color(filter, out[i].color);
+    }
+    run->quads = out;
+    used->quads += run->quad_count;
+    return rc;
+}
+
+/** Copies the vertices of one run with their color dimmed. The indices stay those of the caller. */
+static int dim_vertices(MoTechOledHealthFilter *filter, MoTechGpuOverlayRun *run, Room *used) {
+    if (run->vertex_count > 0 && !run->vertices) {
+        return refuse(filter, MOTECH_ERR_INVALID, "the vertices of an overlay run are missing");
+    }
+    if (run->vertex_count > filter->vertex_capacity - used->vertices) {
+        return refuse(filter, MOTECH_ERR_FULL,
+                      "the overlay has more vertices than the filter holds");
+    }
+    MoTechGpuOverlayVertex *out = &filter->vertices[used->vertices];
+    int rc = MOTECH_OK;
+    for (size_t i = 0; i < run->vertex_count && rc == MOTECH_OK; i++) {
+        out[i] = run->vertices[i];
+        rc = dim_color(filter, out[i].color);
+    }
+    run->vertices = out;
+    used->vertices += run->vertex_count;
+    return rc;
 }
 
 /** Points the show at a dimmed copy of its overlay. */
@@ -172,23 +216,16 @@ static int dim_overlay(MoTechOledHealthFilter *filter, MoTechGpuShow *show) {
     if (show->overlay_count > filter->run_capacity) {
         return refuse(filter, MOTECH_ERR_FULL, "the overlay has more runs than the filter holds");
     }
-    size_t used = 0;
+    Room used = {0};
     for (size_t i = 0; i < show->overlay_count; i++) {
-        const MoTechGpuOverlayRun *run = &show->overlay[i];
-        if (run->quad_count > 0 && !run->quads) {
-            return refuse(filter, MOTECH_ERR_INVALID, "the quads of an overlay run are missing");
+        filter->runs[i] = show->overlay[i];
+        int rc = dim_quads(filter, &filter->runs[i], &used);
+        if (rc == MOTECH_OK) {
+            rc = dim_vertices(filter, &filter->runs[i], &used);
         }
-        if (run->quad_count > filter->quad_capacity - used) {
-            return refuse(filter, MOTECH_ERR_FULL,
-                          "the overlay has more quads than the filter holds");
-        }
-        int rc = dim_quads(filter, run, &filter->quads[used]);
         if (rc != MOTECH_OK) {
             return rc;
         }
-        filter->runs[i] = *run;
-        filter->runs[i].quads = &filter->quads[used];
-        used += run->quad_count;
     }
     show->overlay = filter->runs;
     return MOTECH_OK;
@@ -292,7 +329,9 @@ int motech_oled_care_create(const MoTechGpuApi *inner, uint32_t run_capacity,
     }
     filter->runs = calloc(run_capacity, sizeof *filter->runs);
     filter->quads = calloc(quad_capacity, sizeof *filter->quads);
-    if (!filter->runs || !filter->quads) {
+    filter->vertex_capacity = quad_capacity * VERTICES_PER_QUAD;
+    filter->vertices = calloc(filter->vertex_capacity, sizeof *filter->vertices);
+    if (!filter->runs || !filter->quads || !filter->vertices) {
         motech_oled_care_destroy(filter);
         return MOTECH_ERR_NOMEM;
     }
@@ -320,6 +359,7 @@ void motech_oled_care_destroy(MoTechOledHealthFilter *filter) {
     if (filter) {
         free(filter->runs);
         free(filter->quads);
+        free(filter->vertices);
         free(filter);
     }
 }

@@ -12,6 +12,8 @@
 constexpr size_t FIRST_ROWS = 16;
 constexpr uint32_t ALL_CHANNELS = 0xfu;
 constexpr size_t COLOR_CHANNELS = 4;
+/* The steps of a pixel to which drivers round a corner. */
+constexpr double CORNER_STEPS = 256.0;
 constexpr size_t SHOW_BYTES = offsetof(MoTechGpuShow, capture) + sizeof(void *);
 
 /** Reasons that several commands share. */
@@ -572,7 +574,58 @@ static bool quad_valid(const MoTechGpuOverlayQuad *q) {
     return sum == 0.0f && q->width >= 0.0f && q->height >= 0.0f;
 }
 
-/** Checks one overlay run: its field, its quads and the texture it brings or names. */
+/** True when every field of a mesh corner is finite. */
+static bool corner_valid(const MoTechGpuOverlayVertex *v) {
+    float sum = v->x * 0.0f + v->y * 0.0f + v->u * 0.0f + v->v * 0.0f;
+    for (size_t i = 0; i < COLOR_CHANNELS; i++) {
+        sum += v->color[i] * 0.0f;
+    }
+    return sum == 0.0f;
+}
+
+/** Checks the triangles of one overlay run. */
+static int check_mesh(MoTechGpuCore *core, const MoTechGpuOverlayRun *run) {
+    if ((run->vertex_count > 0 && !run->vertices) || (run->index_count > 0 && !run->indices)) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                               "the vertices or the indices of an overlay run are missing");
+    }
+    if (run->index_count % MOTECH_GPU_TRIANGLE_VERTICES != 0) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                               "the indices of an overlay run are not three for each triangle");
+    }
+    if (run->index_count > 0 && run->field_spread > 0.0f) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                               "an overlay run has a field spread and triangles");
+    }
+    for (size_t i = 0; i < run->index_count; i++) {
+        if (run->indices[i] >= run->vertex_count) {
+            return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                                   "an index of an overlay run is past its vertices");
+        }
+    }
+    for (size_t i = 0; i < run->vertex_count; i++) {
+        if (!corner_valid(&run->vertices[i])) {
+            return motech_gpu_fail(core, MOTECH_ERR_INVALID, "an overlay vertex is not finite");
+        }
+    }
+    return MOTECH_OK;
+}
+
+/** Checks the quads of one overlay run. */
+static int check_quads(MoTechGpuCore *core, const MoTechGpuOverlayRun *run) {
+    if (run->quad_count > 0 && !run->quads) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the quads of an overlay run are missing");
+    }
+    for (size_t i = 0; i < run->quad_count; i++) {
+        if (!quad_valid(&run->quads[i])) {
+            return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                                   "an overlay quad is not finite or has a negative side");
+        }
+    }
+    return MOTECH_OK;
+}
+
+/** Checks one overlay run: its field, its blend, its shapes and the texture it brings or names. */
 static int check_run(MoTechGpuCore *core, const MoTechGpuOverlayRun *run) {
     if (!isfinite(run->field_spread) || run->field_spread < 0.0f) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
@@ -582,14 +635,15 @@ static int check_run(MoTechGpuCore *core, const MoTechGpuOverlayRun *run) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "an overlay run has a field spread and no texture");
     }
-    if (run->quad_count > 0 && !run->quads) {
-        return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the quads of an overlay run are missing");
+    if (run->blend > MOTECH_GPU_OVERLAY_BLEND_ADDITIVE) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the blend of an overlay run is unknown");
     }
-    for (size_t i = 0; i < run->quad_count; i++) {
-        if (!quad_valid(&run->quads[i])) {
-            return motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                                   "an overlay quad is not finite or has a negative side");
-        }
+    int rc = check_quads(core, run);
+    if (rc == MOTECH_OK) {
+        rc = check_mesh(core, run);
+    }
+    if (rc != MOTECH_OK) {
+        return rc;
     }
     if (run->key == 0 || motech_gpu_find(&core->overlays, run->key)) {
         return MOTECH_OK;
@@ -667,6 +721,21 @@ float motech_gpu_field_range(const MoTechGpuShow *show, const MoTechGpuOverlayRu
     float step_y = fabsf(quad->v1 - quad->v0) * (float)texture->height / height;
     float range = fmaxf(1.0f, 2.0f * run->field_spread / fmaxf(step_x, step_y));
     return fminf(range, FLT_MAX); /* a quad over one point of the texture has no step */
+}
+
+/** Rounds a place in pixels to the steps of a driver, inside the range of a float. */
+static float corner_place(double at) {
+    double stepped = floor(at * CORNER_STEPS + 0.5) / CORNER_STEPS;
+    return (float)fmin(fmax(stepped, -(double)FLT_MAX), (double)FLT_MAX);
+}
+
+MoTechGpuPlace motech_gpu_place(const MoTechGpuShow *show, const MoTechGpuOverlayVertex *vertex,
+                                int32_t left, int32_t top) {
+    double scale_x = (double)show->dest.width / show->design_width;
+    double scale_y = (double)show->dest.height / show->design_height;
+    double x = show->dest.x + (double)vertex->x * scale_x;
+    double y = show->dest.y + (double)vertex->y * scale_y;
+    return (MoTechGpuPlace){corner_place(x - left), corner_place(y - top)};
 }
 
 /** The part of dest that lies on the output, or zero sides. */

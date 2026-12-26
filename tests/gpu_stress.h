@@ -450,9 +450,42 @@ static inline void stress_one_show(GpuPair *pair, uint32_t n, int32_t width, int
             1.0f,
             {pair_byte(pair), pair_byte(pair), pair_byte(pair), pair_byte(pair)}};
     }
-    const MoTechGpuOverlayRun runs[3] = {{.quads = &quads[0], .quad_count = 1},
-                                         {7001, 3, 2, texels, n % 2, &quads[1], 1, 0.0f},
-                                         {7002, 3, 2, texels, 0, &quads[2], 1, 2.0f}};
+    /* a warped square whose inner edge is shared by both of its triangles */
+    static const uint32_t indices[6] = {0, 1, 2, 2, 1, 3};
+    MoTechGpuOverlayVertex corners[4];
+    for (size_t i = 0; i < 4; i++) {
+        const float right = i % 2 == 1 ? 90.0f : 0.0f;
+        const float below = i >= 2 ? 70.0f : 0.0f;
+        corners[i] = (MoTechGpuOverlayVertex){
+            right + pair_number(pair, 60) + 0.3f,
+            below + pair_number(pair, 50) + 0.3f,
+            0.0f,
+            0.0f,
+            {pair_byte(pair), pair_byte(pair), pair_byte(pair), pair_byte(pair)}};
+    }
+    const MoTechGpuOverlayRun runs[4] = {{.quads = &quads[0],
+                                          .quad_count = 1,
+                                          .blend = n / 2 % 2,
+                                          .vertices = corners,
+                                          .vertex_count = 4,
+                                          .indices = indices,
+                                          .index_count = n % 4 == 1 ? 6 : 0},
+                                         {.key = 7001,
+                                          .texture_width = 3,
+                                          .texture_height = 2,
+                                          .texels = texels,
+                                          .linear = n % 2,
+                                          .quads = &quads[1],
+                                          .quad_count = 1,
+                                          .repeat = n / 3 % 2},
+                                         {.key = 7002,
+                                          .texture_width = 3,
+                                          .texture_height = 2,
+                                          .texels = texels,
+                                          .quads = &quads[2],
+                                          .quad_count = 1,
+                                          .field_spread = 2.0f},
+                                         {.blend = MOTECH_GPU_OVERLAY_BLEND_ADDITIVE}};
     MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
                           .target = STRESS_TARGET,
                           .other_field = n % 3 == 0 ? STRESS_OTHER : MOTECH_GPU_NO_NAME,
@@ -462,7 +495,7 @@ static inline void stress_one_show(GpuPair *pair, uint32_t n, int32_t width, int
                           .design_width = 320,
                           .design_height = 224,
                           .overlay = runs,
-                          .overlay_count = 3};
+                          .overlay_count = 4};
     show.source =
         (MoTechGpuRect){(int32_t)pair_random(pair, 20), (int32_t)pair_random(pair, 11), 0, 0};
     show.source.width = 1 + (int32_t)pair_random(pair, (uint32_t)(37 - show.source.x));

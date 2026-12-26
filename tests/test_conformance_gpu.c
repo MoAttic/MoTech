@@ -1,7 +1,10 @@
 #include "check.h"
 #include "motech/conformance.h"
 
-/* The GPU conformance checks pass on the software device and catch broken devices. */
+/*
+ * The GPU conformance checks pass on the software device and catch broken devices. Each part runs
+ * the whole suite once or twice, so each is a test of its own, named by the argument.
+ */
 
 static MoTechGpuSoft *g_soft;
 
@@ -83,12 +86,7 @@ static int lazy_replay(void *self, const MoTechGpuList *list) {
     return MOTECH_OK;
 }
 
-int main(void) {
-    test_begin();
-    g_soft = motech_gpu_soft_create();
-    CHECK(g_soft != nullptr);
-    test_repeat();
-    test_broken_stages();
+static void test_broken_replay(void) {
     MoTechGpuApi broken = *motech_gpu_soft_api(g_soft);
     broken.replay = lazy_replay;
     CHECK(failures(&broken, nullptr) > 0u);
@@ -96,6 +94,25 @@ int main(void) {
     CHECK(failures(&broken, nullptr) > 0u);
     CHECK(failures(nullptr, nullptr) > 0u);
     CHECK_EQ(motech_conformance_gpu(nullptr, nullptr), MOTECH_ERR_INVALID);
+}
+
+int main(int argc, char **argv) {
+    static const struct {
+        const char *name;
+        void (*run)(void);
+    } parts[] = {
+        {"repeat", test_repeat}, {"stages", test_broken_stages}, {"replay", test_broken_replay}};
+    uint32_t ran = 0;
+    test_begin();
+    g_soft = motech_gpu_soft_create();
+    CHECK(g_soft != nullptr);
+    for (size_t i = 0; argc == 2 && i < sizeof parts / sizeof parts[0]; i++) {
+        if (strcmp(argv[1], parts[i].name) == 0) {
+            parts[i].run();
+            ran++;
+        }
+    }
+    CHECK_EQ(ran, 1u); /* a part that nobody knows is no pass */
     motech_gpu_soft_destroy(g_soft);
     return test_finish();
 }

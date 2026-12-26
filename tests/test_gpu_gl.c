@@ -858,6 +858,42 @@ static void test_show_and_limits(void) {
     motech_gpu_gl_destroy(gl);
 }
 
+/* Each run sets its own blend, and its quads and triangles go to the driver in one draw. */
+static void test_overlay_runs(void) {
+    static const uint32_t indices[3] = {0, 1, 2};
+    static const MoTechGpuOverlayQuad quad = {.width = 1.0f, .height = 1.0f};
+    static const MoTechGpuOverlayVertex corners[3] = {{.x = 0.0f}, {.x = 1.0f}, {.y = 1.0f}};
+    const MoTechGpuOverlayRun runs[4] = {
+        {.quads = &quad, .quad_count = 1, .blend = MOTECH_GPU_OVERLAY_BLEND_ADDITIVE},
+        {.vertices = corners, .vertex_count = 3, .indices = indices, .index_count = 3},
+        {.vertices = corners, .vertex_count = 3}, /* nothing to draw */
+        {.quads = &quad,
+         .quad_count = 1,
+         .blend = MOTECH_GPU_OVERLAY_BLEND_ADDITIVE,
+         .vertices = corners,
+         .vertex_count = 3,
+         .indices = indices,
+         .index_count = 3}};
+    constexpr uint32_t one = 1;
+    constexpr uint32_t one_minus_alpha = 0x0303;
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                          .dest = {0, 0, 4, 4},
+                          .design_width = 1,
+                          .design_height = 1,
+                          .overlay = runs,
+                          .overlay_count = 4};
+    uint32_t before = g_fake.draws;
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_fake.draws, before + 3);
+    CHECK_EQ(g_drawn[before % DRAWS_KEPT].destination, one);
+    CHECK_EQ(g_drawn[(before + 1) % DRAWS_KEPT].destination, one_minus_alpha);
+    CHECK_EQ(g_drawn[(before + 2) % DRAWS_KEPT].destination, one);
+    CHECK_EQ(g_fake.last_count, 9); /* six corners of the quad and three of the triangle */
+    motech_gpu_gl_destroy(gl);
+}
+
 /* A display 100000 wide on a driver of 16384: refused at full size, shown after the clamp. */
 static void test_huge_display(void) {
     g_fake = (Fake){.width = 100000, .height = 56250, .side = 16384};
@@ -1040,6 +1076,7 @@ int main(void) {
     test_cleared_depth();
     test_driver_failures();
     test_show_and_limits();
+    test_overlay_runs();
     test_huge_display();
     test_forget();
     test_timer();

@@ -32,7 +32,8 @@ typedef struct MoTechOledHealthFilter MoTechOledHealthFilter;
 /**
  * Creates a filter around a device.
  * @behavior Writes a filter in mode Off at time 0, with room for the overlay of one show. It
- * allocates here and never in a later call.
+ * allocates here and never in a later call. For each quad there is also room for four vertices of
+ * overlay triangles.
  * @invariant The device outlives the filter. Each capacity is from 1 to its maximum. Returns
  * MOTECH_ERR_INVALID on a bad argument, MOTECH_ERR_NOMEM without memory and the refusals of
  * motech_gpu_api_check, and writes no filter.
@@ -64,9 +65,9 @@ void motech_oled_care_destroy(MoTechOledHealthFilter *filter);
  * @behavior Returns a device table that drives the wrapped device through the filter, valid until
  * the filter is destroyed, or nullptr for a null filter.
  * @invariant Every callback but show hands through. A show with a brightness outside 0 to 1, a
- * missing overlay or quads, or an overlay color that is not finite returns MOTECH_ERR_INVALID. An
- * overlay past a capacity returns MOTECH_ERR_FULL. A refused show reaches no device, and the done
- * of its capture runs with the refusal.
+ * missing overlay, quads or vertices, or an overlay color that is not finite returns
+ * MOTECH_ERR_INVALID. An overlay past a capacity returns MOTECH_ERR_FULL. A refused show reaches no
+ * device, and the done of its capture runs with the refusal.
  */
 [[nodiscard]] MOTECH_NULLABLE(const MoTechGpuApi *)
     motech_oled_care_api(const MoTechOledHealthFilter *filter MOTECH_BORROWED);

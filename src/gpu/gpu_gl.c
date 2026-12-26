@@ -687,28 +687,43 @@ static void place_quad(const MoTechGpuFrame *f, const MoTechGpuOverlayQuad *q, f
     }
 }
 
+/** Writes the corners of every quad and then those of every triangle of a run. */
+static void place_run(const MoTechGpuFrame *f, const MoTechGpuOverlayRun *run,
+                      const MoTechGpuSurface *texture, OverlayVertex *out) {
+    for (size_t i = 0; run->quads && i < run->quad_count; i++, out += CORNERS_PER_QUAD) {
+        const MoTechGpuOverlayQuad *q = &run->quads[i];
+        place_quad(f, q, motech_gpu_field_range(f->show, run, texture, q), out);
+    }
+    for (size_t i = 0; i < run->index_count; i++, out++) {
+        const MoTechGpuOverlayVertex *v = &run->vertices[run->indices[i]];
+        MoTechGpuPlace at = motech_gpu_place(f->show, v, 0, 0);
+        *out = (OverlayVertex){.x = at.x, .y = at.y, .u = v->u, .v = v->v};
+        memcpy(out->color, v->color, sizeof out->color);
+    }
+}
+
 /** Draws one overlay run. */
 static int draw_run(MoTechGpuGl *gl, const MoTechGpuFrame *f, const MoTechGpuOverlayRun *run) {
-    const MoTechGpuShow *show = f->show;
-    size_t count = run->quad_count * CORNERS_PER_QUAD;
+    constexpr size_t most = INT32_MAX;
+    bool fits = run->quad_count <= most / CORNERS_PER_QUAD &&
+                run->index_count <= most - run->quad_count * CORNERS_PER_QUAD;
+    size_t count = fits ? run->quad_count * CORNERS_PER_QUAD + run->index_count : most;
     if (count == 0) {
         return MOTECH_OK;
     }
-    OverlayVertex *corners =
-        count <= INT32_MAX ? (OverlayVertex *)calloc(count, sizeof(OverlayVertex)) : nullptr;
+    OverlayVertex *corners = fits ? (OverlayVertex *)calloc(count, sizeof(OverlayVertex)) : nullptr;
     if (!corners) {
-        return motech_gpu_fail(&gl->core, MOTECH_ERR_NOMEM, "no memory for the overlay quads");
+        return motech_gpu_fail(&gl->core, MOTECH_ERR_NOMEM, "no memory for the overlay run");
     }
     const MoTechGpuSurface *texture =
         run->key != 0 ? motech_gpu_find(&gl->core.overlays, run->key) : nullptr;
-    for (size_t i = 0; i < run->quad_count; i++) {
-        const MoTechGpuOverlayQuad *q = &run->quads[i];
-        place_quad(f, q, motech_gpu_field_range(show, run, texture, q),
-                   corners + i * CORNERS_PER_QUAD);
-    }
+    place_run(f, run, texture, corners);
+    bool adds = run->blend == MOTECH_GPU_OVERLAY_BLEND_ADDITIVE;
+    gl->fn.blend_func_separate(GLV_SRC_ALPHA, adds ? GLV_ONE : GLV_ONE_MINUS_SRC_ALPHA, GLV_ONE,
+                               GLV_ZERO);
     bool linear = run->linear != 0 || run->field_spread > 0.0f;
     gl->fn.bind_texture(GLV_TEXTURE_2D, texture ? texture->gl_color : 0);
-    gl->fn.uniform_4i(gl->overlay_kind, texture ? 1 : 0, linear ? 1 : 0, 0, 0);
+    gl->fn.uniform_4i(gl->overlay_kind, texture ? 1 : 0, linear ? 1 : 0, run->repeat ? 1 : 0, 0);
     gl->fn.buffer_data(GLV_ARRAY_BUFFER, (ptrdiff_t)(count * sizeof(OverlayVertex)), corners,
                        GLV_STREAM_DRAW);
     gl->fn.draw_arrays(GLV_TRIANGLES, 0, (int32_t)count);
@@ -730,7 +745,6 @@ static int draw_overlay(MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     fn->active_texture(GLV_TEXTURE0);
     fn->enable(GLV_BLEND);
     fn->blend_equation_separate(GLV_FUNC_ADD, GLV_FUNC_ADD);
-    fn->blend_func_separate(GLV_SRC_ALPHA, GLV_ONE_MINUS_SRC_ALPHA, GLV_ONE, GLV_ZERO);
     fn->color_mask(ON, ON, ON, 0);
     int rc = MOTECH_OK;
     for (size_t i = 0; i < f->show->overlay_count && rc == MOTECH_OK; i++) {

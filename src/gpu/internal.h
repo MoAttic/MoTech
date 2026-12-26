@@ -108,6 +108,14 @@ MoTechGpuSurface *motech_gpu_find(const MoTechGpuSurfaces *surfaces, uint64_t na
  * is finite and at least 1, or 0 for a run without a field. */
 float motech_gpu_field_range(const MoTechGpuShow *show, const MoTechGpuOverlayRun *run,
                              const MoTechGpuSurface *texture, const MoTechGpuOverlayQuad *quad);
+/** A place on the output in pixels from the origin of a block. */
+typedef struct MoTechGpuPlace {
+    float x, y;
+} MoTechGpuPlace;
+/** Places a corner of a mesh over dest, from a pixel of the output on. The result is finite and on
+ * the 1/256 pixel grid of the drivers, so every device covers the same pixels. */
+MoTechGpuPlace motech_gpu_place(const MoTechGpuShow *show, const MoTechGpuOverlayVertex *vertex,
+                                int32_t left, int32_t top);
 /** The side of a level: the side of level 0 halved `level` times, down to 1. */
 int32_t motech_gpu_level_side(int32_t side, uint32_t level);
 /** Writes the pixels of an upload to rows that are `stride` pixels apart, stretched over rect. */
