@@ -489,30 +489,49 @@ typedef struct ShadePoint {
     bool has_bake;
 } ShadePoint;
 
+/** The rays from a point to a source with a size. */
+typedef struct SourceDisc {
+    MoTechVec3 origin;
+    MoTechVec3 center; /* from the origin */
+    MoTechVec3 right, up;
+    float radius;
+    bool sun;
+} SourceDisc;
+
+/** The mean light of `rays` rays that are spread evenly over a source. */
+static float disc_visibility(const MoTechSoftScene *s, size_t count, const SourceDisc *disc,
+                             uint32_t rays) {
+    float sum = 0.0f;
+    for (uint32_t i = 0; i < rays; i++) {
+        float reach = disc->radius * sqrtf(((float)i + 0.5f) / (float)rays);
+        float angle = (float)i * GOLDEN_ANGLE_RADIANS;
+        MoTechVec3 aside = motech_vec3_add(motech_vec3_scale(disc->right, reach * cosf(angle)),
+                                           motech_vec3_scale(disc->up, reach * sinf(angle)));
+        MoTechVec3 ray = motech_vec3_add(disc->center, aside);
+        /* What lies inside the source shades nothing. */
+        float length = disc->sun ? FAR_DISTANCE : motech_vec3_length(ray) - disc->radius;
+        sum += shadow_transmittance(s, count, disc->origin, motech_vec3_normalize(ray), length);
+    }
+    return sum / (float)rays;
+}
+
 /** The share of a lamp with a size, or of a wide sun, that reaches a point past the triangles. */
 static float source_visibility(const MoTechSoftScene *s, size_t count, const MoTechLight *light,
                                MoTechVec3 origin, const MoTechLightSample *sample) {
-    float radius = light->source_radius;
-    if (!(radius > 0.0f)) {
+    if (!(light->source_radius > 0.0f)) {
         return shadow_transmittance(s, count, origin, sample->to_light, sample->distance);
     }
     bool sun = light->type == MOTECH_LIGHT_DIRECTIONAL;
-    MoTechVec3 center =
-        sun ? sample->to_light : motech_vec3_sub(light->position, origin); /* from the origin */
-    MoTechVec3 right = side_of(sample->to_light);
-    MoTechVec3 up = motech_vec3_cross(sample->to_light, right);
-    float sum = 0.0f;
-    for (uint32_t i = 0; i < SOURCE_RAYS; i++) {
-        float reach = radius * sqrtf(((float)i + 0.5f) / (float)SOURCE_RAYS);
-        float angle = (float)i * GOLDEN_ANGLE_RADIANS;
-        MoTechVec3 aside = motech_vec3_add(motech_vec3_scale(right, reach * cosf(angle)),
-                                           motech_vec3_scale(up, reach * sinf(angle)));
-        MoTechVec3 ray = motech_vec3_add(center, aside);
-        /* What lies inside the source shades nothing. */
-        float length = sun ? FAR_DISTANCE : motech_vec3_length(ray) - radius;
-        sum += shadow_transmittance(s, count, origin, motech_vec3_normalize(ray), length);
-    }
-    return sum / (float)SOURCE_RAYS;
+    SourceDisc disc = {.origin = origin,
+                       .center = sun ? sample->to_light : motech_vec3_sub(light->position, origin),
+                       .right = side_of(sample->to_light),
+                       .radius = light->source_radius,
+                       .sun = sun};
+    disc.up = motech_vec3_cross(sample->to_light, disc.right);
+    float visible = disc_visibility(s, count, &disc, SOURCE_RAYS);
+    /* In a half shade few rays would show as steps, one hard edge for each ray. */
+    bool half_shade = visible > 0.0f && visible < 1.0f;
+    return half_shade ? disc_visibility(s, count, &disc, HALF_SHADE_RAYS) : visible;
 }
 
 /** The level light when there is one and the dynamic lights are on. */

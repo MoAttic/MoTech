@@ -133,9 +133,9 @@ static float cover_of(const MoTechShadowRequest *r, const MoTechShadowCaster *ca
 
 /** Puts a pair in its place by worth. Of two equal ones the earlier stays in front. */
 static void select_pair(Selection *s, const Pair *pair) {
-    if (s->count == s->limit) {
+    if (s->count >= s->limit || s->count >= MOTECH_SHADOW_MAX_TILES) {
         s->left_out++;
-        if (!(pair->worth > s->pair[s->count - 1u].worth)) {
+        if (s->count == 0 || !(pair->worth > s->pair[s->count - 1u].worth)) {
             return;
         }
         s->count--;

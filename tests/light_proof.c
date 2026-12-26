@@ -60,10 +60,10 @@ static void build_room(void) {
     figure_box(w, (MoTechVec3){2.3f, 0.35f, 0.5f}, (MoTechVec3){0.35f, 0.35f, 0.35f});
 
     const MoTechVec3 lamps[2] = {WARM_LAMP, COOL_LAMP};
-    figure_box(w, (MoTechVec3){0, 4.0f, 0}, (MoTechVec3){4, 0.08f, 0.08f});
+    figure_box(&g_room.lantern[0], (MoTechVec3){0, 4.0f, 0}, (MoTechVec3){4, 0.08f, 0.08f});
     for (uint32_t i = 0; i < 2; i++) {
-        /* The glass lies inside the size of its light, so it does not shade it. */
-        figure_box(w, (MoTechVec3){lamps[i].x, 3.45f, 0}, (MoTechVec3){0.015f, 0.5f, 0.015f});
+        figure_box(&g_room.lantern[i], (MoTechVec3){lamps[i].x, 3.45f, 0},
+                   (MoTechVec3){0.015f, 0.5f, 0.015f});
         figure_box(&g_room.lantern[i], lamps[i], (MoTechVec3){0.09f, 0.12f, 0.09f});
     }
 
@@ -116,9 +116,9 @@ static uint32_t scene_lights(MoTechLight out[4], Shot shot) {
     effect.flags = MOTECH_LIGHT_CAST_SHADOW | MOTECH_LIGHT_EFFECT;
     effect.position = shot == SHOT_FLASH ? MUZZLE : ROCKET;
     effect.color =
-        shot == SHOT_FLASH ? (MoTechVec3){1.0f, 0.8f, 0.45f} : (MoTechVec3){1.0f, 0.36f, 0.12f};
-    effect.intensity = shot == SHOT_FLASH ? 5.0f * PI : 1.1f * PI;
-    effect.source_radius = shot == SHOT_FLASH ? 0.15f : 0.4f;
+        shot == SHOT_FLASH ? (MoTechVec3){1.0f, 0.72f, 0.42f} : (MoTechVec3){1.0f, 0.55f, 0.22f};
+    effect.intensity = shot == SHOT_FLASH ? 5.0f * PI : 1.2f * PI;
+    effect.source_radius = shot == SHOT_FLASH ? 0.15f : 0.6f;
     out[3] = effect;
     return 4;
 }
@@ -152,9 +152,12 @@ static int draw(const MoTechSceneApi *api, MoTechLightStyleId id, Shot shot, uin
     paving.texture = &tiles;
     const MoTechSceneMesh still[2] = {{g_room.floor, quad, 4, 6, paving},
                                       figure_mesh(&g_room.walls, stone)};
+    /* The lanterns and their beam cast nothing, so every shadow in the picture is of the pillars,
+     * the block, the figure or the rocket. */
     MoTechMaterial warm_glass = stone;
+    warm_glass.flags = MOTECH_SURFACE_RECEIVE_SHADOW;
     warm_glass.emissive = (MoTechVec3){1.0f, 0.62f, 0.3f};
-    MoTechMaterial cool_glass = stone;
+    MoTechMaterial cool_glass = warm_glass;
     cool_glass.emissive = (MoTechVec3){0.25f, 0.8f, 0.9f};
     const MoTechSceneMesh moving[5] = {
         figure_mesh(&g_room.figure, skin), figure_mesh(&g_room.weapon, steel),
