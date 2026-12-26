@@ -141,5 +141,5 @@
   - [ui_region](src/ui/ui_region.md): ui, 4 functions, 5 types
   - [ui_screen](src/ui/ui_screen.md): ui, 6 functions, 4 types
 - viewport
-  - [viewport](src/viewport/viewport.md): viewport, 11 functions, 6 types
+  - [viewport](src/viewport/viewport.md): viewport, 21 functions, 17 types
 <!-- motech:modules:end -->
