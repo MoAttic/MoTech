@@ -118,6 +118,13 @@ motech_test(test_rng)
 set(MOTECH_TEST_LIBS motech_rng)
 motech_test(test_shared_random)
 
+if(TARGET motech_gamemode)
+  set(MOTECH_TEST_LIBS motech_gamemode)
+  motech_test(test_gamemode)
+  motech_test(test_gamemode_match)
+  motech_test(test_gamemode_state)
+endif()
+
 if(TARGET motech_pack)
   set(MOTECH_TEST_LIBS motech_pack)
   motech_test(test_pack)

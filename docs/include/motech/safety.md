@@ -26,6 +26,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [engine](../../src/core/engine.md)
   - [frame_ring](../../src/core/frame_ring.md)
   - [fs](../../src/core/fs.md)
+  - [gamemode](../../src/core/gamemode.md)
   - [plugin](../../src/core/plugin.md)
   - [rng](../../src/core/rng.md)
   - [shared_random](../../src/core/shared_random.md)

@@ -1,23 +1,15 @@
 **MoTech**
 
 * [Home](Home)
-* [Architecture](Architecture)
-* [Guardrails](Guardrails)
-* [CleanCodeRules](CleanCodeRules)
-* [PluginAbi](PluginAbi)
-* [Netplay](Netplay)
-* [UI](UI)
-* [Tenets](Tenets)
-* [C23SafetyAndTesting](C23SafetyAndTesting)
-* [GameModConformance](GameModConformance)
-* [ParityAndPhases](ParityAndPhases)
-* [ParityCapture](ParityCapture)
-* [Meta](Meta)
+* Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [GameModes](GameModes), [UI](UI)
+* Rules: [Tenets](Tenets), [Guardrails](Guardrails), [CleanCodeRules](CleanCodeRules), [C23SafetyAndTesting](C23SafetyAndTesting)
+* Games: [GameModConformance](GameModConformance), [Meta](Meta), [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
 
 <!-- motech:modules:begin -->
 * [PointerHazards](PointerHazards.md)
 * include
   * motech
+    * [gamemode_hud](include/motech/gamemode_hud.md)
     * [gpu_draw](include/motech/gpu_draw.md)
     * [oled_care](include/motech/oled_care.md)
     * [safety](include/motech/safety.md)
@@ -61,6 +53,8 @@
     * [fs](src/core/fs.md)
     * [fs_posix](src/core/fs_posix.md)
     * [fs_win32](src/core/fs_win32.md)
+    * [gamemode](src/core/gamemode.md)
+    * [gamemode_state](src/core/gamemode_state.md)
     * [plugin](src/core/plugin.md)
     * [profiler](src/core/profiler.md)
     * [rng](src/core/rng.md)

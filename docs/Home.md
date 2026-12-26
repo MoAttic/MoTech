@@ -1,8 +1,6 @@
 # MoTech Specs
 
-- Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [UI](UI)
-- Rules: [Tenets](Tenets), [Guardrails](Guardrails), [CleanCodeRules](CleanCodeRules), [C23SafetyAndTesting](C23SafetyAndTesting)
-- Games: [GameModConformance](GameModConformance), [Meta](Meta), [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
+The [sidebar](_Sidebar) lists every page. Start with [Architecture](Architecture).
 
 <!-- motech:modules:begin -->
 ## Source Modules
@@ -12,6 +10,7 @@
 ### include
 
 - motech
+  - [gamemode_hud](include/motech/gamemode_hud.md): gamemode, 0 functions, 2 types
   - [gpu_draw](include/motech/gpu_draw.md): gpu, 0 functions, 12 types
   - [oled_care](include/motech/oled_care.md): gpu, 0 functions, 2 types
   - [safety](include/motech/safety.md): contracts, 0 functions, 0 types
@@ -57,6 +56,8 @@
   - [fs](src/core/fs.md): contracts, 4 functions, 2 types
   - [fs_posix](src/core/fs_posix.md): contracts, 0 functions, 0 types
   - [fs_win32](src/core/fs_win32.md): contracts, 0 functions, 0 types
+  - [gamemode](src/core/gamemode.md): gamemode, 18 functions, 18 types
+  - [gamemode_state](src/core/gamemode_state.md): gamemode, 1 functions, 1 types
   - [plugin](src/core/plugin.md): contracts, 14 functions, 5 types
   - [profiler](src/core/profiler.md): contracts, 10 functions, 5 types
   - [rng](src/core/rng.md): rng, 11 functions, 1 types

@@ -35,6 +35,8 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [engine](../../src/core/engine.md)
   - [frame_ring](../../src/core/frame_ring.md)
   - [fs](../../src/core/fs.md)
+  - [gamemode](../../src/core/gamemode.md)
+  - [gamemode_state](../../src/core/gamemode_state.md)
   - [plugin](../../src/core/plugin.md)
   - [profiler](../../src/core/profiler.md)
   - [rng](../../src/core/rng.md)

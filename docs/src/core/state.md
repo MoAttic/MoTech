@@ -43,6 +43,7 @@ The tick state: named parts behind one save, one restore and one hash. The engin
   - [character_blend](../character_blend/character_blend.md)
   - [conformance_proof](conformance_proof.md)
   - [engine](engine.md)
+  - [gamemode_state](gamemode_state.md)
   - [shared_random](shared_random.md)
   - [tick](tick.md)
   - [input](../input/input.md)

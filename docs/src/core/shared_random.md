@@ -36,4 +36,5 @@ The Shared layer of the random numbers: everything the simulation decides. One r
 - Used By:
   - [conformance_proof_game](conformance_proof_game.md)
   - [conformance_rng](conformance_rng.md)
+  - [gamemode](gamemode.md)
   - [rollback](../rollback/rollback.md)

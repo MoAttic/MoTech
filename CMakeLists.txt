@@ -276,6 +276,14 @@ if(MOTECH_BUILD_CHARACTER_BLEND AND TARGET motech_physics AND TARGET motech_anim
   list(APPEND MOTECH_MODULES motech_character_blend)
 endif()
 
+# The game modes: a registry of mode tables and the record of one match, without an engine.
+option(MOTECH_BUILD_GAMEMODE "Build motech_gamemode" ON)
+if(MOTECH_BUILD_GAMEMODE)
+  motech_library(motech_gamemode src/core/gamemode.c src/core/gamemode_state.c)
+  target_link_libraries(motech_gamemode PUBLIC motech_contracts motech_rng)
+  list(APPEND MOTECH_MODULES motech_gamemode)
+endif()
+
 # Umbrella target: links every enabled module.
 add_library(motech INTERFACE)
 target_link_libraries(motech INTERFACE ${MOTECH_MODULES})
