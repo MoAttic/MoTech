@@ -1,0 +1,171 @@
+/*
+ * The light of a surface and the shadow maps of motech/shadow.h, one body for GLSL 450 and GLSL ES
+ * 3.00. It has no version line, no binding and no derivative. It is the shader form of light.c,
+ * light_style.c and shadow.c, and MoTechSoftScene is the reference for its result.
+ *
+ * The host defines these before it:
+ *   vec4 motech_light_at(int row)          row of the MoTechLightRow array, four for each light
+ *   vec4 motech_tile_at(int row)           row of the MoTechShadowTile array, seven for each tile
+ *   float motech_shadow_depth(vec2 uv)     raw depth of the atlas, nearest texel, row 0 on top
+ *   vec2 motech_shadow_texel()             the size of one texel in atlas uv
+ *   float motech_light_visibility(int light)
+ *                                          share of a light that the walls let through, 1 for all
+ *   #define MOTECH_SHADOW_TAPS            1, 4 or 9
+ *   #define MOTECH_LIGHT_SPECULAR          1, or 0 to leave the highlights out
+ *
+ * A surface color is
+ *   motech_light_bend(albedo * (motech_light_ambient(...) + bake) + motech_light_surface(...) +
+ *                     motech_light_rim(...), ceiling) + emissive
+ * The bake is one more light and never a floor. A surface without a normal takes the ambient term
+ * and the bake only.
+ */
+
+const float MOTECH_PI = 3.14159265358979;
+const int MOTECH_LIGHT_ROWS = 4;
+const int MOTECH_TILE_ROWS = 7;
+
+/* How much of light number `light` passes the casters of its tiles, from 0 to 1. */
+float motech_shadow(int light, vec3 world, vec3 normal) {
+    vec4 span = motech_light_at(light * MOTECH_LIGHT_ROWS + 3);
+    int first = int(span.y);
+    int last = first + int(span.z);
+    float visible = 1.0;
+    for (int tile = first; tile < last; ++tile) {
+        int row = tile * MOTECH_TILE_ROWS;
+        mat4 to_clip = mat4(motech_tile_at(row), motech_tile_at(row + 1), motech_tile_at(row + 2),
+                            motech_tile_at(row + 3));
+        vec4 place = motech_tile_at(row + 4);
+        vec4 fit = motech_tile_at(row + 5);
+        vec4 mark = motech_tile_at(row + 6);
+        float w = dot(vec4(to_clip[0].w, to_clip[1].w, to_clip[2].w, to_clip[3].w),
+                      vec4(world, 1.0));
+        if (w <= 0.0) continue;
+        vec4 clip = to_clip * vec4(world + normal * (fit.y * w), 1.0);
+        if (clip.w <= 0.0) continue;
+        vec3 ndc = clip.xyz / clip.w;
+        if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0 || ndc.z <= 0.0 || ndc.z >= 1.0) continue;
+        vec2 uv = (ndc.xy * vec2(0.5, -0.5) + 0.5) * place.zw + place.xy;
+        float depth = ndc.z - fit.x;
+        vec2 texel = motech_shadow_texel();
+        vec2 low = place.xy + texel * 0.5;
+        vec2 high = place.xy + place.zw - texel * 0.5;
+#if MOTECH_SHADOW_TAPS == 1
+        float lit = step(depth, motech_shadow_depth(clamp(uv, low, high)));
+#elif MOTECH_SHADOW_TAPS == 4
+        /* Four neighbors weighed by where the point lies between them. */
+        vec2 grid = uv / texel - 0.5;
+        vec2 part = fract(grid);
+        vec2 base = (floor(grid) + 0.5) * texel;
+        float a = step(depth, motech_shadow_depth(clamp(base, low, high)));
+        float b = step(depth, motech_shadow_depth(clamp(base + vec2(texel.x, 0.0), low, high)));
+        float c = step(depth, motech_shadow_depth(clamp(base + vec2(0.0, texel.y), low, high)));
+        float d = step(depth, motech_shadow_depth(clamp(base + texel, low, high)));
+        float lit = mix(mix(a, b, part.x), mix(c, d, part.x), part.y);
+#else
+        float lit = 0.0;
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                vec2 tap = uv + vec2(float(x), float(y)) * texel * mark.z;
+                lit += step(depth, motech_shadow_depth(clamp(tap, low, high)));
+            }
+        }
+        lit /= 9.0;
+#endif
+        /* Clip w is the distance from a lamp. A sun has w 1 and depth in even steps. */
+        float parallel = step(motech_light_at(light * MOTECH_LIGHT_ROWS).w, 0.0);
+        float along = mix(clip.w, mix(fit.z, fit.w, ndc.z), parallel);
+        float fade = clamp((fit.w - along) / (mark.w * 0.25), 0.0, 1.0);
+        visible *= mix(1.0, lit, fade);
+    }
+    return visible;
+}
+
+/* The radiance of light number `light` at a point before any shadow. toward is the unit vector to
+ * the light. It is black out of range and outside the cone. */
+vec3 motech_light_reach(int light, vec3 world, out vec3 toward) {
+    int row = light * MOTECH_LIGHT_ROWS;
+    vec4 place = motech_light_at(row);
+    vec4 glow = motech_light_at(row + 1);
+    vec4 aim = motech_light_at(row + 2);
+    toward = -aim.xyz;
+    if (place.w <= 0.0) return glow.rgb;
+    vec3 offset = place.xyz - world;
+    float square = dot(offset, offset);
+    float far = square * place.w * place.w;
+    if (far >= 1.0 || square <= 0.0) return vec3(0.0);
+    toward = offset * inversesqrt(square);
+    float window = 1.0 - far * far;
+    float share = window * window / max(square + glow.w * glow.w, 1e-4);
+    if (aim.w > -1.5) {
+        float inner = motech_light_at(row + 3).x;
+        float t = clamp((dot(-toward, aim.xyz) - aim.w) / max(inner - aim.w, 1e-6), 0.0, 1.0);
+        share *= t * t * (3.0 - 2.0 * t);
+    }
+    return glow.rgb * share;
+}
+
+/* What a surface sends to the eye for a radiance from `toward`: Lambert, and GGX when it is on. */
+vec3 motech_light_shade(vec3 normal, vec3 toward, vec3 to_eye, vec3 albedo, float roughness,
+                        float metallic) {
+    float ndl = dot(normal, toward);
+    if (ndl <= 0.0) return vec3(0.0);
+#if MOTECH_LIGHT_SPECULAR
+    vec3 middle = normalize(to_eye + toward);
+    float ndv = max(dot(normal, to_eye), 1e-4);
+    float ndh = max(dot(normal, middle), 0.0);
+    float rough = max(roughness, 0.04);
+    float a2 = rough * rough * rough * rough;
+    float denom = ndh * ndh * (a2 - 1.0) + 1.0;
+    float spread = a2 / (MOTECH_PI * denom * denom);
+    float k = (rough + 1.0) * (rough + 1.0) * 0.125;
+    float hidden = (ndl / (ndl * (1.0 - k) + k)) * (ndv / (ndv * (1.0 - k) + k));
+    float edge = 1.0 - max(dot(to_eye, middle), 0.0);
+    float edge2 = edge * edge;
+    vec3 f0 = mix(vec3(0.04), albedo, metallic);
+    vec3 fresnel = f0 + (1.0 - f0) * (edge2 * edge2 * edge);
+    vec3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * albedo / MOTECH_PI;
+    return (diffuse + spread * hidden * fresnel / (4.0 * ndv * ndl)) * ndl;
+#else
+    return albedo * (ndl / MOTECH_PI);
+#endif
+}
+
+/* The light of `count` lights from number `first` on a surface, each with its own shadow. normal
+ * and to_eye have unit length. shadow_tint is what is left of a sun that a caster holds off. */
+vec3 motech_light_surface(int first, int count, vec3 world, vec3 normal, vec3 to_eye, vec3 albedo,
+                          float roughness, float metallic, vec3 shadow_tint) {
+    vec3 sum = vec3(0.0);
+    for (int light = first; light < first + count; ++light) {
+        vec3 toward;
+        vec3 reach = motech_light_reach(light, world, toward);
+        /* A point that no light reaches reads no tile. */
+        if (dot(normal, toward) <= 0.0 || max(reach.r, max(reach.g, reach.b)) <= 0.0) continue;
+        reach *= motech_light_visibility(light);
+        float visible = motech_shadow(light, world, normal);
+        float sun = step(motech_light_at(light * MOTECH_LIGHT_ROWS).w, 0.0);
+        reach = reach * visible + shadow_tint * (sun * (1.0 - visible));
+        sum += reach * motech_light_shade(normal, toward, to_eye, albedo, roughness, metallic);
+    }
+    return sum;
+}
+
+/* The light from all sides. sky and ground come from motech_light_style_weigh. */
+vec3 motech_light_ambient(vec3 normal, vec3 sky, vec3 ground) {
+    return mix(ground, sky, normal.y * 0.5 + 0.5);
+}
+
+/* The outline of a character, a weapon or a projectile. rim is weighed, direction has unit length
+ * and is the way the rim light travels. */
+vec3 motech_light_rim(vec3 normal, vec3 to_eye, vec3 rim, vec3 direction) {
+    float edge = 1.0 - clamp(dot(normal, to_eye), 0.0, 1.0);
+    return rim * (edge * edge * edge * max(-dot(normal, direction), 0.0));
+}
+
+/* Bends bright light under the ceiling and keeps its hue, so no pool of light goes flat. */
+vec3 motech_light_bend(vec3 color, float ceiling) {
+    float knee = ceiling * 0.6;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak <= knee) return color;
+    float room = ceiling - knee;
+    return color * ((knee + room * (1.0 - exp((knee - peak) / room))) / peak);
+}

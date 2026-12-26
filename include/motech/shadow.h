@@ -1,0 +1,164 @@
+#ifndef MOTECH_SHADOW_H
+#define MOTECH_SHADOW_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "motech/safety.h"
+#include "motech/scene.h"
+
+/**
+ * @module Shadow maps of real geometry. The planner turns lights and moving bodies into tiles of
+ * one depth atlas. A tile holds one light and one caster. The game draws the triangles of that
+ * caster with world_to_clip into the tile and src/render/light_surface.glsl reads the result. The
+ * planner calls no device, allocates nothing and has no unit of length.
+ *
+ * Conventions: matrices are column major and clip = matrix * position. Clip depth is 0 at the near
+ * side and 1 at the far side, and the nearest depth is kept. Row 0 of the atlas is its top, so
+ * uv = clip.xy / clip.w * (0.5, -0.5) + 0.5 inside a tile. An atlas is cleared to 1.
+ */
+
+/**
+ * Shadow limits.
+ * @behavior Names the most tiles of one plan and the smallest and largest side of a tile.
+ * @invariant Every side is a power of two.
+ */
+enum : uint32_t {
+    MOTECH_SHADOW_MAX_TILES = 64,
+    MOTECH_SHADOW_MIN_SIDE = 32,
+    MOTECH_SHADOW_MAX_SIDE = 8192,
+    MOTECH_SHADOW_MAX_ID = 1u << 24 /* a float holds every id up to here */
+};
+
+/**
+ * A body that casts a shadow, such as a character, a weapon or a projectile.
+ * @behavior Bounds the triangles that the game draws into the tiles of this body.
+ * @invariant The ball only fits the tile around the body. It never shades anything. Radius is
+ * greater than 0 and id is at most MOTECH_SHADOW_MAX_ID.
+ */
+typedef struct MoTechShadowCaster {
+    MoTechVec3 center;
+    float radius;
+    uint32_t id; /* the game's own number, given back in the tile */
+} MoTechShadowCaster;
+
+/**
+ * What the shadows of one frame may cost.
+ * @behavior Bounds the atlas, its tiles and the length of a shadow.
+ * @invariant The three sides are powers of two with tile_side_min <= tile_side_max <= atlas_side.
+ * tile_count is from 1 to MOTECH_SHADOW_MAX_TILES. throw_length is finite and greater than 0.
+ */
+typedef struct MoTechShadowBudget {
+    uint32_t atlas_side;
+    uint32_t tile_side_max; /* of a caster that fills the view */
+    uint32_t tile_side_min; /* of a small or far one */
+    uint32_t tile_count;
+    float throw_length; /* a shadow ends this far behind its caster, so it passes no floor below */
+} MoTechShadowBudget;
+
+/**
+ * One frame for the planner.
+ * @behavior Borrows the lights, the casters and the eye of every view.
+ * @invariant eye_count is at least 1. Every light passes motech_light_valid.
+ */
+typedef struct MoTechShadowRequest {
+    const MoTechLight *lights MOTECH_COUNTED_BY(light_count);
+    const MoTechShadowCaster *casters MOTECH_COUNTED_BY(caster_count);
+    const MoTechVec3 *eyes MOTECH_COUNTED_BY(eye_count); /* ranks the tiles, never places one */
+    uint32_t light_count;
+    uint32_t caster_count;
+    uint32_t eye_count;
+    MoTechShadowBudget budget;
+} MoTechShadowRequest;
+
+/**
+ * One tile of the atlas, seven vec4 as the shader reads it.
+ * @behavior Holds how the depth pass writes and how a receiver reads one light and one caster.
+ * @invariant The side in pixels is scale times the atlas side and its corner is offset times the
+ * atlas side, both exact. near_plane and far_plane count from a lamp, or from the front of the
+ * caster for a sun.
+ */
+typedef struct MoTechShadowTile {
+    float world_to_clip[16];
+    float offset[2]; /* of the top left corner in atlas uv */
+    float scale[2];
+    float depth_bias;    /* taken off the depth of a receiver */
+    float normal_offset; /* world units along the normal, times clip w */
+    float near_plane;
+    float far_plane;
+    float light;        /* index into the lights of the request */
+    float caster;       /* id of the caster */
+    float softness;     /* spread of the outer taps in texels */
+    float throw_length; /* the shadow fades out over the last quarter of it */
+} MoTechShadowTile;
+static_assert(sizeof(MoTechShadowTile) == 7 * 4 * sizeof(float));
+static_assert(offsetof(MoTechShadowTile, offset) == 4 * 4 * sizeof(float));
+static_assert(offsetof(MoTechShadowTile, depth_bias) == 5 * 4 * sizeof(float));
+static_assert(offsetof(MoTechShadowTile, light) == 6 * 4 * sizeof(float));
+
+/**
+ * The tiles of one frame.
+ * @behavior Holds the tiles sorted by light, then by worth, and counts what did not fit.
+ * @invariant No tile overlaps another. left_out is 0 when every shadow has its tile.
+ */
+typedef struct MoTechShadowPlan {
+    MoTechShadowTile tiles[MOTECH_SHADOW_MAX_TILES];
+    uint32_t tile_count;
+    uint32_t left_out; /* pairs of light and caster that the budget had no tile for */
+} MoTechShadowPlan;
+
+/**
+ * One light, four vec4 as the shader reads it.
+ * @behavior Holds a light with the weights of the level applied and the tiles that shade it.
+ * @invariant inverse_range is 0 for a directional light and greater than 0 for a lamp.
+ * outer_cosine is -2 for a light that is no spot.
+ */
+typedef struct MoTechLightRow {
+    float position[3];
+    float inverse_range;
+    float radiance[3]; /* color times intensity, after the style */
+    float source_radius;
+    float direction[3]; /* the way the light travels, unit length, zero for a point light */
+    float outer_cosine;
+    float inner_cosine;
+    float first_tile;
+    float tile_count;
+    float flags; /* MoTechLightFlags */
+} MoTechLightRow;
+static_assert(sizeof(MoTechLightRow) == 4 * 4 * sizeof(float));
+static_assert(offsetof(MoTechLightRow, radiance) == 1 * 4 * sizeof(float));
+static_assert(offsetof(MoTechLightRow, direction) == 2 * 4 * sizeof(float));
+static_assert(offsetof(MoTechLightRow, inner_cosine) == 3 * 4 * sizeof(float));
+
+/**
+ * Plans the shadow tiles of a frame.
+ * @behavior Gives a tile to each pair of a shadowed light and a caster it reaches, the pairs that
+ * show most first. A directional light gets a parallel tile that moves in whole texels, a point or
+ * spot light one that looks from the lamp at the caster. A lamp inside a caster or against it gets
+ * no tile for that caster, as with the flash of a held weapon. An area light gets none. Returns
+ * MOTECH_ERR_INVALID for a broken request, which leaves out unchanged.
+ * @invariant The same request gives the same plan. When the atlas is full, tiles shrink to
+ * tile_side_min before any pair is left out.
+ */
+[[nodiscard]] int motech_shadow_plan(const MoTechShadowRequest *request, MoTechShadowPlan *out);
+/**
+ * Finds where a receiver reads a tile.
+ * @behavior Fills the atlas uv in x and y and the depth to compare in z, and returns true. It
+ * returns false for a point outside the tile, which that caster does not shade. The shader does
+ * the same.
+ * @invariant A refused call writes nothing.
+ */
+[[nodiscard]] bool motech_shadow_project(const MoTechShadowTile *tile, MoTechVec3 position,
+                                         MoTechVec3 normal, MoTechVec3 *out);
+/**
+ * Packs light number `index` of a plan for the shader.
+ * @behavior Applies the style of the level, if any, and finds the tiles of the light. Returns
+ * MOTECH_ERR_INVALID for a broken argument or a disabled light, and MOTECH_ERR_UNSUPPORTED for an
+ * area light or a lamp without a range or whose falloff is not the inverse square.
+ * @invariant A refused call writes nothing, so no light is lost without a code.
+ */
+[[nodiscard]] int motech_light_pack(const MoTechLight *light, uint32_t index,
+                                    MOTECH_NULLABLE(const MoTechLevelLight *) level,
+                                    const MoTechShadowPlan *plan, MoTechLightRow *out);
+
+#endif
