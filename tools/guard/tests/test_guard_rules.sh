@@ -42,6 +42,11 @@ bad_tree() {
     'static void p_grab(void) {' \
     '    char *q = malloc(4);' \
     '    q[0] = 0;' \
+    '}' \
+    '/** Stacks a choice and mixes operators. */' \
+    'static int p_pick(int a, int b, int c) {' \
+    '    bool any = a && b || c;' \
+    '    return any ? a : b ? c : 0;' \
     '}' > "$work/src/a.c"
   printf '%s\n' 'extern "C" int p_more(int value);' > "$work/src/b.cpp"
 
@@ -62,6 +67,8 @@ bad_tree() {
     'src/a.c:9: c23.no-compiler-ext' \
     'src/a.c:10: c23.no-compiler-ext' \
     'src/a.c:12: safety.unchecked-allocation' \
+    'src/a.c:17: clean.boolean-chain: warning: ' \
+    'src/a.c:18: clean.ternary' \
     'src/b.cpp:1: clean.no-local-extern'; do
     case $found in
       *"$want"*) ;;

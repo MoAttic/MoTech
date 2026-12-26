@@ -172,11 +172,108 @@ static void test_doc_signature(void) {
 
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
-    CHECK(registry.count == 15);
-    CHECK(
-        !gd_registry_add(&registry, "clean.function-size", gd_judge_function_size, GD_REACH_CLEAN));
-    CHECK(gd_registry_add(&registry, "clean.custom", gd_judge_function_size, GD_REACH_CLEAN));
+    CHECK(registry.count == 17);
+    GdRule rule = {"clean.function-size", gd_judge_function_size, GD_REACH_CLEAN, GD_LEVEL_FAIL};
+    CHECK(!gd_registry_add(&registry, rule));
+    rule.id = "clean.custom";
+    CHECK(gd_registry_add(&registry, rule));
     gd_vec_free(&registry);
+}
+
+#define TERNARY "clean.ternary"
+#define CHAIN "clean.boolean-chain"
+
+/* Counts the findings of one rule over one statement inside a documented function. */
+static int stated(const char *statement, const char *rule) {
+    char code[512] = DOC "void f(void) {\n";
+    test_append(code, sizeof code, statement);
+    test_append(code, sizeof code, "\n}\n");
+    return judged(code, nullptr, false, rule);
+}
+
+static void test_one_simple_ternary_passes(void) {
+    CHECK_EQ(stated("x = a ? b : c;", TERNARY), 0);
+    CHECK_EQ(stated("x = a ? b : c;\ny = d ? e : g;", TERNARY), 0);
+    CHECK_EQ(stated("if (a ? b : c) {\n    y = d ? e : g;\n}", TERNARY), 0);
+    CHECK_EQ(stated("for (i = a ? 0 : 1; i < n; i += b ? 1 : 2) {\n}", TERNARY), 0);
+    CHECK_EQ(stated("g(\"?: ?:\"); /* a ? b : c ? d : e */", TERNARY), 0);
+    CHECK_EQ(
+        judged("#define A(x) ((x) ? 1 : 0)\n#define B(x) ((x) ? 2 : 3)\n", nullptr, false, TERNARY),
+        0);
+}
+
+static void test_stacked_and_repeated_ternaries(void) {
+    CHECK_EQ(stated("x = a ? b : c ? d : e;", TERNARY), 1);
+    CHECK_EQ(stated("x = a ? (b ? c : d) : e;", TERNARY), 1);
+    CHECK_EQ(stated("g(a ? 1 : 0, b ? 1 : 0, c ? 1 : 0);", TERNARY), 1);
+    CHECK_EQ(stated("s = (S){.a = a ? 1 : 0, .b = b ? 1 : 0};", TERNARY), 1);
+    CHECK_EQ(stated("return (S){a ? 1 : 0, {b ? 1 : 0}};", TERNARY), 1);
+    CHECK_EQ(stated("x = a ? (S){0} : b ? s : t;", TERNARY), 1);
+    CHECK_EQ(judged("#define C(x) \\\n    ((x) ? 1 : (x) ? 2 : 3)\n", nullptr, false, TERNARY), 1);
+}
+
+static void test_short_boolean_chains_pass(void) {
+    CHECK_EQ(stated("x = a && b && c;", CHAIN), 0);
+    CHECK_EQ(stated("x = a || b || c;", CHAIN), 0);
+    CHECK_EQ(stated("bool in = a && b;\nbool out = c || d;\nbool all = in && out;", CHAIN), 0);
+    CHECK_EQ(stated("g(a && b && c, d || e || h);", CHAIN), 0);
+    CHECK_EQ(stated("x = a && b ? c || d : e && h;", CHAIN), 0);
+    CHECK_EQ(stated("for (; a && b; c = d || e) {\n}", CHAIN), 0);
+    CHECK_EQ(stated("g(\"&& || &&\"); /* a && b || c */", CHAIN), 0);
+}
+
+static void test_long_and_mixed_boolean_chains(void) {
+    CHECK_EQ(stated("x = a && b && c && d;", CHAIN), 1);
+    CHECK_EQ(stated("x = a || b || c || d;", CHAIN), 1);
+    CHECK_EQ(stated("x = a && b || c;", CHAIN), 1);
+    CHECK_EQ(stated("x = a && (b || c);", CHAIN), 1);
+    CHECK_EQ(stated("x = (a && b) && (c && d);", CHAIN), 1);
+    CHECK_EQ(stated("x = a && g(y) && c && d;", CHAIN), 1);
+    CHECK_EQ(stated("if (a && b &&\n    c && d) {\n}", CHAIN), 1);
+    CHECK_EQ(stated("return (bool)(a || b) && c;", CHAIN), 1);
+    CHECK_EQ(judged("#if A && B && C && D\n#endif\n", nullptr, false, CHAIN), 1);
+}
+
+/* Counts the chain findings of one code under a path. */
+static int chained(const char *path, const char *code) {
+    GdParsed parsed;
+    gd_parse(&parsed, path, code, strlen(code));
+    GdCleanFile file = {.parsed = &parsed};
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    gd_judge_boolean_chain(&file, &found);
+    int count = (int)found.count;
+    gd_vec_free(&found);
+    gd_parsed_free(&parsed);
+    return count;
+}
+
+static void test_cpp_references_are_no_operators(void) {
+    CHECK_EQ(chained("src/a.cpp", "void f(T &&a, U &&b, V &&c, W &&d);\n"), 0);
+    CHECK_EQ(chained("src/a.cpp", "auto &&x = y && z && w;\n"), 0);
+    CHECK_EQ(chained("src/a.cpp", "g(static_cast<T &&>(a), std::forward<U &&>(b));\n"), 0);
+    CHECK_EQ(chained("src/a.cpp", "x = a && !b && (c) && std::d(e);\n"), 1);
+}
+
+/* A warning rule reports, fails nothing and takes no baseline line. */
+static void test_a_boolean_chain_only_warns(void) {
+    static const char *const CODE = DOC "void f(void) {\n    x = a && b || c;\n}\n";
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "src/a.c", CODE);
+    fx_add(&tree, "base.txt", "");
+    GdVec warnings = gd_vec_make(sizeof(GdFinding));
+    GdVec found = fx_run_warned(FX_CFG_BASE, &tree, &warnings);
+    CHECK_EQ(fx_count(&found, CHAIN), 0);
+    CHECK_EQ(fx_count(&warnings, CHAIN), 1);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+    tree = gd_tree_make();
+    fx_add(&tree, "src/a.c", CODE);
+    fx_add(&tree, "base.txt", CHAIN " src/a.c 1\n");
+    found = fx_run(FX_CFG_BASE, &tree);
+    CHECK_EQ(fx_count(&found, "clean.baseline-stale"), 1);
+    gd_vec_free(&found);
+    gd_vec_free(&warnings);
+    gd_tree_free(&tree);
 }
 
 #define DISCARD "clean.no-void-error-discard"
@@ -508,5 +605,11 @@ int main(void) {
     test_discard_passes_checked_and_harmless_code();
     test_discard_reaches_tests_and_plugins();
     test_discard_baseline_only_shrinks();
+    test_one_simple_ternary_passes();
+    test_stacked_and_repeated_ternaries();
+    test_short_boolean_chains_pass();
+    test_long_and_mixed_boolean_chains();
+    test_cpp_references_are_no_operators();
+    test_a_boolean_chain_only_warns();
     return test_finish();
 }

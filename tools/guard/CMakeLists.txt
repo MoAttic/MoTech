@@ -2,7 +2,7 @@
 add_library(motech_guard_lib STATIC
   gd_base.c gd_text.c gd_code.c gd_paths.c gd_config.c gd_metrics.c gd_parse.c
   gd_rules_size.c gd_rules_doc.c gd_rules_literal.c gd_rules_comment.c
-  gd_rules_discard.c gd_rules_smell.c gd_rules_alloc.c gd_clean.c gd_tidy.c
+  gd_rules_discard.c gd_rules_smell.c gd_rules_alloc.c gd_rules_condition.c gd_clean.c gd_tidy.c
   gd_check_c23.c gd_check_graph.c gd_check_plugins.c gd_check_timing.c gd_check_hygiene.c
   gd_check_docblocks.c gd_check_docs.c gd_docs_parse.c gd_docs_find.c gd_docs_render.c
   gd_check_colocated.c gd_generate.c gd_host.c gd_run.c)

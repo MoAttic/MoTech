@@ -24,11 +24,18 @@ typedef void (*GdJudgeFn)(const GdCleanFile *file, GdVec *out);
  */
 typedef enum GdReach { GD_REACH_CLEAN, GD_REACH_WIDE, GD_REACH_BUILD } GdReach;
 
-/** One registered clean rule: a stable id, its judge and the files it reads. */
+/**
+ * What a finding of a rule does to the run. A failing rule stops it. A warning rule only reports,
+ * which is how a new rule meets old code before it fails, and it takes no baseline line.
+ */
+typedef enum GdLevel { GD_LEVEL_FAIL, GD_LEVEL_WARN } GdLevel;
+
+/** One registered clean rule: a stable id, its judge, the files it reads and its level. */
 typedef struct GdRule {
     const char *id;
     GdJudgeFn judge;
     GdReach reach;
+    GdLevel level;
 } GdRule;
 
 /** Start of the baseline rules that hold findings of clang-tidy. */
@@ -48,7 +55,7 @@ typedef struct GdBaseEntry {
 GdVec gd_registry_make(void);
 
 /** Adds a rule and returns false when the id is already registered. */
-bool gd_registry_add(GdVec *registry, const char *id, GdJudgeFn judge, GdReach reach);
+bool gd_registry_add(GdVec *registry, GdRule rule);
 
 /** Makes the registry holding every built in clean rule. */
 GdVec gd_registry_default(void);
@@ -94,6 +101,12 @@ void gd_judge_bare_long(const GdCleanFile *file, GdVec *out);
 
 /** Judges pointer casts of an address and the CMake switch that hides them. */
 void gd_judge_pointer_punning(const GdCleanFile *file, GdVec *out);
+
+/** Judges statements that hold more than one ternary, stacked and nested ones included. */
+void gd_judge_ternary(const GdCleanFile *file, GdVec *out);
+
+/** Judges boolean expressions of more than 2 operators or of both kinds. */
+void gd_judge_boolean_chain(const GdCleanFile *file, GdVec *out);
 
 /** Judges memory that is used before its pointer was tested for null. */
 void gd_judge_unchecked_allocation(const GdCleanFile *file, GdVec *out);

@@ -16,6 +16,12 @@ One parse of every file under `clean_dirs` feeds a registry of rules. A new rule
 - `clean.magic-number`: a number other than 0, 1, 2, their float forms and 0.5 lives in a named `constexpr`, file scope `const`, or `enum`.
 - `clean.env-forbidden`: the process environment is read only in the `env_allow` folders.
 - `clean.commented-code`: no disabled code in comments.
+- `clean.ternary`: at most 1 ternary in one statement, so none is stacked or nested. A `#define` line is a statement of its own.
+- `clean.boolean-chain` (warning): at most 2 `&&` or 2 `||` in one expression, and never both, parentheses included. Name a `bool` for each part. Each argument of a call is its own expression.
+
+## Warnings
+
+A warning rule prints its findings and fails nothing. It takes no baseline line. `clean.boolean-chain` warns while old code is cleaned in waves, and then it fails like the other rules.
 
 ## Rules that Also Read `suppress_dirs`
 

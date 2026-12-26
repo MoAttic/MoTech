@@ -30,22 +30,22 @@ static const struct {
                 {"--tidy", GD_RUN_TIDY},
                 {"--tidy-baseline", GD_RUN_TIDY_BASELINE}};
 
-/** Prints every finding to standard error, one per line. */
-static void gd_print_findings(const GdVec *found) {
+/** Prints every finding to standard error, one per line, after the word of its level. */
+static void gd_print_findings(const GdVec *found, const char *level) {
     for (size_t i = 0; i < found->count; i++) {
         const GdFinding *item = gd_vec_at(found, i);
         if (item->line > 0) {
-            (void)fprintf(stderr, "%s:%d: %s: %s\n", item->path, item->line, item->rule,
+            (void)fprintf(stderr, "%s:%d: %s: %s%s\n", item->path, item->line, item->rule, level,
                           item->message);
         } else {
-            (void)fprintf(stderr, "%s: %s: %s\n", item->path, item->rule, item->message);
+            (void)fprintf(stderr, "%s: %s: %s%s\n", item->path, item->rule, level, item->message);
         }
     }
 }
 
 /** Prints the findings and how many there are, and returns the exit code of a failed run. */
 static int gd_fail(const GdVec *found) {
-    gd_print_findings(found);
+    gd_print_findings(found, "");
     (void)fprintf(stderr, "guard: %zu finding(s) failed\n", found->count);
     return GD_EXIT_FINDINGS;
 }
@@ -53,8 +53,15 @@ static int gd_fail(const GdVec *found) {
 /** Runs the checks and prints the result line. */
 static int gd_mode_check(const GdCtx *ctx) {
     GdVec found = gd_vec_make(sizeof(GdFinding));
+    GdVec warnings = gd_vec_make(sizeof(GdFinding));
     GdStats stats = {.files_linted = 0, .functions_judged = 0, .modules = 0, .headers = 0};
-    gd_check_all(ctx, &found, &stats);
+    GdReport report = {.failed = &found, .warnings = &warnings};
+    gd_check_all(ctx, &report, &stats);
+    if (warnings.count > 0) {
+        gd_print_findings(&warnings, "warning: ");
+        (void)fprintf(stderr, "guard: %zu warning(s), which do not fail the run\n", warnings.count);
+    }
+    gd_vec_free(&warnings);
     int code = found.count > 0 ? gd_fail(&found) : GD_EXIT_OK;
     if (found.count == 0) {
         (void)printf(
@@ -178,7 +185,7 @@ static int gd_run(GdMode mode, const char *config_path) {
         }
         gd_tree_free(&tree);
     } else {
-        gd_print_findings(&found);
+        gd_print_findings(&found, "");
     }
     gd_config_free(&cfg);
     gd_vec_free(&found);

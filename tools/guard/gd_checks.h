@@ -18,6 +18,12 @@ typedef struct GdStats {
     size_t headers;
 } GdStats;
 
+/** Where a run puts its findings: those that fail it and those that only warn. */
+typedef struct GdReport {
+    GdVec *failed;
+    GdVec *warnings;
+} GdReport;
+
 /** Checks the module graph, the includes and the CMake links against the declared modules. */
 void gd_check_graph(const GdCtx *ctx, GdVec *out);
 
@@ -46,7 +52,7 @@ size_t gd_check_timing(const GdCtx *ctx, GdVec *out);
 GdVec gd_check_names(void);
 
 /** Runs the selected checks, applies the clean code baseline and fills the statistics. */
-void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats);
+void gd_check_all(const GdCtx *ctx, GdReport *report, GdStats *stats);
 
 /** Writes the baseline text that would allow the current debt of the selected clean rules. */
 void gd_baseline_text(const GdCtx *ctx, GdBuf *text);

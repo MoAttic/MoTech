@@ -48,7 +48,7 @@ static GdVec gd_selected_rules(const GdConfig *cfg) {
     for (size_t i = 0; i < all.count; i++) {
         const GdRule *rule = gd_vec_at(&all, i);
         if (gd_rule_selected(cfg, rule->id)) {
-            (void)gd_registry_add(&chosen, rule->id, rule->judge, rule->reach);
+            (void)gd_registry_add(&chosen, *rule);
         }
     }
     gd_vec_free(&all);
@@ -73,10 +73,37 @@ GdVec gd_check_names(void) {
     return names;
 }
 
-/** Runs the chosen clean rules and holds their findings against the baseline. */
-static void gd_check_clean(const GdCtx *ctx, const GdVec *registry, GdVec *out, GdStats *stats) {
+/** True when the rule of this id only warns. */
+static bool gd_warns(const GdVec *registry, const char *id) {
+    for (size_t i = 0; i < registry->count; i++) {
+        const GdRule *rule = gd_vec_at(registry, i);
+        if (strcmp(rule->id, id) == 0) {
+            return rule->level == GD_LEVEL_WARN;
+        }
+    }
+    return false;
+}
+
+/** Runs the chosen rules and keeps the failing findings apart from the warnings. */
+static size_t gd_judge_rules(const GdCtx *ctx, const GdVec *registry, GdVec *failed,
+                             GdVec *warnings) {
+    GdVec all = gd_vec_make(sizeof(GdFinding));
+    size_t judged = gd_run_clean(ctx->tree, ctx->cfg, registry, &all);
+    for (size_t i = 0; i < all.count; i++) {
+        const GdFinding *item = gd_vec_at(&all, i);
+        GdVec *into = gd_warns(registry, item->rule) ? warnings : failed;
+        *(GdFinding *)gd_vec_push(into) = *item;
+    }
+    gd_vec_free(&all);
+    return judged;
+}
+
+/** Runs the chosen clean rules and holds their failing findings against the baseline. */
+static void gd_check_clean(const GdCtx *ctx, const GdVec *registry, GdReport *report,
+                           GdStats *stats) {
     GdVec found = gd_vec_make(sizeof(GdFinding));
-    stats->functions_judged = gd_run_clean(ctx->tree, ctx->cfg, registry, &found);
+    stats->functions_judged = gd_judge_rules(ctx, registry, &found, report->warnings);
+    GdVec *out = report->failed;
     GdVec allowed = gd_vec_make(sizeof(GdBaseEntry));
     if (gd_baseline_load(ctx->tree, ctx->cfg, &allowed, out)) {
         gd_baseline_keep(&allowed, GD_DEBT_GUARD);
@@ -87,7 +114,8 @@ static void gd_check_clean(const GdCtx *ctx, const GdVec *registry, GdVec *out, 
     gd_vec_free(&found);
 }
 
-void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
+void gd_check_all(const GdCtx *ctx, GdReport *report, GdStats *stats) {
+    GdVec *out = report->failed;
     for (size_t i = 0; i < GD_CHECK_ROWS; i++) {
         if (gd_selected(ctx->cfg, GD_CHECKS[i].name)) {
             GD_CHECKS[i].run(ctx, out);
@@ -100,7 +128,7 @@ void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
     stats->headers = gd_cfg_list(ctx->cfg, GD_KEY_HEADER)->count;
     GdVec registry = gd_selected_rules(ctx->cfg);
     if (registry.count > 0) {
-        gd_check_clean(ctx, &registry, out, stats);
+        gd_check_clean(ctx, &registry, report, stats);
     }
     gd_vec_free(&registry);
 }
@@ -109,8 +137,10 @@ void gd_baseline_text(const GdCtx *ctx, GdBuf *text) {
     GdVec registry = gd_selected_rules(ctx->cfg);
     if (registry.count > 0) {
         GdVec found = gd_vec_make(sizeof(GdFinding));
-        (void)gd_run_clean(ctx->tree, ctx->cfg, &registry, &found);
+        GdVec warnings = gd_vec_make(sizeof(GdFinding));
+        (void)gd_judge_rules(ctx, &registry, &found, &warnings);
         gd_baseline_render(&found, text);
+        gd_vec_free(&warnings);
         gd_vec_free(&found);
     }
     gd_vec_free(&registry);
