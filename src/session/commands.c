@@ -118,12 +118,20 @@ static bool command_image(const MoTechMoveCmd *cmd, uint8_t image[MOTECH_MOVE_CM
     return motech_move_cmd_read(image, MOTECH_MOVE_CMD_BYTES, &checked) == MOTECH_OK;
 }
 
+/** True when a member has other bytes in the two images. */
+static bool member_differs(const uint8_t *a, const uint8_t *b, const CmdField *field) {
+    uint32_t change = 0;
+    for (size_t i = field->offset; i < field->offset + field->size; i++) {
+        change |= (uint32_t)a[i] ^ b[i];
+    }
+    return change != 0;
+}
+
 /** Appends the change mask of a command and each member that differs from the previous one. */
 static void put_changes(Writer *writer, const uint8_t *image, const uint8_t *previous) {
     uint32_t mask = 0;
     for (size_t i = 0; i < CMD_FIELD_COUNT; i++) {
-        const CmdField *field = &CMD_FIELDS[i];
-        if (memcmp(image + field->offset, previous + field->offset, field->size) != 0) {
+        if (member_differs(image, previous, &CMD_FIELDS[i])) {
             mask |= 1u << i;
         }
     }

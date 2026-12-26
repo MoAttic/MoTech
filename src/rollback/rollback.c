@@ -6,8 +6,6 @@
 
 /** Unit factor between microseconds and nanoseconds. */
 constexpr double ROLLBACK_NS_PER_US = 1000.0;
-/** The tag of a slot that holds no tick. */
-constexpr uint64_t SLOT_EMPTY = UINT64_MAX;
 
 /** Byte offsets of the regions inside the one allocation of a ring. */
 typedef struct RingLayout {
@@ -163,10 +161,10 @@ int motech_rollback_reset(MoTechRollback *rollback, uint64_t tick) {
     if (rollback == nullptr || rollback->in_step) {
         return MOTECH_ERR_INVALID;
     }
-    size_t count = (size_t)rollback->history_ticks * MOTECH_ROLLBACK_SLOT_FACTOR;
-    memset(rollback->slots, 0, count * sizeof(MoTechRollbackSlot));
-    for (size_t i = 0; i < count; i++) {
-        rollback->slots[i].tick = SLOT_EMPTY;
+    if (rollback->claimed) {
+        size_t count = (size_t)rollback->history_ticks * MOTECH_ROLLBACK_SLOT_FACTOR;
+        memset(rollback->slots, 0, count * sizeof(MoTechRollbackSlot));
+        rollback->claimed = false;
     }
     memset(rollback->last, 0, sizeof(rollback->last));
     memset(rollback->pose_mask, 0, sizeof(rollback->pose_mask));
@@ -222,9 +220,11 @@ static MoTechRollbackSlot *slot_at(const MoTechRollback *rollback, uint64_t tick
 /** Gives the slot of a tick, emptied first when it held another one. */
 static MoTechRollbackSlot *slot_claim(MoTechRollback *rollback, uint64_t tick) {
     MoTechRollbackSlot *slot = slot_at(rollback, tick);
-    if (slot->tick != tick) {
+    if (!slot->held || slot->tick != tick) {
         memset(slot, 0, sizeof(*slot));
         slot->tick = tick;
+        slot->held = true;
+        rollback->claimed = true;
     }
     return slot;
 }
@@ -596,7 +596,7 @@ int motech_rollback_commands(const MoTechRollback *rollback, uint64_t tick,
         return MOTECH_ERR_NOT_FOUND;
     }
     const MoTechRollbackSlot *slot = slot_at(rollback, tick);
-    if (slot->tick != tick) {
+    if (!slot->held || slot->tick != tick) {
         memset(cmds, 0, MOTECH_PARTICIPANT_MAX * sizeof(*cmds));
         *received = 0;
         *repeated = 0;

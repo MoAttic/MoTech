@@ -19,7 +19,7 @@ enum {
 
 /** Everything the ring knows about the commands of one tick. */
 typedef struct MoTechRollbackSlot {
-    uint64_t tick;     /* UINT64_MAX while the slot is empty */
+    uint64_t tick;
     uint64_t active;   /* participants of the step */
     uint64_t received; /* commands that arrived */
     uint64_t repeated; /* stand ins of the step */
@@ -27,6 +27,7 @@ typedef struct MoTechRollbackSlot {
     uint64_t hash;
     size_t world_bytes; /* the size of the world saved before the tick */
     bool dirty;         /* a guess of this stepped tick was wrong */
+    bool held;          /* the slot holds its tick, false while it is empty */
     MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX];
 } MoTechRollbackSlot;
 
@@ -47,6 +48,7 @@ struct MoTechRollback {
     bool live;    /* reset and not ended by a failure */
     bool in_step; /* inside step_world */
     bool rewound;
+    bool claimed; /* a slot was used since the ring was all zero */
     uint64_t next;
     uint64_t start;
     uint64_t open; /* the first tick that may still change */
