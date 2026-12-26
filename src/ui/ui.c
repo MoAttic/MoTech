@@ -138,7 +138,7 @@ float motech_ui_approach(float current, float target, float rate, double dt) {
     double step = (double)rate * dt;
     double dist = (double)target - (double)current;
     /* an endless step arrives even from a NaN, whose distance no step compares with */
-    if (isinf(step) || step >= fabs(dist)) {
+    if (step > DBL_MAX || step >= fabs(dist)) {
         return target;
     }
     return moved(current, target, (double)current + (dist > 0.0 ? step : -step));
@@ -202,7 +202,7 @@ static float unit(float v) {
 
 /** A page duration is a finite number of seconds that is not negative. */
 static bool duration_valid(double seconds) {
-    return isfinite(seconds) && seconds >= 0.0;
+    return seconds >= 0.0 && seconds <= DBL_MAX;
 }
 
 /** Ends a moving phase that has reached its end or takes no time. */

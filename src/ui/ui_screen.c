@@ -1,10 +1,11 @@
 #include "motech/ui_screen.h"
 
+#include <float.h>
 #include <math.h>
 
 /** True for a finite value in 0 to most. */
 static bool within(double v, double most) {
-    return isfinite(v) && v >= 0.0 && v <= most;
+    return v >= 0.0 && v <= most && v <= DBL_MAX;
 }
 
 /** True for insets that are all finite and in 0 to most. */

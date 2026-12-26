@@ -12,6 +12,8 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
   - `TARGET <target> TIER 0` puts the warnings with `-Werror`, the safety checks and the bounds traps into every compile.
   - `TIER 2 CONFIG <guard config> DIRS <folders>` adds the clang-tidy targets. Tier 1 is `motech_guard` and tier 3 is CI.
 - Clang 23 adds `-Wlifetime-safety`, `-Wthread-safety` and `-Wnullable-to-nonnull-conversion`. Another Clang stops the configure, since the lifetime flags of C change between versions.
+- Android builds with the Clang of its NDK, version 21 or newer. It keeps the warnings, the null, borrow and lock marks and the bounds traps. It lacks the lifetime checks and the marks in C that name another field, the count and guarded field marks. Clang 23 holds the same files to those.
+- C++ files leave out `-Wlifetime-safety-invalidation`, which takes a changed container for a dead one, and `-Wstrict-overflow`, which fires inside the standard headers of GCC. C keeps both.
 - `-Wconditional-uninitialized` is off for its false alarms, and `-Wunsafe-buffer-usage` because it reports style.
 - On Windows the C runtime holds the math library, so nothing links `-lm`. MinGW-w64 GCC 14 or newer builds the engine with `-DMOTECH_BUILD_GUARD=OFF`, since the guard runs on POSIX systems only.
 - Warnings MUST be fixed in code. Warning suppressions are banned by `motech_guard`.

@@ -165,28 +165,31 @@ int motech_netudp_socket_send(const NetudpSocket *used, const MoTechNetAddress *
 static bool link_target(const struct ifaddrs *link, uint32_t family, uint16_t port,
                         MoTechNetAddress *out) {
     static const uint8_t all_nodes[] = {0xFF, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
-    if ((link->ifa_flags & IFF_UP) == 0u || link->ifa_addr == nullptr) {
+    const struct sockaddr *address = link->ifa_addr;
+    if ((link->ifa_flags & IFF_UP) == 0u || address == nullptr) {
         return false;
     }
     NativeAddress native = {0};
     if (family == MOTECH_NET_FAMILY_IPV4) {
-        if (link->ifa_addr->sa_family != AF_INET || (link->ifa_flags & IFF_BROADCAST) == 0u ||
-            link->ifa_broadaddr == nullptr) {
+        const struct sockaddr *broadcast = link->ifa_broadaddr;
+        if (address->sa_family != AF_INET || (link->ifa_flags & IFF_BROADCAST) == 0u ||
+            broadcast == nullptr) {
             return false;
         }
-        memcpy(&native.v4, link->ifa_broadaddr, sizeof(native.v4));
+        memcpy(&native.v4, broadcast, sizeof(native.v4));
         *out = from_native(&native);
         out->port = port;
         return true;
     }
-    if (link->ifa_addr->sa_family != AF_INET6 || (link->ifa_flags & IFF_MULTICAST) == 0u) {
+    if (address->sa_family != AF_INET6 || (link->ifa_flags & IFF_MULTICAST) == 0u) {
         return false;
     }
-    memcpy(&native.v6, link->ifa_addr, sizeof(native.v6));
+    memcpy(&native.v6, address, sizeof(native.v6));
     if (!IN6_IS_ADDR_LINKLOCAL(&native.v6.sin6_addr)) {
         return false;
     }
-    uint32_t scope = if_nametoindex(link->ifa_name);
+    const char *name = link->ifa_name;
+    uint32_t scope = name != nullptr ? if_nametoindex(name) : 0;
     if (scope == 0) {
         return false; /* the link went away since the list was made */
     }

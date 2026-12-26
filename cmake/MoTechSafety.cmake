@@ -22,16 +22,21 @@ include_guard(GLOBAL)
 # The Clang whose checks these flags were tested with. The lifetime checks of C are experimental and
 # change their flag between versions, so another Clang stops the configure.
 set(MOTECH_LINT_CLANG 23)
+# Android builds with the Clang of its NDK. It takes the same warnings, marks and bounds traps, but not
+# the lifetime checks and the late parsed marks of C, which the Clang above holds the same files to.
+set(MOTECH_LINT_NDK_CLANG 21)
 set(MOTECH_TIDY_BASE "" CACHE STRING "Git revision that motech_tidy_changed compares with")
 find_program(MOTECH_CLANG_TIDY NAMES clang-tidy-${MOTECH_LINT_CLANG})
 define_property(GLOBAL PROPERTY MOTECH_LINT_OPTIONS)
 define_property(GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS)
+define_property(GLOBAL PROPERTY MOTECH_LINT_CXX_OPTIONS)
 define_property(GLOBAL PROPERTY MOTECH_LINT_DEFINITIONS)
 define_property(GLOBAL PROPERTY MOTECH_LINT_SCRIPT)
 
 # Fills the global properties that motech_lint_profile reads, from the compiler of this build.
 function(motech_lint_load)
   set(definitions)
+  set(cxx_options)
   if(MSVC)
     set(options /W4 /WX /utf-8)
     set(c_options)
@@ -40,27 +45,40 @@ function(motech_lint_load)
         -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
         -Wnull-dereference -Wformat=2 -Wvla -Wmissing-declarations -Wredundant-decls -Wundef
         -Wdouble-promotion -Wswitch-enum -Wcast-qual -Wcast-align -Wwrite-strings
-        -Wstrict-overflow=5 -Wimplicit-fallthrough
+        -Wimplicit-fallthrough
         -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3)
+    # The overflow warning of GCC names what the optimizer assumes. In C++ it fires inside the headers
+    # of the standard library, where no game can correct it, so only C has it.
     set(c_options -Wstrict-prototypes -Wmissing-prototypes -Wold-style-definition
-                  -Wbad-function-cast)
+                  -Wbad-function-cast -Wstrict-overflow=5)
   endif()
   if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     list(APPEND options -Wformat-truncation=2 -Wlogical-op)
     set(traps -fsanitize=bounds -fsanitize-trap=bounds)
   elseif(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND NOT MSVC)
     string(REGEX MATCH "^[0-9]+" major "${CMAKE_C_COMPILER_VERSION}")
-    if(NOT major EQUAL MOTECH_LINT_CLANG)
+    if(ANDROID)
+      if(major LESS MOTECH_LINT_NDK_CLANG)
+        message(FATAL_ERROR "The lint profile needs an Android NDK with Clang ${MOTECH_LINT_NDK_CLANG} "
+                            "or newer, not ${CMAKE_C_COMPILER_VERSION}. NDK r29 has it.")
+      endif()
+    elseif(NOT major EQUAL MOTECH_LINT_CLANG)
       message(FATAL_ERROR "The lint profile was tested with Clang ${MOTECH_LINT_CLANG}, "
                           "not ${CMAKE_C_COMPILER_VERSION}. Set CC to clang-${MOTECH_LINT_CLANG}.")
+    else()
+      # C needs a switch for the lifetime checks. The other lets a count follow the pointer it counts.
+      list(APPEND options -Wlifetime-safety)
+      list(APPEND c_options "SHELL:-Xclang -fexperimental-lifetime-safety-c"
+                            "SHELL:-Xclang -fexperimental-late-parse-attributes")
+      list(APPEND definitions MOTECH_SAFETY_LATE=1)
+      # In C++ this one check takes a changed container for a dead one, so two calls of push_back in a
+      # row fail. All 27 of its reports in the first game were false. The other lifetime checks stay on.
+      list(APPEND cxx_options -Wno-lifetime-safety-invalidation)
     endif()
-    set(definitions MOTECH_SAFETY=1)
+    list(APPEND definitions MOTECH_SAFETY=1)
     # A mark on one pointer of a header makes no claim about the others, so no list has to be whole.
-    list(APPEND options -Wlifetime-safety -Wthread-safety -Wnullable-to-nonnull-conversion
+    list(APPEND options -Wthread-safety -Wnullable-to-nonnull-conversion
                         -Wno-nullability-extension -Wno-nullability-completeness)
-    # C needs a switch for the lifetime checks. The other lets a count follow the pointer it counts.
-    list(APPEND c_options "SHELL:-Xclang -fexperimental-lifetime-safety-c"
-                          "SHELL:-Xclang -fexperimental-late-parse-attributes")
     set(traps -fsanitize=array-bounds,local-bounds -fsanitize-trap=array-bounds,local-bounds)
   else()
     set(traps)
@@ -71,6 +89,7 @@ function(motech_lint_load)
   endif()
   set_property(GLOBAL PROPERTY MOTECH_LINT_OPTIONS "${options}")
   set_property(GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS "${c_options}")
+  set_property(GLOBAL PROPERTY MOTECH_LINT_CXX_OPTIONS "${cxx_options}")
   set_property(GLOBAL PROPERTY MOTECH_LINT_DEFINITIONS "${definitions}")
   set_property(GLOBAL PROPERTY MOTECH_LINT_SCRIPT "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/motech_tidy.sh")
 endfunction()
@@ -89,10 +108,14 @@ function(motech_lint_compile target)
   endif()
   get_property(options GLOBAL PROPERTY MOTECH_LINT_OPTIONS)
   get_property(c_options GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS)
+  get_property(cxx_options GLOBAL PROPERTY MOTECH_LINT_CXX_OPTIONS)
   get_property(definitions GLOBAL PROPERTY MOTECH_LINT_DEFINITIONS)
   target_compile_options(${target} ${scope} ${options})
   foreach(option IN LISTS c_options)
     target_compile_options(${target} ${scope} "$<$<COMPILE_LANGUAGE:C>:${option}>")
+  endforeach()
+  foreach(option IN LISTS cxx_options)
+    target_compile_options(${target} ${scope} "$<$<COMPILE_LANGUAGE:CXX>:${option}>")
   endforeach()
   target_compile_definitions(${target} ${scope} ${definitions})
 endfunction()

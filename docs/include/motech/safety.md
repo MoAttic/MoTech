@@ -3,7 +3,7 @@
 
 # safety
 
-The safety marks: counted arrays, null, borrowed pointers and locks. A mark states a fact that the checks of the lint profile hold code to. The profile sets MOTECH_SAFETY for the compiler it was tested with. Everywhere else a mark is empty, so no mark changes an ABI. This is the one file that MAY hold compiler attributes.
+The safety marks: counted arrays, null, borrowed pointers and locks. A mark states a fact that the checks of the lint profile hold code to. The profile sets MOTECH_SAFETY for the compilers it was tested with, and MOTECH_SAFETY_LATE where a mark in C can name another field of its struct. Everywhere else a mark is empty, so no mark changes an ABI. This is the one file that MAY hold compiler attributes.
 
 - Module: `contracts`
 - Header: `include/motech/safety.h`
@@ -31,6 +31,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [shared_random](../../src/core/shared_random.md)
   - [state](../../src/core/state.md)
   - [step](../../src/core/step.md)
+  - [text](../../src/core/text.md)
   - [gpu](../../src/gpu/gpu.md)
   - [input](../../src/input/input.md)
   - [nav](../../src/nav/nav.md)

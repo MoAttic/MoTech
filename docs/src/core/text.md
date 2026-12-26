@@ -20,6 +20,7 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
 
 - Module: `contracts`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
   - [audio_options](../audio/audio_options.md)

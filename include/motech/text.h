@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -17,8 +18,8 @@
  * a buffer.
  * @invariant A written buffer is terminated. The caller MUST NOT use it unless the call succeeds.
  */
-[[nodiscard]] [[gnu::format(gnu_printf, 3, 4)]] int motech_text_format(char *out, size_t cap,
-                                                                       const char *fmt, ...);
+[[nodiscard]] [[gnu::format(MOTECH_PRINTF_RULES, 3, 4)]] int
+motech_text_format(char *out, size_t cap, const char *fmt, ...);
 
 /**
  * Writes a line for a log, a console or a screen.
@@ -26,7 +27,7 @@
  * a line that cannot be formatted becomes a question mark.
  * @invariant The buffer is terminated. With no buffer or no room nothing is written.
  */
-[[gnu::format(gnu_printf, 3, 4)]] void motech_text_message(char *out, size_t cap, const char *fmt,
-                                                           ...);
+[[gnu::format(MOTECH_PRINTF_RULES, 3, 4)]] void motech_text_message(char *out, size_t cap,
+                                                                    const char *fmt, ...);
 
 #endif

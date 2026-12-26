@@ -11,8 +11,8 @@ static const char CUT_MARK[] = "...";
 static const char BROKEN_MARK[] = "?";
 
 /** Formats into a buffer that has room for its terminator and names what went wrong. */
-[[gnu::format(gnu_printf, 3, 0)]] static int format_into(char *out, size_t cap, const char *fmt,
-                                                         va_list args) {
+[[gnu::format(MOTECH_PRINTF_RULES, 3, 0)]] static int format_into(char *out, size_t cap,
+                                                                  const char *fmt, va_list args) {
     const int need = vsnprintf(out, cap, fmt, args);
     if (need < 0) {
         out[0] = 0;
