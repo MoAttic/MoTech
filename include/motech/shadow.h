@@ -33,13 +33,15 @@ enum : uint32_t {
 /**
  * A body that casts a shadow, such as a character, a weapon or a projectile.
  * @behavior Bounds the triangles that the game draws into the tiles of this body.
- * @invariant The ball only fits the tile around the body. It never shades anything. Radius is
- * greater than 0 and id is at most MOTECH_SHADOW_MAX_ID.
+ * @invariant The bounds only fit the tile around the body. They never shade anything. Radius is
+ * greater than 0, every half extent is 0 or more and id is at most MOTECH_SHADOW_MAX_ID. With a box
+ * the ball holds it, and a lamp gets its view from the box, so a wide thin body keeps a close lamp.
  */
 typedef struct MoTechShadowCaster {
     MoTechVec3 center;
     float radius;
     uint32_t id; /* the game's own number, given back in the tile */
+    MoTechVec3 half; /* half the box around center, along x, y and z, or all 0 for the ball alone */
 } MoTechShadowCaster;
 
 /**

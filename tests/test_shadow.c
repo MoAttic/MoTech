@@ -54,7 +54,7 @@ static MoTechShadowRequest request_of(const MoTechLight *light, const MoTechShad
 }
 
 /* A post with one arm: no ball and no disc has this shadow. */
-static const MoTechShadowCaster BODY = {{0.25f, 1.0f, 0.0f}, 1.25f, 7};
+static const MoTechShadowCaster BODY = {{0.25f, 1.0f, 0.0f}, 1.25f, 7, {0, 0, 0}};
 
 static void build_body(void) {
     g_body.count = 0;
@@ -273,7 +273,7 @@ static void test_spot(void) {
 static void test_throw(void) {
     const MoTechVec3 up = {0, 1, 0};
     const MoTechLight down = sun((MoTechVec3){0, -1, 0});
-    const MoTechShadowCaster ball = {{0, 20, 0}, 1.0f, 1};
+    const MoTechShadowCaster ball = {{0, 20, 0}, 1.0f, 1, {0, 0, 0}};
     MoTechShadowRequest request = request_of(&down, &ball);
     request.budget.throw_length = 2.0f;
     CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
@@ -289,7 +289,7 @@ static void test_throw(void) {
 static void test_snap(void) {
     const MoTechLight slanted = sun((MoTechVec3){0.4f, -1.0f, 0.3f});
     for (uint32_t i = 0; i < 16; i++) {
-        MoTechShadowCaster ball = {{0, 1, 0}, 1.0f, 1};
+        MoTechShadowCaster ball = {{0, 1, 0}, 1.0f, 1, {0, 0, 0}};
         ball.center.x = (float)i * 0.013f;
         ball.center.z = (float)i * -0.007f;
         const MoTechShadowRequest request = request_of(&slanted, &ball);
@@ -305,7 +305,7 @@ static void test_snap(void) {
 /* A flash in the hand of a body gets no tile on that body and one on its neighbor. */
 static void test_lamp_inside(void) {
     const MoTechLight flash = lamp((MoTechVec3){0.5f, 1, 0}, 10.0f);
-    const MoTechShadowCaster both[2] = {{{0, 1, 0}, 1.0f, 1}, {{4, 1, 0}, 1.0f, 2}};
+    const MoTechShadowCaster both[2] = {{{0, 1, 0}, 1.0f, 1, {0, 0, 0}}, {{4, 1, 0}, 1.0f, 2, {0, 0, 0}}};
     MoTechShadowRequest request = request_of(&flash, both);
     request.caster_count = 2;
     CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
@@ -317,7 +317,7 @@ static void test_lamp_inside(void) {
 
 /* No light with the no shadow flag, out of range, off, outside its cone or of the area type. */
 static void test_no_tile(void) {
-    const MoTechShadowCaster ball = {{0, 1, 0}, 0.5f, 1};
+    const MoTechShadowCaster ball = {{0, 1, 0}, 0.5f, 1, {0, 0, 0}};
     MoTechLight none[5];
     none[0] = sun((MoTechVec3){0, -1, 0});
     none[0].flags = MOTECH_LIGHT_NO_SHADOW;
@@ -361,7 +361,7 @@ static void check_layout(uint32_t atlas_side) {
 static void test_budget(void) {
     MoTechShadowCaster crowd[20];
     for (uint32_t i = 0; i < 20; i++) {
-        crowd[i] = (MoTechShadowCaster){{(float)i * 3.0f, 1, (float)(i % 3u) * -8.0f}, 1.0f, i};
+        crowd[i] = (MoTechShadowCaster){{(float)i * 3.0f, 1, (float)(i % 3u) * -8.0f}, 1.0f, i, {0, 0, 0}};
     }
     const MoTechLight lights[3] = {sun((MoTechVec3){0.2f, -1, 0}), sun((MoTechVec3){-0.4f, -1, 0}),
                                    lamp((MoTechVec3){5, 6, 3}, 100.0f)};
@@ -395,7 +395,7 @@ static void test_budget(void) {
 static void test_each_body_has_one(void) {
     MoTechShadowCaster team[4];
     for (uint32_t i = 0; i < 4; i++) {
-        team[i] = (MoTechShadowCaster){{(float)i * 4.0f, 1, 0}, 1.0f, i};
+        team[i] = (MoTechShadowCaster){{(float)i * 4.0f, 1, 0}, 1.0f, i, {0, 0, 0}};
     }
     const MoTechLight lights[3] = {sun((MoTechVec3){0.2f, -1, 0}), sun((MoTechVec3){-0.4f, -1, 0}),
                                    lamp((MoTechVec3){12, 4, 0}, 100.0f)};
@@ -499,7 +499,7 @@ static MoTechLevelLight warm_level(void) {
 }
 
 static void test_pack(void) {
-    const MoTechShadowCaster pair[2] = {{{0, 1, 0}, 0.5f, 1}, {{3, 1, 0}, 0.5f, 2}};
+    const MoTechShadowCaster pair[2] = {{{0, 1, 0}, 0.5f, 1, {0, 0, 0}}, {{3, 1, 0}, 0.5f, 2, {0, 0, 0}}};
     MoTechLight lights[3] = {sun((MoTechVec3){0, -2, 0}), sun((MoTechVec3){0, -1, 0}),
                              lamp((MoTechVec3){0, 4, 0}, 8.0f)};
     lights[1].flags = MOTECH_LIGHT_NO_SHADOW;
@@ -558,7 +558,32 @@ static void test_pack(void) {
     CHECK(figure_same_bits(&kept, &row[2], sizeof(kept)));
 }
 
+/* A wide thin deck and a lamp close over it. The ball around the deck holds the lamp, its box does
+ * not, so the box gives the floor under it a shadow. */
+static void test_wide_deck(void) {
+    const MoTechLight over = lamp((MoTechVec3){0, 5.5f, 0}, 20.0f);
+    MoTechShadowCaster deck = {.center = {0, 3, 0}, .radius = 2.85f, .id = 1};
+    const MoTechShadowRequest request = request_of(&over, &deck);
+    CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+    CHECK_EQ(g_plan.tile_count, 0u);
+    deck.half = (MoTechVec3){2.0f, 0.25f, 2.0f};
+    CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+    CHECK_EQ(g_plan.tile_count, 1u);
+    const MoTechVec3 up = {0, 1, 0};
+    MoTechVec3 uv;
+    CHECK(motech_shadow_project(&g_plan.tiles[0], (MoTechVec3){0, 0, 0}, up, &uv));
+    CHECK(motech_shadow_project(&g_plan.tiles[0], (MoTechVec3){3.0f, 0, 3.0f}, up, &uv));
+    /* a lamp in the box has no view of it */
+    const MoTechLight within = lamp((MoTechVec3){1, 3, 0}, 20.0f);
+    const MoTechShadowRequest held = request_of(&within, &deck);
+    CHECK_EQ(motech_shadow_plan(&held, &g_plan), MOTECH_OK);
+    CHECK_EQ(g_plan.tile_count, 0u);
+    deck.half.x = -1.0f;
+    CHECK_EQ(motech_shadow_plan(&held, &g_plan), MOTECH_ERR_INVALID);
+}
+
 static void test_planner(void) {
+    test_wide_deck();
     test_throw();
     test_snap();
     test_lamp_inside();

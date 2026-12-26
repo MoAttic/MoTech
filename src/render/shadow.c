@@ -19,6 +19,8 @@ constexpr float MAX_SOFTNESS_TEXELS = 3.0f;
 constexpr float NORMAL_OFFSET_TEXELS = 1.5f;
 constexpr float DEPTH_BIAS_TEXELS = 0.5f;
 constexpr float NO_CONE_COSINE = -2.0f;
+/** The widest view of a box: the slope from the view axis to its outermost corner. */
+constexpr float MAX_BOX_SLOPE = 4.0f;
 
 /** A light and a caster that share a tile. */
 typedef struct Pair {
@@ -44,6 +46,7 @@ typedef struct TileView {
     MoTechVec3 origin;
     float half; /* half the width, at a distance of 1 for a lamp */
     float near_plane, far_plane;
+    float middle; /* the depth of a caster from its lamp */
 } TileView;
 
 /** True for a side that the atlas can be divided into. */
@@ -83,7 +86,9 @@ static bool contents_valid(const MoTechShadowRequest *r) {
     for (uint32_t i = 0; i < r->caster_count; i++) {
         const MoTechShadowCaster *c = &r->casters[i];
         bool shapeless = !finite3(c->center) || !isfinite(c->radius) || !(c->radius > 0.0f);
-        if (shapeless || c->id > MOTECH_SHADOW_MAX_ID) {
+        float least = fminf(c->half.x, fminf(c->half.y, c->half.z));
+        bool turned = !finite3(c->half) || least < 0.0f;
+        if (shapeless || turned || c->id > MOTECH_SHADOW_MAX_ID) {
             return false;
         }
     }
@@ -102,6 +107,62 @@ static bool cone_reaches(const MoTechLight *light, MoTechVec3 along, float sine)
     return angle - asinf(sine) < light->outer_cone;
 }
 
+/** True for a caster that states a box. */
+static bool boxed(const MoTechShadowCaster *c) {
+    return fmaxf(c->half.x, fmaxf(c->half.y, c->half.z)) > 0.0f;
+}
+
+/** The corners of a box, and the bit of a corner number that takes the high side of each axis. */
+constexpr uint32_t BOX_CORNERS = 8;
+constexpr uint32_t HIGH_X = 1;
+constexpr uint32_t HIGH_Y = 2;
+constexpr uint32_t HIGH_Z = 4;
+
+/** How a lamp sees the box of a caster along the line to its center. */
+typedef struct BoxFit {
+    float slope; /* from the view axis to the outermost corner */
+    float near_depth, far_depth;
+} BoxFit;
+
+/** Fits a view around a box. False for a corner beside or behind the lamp, or for too wide a view. */
+static bool box_fit(const MoTechLight *light, const MoTechShadowCaster *c, BoxFit *out) {
+    MoTechVec3 along = motech_vec3_sub(c->center, light->position);
+    MoTechVec3 forward = motech_vec3_normalize(along);
+    MoTechVec3 right = side_of(forward);
+    MoTechVec3 up = motech_vec3_cross(forward, right);
+    *out = (BoxFit){.near_depth = FAR_DISTANCE};
+    for (uint32_t i = 0; i < BOX_CORNERS; i++) {
+        MoTechVec3 reach = motech_vec3_scale(c->half, -1.0f);
+        if ((i & HIGH_X) != 0) {
+            reach.x = c->half.x;
+        }
+        if ((i & HIGH_Y) != 0) {
+            reach.y = c->half.y;
+        }
+        if ((i & HIGH_Z) != 0) {
+            reach.z = c->half.z;
+        }
+        MoTechVec3 corner = motech_vec3_add(along, reach);
+        float depth = motech_vec3_dot(forward, corner);
+        if (!(depth > 0.0f)) {
+            return false;
+        }
+        float side = fmaxf(fabsf(motech_vec3_dot(right, corner)), fabsf(motech_vec3_dot(up, corner)));
+        out->slope = fmaxf(out->slope, side / depth);
+        out->near_depth = fminf(out->near_depth, depth);
+        out->far_depth = fmaxf(out->far_depth, depth);
+    }
+    return out->slope <= MAX_BOX_SLOPE;
+}
+
+/** How far the surface of a box lies from a point, 0 inside it. */
+static float box_gap(const MoTechShadowCaster *c, MoTechVec3 point) {
+    MoTechVec3 away = motech_vec3_sub(point, c->center);
+    return motech_vec3_length(motech_vec3(fmaxf(fabsf(away.x) - c->half.x, 0.0f),
+                                          fmaxf(fabsf(away.y) - c->half.y, 0.0f),
+                                          fmaxf(fabsf(away.z) - c->half.z, 0.0f)));
+}
+
 /** The light that arrives at a caster, 0 when the pair takes no tile. */
 static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster) {
     if ((light->flags & MOTECH_LIGHT_NO_SHADOW) != 0 ||
@@ -115,14 +176,20 @@ static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster)
     MoTechVec3 along = motech_vec3_sub(caster->center, light->position);
     float distance = motech_vec3_length(along);
     float range = light->attenuation.range;
+    float gap = distance - caster->radius;
     bool enclosing = !isfinite(distance) || !(caster->radius < distance * MAX_CASTER_SINE) ||
-                     distance - caster->radius < light->source_radius;
-    bool beyond = range > 0.0f && distance - caster->radius >= range;
+                     gap < light->source_radius;
+    if (boxed(caster)) {
+        BoxFit fit;
+        gap = box_gap(caster, light->position);
+        enclosing = !(gap > light->source_radius) || !box_fit(light, caster, &fit);
+    }
+    bool beyond = range > 0.0f && gap >= range;
     if (enclosing || beyond) {
         return 0.0f;
     }
     if (light->type == MOTECH_LIGHT_SPOT &&
-        !cone_reaches(light, motech_vec3_normalize(along), caster->radius / distance)) {
+        !cone_reaches(light, motech_vec3_normalize(along), fminf(caster->radius / distance, 1.0f))) {
         return 0.0f;
     }
     return peak / (distance * distance + light->source_radius * light->source_radius);
@@ -274,13 +341,23 @@ static TileView lamp_view(const MoTechLight *light, const MoTechShadowCaster *ca
                           float throw_length) {
     MoTechVec3 along = motech_vec3_sub(caster->center, light->position);
     float distance = motech_vec3_length(along);
-    float sine = caster->radius / distance;
     float range = light->attenuation.range;
-    float end = distance + caster->radius + throw_length;
-    TileView v = {.origin = light->position,
-                  .half = sine / sqrtf(1.0f - sine * sine) * border,
-                  .near_plane = distance - caster->radius,
-                  .far_plane = range > 0.0f ? fminf(end, range) : end};
+    TileView v = {.origin = light->position};
+    float back = distance + caster->radius;
+    BoxFit fit;
+    if (boxed(caster) && box_fit(light, caster, &fit)) {
+        v.half = fit.slope * border;
+        v.near_plane = fit.near_depth;
+        v.middle = distance;
+        back = fit.far_depth;
+    } else {
+        float sine = caster->radius / distance;
+        v.half = sine / sqrtf(1.0f - sine * sine) * border;
+        v.near_plane = distance - caster->radius;
+        v.middle = v.near_plane + caster->radius;
+    }
+    float end = back + throw_length;
+    v.far_plane = range > 0.0f ? fminf(end, range) : end;
     aim_view(&v, motech_vec3_normalize(along));
     return v;
 }
@@ -323,7 +400,7 @@ static MoTechShadowTile build_tile(const MoTechShadowRequest *r, const Pair *pai
                       : sun_view(light, caster, border, side, b->throw_length);
     float texel = 2.0f * v.half / side; /* at a distance of 1 for a lamp */
     float span = v.far_plane - v.near_plane;
-    float middle = v.near_plane + caster->radius;
+    float middle = v.middle;
     /* Clip depth for each world unit at the caster. */
     float slope = lamp ? v.far_plane * v.near_plane / (span * middle * middle) : 1.0f / span;
     float reach = lamp ? b->throw_length / middle : b->throw_length;
