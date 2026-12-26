@@ -58,4 +58,5 @@ cmake --build --preset sanitize
 ctest --preset sanitize
 ```
 
+`ci/build` builds with GCC 14, runs the guard and checks the generated docs. Then it runs the same sanitized build and every test in `build/sanitize`. That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime its last line says that no sanitizer ran. There a unit test has 10 seconds in place of 0.1, since a busy machine and the sanitizers both slow it. `JOBS` sets the width, 2 when unset.
 A game repository that fetches MoTech registers the guard on its own tracked config with `motech_enable_guardrails(CONFIG <file>)`.

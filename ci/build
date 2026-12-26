@@ -1,15 +1,31 @@
 #!/bin/sh
 # The build and the lint of a checkout: every library, tool and test with GCC 14 and warnings as
-# errors, then the guard over the whole tree and the generated docs. It writes to build/ alone and
-# needs CMake and gcc-14. JOBS sets how many compilers run at once.
+# errors, then the guard over the whole tree and the generated docs. Last it builds the tree again
+# under AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer and runs every test there.
+# That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime it
+# says that no sanitizer ran. It writes to build/ alone and needs CMake, Ninja for the sanitizers
+# and gcc-14. JOBS sets how many compilers and tests run at once.
 #
-# The unit tests are no part of it, since each has a time limit that a busy machine breaks. Run them
-# with ctest --test-dir build/ci --output-on-failure.
+# Each unit test has a time limit that a busy machine and the sanitizers break, so the sanitizer pass
+# gives a unit test 10 seconds. The 100 ms budget is judged by the CI workflow.
 #
 #   sh ci/build
 
 set -eu
 cd "$(dirname -- "$0")/.."
+
+# True when the compiler builds and runs a program with all three sanitizers.
+sanitizes() {
+  if ! command -v "$1" > /dev/null; then
+    echo "ci/build: $1 is not installed"
+    return 1
+  fi
+  if ! { "$1" -fsanitize=address,undefined,leak -o build/probe build/probe.c && build/probe; } > build/probe.log 2>&1; then
+    echo "ci/build: $1 has no working sanitizer runtime:"
+    cat build/probe.log
+    return 1
+  fi
+}
 
 CC=${CC:-gcc-14} cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release
 cmake --build build/ci -j "${JOBS:-2}"
@@ -21,3 +37,20 @@ if [ -n "$changed" ]; then
   printf '%s\n' "ci/build: the generated docs are not up to date" "$changed" >&2
   exit 1
 fi
+
+printf 'int main(void) { return 0; }\n' > build/probe.c
+if sanitizes clang-23; then
+  compiler=clang-23
+elif sanitizes gcc-14; then
+  compiler=gcc-14
+else
+  echo "ci/build: NO sanitizer ran"
+  exit 0
+fi
+
+echo "ci/build: sanitizing with $compiler"
+CC=$compiler cmake --preset sanitize -B build/sanitize
+cmake --build build/sanitize -j "${JOBS:-2}"
+find build/sanitize -name CTestTestfile.cmake -exec sed -i 's/TIMEOUT "0\.1"/TIMEOUT "10"/g' {} +
+ctest --test-dir build/sanitize -j "${JOBS:-2}" --output-on-failure --no-tests=error
+echo "ci/build: ASan UBSan LSan passed with $compiler"
