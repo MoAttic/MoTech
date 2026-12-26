@@ -84,6 +84,7 @@ static MoTechLight sun_light(float dx, float dy, float dz, float intensity) {
                          0,
                          {0, 0, 0},
                          0,
+                         0,
                          0};
 }
 

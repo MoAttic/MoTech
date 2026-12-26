@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](light.md) | [Up](../../Home.md) | [Next](material.md)
+[Prev](light_style.md) | [Up](../../Home.md) | [Next](material.md)
 
 # lighting
 

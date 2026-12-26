@@ -60,5 +60,10 @@ constexpr float DIELECTRIC_REFLECTANCE_RATIO = 0.04f;
 constexpr float MIN_DETERMINANT_UNITS3 = 1.0e-12f;
 constexpr float MIN_TRIANGLE_AREA_PIXELS2 = 1.0e-6f;
 constexpr float MIN_VISIBLE_RATIO = 0.001f;
+/* Rays toward a source with a size. The golden angle spreads them evenly over its disc. */
+constexpr uint32_t SOURCE_RAYS = 16;
+constexpr float GOLDEN_ANGLE_RADIANS = 2.39996323f;
+/* An axis whose upright part is past this takes another one as its side reference. */
+constexpr float UPRIGHT_COSINE = 0.9f;
 
 #endif

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../prompt/prompt.md) | [Up](../../Home.md) | [Next](lighting.md)
+[Prev](../prompt/prompt.md) | [Up](../../Home.md) | [Next](light_style.md)
 
 # light
 

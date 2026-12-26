@@ -1,0 +1,447 @@
+#include "motech/shadow.h"
+
+#include <math.h>
+
+#include "scene_const.h"
+#include "scene_math.h"
+
+/* The planner of the shadow atlas, and the rows that the shader reads. */
+
+/** A lamp nearer to a caster than its radius over this has no view of the whole caster. */
+constexpr float MAX_CASTER_SINE = 0.9f;
+/** The share of the view from which a caster takes the largest tile. */
+constexpr float FULL_COVER_RATIO = 0.25f;
+/** Texels around the caster for the snap and the outer taps. */
+constexpr uint32_t BORDER_TEXELS = 4;
+constexpr float MAX_SOFTNESS_TEXELS = 3.0f;
+/** How far a receiver moves along its normal, in texels, so that a surface does not shade itself.
+ */
+constexpr float NORMAL_OFFSET_TEXELS = 1.5f;
+constexpr float DEPTH_BIAS_TEXELS = 0.5f;
+constexpr float NO_CONE_COSINE = -2.0f;
+
+/** A light and a caster that share a tile. */
+typedef struct Pair {
+    uint32_t light;  /* index */
+    uint32_t caster; /* index */
+    float worth;     /* the light that arrives, times the share of the view */
+    float cover;     /* the share of the nearest view that the caster fills */
+    uint32_t side;   /* in smallest tiles */
+    uint32_t x, y;   /* in smallest tiles */
+} Pair;
+
+/** The pairs that show most, in falling order of worth. */
+typedef struct Selection {
+    Pair pair[MOTECH_SHADOW_MAX_TILES];
+    uint32_t count;
+    uint32_t limit;
+    uint32_t left_out;
+} Selection;
+
+/** The view of a tile: its axes, its size and its place along the forward axis. */
+typedef struct TileView {
+    MoTechVec3 right, up, forward;
+    MoTechVec3 origin;
+    float half; /* half the width, at a distance of 1 for a lamp */
+    float near_plane, far_plane;
+} TileView;
+
+/** True for a side that the atlas can be divided into. */
+static bool side_valid(uint32_t side) {
+    return side >= MOTECH_SHADOW_MIN_SIDE && side <= MOTECH_SHADOW_MAX_SIDE &&
+           (side & (side - 1u)) == 0;
+}
+
+/** True for a budget whose sides nest and whose count and length are usable. */
+static bool budget_valid(const MoTechShadowBudget *b) {
+    return side_valid(b->atlas_side) && side_valid(b->tile_side_max) &&
+           side_valid(b->tile_side_min) && b->tile_side_min <= b->tile_side_max &&
+           b->tile_side_max <= b->atlas_side && b->tile_count > 0 &&
+           b->tile_count <= MOTECH_SHADOW_MAX_TILES && isfinite(b->throw_length) &&
+           b->throw_length > 0.0f;
+}
+
+/** True when each counted array of the request exists. */
+static bool arrays_valid(const MoTechShadowRequest *r) {
+    return (r->light_count == 0 || r->lights) && (r->caster_count == 0 || r->casters) &&
+           r->eye_count > 0 && r->eyes && r->light_count <= MOTECH_SHADOW_MAX_ID;
+}
+
+/** True when every light, caster and eye of the request is usable. */
+static bool contents_valid(const MoTechShadowRequest *r) {
+    for (uint32_t i = 0; i < r->light_count; i++) {
+        if (!motech_light_valid(&r->lights[i])) {
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < r->caster_count; i++) {
+        const MoTechShadowCaster *c = &r->casters[i];
+        if (!finite3(c->center) || !isfinite(c->radius) || !(c->radius > 0.0f) ||
+            c->id > MOTECH_SHADOW_MAX_ID) {
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < r->eye_count; i++) {
+        if (!finite3(r->eyes[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** True when a cone reaches a ball at this distance along the unit vector. */
+static bool cone_reaches(const MoTechLight *light, MoTechVec3 along, float sine) {
+    MoTechVec3 axis = motech_vec3_normalize(light->direction);
+    float angle = acosf(clampf(motech_vec3_dot(axis, along), -1.0f, 1.0f));
+    return angle - asinf(sine) < light->outer_cone;
+}
+
+/** The light that arrives at a caster, 0 when the pair takes no tile. */
+static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster) {
+    if ((light->flags & MOTECH_LIGHT_CAST_SHADOW) == 0 ||
+        (light->flags & MOTECH_LIGHT_DISABLED) != 0 || light->type == MOTECH_LIGHT_AREA) {
+        return 0.0f;
+    }
+    float peak = motech_vec3_largest(light->color) * light->intensity;
+    if (light->type == MOTECH_LIGHT_DIRECTIONAL) {
+        return peak;
+    }
+    MoTechVec3 along = motech_vec3_sub(caster->center, light->position);
+    float distance = motech_vec3_length(along);
+    float range = light->attenuation.range;
+    if (!isfinite(distance) || !(caster->radius < distance * MAX_CASTER_SINE) ||
+        distance - caster->radius < light->source_radius ||
+        (range > 0.0f && distance - caster->radius >= range)) {
+        return 0.0f;
+    }
+    if (light->type == MOTECH_LIGHT_SPOT &&
+        !cone_reaches(light, motech_vec3_normalize(along), caster->radius / distance)) {
+        return 0.0f;
+    }
+    return peak / (distance * distance + light->source_radius * light->source_radius);
+}
+
+/** The share of the nearest view that a caster fills, at most 1. */
+static float cover_of(const MoTechShadowRequest *r, const MoTechShadowCaster *caster) {
+    float nearest = FAR_DISTANCE;
+    for (uint32_t i = 0; i < r->eye_count; i++) {
+        nearest = fminf(nearest, motech_vec3_length(motech_vec3_sub(r->eyes[i], caster->center)));
+    }
+    return caster->radius / maxf(nearest, caster->radius);
+}
+
+/** Puts a pair in its place by worth. Of two equal ones the earlier stays in front. */
+static void select_pair(Selection *s, const Pair *pair) {
+    if (s->count == s->limit) {
+        s->left_out++;
+        if (!(pair->worth > s->pair[s->count - 1u].worth)) {
+            return;
+        }
+        s->count--;
+    }
+    uint32_t at = s->count;
+    while (at > 0 && pair->worth > s->pair[at - 1u].worth) {
+        s->pair[at] = s->pair[at - 1u];
+        at--;
+    }
+    s->pair[at] = *pair;
+    s->count++;
+}
+
+/** Selects the pairs that show most. */
+static void select_pairs(const MoTechShadowRequest *r, Selection *s) {
+    for (uint32_t c = 0; c < r->caster_count; c++) {
+        float cover = cover_of(r, &r->casters[c]);
+        for (uint32_t l = 0; l < r->light_count; l++) {
+            float light = arrival(&r->lights[l], &r->casters[c]);
+            const Pair pair = {.light = l, .caster = c, .worth = light * cover, .cover = cover};
+            if (light > 0.0f) {
+                select_pair(s, &pair);
+            }
+        }
+    }
+}
+
+/** Gives every pair a side by its cover, then shrinks and at last drops pairs until all fit. */
+static void size_pairs(const MoTechShadowBudget *b, Selection *s) {
+    uint32_t largest = b->tile_side_max / b->tile_side_min;
+    uint32_t across = b->atlas_side / b->tile_side_min;
+    uint32_t used = 0;
+    for (uint32_t i = 0; i < s->count; i++) {
+        uint32_t side = largest;
+        for (float cover = s->pair[i].cover; side > 1u && cover < FULL_COVER_RATIO; cover *= 2.0f) {
+            side /= 2u;
+        }
+        s->pair[i].side = side;
+        used += side * side;
+    }
+    while (used > across * across) {
+        uint32_t at = 0;
+        for (uint32_t i = 1; i < s->count; i++) {
+            at = s->pair[i].side >= s->pair[at].side ? i : at;
+        }
+        uint32_t side = s->pair[at].side;
+        used -= side * side;
+        if (side > 1u) {
+            s->pair[at].side = side / 2u;
+            used += side / 2u * (side / 2u);
+        } else {
+            s->count--; /* all have the smallest side, so `at` is the last and least one */
+            s->left_out++;
+        }
+    }
+}
+
+/** Every second bit of a cell number, from the lowest, as one coordinate. */
+static uint32_t even_bits(uint32_t cell) {
+    uint32_t out = 0;
+    for (uint32_t bit = 0; cell >> (2u * bit) != 0; bit++) {
+        out |= (cell >> (2u * bit) & 1u) << bit;
+    }
+    return out;
+}
+
+/** Places the tiles from the largest to the smallest along a Z curve, so squares never overlap. */
+static void place_pairs(const MoTechShadowBudget *b, Selection *s) {
+    uint32_t cell = 0;
+    for (uint32_t side = b->tile_side_max / b->tile_side_min; side > 0; side /= 2u) {
+        for (uint32_t i = 0; i < s->count; i++) {
+            if (s->pair[i].side == side) {
+                s->pair[i].x = even_bits(cell);
+                s->pair[i].y = even_bits(cell >> 1u);
+                cell += side * side;
+            }
+        }
+    }
+}
+
+/** Sorts the pairs by light and keeps their order of worth inside one light. */
+static void sort_pairs(Selection *s) {
+    for (uint32_t i = 1; i < s->count; i++) {
+        Pair pair = s->pair[i];
+        uint32_t at = i;
+        while (at > 0 && s->pair[at - 1u].light > pair.light) {
+            s->pair[at] = s->pair[at - 1u];
+            at--;
+        }
+        s->pair[at] = pair;
+    }
+}
+
+/** Moves a coordinate to a whole step. */
+static float snap(float v, float step) {
+    return floorf(v / step + 0.5f) * step;
+}
+
+/** Turns the forward axis of a view into its two other axes. */
+static void aim_view(TileView *view, MoTechVec3 forward) {
+    view->forward = forward;
+    view->right = side_of(forward);
+    view->up = motech_vec3_cross(forward, view->right);
+}
+
+/** The view of a directional light on a caster, which moves in whole texels. */
+static TileView sun_view(const MoTechLight *light, const MoTechShadowCaster *caster, float border,
+                         float side, float throw_length) {
+    TileView v = {.half = caster->radius * border,
+                  .far_plane = 2.0f * caster->radius + throw_length};
+    aim_view(&v, motech_vec3_normalize(light->direction));
+    float texel = 2.0f * v.half / side;
+    float x = snap(motech_vec3_dot(v.right, caster->center), texel);
+    float y = snap(motech_vec3_dot(v.up, caster->center), texel);
+    float front = motech_vec3_dot(v.forward, caster->center) - caster->radius;
+    v.origin = motech_vec3_add(motech_vec3_scale(v.right, x), motech_vec3_scale(v.up, y));
+    v.origin = motech_vec3_add(v.origin, motech_vec3_scale(v.forward, front));
+    return v;
+}
+
+/** The view from a lamp on a caster. */
+static TileView lamp_view(const MoTechLight *light, const MoTechShadowCaster *caster, float border,
+                          float throw_length) {
+    MoTechVec3 along = motech_vec3_sub(caster->center, light->position);
+    float distance = motech_vec3_length(along);
+    float sine = caster->radius / distance;
+    float range = light->attenuation.range;
+    float end = distance + caster->radius + throw_length;
+    TileView v = {.origin = light->position,
+                  .half = sine / sqrtf(1.0f - sine * sine) * border,
+                  .near_plane = distance - caster->radius,
+                  .far_plane = range > 0.0f ? fminf(end, range) : end};
+    aim_view(&v, motech_vec3_normalize(along));
+    return v;
+}
+
+/** Writes one row of a column major matrix: an axis, scaled, and the offset of the origin. */
+static void put_row(float m[MAT4_CELLS], size_t row, MoTechVec3 axis, float shift) {
+    m[row] = axis.x;
+    m[MAT4_SIDE_CELLS + row] = axis.y;
+    m[2u * MAT4_SIDE_CELLS + row] = axis.z;
+    m[CELL_XT + row] = shift;
+}
+
+/** Writes the matrix of a view. The depth of a lamp is that of a perspective, of a sun even. */
+static void put_matrix(float m[MAT4_CELLS], const TileView *v, bool lamp) {
+    const size_t depth_row = 2;
+    const size_t w_row = MAT4_SIDE_CELLS - 1u;
+    MoTechVec3 right = motech_vec3_scale(v->right, 1.0f / v->half);
+    MoTechVec3 up = motech_vec3_scale(v->up, 1.0f / v->half);
+    float at = motech_vec3_dot(v->forward, v->origin);
+    float span = v->far_plane - v->near_plane;
+    float slope = lamp ? v->far_plane / span : 1.0f / span;
+    float start = lamp ? -v->near_plane * slope : 0.0f;
+    put_row(m, 0, right, -motech_vec3_dot(right, v->origin));
+    put_row(m, 1, up, -motech_vec3_dot(up, v->origin));
+    put_row(m, depth_row, motech_vec3_scale(v->forward, slope), start - at * slope);
+    put_row(m, w_row, lamp ? v->forward : motech_vec3(0.0f, 0.0f, 0.0f), lamp ? -at : 1.0f);
+}
+
+/** Builds the tile of a placed pair. */
+static MoTechShadowTile build_tile(const MoTechShadowRequest *r, const Pair *pair) {
+    const MoTechLight *light = &r->lights[pair->light];
+    const MoTechShadowCaster *caster = &r->casters[pair->caster];
+    const MoTechShadowBudget *b = &r->budget;
+    bool lamp = light->type != MOTECH_LIGHT_DIRECTIONAL;
+    uint32_t pixels = pair->side * b->tile_side_min;
+    float side = (float)pixels;
+    float border = side / (float)(pixels - 2u * BORDER_TEXELS);
+    TileView v = lamp ? lamp_view(light, caster, border, b->throw_length)
+                      : sun_view(light, caster, border, side, b->throw_length);
+    float texel = 2.0f * v.half / side; /* at a distance of 1 for a lamp */
+    float span = v.far_plane - v.near_plane;
+    float middle = v.near_plane + caster->radius;
+    /* Clip depth for each world unit at the caster. */
+    float slope = lamp ? v.far_plane * v.near_plane / (span * middle * middle) : 1.0f / span;
+    float reach = lamp ? b->throw_length / middle : b->throw_length;
+    float width = lamp ? texel * middle : texel;
+    float atlas = (float)b->atlas_side;
+    MoTechShadowTile tile = {
+        .offset = {(float)(pair->x * b->tile_side_min) / atlas,
+                   (float)(pair->y * b->tile_side_min) / atlas},
+        .scale = {side / atlas, side / atlas},
+        .depth_bias = DEPTH_BIAS_TEXELS * width * slope,
+        .normal_offset = NORMAL_OFFSET_TEXELS * texel,
+        .near_plane = v.near_plane,
+        .far_plane = v.far_plane,
+        .light = (float)pair->light,
+        .caster = (float)caster->id,
+        .softness = clampf(light->source_radius * reach / width, 1.0f, MAX_SOFTNESS_TEXELS),
+        .throw_length = b->throw_length};
+    put_matrix(tile.world_to_clip, &v, lamp);
+    return tile;
+}
+
+int motech_shadow_plan(const MoTechShadowRequest *request, MoTechShadowPlan *out) {
+    if (!request || !out || !budget_valid(&request->budget) || !arrays_valid(request) ||
+        !contents_valid(request)) {
+        return MOTECH_ERR_INVALID;
+    }
+    Selection s = {.limit = request->budget.tile_count};
+    select_pairs(request, &s);
+    size_pairs(&request->budget, &s);
+    place_pairs(&request->budget, &s);
+    sort_pairs(&s);
+    *out = (MoTechShadowPlan){.tile_count = s.count, .left_out = s.left_out};
+    for (uint32_t i = 0; i < s.count; i++) {
+        out->tiles[i] = build_tile(request, &s.pair[i]);
+    }
+    return MOTECH_OK;
+}
+
+/** Multiplies one row of a column major matrix with a point. */
+static float row_dot(const float m[MAT4_CELLS], size_t row, MoTechVec3 p) {
+    return m[row] * p.x + m[MAT4_SIDE_CELLS + row] * p.y + m[2u * MAT4_SIDE_CELLS + row] * p.z +
+           m[CELL_XT + row];
+}
+
+bool motech_shadow_project(const MoTechShadowTile *tile, MoTechVec3 position, MoTechVec3 normal,
+                           MoTechVec3 *out) {
+    const size_t w_row = MAT4_SIDE_CELLS - 1u;
+    if (!tile || !out) {
+        return false;
+    }
+    const float *m = tile->world_to_clip;
+    float w = row_dot(m, w_row, position);
+    if (!(w > 0.0f)) {
+        return false;
+    }
+    MoTechVec3 p = motech_vec3_add(position, motech_vec3_scale(normal, tile->normal_offset * w));
+    w = row_dot(m, w_row, p);
+    if (!(w > 0.0f)) {
+        return false;
+    }
+    MoTechVec3 ndc = {row_dot(m, 0, p) / w, row_dot(m, 1, p) / w, row_dot(m, 2, p) / w};
+    if (!(fabsf(ndc.x) < 1.0f) || !(fabsf(ndc.y) < 1.0f) || !(ndc.z > 0.0f) || !(ndc.z < 1.0f)) {
+        return false;
+    }
+    *out = (MoTechVec3){(ndc.x * 0.5f + 0.5f) * tile->scale[0] + tile->offset[0],
+                        (ndc.y * -0.5f + 0.5f) * tile->scale[1] + tile->offset[1],
+                        ndc.z - tile->depth_bias};
+    return true;
+}
+
+/** True for a light whose falloff the rows can hold. */
+static bool packable(const MoTechLight *light) {
+    const MoTechAttenuation *a = &light->attenuation;
+    if (light->type == MOTECH_LIGHT_DIRECTIONAL) {
+        return true;
+    }
+    return light->type != MOTECH_LIGHT_AREA && a->range > 0.0f && !(a->constant > 0.0f) &&
+           !(a->linear > 0.0f) && a->quadratic == 1.0f;
+}
+
+/** The radiance of a light with the weights of the level. An effect light takes none. */
+static MoTechVec3 weighed_radiance(const MoTechLight *light, const MoTechLevelLight *level) {
+    MoTechVec3 base = motech_vec3_scale(light->color, light->intensity);
+    if (!level || (light->flags & MOTECH_LIGHT_EFFECT) != 0) {
+        return base;
+    }
+    bool sun = light->type == MOTECH_LIGHT_DIRECTIONAL;
+    return motech_light_style_weigh(&level->style,
+                                    sun ? MOTECH_LIGHT_PART_SUNS : MOTECH_LIGHT_PART_LAMPS, base);
+}
+
+/** True when a light, its number, its level and the plan can be packed together. */
+static bool pack_valid(const MoTechLight *light, uint32_t index, const MoTechLevelLight *level,
+                       const MoTechShadowPlan *plan) {
+    return motech_light_valid(light) && (light->flags & MOTECH_LIGHT_DISABLED) == 0 && plan &&
+           plan->tile_count <= MOTECH_SHADOW_MAX_TILES && index <= MOTECH_SHADOW_MAX_ID &&
+           (!level || motech_level_light_valid(level));
+}
+
+/** The tiles of a plan that come before those of light number `index`. */
+static uint32_t tiles_before(const MoTechShadowPlan *plan, uint32_t index) {
+    uint32_t count = 0;
+    while (count < plan->tile_count && plan->tiles[count].light < (float)index) {
+        count++;
+    }
+    return count;
+}
+
+int motech_light_pack(const MoTechLight *light, uint32_t index,
+                      MOTECH_NULLABLE(const MoTechLevelLight *) level, const MoTechShadowPlan *plan,
+                      MoTechLightRow *out) {
+    if (!out || !pack_valid(light, index, level, plan)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!packable(light)) {
+        return MOTECH_ERR_UNSUPPORTED;
+    }
+    uint32_t first = tiles_before(plan, index);
+    uint32_t end = tiles_before(plan, index + 1u);
+    bool sun = light->type == MOTECH_LIGHT_DIRECTIONAL;
+    bool spot = light->type == MOTECH_LIGHT_SPOT;
+    MoTechVec3 radiance = weighed_radiance(light, level);
+    MoTechVec3 aim = light->type == MOTECH_LIGHT_POINT ? motech_vec3(0.0f, 0.0f, 0.0f)
+                                                       : motech_vec3_normalize(light->direction);
+    *out = (MoTechLightRow){.position = {light->position.x, light->position.y, light->position.z},
+                            .inverse_range = sun ? 0.0f : 1.0f / light->attenuation.range,
+                            .radiance = {radiance.x, radiance.y, radiance.z},
+                            .source_radius = light->source_radius,
+                            .direction = {aim.x, aim.y, aim.z},
+                            .outer_cosine = spot ? cosf(light->outer_cone) : NO_CONE_COSINE,
+                            .inner_cosine = spot ? cosf(light->inner_cone) : NO_CONE_COSINE,
+                            .first_tile = (float)first,
+                            .tile_count = (float)(end - first),
+                            .flags = (float)light->flags};
+    return MOTECH_OK;
+}

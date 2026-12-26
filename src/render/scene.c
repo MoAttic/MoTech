@@ -85,7 +85,8 @@ typedef struct SceneTri {
     const MoTechSceneVertex *vertex[CORNERS]; /* for the coordinates and the color */
     const MoTechMaterial *material;
     MoTechVec3 baked[CORNERS]; /* baked irradiance, zero without any */
-    MoTechTangentFrame frame;  /* for the normal map */
+    bool has_bake;
+    MoTechTangentFrame frame; /* for the normal map */
 } SceneTri;
 
 /** The software scene renderer: its buffers, its triangles and what was submitted. */
@@ -108,7 +109,9 @@ struct MoTechSoftScene {
     MoTechSceneEnvironment environment;
     MoTechSceneGeometry geometry;
     MoTechSceneBake bake; /* mesh_count is 0 without baked light */
-    uint32_t lighting;    /* MoTechLightingToggle bits */
+    MoTechLevelLight level;
+    bool have_level;
+    uint32_t lighting; /* MoTechLightingToggle bits */
     uint32_t light_count;
     uint32_t instance_count;
     MoTechLight lights[MOTECH_SCENE_MAX_LIGHTS];
@@ -189,6 +192,17 @@ static int ss_set_baked_light(void *self, const MoTechSceneBake *bake) {
         return MOTECH_ERR_INVALID;
     }
     s->bake = bake ? *bake : (MoTechSceneBake){nullptr, 0};
+    return MOTECH_OK;
+}
+
+/** Takes the level light of the frames that follow, or drops it. */
+static int ss_set_level_light(void *self, const MoTechLevelLight *level) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || s->in_scene || (level && !motech_level_light_valid(level))) {
+        return MOTECH_ERR_INVALID;
+    }
+    s->have_level = level != nullptr;
+    s->level = level ? *level : (MoTechLevelLight){0};
     return MOTECH_OK;
 }
 
@@ -323,6 +337,7 @@ static void place_triangle(SceneTri *out, const MoTechSceneMesh *mesh, size_t nu
         out->vertex[k] = vtx;
         out->baked[k] = baked ? baked[idx] : (MoTechVec3){0.0f, 0.0f, 0.0f};
     }
+    out->has_bake = baked != nullptr;
     out->frame = motech_lighting_frame(out->p, out->vertex);
 }
 
@@ -471,41 +486,109 @@ typedef struct ShadePoint {
     MoTechVec3 bumped; /* after the normal map, for the light itself */
     MoTechVec3 view;
     MoTechVec3 baked;
+    bool has_bake;
 } ShadePoint;
 
-/** The radiance of a point: its own glow, the ambient and baked reach and every light. */
+/** The share of a lamp with a size, or of a wide sun, that reaches a point past the triangles. */
+static float source_visibility(const MoTechSoftScene *s, size_t count, const MoTechLight *light,
+                               MoTechVec3 origin, const MoTechLightSample *sample) {
+    float radius = light->source_radius;
+    if (!(radius > 0.0f)) {
+        return shadow_transmittance(s, count, origin, sample->to_light, sample->distance);
+    }
+    bool sun = light->type == MOTECH_LIGHT_DIRECTIONAL;
+    MoTechVec3 center =
+        sun ? sample->to_light : motech_vec3_sub(light->position, origin); /* from the origin */
+    MoTechVec3 right = side_of(sample->to_light);
+    MoTechVec3 up = motech_vec3_cross(sample->to_light, right);
+    float sum = 0.0f;
+    for (uint32_t i = 0; i < SOURCE_RAYS; i++) {
+        float reach = radius * sqrtf(((float)i + 0.5f) / (float)SOURCE_RAYS);
+        float angle = (float)i * GOLDEN_ANGLE_RADIANS;
+        MoTechVec3 aside = motech_vec3_add(motech_vec3_scale(right, reach * cosf(angle)),
+                                           motech_vec3_scale(up, reach * sinf(angle)));
+        MoTechVec3 ray = motech_vec3_add(center, aside);
+        /* What lies inside the source shades nothing. */
+        float length = sun ? FAR_DISTANCE : motech_vec3_length(ray) - radius;
+        sum += shadow_transmittance(s, count, origin, motech_vec3_normalize(ray), length);
+    }
+    return sum / (float)SOURCE_RAYS;
+}
+
+/** The level light when there is one and the dynamic lights are on. */
+static MOTECH_NULLABLE(const MoTechLevelLight *) level_of(const MoTechSoftScene *s) {
+    return s->have_level && (s->lighting & MOTECH_LIGHTING_DYNAMIC) != 0 ? &s->level : nullptr;
+}
+
+/** Gives a sample the weight that the style of the level has for this light. */
+static void weigh_sample(const MoTechLevelLight *level, const MoTechLight *light,
+                         MoTechLightSample *sample) {
+    if ((light->flags & MOTECH_LIGHT_EFFECT) == 0) {
+        MoTechLightPart part = light->type == MOTECH_LIGHT_DIRECTIONAL ? MOTECH_LIGHT_PART_SUNS
+                                                                       : MOTECH_LIGHT_PART_LAMPS;
+        sample->radiance = motech_light_style_weigh(&level->style, part, sample->radiance);
+    }
+}
+
+/** What one light sends from a point to the eye, black when it does not reach the point. */
+static MoTechVec3 light_point(const MoTechSoftScene *s, size_t tri_count, const MoTechMaterial *mat,
+                              const ShadePoint *at, const MoTechLight *light) {
+    const MoTechLevelLight *level = level_of(s);
+    MoTechLightSample sample;
+    if (!motech_lighting_reaches(s->lighting, light) ||
+        !motech_light_sample(light, at->position, &sample) ||
+        !(motech_vec3_dot(at->normal, sample.to_light) > 0.0f) ||
+        !(motech_vec3_dot(at->bumped, sample.to_light) > 0.0f)) {
+        return motech_vec3(0.0f, 0.0f, 0.0f);
+    }
+    if (level) {
+        weigh_sample(level, light, &sample);
+    }
+    if ((s->lighting & MOTECH_LIGHTING_SHADOWS) != 0 &&
+        (mat->flags & MOTECH_SURFACE_RECEIVE_SHADOW) != 0 &&
+        (light->flags & MOTECH_LIGHT_CAST_SHADOW) != 0) {
+        MoTechVec3 origin =
+            motech_vec3_add(at->position, motech_vec3_scale(at->normal, SHADOW_BIAS));
+        float visible = source_visibility(s, tri_count, light, origin, &sample);
+        sample.radiance = motech_vec3_scale(sample.radiance, visible);
+        if (level && light->type == MOTECH_LIGHT_DIRECTIONAL) {
+            sample.radiance = motech_vec3_add(
+                sample.radiance, motech_vec3_scale(level->shadow_tint, 1.0f - visible));
+        }
+    }
+    return motech_pbr_shade(mat, at->bumped, at->view, &sample);
+}
+
+/** The irradiance from all sides. A bake holds the sky already, so it takes the place of both. */
+static MoTechVec3 surrounding_light(const MoTechSoftScene *s, const ShadePoint *at) {
+    const MoTechLevelLight *level = level_of(s);
+    MoTechVec3 reach = s->environment.ambient;
+    if (at->has_bake && (s->lighting & MOTECH_LIGHTING_BAKED) != 0) {
+        reach = motech_vec3_add(reach, at->baked);
+    } else if (level) {
+        reach = motech_vec3_add(reach, motech_level_light_ambient(level, at->bumped));
+    }
+    return held_radiance3(reach); /* infinity times a black base would be lost */
+}
+
+/** The radiance of a point: its own glow, the light from all sides and every light. */
 static MoTechVec3 shade_point(const MoTechSoftScene *s, size_t tri_count, const MoTechMaterial *mat,
                               const ShadePoint *at) {
-    MoTechVec3 p = at->position;
-    MoTechVec3 n = at->normal;
-    MoTechVec3 reach = s->environment.ambient;
-    if ((s->lighting & MOTECH_LIGHTING_BAKED) != 0) {
-        reach = motech_vec3_add(reach, at->baked);
-    }
-    reach = held_radiance3(reach); /* infinity times a black base would be lost */
-    MoTechVec3 out = {mat->emissive.x + reach.x * mat->base_color.x,
-                      mat->emissive.y + reach.y * mat->base_color.y,
-                      mat->emissive.z + reach.z * mat->base_color.z};
-    bool shadows = (s->lighting & MOTECH_LIGHTING_SHADOWS) != 0 &&
-                   (mat->flags & MOTECH_SURFACE_RECEIVE_SHADOW) != 0;
+    const MoTechLevelLight *level = level_of(s);
+    MoTechVec3 reach = surrounding_light(s, at);
+    MoTechVec3 out = {reach.x * mat->base_color.x, reach.y * mat->base_color.y,
+                      reach.z * mat->base_color.z};
     for (uint32_t i = 0; i < s->light_count; i++) {
-        const MoTechLight *light = &s->lights[i];
-        MoTechLightSample sample;
-        if (!motech_lighting_reaches(s->lighting, light) ||
-            !motech_light_sample(light, p, &sample) ||
-            !(motech_vec3_dot(n, sample.to_light) > 0.0f) ||
-            !(motech_vec3_dot(at->bumped, sample.to_light) > 0.0f)) {
-            continue;
-        }
-        if (shadows && (light->flags & MOTECH_LIGHT_CAST_SHADOW) != 0) {
-            MoTechVec3 origin = motech_vec3_add(p, motech_vec3_scale(n, SHADOW_BIAS));
-            float vis =
-                shadow_transmittance(s, tri_count, origin, sample.to_light, sample.distance);
-            sample.radiance = motech_vec3_scale(sample.radiance, vis);
-        }
-        out = motech_vec3_add(out, motech_pbr_shade(mat, at->bumped, at->view, &sample));
+        out = motech_vec3_add(out, light_point(s, tri_count, mat, at, &s->lights[i]));
     }
-    return out;
+    if (level) {
+        if ((mat->flags & MOTECH_SURFACE_RIM) != 0) {
+            out = motech_vec3_add(out, motech_level_light_rim(level, at->bumped, at->view));
+        }
+        out = held_radiance3(motech_vec3_scale(held_radiance3(out), level->exposure));
+        out = motech_light_bend(out, level->ceiling);
+    }
+    return motech_vec3_add(out, mat->emissive);
 }
 
 /** A vertex in camera space with the attributes the shader needs. */
@@ -613,7 +696,8 @@ static MoTechVec3 light_patch(const MoTechSoftScene *s, const Patch *patch,
     const MoTechVec3 baked[CORNERS] = {v[0].baked, v[1].baked, v[2].baked};
     ShadePoint at = {.position = attr3(world, v, w, z),
                      .normal = motech_vec3_normalize(attr3(normals, v, w, z)),
-                     .baked = attr3(baked, v, w, z)};
+                     .baked = attr3(baked, v, w, z),
+                     .has_bake = patch->tri->has_bake};
     if (patch->flip) {
         at.normal = motech_vec3_scale(at.normal, -1.0f);
     }
@@ -874,9 +958,9 @@ static int ss_readback(void *self, uint8_t *out, size_t capacity, uint32_t *widt
 }
 
 bool motech_scene_api_complete(const MoTechSceneApi *a) {
-    return a && a->set_geometry && a->set_baked_light && a->set_lighting && a->begin_scene &&
-           a->set_camera && a->set_environment && a->submit_light && a->submit_instance &&
-           a->end_scene && a->readback_rgba;
+    return a && a->set_geometry && a->set_baked_light && a->set_level_light && a->set_lighting &&
+           a->begin_scene && a->set_camera && a->set_environment && a->submit_light &&
+           a->submit_instance && a->end_scene && a->readback_rgba;
 }
 
 MoTechSoftScene *motech_soft_scene_create(void) {
@@ -889,6 +973,7 @@ MoTechSoftScene *motech_soft_scene_create(void) {
     s->api = (MoTechSceneApi){s,
                               ss_set_geometry,
                               ss_set_baked_light,
+                              ss_set_level_light,
                               ss_set_lighting,
                               ss_begin_scene,
                               ss_set_camera,

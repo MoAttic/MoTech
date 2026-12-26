@@ -314,6 +314,9 @@ static void test_refusals(void) {
     partial = *g_api;
     partial.set_baked_light = nullptr;
     CHECK(!motech_scene_api_complete(&partial));
+    partial = *g_api;
+    partial.set_level_light = nullptr;
+    CHECK(!motech_scene_api_complete(&partial));
 }
 
 /*
@@ -356,7 +359,7 @@ static void test_full_cutoff_has_no_holes(void) {
 /* A flag bit that names nothing is refused, on the material itself and by the renderer. */
 static void test_unknown_surface_flags(void) {
     MoTechMaterial m = motech_material_default();
-    m.flags = (uint32_t)MOTECH_SURFACE_UNLIT << 1u;
+    m.flags = (uint32_t)MOTECH_SURFACE_RIM << 1u;
     CHECK(!motech_material_valid(&m));
     m.flags = UINT32_MAX;
     CHECK(!motech_material_valid(&m));

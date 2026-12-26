@@ -1,12 +1,8 @@
-# MoTech
+# MoTech Specs
 
-Spec index for the MoTech ISO C23 micro game engine framework.
-
-## Specs
 - Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [UI](UI)
 - Rules: [Tenets](Tenets), [Guardrails](Guardrails), [CleanCodeRules](CleanCodeRules), [C23SafetyAndTesting](C23SafetyAndTesting)
-- Games: [GameModConformance](GameModConformance), [Meta](Meta)
-- Parity: [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
+- Games: [GameModConformance](GameModConformance), [Meta](Meta), [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
 
 <!-- motech:modules:begin -->
 ## Source Modules
@@ -112,10 +108,12 @@ Spec index for the MoTech ISO C23 micro game engine framework.
   - [prompt](src/prompt/prompt.md): prompt, 6 functions, 3 types
 - render
   - [light](src/render/light.md): render, 0 functions, 0 types
+  - [light_style](src/render/light_style.md): render, 10 functions, 5 types
   - [lighting](src/render/lighting.md): render, 0 functions, 0 types
   - [material](src/render/material.md): render, 2 functions, 6 types
   - [render](src/render/render.md): render, 6 functions, 10 types
   - [scene](src/render/scene.md): render, 16 functions, 16 types
+  - [shadow](src/render/shadow.md): render, 3 functions, 6 types
 - rollback
   - [lag](src/rollback/lag.md): rollback, 0 functions, 0 types
   - [rollback](src/rollback/rollback.md): rollback, 15 functions, 4 types

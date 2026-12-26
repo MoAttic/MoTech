@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/light_style.h"
 #include "motech/material.h"
 #include "motech/render.h"
 #include "motech/safety.h"
@@ -105,7 +106,8 @@ typedef enum MoTechLightFlags : uint32_t {
 /**
  * The lighting features of a scene renderer, each switched on its own.
  * @behavior BAKED adds the light of set_baked_light. DYNAMIC lights the lights without
- * MOTECH_LIGHT_EFFECT and EFFECT the lights with it. SHADOWS lets shadowed lights be occluded.
+ * MOTECH_LIGHT_EFFECT and the level light, and EFFECT the lights with it. SHADOWS lets shadowed
+ * lights be occluded.
  * BUMP applies the normal maps.
  * @invariant Each toggle is one distinct bit and MOTECH_LIGHTING_ALL holds every one. No toggle
  * changes the ambient light, emission or MOTECH_SURFACE_UNLIT surfaces.
@@ -143,7 +145,9 @@ typedef struct MoTechAttenuation {
 /**
  * A light.
  * @behavior Describes a light by type, flags, position, direction, color, intensity and shape.
- * @invariant A spot light has inner <= outer <= pi / 2.
+ * @invariant A spot light has inner <= outer <= pi / 2. source_radius is 0 or more, and 0 for an
+ * area light. Nothing nearer to a lamp than source_radius shades it, so a lamp inside a projectile
+ * or a muzzle lights the room around it.
  */
 typedef struct MoTechLight {
     MoTechLightType type;
@@ -158,6 +162,9 @@ typedef struct MoTechLight {
     MoTechVec3 right;  /* area: the rectangle's x axis, perpendicular to direction */
     float half_width;  /* area: half extent along right */
     float half_height; /* area: half extent along direction x right */
+    /* The size of the source, which softens shadow edges and bounds the light up close. For a
+     * directional light it is the tangent of half the angle across the source. */
+    float source_radius;
 } MoTechLight;
 
 /**
@@ -295,16 +302,15 @@ enum : uint32_t { MOTECH_SCENE_MAX_LIGHTS = 64, MOTECH_SCENE_MAX_INSTANCES = 102
  * begin_scene, then set_camera, set_environment, any submit_light and
  * submit_instance, then end_scene, which renders. Submissions are valid between
  * begin_scene and end_scene only and return MOTECH_ERR_INVALID outside a scene.
- * set_geometry, set_baked_light and set_lighting are valid outside a scene only
- * and stay for later frames. An accepted set_geometry drops the baked light of
- * the old one. A new renderer has no geometry, no baked light and every lighting
- * toggle on. set_lighting refuses a bit outside MOTECH_LIGHTING_ALL. Submissions
- * past the limits return MOTECH_ERR_FULL. No frame submission carries over from
- * the last scene and none has a default: end_scene returns MOTECH_ERR_INVALID when
- * set_camera or set_environment was not called in that scene. A refused call
- * leaves the scene open. Only an end_scene that returns MOTECH_ERR_FULL for too
- * many triangles or MOTECH_ERR_NOMEM closes the scene, without a finished frame.
- * Borrowed data must outlive end_scene.
+ * set_geometry, set_baked_light, set_level_light and set_lighting are valid outside
+ * a scene only and stay for later frames. An accepted set_geometry drops the baked
+ * light of the old one. A new renderer has no geometry, no baked light, no level
+ * light and every lighting toggle on. set_lighting refuses a bit outside MOTECH_LIGHTING_ALL.
+ * Submissions past the limits return MOTECH_ERR_FULL. No frame submission carries over from the
+ * last scene and none has a default: end_scene returns MOTECH_ERR_INVALID when set_camera or
+ * set_environment was not called in that scene. A refused call leaves the scene open. Only an
+ * end_scene that returns MOTECH_ERR_FULL for too many triangles or MOTECH_ERR_NOMEM closes the
+ * scene, without a finished frame. Borrowed data must outlive end_scene.
  * @behavior Renders one scene of geometry, lights and instances.
  * @invariant No frame submission carries over from the last scene and none has a default.
  */
@@ -312,6 +318,7 @@ typedef struct MoTechSceneApi {
     void *self;
     int (*set_geometry)(void *self, const MoTechSceneGeometry *geometry); /* nullptr clears */
     int (*set_baked_light)(void *self, const MoTechSceneBake *bake);      /* nullptr clears */
+    int (*set_level_light)(void *self, const MoTechLevelLight *level);    /* nullptr clears */
     int (*set_lighting)(void *self, uint32_t toggles); /* MoTechLightingToggle bits */
     int (*begin_scene)(void *self, uint32_t width, uint32_t height);
     int (*set_camera)(void *self, const MoTechSceneCamera *camera);
@@ -334,7 +341,7 @@ typedef struct MoTechSceneApi {
 /**
  * Software reference scene renderer: depth buffer, perspective correct
  * interpolation, per pixel PBR lighting, baked vertex light, normal mapping and
- * ray traced hard shadows, all in float math without threads, so one machine gives the same pixels
+ * ray traced shadows, all in float math without threads, so one machine gives the same pixels
  * every run. It needs no window and no files.
  * @behavior Renders scenes on the CPU in float math.
  * @invariant One machine gives the same pixels every run.

@@ -4,6 +4,7 @@
 #include <math.h>
 
 #include "motech/scene.h"
+#include "scene_const.h"
 
 /* Private scalar and vector checks of the scene renderer. No game includes this file. */
 
@@ -15,6 +16,13 @@ static inline float clampf(float v, float lo, float hi) {
 /** The larger of two values, where b wins over a value that is not a number. */
 static inline float maxf(float a, float b) {
     return a > b ? a : b;
+}
+
+/** A unit vector square to the unit axis. */
+static inline MoTechVec3 side_of(MoTechVec3 axis) {
+    bool upright = fabsf(axis.y) > UPRIGHT_COSINE;
+    MoTechVec3 other = {0.0f, upright ? 0.0f : 1.0f, upright ? 1.0f : 0.0f};
+    return motech_vec3_normalize(motech_vec3_cross(other, axis));
 }
 
 /** True when every component of the vector is a finite number. */

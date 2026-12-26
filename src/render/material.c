@@ -18,7 +18,7 @@ constexpr float MASK_SLACK = 1.0f / 65536.0f;
 constexpr uint32_t KNOWN_FLAGS = MOTECH_SURFACE_CAST_SHADOW | MOTECH_SURFACE_RECEIVE_SHADOW |
                                  MOTECH_SURFACE_DOUBLE_SIDED | MOTECH_SURFACE_RT_REFLECT |
                                  MOTECH_SURFACE_RT_REFRACT | MOTECH_SURFACE_RT_EXCLUDE |
-                                 MOTECH_SURFACE_UNLIT;
+                                 MOTECH_SURFACE_UNLIT | MOTECH_SURFACE_RIM;
 
 /** A texel in linear color. */
 typedef struct Texel {

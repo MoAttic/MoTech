@@ -26,6 +26,7 @@ typedef enum MoTechSurfaceFlags : uint32_t {
     MOTECH_SURFACE_RT_REFRACT = 1u << 4,     /* a ray tracing backend traces refraction */
     MOTECH_SURFACE_RT_EXCLUDE = 1u << 5, /* left out of the ray tracing acceleration structure */
     MOTECH_SURFACE_UNLIT = 1u << 6,      /* base color times texel times vertex color, no light */
+    MOTECH_SURFACE_RIM = 1u << 7, /* takes the rim light: a character, a weapon, a projectile */
     MOTECH_SURFACE_DEFAULT = MOTECH_SURFACE_CAST_SHADOW | MOTECH_SURFACE_RECEIVE_SHADOW
 } MoTechSurfaceFlags;
 

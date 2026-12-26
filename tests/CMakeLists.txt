@@ -156,6 +156,24 @@ if(TARGET motech_render)
   set(MOTECH_TEST_LIBS motech_render)
   motech_test(test_lighting)
   motech_test(test_lighting_sizes)
+  motech_test(test_light_style)
+  motech_test(test_shadow)
+
+  # Draws a figure and a projectile in every built in style. It traces whole pictures, so it is no
+  # unit test. With a folder as its argument it writes the pictures there.
+  add_executable(light_proof light_proof.c)
+  target_link_libraries(light_proof PRIVATE motech_flags motech_render)
+  add_test(NAME light_proof COMMAND light_proof)
+  set_tests_properties(light_proof PROPERTIES TIMEOUT 60 LABELS proof)
+
+  # The shared shader body in both languages that it is written for, where the compiler exists.
+  find_program(MOTECH_GLSLANG glslangValidator)
+  if(UNIX AND MOTECH_GLSLANG)
+    add_test(NAME light_surface_glsl
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/light_surface_glsl.sh ${MOTECH_GLSLANG}
+                     ${PROJECT_SOURCE_DIR}/src/render/light_surface.glsl)
+    set_tests_properties(light_surface_glsl PROPERTIES TIMEOUT 20 LABELS proof)
+  endif()
 endif()
 if(TARGET motech_audio)
   set(MOTECH_TEST_LIBS motech_audio)

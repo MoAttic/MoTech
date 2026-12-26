@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](render.md) | [Up](../../Home.md) | [Next](../rollback/lag.md)
+[Prev](render.md) | [Up](../../Home.md) | [Next](shadow.md)
 
 # scene
 
@@ -14,7 +14,7 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 - `MoTechMat4`: Holds 16 floats of a 4x4 matrix.
 - `MoTechLightType`: Names the kind of light source.
 - `MoTechLightFlags`: Selects shadow casting, ray traced shadows, the disabled state and effect lights.
-- `MoTechLightingToggle`: BAKED adds the light of set_baked_light. DYNAMIC lights the lights without MOTECH_LIGHT_EFFECT and EFFECT the lights with it. SHADOWS lets shadowed lights be occluded. BUMP applies the normal maps.
+- `MoTechLightingToggle`: BAKED adds the light of set_baked_light. DYNAMIC lights the lights without MOTECH_LIGHT_EFFECT and the level light, and EFFECT the lights with it. SHADOWS lets shadowed lights be occluded. BUMP applies the normal maps.
 - `MoTechAttenuation`: Describes how a light fades with distance.
 - `MoTechLight`: Describes a light by type, flags, position, direction, color, intensity and shape.
 - `MoTechLightSample`: Holds the unit direction to the light, the distance and the radiance.
@@ -56,9 +56,12 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
+  - [light_style](light_style.md)
   - [material](material.md)
   - [render](render.md)
 - Used By:
   - [conformance](../core/conformance.md)
   - [conformance_timing](../core/conformance_timing.md)
   - [light](light.md)
+  - [light_style](light_style.md)
+  - [shadow](shadow.md)

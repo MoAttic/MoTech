@@ -33,7 +33,8 @@ static bool light_values_valid(const MoTechLight *l) {
     }
     return nonneg3(l->color) && isfinite(l->intensity) && l->intensity >= 0.0f &&
            finite3(l->position) && finite3(l->direction) && finite3(l->right) &&
-           finite3(motech_vec3_scale(l->color, l->intensity));
+           finite3(motech_vec3_scale(l->color, l->intensity)) && isfinite(l->source_radius) &&
+           l->source_radius >= 0.0f;
 }
 
 /** True when the cone or the rectangle around a unit axis has a usable shape. */
@@ -46,9 +47,9 @@ static bool light_shape_valid(const MoTechLight *l, MoTechVec3 axis) {
     (void)area_up(l, axis, &r);
     /* along the normal, what is left of `right` is rounding noise that still normalizes */
     MoTechVec3 across = motech_vec3_cross(axis, motech_vec3_normalize(l->right));
-    return isfinite(l->half_width) && isfinite(l->half_height) && l->half_width >= 0.0f &&
-           l->half_height >= 0.0f && motech_vec3_length(across) > MIN_AXIS_SINE &&
-           motech_vec3_length(r) > 0.5f;
+    return !(l->source_radius > 0.0f) && isfinite(l->half_width) && isfinite(l->half_height) &&
+           l->half_width >= 0.0f && l->half_height >= 0.0f &&
+           motech_vec3_length(across) > MIN_AXIS_SINE && motech_vec3_length(r) > 0.5f;
 }
 
 bool motech_light_valid(const MoTechLight *l) {
@@ -70,9 +71,10 @@ bool motech_light_valid(const MoTechLight *l) {
     return motech_vec3_length(n) > 0.5f && light_shape_valid(l, n);
 }
 
-/** The share of the light that is left at the distance d. */
-static float attenuate(const MoTechAttenuation *a, float d) {
-    float denom = maxf(a->constant + a->linear * d + a->quadratic * d * d, MIN_ATTENUATION_DENOM);
+/** The share of the light of a source of this radius that is left at the distance d. */
+static float attenuate(const MoTechAttenuation *a, float d, float radius) {
+    float squares = d * d + radius * radius;
+    float denom = maxf(a->constant + a->linear * d + a->quadratic * squares, MIN_ATTENUATION_DENOM);
     float att = 1.0f / denom;
     if (a->range > 0.0f) {
         if (d >= a->range) {
@@ -151,7 +153,7 @@ bool motech_light_sample(const MoTechLight *l, MoTechVec3 point, MoTechLightSamp
     }
     MoTechVec3 to = motech_vec3_scale(delta, 1.0f / dist);
     float share = emitted_share(l, -motech_vec3_dot(axis, to));
-    float att = attenuate(&l->attenuation, dist) * share;
+    float att = attenuate(&l->attenuation, dist, l->source_radius) * share;
     if (!(att > 0.0f)) {
         return false;
     }

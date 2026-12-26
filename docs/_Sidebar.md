@@ -112,10 +112,12 @@
     * [prompt](src/prompt/prompt.md)
   * render
     * [light](src/render/light.md)
+    * [light_style](src/render/light_style.md)
     * [lighting](src/render/lighting.md)
     * [material](src/render/material.md)
     * [render](src/render/render.md)
     * [scene](src/render/scene.md)
+    * [shadow](src/render/shadow.md)
   * rollback
     * [lag](src/rollback/lag.md)
     * [rollback](src/rollback/rollback.md)

@@ -13,11 +13,13 @@
  *   #define MOTECH_SHADOW_TAPS            1, 4 or 9
  *   #define MOTECH_LIGHT_SPECULAR          1, or 0 to leave the highlights out
  *
- * A surface color is
- *   motech_light_bend(albedo * (motech_light_ambient(...) + bake) + motech_light_surface(...) +
- *                     motech_light_rim(...), ceiling) + emissive
- * The bake is one more light and never a floor. A surface without a normal takes the ambient term
- * and the bake only.
+ * A surface color in linear light is
+ *   motech_light_bend(exposure * (albedo * around + motech_light_surface(...) +
+ *                                 motech_light_rim(...)), ceiling) + emissive
+ * around is the bake on a surface that has one, and motech_light_ambient or a probe on any other. A
+ * bake holds the sky already, so never add both. exposure scales all light and comes before the
+ * bend. The bake is one more light and never a floor. A surface without a normal takes only around.
+ * A wall with a bake keeps the brightness of that bake best with its highlights off.
  */
 
 const float MOTECH_PI = 3.14159265358979;

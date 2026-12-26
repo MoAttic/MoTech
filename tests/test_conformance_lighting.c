@@ -44,6 +44,11 @@ static int w_bake(void *self, const MoTechSceneBake *bake) {
     return w->fault == FAULT_LAX_BAKE ? MOTECH_OK : rc;
 }
 
+static int w_level(void *self, const MoTechLevelLight *level) {
+    const Wrap *w = self;
+    return w->inner->set_level_light(w->inner->self, level);
+}
+
 /* The toggles that the broken renderer sets in place of the wanted ones. */
 static uint32_t broken_toggles(const Wrap *w, uint32_t toggles) {
     if (w->fault == FAULT_STUCK_ON) {
@@ -129,9 +134,9 @@ static int judge(Wrap *wrap, MoTechConformance *report) {
     MoTechSoftScene *scene = motech_soft_scene_create();
     CHECK(scene != nullptr);
     wrap->inner = motech_soft_scene_api(scene);
-    const MoTechSceneApi api = {wrap,       w_geometry, w_bake,        w_lighting,
-                                w_begin,    w_camera,   w_environment, w_light,
-                                w_instance, w_end,      w_readback};
+    const MoTechSceneApi api = {wrap,       w_geometry, w_bake,   w_level,
+                                w_lighting, w_begin,    w_camera, w_environment,
+                                w_light,    w_instance, w_end,    w_readback};
     motech_conformance_init(report, nullptr, nullptr);
     int status = motech_conformance_lighting(report, &api);
     motech_soft_scene_destroy(scene);
@@ -194,9 +199,9 @@ static void test_reused_renderer(const Wrap *reference) {
     MoTechSoftScene *scene = motech_soft_scene_create();
     CHECK(scene != nullptr);
     Wrap wrap = {.inner = motech_soft_scene_api(scene)};
-    const MoTechSceneApi api = {&wrap,      w_geometry, w_bake,        w_lighting,
-                                w_begin,    w_camera,   w_environment, w_light,
-                                w_instance, w_end,      w_readback};
+    const MoTechSceneApi api = {&wrap,      w_geometry, w_bake,   w_level,
+                                w_lighting, w_begin,    w_camera, w_environment,
+                                w_light,    w_instance, w_end,    w_readback};
     MoTechConformance first;
     MoTechConformance again;
     motech_conformance_init(&first, nullptr, nullptr);

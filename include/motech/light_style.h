@@ -1,6 +1,8 @@
 #ifndef MOTECH_LIGHT_STYLE_H
 #define MOTECH_LIGHT_STYLE_H
 
+#include <stdint.h>
+
 #include "motech/safety.h"
 #include "motech/vec3.h"
 
@@ -67,9 +69,12 @@ typedef enum MoTechLightBackend : uint32_t {
  * What a level adds to its suns and lamps.
  * @behavior A surface takes sky from above and ground from below, mixed by its normal. A shadowed
  * sun leaves shadow_tint where it is held off. rim lights the outline of a surface with
- * MOTECH_SURFACE_RIM from the side that rim_direction travels from.
+ * MOTECH_SURFACE_RIM from the side that rim_direction travels from. The sum of all light is
+ * multiplied by exposure and then bent under the ceiling, and a glow is added after both. A surface
+ * with baked light takes the bake in place of sky and ground, because a bake holds them already.
  * @invariant Colors are finite and not negative. rim_direction has a direction unless rim is
- * black. ceiling is from 0.2 to 1. No baked light is a lower bound for any of these.
+ * black. exposure is greater than 0 and ceiling from 0.2 to 1. No baked light is a lower bound for
+ * any of these.
  */
 typedef struct MoTechLevelLight {
     MoTechVec3 sky;           /* irradiance on a surface that faces up */
@@ -77,6 +82,7 @@ typedef struct MoTechLevelLight {
     MoTechVec3 shadow_tint;   /* radiance that is left of a shadowed sun */
     MoTechVec3 rim;           /* radiance at the outline */
     MoTechVec3 rim_direction; /* the way the rim light travels, need not be normalized */
+    float exposure;           /* of all light of the level, 1 for none */
     float ceiling;            /* the brightest channel a lit surface can show */
     MoTechLightStyle style;
 } MoTechLevelLight;
