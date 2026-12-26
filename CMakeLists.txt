@@ -284,6 +284,14 @@ if(MOTECH_BUILD_GAMEMODE)
   list(APPEND MOTECH_MODULES motech_gamemode)
 endif()
 
+# The weapons and ammo pools of a title and its mods: tables and their check, without an engine.
+option(MOTECH_BUILD_WEAPON "Build motech_weapon" ON)
+if(MOTECH_BUILD_WEAPON)
+  motech_library(motech_weapon src/core/weapon.c)
+  target_link_libraries(motech_weapon PUBLIC motech_contracts)
+  list(APPEND MOTECH_MODULES motech_weapon)
+endif()
+
 # Umbrella target: links every enabled module.
 add_library(motech INTERFACE)
 target_link_libraries(motech INTERFACE ${MOTECH_MODULES})

@@ -27,6 +27,7 @@ Dependencies MUST flow downward only.
 - Navigation (`motech_nav`): contracts and pack, for the SHA-256 of the file it was baked for.
 - Character blend (`motech_character_blend`): contracts, core, physics and animation.
 - Game modes (`motech_gamemode`: `gamemode.h`, `gamemode_hud.h`, `gamemode_state.h`, `src/core/{gamemode,gamemode_state}.c`): contracts and rng, for the keyed draws.
+- Weapons (`motech_weapon`: `weapon.h`, `src/core/weapon.c`): contracts alone.
 - Leaves: `interp` and `viewport` use contracts. `look` and `seat` use contracts and input, and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render.
 - Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, subsystems, netplay and leaves downward.
 - The graph, the header and source ownership, and the CMake links are checked against the `module`, `header`, and `source` records of the config. A cycle or an unclassified file fails.

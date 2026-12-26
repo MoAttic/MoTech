@@ -33,6 +33,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [state](../../src/core/state.md)
   - [step](../../src/core/step.md)
   - [text](../../src/core/text.md)
+  - [weapon](../../src/core/weapon.md)
   - [gpu](../../src/gpu/gpu.md)
   - [input](../../src/input/input.md)
   - [nav](../../src/nav/nav.md)

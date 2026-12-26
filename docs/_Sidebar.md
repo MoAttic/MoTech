@@ -1,7 +1,7 @@
 **MoTech**
 
 * [Home](Home)
-* Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [GameModes](GameModes), [UI](UI)
+* Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [GameModes](GameModes), [Weapons](Weapons), [UI](UI)
 * Rules: [Tenets](Tenets), [Guardrails](Guardrails), [CleanCodeRules](CleanCodeRules), [C23SafetyAndTesting](C23SafetyAndTesting)
 * Games: [GameModConformance](GameModConformance), [Meta](Meta), [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
 
@@ -63,6 +63,7 @@
     * [step](src/core/step.md)
     * [text](src/core/text.md)
     * [tick](src/core/tick.md)
+    * [weapon](src/core/weapon.md)
   * cursor
     * [cursor](src/cursor/cursor.md)
   * gpu

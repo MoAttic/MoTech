@@ -139,6 +139,11 @@ if(TARGET motech_gamemode)
   motech_test(test_gamemode_state)
 endif()
 
+if(TARGET motech_weapon)
+  set(MOTECH_TEST_LIBS motech_weapon)
+  motech_test(test_weapon)
+endif()
+
 if(TARGET motech_pack)
   set(MOTECH_TEST_LIBS motech_pack)
   motech_test(test_pack)
