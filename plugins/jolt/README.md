@@ -24,7 +24,7 @@ cmake --build build-jolt
 ctest --test-dir build-jolt --output-on-failure
 ```
 
-It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. To build offline, set `FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS` to a local copy.
+It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. Built alone with `SHARED_SOURCES` in the environment, it takes the source from that folder, where it lies once for every build. To build offline, set `FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS` to a local copy.
 
 ## Scratch memory
 

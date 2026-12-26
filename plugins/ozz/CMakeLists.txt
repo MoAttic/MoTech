@@ -30,15 +30,21 @@ if(NOT TARGET motech_animation)
   set(MOTECH_BUILD_TESTS OFF)
   set(MOTECH_BUILD_GUARD OFF)
   add_subdirectory("${MOTECH_SOURCE_DIR}" motech EXCLUDE_FROM_ALL)
+  include("${MOTECH_SOURCE_DIR}/cmake/shared_source.cmake")
 endif()
 
 # ozz-animation 0.17.0. Its own build sets flags for every target around it, so this file names the
 # few sources that the plugin needs and never enters that build. SOURCE_SUBDIR points at a folder
 # without a build file on purpose.
 include(FetchContent)
+set(_ozz_pin GIT_REPOSITORY https://github.com/guillaumeblanc/ozz-animation.git
+    GIT_TAG 744eb9d99f606eda849acb0b1204f7a3dc20bca1)
+# A game says itself where the source lies.
+if(COMMAND motech_shared_source AND "${FETCHCONTENT_SOURCE_DIR_OZZ}" STREQUAL "")
+  motech_shared_source(FETCHCONTENT_SOURCE_DIR_OZZ ozz ${_ozz_pin})
+endif()
 FetchContent_Declare(ozz
-  GIT_REPOSITORY https://github.com/guillaumeblanc/ozz-animation.git
-  GIT_TAG 744eb9d99f606eda849acb0b1204f7a3dc20bca1
+  ${_ozz_pin}
   SOURCE_SUBDIR media)
 FetchContent_MakeAvailable(ozz)
 

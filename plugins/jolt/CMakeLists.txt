@@ -30,6 +30,7 @@ if(NOT TARGET motech_physics)
   set(MOTECH_BUILD_TESTS OFF)
   set(MOTECH_BUILD_GUARD OFF)
   add_subdirectory("${MOTECH_SOURCE_DIR}" motech EXCLUDE_FROM_ALL)
+  include("${MOTECH_SOURCE_DIR}/cmake/shared_source.cmake")
 endif()
 
 # Jolt Physics 5.7.0. Equal bits on every processor need the determinism switch, and 32 layer bits
@@ -43,9 +44,14 @@ foreach(off GENERATE_DEBUG_SYMBOLS OVERRIDE_CXX_FLAGS INTERPROCEDURAL_OPTIMIZATI
   set(${off} OFF CACHE BOOL "" FORCE)
 endforeach()
 include(FetchContent)
+set(_jolt_pin GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+    GIT_TAG cf16769bb0ede9c45d57d06068ff0689e9702f5c)
+# A game says itself where the source lies.
+if(COMMAND motech_shared_source AND "${FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS}" STREQUAL "")
+  motech_shared_source(FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS JoltPhysics ${_jolt_pin})
+endif()
 FetchContent_Declare(JoltPhysics
-  GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
-  GIT_TAG cf16769bb0ede9c45d57d06068ff0689e9702f5c
+  ${_jolt_pin}
   SOURCE_SUBDIR Build
   EXCLUDE_FROM_ALL SYSTEM)
 FetchContent_MakeAvailable(JoltPhysics)

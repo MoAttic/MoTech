@@ -20,7 +20,7 @@ cmake --build build-ozz
 ctest --test-dir build-ozz --output-on-failure
 ```
 
-It needs a C23 and a C++20 compiler. The build fetches the library at a pinned commit. To build offline, set `FETCHCONTENT_SOURCE_DIR_OZZ` to a local copy.
+It needs a C23 and a C++20 compiler. The build fetches the library at a pinned commit. Built alone with `SHARED_SOURCES` in the environment, it takes the source from that folder, where it lies once for every build. To build offline, set `FETCHCONTENT_SOURCE_DIR_OZZ` to a local copy.
 
 ## Equal bits
 

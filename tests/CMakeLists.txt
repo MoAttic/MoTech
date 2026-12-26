@@ -40,6 +40,10 @@ function(motech_test_parts name)
   endforeach()
 endfunction()
 
+# The helper of the plugins that fetch a library. It runs git, so it is no unit test.
+add_test(NAME test_shared_source COMMAND "${CMAKE_COMMAND}" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/shared-source"
+         -P "${CMAKE_CURRENT_SOURCE_DIR}/test_shared_source.cmake")
+
 # A test of private seams also sees the source folder.
 function(motech_seam_test name)
   motech_test(${name})
