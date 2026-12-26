@@ -47,6 +47,15 @@ Stretching UI to fit an aspect ratio is a forbidden anti-pattern. A wider or tal
 
 Borders, paddings and sizes are fractions of the frame's shorter side, so no screen shape stretches them. Open and close pages with `motech_ui_screen_open` and `motech_ui_screen_close` and play the cue they return. For a stack, ask `motech_ui_screen_cue` with the phases before and after. A silent type, such as a boot screen, returns no cue on any change.
 
+## Options Pages
+
+A player always finds the same full options, from the main menu and from the pause menu in a match. [Tenets](Tenets) holds the rule.
+
+- Build the pages once and open them from both menus. No menu has a copy or a shorter list of its own.
+- Every page, control, name and order is the same in both places.
+- A change applies at once and is heard or seen behind the menu. No page asks for a restart or for the end of the match.
+- An option that has no effect now stays in its place and says why.
+
 ## Widening Grid
 
 `motech_ui_region_grid` centers a grid of equal slots in any rectangle. It starts at `min_columns` by `min_rows` and adds one column on each side at once, so the grid stays symmetric and its column parity never changes. Rows grow the same way. When the fewest slots do not fit, slots and gaps shrink evenly.
