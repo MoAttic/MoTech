@@ -53,6 +53,7 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 
 - Module: `render`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [material](material.md)

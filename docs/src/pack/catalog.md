@@ -55,6 +55,7 @@ The boot asset catalog, the integrity gate and the additive modpack rules, where
 
 - Module: `pack`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [fs](../core/fs.md)
   - [vfs](vfs.md)

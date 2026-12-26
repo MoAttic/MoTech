@@ -4,6 +4,7 @@
 #include "motech/conformance.h"
 #include "motech/shared_random.h"
 #include "stateless.h"
+#include "test_cvars.h"
 
 /** The state of the small GameMod: its shared record and the reseed calls it saw. */
 typedef struct Game {
@@ -102,7 +103,7 @@ static uint32_t check_booted(const char *pinned, uint32_t hz) {
     CHECK_EQ(report.failed, 0u);
     CHECK_EQ(report.skipped, 0u);
     CHECK(report.passed > 0);
-    CHECK_STR(motech_cvar_find(cvars, MOTECH_CVAR_G_RNGSEED)->string, pinned);
+    CHECK_STR(test_cvar(cvars, MOTECH_CVAR_G_RNGSEED)->string, pinned);
     CHECK(game.reseeds > reseeds);
     CHECK_EQ(game.seed, original);
     motech_engine_destroy(engine);

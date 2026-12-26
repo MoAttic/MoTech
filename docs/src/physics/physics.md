@@ -47,6 +47,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 
 - Module: `physics`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [plugin](../core/plugin.md)

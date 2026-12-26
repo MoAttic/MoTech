@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gd_code.h"
 #include "gd_docs.h"
 #include "gd_paths.h"
 #include "gd_text.h"
@@ -203,8 +204,8 @@ static size_t gd_group_end(const char *mask, size_t len, size_t open) {
 }
 
 /**
- * Returns the position after the attribute or template parameter list that starts at pos, or pos
- * when none does.
+ * Returns the position after the attribute, null mark or template parameter list that starts at
+ * pos, or pos when none does.
  */
 static size_t gd_attribute_end(const char *mask, size_t len, size_t pos) {
     if (mask[pos] == '[' && pos + 1 < len && mask[pos + 1] == '[') {
@@ -219,6 +220,10 @@ static size_t gd_attribute_end(const char *mask, size_t len, size_t pos) {
     }
     GdSpan rest = {.ptr = mask, .len = len};
     GdSpan word = gd_ident_at(rest, pos);
+    size_t mark = gd_null_mark_end(rest, pos);
+    if (mark != pos) {
+        return mark;
+    }
     size_t open = gd_blanks(rest, pos + word.len);
     for (size_t i = 0; i < sizeof GD_ATTRIBUTE_WORDS / sizeof GD_ATTRIBUTE_WORDS[0]; i++) {
         if (open < len && mask[open] == '(' && gd_span_is(word, GD_ATTRIBUTE_WORDS[i])) {

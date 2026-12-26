@@ -22,24 +22,10 @@ option(MOTECH_BUILD_TESTS "Build the tests" ON)
 option(MOTECH_PROFILE "Compile the profiler seam in, for debug and profile builds" OFF)
 set(MOTECH_SANITIZE_FLAGS "" CACHE STRING "Sanitizer flags of every target, set by the sanitize preset")
 
-# Strict ISO C23 safety flags shared by every target.
-if(MSVC)
-  set(MOTECH_WARNINGS /W4 /WX /utf-8)
-else()
-  set(MOTECH_WARNINGS
-      -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
-      -Wnull-dereference -Wformat=2 -Wvla -Wstrict-prototypes -Wmissing-prototypes
-      -Wmissing-declarations -Wredundant-decls -Wold-style-definition -Wundef
-      -Wdouble-promotion -Wswitch-enum -Wcast-qual -Wcast-align -Wbad-function-cast
-      -Wwrite-strings -Wstrict-overflow=5 -Wimplicit-fallthrough
-      -ftrivial-auto-var-init=zero -fstrict-flex-arrays=3)
-endif()
-if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-  list(APPEND MOTECH_WARNINGS -Wformat-truncation=2 -Wlogical-op)
-endif()
-
+# The flags of the lint profile, shared by every target.
+include(cmake/MoTechSafety.cmake)
 add_library(motech_flags INTERFACE)
-target_compile_options(motech_flags INTERFACE ${MOTECH_WARNINGS})
+motech_lint_profile(TARGET motech_flags TIER 0)
 if(NOT WIN32)
   target_compile_definitions(motech_flags INTERFACE _XOPEN_SOURCE=700)
 endif()
@@ -313,4 +299,9 @@ if(MOTECH_BUILD_TESTS)
   if(TARGET motech_guard)
     motech_enable_guardrails(CONFIG ${PROJECT_SOURCE_DIR}/tools/motech_guard.cfg)
   endif()
+endif()
+# A game adds the clang-tidy targets for its own folders, so MoTech adds them only for itself.
+if(PROJECT_IS_TOP_LEVEL AND TARGET motech_guard)
+  motech_lint_profile(TIER 2 CONFIG ${PROJECT_SOURCE_DIR}/tools/motech_guard.cfg
+                      DIRS src tests tools)
 endif()

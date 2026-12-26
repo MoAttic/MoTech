@@ -37,6 +37,7 @@ The 2D Renderer plugin contract and the headless software reference renderer. Dr
 
 - Module: `render`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [ui](../ui/ui.md)
 - Used By:

@@ -132,6 +132,18 @@ int motech_netudp_socket_address(const NetudpSocket *used, MoTechNetAddress *out
     return MOTECH_OK;
 }
 
+/** True for the errors of a socket that takes the datagram later. Systems may give two one value.
+ */
+static bool is_busy(int code) {
+    static const int busy[] = {EAGAIN, EWOULDBLOCK, ENOBUFS, EINTR};
+    for (size_t i = 0; i < sizeof busy / sizeof busy[0]; i++) {
+        if (code == busy[i]) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Sends one datagram to an address of the system. */
 static int send_native(const NetudpSocket *used, const NativeAddress *to, socklen_t to_size,
                        NetudpSpan data) {
@@ -139,8 +151,7 @@ static int send_native(const NetudpSocket *used, const NativeAddress *to, sockle
     if (sent >= 0) {
         return MOTECH_OK;
     }
-    bool full = errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS || errno == EINTR;
-    return full ? MOTECH_ERR_FULL : MOTECH_ERR_IO;
+    return is_busy(errno) ? MOTECH_ERR_FULL : MOTECH_ERR_IO;
 }
 
 int motech_netudp_socket_send(const NetudpSocket *used, const MoTechNetAddress *to,

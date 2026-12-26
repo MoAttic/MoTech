@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/input.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/viewport.h"
 
@@ -122,7 +123,7 @@ int motech_touch_layout(float width, float height, MoTechViewportOrientation ori
  * @invariant Points may be null only when count is 0.
  */
 typedef struct MoTechTouchFrame {
-    const MoTechTouchPoint *points;
+    const MoTechTouchPoint *points MOTECH_COUNTED_BY(count);
     size_t count;
 } MoTechTouchFrame;
 

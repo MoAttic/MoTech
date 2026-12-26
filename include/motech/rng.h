@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -49,7 +50,7 @@ static_assert(sizeof(MoTechRng) == 8, "a generator is exactly 8 bytes");
  * @vector "" gives 0xCBF29CE484222325, "a" gives 0xAF63DC4C8601EC8C.
  * @vector "foobar" gives 0x85944171F73967E8, "menu" gives 0x42FF01A2E311EE9A.
  */
-[[nodiscard]] uint64_t motech_rng_key(const char *label);
+[[nodiscard]] uint64_t motech_rng_key(MOTECH_NONNULL(const char *) label);
 /**
  * Starts a sequence from the seed of the run and a key.
  * @behavior Sets the state to mix(mix(seed) + key), where mix is the SplitMix64 finalizer.
@@ -65,13 +66,13 @@ static_assert(sizeof(MoTechRng) == 8, "a generator is exactly 8 bytes");
  * @vector Seed and key 0xFFFFFFFFFFFFFFFF: state 0x9D94E4DFFE69BA13, draws 0x717E1E7B, 0x2E94C32A,
  * 0x730F2278, 0xAA129608.
  */
-void motech_rng_seed(MoTechRng *rng, uint64_t seed, uint64_t key);
+void motech_rng_seed(MOTECH_NONNULL(MoTechRng *) rng, uint64_t seed, uint64_t key);
 /**
  * Draws 32 bits.
  * @behavior Advances the generator by one step and returns the high 32 bits of its mixed state.
  * @invariant The generator must not be null. Every other draw is built from this one.
  */
-[[nodiscard]] uint32_t motech_rng_next_u32(MoTechRng *rng);
+[[nodiscard]] uint32_t motech_rng_next_u32(MOTECH_NONNULL(MoTechRng *) rng);
 /**
  * Draws an unbiased whole number in a half open range.
  * @behavior Writes a value from min up to, not including, end. A draw that would bias the result
@@ -102,7 +103,7 @@ void motech_rng_seed(MoTechRng *rng, uint64_t seed, uint64_t key);
  * @invariant The generator must not be null. Every result is exact.
  * @vector Fresh: 0x3DC91068, 0x3DED7428, 0x3E81DCB4, 0x3E382F88, 0x3E9B5FA4, 0x3F2EE1B3.
  */
-[[nodiscard]] float motech_rng_unit_f32(MoTechRng *rng);
+[[nodiscard]] float motech_rng_unit_f32(MOTECH_NONNULL(MoTechRng *) rng);
 /**
  * Draws a float in a half open range.
  * @behavior Writes min + unit * (end - min), from min up to, not including, end. A result that
@@ -123,7 +124,7 @@ void motech_rng_seed(MoTechRng *rng, uint64_t seed, uint64_t key);
  * @invariant The generator must not be null. Every result is exact.
  * @vector Fresh: 0xBF4DBBE6, 0xBF44A2F6, 0xBEFC4698, 0xBF23E83C, 0xBEC940B8, 0x3EBB86CC.
  */
-[[nodiscard]] float motech_rng_centered_f32(MoTechRng *rng);
+[[nodiscard]] float motech_rng_centered_f32(MOTECH_NONNULL(MoTechRng *) rng);
 /**
  * Draws a float that favours the middle of a half open range.
  * @behavior Draws a, then b, as motech_rng_range_f32 does, and writes their mean as

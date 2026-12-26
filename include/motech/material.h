@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "motech/render.h"
+#include "motech/safety.h"
 #include "motech/vec3.h"
 
 /**
@@ -84,16 +85,16 @@ typedef struct MoTechSceneTexture {
  * triangle whose coordinates span no area has no tangent frame and keeps its vertex normals.
  */
 typedef struct MoTechMaterial {
-    MoTechVec3 base_color;                /* linear, 0 to 1 */
-    float metallic;                       /* 0 dielectric, 1 metal */
-    float roughness;                      /* 0 mirror, 1 fully rough */
-    MoTechVec3 emissive;                  /* radiance the surface emits, linear, may exceed 1 */
-    float opacity;                        /* 1 opaque, 0 invisible */
-    uint32_t flags;                       /* MoTechSurfaceFlags */
-    const MoTechSceneTexture *texture;    /* nullptr for none */
-    uint32_t alpha_mode;                  /* MoTechSceneAlpha */
-    float alpha_cutoff;                   /* 0 to 1 */
-    const MoTechSceneTexture *normal_map; /* bump mapping, nullptr for none */
+    MoTechVec3 base_color; /* linear, 0 to 1 */
+    float metallic;        /* 0 dielectric, 1 metal */
+    float roughness;       /* 0 mirror, 1 fully rough */
+    MoTechVec3 emissive;   /* radiance the surface emits, linear, may exceed 1 */
+    float opacity;         /* 1 opaque, 0 invisible */
+    uint32_t flags;        /* MoTechSurfaceFlags */
+    MOTECH_NULLABLE(const MoTechSceneTexture *) texture;    /* nullptr for none */
+    uint32_t alpha_mode;                                    /* MoTechSceneAlpha */
+    float alpha_cutoff;                                     /* 0 to 1 */
+    MOTECH_NULLABLE(const MoTechSceneTexture *) normal_map; /* bump mapping, nullptr for none */
 } MoTechMaterial;
 
 /**

@@ -6,6 +6,7 @@
 
 #include "motech/fs.h"
 #include "motech/pack.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -20,10 +21,8 @@
  */
 constexpr uint32_t MOTECH_MOD_NONE = 0u;
 constexpr uint32_t MOTECH_MOD_ASSETS_OVERRIDE = 1u << 0; /* mods may replace files of base */
-constexpr uint32_t MOTECH_MOD_HD_TEXTURES = 1u
-                                            << 1; /* an image override may exceed its design size */
-constexpr uint32_t MOTECH_MOD_HD_FONTS = 1u
-                                         << 2; /* a font grid override may exceed its design size */
+constexpr uint32_t MOTECH_MOD_HD_TEXTURES = 1u << 1;     /* an image may exceed its design size */
+constexpr uint32_t MOTECH_MOD_HD_FONTS = 1u << 2;    /* a font grid may exceed its design size */
 constexpr uint32_t MOTECH_MOD_LIVE_RELOAD = 1u << 3; /* the game reloads assets without a restart */
 constexpr uint32_t MOTECH_MOD_ADDITIVE = 1u << 4; /* mods may add files and entries beside base */
 constexpr uint32_t MOTECH_MOD_OVERRIDE = 1u << 5; /* a marked mod entry may replace an entry */
@@ -131,9 +130,9 @@ typedef struct MoTechAssetExpect {
     MoTechAssetKind kind;
     MoTechAssetFormat format;
     MoTechAssetRule rule;
-    bool fatal_if_missing;           /* a bad base file blocks Continue */
-    bool allow_mod_override;         /* a mod may replace the file */
-    const MoTechDigest *base_sha256; /* optional digest of the clean extraction, nullptr skips */
+    bool fatal_if_missing;                             /* a bad base file blocks Continue */
+    bool allow_mod_override;                           /* a mod may replace the file */
+    MOTECH_NULLABLE(const MoTechDigest *) base_sha256; /* clean extraction, nullptr skips */
 } MoTechAssetExpect;
 
 /**
@@ -147,9 +146,9 @@ typedef struct MoTechEditionCatalog {
     const char *edition_id;
     const char *display_name;
     const char *manifest_path;
-    const MoTechAssetExpect *common;
+    const MoTechAssetExpect *common MOTECH_COUNTED_BY(common_count);
     size_t common_count;
-    const MoTechAssetExpect *extras;
+    const MoTechAssetExpect *extras MOTECH_COUNTED_BY(extras_count);
     size_t extras_count;
 } MoTechEditionCatalog;
 
@@ -161,9 +160,10 @@ typedef struct MoTechEditionCatalog {
  */
 typedef struct MoTechModpackDecl {
     uint32_t capabilities;
-    const char *const *allowed_prefixes; /* such as "images/", empty means every canonical folder */
+    /* Such as "images/". An empty list means every canonical folder. */
+    const char *const *allowed_prefixes MOTECH_COUNTED_BY(allowed_prefix_count);
     size_t allowed_prefix_count;
-    const MoTechEditionCatalog *editions;
+    const MoTechEditionCatalog *editions MOTECH_COUNTED_BY(edition_count);
     size_t edition_count;
     int (*reextract)(void *self, const char *root); /* optional, rebuilds base from the ROM */
 } MoTechModpackDecl;
@@ -232,9 +232,9 @@ typedef enum MoTechBootAction {
  * @invariant Every pointer outlives the gate. A nullptr fs selects the real disk.
  */
 typedef struct MoTechBootConfig {
-    const MoTechFs *fs;
+    MOTECH_NULLABLE(const MoTechFs *) fs;
     const char *root;
-    const char *const *mods;
+    const char *const *mods MOTECH_COUNTED_BY(mod_count);
     size_t mod_count;
     const MoTechModpackDecl *decl;
 } MoTechBootConfig;
@@ -297,7 +297,7 @@ bool motech_boot_gate_issue(const MoTechBootGate *gate, size_t index, MoTechBoot
  * @behavior Returns the edition id, or nullptr while no edition matched.
  * @invariant The string belongs to the declaration.
  */
-const char *motech_boot_gate_edition(const MoTechBootGate *gate);
+MOTECH_NULLABLE(const char *) motech_boot_gate_edition(const MoTechBootGate *gate);
 /**
  * Tests a recovery action.
  * @behavior Returns true when the action is allowed now. Continue is off while a fatal issue stands
@@ -359,7 +359,7 @@ typedef struct MoTechEntry {
  * @invariant A zero count may have no array.
  */
 typedef struct MoTechEntryTable {
-    const MoTechEntry *entries;
+    const MoTechEntry *entries MOTECH_COUNTED_BY(count);
     size_t count;
 } MoTechEntryTable;
 
@@ -381,7 +381,7 @@ typedef struct MoTechMergedEntry {
 typedef struct MoTechMergeInput {
     const MoTechModpackDecl *decl;
     const MoTechEntryTable *base;
-    const MoTechEntryTable *mods;
+    const MoTechEntryTable *mods MOTECH_COUNTED_BY(mod_count);
     size_t mod_count;
 } MoTechMergeInput;
 

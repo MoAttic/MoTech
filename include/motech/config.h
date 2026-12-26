@@ -8,6 +8,7 @@
 #include "motech/cvar.h"
 #include "motech/fs.h"
 #include "motech/input.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -54,8 +55,8 @@ typedef int (*MoTechConfigWriteFn)(void *user, const char *path, const char *tex
  * @behavior Returns a config and registers its commands on the console, or nullptr on failure.
  * @invariant The console and the registry must outlive the config.
  */
-[[nodiscard]] MoTechConfig *motech_config_create(MoTechConsole *console, MoTechCvarRegistry *cvars,
-                                                 const char *dir);
+[[nodiscard]] MOTECH_NULLABLE(MoTechConfig *)
+    motech_config_create(MoTechConsole *console, MoTechCvarRegistry *cvars, const char *dir);
 /**
  * Destroys a config.
  * @behavior Frees the config.
@@ -110,7 +111,8 @@ void motech_config_unbind_all(MoTechConfig *config);
  * @behavior Returns the command bound to the key.
  * @invariant The config is not changed.
  */
-const char *motech_config_binding(const MoTechConfig *config, const char *key);
+MOTECH_NULLABLE(const char *)
+motech_config_binding(const MoTechConfig *config MOTECH_BORROWED, const char *key);
 /**
  * Counts binds.
  * @behavior Returns the number of bound keys.

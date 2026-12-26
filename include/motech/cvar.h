@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -59,7 +60,7 @@ typedef bool (*MoTechCvarValidateFn)(void *user, const char *value);
  * @behavior Returns a registry with no cvar, or nullptr on failure.
  * @invariant The caller destroys the registry exactly once.
  */
-MoTechCvarRegistry *motech_cvar_registry_create(void);
+MOTECH_NULLABLE(MoTechCvarRegistry *) motech_cvar_registry_create(void);
 /**
  * Destroys a registry.
  * @behavior Frees the registry and every cvar it owns.
@@ -80,14 +81,16 @@ bool motech_cvar_name_valid(const char *name);
  * @behavior Creates the cvar with the default as its value, or updates an existing one.
  * @invariant An existing cvar never loses its current value through registration.
  */
-const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *registry, const char *name,
-                                       const char *def, uint32_t flags);
+MOTECH_NULLABLE(const MoTechCvar *)
+motech_cvar_register(MoTechCvarRegistry *registry MOTECH_BORROWED, const char *name,
+                     const char *def, uint32_t flags);
 /**
  * Finds a cvar.
  * @behavior Returns the cvar of the name, ignoring case, or nullptr when it is unknown.
  * @invariant The registry is not changed.
  */
-const MoTechCvar *motech_cvar_find(const MoTechCvarRegistry *registry, const char *name);
+MOTECH_NULLABLE(const MoTechCvar *)
+motech_cvar_find(const MoTechCvarRegistry *registry MOTECH_BORROWED, const char *name);
 
 /**
  * Sets a cvar.

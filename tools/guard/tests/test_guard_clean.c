@@ -172,7 +172,7 @@ static void test_doc_signature(void) {
 
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
-    CHECK(registry.count == 14);
+    CHECK(registry.count == 15);
     CHECK(
         !gd_registry_add(&registry, "clean.function-size", gd_judge_function_size, GD_REACH_CLEAN));
     CHECK(gd_registry_add(&registry, "clean.custom", gd_judge_function_size, GD_REACH_CLEAN));
@@ -220,22 +220,28 @@ static GdFinding make_finding(const char *rule, const char *path) {
     return item;
 }
 
+/* Holds findings to a baseline both ways. */
+static void held(const GdVec *found, const GdVec *allowed, GdVec *out) {
+    gd_baseline_excess(found, allowed, out);
+    gd_baseline_stale(found, allowed, "base.txt", out);
+}
+
 static void test_baseline_only_shrinks(void) {
     GdVec found = gd_vec_make(sizeof(GdFinding));
     *(GdFinding *)gd_vec_push(&found) = make_finding("clean.magic-number", "src/a.c");
     GdVec allowed = gd_vec_make(sizeof(GdBaseEntry));
     GdVec out = gd_vec_make(sizeof(GdFinding));
-    gd_baseline_apply(&found, &allowed, "base.txt", &out);
+    held(&found, &allowed, &out);
     CHECK_EQ((int)out.count, 1);
     GdBaseEntry *entry = gd_vec_push(&allowed);
     gd_copy(entry->rule, sizeof entry->rule, "clean.magic-number");
     gd_copy(entry->path, sizeof entry->path, "src/a.c");
     entry->count = 1;
     out.count = 0;
-    gd_baseline_apply(&found, &allowed, "base.txt", &out);
+    held(&found, &allowed, &out);
     CHECK_EQ((int)out.count, 0);
     entry->count = 2;
-    gd_baseline_apply(&found, &allowed, "base.txt", &out);
+    held(&found, &allowed, &out);
     CHECK_EQ((int)out.count, 1);
     CHECK_EQ(fx_count(&out, "clean.baseline-stale"), 1);
     GdBuf text = {.data = nullptr, .len = 0, .cap = 0};
@@ -301,9 +307,9 @@ static void test_discard_baseline_only_shrinks(void) {
 static const char *const DIRTY = "int w = 1920;\ndouble hz = 60.0;\n// NOLINT\n"
                                  "void f(void) {\n    (void)fclose(g);\n}\n";
 
-/* Runs the dirty source under the base config plus some checks lines. */
+/* Runs the dirty source under the core config plus some checks lines. */
 static GdVec selected(const char *lines) {
-    char cfg[1024] = FX_CFG_BASE;
+    char cfg[1024] = FX_CFG_CORE;
     test_append(cfg, sizeof cfg, lines);
     GdTree tree = gd_tree_make();
     fx_add(&tree, "src/a.c", DIRTY);
@@ -313,8 +319,17 @@ static GdVec selected(const char *lines) {
     return found;
 }
 
-static void test_omitted_checks_run_everything(void) {
+static void test_a_config_names_its_checks(void) {
     GdVec found = selected("");
+    CHECK_EQ((int)found.count, 1);
+    CHECK_EQ(fx_count(&found, "config.invalid"), 1);
+    const GdFinding *item = gd_vec_at(&found, 0);
+    CHECK(strstr(item->message, "checks") != nullptr);
+    gd_vec_free(&found);
+}
+
+static void test_every_named_check_runs(void) {
+    GdVec found = selected(FX_CHECKS);
     CHECK_EQ(fx_count(&found, "magic.resolution"), 1);
     CHECK_EQ(fx_count(&found, "magic.hz"), 1);
     CHECK_EQ(fx_count(&found, "c23.no-warning-suppression"), 1);
@@ -343,7 +358,7 @@ static void test_several_checks_add_up(void) {
 }
 
 static void test_clean_selects_every_clean_rule(void) {
-    GdVec all = selected("");
+    GdVec all = selected(FX_CHECKS);
     GdVec found = selected("checks = clean\n");
     CHECK_EQ((int)found.count, fx_count_prefix(&all, "clean."));
     CHECK_EQ(fx_count_prefix(&found, "clean."), (int)found.count);
@@ -356,11 +371,11 @@ static void test_baseline_follows_the_selection(void) {
     GdTree tree = gd_tree_make();
     fx_add(&tree, "src/a.c", DIRTY);
     fx_add(&tree, "base.txt", "clean.undocumented src/a.c 1\n" DISCARD " src/a.c 1\n");
-    GdVec found = fx_run(FX_CFG_BASE "checks = " DISCARD "\n", &tree);
+    GdVec found = fx_run(FX_CFG_CORE "checks = " DISCARD "\n", &tree);
     CHECK_EQ((int)found.count, 1);
     CHECK_EQ(fx_count(&found, "clean.baseline-stale"), 1);
     gd_vec_free(&found);
-    found = fx_run(FX_CFG_BASE "checks = hygiene\n", &tree);
+    found = fx_run(FX_CFG_CORE "checks = hygiene\n", &tree);
     CHECK_EQ((int)found.count, 0);
     gd_vec_free(&found);
     gd_tree_free(&tree);
@@ -383,10 +398,10 @@ static GdBuf baseline_of(const char *cfg_text) {
 }
 
 static void test_baseline_text_holds_selected_rules(void) {
-    GdBuf text = baseline_of(FX_CFG_BASE "checks = " DISCARD "\n");
+    GdBuf text = baseline_of(FX_CFG_CORE "checks = " DISCARD "\n");
     CHECK_STR(text.data, DISCARD " src/a.c 1\n");
     gd_buf_free(&text);
-    text = baseline_of(FX_CFG_BASE "checks = timing c23\n");
+    text = baseline_of(FX_CFG_CORE "checks = timing c23\n");
     CHECK_EQ((int)text.len, 0);
     gd_buf_free(&text);
 }
@@ -401,7 +416,7 @@ static void test_unknown_checks_fail_the_config(void) {
     CHECK(strstr(item->message, DISCARD) != nullptr);
     gd_vec_free(&found);
     found = selected("checks =\n");
-    CHECK_EQ(fx_count(&found, "config.invalid"), 1);
+    CHECK_EQ(fx_count(&found, "config.invalid"), 2);
     gd_vec_free(&found);
 }
 
@@ -463,7 +478,8 @@ static void test_pointer_punning(void) {
 
 int main(void) {
     test_begin();
-    test_omitted_checks_run_everything();
+    test_a_config_names_its_checks();
+    test_every_named_check_runs();
     test_one_clean_rule_runs_alone();
     test_several_checks_add_up();
     test_clean_selects_every_clean_rule();

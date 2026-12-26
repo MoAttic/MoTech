@@ -12,6 +12,7 @@
 #include "motech/input.h"
 #include "motech/plugin.h"
 #include "motech/rng.h"
+#include "motech/safety.h"
 #include "motech/state.h"
 #include "motech/status.h"
 #include "motech/tick.h"
@@ -129,10 +130,10 @@ typedef struct MoTechEngineConfig {
      * current folder. When set, boot runs config.cfg from it if it exists, and refuses
      * when the file exists and cannot be read.
      */
-    const char *config_dir;
+    MOTECH_NULLABLE(const char *) config_dir;
     /* File system seam for the config files, nullptr selects the real disk. It must outlive the
      * engine. */
-    const MoTechFs *fs;
+    MOTECH_NULLABLE(const MoTechFs *) fs;
     /* Source of the boot seed used while g_rngSeed is 0, nullptr selects the clocks of the system.
      * Called once at creation. It MUST NOT use a pointer value. */
     uint64_t (*entropy)(void *user);
@@ -152,7 +153,8 @@ typedef struct MoTechEngine MoTechEngine;
  * that is neither {0, 0} nor valid.
  * @invariant The engine is not booted and holds no plugin.
  */
-[[nodiscard]] MoTechEngine *motech_engine_create(const MoTechEngineConfig *config);
+[[nodiscard]] MOTECH_NULLABLE(MoTechEngine *)
+    motech_engine_create(const MoTechEngineConfig *config);
 /**
  * Destroys an engine.
  * @behavior Frees the engine and everything it owns.
@@ -165,37 +167,37 @@ void motech_engine_destroy(MoTechEngine *engine);
  * @behavior Returns the services lent to plugins.
  * @invariant The table lives as long as the engine.
  */
-const MoTechHost *motech_engine_host(const MoTechEngine *engine);
+const MoTechHost *motech_engine_host(const MoTechEngine *engine MOTECH_BORROWED);
 /**
  * The plugin registry of the engine.
  * @behavior Returns the registry that holds the plugins.
  * @invariant The registry lives as long as the engine.
  */
-MoTechPluginRegistry *motech_engine_plugins(MoTechEngine *engine);
+MoTechPluginRegistry *motech_engine_plugins(MoTechEngine *engine MOTECH_BORROWED);
 /**
  * The cvar registry of the engine.
  * @behavior Returns the registry that holds the cvars.
  * @invariant The registry lives as long as the engine.
  */
-MoTechCvarRegistry *motech_engine_cvars(MoTechEngine *engine);
+MoTechCvarRegistry *motech_engine_cvars(MoTechEngine *engine MOTECH_BORROWED);
 /**
  * The console of the engine.
  * @behavior Returns the console that runs commands.
  * @invariant The console lives as long as the engine.
  */
-MoTechConsole *motech_engine_console(MoTechEngine *engine);
+MoTechConsole *motech_engine_console(MoTechEngine *engine MOTECH_BORROWED);
 /**
  * The config of the engine. Owns the commands writeconfig, bind, unbind, unbindall and seta.
  * @behavior Returns the config that saves and loads archived cvars and binds.
  * @invariant Boot demands the commands of the config.
  */
-MoTechConfig *motech_engine_config(MoTechEngine *engine);
+MoTechConfig *motech_engine_config(MoTechEngine *engine MOTECH_BORROWED);
 /**
  * The file system seam the engine was created with.
  * @behavior Returns the table used for every disk access of the engine.
  * @invariant The result is never nullptr.
  */
-const MoTechFs *motech_engine_fs(const MoTechEngine *engine);
+MOTECH_NONNULL(const MoTechFs *) motech_engine_fs(const MoTechEngine *engine);
 
 /**
  * Registers a plugin on the engine.
@@ -223,7 +225,8 @@ int motech_engine_register_plugin(MoTechEngine *engine, const MoTechPluginInfo *
  * @behavior Returns the message of the last refusal, or "" when none happened.
  * @invariant The result is never nullptr.
  */
-const char *motech_engine_contract_error(const MoTechEngine *engine);
+MOTECH_NONNULL(const char *)
+motech_engine_contract_error(const MoTechEngine *engine MOTECH_BORROWED);
 /**
  * Shuts the GameMod down.
  * @behavior Runs shutdown of the GameMod once.

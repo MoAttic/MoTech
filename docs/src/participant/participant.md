@@ -43,6 +43,7 @@ Participants, the 32 byte move command and the controllers that fill it. A peer 
 
 - Module: `participant`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [plugin](../core/plugin.md)
 - Used By:

@@ -299,11 +299,14 @@ static void test_vfs(void) {
 
     /* a file bigger than the first read buffer */
     char *big = (char *)malloc(10001);
-    memset(big, ' ', 10000);
-    big[0] = '[';
-    big[9999] = ']';
-    big[10000] = 0;
-    memfs_text(&fs, root, "mods/alpha/data/big.json", big);
+    CHECK(big != nullptr);
+    if (big != nullptr) {
+        memset(big, ' ', 10000);
+        big[0] = '[';
+        big[9999] = ']';
+        big[10000] = 0;
+        memfs_text(&fs, root, "mods/alpha/data/big.json", big);
+    }
     free(big);
     CHECK_EQ(motech_vfs_read(vfs, "data/big.json", &data, &size), MOTECH_OK);
     CHECK_EQ(size, 10000u);

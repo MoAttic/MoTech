@@ -13,6 +13,7 @@ mkdir "$work/src"
 printf 'int f(void) {\n    return 1;\n}\n' > "$work/src/a.c"
 printf 'root = .\nprofile = c23\nboundary_marker = m\nbaseline = base.txt\nclean_dirs = src\n' \
   > "$work/guard.cfg"
+echo 'checks = clean' >> "$work/guard.cfg"
 
 "$guard" --baseline "$work/guard.cfg" > "$work/out"
 [ -s "$work/out" ] || { echo "test_guard_main: the baseline is empty" >&2; exit 1; }

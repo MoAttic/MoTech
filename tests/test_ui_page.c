@@ -1,7 +1,7 @@
 #include "check.h"
 #include "motech/ui.h"
 
-static const int RATES[] = {30, 60, 144, 240, 1000, 2000};
+static const uint32_t RATES[] = {30, 60, 144, 240, 1000, 2000};
 constexpr size_t RATE_COUNT = sizeof RATES / sizeof RATES[0];
 
 static void check_rect(MoTechRect r, double x, double y, double w, double h) {
@@ -11,8 +11,8 @@ static void check_rect(MoTechRect r, double x, double y, double w, double h) {
     CHECK_NEAR(r.h, h, 1e-4);
 }
 
-static void run_page(MoTechUiPage *page, int hz, int steps) {
-    for (int i = 0; i < steps; i++) {
+static void run_page(MoTechUiPage *page, uint32_t hz, uint32_t steps) {
+    for (uint32_t i = 0; i < steps; i++) {
         CHECK_EQ(motech_ui_page_advance(page, 1.0 / hz), MOTECH_OK);
     }
 }
@@ -20,12 +20,12 @@ static void run_page(MoTechUiPage *page, int hz, int steps) {
 /* Half a second in and out ends on the same frame of time at every rate. */
 static void test_rates(void) {
     for (size_t i = 0; i < RATE_COUNT; i++) {
-        int hz = RATES[i];
+        uint32_t hz = RATES[i];
         MoTechUiPage page;
         CHECK_EQ(motech_ui_page_init(&page, 0.5, 0.5), MOTECH_OK);
         CHECK_EQ(page.phase, MOTECH_UI_CLOSED);
         motech_ui_page_open(&page);
-        int quarter = hz / 4;
+        uint32_t quarter = hz / 4;
         run_page(&page, hz, quarter);
         CHECK_EQ(page.phase, MOTECH_UI_ENTER);
         CHECK_NEAR(page.progress, quarter * 2.0 / hz, 1e-9);

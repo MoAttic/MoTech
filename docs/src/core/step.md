@@ -28,6 +28,7 @@ The fixed step clock: frame time goes in, whole ticks of an exact rate come out 
 
 - Module: `contracts`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [plugin](plugin.md)
 - Used By: none

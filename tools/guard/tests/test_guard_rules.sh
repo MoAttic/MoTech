@@ -19,6 +19,7 @@ mkdir "$work/bad" "$work/bad/src" "$work/good" "$work/good/src"
 for tree in bad good; do
   printf '%s\n' 'root = .' 'profile = cpp' 'boundary_marker = m' 'baseline = base.txt' \
     'clean_dirs = src' 'source_dirs = src' 'suppress_dirs = src' 'symbol_prefix = p_' \
+    'checks = c23 clean safety' \
     > "$work/$tree/guard.cfg"
   : > "$work/$tree/base.txt"
 done
@@ -36,7 +37,11 @@ printf '%s\n' \
   '}' \
   'extern void p_elsewhere(void);' \
   'static __inline__ void p_fast(void);' \
-  '#line 7' > "$work/bad/src/a.c"
+  '#line 7' \
+  'static void p_grab(void) {' \
+  '    char *q = malloc(4);' \
+  '    q[0] = 0;' \
+  '}' > "$work/bad/src/a.c"
 printf '%s\n' 'extern "C" int p_more(int value);' > "$work/bad/src/b.cpp"
 
 printf '%s\n' 'add_compile_options(-Wall -Wno-unused) # -w and -fno-strict-aliasing' \
@@ -66,6 +71,7 @@ for want in \
   'src/a.c:8: clean.no-local-extern' \
   'src/a.c:9: c23.no-compiler-ext' \
   'src/a.c:10: c23.no-compiler-ext' \
+  'src/a.c:12: safety.unchecked-allocation' \
   'src/b.cpp:1: clean.no-local-extern'; do
   case $found in
     *"$want"*) ;;

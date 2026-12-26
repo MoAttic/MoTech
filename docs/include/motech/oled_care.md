@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gpu_draw.md) | [Up](../../Home.md) | [Next](sim.md)
+[Prev](gpu_draw.md) | [Up](../../Home.md) | [Next](safety.md)
 
 # oled_care
 

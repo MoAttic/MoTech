@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
 
@@ -78,9 +79,9 @@ typedef struct MoTechNavMesh MoTechNavMesh;
  * @invariant Loading only reads both buffers and keeps no pointer into them.
  */
 typedef struct MoTechNavSource {
-    const void *nav;
+    const void *nav MOTECH_SIZED_BY(nav_size);
     size_t nav_size;
-    const void *collision;
+    const void *collision MOTECH_SIZED_BY(collision_size);
     size_t collision_size;
 } MoTechNavSource;
 
@@ -106,14 +107,16 @@ void motech_nav_destroy(MoTechNavMesh *mesh);
  * @behavior Returns the polygon of an index, or null outside 0 to the count.
  * @invariant The pointer lives as long as the mesh.
  */
-const MoTechNavPoly *motech_nav_poly(const MoTechNavMesh *mesh, int index);
+MOTECH_NULLABLE(const MoTechNavPoly *)
+motech_nav_poly(const MoTechNavMesh *mesh MOTECH_BORROWED, int index);
 
 /**
  * Reads one off mesh link.
  * @behavior Returns the link of an index, or null outside 0 to the count.
  * @invariant The pointer lives as long as the mesh.
  */
-const MoTechNavLink *motech_nav_link(const MoTechNavMesh *mesh, int index);
+MOTECH_NULLABLE(const MoTechNavLink *)
+motech_nav_link(const MoTechNavMesh *mesh MOTECH_BORROWED, int index);
 
 /**
  * How far a snap may move a point.
@@ -173,7 +176,7 @@ typedef struct MoTechNavWaypoint {
  * @invariant The count never passes the capacity.
  */
 typedef struct MoTechNavPath {
-    MoTechNavWaypoint *points;
+    MoTechNavWaypoint *points MOTECH_COUNTED_BY(capacity);
     size_t capacity;
     size_t count;
 } MoTechNavPath;

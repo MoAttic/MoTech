@@ -105,7 +105,7 @@ static void test_label_cap_agree(void) {
             for (int b = 0; b < (int)MOTECH_GLYPH_COUNT; ++b) {
                 const char *label_b = motech_prompt_label(family, (MoTechPromptGlyph)b);
                 const char *cap_b = motech_prompt_cap(family, (MoTechPromptGlyph)b);
-                CHECK((strcmp(label_a, label_b) == 0) == (strcmp(cap_a, cap_b) == 0));
+                CHECK_EQ(test_same_text(label_a, label_b), test_same_text(cap_a, cap_b));
             }
         }
     }
@@ -124,7 +124,7 @@ static void test_glyph_matches_physical(void) {
             bool found = false;
             for (int b = 0; b < MOTECH_PROMPT_GENERIC_BUTTONS; ++b) {
                 const char *phys = motech_prompt_physical(family, b);
-                if (phys && strcmp(phys, cap) == 0) {
+                if (test_same_text(phys, cap)) {
                     found = true;
                     CHECK_STR(motech_prompt_physical_label(family, b), label);
                 }
@@ -162,8 +162,8 @@ static void test_physical_pads(void) {
         for (int a = 0; a < MOTECH_PROMPT_PAD_BUTTONS; ++a) {
             CHECK(motech_prompt_physical((MoTechPromptFamily)f, a) != nullptr);
             for (int b = a + 1; b < MOTECH_PROMPT_PAD_BUTTONS; ++b) {
-                CHECK(strcmp(motech_prompt_physical((MoTechPromptFamily)f, a),
-                             motech_prompt_physical((MoTechPromptFamily)f, b)) != 0);
+                CHECK(!test_same_text(motech_prompt_physical((MoTechPromptFamily)f, a),
+                                      motech_prompt_physical((MoTechPromptFamily)f, b)));
             }
         }
     }

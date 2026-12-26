@@ -31,6 +31,7 @@ Declarative table of popular controllers: resolves a pad to its profile and norm
 
 - Module: `prompt`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [plugin](../core/plugin.md)
   - [prompt](prompt.md)

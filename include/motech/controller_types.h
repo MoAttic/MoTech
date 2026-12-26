@@ -5,6 +5,7 @@
 
 #include "motech/plugin.h"
 #include "motech/prompt.h"
+#include "motech/safety.h"
 #include "motech/seat.h"
 #include "motech/status.h"
 
@@ -104,9 +105,9 @@ typedef struct MoTechControllerId {
  */
 typedef struct MoTechControllerTable {
     MoTechTableHeader table;
-    const MoTechControllerType *types;
+    const MoTechControllerType *types MOTECH_COUNTED_BY(type_count);
     size_t type_count;
-    const MoTechControllerId *ids;
+    const MoTechControllerId *ids MOTECH_COUNTED_BY(id_count);
     size_t id_count;
 } MoTechControllerTable;
 
@@ -115,7 +116,7 @@ typedef struct MoTechControllerTable {
  * @behavior Returns the table motech_controller_resolve reads.
  * @invariant The result is never null and lives for the whole program.
  */
-[[nodiscard]] const MoTechControllerTable *motech_controller_table(void);
+[[nodiscard]] MOTECH_NONNULL(const MoTechControllerTable *) motech_controller_table(void);
 
 /**
  * Finds the identity of a vendor and product.
@@ -124,7 +125,8 @@ typedef struct MoTechControllerTable {
  * @invariant Returns nullptr for a vendor and product the table does not list. A result is static
  * and read only.
  */
-[[nodiscard]] const MoTechControllerId *motech_controller_find(unsigned vendor, unsigned product);
+[[nodiscard]] MOTECH_NULLABLE(const MoTechControllerId *)
+    motech_controller_find(unsigned vendor, unsigned product);
 
 /**
  * Resolves a pad to its profile.

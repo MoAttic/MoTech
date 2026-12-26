@@ -33,6 +33,7 @@ Deterministic random numbers: one generator, its keys and the distribution helpe
 
 - Module: `rng`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
   - [conformance_rng](conformance_rng.md)

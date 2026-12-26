@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](oled_care.md) | [Up](../../Home.md) | [Next](status.md)
+[Prev](safety.md) | [Up](../../Home.md) | [Next](status.md)
 
 # sim
 
@@ -34,6 +34,7 @@ What a title hands to netplay: the simulation callbacks by sync tier, the lag co
 
 - Module: `sim`
 - Uses:
+  - [safety](safety.md)
   - [status](status.md)
   - [plugin](../../src/core/plugin.md)
   - [state](../../src/core/state.md)

@@ -1,7 +1,7 @@
 # Runs motech_guard with a checks key against a tree that breaks the timing, c23 and clean
 # checks. Each case is its own test so every one stays inside the test time budget.
 #
-#   sh test_guard_select.sh <motech_guard> <all|one|several|group|unknown>
+#   sh test_guard_select.sh <motech_guard> <all|one|several|group|unknown|missing>
 
 set -eu
 
@@ -38,6 +38,7 @@ lacks() { ! grep -q -- "$1" "$work/err" || fail "unwanted $1"; }
 
 case $name in
   all)
+    echo 'checks = timing c23 clean' >> "$work/guard.cfg"
     run 1
     has magic.resolution
     has magic.hz
@@ -76,6 +77,10 @@ case $name in
     run 2
     has 'unknown check "bogus"'
     has 'clean.no-void-error-discard'
+    ;;
+  missing)
+    run 2
+    has 'missing required key checks'
     ;;
   *)
     fail "no such case"

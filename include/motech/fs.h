@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -64,7 +65,7 @@ typedef struct MoTechFs {
  * @behavior Returns the table that reads and writes the real file system.
  * @invariant The table is static, never nullptr and never freed.
  */
-[[nodiscard]] const MoTechFs *motech_fs_host(void);
+[[nodiscard]] MOTECH_NONNULL(const MoTechFs *) motech_fs_host(void);
 
 /**
  * Checks that no component of `rel` below `root` is a symbolic link.

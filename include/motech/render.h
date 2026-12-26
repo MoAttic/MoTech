@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/ui.h"
 
@@ -69,7 +70,7 @@ typedef struct MoTechCamera {
 typedef struct MoTechQuad {
     MoTechRect dst;
     MoTechRect src; /* pixels of the image, an empty size selects all of it */
-    const MoTechImage *image;
+    MOTECH_NULLABLE(const MoTechImage *) image;
     MoTechColor color; /* multiplied with the image, or the fill without an image */
 } MoTechQuad;
 
@@ -107,9 +108,9 @@ typedef struct MoTechVertex {
  * @invariant Each triangle takes the color of its first vertex and winding does not matter.
  */
 typedef struct MoTechMesh {
-    const MoTechVertex *vertices;
+    const MoTechVertex *vertices MOTECH_COUNTED_BY(vertex_count);
     uint32_t vertex_count;
-    const uint32_t *indices; /* may be nullptr */
+    const uint32_t *indices MOTECH_COUNTED_BY_OR_NULL(index_count); /* may be nullptr */
     uint32_t index_count;
 } MoTechMesh;
 
@@ -184,7 +185,7 @@ typedef struct MoTechSoftRenderer MoTechSoftRenderer;
  * @behavior Returns a software renderer, or nullptr on failure.
  * @invariant The caller destroys the renderer exactly once.
  */
-[[nodiscard]] MoTechSoftRenderer *motech_soft_renderer_create(void);
+[[nodiscard]] MOTECH_NULLABLE(MoTechSoftRenderer *) motech_soft_renderer_create(void);
 /**
  * Destroys a renderer.
  * @behavior Frees the renderer.
@@ -196,7 +197,8 @@ void motech_soft_renderer_destroy(MoTechSoftRenderer *renderer);
  * @behavior Returns the table that drives the renderer.
  * @invariant The table stays valid until the renderer is destroyed.
  */
-const MoTechRendererApi *motech_soft_renderer_api(const MoTechSoftRenderer *renderer);
+const MoTechRendererApi *
+motech_soft_renderer_api(const MoTechSoftRenderer *renderer MOTECH_BORROWED);
 
 /**
  * 64 bit FNV-1a over RGBA8 bytes, handy to compare frames.

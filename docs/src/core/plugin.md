@@ -40,6 +40,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
 
 - Module: `contracts`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
   - [oled_care](../../include/motech/oled_care.md)

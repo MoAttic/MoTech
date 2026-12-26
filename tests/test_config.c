@@ -5,6 +5,7 @@
 #include "motech/conformance.h"
 #include "motech/engine.h"
 #include "stateless.h"
+#include "test_cvars.h"
 
 static const char SCRATCH[] = "/mem/config";
 
@@ -227,7 +228,7 @@ static void test_seta(void) {
     /* an existing plain cvar keeps its default and gains the flag */
     motech_cvar_register(r.cvars, "s_plain", "10", 0);
     CHECK_EQ(motech_console_exec(r.con, "seta s_plain 20"), MOTECH_OK);
-    cv = motech_cvar_find(r.cvars, "s_plain");
+    cv = test_cvar(r.cvars, "s_plain");
     CHECK_EQ(cv->integer, 20);
     CHECK_STR(cv->reset, "10");
     CHECK(cv->flags & MOTECH_CVAR_ARCHIVE);
@@ -235,7 +236,7 @@ static void test_seta(void) {
     motech_cvar_register(r.cvars, "s_ro", "1", MOTECH_CVAR_READONLY);
     CHECK_EQ(motech_console_exec(r.con, "seta s_ro 2"), MOTECH_OK);
     CHECK(strstr(last(&r), "cannot set") != nullptr);
-    CHECK_EQ(motech_cvar_find(r.cvars, "s_ro")->integer, 1);
+    CHECK_EQ(test_cvar(r.cvars, "s_ro")->integer, 1);
     CHECK_EQ(motech_console_exec(r.con, "seta onlyname"), MOTECH_OK);
     CHECK_STR(last(&r), "usage: seta <name> <value>");
     rig_close(&r);
@@ -287,10 +288,10 @@ static void test_render_and_roundtrip(const char *scratch) {
     motech_cvar_register(b.cvars, "s_x", "1", 0);
     CHECK_EQ(motech_console_exec(b.con, "bind q stale"), MOTECH_OK);
     CHECK_EQ(motech_config_load_text(b.cfg, saved), MOTECH_OK);
-    CHECK_NEAR(motech_cvar_find(b.cvars, "s_x")->value, 1.5, 1e-6);
-    CHECK(motech_cvar_find(b.cvars, "s_x")->flags & MOTECH_CVAR_ARCHIVE);
-    CHECK_STR(motech_cvar_find(b.cvars, "s_odd")->string, "x;y // z");
-    CHECK_STR(motech_cvar_find(b.cvars, "s_empty")->string, "");
+    CHECK_NEAR(test_cvar(b.cvars, "s_x")->value, 1.5, 1e-6);
+    CHECK(test_cvar(b.cvars, "s_x")->flags & MOTECH_CVAR_ARCHIVE);
+    CHECK_STR(test_cvar(b.cvars, "s_odd")->string, "x;y // z");
+    CHECK_STR(test_cvar(b.cvars, "s_empty")->string, "");
     CHECK(motech_cvar_find(b.cvars, "s_ro") == nullptr);
     CHECK(motech_cvar_find(b.cvars, "s_plain") == nullptr);
     CHECK(motech_config_binding(b.cfg, "q") == nullptr); /* unbindall ran first */
@@ -422,17 +423,17 @@ static void test_input(void) {
     MoTechInputEvent f1_up = f1;
     f1_up.value = 0;
     CHECK(motech_config_handle_input(r.cfg, &f1));
-    CHECK_EQ(motech_cvar_find(r.cvars, "hit_f1")->integer, 1);
+    CHECK_EQ(test_cvar(r.cvars, "hit_f1")->integer, 1);
     CHECK_EQ(motech_cvar_set(r.cvars, "hit_f1", "0"), MOTECH_OK);
     CHECK(motech_config_handle_input(r.cfg, &f1_up)); /* consumed, but it runs nothing */
-    CHECK_EQ(motech_cvar_find(r.cvars, "hit_f1")->integer, 0);
+    CHECK_EQ(test_cvar(r.cvars, "hit_f1")->integer, 0);
 
     MoTechInputEvent m1 = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_MOUSE, 1, 1, 0, 0};
     MoTechInputEvent p2 = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_GAMEPAD, 2, 1, 0, 0};
     CHECK(motech_config_handle_input(r.cfg, &m1));
     CHECK(motech_config_handle_input(r.cfg, &p2));
-    CHECK_EQ(motech_cvar_find(r.cvars, "hit_m")->integer, 1);
-    CHECK_EQ(motech_cvar_find(r.cvars, "hit_p")->integer, 1);
+    CHECK_EQ(test_cvar(r.cvars, "hit_m")->integer, 1);
+    CHECK_EQ(test_cvar(r.cvars, "hit_p")->integer, 1);
 
     /* same code on another device is a different key, motion and axes are never bound */
     MoTechInputEvent pad_f1 = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_GAMEPAD, 0x121, 1, 0, 0};
@@ -592,7 +593,7 @@ static void test_engine(const char *scratch) {
     /* exec finds a file under the config folder when the pack has none */
     memfs_text(&fs, scratch, "extra.cfg", "seta g_extra \"3\"\n");
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "exec extra.cfg"), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_extra")->integer, 3);
+    CHECK_EQ(test_cvar(motech_engine_cvars(e), "g_extra")->integer, 3);
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "exec ../escape.cfg"), MOTECH_OK);
     CHECK(strstr(motech_console_log_line(motech_engine_console(e),
                                          motech_console_log_count(motech_engine_console(e)) - 1),
@@ -606,7 +607,7 @@ static void test_engine(const char *scratch) {
     e = motech_engine_create(&ec);
     CHECK_EQ(motech_engine_register_plugin(e, &info), MOTECH_OK);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_saved")->integer, 8);
+    CHECK_EQ(test_cvar(motech_engine_cvars(e), "g_saved")->integer, 8);
     CHECK_STR(motech_config_binding(motech_engine_config(e), "f3"), "echo three");
     CHECK_STR(motech_config_binding(motech_engine_config(e), "f2"), "echo saved");
 
@@ -730,7 +731,7 @@ static void test_hostile_edges(void) {
 
     motech_cvar_register(r.cvars, "s_ro", "1", MOTECH_CVAR_READONLY);
     CHECK_EQ(motech_console_exec(r.con, "seta s_ro 2"), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(r.cvars, "s_ro")->flags, (uint32_t)MOTECH_CVAR_READONLY);
+    CHECK_EQ(test_cvar(r.cvars, "s_ro")->flags, (uint32_t)MOTECH_CVAR_READONLY);
 
     static char big[(1u << 20) + 1];
     memset(big, 'v', sizeof(big) - 1);

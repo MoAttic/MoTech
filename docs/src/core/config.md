@@ -40,6 +40,7 @@ Quake 3 style config persistence: archived cvars and key binds as a console scri
 
 - Module: `core`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [console](console.md)
   - [cvar](cvar.md)

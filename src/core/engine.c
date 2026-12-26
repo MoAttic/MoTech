@@ -281,10 +281,9 @@ int motech_engine_reload(MoTechEngine *e) {
 }
 
 uint64_t motech_engine_rng_seed(const MoTechEngine *e) {
-    const MoTechCvar *cvar = motech_cvar_find(e->cvars, MOTECH_CVAR_G_RNGSEED);
     uint64_t seed = 0;
     /* The validator admits parseable seeds only, so this parse cannot fail. */
-    (void)motech_rng_parse_seed(cvar->string, &seed);
+    (void)motech_rng_parse_seed(e->seed_cvar->string, &seed);
     return seed != 0 ? seed : e->boot_seed;
 }
 
@@ -348,8 +347,9 @@ static void cmd_rng_reset(MoTechConsole *con, void *user, int argc, const char *
 
 /** Registers the seed cvar and the reset command of the deterministic RNG contract. */
 static bool register_rng_seed(MoTechEngine *e) {
-    return motech_cvar_register(e->cvars, MOTECH_CVAR_G_RNGSEED, RNG_SEED_DEFAULT,
-                                MOTECH_CVAR_ARCHIVE | MOTECH_CVAR_SIMULATION) != nullptr &&
+    e->seed_cvar = motech_cvar_register(e->cvars, MOTECH_CVAR_G_RNGSEED, RNG_SEED_DEFAULT,
+                                        MOTECH_CVAR_ARCHIVE | MOTECH_CVAR_SIMULATION);
+    return e->seed_cvar != nullptr &&
            motech_cvar_register(e->cvars, MOTECH_CVAR_ENGINE_BOOT_SEED, RNG_SEED_DEFAULT,
                                 MOTECH_CVAR_READONLY) != nullptr &&
            motech_cvar_set_validator(e->cvars, MOTECH_CVAR_G_RNGSEED, seed_validate, nullptr) ==
@@ -511,7 +511,8 @@ MoTechConfig *motech_engine_config(MoTechEngine *e) {
 }
 
 const MoTechFs *motech_engine_fs(const MoTechEngine *e) {
-    return e->cfg.fs;
+    /* motech_engine_create replaced a null table with the real disk. */
+    return (MOTECH_NONNULL(const MoTechFs *))e->cfg.fs;
 }
 
 int motech_engine_register_plugin(MoTechEngine *e, const MoTechPluginInfo *info) {

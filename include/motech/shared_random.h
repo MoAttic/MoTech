@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/rng.h"
+#include "motech/safety.h"
 #include "motech/state.h"
 #include "motech/status.h"
 
@@ -58,13 +59,13 @@ static_assert(sizeof(MoTechSharedRandom) == MOTECH_SHARED_RANDOM_BYTES,
  * @vector Seed 0x1234567890ABCDEF: authority state 0x32D9C517B5A9655F.
  * @vector Seed 0: authority state 0x96F03E7870018728, first draw 0x1F7C9AC0.
  */
-void motech_shared_random_start(MoTechSharedRandom *shared, uint64_t seed);
+void motech_shared_random_start(MOTECH_NONNULL(MoTechSharedRandom *) shared, uint64_t seed);
 /**
  * Moves to the next step. The simulation calls it once, at the top of each fixed tick.
  * @behavior Adds 1 to the step.
  * @invariant The record must not be null. The seed and the authority stream do not change.
  */
-void motech_shared_random_advance(MoTechSharedRandom *shared);
+void motech_shared_random_advance(MOTECH_NONNULL(MoTechSharedRandom *) shared);
 /**
  * Returns a generator for one key. World code passes the current step of the record. Predicted
  * participant code passes the sequence number of its input command.
@@ -83,8 +84,9 @@ void motech_shared_random_advance(MoTechSharedRandom *shared);
  * @vector Same seed, step 0xFFFFFFFFFFFFFFFF, entity and tag 0xFFFFFFFF: state 0x30F620ABAAF15E6C,
  * draws 0x96B1B63C, 0x2B5111EA, 0x984CC1FF.
  */
-[[nodiscard]] MoTechRng motech_shared_random_keyed(const MoTechSharedRandom *shared, uint64_t step,
-                                                   uint32_t entity, uint32_t tag);
+[[nodiscard]] MoTechRng motech_shared_random_keyed(MOTECH_NONNULL(const MoTechSharedRandom *)
+                                                       shared,
+                                                   uint64_t step, uint32_t entity, uint32_t tag);
 /**
  * Returns the stream for code that only the host runs.
  * @behavior Returns a pointer to the authority stream inside the record, so every draw from it
@@ -93,7 +95,8 @@ void motech_shared_random_advance(MoTechSharedRandom *shared);
  * @vector Seed 0x1234567890ABCDEF: draws 0x55586913, 0x6589C036, then state 0x6F48B88AB43E5D89,
  * then draw 0xE6FDACF5.
  */
-[[nodiscard]] MoTechRng *motech_shared_random_authority(MoTechSharedRandom *shared);
+[[nodiscard]] MoTechRng *motech_shared_random_authority(MOTECH_NONNULL(MoTechSharedRandom *)
+                                                            shared MOTECH_BORROWED);
 /**
  * Writes the canonical byte form for a save, a packet or a state hash.
  * @behavior Writes MOTECH_SHARED_RANDOM_BYTES bytes: the seed, the step and the authority state,

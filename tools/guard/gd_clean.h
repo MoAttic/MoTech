@@ -31,6 +31,12 @@ typedef struct GdRule {
     GdReach reach;
 } GdRule;
 
+/** Start of the baseline rules that hold findings of clang-tidy. */
+#define GD_TIDY_FAMILY "tidy."
+
+/** The two owners of debt that share one baseline file: the guard and clang-tidy. */
+typedef enum GdDebt { GD_DEBT_GUARD, GD_DEBT_TIDY } GdDebt;
+
 /** One shrink only baseline line: a rule, a file and the debt that is allowed. */
 typedef struct GdBaseEntry {
     char rule[GD_RULE_CAP];
@@ -89,6 +95,9 @@ void gd_judge_bare_long(const GdCleanFile *file, GdVec *out);
 /** Judges pointer casts of an address and the CMake switch that hides them. */
 void gd_judge_pointer_punning(const GdCleanFile *file, GdVec *out);
 
+/** Judges memory that is used before its pointer was tested for null. */
+void gd_judge_unchecked_allocation(const GdCleanFile *file, GdVec *out);
+
 /** Collects the names of functions whose prototype in a header carries a docblock. */
 void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names);
 
@@ -98,8 +107,14 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
 /** Reads the baseline file of the config into entries, reporting a malformed line. */
 bool gd_baseline_load(const GdTree *tree, const GdConfig *cfg, GdVec *entries, GdVec *out);
 
-/** Keeps the findings that exceed the baseline and reports stale baseline lines. */
-void gd_baseline_apply(const GdVec *found, const GdVec *allowed, const char *where, GdVec *out);
+/** Drops every baseline entry that belongs to the other owner. */
+void gd_baseline_keep(GdVec *entries, GdDebt owner);
+
+/** Reports the findings of every rule and file whose count exceeds the baseline. */
+void gd_baseline_excess(const GdVec *found, const GdVec *allowed, GdVec *out);
+
+/** Reports every baseline entry that allows more than was found. */
+void gd_baseline_stale(const GdVec *found, const GdVec *allowed, const char *where, GdVec *out);
 
 /** Renders the baseline text that would allow exactly the given findings. */
 void gd_baseline_render(const GdVec *found, GdBuf *out);

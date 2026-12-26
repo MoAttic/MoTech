@@ -42,10 +42,7 @@ target_include_directories(motech_profiler PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/i
 target_link_libraries(motech_profiler PUBLIC motech_contracts PRIVATE Threads::Threads)
 target_compile_definitions(motech_profiler PRIVATE _GNU_SOURCE
                            MOTECH_PROFILER_XRAY=$<BOOL:${MOTECH_PROFILER_XRAY}>)
-target_compile_options(motech_profiler PRIVATE
-  -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow -Wvla
-  -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wwrite-strings -Wundef
-  -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough)
+motech_lint_profile(TARGET motech_profiler TIER 0)
 # The wrappers call the allocator that they stand in for, so the compiler must not know its names.
 set_source_files_properties(src/heap.c PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
@@ -71,8 +68,8 @@ if(MOTECH_PROFILER_BUILD_TESTS)
   target_compile_definitions(test_motech_profiler PRIVATE _GNU_SOURCE
                              MOTECH_PROFILER_XRAY=$<BOOL:${MOTECH_PROFILER_XRAY}>)
   # The test counts allocations, so the compiler must not remove one.
-  target_compile_options(test_motech_profiler PRIVATE -Wall -Wextra -Wpedantic -Werror
-                                                      -Wconversion -Wshadow -fno-builtin)
+  motech_lint_profile(TARGET test_motech_profiler TIER 0)
+  target_compile_options(test_motech_profiler PRIVATE -fno-builtin)
   set(map_argument)
   if(MOTECH_PROFILER_XRAY)
     find_program(MOTECH_LLVM_XRAY NAMES llvm-xray-23 llvm-xray REQUIRED)

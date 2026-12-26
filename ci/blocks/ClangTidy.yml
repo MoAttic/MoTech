@@ -1,4 +1,4 @@
-# ClangTidy: clang-tidy-23 on forky over every C file with warnings as errors. A *_win32.c file needs the headers of Windows.
+# ClangTidy: the full tier of clang-tidy-23 on forky, analyzer included, over every C file and held to the baseline.
 # requires: base clang-tidy
   clang-tidy:
     name: clang-tidy bugprone analyzer cert portability
@@ -18,10 +18,5 @@
         env:
           CC: clang-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: clang-tidy with warnings as errors
-        run: |
-          set -eu
-          files=$(mktemp)
-          find src tests tools -name '*.c' ! -name '*_win32.c' > "$files"
-          test -s "$files"
-          sort "$files" | xargs clang-tidy-23 -p build --quiet
+      - name: Every check and the analyzer over every file
+        run: cmake --build build --target motech_tidy_full

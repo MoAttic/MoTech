@@ -29,6 +29,7 @@ The surface of a scene mesh: a metallic roughness material with an optional text
 
 - Module: `render`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [vec3](../../include/motech/vec3.md)
   - [render](render.md)
 - Used By:

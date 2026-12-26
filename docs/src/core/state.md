@@ -35,6 +35,7 @@ The tick state: named parts behind one save, one restore and one hash. The engin
 
 - Module: `contracts`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
   - [sim](../../include/motech/sim.md)

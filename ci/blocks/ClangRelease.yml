@@ -1,0 +1,28 @@
+# ClangRelease: clang-23 on forky builds as for a player, with the bounds traps on, and runs every test.
+# requires: base clang-release
+  clang-release:
+    name: Clang 23 C23 player build with bounds traps
+    runs-on: ubuntu-latest
+    container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23
+      - name: Configure ISO C23 as a player build
+        env:
+          CC: clang-23
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build with hardened warnings and -Werror
+        run: cmake --build build
+      - name: Unit tests, the trap and safety proofs, guardrails and E2E conformance
+        run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
+      - name: Every unit test finishes in 100 ms
+        run: |
+          grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
+          ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="\(motech_guard\|determinism_proof\|safety_proof\|safety_trap_proof\|guard_tidy_proof_[a-z]*\)"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'

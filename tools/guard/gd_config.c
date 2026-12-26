@@ -55,7 +55,8 @@ static const GdKeyInfo GD_KEYS[] = {
     {"doc_pair", GD_KEY_DOC_PAIR, GD_MODE_RECORD, false},
     {"plugin_dir", GD_KEY_PLUGIN_DIR, GD_MODE_ONE, false},
     {"colocated_dirs", GD_KEY_COLOCATED_DIRS, GD_MODE_WORDS, false},
-    {"checks", GD_KEY_CHECKS, GD_MODE_WORDS, false},
+    {"checks", GD_KEY_CHECKS, GD_MODE_WORDS, true},
+    {"attribute_allow", GD_KEY_ATTRIBUTE_ALLOW, GD_MODE_WORDS, false},
 };
 
 /** Number of rows in the key table. */
@@ -174,9 +175,10 @@ static bool gd_check_needs(const GdConfig *cfg, GdVec *out) {
 
 /** Keys whose values are matched against tree paths as they are written. */
 static const GdKey GD_PATH_KEYS[] = {
-    GD_KEY_HEADER_DIRS,  GD_KEY_SOURCE_DIRS,    GD_KEY_SUPPRESS_DIRS, GD_KEY_CLEAN_DIRS,
-    GD_KEY_HYGIENE_DIRS, GD_KEY_COLOCATED_DIRS, GD_KEY_DOCS_DIR,      GD_KEY_INCLUDE_ROOT,
-    GD_KEY_PLUGIN_DIR,   GD_KEY_ENV_ALLOW,      GD_KEY_HYGIENE_FILES, GD_KEY_CMAKE_FILE,
+    GD_KEY_HEADER_DIRS,     GD_KEY_SOURCE_DIRS,    GD_KEY_SUPPRESS_DIRS, GD_KEY_CLEAN_DIRS,
+    GD_KEY_HYGIENE_DIRS,    GD_KEY_COLOCATED_DIRS, GD_KEY_DOCS_DIR,      GD_KEY_INCLUDE_ROOT,
+    GD_KEY_PLUGIN_DIR,      GD_KEY_ENV_ALLOW,      GD_KEY_HYGIENE_FILES, GD_KEY_CMAKE_FILE,
+    GD_KEY_ATTRIBUTE_ALLOW,
 };
 
 /** True when a value is written the way tree paths are, so it can match one. */

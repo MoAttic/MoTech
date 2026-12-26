@@ -13,6 +13,9 @@ enum { GD_MAX_HEADER_LINES = 400, GD_MAX_SOURCE_LINES = 1050 };
 /** Compiler extension words that are banned in strict ISO C23. */
 static const char *const GD_EXTENSION_WORDS[] = {"__attribute__", "__extension__", "__inline__"};
 
+/** Row of the one extension word that the attribute_allow files of the config may use. */
+enum { GD_ATTRIBUTE_ROW = 0 };
+
 /** Words that mark unfinished work. */
 static const char *const GD_PLACEHOLDERS[] = {"TODO", "FIXME", "XXX", "HACK"};
 
@@ -76,6 +79,7 @@ typedef struct GdUnit {
     bool is_source;
     bool os_free;
     bool fprintf_ok;
+    bool attribute_ok;
     bool cpp;
 } GdUnit;
 
@@ -142,7 +146,8 @@ static void gd_unit_bans(const GdUnit *unit, GdSpan code, int line, GdVec *out) 
         gd_report(out, banned, "Unsafe legacy C function \"%s()\" is banned", hit);
     }
     for (size_t i = 0; i < sizeof GD_EXTENSION_WORDS / sizeof GD_EXTENSION_WORDS[0]; i++) {
-        if (gd_find_word(code, GD_EXTENSION_WORDS[i]) < code.len) {
+        bool allowed = i == GD_ATTRIBUTE_ROW && unit->attribute_ok;
+        if (!allowed && gd_find_word(code, GD_EXTENSION_WORDS[i]) < code.len) {
             gd_report(out, extension, "Compiler extension \"%s\" is banned in strict ISO C23",
                       GD_EXTENSION_WORDS[i]);
         }
@@ -518,6 +523,7 @@ static GdUnit gd_unit_of(const GdFile *file, const GdConfig *cfg) {
                      gd_is_source_ext(file->path, cpp);
     unit.os_free = gd_list_has(gd_cfg_list(cfg, GD_KEY_OS_ALLOW), file->path);
     unit.fprintf_ok = gd_list_has(gd_cfg_list(cfg, GD_KEY_STDIO_ALLOW), file->path);
+    unit.attribute_ok = gd_list_has(gd_cfg_list(cfg, GD_KEY_ATTRIBUTE_ALLOW), file->path);
     return unit;
 }
 

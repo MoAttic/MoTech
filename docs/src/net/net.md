@@ -48,6 +48,7 @@ Layer 1 of netplay: the Network plugin contract. It moves bytes between addresse
 
 - Module: `net`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [plugin](../core/plugin.md)
 - Used By:

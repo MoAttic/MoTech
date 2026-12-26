@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "motech/cvar.h"
+#include "test_cvars.h"
 
 static void count_visit(void *user, const MoTechCvar *cv) {
     (void)cv;
@@ -102,7 +103,7 @@ static void test_observers(void) {
     int before = all.calls;
     CHECK_EQ(motech_cvar_set(reg, "r_mode", "3"), MOTECH_OK);
     CHECK_EQ(all.calls, before + 2);
-    CHECK_STR(motech_cvar_find(reg, "r_other")->string, "chained");
+    CHECK_STR(test_cvar(reg, "r_other")->string, "chained");
 
     /* removal inside a callback is safe and takes effect at once */
     all.unobserve = nullptr;
@@ -429,14 +430,14 @@ int main(void) {
 
     /* numbers */
     motech_cvar_register(reg, "ratio", "0.25", 0);
-    CHECK_NEAR(motech_cvar_find(reg, "ratio")->value, 0.25, 1e-6);
-    CHECK_EQ(motech_cvar_find(reg, "ratio")->integer, 0);
+    CHECK_NEAR(test_cvar(reg, "ratio")->value, 0.25, 1e-6);
+    CHECK_EQ(test_cvar(reg, "ratio")->integer, 0);
     motech_cvar_register(reg, "text", "hello", 0);
-    CHECK_EQ(motech_cvar_find(reg, "text")->integer, 0);
+    CHECK_EQ(test_cvar(reg, "text")->integer, 0);
     motech_cvar_register(reg, "neg", "-7", 0);
-    CHECK_EQ(motech_cvar_find(reg, "neg")->integer, -7);
+    CHECK_EQ(test_cvar(reg, "neg")->integer, -7);
     motech_cvar_register(reg, "huge", "99999999999999", 0);
-    CHECK_EQ(motech_cvar_find(reg, "huge")->integer, INT32_MAX);
+    CHECK_EQ(test_cvar(reg, "huge")->integer, INT32_MAX);
 
     /* set keeps the pointer stable and tracks modification */
     CHECK_EQ(motech_cvar_set(reg, "alpha", "20"), MOTECH_OK);

@@ -2,6 +2,7 @@
 #define MOTECH_OZZ_H
 
 #include "motech/animation.h"
+#include "motech/safety.h"
 
 /**
  * @module The default Animation plugin, built on ozz-animation. It samples, blends and builds model
@@ -32,6 +33,6 @@ void motech_ozz_destroy(MoTechOzz *plugin);
  * @behavior Returns the table to register under MOTECH_PLUGIN_ANIMATION.
  * @invariant The table lives as long as the plugin.
  */
-[[nodiscard]] const MoTechAnimationApi *motech_ozz_api(const MoTechOzz *plugin);
+[[nodiscard]] const MoTechAnimationApi *motech_ozz_api(const MoTechOzz *plugin MOTECH_BORROWED);
 
 #endif

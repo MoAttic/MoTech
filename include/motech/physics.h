@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/plugin.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
 
@@ -148,9 +149,9 @@ typedef struct MoTechOverlap {
  * @invariant Counter clockwise triangles face outward. The plugin copies the arrays.
  */
 typedef struct MoTechLevelMesh {
-    const MoTechVec3 *vertices;
+    const MoTechVec3 *vertices MOTECH_COUNTED_BY(vertex_count);
     const uint32_t *indices;
-    const uint16_t *surfaces;
+    const uint16_t *surfaces MOTECH_COUNTED_BY(triangle_count);
     uint32_t vertex_count;
     uint32_t triangle_count;
 } MoTechLevelMesh;
@@ -190,7 +191,7 @@ typedef struct MoTechRagdollJoint {
  * collide with each other.
  */
 typedef struct MoTechRagdollDesc {
-    const MoTechRagdollJoint *joints;
+    const MoTechRagdollJoint *joints MOTECH_COUNTED_BY(joint_count);
     size_t joint_count;
 } MoTechRagdollDesc;
 
@@ -202,8 +203,8 @@ typedef struct MoTechRagdollDesc {
  * drive stays until the next call and is part of the saved state.
  */
 typedef struct MoTechRagdollDrive {
-    const MoTechQuat *targets;
-    const float *strengths;
+    const MoTechQuat *targets MOTECH_COUNTED_BY(joint_count);
+    const float *strengths MOTECH_COUNTED_BY(joint_count);
     size_t joint_count;
     float hertz;
     float damping_ratio;
@@ -357,8 +358,8 @@ typedef struct MoTechPhysicsApi {
  * @invariant Both arrays hold one entry for each joint.
  */
 typedef struct MoTechRagdollEntry {
-    const MoTechPose *previous;
-    const MoTechPose *current;
+    const MoTechPose *previous MOTECH_COUNTED_BY(joint_count);
+    const MoTechPose *current MOTECH_COUNTED_BY(joint_count);
     size_t joint_count;
     MoTechTickRate tick_rate;
     float max_spin;

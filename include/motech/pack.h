@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/fs.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -66,7 +67,7 @@ bool motech_pack_path_valid(const char *path);
  * @behavior Returns the first folder name that holds files of the kind, such as images for a png.
  * @invariant The result is a read only string, or nullptr for MOTECH_ASSET_UNKNOWN.
  */
-const char *motech_pack_asset_dir(MoTechAssetKind kind);
+MOTECH_NULLABLE(const char *) motech_pack_asset_dir(MoTechAssetKind kind);
 /**
  * Checks a folder prefix.
  * @behavior Returns true for a canonical pack folder followed by one slash, such as "images/".
@@ -141,7 +142,7 @@ typedef struct MoTechVfs MoTechVfs;
  * @behavior Returns a vfs with no layer, or nullptr on failure.
  * @invariant It reads the real disk until a file system seam is set.
  */
-[[nodiscard]] MoTechVfs *motech_vfs_create(void);
+[[nodiscard]] MOTECH_NULLABLE(MoTechVfs *) motech_vfs_create(void);
 /**
  * Destroys a vfs.
  * @behavior Frees the vfs and its layer list.
@@ -214,7 +215,7 @@ size_t motech_vfs_layer_count(const MoTechVfs *vfs);
  * @behavior Returns the name of the layer at the index.
  * @invariant The layer index is below the layer count.
  */
-const char *motech_vfs_layer_name(const MoTechVfs *vfs, size_t layer);
+const char *motech_vfs_layer_name(const MoTechVfs *vfs MOTECH_BORROWED, size_t layer);
 
 /**
  * Finds the winning layer for `path` and writes its full file path when `out` is set.

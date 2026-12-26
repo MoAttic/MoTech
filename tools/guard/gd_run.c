@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "gd_checks.h"
 #include "gd_clean.h"
 
@@ -19,23 +21,33 @@ static const size_t GD_CHECK_ROWS = sizeof GD_CHECKS / sizeof GD_CHECKS[0];
 /** Name of the timing check, which also counts the files it scans. */
 static const char *const GD_TIMING = "timing";
 
-/** Name that selects every built in clean rule. */
-static const char *const GD_CLEAN = "clean";
+/** The rule families. The name of one selects every rule whose id starts with it. */
+static const char *const GD_FAMILIES[] = {"clean", "safety"};
 
-/** True when the config runs this name. A config without the checks key runs every name. */
+/** True when the config runs this name. */
 static bool gd_selected(const GdConfig *cfg, const char *name) {
-    const GdVec *checks = gd_cfg_list(cfg, GD_KEY_CHECKS);
-    return checks->count == 0 || gd_list_has(checks, name);
+    return gd_list_has(gd_cfg_list(cfg, GD_KEY_CHECKS), name);
 }
 
-/** Makes the registry of the clean rules the config runs. */
+/** True when the config runs a rule, by its own id or by its family. */
+static bool gd_rule_selected(const GdConfig *cfg, const char *id) {
+    for (size_t i = 0; i < sizeof GD_FAMILIES / sizeof GD_FAMILIES[0]; i++) {
+        size_t len = strlen(GD_FAMILIES[i]);
+        if (strncmp(id, GD_FAMILIES[i], len) == 0 && id[len] == '.' &&
+            gd_selected(cfg, GD_FAMILIES[i])) {
+            return true;
+        }
+    }
+    return gd_selected(cfg, id);
+}
+
+/** Makes the registry of the clean and safety rules the config runs. */
 static GdVec gd_selected_rules(const GdConfig *cfg) {
     GdVec all = gd_registry_default();
     GdVec chosen = gd_registry_make();
-    bool group = gd_selected(cfg, GD_CLEAN);
     for (size_t i = 0; i < all.count; i++) {
         const GdRule *rule = gd_vec_at(&all, i);
-        if (group || gd_selected(cfg, rule->id)) {
+        if (gd_rule_selected(cfg, rule->id)) {
             (void)gd_registry_add(&chosen, rule->id, rule->judge, rule->reach);
         }
     }
@@ -49,7 +61,9 @@ GdVec gd_check_names(void) {
         gd_list_add(&names, GD_CHECKS[i].name);
     }
     gd_list_add(&names, GD_TIMING);
-    gd_list_add(&names, GD_CLEAN);
+    for (size_t i = 0; i < sizeof GD_FAMILIES / sizeof GD_FAMILIES[0]; i++) {
+        gd_list_add(&names, GD_FAMILIES[i]);
+    }
     GdVec registry = gd_registry_default();
     for (size_t i = 0; i < registry.count; i++) {
         const GdRule *rule = gd_vec_at(&registry, i);
@@ -65,7 +79,9 @@ static void gd_check_clean(const GdCtx *ctx, const GdVec *registry, GdVec *out, 
     stats->functions_judged = gd_run_clean(ctx->tree, ctx->cfg, registry, &found);
     GdVec allowed = gd_vec_make(sizeof(GdBaseEntry));
     if (gd_baseline_load(ctx->tree, ctx->cfg, &allowed, out)) {
-        gd_baseline_apply(&found, &allowed, gd_cfg_one(ctx->cfg, GD_KEY_BASELINE), out);
+        gd_baseline_keep(&allowed, GD_DEBT_GUARD);
+        gd_baseline_excess(&found, &allowed, out);
+        gd_baseline_stale(&found, &allowed, gd_cfg_one(ctx->cfg, GD_KEY_BASELINE), out);
     }
     gd_vec_free(&allowed);
     gd_vec_free(&found);

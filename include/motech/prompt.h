@@ -1,6 +1,7 @@
 #ifndef MOTECH_PROMPT_H
 #define MOTECH_PROMPT_H
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -84,21 +85,22 @@ int motech_prompt_detect(int pad_type, unsigned vendor, unsigned product, bool e
  * @behavior Returns a static lower case name such as "xbox" or "classic".
  * @invariant Returns nullptr for a family out of range.
  */
-const char *motech_prompt_family_name(MoTechPromptFamily family);
+MOTECH_NULLABLE(const char *) motech_prompt_family_name(MoTechPromptFamily family);
 /**
  * Semantic label of a glyph.
  * @behavior Returns the text a menu shows for the glyph in the family, such as `CROSS` or `BTN 1`.
  * @invariant Reads the same table as motech_prompt_cap, so a label and a cap name one cap.
  * Returns nullptr for a family or glyph out of range.
  */
-const char *motech_prompt_label(MoTechPromptFamily family, MoTechPromptGlyph glyph);
+MOTECH_NULLABLE(const char *)
+motech_prompt_label(MoTechPromptFamily family, MoTechPromptGlyph glyph);
 /**
  * Cap name of a glyph.
  * @behavior Returns the name of the cap drawn for the glyph in the family, such as "xbox.a".
  * @invariant Reads the same table as motech_prompt_label. Returns nullptr for a family or glyph
  * out of range.
  */
-const char *motech_prompt_cap(MoTechPromptFamily family, MoTechPromptGlyph glyph);
+MOTECH_NULLABLE(const char *) motech_prompt_cap(MoTechPromptFamily family, MoTechPromptGlyph glyph);
 /**
  * Cap name of a physical button.
  * @behavior Returns the cap of the button index in the family. A console family uses the
@@ -107,13 +109,13 @@ const char *motech_prompt_cap(MoTechPromptFamily family, MoTechPromptGlyph glyph
  * @invariant Returns nullptr for an index out of range, a button the family lacks or a family
  * out of range.
  */
-const char *motech_prompt_physical(MoTechPromptFamily family, int button);
+MOTECH_NULLABLE(const char *) motech_prompt_physical(MoTechPromptFamily family, int button);
 /**
  * Label of a physical button.
  * @behavior Returns the label of the same cap motech_prompt_physical names, so a generic
  * joystick button 0 is "BTN 1".
  * @invariant Returns nullptr exactly when motech_prompt_physical does.
  */
-const char *motech_prompt_physical_label(MoTechPromptFamily family, int button);
+MOTECH_NULLABLE(const char *) motech_prompt_physical_label(MoTechPromptFamily family, int button);
 
 #endif

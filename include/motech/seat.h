@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -163,7 +164,8 @@ int motech_seat_validate(const MoTechSeatTuning *t);
  * always give the same vector. An axis that is not a number reads as 0 and an infinite one as
  * full travel, 1 with its sign.
  */
-[[nodiscard]] MoTechSeatVec motech_seat_move(const MoTechSeatTuning *t, float x, float y);
+[[nodiscard]] MoTechSeatVec motech_seat_move(MOTECH_NONNULL(const MoTechSeatTuning *) t, float x,
+                                             float y);
 
 /**
  * The first look step: dead zones, shape and curve.
@@ -173,7 +175,8 @@ int motech_seat_validate(const MoTechSeatTuning *t);
  * one as full travel, 1 with its sign. A radial result keeps the direction of the input as read
  * that way.
  */
-[[nodiscard]] MoTechSeatVec motech_seat_look_shape(const MoTechSeatTuning *t, float x, float y);
+[[nodiscard]] MoTechSeatVec motech_seat_look_shape(MOTECH_NONNULL(const MoTechSeatTuning *) t,
+                                                   float x, float y);
 
 /**
  * The second look step: vertical ratio and invert.
@@ -182,7 +185,8 @@ int motech_seat_validate(const MoTechSeatTuning *t);
  * @invariant The tuning must be non null. A component that is not a number reads as 0, and one
  * that is infinite or overflows holds at the largest finite float with its sign.
  */
-[[nodiscard]] MoTechSeatVec motech_seat_look_scale(const MoTechSeatTuning *t, MoTechSeatVec v);
+[[nodiscard]] MoTechSeatVec motech_seat_look_scale(MOTECH_NONNULL(const MoTechSeatTuning *) t,
+                                                   MoTechSeatVec v);
 
 /**
  * The trigger as a button with hysteresis.
@@ -192,14 +196,15 @@ int motech_seat_validate(const MoTechSeatTuning *t);
  * @invariant The tuning must be non null. A trigger at rest (travel 0 or less) is always up, even
  * when the threshold minus one tenth is 0 or less. A travel that is not a number is up.
  */
-[[nodiscard]] bool motech_seat_trigger_down(const MoTechSeatTuning *t, float travel, bool was_down);
+[[nodiscard]] bool motech_seat_trigger_down(MOTECH_NONNULL(const MoTechSeatTuning *) t,
+                                            float travel, bool was_down);
 
 /**
  * The motor level of one seat.
  * @behavior Returns 0 when vibration is off, else the vibration strength over 100.
  * @invariant The tuning must be non null. The level is in 0 to 1 and depends on that seat alone.
  */
-[[nodiscard]] float motech_seat_rumble(const MoTechSeatTuning *t);
+[[nodiscard]] float motech_seat_rumble(MOTECH_NONNULL(const MoTechSeatTuning *) t);
 
 /**
  * Maps a physical face button to its meaning.

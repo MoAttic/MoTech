@@ -6,6 +6,7 @@
 
 #include "motech/animation.h"
 #include "motech/physics.h"
+#include "motech/safety.h"
 #include "motech/state.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
@@ -57,7 +58,7 @@ typedef struct MoTechCharacterBlend {
  * The count is from 1 to MOTECH_RAGDOLL_MAX_JOINTS. The rig is content and is not saved.
  */
 typedef struct MoTechCharacterRig {
-    const int32_t *parents;
+    const int32_t *parents MOTECH_COUNTED_BY(joint_count);
     uint32_t joint_count;
 } MoTechCharacterRig;
 
@@ -113,8 +114,8 @@ typedef struct MoTechCharacterWorld {
  * parts differ with MOTECH_ERR_UNSUPPORTED.
  */
 typedef struct MoTechCharacterFigure {
-    const int32_t *parents;
-    MoTechTransform *pose;
+    const int32_t *parents MOTECH_COUNTED_BY(joint_count);
+    MoTechTransform *pose MOTECH_COUNTED_BY(joint_count);
     size_t joint_count;
 } MoTechCharacterFigure;
 
@@ -142,7 +143,7 @@ typedef struct MoTechCharacterFoot {
  * @invariant The array belongs to the game, outlives the part and holds at least one record.
  */
 typedef struct MoTechCharacterSet {
-    MoTechCharacterBlend *blends;
+    MoTechCharacterBlend *blends MOTECH_COUNTED_BY(count);
     uint32_t count;
 } MoTechCharacterSet;
 

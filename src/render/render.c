@@ -283,11 +283,11 @@ static void fill_span(MoTechSoftRenderer *r, Span span, MoTechColor col) {
 }
 
 /** The part of the image a quad samples. An empty source selects all of the image. */
-static MoTechRect source_rect(const MoTechQuad *q) {
+static MoTechRect source_rect(const MoTechQuad *q, const MoTechImage *img) {
     if (q->src.w > 0.0f && q->src.h > 0.0f) {
         return q->src;
     }
-    return (MoTechRect){0.0f, 0.0f, (float)q->image->width, (float)q->image->height};
+    return (MoTechRect){0.0f, 0.0f, (float)img->width, (float)img->height};
 }
 
 /** Blends one texel, tinted by a color, over a target pixel. */
@@ -297,9 +297,9 @@ static void blend_texel(uint8_t *dst, const uint8_t *t, MoTechColor tint) {
 }
 
 /** Samples the image of a quad at every pixel center of a span. */
-static void texture_span(MoTechSoftRenderer *r, const MoTechQuad *q, ScreenQuad s, Span span) {
-    const MoTechImage *img = q->image;
-    MoTechRect src = source_rect(q);
+static void texture_span(MoTechSoftRenderer *r, const MoTechQuad *q, const MoTechImage *img,
+                         ScreenQuad s, Span span) {
+    MoTechRect src = source_rect(q, img);
     float inv_w = src.w / (s.x1 - s.x0);
     float inv_h = src.h / (s.y1 - s.y0);
     for (int32_t y = span.y0; y < span.y1; y++) {
@@ -334,8 +334,9 @@ static int sr_draw_quad(void *self, const MoTechQuad *q) {
     if (!covered_span(r, s, &span)) {
         return MOTECH_OK;
     }
-    if (q->image) {
-        texture_span(r, q, s, span);
+    const MoTechImage *img = q->image;
+    if (img) {
+        texture_span(r, q, img, s, span);
     } else {
         fill_span(r, span, q->color);
     }

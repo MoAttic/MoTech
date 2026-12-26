@@ -46,6 +46,7 @@ Blends the animation of a character with its ragdoll and corrects the pose of a 
 
 - Module: `character_blend`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [animation](../animation/animation.md)

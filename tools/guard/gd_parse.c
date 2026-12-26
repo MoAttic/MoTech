@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gd_code.h"
+
 /** Cursor over the top level of one file while it is parsed. */
 typedef struct GdScan {
     GdParsed *out;
@@ -107,8 +109,25 @@ static GdSpan gd_skip_templates(GdSpan header) {
     return header;
 }
 
-int gd_count_params(GdSpan header) {
+/** Drops everything up to the last null mark, so the next parenthesis opens the parameters. */
+static GdSpan gd_skip_null_marks(GdSpan header) {
     header = gd_skip_attributes(header);
+    const char *open = memchr(header.ptr, '(', header.len);
+    while (open != nullptr) {
+        size_t word = (size_t)(open - header.ptr);
+        (void)gd_code_word_before(header, &word);
+        size_t end = gd_null_mark_end(header, word);
+        if (end == word) {
+            break;
+        }
+        header = (GdSpan){.ptr = header.ptr + end, .len = header.len - end};
+        open = memchr(header.ptr, '(', header.len);
+    }
+    return header;
+}
+
+int gd_count_params(GdSpan header) {
+    header = gd_skip_null_marks(header);
     const char *open = memchr(header.ptr, '(', header.len);
     if (open == nullptr) {
         return 0;
@@ -135,7 +154,7 @@ int gd_count_params(GdSpan header) {
 }
 
 void gd_function_name(GdSpan header, char *name, size_t cap) {
-    header = gd_skip_attributes(header);
+    header = gd_skip_null_marks(header);
     const char *open = memchr(header.ptr, '(', header.len);
     size_t end = open != nullptr ? (size_t)(open - header.ptr) : header.len;
     while (end > 0 && !gd_is_word(header.ptr[end - 1])) {

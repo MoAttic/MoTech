@@ -14,11 +14,8 @@
 /** Largest file the loader reads, in bytes. */
 enum { GD_MAX_FILE_BYTES = 4 * 1024 * 1024, GD_DIR_MODE = 0755, GD_CHUNK_BYTES = 4096 };
 
-bool gd_host_read_file(const char *path, char **text, size_t *len) {
-    FILE *file = fopen(path, "rb");
-    if (file == nullptr) {
-        return false;
-    }
+/** Reads an open stream to its end, closes it and hands out the text. */
+static bool gd_read_stream(FILE *file, char **text, size_t *len) {
     GdBuf buf = {.data = nullptr, .len = 0, .cap = 0};
     char chunk[GD_CHUNK_BYTES];
     while (feof(file) == 0 && ferror(file) == 0) {
@@ -35,6 +32,15 @@ bool gd_host_read_file(const char *path, char **text, size_t *len) {
     *text = buf.data;
     *len = buf.len;
     return ok;
+}
+
+bool gd_host_read_file(const char *path, char **text, size_t *len) {
+    FILE *file = fopen(path, "rb");
+    return file != nullptr && gd_read_stream(file, text, len);
+}
+
+bool gd_host_read_input(char **text, size_t *len) {
+    return gd_read_stream(stdin, text, len);
 }
 
 /** True when a folder name is hidden from the loader: version control or a build folder. */

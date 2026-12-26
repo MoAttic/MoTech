@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "motech/plugin.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -47,14 +48,14 @@ typedef struct MoTechStepClock {
  * @invariant A tick within 1 nanosecond of its start is due, which absorbs float frame times. A
  * tick that starts past the range of the clock is never due. The clock must not be null.
  */
-[[nodiscard]] bool motech_step_clock_take(MoTechStepClock *clock);
+[[nodiscard]] bool motech_step_clock_take(MOTECH_NONNULL(MoTechStepClock *) clock);
 /**
  * Drops the time that a capped frame could not run.
  * @behavior Returns true when a tick was still due and sets the held time back to the last tick
  * taken, so the alpha is 0.
  * @invariant Without a due tick it changes nothing and returns false. The clock must not be null.
  */
-bool motech_step_clock_drop(MoTechStepClock *clock);
+bool motech_step_clock_drop(MOTECH_NONNULL(MoTechStepClock *) clock);
 /**
  * Changes the rate and keeps the alpha.
  * @behavior Starts a new tick origin at the new rate with the same fraction of a tick held.
@@ -68,6 +69,6 @@ int motech_step_clock_retime(MoTechStepClock *clock, MoTechTickRate rate);
  * @invariant The value is from 0 to 1. Equal calls on equal clocks give equal bits. The clock must
  * not be null.
  */
-[[nodiscard]] double motech_step_clock_alpha(const MoTechStepClock *clock);
+[[nodiscard]] double motech_step_clock_alpha(MOTECH_NONNULL(const MoTechStepClock *) clock);
 
 #endif

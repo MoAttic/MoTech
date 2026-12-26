@@ -344,7 +344,8 @@ static void test_threads(void) {
     config.verbosity = MOTECH_PROFILER_BASIC;
     config.spans = 4096;
     CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
-    void *api = (void *)(uintptr_t)motech_profiler_api(run);
+    const MoTechProfilerApi *table = motech_profiler_api(run);
+    void *api = (void *)(uintptr_t)table;
     for (int round = 0; round < 5; round++) {
         thrd_t threads[3];
         for (int i = 0; i < 3; i++) {
@@ -371,7 +372,8 @@ static void test_lost(void) {
     MoTechProfilerConfig config = config_in(folder, sizeof folder);
     config.spans = 1;
     CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
-    void *api = (void *)(uintptr_t)motech_profiler_api(run);
+    const MoTechProfilerApi *table = motech_profiler_api(run);
+    void *api = (void *)(uintptr_t)table;
     CHECK(many_zones(api) == 0);
     CHECK(motech_profiler_close(run) == MOTECH_ERR_FULL);
     char *metrics = read_file(folder, "metrics.txt");

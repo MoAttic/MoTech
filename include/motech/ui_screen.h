@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/ui.h"
 #include "motech/ui_region.h"
@@ -57,7 +58,7 @@ typedef struct MoTechUiScreenType {
     MoTechUiFraming framing;
     float safe_percent, max_aspect;
     MoTechInsets borders;
-    const MoTechUiScreenSlot *slots;
+    const MoTechUiScreenSlot *slots MOTECH_COUNTED_BY(slot_count);
     size_t slot_count;
     double enter_seconds, exit_seconds;
     uint32_t enter_cue, exit_cue;

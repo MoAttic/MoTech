@@ -38,6 +38,7 @@ Reads one baked navigation mesh file and answers snap and path queries over its 
 
 - Module: `nav`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [vfs](../pack/vfs.md)

@@ -31,6 +31,7 @@ Declarative screen types: each states its 9 rect frame, its content slots, its p
 
 - Module: `ui`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [ui](ui.md)
   - [ui_region](ui_region.md)

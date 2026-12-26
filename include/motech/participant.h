@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/plugin.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -169,7 +170,7 @@ typedef struct MoTechParticipants MoTechParticipants;
  * @behavior Returns a set with no participant, or nullptr on failure.
  * @invariant The caller destroys the set exactly once.
  */
-[[nodiscard]] MoTechParticipants *motech_participants_create(void);
+[[nodiscard]] MOTECH_NULLABLE(MoTechParticipants *) motech_participants_create(void);
 /**
  * Destroys a set.
  * @behavior Frees the set. The controllers stay with their owners. A null set is ignored.
@@ -209,8 +210,9 @@ void motech_participants_destroy(MoTechParticipants *participants);
  * @behavior Returns its current record, or nullptr when the id is free.
  * @invariant The result stays valid until the next add, remove, swap or fill.
  */
-[[nodiscard]] const MoTechParticipant *
-motech_participants_find(const MoTechParticipants *participants, MoTechParticipantId id);
+[[nodiscard]] MOTECH_NULLABLE(const MoTechParticipant *)
+    motech_participants_find(const MoTechParticipants *participants MOTECH_BORROWED,
+                             MoTechParticipantId id);
 /**
  * The ids in use.
  * @behavior Returns a mask with bit n set when participant n exists.

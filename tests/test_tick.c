@@ -1,6 +1,7 @@
 #include "check.h"
 #include "motech/engine.h"
 #include "motech/shared_random.h"
+#include "test_cvars.h"
 
 /* Tick inputs, the recorder, pause and step, events, the clock guard and the engine state. */
 
@@ -405,7 +406,7 @@ static void test_state(void) {
     rig_open(&second, 888, MOTECH_OK);
     CHECK_STR(first.log, "rng seed 777");
     MoTechCvarRegistry *cvars = motech_engine_cvars(first.engine);
-    CHECK_STR(motech_cvar_find(cvars, MOTECH_CVAR_ENGINE_BOOT_SEED)->string, "777");
+    CHECK_STR(test_cvar(cvars, MOTECH_CVAR_ENGINE_BOOT_SEED)->string, "777");
     CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_ENGINE_BOOT_SEED, "1"), MOTECH_ERR_READONLY);
     CHECK(hash_of(first.engine) != hash_of(second.engine));
     CHECK_EQ(motech_cvar_set(cvars, "g_speed", "6"), MOTECH_OK);
@@ -554,7 +555,7 @@ static void test_cut_cvar_value(void) {
     }
     CHECK(cut);
     CHECK_EQ(restore_from(r.engine, g_block, size), MOTECH_ERR_FORMAT);
-    CHECK_STR(motech_cvar_find(cvars, "g_aa")->string, "5");
+    CHECK_STR(test_cvar(cvars, "g_aa")->string, "5");
     CHECK_EQ(hash_of(r.engine), before);
     motech_engine_destroy(r.engine);
 }

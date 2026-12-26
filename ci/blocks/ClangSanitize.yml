@@ -25,4 +25,4 @@
       - name: Every unit test finishes in 100 ms
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
-          ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="\(motech_guard\|determinism_proof\)"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
+          ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="\(motech_guard\|determinism_proof\|safety_proof\|safety_trap_proof\|guard_tidy_proof_[a-z]*\)"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'

@@ -7,6 +7,7 @@
 #include "motech/net.h"
 #include "motech/participant.h"
 #include "motech/plugin.h"
+#include "motech/safety.h"
 #include "motech/sim.h"
 #include "motech/status.h"
 
@@ -59,7 +60,7 @@ typedef struct MoTechSessionConfig {
     MoTechTableHeader table;
     uint32_t role; /* MoTechNetRole */
     uint32_t transport_count;
-    const MoTechNetApi *const *transports;
+    const MoTechNetApi *const *transports MOTECH_COUNTED_BY(transport_count);
     const MoTechSimOps *sim;
     const MoTechReplicationOps *replication;
     double (*clock)(void *user);
@@ -250,7 +251,7 @@ typedef struct MoTechMatchInfo {
  * @invariant The result never falls. `session` is a MoTechSession and must not be null. The length
  * of a tick never changes.
  */
-[[nodiscard]] double motech_session_clock(void *session);
+[[nodiscard]] double motech_session_clock(MOTECH_NONNULL(void *) session);
 
 /**
  * Queues the command of a local seat.

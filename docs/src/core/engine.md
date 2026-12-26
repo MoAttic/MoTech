@@ -50,6 +50,7 @@ The engine core: host services for plugins, GameMod contract, boot and the fixed
 
 - Module: `core`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [config](config.md)
   - [console](console.md)

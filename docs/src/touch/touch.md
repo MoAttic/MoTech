@@ -31,6 +31,7 @@ Touch controls: a stick zone, a look zone and four buttons derived from any surf
 
 - Module: `touch`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [input](../input/input.md)
   - [viewport](../viewport/viewport.md)

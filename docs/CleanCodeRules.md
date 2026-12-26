@@ -25,7 +25,8 @@ These read the clean folders and `suppress_dirs`, tests included.
 - `clean.no-local-extern`: no `extern` function prototype in a `.c` or `.cpp` file. A header declares it.
 - `clean.no-bare-long`: no `long` or `unsigned long`, whose width differs between LP64 and LLP64. Use `int32_t`, `int64_t`, `uint32_t`, `uint64_t`, `intptr_t`, `uintptr_t`, `size_t`, or `ptrdiff_t`. `long long` and `long double` pass.
 - `clean.no-pointer-punning`: no `*(Type *)&value` or the `reinterpret_cast` form of it. Copy with `memcpy`. It also reads every CMake file and bans `-fno-strict-aliasing`.
+- `safety.unchecked-allocation`: a pointer from `malloc`, `calloc`, `realloc`, `reallocarray`, `aligned_alloc`, `strdup` or `strndup` is tested, or returned, before anything uses it.
 
 ## Baseline
 
-Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered.
+Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered. Rules that start with `tidy.` hold findings of clang-tidy in the same file, such as `tidy.bugprone-branch-clone src/a.c 2`.

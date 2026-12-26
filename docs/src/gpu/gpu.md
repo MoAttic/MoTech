@@ -48,6 +48,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 - Module: `gpu`
 - Uses:
   - [gpu_draw](../../include/motech/gpu_draw.md)
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [plugin](../core/plugin.md)
   - [profiler](../core/profiler.md)

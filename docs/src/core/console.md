@@ -51,6 +51,7 @@ The command console: dispatcher, log ring, history, line editor and input captur
 
 - Module: `core`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [cvar](cvar.md)
   - [text](text.md)

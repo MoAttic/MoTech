@@ -84,6 +84,9 @@ static int fake_decode(void *user, const void *data, size_t size, MoTechImage *o
     out->width = p->claim_w != 0 ? p->claim_w : w;
     out->height = p->claim_h != 0 ? p->claim_h : h;
     out->rgba = calloc((size_t)bytes[0] * bytes[1] * 4U, 1);
+    if (out->rgba == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
     p->live_images++;
     return MOTECH_OK;
 }

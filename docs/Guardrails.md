@@ -7,17 +7,17 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 ## How the Guard Runs
 
 - `tools/motech_guard.cfg` is the one tracked config. It names the folders, the language profile, the boundary marker, the baseline file, and the module graph. No command line flag selects a tree.
-- `motech_guard <config>` checks. `motech_guard --baseline <config>` prints the baseline for the current debt. `motech_guard --generate-docs <config>` rewrites the generated docs.
+- `motech_guard <config>` checks. `motech_guard --baseline <config>` prints the baseline for the current debt. `motech_guard --generate-docs <config>` rewrites the generated docs. `--tidy` and `--tidy-baseline` read a clang-tidy report from standard input, see [C23SafetyAndTesting](C23SafetyAndTesting).
 - `motech_enable_guardrails(CONFIG <file>)` in `cmake/MoTechGuardrails.cmake` registers CTest `motech_guard`. A game that fetches MoTech passes its own tracked config.
 - An unreadable file or folder fails the run and is named.
 - Profile `c23` bans `#pragma once` and compiler extensions. `cpp` allows `#pragma once` and reads `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp` and `.inl` files.
-- `checks` limits runs and `--baseline` to `graph plugins c23 docblocks docs hygiene colocated timing`, `clean` or a rule id. Absent runs all. Unknown fails.
+- `checks` names what runs and what `--baseline` covers: `graph plugins c23 docblocks docs hygiene colocated timing`, the families `clean` and `safety`, or a rule id. A config without it, or with an unknown name, fails.
 
 ## Module Dependency Graph
 
 Dependencies MUST flow downward only.
 
-- Contracts (`status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `src/core/{plugin,state,step,frame_ring,profiler,fs,fs_posix,fs_win32,text}.c`): ISO C23 stdlib and contracts only.
+- Contracts (`status.h`, `safety.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `src/core/{plugin,state,step,frame_ring,profiler,fs,fs_posix,fs_win32,text}.c`): ISO C23 stdlib and contracts only.
 - Input (`motech_input`): contracts and `-lm` only.
 - Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h`, `src/core/{rng,shared_random}.c`): contracts only. A game MAY link it without the engine.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
@@ -52,7 +52,7 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 - Banned APIs are the `banned_calls` list of the config: the unbounded string copies, the unchecked number parsers, `gets`, `scanf` and `sscanf`, `strtok`, `rand` and `srand`, `system`, `popen`, `tmpnam`, `mktemp`, and `alloca`.
 - Banned random sources, also in `banned_calls`: `random`, `srandom`, `rand_r`, `drand48`, `erand48`, `lrand48`, `nrand48`, `mrand48`, `jrand48`, `srand48`, `seed48`, `lcong48`, `arc4random`, `arc4random_buf` and `arc4random_uniform`. Draw through `motech/rng.h`.
 - Banned includes are the optional `banned_includes` list of the config, checked in header and source folders as `c23.banned-include`. MoTech bans `<random>`.
-- Banned escape hatches: `__attribute__`, `__extension__`, `__inline__`, `#line`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`. No CMake file of the tree may pass `-w` or `-Wno-error`.
+- Banned escape hatches: `__attribute__`, `__extension__`, `__inline__`, `#line`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`. Only an `attribute_allow` file, here `motech/safety.h`, MAY hold `__attribute__`. No CMake file of the tree may pass `-w` or `-Wno-error`.
 - Bounds: headers `<= 400` lines, sources `<= 1050` lines, docs `<= 150` lines and `<= 8 KiB`.
 - Public headers MUST carry `@module`. Public functions MUST carry `@behavior`.
 - Docs: every source unit, and every header without one, has a generated page under `docs/src/` or `docs/include/`. A stale, missing, or leftover page fails.
@@ -61,7 +61,7 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 
 ## Clean Code Rules
 
-The `clean.*` rules and the shrinking baseline are listed in [CleanCodeRules](CleanCodeRules).
+The `clean.*` and `safety.*` rules and the shrinking baseline are listed in [CleanCodeRules](CleanCodeRules).
 
 ## Colocated Tests
 

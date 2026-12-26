@@ -31,6 +31,41 @@ function(motech_seam_test name)
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endfunction()
 
+# The bounds traps of the lint profile in a real program. Only an optimizing build knows the size
+# of heap memory. GCC traps arrays of a fixed size alone and knows no count marks. It starts the
+# program twice for each kind, so it is a proof and no unit test.
+if(UNIX AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|GNU)$")
+  set(kinds array)
+  if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    list(APPEND kinds flexible pointer)
+    if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+      list(APPEND kinds heap)
+    endif()
+  endif()
+  add_executable(safety_trap safety_trap.c safety_trap_index.c)
+  target_include_directories(safety_trap PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  target_link_libraries(safety_trap PRIVATE motech_flags)
+  add_test(NAME safety_trap_proof
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/safety_trap_proof.sh $<TARGET_FILE:safety_trap> ${kinds})
+  set_tests_properties(safety_trap_proof PROPERTIES TIMEOUT 5 LABELS proof)
+endif()
+
+# Each planted bug must be refused by the check that names it. The proof starts the compiler once
+# for each bug, so it is no unit test.
+if(UNIX AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+  get_property(proof_flags GLOBAL PROPERTY MOTECH_LINT_OPTIONS)
+  get_property(proof_c_flags GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS)
+  foreach(option IN LISTS proof_c_flags)
+    string(REGEX REPLACE "^SHELL:" "" option "${option}")
+    separate_arguments(option UNIX_COMMAND "${option}")
+    list(APPEND proof_flags ${option})
+  endforeach()
+  add_test(NAME safety_proof
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/safety_proof.sh ${PROJECT_SOURCE_DIR}
+      ${CMAKE_C_COMPILER} -DMOTECH_SAFETY=1 ${proof_flags})
+  set_tests_properties(safety_proof PROPERTIES TIMEOUT 20 LABELS proof)
+endif()
+
 set(MOTECH_TEST_LIBS motech_contracts)
 motech_test(test_state)
 motech_test(test_text)

@@ -5,6 +5,7 @@
 
 #include "motech/gpu.h"
 #include "motech/oled_care.h"
+#include "motech/safety.h"
 
 /**
  * @module The OLED health filter plugin. It wraps the table of any GPU device and changes only what
@@ -67,6 +68,7 @@ void motech_oled_care_destroy(MoTechOledHealthFilter *filter);
  * overlay past a capacity returns MOTECH_ERR_FULL. A refused show reaches no device, and the done
  * of its capture runs with the refusal.
  */
-[[nodiscard]] const MoTechGpuApi *motech_oled_care_api(const MoTechOledHealthFilter *filter);
+[[nodiscard]] MOTECH_NULLABLE(const MoTechGpuApi *)
+    motech_oled_care_api(const MoTechOledHealthFilter *filter MOTECH_BORROWED);
 
 #endif

@@ -6,6 +6,7 @@
 
 #include "motech/material.h"
 #include "motech/render.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
 
@@ -241,8 +242,8 @@ typedef struct MoTechSceneVertex {
  * @invariant Without indices the vertices are taken three at a time.
  */
 typedef struct MoTechSceneMesh {
-    const MoTechSceneVertex *vertices;
-    const uint32_t *indices; /* may be nullptr */
+    const MoTechSceneVertex *vertices MOTECH_COUNTED_BY(vertex_count);
+    const uint32_t *indices MOTECH_COUNTED_BY_OR_NULL(index_count); /* may be nullptr */
     uint32_t vertex_count;
     uint32_t index_count;
     MoTechMaterial material;
@@ -254,7 +255,7 @@ typedef struct MoTechSceneMesh {
  * @invariant The meshes are borrowed and must outlive their use.
  */
 typedef struct MoTechSceneGeometry {
-    const MoTechSceneMesh *meshes;
+    const MoTechSceneMesh *meshes MOTECH_COUNTED_BY(mesh_count);
     uint32_t mesh_count;
 } MoTechSceneGeometry;
 
@@ -267,7 +268,7 @@ typedef struct MoTechSceneGeometry {
  * negative. The arrays are borrowed and must outlive their use.
  */
 typedef struct MoTechSceneBake {
-    const MoTechVec3 *const *mesh_light;
+    const MoTechVec3 *const *mesh_light MOTECH_COUNTED_BY(mesh_count);
     uint32_t mesh_count;
 } MoTechSceneBake;
 
@@ -278,8 +279,8 @@ typedef struct MoTechSceneBake {
  */
 typedef struct MoTechSceneInstance {
     const MoTechSceneMesh *mesh;
-    MoTechMat4 transform;                    /* model to world, rigid or uniformly scaled */
-    const MoTechMaterial *material_override; /* may be nullptr */
+    MoTechMat4 transform; /* model to world, rigid or uniformly scaled */
+    MOTECH_NULLABLE(const MoTechMaterial *) material_override; /* may be nullptr */
 } MoTechSceneInstance;
 
 /**
@@ -345,7 +346,7 @@ typedef struct MoTechSoftScene MoTechSoftScene;
  * @behavior Returns a software scene renderer, or nullptr on failure.
  * @invariant The caller destroys it exactly once.
  */
-[[nodiscard]] MoTechSoftScene *motech_soft_scene_create(void);
+[[nodiscard]] MOTECH_NULLABLE(MoTechSoftScene *) motech_soft_scene_create(void);
 /**
  * Destroys a scene renderer.
  * @behavior Frees the scene renderer.
@@ -357,7 +358,8 @@ void motech_soft_scene_destroy(MoTechSoftScene *scene);
  * @behavior Returns the table that drives the scene renderer.
  * @invariant The table stays valid until the scene renderer is destroyed.
  */
-[[nodiscard]] const MoTechSceneApi *motech_soft_scene_api(const MoTechSoftScene *scene);
+[[nodiscard]] const MoTechSceneApi *
+motech_soft_scene_api(const MoTechSoftScene *scene MOTECH_BORROWED);
 /**
  * Draws the last finished scene into an open frame of a 2D renderer as one
  * full target quad at the origin. MOTECH_ERR_INVALID without a finished scene.

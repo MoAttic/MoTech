@@ -4,6 +4,7 @@
 #include "motech/engine.h"
 #include "motech/pack.h"
 #include "stateless.h"
+#include "test_cvars.h"
 
 typedef struct Mod {
     int inits;
@@ -116,6 +117,9 @@ static int pack_read(void *self, const char *path, void **data, size_t *size) {
         return MOTECH_ERR_NOT_FOUND;
     }
     *data = malloc(3);
+    if (*data == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
     memcpy(*data, "{}", 3);
     *size = 2;
     return MOTECH_OK;
@@ -301,7 +305,7 @@ static void test_live_reconfigure(void) {
     CHECK_NEAR(motech_engine_alpha(e), 0.5, 1e-9);
     CHECK_EQ(mod.reconfigs, 1);
     CHECK(motech_tick_rate_equal(mod.last_rate, per_second(30)));
-    CHECK_STR(motech_cvar_find(motech_engine_cvars(e), MOTECH_CVAR_ENGINE_TICK_RATE)->string,
+    CHECK_STR(test_cvar(motech_engine_cvars(e), MOTECH_CVAR_ENGINE_TICK_RATE)->string,
               "30/1000000000");
     CHECK_EQ(motech_engine_advance(e, 1.0 / 30.0), 1);
 

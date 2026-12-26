@@ -30,6 +30,7 @@ Controller prompt families: classifies a pad into a family. One table names the 
 
 - Module: `prompt`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [controller_types](controller_types.md)
 - Used By:

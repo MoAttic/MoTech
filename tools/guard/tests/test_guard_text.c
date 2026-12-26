@@ -111,7 +111,7 @@ static void test_config_needs_partner_keys(void) {
     GdVec found = gd_vec_make(sizeof(GdFinding));
     GdConfig cfg;
     const char *text = "root = .\nprofile = c23\nboundary_marker = m\nbaseline = b\n"
-                       "clean_dirs = src\nheader_dirs = include\n";
+                       "clean_dirs = src\nheader_dirs = include\nchecks = clean\n";
     CHECK(!gd_config_parse(&cfg, "t.cfg", text, &found));
     CHECK(found.count == 1);
     gd_config_free(&cfg);

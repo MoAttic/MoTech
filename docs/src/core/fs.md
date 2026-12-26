@@ -27,6 +27,7 @@ The file system seam. Every disk access of the engine MUST go through one table.
 
 - Module: `contracts`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
   - [config](config.md)

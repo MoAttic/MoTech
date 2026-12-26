@@ -16,6 +16,11 @@
  */
 constexpr int64_t TEST_BUDGET_US = 100000;
 
+/* True for two equal strings. A null string equals none, so it fails a check and stops nothing. */
+static inline bool test_same_text(const char *a, const char *b) {
+    return a != nullptr && b != nullptr && strcmp(a, b) == 0;
+}
+
 static int g_failures;
 static int64_t g_start_us;
 
@@ -28,7 +33,7 @@ static int64_t g_start_us;
     } while (0)
 
 #define CHECK_EQ(a, b) CHECK((a) == (b))
-#define CHECK_STR(a, b) CHECK(strcmp((a), (b)) == 0)
+#define CHECK_STR(a, b) CHECK(test_same_text((a), (b)))
 #define CHECK_NEAR(a, b, eps) CHECK(fabs((double)(a) - (double)(b)) <= (eps))
 
 /* Appends `text` to the NUL terminated buffer `dst` of `cap` bytes, cutting what does not fit. */

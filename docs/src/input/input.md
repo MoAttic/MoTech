@@ -46,6 +46,7 @@ Native input: the Input plugin contract and the action and axis map. A backend M
 
 - Module: `input`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [state](../core/state.md)
 - Used By:

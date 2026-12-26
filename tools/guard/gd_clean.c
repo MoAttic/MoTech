@@ -50,6 +50,7 @@ GdVec gd_registry_default(void) {
         {"clean.no-local-extern", gd_judge_local_extern, GD_REACH_WIDE},
         {"clean.no-bare-long", gd_judge_bare_long, GD_REACH_WIDE},
         {"clean.no-pointer-punning", gd_judge_pointer_punning, GD_REACH_BUILD},
+        {"safety.unchecked-allocation", gd_judge_unchecked_allocation, GD_REACH_WIDE},
     };
     GdVec registry = gd_registry_make();
     for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++) {
@@ -263,7 +264,20 @@ static GdVec gd_group_counts(const GdVec *found) {
     return groups;
 }
 
-void gd_baseline_apply(const GdVec *found, const GdVec *allowed, const char *where, GdVec *out) {
+void gd_baseline_keep(GdVec *entries, GdDebt owner) {
+    size_t kept = 0;
+    for (size_t i = 0; i < entries->count; i++) {
+        GdBaseEntry entry = *(const GdBaseEntry *)gd_vec_at(entries, i);
+        bool tidy = gd_starts_with(entry.rule, GD_TIDY_FAMILY);
+        if (tidy == (owner == GD_DEBT_TIDY)) {
+            *(GdBaseEntry *)gd_vec_at(entries, kept) = entry;
+            kept++;
+        }
+    }
+    entries->count = kept;
+}
+
+void gd_baseline_excess(const GdVec *found, const GdVec *allowed, GdVec *out) {
     GdVec groups = gd_group_counts(found);
     for (size_t i = 0; i < found->count; i++) {
         const GdFinding *item = gd_vec_at(found, i);
@@ -273,6 +287,11 @@ void gd_baseline_apply(const GdVec *found, const GdVec *allowed, const char *whe
             *(GdFinding *)gd_vec_push(out) = *item;
         }
     }
+    gd_vec_free(&groups);
+}
+
+void gd_baseline_stale(const GdVec *found, const GdVec *allowed, const char *where, GdVec *out) {
+    GdVec groups = gd_group_counts(found);
     for (size_t i = 0; i < allowed->count; i++) {
         const GdBaseEntry *limit = gd_vec_at(allowed, i);
         const GdBaseEntry *have = gd_group_find(&groups, limit->rule, limit->path);

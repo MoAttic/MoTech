@@ -29,6 +29,7 @@ The Shared layer of the random numbers: everything the simulation decides. One r
 
 - Module: `rng`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [rng](rng.md)
   - [state](state.md)

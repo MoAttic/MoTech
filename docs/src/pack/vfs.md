@@ -56,6 +56,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
 
 - Module: `pack`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [fs](../core/fs.md)
 - Used By:

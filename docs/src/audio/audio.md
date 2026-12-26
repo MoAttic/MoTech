@@ -40,6 +40,7 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader. 
 
 - Module: `audio`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [cvar](../core/cvar.md)
   - [profiler](../core/profiler.md)

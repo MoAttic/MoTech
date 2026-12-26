@@ -4,6 +4,7 @@
 #include "check.h"
 #include "motech/audio.h"
 #include "motech/conformance.h"
+#include "test_cvars.h"
 
 static MoTechCvarRegistry *g_cvars;
 static MoTechSoftMixer *g_mixer;
@@ -401,6 +402,10 @@ static void test_wav(void) {
     n = make_wav(wav, 1, 2, 44100, 16, s16, sizeof(s16), true);
     for (size_t cut = 0; cut < n; cut++) {
         uint8_t *copy = (uint8_t *)malloc(cut ? cut : 1);
+        CHECK(copy != nullptr);
+        if (!copy) {
+            return;
+        }
         memcpy(copy, wav, cut);
         int rc = motech_audio_wav_load(copy, cut, &pcm);
         CHECK_EQ(rc, MOTECH_ERR_FORMAT);
@@ -562,8 +567,8 @@ static void test_conformance(void) {
     CHECK_EQ(report.failed, 0u);
     CHECK(report.passed > 25u);
     /* the check leaves the volumes as it found them */
-    CHECK_STR(motech_cvar_find(g_cvars, "s_volume")->string, "0.8");
-    CHECK_STR(motech_cvar_find(g_cvars, "s_musicvolume")->string, "0.25");
+    CHECK_STR(test_cvar(g_cvars, "s_volume")->string, "0.8");
+    CHECK_STR(test_cvar(g_cvars, "s_musicvolume")->string, "0.25");
 
     fresh(44100, "0.8", "0.25");
     motech_conformance_init(&report, nullptr, nullptr);

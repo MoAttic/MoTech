@@ -147,6 +147,7 @@ static Run play(unsigned hz) {
     }
     check_hitch(&env, hz);
     teardown(&env);
+    g_run = nullptr;
     return run;
 }
 
@@ -232,6 +233,7 @@ static void check_fast_ticks(void) {
     }
     CHECK_EQ(total, 20);
     teardown(&env);
+    g_run = nullptr;
 }
 
 int main(int argc, char **argv) {

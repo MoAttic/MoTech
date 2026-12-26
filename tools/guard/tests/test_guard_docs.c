@@ -6,6 +6,7 @@
 
 /* A small project config with generated docs. */
 #define DOC_CFG                                                                                    \
+    FX_CHECKS                                                                                      \
     "root = .\nprofile = c23\nboundary_marker = m\nbaseline = base.txt\nclean_dirs = src\n"        \
     "header_dirs = include/motech\nsource_dirs = src\nsymbol_prefix = motech_\n"                   \
     "guard_prefix = MOTECH_\ndocs_dir = docs\ninclude_root = include\nbanned_calls = strcpy\n"

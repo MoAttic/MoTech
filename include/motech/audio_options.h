@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/cvar.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -138,11 +139,11 @@ typedef struct MoTechAudioChoice {
  * once the value is live, or a negative status and keeps the old value.
  */
 typedef struct MoTechAudioOptionDesc {
-    const char *id;    /* unique in the table */
-    const char *label; /* shown in a menu */
-    const char *cvar;  /* nullptr for an option that is not saved */
-    uint32_t kind;     /* MoTechAudioOptionKind */
-    void *user;        /* passed to every callback */
+    const char *id;                     /* unique in the table */
+    const char *label;                  /* shown in a menu */
+    MOTECH_NULLABLE(const char *) cvar; /* nullptr for an option that is not saved */
+    uint32_t kind;                      /* MoTechAudioOptionKind */
+    void *user;                         /* passed to every callback */
     union {
         MoTechAudioSlider slider;
         MoTechAudioToggle toggle;
@@ -223,15 +224,15 @@ size_t motech_audio_options_count(const MoTechAudioOptions *options);
  * @behavior Returns the descriptor at the index, or nullptr past the end.
  * @invariant The pointer lives as long as the table. Change values through the table only.
  */
-const MoTechAudioOptionDesc *motech_audio_options_at(const MoTechAudioOptions *options,
-                                                     size_t index);
+MOTECH_NULLABLE(const MoTechAudioOptionDesc *)
+motech_audio_options_at(const MoTechAudioOptions *options MOTECH_BORROWED, size_t index);
 /**
  * Finds an option by id.
  * @behavior Returns the descriptor of the id, or nullptr when it is unknown.
  * @invariant The table is not changed.
  */
-const MoTechAudioOptionDesc *motech_audio_options_find(const MoTechAudioOptions *options,
-                                                       const char *id);
+MOTECH_NULLABLE(const MoTechAudioOptionDesc *)
+motech_audio_options_find(const MoTechAudioOptions *options MOTECH_BORROWED, const char *id);
 /**
  * Reads the live value of an option.
  * @behavior Writes the slider value, 0 or 1 for a toggle, or the index of a choice.

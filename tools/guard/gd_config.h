@@ -39,6 +39,7 @@ typedef enum GdKey {
     GD_KEY_PLUGIN_DIR,
     GD_KEY_COLOCATED_DIRS,
     GD_KEY_CHECKS,
+    GD_KEY_ATTRIBUTE_ALLOW,
     GD_KEY_COUNT
 } GdKey;
 

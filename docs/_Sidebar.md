@@ -20,6 +20,7 @@
   * motech
     * [gpu_draw](include/motech/gpu_draw.md)
     * [oled_care](include/motech/oled_care.md)
+    * [safety](include/motech/safety.md)
     * [sim](include/motech/sim.md)
     * [status](include/motech/status.md)
     * [vec3](include/motech/vec3.md)

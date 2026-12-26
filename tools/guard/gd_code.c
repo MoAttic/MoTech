@@ -68,6 +68,25 @@ GdSpan gd_code_word_before(GdSpan code, size_t *at) {
     return (GdSpan){.ptr = code.ptr + from, .len = end - from};
 }
 
+/** The marks of motech/safety.h that wrap a type. */
+static const char *const GD_NULL_MARKS[] = {"MOTECH_NULLABLE", "MOTECH_NONNULL"};
+
+size_t gd_null_mark_end(GdSpan code, size_t at) {
+    size_t from = at;
+    GdSpan word = gd_code_take_word(code, &from);
+    bool marks = gd_span_is(word, GD_NULL_MARKS[0]) || gd_span_is(word, GD_NULL_MARKS[1]);
+    if (!marks || !gd_code_take(code, &from, "(")) {
+        return at;
+    }
+    int depth = 1;
+    while (from < code.len && depth > 0) {
+        depth += code.ptr[from] == '(' ? 1 : 0;
+        depth -= code.ptr[from] == ')' ? 1 : 0;
+        from++;
+    }
+    return depth == 0 ? from : at;
+}
+
 /**
  * Returns where a CMake bracket comment that starts at the hash ends, or zero when the hash
  * starts a line comment.

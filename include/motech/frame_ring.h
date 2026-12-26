@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -42,7 +43,7 @@ typedef void (*MoTechFrameSpikeFn)(void *user, const MoTechFrameSample *sample);
  * frames and spikes may be read at any time.
  */
 typedef struct MoTechFrameRing {
-    MoTechFrameSample *samples;
+    MoTechFrameSample *samples MOTECH_COUNTED_BY(capacity);
     size_t capacity;
     uint64_t frames;
     uint64_t spikes;
@@ -72,7 +73,8 @@ int motech_frame_ring_set_threshold(MoTechFrameRing *ring, double spike_seconds)
  * @behavior Hands every later spike to the function, such as a log line.
  * @invariant Spikes are counted with or without a hook. The ring must not be null.
  */
-void motech_frame_ring_set_hook(MoTechFrameRing *ring, MoTechFrameSpikeFn fn, void *user);
+void motech_frame_ring_set_hook(MOTECH_NONNULL(MoTechFrameRing *) ring, MoTechFrameSpikeFn fn,
+                                void *user);
 /**
  * Records one frame.
  * @behavior Stores the sample over the oldest one once the ring is full. A frame strictly longer
@@ -86,7 +88,7 @@ int motech_frame_ring_push(MoTechFrameRing *ring, double seconds, uint32_t ticks
  * @behavior Returns the frames recorded, at most the capacity.
  * @invariant The ring must not be null.
  */
-[[nodiscard]] size_t motech_frame_ring_count(const MoTechFrameRing *ring);
+[[nodiscard]] size_t motech_frame_ring_count(MOTECH_NONNULL(const MoTechFrameRing *) ring);
 /**
  * Reads one sample.
  * @behavior Writes the sample that is `age` frames old, where 0 is the newest.

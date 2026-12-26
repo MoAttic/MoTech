@@ -189,6 +189,12 @@ static void test_add_refusals(void) {
     motech_participants_destroy(nullptr);
 }
 
+/* True when the set holds the participant and the controller drives it. */
+static bool is_driven_by(const MoTechParticipants *set, MoTechParticipantId id, uint32_t kind) {
+    const MoTechParticipant *found = motech_participants_find(set, id);
+    return found != nullptr && found->controller == kind;
+}
+
 static void test_fill_and_swap(void) {
     MoTechParticipants *set = motech_participants_create();
     Source human = {.rc = MOTECH_OK, .next = sample()};
@@ -213,9 +219,9 @@ static void test_fill_and_swap(void) {
     CHECK_EQ(motech_participants_swap(set, &next, &second, 10), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_participants_swap(set, &next, &second, 12), MOTECH_OK);
     CHECK_EQ(motech_participants_fill(set, 11, cmds, &repeated), MOTECH_OK);
-    CHECK_EQ(motech_participants_find(set, 63)->controller, MOTECH_CONTROLLER_LOCAL_HUMAN);
+    CHECK(is_driven_by(set, 63, MOTECH_CONTROLLER_LOCAL_HUMAN));
     CHECK_EQ(motech_participants_fill(set, 12, cmds, &repeated), MOTECH_OK);
-    CHECK_EQ(motech_participants_find(set, 63)->controller, MOTECH_CONTROLLER_BOT_AI);
+    CHECK(is_driven_by(set, 63, MOTECH_CONTROLLER_BOT_AI));
     CHECK_EQ(bot.calls, 1);
     CHECK_EQ(repeated, 1ull << 63);
     CHECK_EQ(cmds[63].buttons, human.next.buttons); /* the last command survives the swap */

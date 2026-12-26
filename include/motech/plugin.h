@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -160,7 +161,7 @@ typedef struct MoTechPluginRegistry MoTechPluginRegistry;
  * @behavior Returns a registry with no plugin, or nullptr on failure.
  * @invariant The caller destroys the registry exactly once.
  */
-MoTechPluginRegistry *motech_plugin_registry_create(void);
+MOTECH_NULLABLE(MoTechPluginRegistry *) motech_plugin_registry_create(void);
 /**
  * Destroys a registry.
  * @behavior Frees the registry. The plugins and their tables stay with their owners.
@@ -188,7 +189,8 @@ int motech_plugin_unregister(MoTechPluginRegistry *registry, uint32_t kind);
  * @behavior Returns the registered info, or nullptr when the kind has no plugin.
  * @invariant The result stays valid until the kind is unregistered.
  */
-const MoTechPluginInfo *motech_plugin_find(const MoTechPluginRegistry *registry, uint32_t kind);
+MOTECH_NULLABLE(const MoTechPluginInfo *)
+motech_plugin_find(const MoTechPluginRegistry *registry MOTECH_BORROWED, uint32_t kind);
 /**
  * Counts plugins.
  * @behavior Returns the number of registered plugins.

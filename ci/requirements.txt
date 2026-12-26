@@ -14,12 +14,17 @@ guardrails apt ninja-build
 guardrails apt gcc-14
 guardrails apt libc6-dev
 
-# Every test under ASan, UBSan and LSan. The LLVM pin holds for all three Clang jobs.
+# Every test under ASan, UBSan and LSan. The LLVM pin holds for every Clang job.
 clang-sanitize toolchain llvm=23
 clang-sanitize apt cmake
 clang-sanitize apt ninja-build
 clang-sanitize llvm clang
 clang-sanitize llvm libclang-rt
+
+# Every test in a player build of Clang, with the bounds traps on.
+clang-release apt cmake
+clang-release apt ninja-build
+clang-release llvm clang
 
 # clang-tidy over the compile database of a Clang configure.
 clang-tidy apt cmake

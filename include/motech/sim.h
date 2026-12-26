@@ -6,6 +6,7 @@
 
 #include "motech/participant.h"
 #include "motech/plugin.h"
+#include "motech/safety.h"
 #include "motech/state.h"
 #include "motech/status.h"
 
@@ -170,7 +171,7 @@ typedef struct MoTechFieldDef {
  * to MOTECH_ENTITY_STATE_MAX_BYTES. Both sides of a match hold the same table.
  */
 typedef struct MoTechEntityClass {
-    const MoTechFieldDef *fields;
+    const MoTechFieldDef *fields MOTECH_COUNTED_BY(field_count);
     uint16_t field_count;
     uint16_t state_bytes;
     uint32_t reserved;
@@ -203,7 +204,7 @@ typedef struct MoTechEntityRef {
 typedef struct MoTechReplicationOps {
     MoTechTableHeader table;
     void *self;
-    const MoTechEntityClass *classes;
+    const MoTechEntityClass *classes MOTECH_COUNTED_BY(class_count);
     uint32_t class_count; /* 1 to MOTECH_ENTITY_CLASS_MAX */
     uint32_t reserved;
     int (*gather)(void *self, MoTechEntityRef *out, uint32_t capacity);
@@ -226,6 +227,6 @@ typedef struct MoTechReplicationOps {
  * @invariant Equal schemas give equal digests on every platform. The table must pass
  * motech_replication_ops_check and `out` must not be null.
  */
-void motech_replication_digest(const MoTechReplicationOps *ops, uint8_t out[32]);
+void motech_replication_digest(MOTECH_NONNULL(const MoTechReplicationOps *) ops, uint8_t out[32]);
 
 #endif

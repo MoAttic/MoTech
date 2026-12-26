@@ -22,6 +22,13 @@ GdSpan gd_code_take_word(GdSpan code, size_t *at);
 /** Reads the identifier that ends before the position and moves to its start. */
 GdSpan gd_code_word_before(GdSpan code, size_t *at);
 
+/**
+ * Returns the position after the null mark that starts at the position, such as
+ * MOTECH_NULLABLE(const char *), or the position when none does. The mark wraps the type before a
+ * name, so its parentheses open no parameter list.
+ */
+size_t gd_null_mark_end(GdSpan code, size_t at);
+
 /** Returns a copy of a CMake text with every comment blanked and line numbers kept. */
 char *gd_strip_cmake_comments(const char *text, size_t len);
 

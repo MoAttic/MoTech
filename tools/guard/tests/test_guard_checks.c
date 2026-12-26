@@ -106,9 +106,10 @@ static void test_cpp_profile_lints_cpp_files(void) {
     GdTree tree = gd_tree_make();
     fx_add(&tree, "app/g.cpp", "int w = 640;\n");
     fx_add(&tree, "base.txt", "");
-    GdVec found = fx_run("root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
+    GdVec found =
+        fx_run(FX_CHECKS "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
                          "clean_dirs = src\n",
-                         &tree);
+               &tree);
     CHECK_EQ(fx_count(&found, "magic.resolution"), 1);
     gd_vec_free(&found);
     gd_tree_free(&tree);
@@ -190,9 +191,10 @@ static void test_cpp_profile_drops_only_pragma_once(void) {
     fx_add(&tree, "src/a.hpp", "#pragma once\nint x __attribute__((unused));\n");
     fx_add(&tree, "base.txt", "");
     GdVec found = gd_vec_make(sizeof(GdFinding));
-    const char *cfg = "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
-                      "clean_dirs = src\nsource_dirs = src\nsymbol_prefix = p_\n"
-                      "banned_calls = strcpy\nstdio_calls = puts\n";
+    const char *cfg =
+        FX_CHECKS "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
+                  "clean_dirs = src\nsource_dirs = src\nsymbol_prefix = p_\n"
+                  "banned_calls = strcpy\nstdio_calls = puts\n";
     found = fx_run(cfg, &tree);
     CHECK_EQ(fx_count(&found, "c23.no-compiler-ext"), 1);
     gd_vec_free(&found);
@@ -331,8 +333,8 @@ static void test_cpp_public_headers(void) {
     fx_add(&tree, "src/a.hpp", "/** Does a useful thing now. */\nint p_a(void);\n");
     fx_add(&tree, "src/a.cpp", "int p_a(void) {\n    return 1;\n}\n");
     fx_add(&tree, "base.txt", "");
-    found = fx_run("root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
-                   "clean_dirs = src\n",
+    found = fx_run(FX_CHECKS "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
+                             "clean_dirs = src\n",
                    &tree);
     CHECK_EQ(fx_count(&found, "clean.undocumented"), 0);
     gd_vec_free(&found);
@@ -416,8 +418,9 @@ static void test_colocated_rejects(void) {
 }
 
 static void test_colocated_cpp_extensions(void) {
-    const char *cfg = "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
-                      "clean_dirs = src\ncolocated_dirs = lib\n";
+    const char *cfg =
+        FX_CHECKS "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
+                  "clean_dirs = src\ncolocated_dirs = lib\n";
     const char *const pairs[][3] = {{"lib/a.cc", "lib/a_test.cc", "#include \"a.cc\"\n"},
                                     {"lib/a.cxx", "lib/a_test.cxx", "#include \"a.cxx\"\n"},
                                     {"lib/a.cc", "lib/a_test.cc", "#include \"a.h\"\n"}};
@@ -434,8 +437,9 @@ static void test_colocated_cpp_extensions(void) {
 }
 
 static void test_colocated_cpp_headers_need_no_test(void) {
-    const char *cfg = "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
-                      "clean_dirs = src\ncolocated_dirs = lib\n";
+    const char *cfg =
+        FX_CHECKS "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\n"
+                  "clean_dirs = src\ncolocated_dirs = lib\n";
     const char *const headers[] = {"lib/b.hh", "lib/b.inl"};
     const char *const includes[] = {"#include \"b.hh\"\n", "#include \"b.inl\"\n"};
     for (size_t i = 0; i < sizeof headers / sizeof headers[0]; i++) {

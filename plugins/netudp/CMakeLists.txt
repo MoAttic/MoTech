@@ -30,14 +30,7 @@ if(NOT TARGET motech_net)
 endif()
 
 add_library(motech_netudp_flags INTERFACE)
-if(MSVC)
-  target_compile_options(motech_netudp_flags INTERFACE /W4)
-else()
-  target_compile_options(motech_netudp_flags INTERFACE
-    -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow -Wvla
-    -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wwrite-strings -Wundef
-    -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough)
-endif()
+motech_lint_profile(TARGET motech_netudp_flags TIER 0)
 if(UNIX)
   # Interface lists, random bytes and the IPv6 options are outside plain POSIX.
   target_compile_definitions(motech_netudp_flags INTERFACE _DEFAULT_SOURCE _DARWIN_C_SOURCE)

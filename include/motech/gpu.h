@@ -6,6 +6,7 @@
 
 #include "motech/gpu_draw.h"
 #include "motech/plugin.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -72,7 +73,7 @@ typedef struct MoTechGpuUploadCommand {
     uint32_t level;
     MoTechGpuRect rect;
     int32_t grid_width, grid_height;
-    const uint32_t *pixels;
+    const uint32_t *pixels MOTECH_COUNTED_BY(pixel_count);
     size_t pixel_count;
 } MoTechGpuUploadCommand;
 
@@ -102,7 +103,7 @@ typedef struct MoTechGpuPassCommand {
     uint32_t clear_color; /* 0xAABBGGRR */
     uint32_t clears_depth;
     float clear_depth; /* 0 to 1 */
-    const MoTechGpuDraw *draws;
+    const MoTechGpuDraw *draws MOTECH_COUNTED_BY(draw_count);
     size_t draw_count;
 } MoTechGpuPassCommand;
 
@@ -116,7 +117,7 @@ typedef struct MoTechGpuPassCommand {
 typedef struct MoTechGpuReadback {
     uint32_t target;
     MoTechGpuRect rect;
-    uint32_t *pixels;
+    uint32_t *pixels MOTECH_COUNTED_BY(pixel_count);
     size_t pixel_count;
     void (*done)(void *user, int status);
     void *user;
@@ -147,9 +148,9 @@ typedef struct MoTechGpuCommand {
  */
 typedef struct MoTechGpuList {
     MoTechTableHeader table;
-    const MoTechGpuCommand *commands;
+    const MoTechGpuCommand *commands MOTECH_COUNTED_BY(command_count);
     size_t command_count;
-    const MoTechGpuVertex *vertices;
+    const MoTechGpuVertex *vertices MOTECH_COUNTED_BY(vertex_count);
     size_t vertex_count;
 } MoTechGpuList;
 
@@ -176,9 +177,9 @@ typedef struct MoTechGpuOverlayQuad {
 typedef struct MoTechGpuOverlayRun {
     uint64_t key;
     int32_t texture_width, texture_height;
-    const uint32_t *texels;
+    MOTECH_NULLABLE(const uint32_t *) texels;
     uint32_t linear;
-    const MoTechGpuOverlayQuad *quads;
+    const MoTechGpuOverlayQuad *quads MOTECH_COUNTED_BY(quad_count);
     size_t quad_count;
     float field_spread; /* texels from the edge to the end of the field, 0 for a plain texture */
 } MoTechGpuOverlayRun;
@@ -203,9 +204,9 @@ typedef struct MoTechGpuShow {
     uint32_t linear;
     float brightness; /* 0 to 1 */
     int32_t design_width, design_height;
-    const MoTechGpuOverlayRun *overlay;
+    const MoTechGpuOverlayRun *overlay MOTECH_COUNTED_BY(overlay_count);
     size_t overlay_count;
-    const MoTechGpuReadback *capture; /* may be nullptr */
+    MOTECH_NULLABLE(const MoTechGpuReadback *) capture; /* may be nullptr */
 } MoTechGpuShow;
 
 /**
@@ -262,7 +263,7 @@ typedef struct MoTechGpuSoft MoTechGpuSoft;
  * Creates a software device.
  * @behavior Returns a device without targets and without an output, or nullptr when memory is out.
  */
-[[nodiscard]] MoTechGpuSoft *motech_gpu_soft_create(void);
+[[nodiscard]] MOTECH_NULLABLE(MoTechGpuSoft *) motech_gpu_soft_create(void);
 /**
  * Destroys a software device.
  * @behavior Frees the device, its surfaces and its table. A null device is ignored.
@@ -272,7 +273,7 @@ void motech_gpu_soft_destroy(MoTechGpuSoft *soft);
  * The table of a software device.
  * @behavior Returns the table that drives the device, valid until the device is destroyed.
  */
-[[nodiscard]] const MoTechGpuApi *motech_gpu_soft_api(const MoTechGpuSoft *soft);
+[[nodiscard]] const MoTechGpuApi *motech_gpu_soft_api(const MoTechGpuSoft *soft MOTECH_BORROWED);
 /**
  * Sets the output size of the next shows.
  * @behavior Stores the size, or returns MOTECH_ERR_INVALID for a side below 1.
@@ -331,6 +332,6 @@ void motech_gpu_gl_destroy(MoTechGpuGl *gl);
  * The table of a GL device.
  * @behavior Returns the table that drives the device, valid until the device is destroyed.
  */
-[[nodiscard]] const MoTechGpuApi *motech_gpu_gl_api(const MoTechGpuGl *gl);
+[[nodiscard]] const MoTechGpuApi *motech_gpu_gl_api(const MoTechGpuGl *gl MOTECH_BORROWED);
 
 #endif

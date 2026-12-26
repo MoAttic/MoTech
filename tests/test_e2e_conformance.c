@@ -1,6 +1,7 @@
 #include "fake_game.h"
 #include "motech/conformance_proof.h"
 #include "stateless.h"
+#include "test_cvars.h"
 #include "weird.h"
 
 /* The full conformance suite on the booted fake game with a mod layer. It renders hundreds of
@@ -33,7 +34,7 @@ static void test_audio_check(void) {
         MoTechConformance report;
         motech_conformance_init(&report, report_line, nullptr);
         CHECK_EQ(motech_conformance_audio(&report, motech_soft_mixer_api(mixer), cvars), MOTECH_OK);
-        CHECK(strcmp(motech_cvar_find(cvars, MOTECH_CVAR_S_VOLUME)->string, long_volume) == 0);
+        CHECK(strcmp(test_cvar(cvars, MOTECH_CVAR_S_VOLUME)->string, long_volume) == 0);
 
         g_mixer = *motech_soft_mixer_api(mixer);
         MoTechAudioApi broken = g_mixer;
@@ -145,7 +146,7 @@ int main(void) {
      */
     memfs_text(&g_fs, g_root, "base/data/boot.cfg", "g_gravity -3\necho booted");
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "exec data/boot.cfg"), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -3);
+    CHECK_EQ(test_cvar(motech_engine_cvars(e), "g_gravity")->integer, -3);
 
     /* console open captures input so the game never sees it, closing releases it */
     MoTechConsole *con = motech_engine_console(e);

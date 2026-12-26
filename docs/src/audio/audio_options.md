@@ -44,6 +44,7 @@ The live audio options of a game: the engine controls and the game's own, in one
 
 - Module: `audio`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [audio](audio.md)
   - [cvar](../core/cvar.md)

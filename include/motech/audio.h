@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/cvar.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -113,8 +114,8 @@ typedef struct MoTechSoftMixer MoTechSoftMixer;
  * @invariant A sample rate outside 8000 through 192000 gives nullptr. The cvars registry, when
  * set, holds the four volume cvars afterwards and must outlive the mixer.
  */
-[[nodiscard]] MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate,
-                                                        MoTechCvarRegistry *cvars);
+[[nodiscard]] MOTECH_NULLABLE(MoTechSoftMixer *)
+    motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegistry *cvars);
 /**
  * Destroys a mixer.
  * @behavior Frees the mixer and its voices.
@@ -126,7 +127,7 @@ void motech_soft_mixer_destroy(MoTechSoftMixer *mixer);
  * @behavior Returns the table that drives the mixer.
  * @invariant The table lives as long as the mixer.
  */
-const MoTechAudioApi *motech_soft_mixer_api(const MoTechSoftMixer *mixer);
+const MoTechAudioApi *motech_soft_mixer_api(const MoTechSoftMixer *mixer MOTECH_BORROWED);
 /**
  * Counts live voices.
  * @behavior Returns the number of voices that still play.

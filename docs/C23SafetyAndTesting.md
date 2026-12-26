@@ -8,17 +8,20 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 
 - `CMAKE_C_STANDARD` is `23` and `CMAKE_C_EXTENSIONS` is `OFF`.
 - Every header is pure C23 and holds no C++ guard. C++ code MUST include the headers inside an `extern "C"` block, after its standard headers.
-- Every target links `motech_flags` with `-Werror`:
-  - `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`
-  - `-Wnull-dereference -Wformat=2 -Wvla -Wstrict-prototypes -Wmissing-prototypes`
-  - `-Wmissing-declarations -Wredundant-decls -Wold-style-definition -Wundef`
-  - `-Wdouble-promotion -Wswitch-enum -Wcast-qual -Wcast-align -Wbad-function-cast`
-  - `-Wwrite-strings -Wstrict-overflow=5 -Wimplicit-fallthrough`
-  - `-ftrivial-auto-var-init=zero -fstrict-flex-arrays=3`
-  - GCC adds `-Wformat-truncation=2 -Wlogical-op`
-  - The Microsoft command line takes `/W4 /WX` instead
+- `cmake/MoTechSafety.cmake` is the one lint profile. A game calls `motech_lint_profile` and names no flag of its own:
+  - `TARGET <target> TIER 0` puts the warnings with `-Werror`, the safety checks and the bounds traps into every compile.
+  - `TIER 2 CONFIG <guard config> DIRS <folders>` adds the clang-tidy targets. Tier 1 is `motech_guard` and tier 3 is CI.
+- Clang 23 adds `-Wlifetime-safety`, `-Wthread-safety` and `-Wnullable-to-nonnull-conversion`. Another Clang stops the configure, since the lifetime flags of C change between versions.
+- `-Wconditional-uninitialized` is off for its false alarms, and `-Wunsafe-buffer-usage` because it reports style.
 - On Windows the C runtime holds the math library, so nothing links `-lm`. MinGW-w64 GCC 14 or newer builds the engine with `-DMOTECH_BUILD_GUARD=OFF`, since the guard runs on POSIX systems only.
 - Warnings MUST be fixed in code. Warning suppressions are banned by `motech_guard`.
+
+## Safety Marks and Bounds Traps
+
+- `motech/safety.h` holds the marks and is the one file with compiler attributes. The profile turns them on. Without it they are empty, so no mark changes an ABI.
+- `MOTECH_COUNTED_BY` and `MOTECH_SIZED_BY` name the field that counts what is behind a pointer. `MOTECH_NULLABLE` and `MOTECH_NONNULL` wrap a pointer type. `MOTECH_BORROWED` ties a result to an argument. The lock marks name the lock of a field.
+- A bad index stops the program, in player builds too. Clang traps arrays, marked pointers and memory of a known size. GCC traps arrays of a fixed size. A sanitizer build reports instead.
+- `safety_proof` compiles one planted bug for each check, and `safety_trap_proof` runs past the end of real arrays.
 
 ## Float Determinism
 
@@ -31,6 +34,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 ## Sanitizers and Static Analysis
 
 - The `sanitize` preset of `CMakePresets.json` enables ASan, UBSan, and LSan with `-fno-sanitize-recover=all`. The guard and its unit tests run under it like every other target.
+- `motech_tidy_fast` checks the files edited since the last commit without the analyzer. `motech_tidy_changed` adds the analyzer over the files changed since `MOTECH_TIDY_BASE`. `motech_tidy_full` checks everything and runs in CI. The findings share the baseline of the guard, which is empty here.
 - `clang-tidy` enforces `bugprone-*`, `clang-analyzer-*`, `cert-*`, `portability-*`, `misc-redundant-expression`, `misc-unused-parameters`, `readability-braces-around-statements`, and `readability-const-return-type` as errors over the `.c` files of `src/`, `tests/`, and `tools/` except `*_win32.c`. `.clang-tidy` excludes two checks and says why.
 - `clang-format --dry-run --Werror` enforces formatting across `include/`, `src/`, `tests/`, `tools/`, and `plugins/` outside `vendor/`.
 - `motech_guard` enforces the module DAG, banned C APIs, symbol prefixes, the clean code rules, public hygiene, and 1:1 `docs/src/` and `docs/include/` parity. See [Guardrails](Guardrails).
@@ -38,7 +42,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 ## Test Contract
 
 - Every module MUST have a unit test in `tests/`. The guard has its own unit tests in `tools/guard/tests/`.
-- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. CTest stops a unit test after `0.1` seconds, and after `5` on Windows, where the CPU budget is the same. `determinism_proof` (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
+- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and finish within 100 ms. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. CTest stops a unit test after `0.1` seconds, and after `5` on Windows, where the CPU budget is the same. The proofs that start other programs or run whole matches (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
 - `tests/fake_game.h` holds a fake GameMod on `tests/ref_physics.c`. `tests/test_e2e.c` plays it, `tests/test_e2e_conformance.c` runs `motech_conformance_run_all` on it and `tests/test_e2e_rates.c` runs it at odd rates.
 - `tests/test_host.h` holds the CPU limit, the scratch folder and the links of the tests. CMake builds `host_posix.c` or `host_win32.c` for it.
 - The CTest entry `motech_guard` runs the real guard binary against `tools/motech_guard.cfg`, beside the mocked unit tests.

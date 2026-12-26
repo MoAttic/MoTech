@@ -2,7 +2,7 @@
 add_library(motech_guard_lib STATIC
   gd_base.c gd_text.c gd_code.c gd_paths.c gd_config.c gd_metrics.c gd_parse.c
   gd_rules_size.c gd_rules_doc.c gd_rules_literal.c gd_rules_comment.c
-  gd_rules_discard.c gd_rules_smell.c gd_clean.c
+  gd_rules_discard.c gd_rules_smell.c gd_rules_alloc.c gd_clean.c gd_tidy.c
   gd_check_c23.c gd_check_graph.c gd_check_plugins.c gd_check_timing.c gd_check_hygiene.c
   gd_check_docblocks.c gd_check_docs.c gd_docs_parse.c gd_docs_find.c gd_docs_render.c
   gd_check_colocated.c gd_generate.c gd_host.c gd_run.c)
@@ -28,6 +28,7 @@ if(MOTECH_BUILD_TESTS)
   motech_guard_test(test_guard_plugins)
   motech_guard_test(test_guard_docs)
   motech_guard_test(test_guard_host)
+  motech_guard_test(test_guard_safety)
   if(UNIX)
     add_test(NAME test_guard_ci_render
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_ci_render.sh ${PROJECT_SOURCE_DIR})
@@ -36,11 +37,18 @@ if(MOTECH_BUILD_TESTS)
     # The renderer check is a shell script that starts processes, so a busy runner needs room.
     set_tests_properties(test_guard_ci_render PROPERTIES TIMEOUT 5 LABELS unit)
     set_tests_properties(test_guard_main PROPERTIES TIMEOUT 0.1 LABELS unit)
-    foreach(case all one several group unknown)
+    foreach(case all one several group unknown missing)
       add_test(NAME test_guard_select_${case}
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_select.sh
           $<TARGET_FILE:motech_guard> ${case})
       set_tests_properties(test_guard_select_${case} PROPERTIES TIMEOUT 0.1 LABELS unit)
+    endforeach()
+    # Each case drives Git, the tidy script and the guard, so it is a proof and no unit test.
+    foreach(case full fast changed broken)
+      add_test(NAME guard_tidy_proof_${case}
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/guard_tidy_proof.sh
+          $<TARGET_FILE:motech_guard> ${PROJECT_SOURCE_DIR}/cmake/motech_tidy.sh ${case})
+      set_tests_properties(guard_tidy_proof_${case} PROPERTIES TIMEOUT 5 LABELS proof)
     endforeach()
     add_test(NAME test_guard_rules
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_rules.sh $<TARGET_FILE:motech_guard>)

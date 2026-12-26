@@ -37,6 +37,7 @@ Per seat gamepad tuning: dead zones, response curves, vertical ratio, invert, tr
 
 - Module: `seat`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
   - [controller_types](../prompt/controller_types.md)

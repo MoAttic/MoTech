@@ -1,6 +1,7 @@
 #include "check.h"
 #include "motech/audio.h"
 #include "motech/audio_options.h"
+#include "test_cvars.h"
 
 /* A mocked output backend with two devices. */
 typedef struct FakeOutput {
@@ -236,7 +237,7 @@ static void test_engine_table(void) {
         const MoTechAudioOptionDesc *d = motech_audio_options_at(g_options, i);
         CHECK(d != nullptr && strcmp(d->id, ids[i]) == 0);
         CHECK(motech_audio_options_find(g_options, ids[i]) == d);
-        CHECK(motech_cvar_find(g_cvars, ids[i])->flags & MOTECH_CVAR_ARCHIVE);
+        CHECK(test_cvar(g_cvars, ids[i])->flags & MOTECH_CVAR_ARCHIVE);
     }
     CHECK(motech_audio_options_at(g_options, 9) == nullptr);
     CHECK_STR(saved("s_device"), "speakers");
@@ -338,7 +339,7 @@ static void test_saved_values_load(void) {
     CHECK_EQ(g_refusals.status, MOTECH_ERR_NOT_FOUND);
     CHECK_STR(saved("s_device"), "hdmi");
     CHECK_EQ(g_fake.config.latency, (uint32_t)MOTECH_AUDIO_LATENCY_SAFE);
-    CHECK(motech_cvar_find(g_cvars, "s_latency")->flags & MOTECH_CVAR_ARCHIVE);
+    CHECK(test_cvar(g_cvars, "s_latency")->flags & MOTECH_CVAR_ARCHIVE);
     CHECK(g_game.reverb == 0.75f);
     CHECK_EQ(g_game.mix, 1u);
     g_fake.devices = 3;

@@ -2,6 +2,7 @@
 
 #include "fake_game.h"
 #include "stateless.h"
+#include "test_cvars.h"
 #include "weird.h"
 
 static const char *const g_mods[] = {"override"};
@@ -54,7 +55,7 @@ static void test_play(void) {
 
     /* host console reaches mod commands and cvars */
     CHECK_EQ(motech_console_exec(motech_engine_console(e), "g_gravity -10; shots"), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -10);
+    CHECK_EQ(test_cvar(motech_engine_cvars(e), "g_gravity")->integer, -10);
 
     /* ragdoll hit impulse: scripted fire key goes engine -> input plugin -> mod -> physics */
     env.feed.count = 2;
@@ -381,7 +382,7 @@ static void test_saved_config(void) {
     MoTechInputEvent fire_down = {MOTECH_INPUT_BUTTON, MOTECH_DEVICE_KEYBOARD, KEY_FIRE, 1, 0, 0};
     env.feed = (Feed){{f7_down, f7_up, fire_down}, 3, 0};
     CHECK_EQ(motech_engine_pump_input(e), 3);
-    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
+    CHECK_EQ(test_cvar(motech_engine_cvars(e), "g_gravity")->integer, -9);
     CHECK_EQ(motech_engine_advance(e, STEP), 1);
     CHECK_EQ(env.game.inputs_seen, 1); /* the bound key never reached the GameMod */
     CHECK_EQ(env.game.shots, 1);       /* the unbound fire key did */
@@ -394,11 +395,11 @@ static void test_saved_config(void) {
     e = build(&env, &g_base);
     CHECK_EQ(motech_engine_boot(e), MOTECH_OK);
     cmd = motech_engine_console(e);
-    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
+    CHECK_EQ(test_cvar(motech_engine_cvars(e), "g_gravity")->integer, -9);
     CHECK_STR(motech_config_binding(motech_engine_config(e), "f7"), "g_gravity -9");
     CHECK_STR(motech_config_binding(motech_engine_config(e), "9"), "echo nine");
     CHECK_EQ(motech_console_exec(cmd, "g_gravity 0; unbindall; exec config.cfg"), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(motech_engine_cvars(e), "g_gravity")->integer, -9);
+    CHECK_EQ(test_cvar(motech_engine_cvars(e), "g_gravity")->integer, -9);
     CHECK_EQ(motech_config_bind_count(motech_engine_config(e)), 2u);
     teardown(&env);
 }

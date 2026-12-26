@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/plugin.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -137,7 +138,7 @@ typedef struct MoTechNetConfig {
     uint32_t max_peers;
     uint16_t port;
     uint16_t passphrase_size;
-    const char *passphrase;
+    const char *passphrase MOTECH_COUNTED_BY(passphrase_size);
 } MoTechNetConfig;
 
 /**
@@ -188,7 +189,7 @@ typedef struct MoTechNetEvent {
     uint32_t reserved;
     uint64_t receive_ns;
     MoTechNetAddress address;
-    const void *data;
+    const void *data MOTECH_SIZED_BY(size);
     size_t size;
 } MoTechNetEvent;
 

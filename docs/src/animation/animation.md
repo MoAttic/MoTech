@@ -41,6 +41,7 @@ The Animation plugin contract: skeletons, clips, layered blending, model matrice
 
 - Module: `animation`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [plugin](../core/plugin.md)

@@ -25,6 +25,7 @@ Gibs: thrown debris as FREE bodies of any Physics plugin. A game steps the world
 
 - Module: `physics`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [physics](physics.md)

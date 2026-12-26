@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/safety.h"
 #include "motech/state.h"
 #include "motech/status.h"
 
@@ -96,7 +97,7 @@ typedef struct MoTechInputMap MoTechInputMap;
  * @behavior Returns an empty input map, or nullptr on failure.
  * @invariant The caller destroys the map exactly once.
  */
-MoTechInputMap *motech_input_create(void);
+MOTECH_NULLABLE(MoTechInputMap *) motech_input_create(void);
 /**
  * Destroys a map.
  * @behavior Frees the map.

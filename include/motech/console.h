@@ -5,6 +5,7 @@
 
 #include "motech/cvar.h"
 #include "motech/input.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -42,7 +43,7 @@ constexpr uint32_t MOTECH_CONSOLE_TOGGLE_CODE = 0x60;
  * @invariant A new console holds the ten built in commands. motech_console_unregister can remove
  * one, and motech_console_is_complete then returns false.
  */
-[[nodiscard]] MoTechConsole *motech_console_create(MoTechCvarRegistry *cvars);
+[[nodiscard]] MOTECH_NULLABLE(MoTechConsole *) motech_console_create(MoTechCvarRegistry *cvars);
 /**
  * Destroys a console.
  * @behavior Frees the console, its log and its history.
@@ -120,7 +121,7 @@ bool motech_console_has_command(const MoTechConsole *console, const char *name);
  * @behavior Returns the help text of the command.
  * @invariant The console is not changed.
  */
-const char *motech_console_help(const MoTechConsole *console, const char *name);
+const char *motech_console_help(const MoTechConsole *console MOTECH_BORROWED, const char *name);
 /**
  * Counts commands.
  * @behavior Returns the number of registered commands.
@@ -155,7 +156,7 @@ size_t motech_console_log_count(const MoTechConsole *console);
  * @behavior Returns the log line at the index, where index 0 is the oldest kept line.
  * @invariant The index is below the log count.
  */
-const char *motech_console_log_line(const MoTechConsole *console, size_t index);
+const char *motech_console_log_line(const MoTechConsole *console MOTECH_BORROWED, size_t index);
 /**
  * Clears the log.
  * @behavior Drops every log line.
@@ -174,7 +175,7 @@ size_t motech_console_history_count(const MoTechConsole *console);
  * @behavior Returns the submitted line at the index, where index 0 is the oldest kept line.
  * @invariant The index is below the history count.
  */
-const char *motech_console_history_line(const MoTechConsole *console, size_t index);
+const char *motech_console_history_line(const MoTechConsole *console MOTECH_BORROWED, size_t index);
 
 /**
  * Tests the open state.
@@ -228,7 +229,7 @@ void motech_console_input_backspace(MoTechConsole *console);
  * @behavior Returns the text typed so far.
  * @invariant The console is not changed.
  */
-const char *motech_console_input_line(const MoTechConsole *console);
+const char *motech_console_input_line(const MoTechConsole *console MOTECH_BORROWED);
 /**
  * Records the pending line in the history, runs it and clears it.
  * @behavior Submits the pending line.

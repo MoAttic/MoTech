@@ -7,8 +7,12 @@
 #include "gd_checks.h"
 #include "gd_clean.h"
 
-/* A small config that most tests share. Every list is in memory, no test touches the disk. */
-#define FX_CFG_BASE                                                                                \
+/* Every check and every rule family of the guard. */
+#define FX_CHECKS                                                                                  \
+    "checks = graph plugins c23 docblocks docs hygiene colocated timing clean safety\n"
+
+/* A config without the checks key, which a test that selects its own checks adds to. */
+#define FX_CFG_CORE                                                                                \
     "root = .\n"                                                                                   \
     "profile = c23\n"                                                                              \
     "boundary_marker = motech:cartridge-boundary\n"                                                \
@@ -22,6 +26,9 @@
     "os_allow = src/core/fs.c\n"                                                                   \
     "banned_calls = strcpy atoi gets\n"                                                            \
     "stdio_calls = puts putchar\n"
+
+/* A small config that most tests share. Every list is in memory, no test touches the disk. */
+#define FX_CFG_BASE FX_CFG_CORE FX_CHECKS
 
 /* Adds one file to a tree. */
 static inline void fx_add(GdTree *tree, const char *path, const char *text) {

@@ -14,6 +14,7 @@ constexpr float VOLUME_STEP = 0.05f;
 typedef struct Slot {
     MoTechAudioOptions *owner;
     MoTechAudioOptionDesc desc;
+    const MoTechCvar *cvar; /* the cvar of desc once it exists, nullptr for a row without one */
 } Slot;
 
 /** The table with the state of the engine options. */
@@ -109,7 +110,7 @@ static int update_mute(MoTechAudioOptions *o, bool force) {
 /** Reads a volume from its cvar. The user of a volume slider is its cvar. */
 static float volume_get(void *user) {
     const Slot *slot = (const Slot *)user;
-    return motech_cvar_find(slot->owner->cvars, slot->desc.cvar)->value;
+    return slot->cvar->value; /* add_volumes made sure that it exists */
 }
 
 /** Writes a volume to its cvar, where the mixer reads it at the next mix. */
@@ -431,8 +432,7 @@ static const Slot *find_slot(const MoTechAudioOptions *o, const char *id) {
 static bool cvar_taken(const MoTechAudioOptions *o, const char *name) {
     const MoTechCvar *wanted = motech_cvar_find(o->cvars, name);
     for (size_t i = 0; wanted && i < o->count; i++) {
-        const char *used = o->slots[i].desc.cvar;
-        if (used && motech_cvar_find(o->cvars, used) == wanted) {
+        if (o->slots[i].cvar == wanted) {
             return true;
         }
     }
@@ -449,13 +449,14 @@ static int bind_cvar(Slot *slot) {
         format_value(&slot->desc, live, text) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
-    const MoTechCvar *cvar = motech_cvar_find(cvars, name);
+    const MoTechCvar *cvar = slot->cvar;
     if (cvar && (cvar->flags & (MOTECH_CVAR_READONLY | MOTECH_CVAR_SIMULATION)) != 0) {
         return MOTECH_ERR_INVALID;
     }
     if (!cvar || (cvar->flags & MOTECH_CVAR_ARCHIVE) == 0) {
         const char *reset = cvar ? cvar->reset : text;
-        if (!motech_cvar_register(cvars, name, reset, MOTECH_CVAR_ARCHIVE)) {
+        slot->cvar = motech_cvar_register(cvars, name, reset, MOTECH_CVAR_ARCHIVE);
+        if (!slot->cvar) {
             return MOTECH_ERR_NOMEM;
         }
     }
@@ -480,7 +481,7 @@ int motech_audio_options_register(MoTechAudioOptions *o, const MoTechAudioOption
         return status;
     }
     Slot *slot = &o->slots[o->count];
-    *slot = (Slot){o, *desc};
+    *slot = (Slot){o, *desc, desc->cvar ? motech_cvar_find(o->cvars, desc->cvar) : nullptr};
     if (desc->cvar) {
         status = bind_cvar(slot);
     }
@@ -502,7 +503,7 @@ static int add_volume(MoTechAudioOptions *o, const char *cvar, const char *label
         .slider = {0.0f, 1.0f, VOLUME_STEP, volume_get, volume_set},
     };
     /* The getter reads through the row before register fills it. */
-    *slot = (Slot){o, desc};
+    *slot = (Slot){o, desc, motech_cvar_find(o->cvars, cvar)};
     return motech_audio_options_register(o, &desc);
 }
 
@@ -644,11 +645,12 @@ int motech_audio_options_load(MoTechAudioOptions *o) {
     }
     int refused = 0;
     for (size_t i = 0; i < o->count; i++) {
-        const MoTechAudioOptionDesc *desc = &o->slots[i].desc;
-        if (!desc->cvar) {
+        const Slot *slot = &o->slots[i];
+        if (!slot->cvar) {
             continue;
         }
-        const char *text = motech_cvar_find(o->cvars, desc->cvar)->string;
+        const MoTechAudioOptionDesc *desc = &slot->desc;
+        const char *text = slot->cvar->string;
         int status = apply_text(desc, text);
         if (status != MOTECH_OK) {
             o->refused(o->refused_user, desc->id, text, status);

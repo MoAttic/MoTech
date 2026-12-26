@@ -166,8 +166,10 @@ static MoTechNavPoint place(const MoTechNavMesh *mesh, float x, float y, float z
 
 static void test_queries(const MoTechNavMesh *mesh) {
     CHECK(motech_nav_poly(mesh, POLYS) == nullptr && motech_nav_link(mesh, -1) == nullptr);
-    CHECK_EQ(motech_nav_poly(mesh, 3)->area, MOTECH_NAV_SWIM);
-    CHECK_EQ(motech_nav_link(mesh, 0)->end_poly, 4);
+    const MoTechNavPoly *water = motech_nav_poly(mesh, 3);
+    CHECK(water != nullptr && water->area == MOTECH_NAV_SWIM);
+    const MoTechNavLink *link = motech_nav_link(mesh, 0);
+    CHECK(link != nullptr && link->end_poly == 4);
     CHECK_EQ(place(mesh, 9, 0.8F, 5).poly, 3);
     CHECK_NEAR(place(mesh, -0.3F, 0, 2).position.x, 0, 1e-6);
     MoTechNavSnap query = {{9, 0, 5}, {0.5F, 1.0F, 0.5F}, MOTECH_NAV_WALK};

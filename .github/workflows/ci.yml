@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@d1b764aedea0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@032759dc7f7b ClangSanitize@21d58f0905f4 ClangTidy@9f18ba2e980d GccBuild@e828dd736f26 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Plugins@34ff3995a7b3 ClangFormat@3de3dbac489d
-# ci-blocks: body sha256 f1c7fca384b5  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@5775a140c8a6
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@6c2112baa28e ClangSanitize@d966495a5099 ClangRelease@e7b868e48924 ClangTidy@77e67b6ef0fd GccBuild@593f82e792b8 GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Plugins@34ff3995a7b3 ClangFormat@3de3dbac489d
+# ci-blocks: body sha256 d38fe294fd42  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -68,7 +68,7 @@ jobs:
           CC: gcc-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build motech_guard and its unit tests
-        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_plugins test_guard_docs test_guard_host
+        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_plugins test_guard_docs test_guard_host test_guard_safety
       - name: Run the guard unit tests and the real guard through CTest
         run: ctest --test-dir build --output-on-failure --no-tests=error -R guard
   clang-sanitize:
@@ -96,7 +96,33 @@ jobs:
       - name: Every unit test finishes in 100 ms
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
-          ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="\(motech_guard\|determinism_proof\)"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
+          ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="\(motech_guard\|determinism_proof\|safety_proof\|safety_trap_proof\|guard_tidy_proof_[a-z]*\)"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
+  clang-release:
+    name: Clang 23 C23 player build with bounds traps
+    runs-on: ubuntu-latest
+    container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23
+      - name: Configure ISO C23 as a player build
+        env:
+          CC: clang-23
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build with hardened warnings and -Werror
+        run: cmake --build build
+      - name: Unit tests, the trap and safety proofs, guardrails and E2E conformance
+        run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
+      - name: Every unit test finishes in 100 ms
+        run: |
+          grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
+          ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="\(motech_guard\|determinism_proof\|safety_proof\|safety_trap_proof\|guard_tidy_proof_[a-z]*\)"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
   clang-tidy:
     name: clang-tidy bugprone analyzer cert portability
     runs-on: ubuntu-latest
@@ -115,13 +141,8 @@ jobs:
         env:
           CC: clang-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: clang-tidy with warnings as errors
-        run: |
-          set -eu
-          files=$(mktemp)
-          find src tests tools -name '*.c' ! -name '*_win32.c' > "$files"
-          test -s "$files"
-          sort "$files" | xargs clang-tidy-23 -p build --quiet
+      - name: Every check and the analyzer over every file
+        run: cmake --build build --target motech_tidy_full
   gcc:
     name: GCC 14 C23
     runs-on: ubuntu-latest
@@ -151,7 +172,7 @@ jobs:
       - name: Every unit test finishes in 100 ms
         run: |
           grep -o '<testcase name="[a-z_0-9]*" classname="[a-z_0-9]*" time="[0-9.]*"' build/junit.xml
-          ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="\(motech_guard\|determinism_proof\)"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
+          ! grep -o '<testcase [^>]*' build/junit.xml | grep -v 'name="\(motech_guard\|determinism_proof\|safety_proof\|safety_trap_proof\|guard_tidy_proof_[a-z]*\)"' | sed 's/.*time="\([0-9.]*\)".*/\1/' | awk '$1 > 0.1 { bad = 1 } END { exit !bad }'
   gcc-x86:
     name: GCC 14 x86 32 bit
     runs-on: ubuntu-latest

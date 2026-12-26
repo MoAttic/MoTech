@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/physics.h"
+#include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
 
@@ -35,7 +36,7 @@ typedef struct MoTechGibLimits {
 typedef struct MoTechGibThrow {
     MoTechBodyDesc body;
     MoTechVec3 impulse;
-    const MoTechVec3 *point;
+    MOTECH_NULLABLE(const MoTechVec3 *) point;
 } MoTechGibThrow;
 
 /**

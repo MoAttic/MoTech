@@ -42,7 +42,7 @@ void gd_check_colocated(const GdCtx *ctx, GdVec *out);
 /** Checks for bare rates, pixel sizes and aspects and returns how many files were scanned. */
 size_t gd_check_timing(const GdCtx *ctx, GdVec *out);
 
-/** Makes the list of every name the checks key of a config accepts. */
+/** Makes the list of every name the checks key of a config accepts, which needs at least one. */
 GdVec gd_check_names(void);
 
 /** Runs the selected checks, applies the clean code baseline and fills the statistics. */

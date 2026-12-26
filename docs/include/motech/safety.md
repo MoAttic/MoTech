@@ -1,0 +1,51 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](oled_care.md) | [Up](../../Home.md) | [Next](sim.md)
+
+# safety
+
+The safety marks: counted arrays, null, borrowed pointers and locks. A mark states a fact that the checks of the lint profile hold code to. The profile sets MOTECH_SAFETY for the compiler it was tested with. Everywhere else a mark is empty, so no mark changes an ABI. This is the one file that MAY hold compiler attributes.
+
+- Module: `contracts`
+- Header: `include/motech/safety.h`
+
+---
+
+## Related
+
+- Module: `contracts`
+- Uses: none
+- Used By:
+  - [sim](sim.md)
+  - [animation](../../src/animation/animation.md)
+  - [audio](../../src/audio/audio.md)
+  - [audio_options](../../src/audio/audio_options.md)
+  - [character_blend](../../src/character_blend/character_blend.md)
+  - [config](../../src/core/config.md)
+  - [console](../../src/core/console.md)
+  - [cvar](../../src/core/cvar.md)
+  - [engine](../../src/core/engine.md)
+  - [frame_ring](../../src/core/frame_ring.md)
+  - [fs](../../src/core/fs.md)
+  - [plugin](../../src/core/plugin.md)
+  - [rng](../../src/core/rng.md)
+  - [shared_random](../../src/core/shared_random.md)
+  - [state](../../src/core/state.md)
+  - [step](../../src/core/step.md)
+  - [gpu](../../src/gpu/gpu.md)
+  - [input](../../src/input/input.md)
+  - [nav](../../src/nav/nav.md)
+  - [net](../../src/net/net.md)
+  - [catalog](../../src/pack/catalog.md)
+  - [vfs](../../src/pack/vfs.md)
+  - [participant](../../src/participant/participant.md)
+  - [gib](../../src/physics/gib.md)
+  - [physics](../../src/physics/physics.md)
+  - [controller_types](../../src/prompt/controller_types.md)
+  - [prompt](../../src/prompt/prompt.md)
+  - [material](../../src/render/material.md)
+  - [render](../../src/render/render.md)
+  - [scene](../../src/render/scene.md)
+  - [seat](../../src/seat/seat.md)
+  - [session](../../src/session/session.md)
+  - [touch](../../src/touch/touch.md)
+  - [ui_screen](../../src/ui/ui_screen.md)

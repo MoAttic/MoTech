@@ -74,7 +74,7 @@ static void test_generate_reports_a_kept_leftover(void) {
     GdConfig cfg;
     CHECK(gd_config_parse(&cfg, "t.cfg",
                           "root = .\nprofile = c23\nboundary_marker = m\nbaseline = b\n"
-                          "clean_dirs = src\nsource_dirs = src\nsymbol_prefix = m_\n"
+                          "clean_dirs = src\nsource_dirs = src\nsymbol_prefix = m_\nchecks = docs\n"
                           "docs_dir = docs\ninclude_root = include\n",
                           &found));
     GdTree tree = gd_tree_make();

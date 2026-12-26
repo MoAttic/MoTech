@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/console.h"
+#include "test_cvars.h"
 
 typedef struct Capture {
     char text[1024];
@@ -181,7 +182,7 @@ static void test_builtin_refusals(void) {
         CHECK_STR(newest(con), cases[i].says);
     }
     CHECK_EQ(motech_cvar_count(cvars), 1u);
-    CHECK_STR(motech_cvar_find(cvars, "lock")->string, "1");
+    CHECK_STR(test_cvar(cvars, "lock")->string, "1");
     motech_console_destroy(con);
     motech_cvar_registry_destroy(cvars);
 }
@@ -354,9 +355,9 @@ int main(void) {
     CHECK_EQ(motech_console_exec(con, "echo hello   \"big world\""), MOTECH_OK);
     CHECK_STR(cap.text, "hello big world\n");
     CHECK_EQ(motech_console_exec(con, "set volume 7"), MOTECH_OK);
-    CHECK_STR(motech_cvar_find(cvars, "volume")->string, "7");
+    CHECK_STR(test_cvar(cvars, "volume")->string, "7");
     CHECK_EQ(motech_console_exec(con, "set volume 9"), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(cvars, "volume")->integer, 9);
+    CHECK_EQ(test_cvar(cvars, "volume")->integer, 9);
     cap.text[0] = 0;
     motech_console_exec(con, "set volume");
     CHECK(strstr(cap.text, "usage") != nullptr);
@@ -366,13 +367,13 @@ int main(void) {
     CHECK_EQ(motech_console_exec(con, "VOLUME"), MOTECH_OK);
     CHECK(strstr(cap.text, "\"volume\" is \"9\"") != nullptr);
     CHECK_EQ(motech_console_exec(con, "volume 3"), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(cvars, "volume")->integer, 3);
+    CHECK_EQ(test_cvar(cvars, "volume")->integer, 3);
 
     /* read only cvars refuse */
     motech_cvar_register(cvars, "locked", "1", MOTECH_CVAR_READONLY);
     cap.text[0] = 0;
     CHECK_EQ(motech_console_exec(con, "locked 2"), MOTECH_ERR_READONLY);
-    CHECK_STR(motech_cvar_find(cvars, "locked")->string, "1");
+    CHECK_STR(test_cvar(cvars, "locked")->string, "1");
     CHECK(strstr(cap.text, "read only") != nullptr);
 
     /* unknown names report, later statements still run, first error is returned */
@@ -415,7 +416,7 @@ int main(void) {
     CHECK_STR(motech_console_log_line(con, 0), "vol = 5");
     CHECK_EQ(motech_console_log_count(con), 1u);
     CHECK_EQ(motech_console_exec(con, "toggle vol; toggle vol"), MOTECH_OK);
-    CHECK_EQ(motech_cvar_find(cvars, "vol")->integer, 1);
+    CHECK_EQ(test_cvar(cvars, "vol")->integer, 1);
     CHECK_EQ(motech_console_exec(con, "help get"), MOTECH_OK);
     CHECK(strncmp(motech_console_log_line(con, motech_console_log_count(con) - 1), "get:", 4) == 0);
     CHECK_EQ(motech_console_exec(con, "clear"), MOTECH_OK);

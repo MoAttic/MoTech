@@ -3,15 +3,32 @@
 #include <string.h>
 
 #include "gd_checks.h"
+#include "gd_clean.h"
 #include "gd_docs.h"
 #include "gd_host.h"
 #include "gd_paths.h"
+#include "gd_tidy.h"
 
 /** Exit codes of the guard binary. */
 enum { GD_EXIT_OK = 0, GD_EXIT_FINDINGS = 1, GD_EXIT_USAGE = 2 };
 
-/** The three things the binary can do with a config. */
-typedef enum GdMode { GD_RUN_CHECK, GD_RUN_BASELINE, GD_RUN_GENERATE } GdMode;
+/** The things the binary can do with a config. */
+typedef enum GdMode {
+    GD_RUN_CHECK,
+    GD_RUN_BASELINE,
+    GD_RUN_GENERATE,
+    GD_RUN_TIDY,
+    GD_RUN_TIDY_BASELINE
+} GdMode;
+
+/** The flag of every mode but the plain check. */
+static const struct {
+    const char *flag;
+    GdMode mode;
+} GD_FLAGS[] = {{"--baseline", GD_RUN_BASELINE},
+                {"--generate-docs", GD_RUN_GENERATE},
+                {"--tidy", GD_RUN_TIDY},
+                {"--tidy-baseline", GD_RUN_TIDY_BASELINE}};
 
 /** Prints every finding to standard error, one per line. */
 static void gd_print_findings(const GdVec *found) {
@@ -26,16 +43,20 @@ static void gd_print_findings(const GdVec *found) {
     }
 }
 
+/** Prints the findings and how many there are, and returns the exit code of a failed run. */
+static int gd_fail(const GdVec *found) {
+    gd_print_findings(found);
+    (void)fprintf(stderr, "guard: %zu finding(s) failed\n", found->count);
+    return GD_EXIT_FINDINGS;
+}
+
 /** Runs the checks and prints the result line. */
 static int gd_mode_check(const GdCtx *ctx) {
     GdVec found = gd_vec_make(sizeof(GdFinding));
     GdStats stats = {.files_linted = 0, .functions_judged = 0, .modules = 0, .headers = 0};
     gd_check_all(ctx, &found, &stats);
-    int code = found.count > 0 ? GD_EXIT_FINDINGS : GD_EXIT_OK;
-    if (found.count > 0) {
-        gd_print_findings(&found);
-        (void)fprintf(stderr, "guard: %zu finding(s) failed\n", found.count);
-    } else {
+    int code = found.count > 0 ? gd_fail(&found) : GD_EXIT_OK;
+    if (found.count == 0) {
         (void)printf(
             "guard: 0 findings (%zu files linted, %zu functions judged clean, %zu modules, "
             "%zu public headers)\n",
@@ -45,18 +66,62 @@ static int gd_mode_check(const GdCtx *ctx) {
     return code;
 }
 
-/** Prints the baseline that would allow the current clean code debt. */
-static int gd_mode_baseline(const GdCtx *ctx) {
-    GdBuf text = {.data = nullptr, .len = 0, .cap = 0};
-    gd_baseline_text(ctx, &text);
-    bool written = text.len == 0 || fputs(text.data, stdout) != EOF;
+/** Prints baseline text and frees it. */
+static int gd_print_baseline(GdBuf *text) {
+    bool written = text->len == 0 || fputs(text->data, stdout) != EOF;
     written = fflush(stdout) == 0 && written;
-    gd_buf_free(&text);
+    gd_buf_free(text);
     if (!written) {
         (void)fputs("guard: cannot write the baseline\n", stderr);
         return GD_EXIT_FINDINGS;
     }
     return GD_EXIT_OK;
+}
+
+/** Prints the baseline that would allow the current debt of the guard rules. */
+static int gd_mode_baseline(const GdCtx *ctx) {
+    GdBuf text = {.data = nullptr, .len = 0, .cap = 0};
+    gd_baseline_text(ctx, &text);
+    return gd_print_baseline(&text);
+}
+
+/** Holds a clang-tidy run to the baseline, or prints the baseline that would allow it. */
+static int gd_judge_tidy(const GdCtx *ctx, const GdTidyRun *run, bool print) {
+    if (print && !run->full) {
+        (void)fputs("guard: only a full clang-tidy run makes a baseline\n", stderr);
+        return GD_EXIT_USAGE;
+    }
+    if (print) {
+        GdBuf text = {.data = nullptr, .len = 0, .cap = 0};
+        gd_baseline_render(&run->found, &text);
+        return gd_print_baseline(&text);
+    }
+    GdVec out = gd_vec_make(sizeof(GdFinding));
+    gd_tidy_check(ctx, run, &out);
+    int code = out.count > 0 ? gd_fail(&out) : GD_EXIT_OK;
+    if (out.count == 0) {
+        (void)printf("guard: clang-tidy is clean over %zu files\n", run->files.count);
+    }
+    gd_vec_free(&out);
+    return code;
+}
+
+/** Reads a clang-tidy report from standard input and judges it. */
+static int gd_mode_tidy(const GdCtx *ctx, bool print) {
+    char *text = nullptr;
+    size_t len = 0;
+    if (!gd_host_read_input(&text, &len)) {
+        (void)fputs("guard: cannot read the clang-tidy report\n", stderr);
+        return GD_EXIT_USAGE;
+    }
+    GdVec problems = gd_vec_make(sizeof(GdFinding));
+    GdTidyRun run;
+    int code = gd_tidy_parse(text, len, &run, &problems) ? gd_judge_tidy(ctx, &run, print)
+                                                         : gd_fail(&problems);
+    gd_tidy_free(&run);
+    gd_vec_free(&problems);
+    free(text);
+    return code;
 }
 
 /** Rewrites the generated documentation on disk. */
@@ -76,6 +141,9 @@ static int gd_dispatch(GdMode mode, const GdCtx *ctx, const char *root) {
     }
     if (mode == GD_RUN_GENERATE) {
         return gd_mode_generate(ctx, root);
+    }
+    if (mode == GD_RUN_TIDY || mode == GD_RUN_TIDY_BASELINE) {
+        return gd_mode_tidy(ctx, mode == GD_RUN_TIDY_BASELINE);
     }
     return gd_mode_check(ctx);
 }
@@ -121,18 +189,18 @@ static int gd_run(GdMode mode, const char *config_path) {
 /** Reads the command line into a mode and a config path, or returns false on a usage error. */
 static bool gd_parse_args(int argc, char **argv, GdMode *mode, const char **config) {
     *mode = GD_RUN_CHECK;
-    int next = 1;
-    if (argc > next && strcmp(argv[next], "--baseline") == 0) {
-        *mode = GD_RUN_BASELINE;
-        next++;
-    } else if (argc > next && strcmp(argv[next], "--generate-docs") == 0) {
-        *mode = GD_RUN_GENERATE;
-        next++;
+    bool flagged = false;
+    for (size_t i = 0; argc > 1 && i < sizeof GD_FLAGS / sizeof GD_FLAGS[0]; i++) {
+        if (strcmp(argv[1], GD_FLAGS[i].flag) == 0) {
+            *mode = GD_FLAGS[i].mode;
+            flagged = true;
+        }
     }
-    if (argc != next + 1) {
+    int last = flagged ? 2 : 1;
+    if (argc != last + 1) {
         return false;
     }
-    *config = argv[next];
+    *config = argv[last];
     return true;
 }
 
@@ -141,7 +209,9 @@ int main(int argc, char **argv) {
     GdMode mode;
     const char *config = nullptr;
     if (!gd_parse_args(argc, argv, &mode, &config)) {
-        (void)fputs("usage: motech_guard [--baseline | --generate-docs] <config file>\n", stderr);
+        (void)fputs("usage: motech_guard [--baseline | --generate-docs | --tidy | "
+                    "--tidy-baseline] <config file>\n",
+                    stderr);
         return GD_EXIT_USAGE;
     }
     return gd_run(mode, config);

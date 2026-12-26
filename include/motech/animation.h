@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/plugin.h"
+#include "motech/safety.h"
 #include "motech/state.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
@@ -51,7 +52,7 @@ typedef struct MoTechSkeletonJoint {
  * @invariant The plugin copies the joints. Every pose array of the contract uses this joint order.
  */
 typedef struct MoTechSkeletonDesc {
-    const MoTechSkeletonJoint *joints;
+    const MoTechSkeletonJoint *joints MOTECH_COUNTED_BY(joint_count);
     size_t joint_count;
 } MoTechSkeletonDesc;
 
@@ -81,9 +82,9 @@ typedef struct MoTechQuatKey {
  * @invariant A null list has a count of 0.
  */
 typedef struct MoTechClipTrack {
-    const MoTechVec3Key *positions;
-    const MoTechQuatKey *rotations;
-    const MoTechVec3Key *scales;
+    const MoTechVec3Key *positions MOTECH_COUNTED_BY(position_count);
+    const MoTechQuatKey *rotations MOTECH_COUNTED_BY(rotation_count);
+    const MoTechVec3Key *scales MOTECH_COUNTED_BY(scale_count);
     uint32_t position_count;
     uint32_t rotation_count;
     uint32_t scale_count;
@@ -97,7 +98,7 @@ typedef struct MoTechClipTrack {
 typedef struct MoTechClipDesc {
     MoTechSkeletonId skeleton;
     float seconds;
-    const MoTechClipTrack *tracks;
+    const MoTechClipTrack *tracks MOTECH_COUNTED_BY(track_count);
     size_t track_count;
 } MoTechClipDesc;
 
@@ -109,7 +110,7 @@ typedef struct MoTechClipDesc {
  */
 typedef struct MoTechBlendLayer {
     const MoTechTransform *pose;
-    const float *joint_weights; /* nullptr gives every joint a weight of 1 */
+    MOTECH_NULLABLE(const float *) joint_weights; /* nullptr gives every joint a weight of 1 */
     float weight;
     uint32_t additive; /* 0 or 1 */
 } MoTechBlendLayer;
@@ -246,8 +247,8 @@ typedef struct MoTechClipCursor {
  * that changes a result, so these arrays are all that a rollback needs.
  */
 typedef struct MoTechAnimationState {
-    MoTechClipCursor *cursors;
-    MoTechTransform *pose;
+    MoTechClipCursor *cursors MOTECH_COUNTED_BY(cursor_count);
+    MoTechTransform *pose MOTECH_COUNTED_BY(joint_count);
     uint32_t cursor_count;
     uint32_t joint_count;
 } MoTechAnimationState;

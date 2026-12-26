@@ -2,6 +2,7 @@
 #define MOTECH_JOLT_H
 
 #include "motech/physics.h"
+#include "motech/safety.h"
 
 /**
  * @module The default Physics plugin, built on Jolt Physics 5.7. It offers every capability of the
@@ -36,7 +37,7 @@ void motech_jolt_destroy(MoTechJolt *plugin);
  * @behavior Returns the table to register under MOTECH_PLUGIN_PHYSICS.
  * @invariant The table lives as long as the plugin.
  */
-[[nodiscard]] const MoTechPhysicsApi *motech_jolt_api(const MoTechJolt *plugin);
+[[nodiscard]] const MoTechPhysicsApi *motech_jolt_api(const MoTechJolt *plugin MOTECH_BORROWED);
 
 /**
  * The use of the scratch memory of a world.

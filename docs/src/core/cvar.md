@@ -42,6 +42,7 @@ Console variables: named values with defaults, flags and change tracking. A vali
 
 - Module: `core`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
   - [audio](../audio/audio.md)

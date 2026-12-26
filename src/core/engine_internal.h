@@ -32,6 +32,7 @@ struct MoTechEngine {
     MoTechHost host;
     MoTechPluginRegistry *plugins;
     MoTechCvarRegistry *cvars;
+    const MoTechCvar *seed_cvar; /* g_rngSeed, registered at creation */
     MoTechConsole *console;
     MoTechConfig *config;
     MoTechStepClock loop;    /* the simulated time of the loop */

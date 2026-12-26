@@ -30,6 +30,7 @@ The timing ring of the last frames and its spike hook. The caller owns the stora
 
 - Module: `contracts`
 - Uses:
+  - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
   - [engine](engine.md)

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 
 /**
@@ -44,7 +45,7 @@ typedef struct MoTechStatePart {
  * @invariant The names are unique. The parts outlive the set.
  */
 typedef struct MoTechStateSet {
-    const MoTechStatePart *parts;
+    const MoTechStatePart *parts MOTECH_COUNTED_BY(count);
     uint32_t count; /* 0 to MOTECH_STATE_PARTS_MAX */
     uint32_t reserved;
 } MoTechStateSet;
@@ -117,24 +118,24 @@ typedef struct MoTechStateHash {
  * @behavior Writes 4 bytes with the lowest byte first.
  * @invariant The bytes are equal on every platform. `bytes` must not be null.
  */
-void motech_state_put_u32(uint8_t *bytes, uint32_t value);
+void motech_state_put_u32(MOTECH_NONNULL(uint8_t *) bytes, uint32_t value);
 /**
  * Reads a 32 bit word of a saved form.
  * @behavior Reverses motech_state_put_u32.
  * @invariant `bytes` must not be null.
  */
-[[nodiscard]] uint32_t motech_state_get_u32(const uint8_t *bytes);
+[[nodiscard]] uint32_t motech_state_get_u32(MOTECH_NONNULL(const uint8_t *) bytes);
 /**
  * Writes a 64 bit word of a saved form.
  * @behavior Writes 8 bytes with the lowest byte first.
  * @invariant The bytes are equal on every platform. `bytes` must not be null.
  */
-void motech_state_put_u64(uint8_t *bytes, uint64_t value);
+void motech_state_put_u64(MOTECH_NONNULL(uint8_t *) bytes, uint64_t value);
 /**
  * Reads a 64 bit word of a saved form.
  * @behavior Reverses motech_state_put_u64.
  * @invariant `bytes` must not be null.
  */
-[[nodiscard]] uint64_t motech_state_get_u64(const uint8_t *bytes);
+[[nodiscard]] uint64_t motech_state_get_u64(MOTECH_NONNULL(const uint8_t *) bytes);
 
 #endif

@@ -70,6 +70,7 @@ static void check_net(void) {
     CHECK_EQ(motech_conformance_net_link(&report, &link), MOTECH_ERR_CONTRACT);
     CHECK(report.failed > 0u);
     motech_net_loopback_destroy(network);
+    g_net = nullptr;
 }
 
 /* GPU: a device that has no text for its refusals. */

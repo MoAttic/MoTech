@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "motech/profiler.h"
+#include "motech/safety.h"
 
 /**
  * @module The default profiler plugin. It needs Linux on x86_64 or arm64, and Clang 23 for the
@@ -33,17 +34,17 @@ typedef enum MoTechProfilerVerbosity : uint32_t {
  */
 typedef struct MoTechProfilerConfig {
     MoTechTableHeader table;
-    const char *product;      /* the game, on every line */
-    const char *commit;       /* the commit of the build, on the first line */
-    const char *out_dir;      /* an existing folder without files of an earlier run */
-    const char *function_map; /* the output of llvm-xray extract --symbolize */
-    uint64_t budget_ns;       /* the frame budget */
-    uint32_t verbosity;       /* MoTechProfilerVerbosity */
-    uint32_t threads;         /* the most threads that mark at once */
-    uint32_t spans;           /* the spans each thread can hold before the writer takes them */
-    uint32_t allocations;     /* the live heap blocks the audit can hold */
-    uint64_t trace_first;     /* the first frame of the Chrome trace */
-    uint64_t trace_frames;    /* the frames in the Chrome trace, 0 for none */
+    const char *product; /* the game, on every line */
+    const char *commit;  /* the commit of the build, on the first line */
+    const char *out_dir; /* an existing folder without files of an earlier run */
+    MOTECH_NULLABLE(const char *) function_map; /* the output of llvm-xray extract --symbolize */
+    uint64_t budget_ns;                         /* the frame budget */
+    uint32_t verbosity;                         /* MoTechProfilerVerbosity */
+    uint32_t threads;                           /* the most threads that mark at once */
+    uint32_t spans;        /* the spans each thread can hold before the writer takes them */
+    uint32_t allocations;  /* the live heap blocks the audit can hold */
+    uint64_t trace_first;  /* the first frame of the Chrome trace */
+    uint64_t trace_frames; /* the frames in the Chrome trace, 0 for none */
 } MoTechProfilerConfig;
 
 /**
