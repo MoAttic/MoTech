@@ -1,7 +1,7 @@
 # Runs the real motech_tidy.sh and the real motech_guard over a tiny Git repository. The clang-tidy in
 # it is a script that reports one finding of a check and one of the analyzer for every file.
 #
-#   sh guard_tidy_proof.sh <motech_guard> <motech_tidy.sh> <full|fast|changed|broken>
+#   sh guard_tidy_proof.sh <motech_guard> <motech_tidy.sh> <full|fast|changed|broken|launcher>
 
 set -eu
 
@@ -86,6 +86,31 @@ case $name in
     has '2 finding(s)'
     run 1 changed ""
     has 'set MOTECH_TIDY_BASE'
+    ;;
+  launcher)
+    # It leaves out a.c and hands every other call on. A space in one of its words stays in that word.
+    cat > "$work/a launcher" << 'EOF'
+#!/bin/sh
+[ "$1" = first ] && [ "$2" = --tally ] || exit 9
+tally=$3
+shift 3
+for file; do :; done
+if [ "$file" = src/a.c ]; then
+  echo stored >> "$tally"
+else
+  echo ran >> "$tally"
+  "$@"
+fi
+EOF
+    chmod +x "$work/a launcher"
+    export CLANG_TIDY_LAUNCHER="$work/a launcher;first"
+    run 1 full ""
+    has '1 files ran, 1 came from the store'
+    has 'src/b.c:1: tidy.bugprone-branch-clone'
+    lacks 'src/a.c:1'
+    CLANG_TIDY_LAUNCHER=
+    run 1 full ""
+    has '2 files ran, 0 came from the store'
     ;;
   broken)
     : > broken

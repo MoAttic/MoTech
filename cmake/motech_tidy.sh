@@ -10,6 +10,10 @@
 # It runs in the root of the repository. A changed header stands for every file that includes it. A
 # file named *_win32 needs the headers of Windows and is left out. A clang-tidy that cannot read a
 # file fails the run.
+#
+# CLANG_TIDY_LAUNCHER names a program that is started before clang-tidy, its words parted by semicolons
+# as in CMAKE_C_COMPILER_LAUNCHER. It may leave out a file that it knows to be clean. It takes --tally
+# and a file, and adds the line stored there for each file it left out.
 
 set -eu
 
@@ -76,10 +80,15 @@ else
 fi
 # The guard decides what fails, so clang-tidy only warns. It still ends in failure for a file that it
 # cannot compile, and that file is named in broken.
+: > "$work/tally"
+launcher=${CLANG_TIDY_LAUNCHER:+"$CLANG_TIDY_LAUNCHER;--tally;$work/tally"}
+export launcher
 # shellcheck disable=SC2016
 xargs -P "${CMAKE_BUILD_PARALLEL_LEVEL:-$(getconf _NPROCESSORS_ONLN)}" -n 1 sh -c '
   log=$1/logs/$(printf %s "$5" | tr / +)
-  "$2" -p "$3" --quiet "$4" "--warnings-as-errors=-*" "$5" > "$log" 2>&1 || printf "%s\n" "$log" >> "$1/broken"
+  IFS=";"
+  set -f
+  $launcher "$2" -p "$3" --quiet "$4" "--warnings-as-errors=-*" "$5" > "$log" 2>&1 || printf "%s\n" "$log" >> "$1/broken"
 ' tidy "$work" "$tidy" "$build" "$checks" < "$work/files"
 if [ -s "$work/broken" ]; then
   while IFS= read -r log; do
@@ -87,6 +96,8 @@ if [ -s "$work/broken" ]; then
   done < "$work/broken"
   fail "clang-tidy could not check $(wc -l < "$work/broken") files"
 fi
+stored=$(grep -c '^stored$' "$work/tally" || true)
+echo "motech_tidy: $(($(wc -l < "$work/files") - stored)) files ran, $stored came from the store"
 
 {
   echo "tidy-run $mode"

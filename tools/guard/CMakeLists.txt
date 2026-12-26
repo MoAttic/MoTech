@@ -47,7 +47,7 @@ if(MOTECH_BUILD_TESTS)
       set_tests_properties(test_guard_select_${case} PROPERTIES TIMEOUT 0.1 LABELS unit)
     endforeach()
     # Each case drives Git, the tidy script and the guard, so it is a proof and no unit test.
-    foreach(case full fast changed broken)
+    foreach(case full fast changed broken launcher)
       add_test(NAME guard_tidy_proof_${case}
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/guard_tidy_proof.sh
           $<TARGET_FILE:motech_guard> ${PROJECT_SOURCE_DIR}/cmake/motech_tidy.sh ${case})
