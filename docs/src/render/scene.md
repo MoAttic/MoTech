@@ -13,8 +13,8 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 
 - `MoTechMat4`: Holds 16 floats of a 4x4 matrix.
 - `MoTechLightType`: Names the kind of light source.
-- `MoTechLightFlags`: Selects shadow casting, ray traced shadows, the disabled state and effect lights.
-- `MoTechLightingToggle`: BAKED adds the light of set_baked_light. DYNAMIC lights the lights without MOTECH_LIGHT_EFFECT and the level light, and EFFECT the lights with it. SHADOWS lets shadowed lights be occluded. BUMP applies the normal maps.
+- `MoTechLightFlags`: Selects an unshadowed light, ray traced shadows, the disabled state and effect lights. A light without MOTECH_LIGHT_NO_SHADOW is shadowed: surfaces with CAST_SHADOW occlude it, a body on itself too.
+- `MoTechLightingToggle`: BAKED adds the light of set_baked_light. DYNAMIC lights the lights without MOTECH_LIGHT_EFFECT and the level light, and EFFECT the lights with it. SHADOWS lets shadowed lights be occluded, self shadows included. BUMP applies the normal maps.
 - `MoTechAttenuation`: Describes how a light fades with distance.
 - `MoTechLight`: Describes a light by type, flags, position, direction, color, intensity and shape.
 - `MoTechLightSample`: Holds the unit direction to the light, the distance and the radiance.
@@ -39,7 +39,7 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
 - `motech_mat4_direction`: Returns the direction turned by the matrix.
 - `motech_attenuation_inverse_square`: Returns an attenuation with the inverse square law.
 - `motech_light_valid`: Returns true when the descriptor is finite, in range and its vectors fit its type.
-- `motech_preview_light_scene`: Fills a sun that casts shadows and a level light without rim. A white, rough surface that faces the sun then shows about ambient plus diffuse.
+- `motech_preview_light_scene`: Fills a shadowed sun and a level light without rim. A white, rough surface that faces the sun then shows about ambient plus diffuse.
 - `motech_light_sample`: Fills the sample for the point or returns false when the light does not reach it.
 - `motech_pbr_shade`: Returns the outgoing radiance of the surface for one light sample.
 - `motech_scene_api_complete`: Returns true when every callback of the table is set.
