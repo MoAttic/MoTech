@@ -1,7 +1,7 @@
 # Runs motech_guard with a checks key against a tree that breaks the timing, c23 and clean
 # checks. Each case is its own test so every one stays inside the test time budget.
 #
-#   sh test_guard_select.sh <motech_guard> <all|one|several|group|unknown|missing>
+#   sh test_guard_select.sh <motech_guard> <all|one|baseline|several|group|unknown|missing>
 
 set -eu
 
@@ -51,6 +51,9 @@ case $name in
     run 1
     has 'src/a.c:5: clean.no-void-error-discard'
     has 'guard: 1 finding'
+    ;;
+  baseline)
+    echo 'checks = clean.no-void-error-discard' >> "$work/guard.cfg"
     run 0 --baseline
     [ "$(cat "$work/out")" = 'clean.no-void-error-discard src/a.c 1' ] || fail "wrong baseline"
     cp "$work/out" "$work/base.txt"

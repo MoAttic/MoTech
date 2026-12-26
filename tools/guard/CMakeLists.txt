@@ -32,12 +32,15 @@ if(MOTECH_BUILD_TESTS)
   if(UNIX)
     add_test(NAME test_guard_ci_render
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_ci_render.sh ${PROJECT_SOURCE_DIR})
-    add_test(NAME test_guard_main
-      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_main.sh $<TARGET_FILE:motech_guard>)
     # The renderer check is a shell script that starts processes, so a busy runner needs room.
     set_tests_properties(test_guard_ci_render PROPERTIES TIMEOUT 5 LABELS unit)
-    set_tests_properties(test_guard_main PROPERTIES TIMEOUT 0.1 LABELS unit)
-    foreach(case all one several group unknown missing)
+    foreach(case baseline full nul)
+      add_test(NAME test_guard_main_${case}
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_main.sh
+          $<TARGET_FILE:motech_guard> ${case})
+      set_tests_properties(test_guard_main_${case} PROPERTIES TIMEOUT 0.1 LABELS unit)
+    endforeach()
+    foreach(case all one baseline several group unknown missing)
       add_test(NAME test_guard_select_${case}
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_select.sh
           $<TARGET_FILE:motech_guard> ${case})
@@ -50,8 +53,11 @@ if(MOTECH_BUILD_TESTS)
           $<TARGET_FILE:motech_guard> ${PROJECT_SOURCE_DIR}/cmake/motech_tidy.sh ${case})
       set_tests_properties(guard_tidy_proof_${case} PROPERTIES TIMEOUT 5 LABELS proof)
     endforeach()
-    add_test(NAME test_guard_rules
-      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_rules.sh $<TARGET_FILE:motech_guard>)
-    set_tests_properties(test_guard_rules PROPERTIES TIMEOUT 0.1 LABELS unit)
+    foreach(tree bad good)
+      add_test(NAME test_guard_rules_${tree}
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_rules.sh
+          $<TARGET_FILE:motech_guard> ${tree})
+      set_tests_properties(test_guard_rules_${tree} PROPERTIES TIMEOUT 0.1 LABELS unit)
+    endforeach()
   endif()
 endif()
