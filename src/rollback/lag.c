@@ -125,14 +125,15 @@ static int shift_all(MoTechRollback *rollback, uint32_t actor, const LagTarget *
 
 int motech_rollback_rewind(MoTechRollback *rollback, MoTechParticipantId actor,
                            const MoTechTickTime *view, MoTechTickTime *used) {
-    if (rollback == nullptr || view == nullptr || used == nullptr || !rollback->live) {
+    bool unset = rollback == nullptr || view == nullptr || used == nullptr;
+    if (unset || !rollback->live) {
         return MOTECH_ERR_INVALID;
     }
     if (!rollback->has_lag) {
         return MOTECH_ERR_UNSUPPORTED;
     }
-    if (!rollback->in_step || actor >= MOTECH_PARTICIPANT_MAX ||
-        view->fraction >= MOTECH_TICK_FRACTIONS || view->reserved != 0) {
+    bool misviewed = view->fraction >= MOTECH_TICK_FRACTIONS || view->reserved != 0;
+    if (!rollback->in_step || actor >= MOTECH_PARTICIPANT_MAX || misviewed) {
         return MOTECH_ERR_INVALID;
     }
     if (rollback->rewound) {

@@ -110,7 +110,9 @@ static void add_quad(Line *line, const MoTechFontGlyph *g, float pen) {
     float y0 = line->y + (float)g->yoff * px;
     float x1 = x0 + (float)g->w * px;
     float y1 = y0 + (float)g->h * px;
-    line->placed = line->placed && isfinite(x0) && isfinite(y0) && isfinite(x1) && isfinite(y1);
+    bool near_finite = isfinite(x0) && isfinite(y0);
+    bool far_finite = isfinite(x1) && isfinite(y1);
+    line->placed = line->placed && near_finite && far_finite;
     if (line->out != nullptr && line->quads < line->cap) {
         line->out[line->quads] = (MoTechFontQuad){
             x0,
@@ -170,8 +172,10 @@ int motech_font_measure(const char *text, float size, float *width) {
 
 int motech_font_layout(const char *text, MoTechFontPen pen, MoTechFontQuad *out, size_t cap,
                        size_t *count) {
-    if (text == nullptr || count == nullptr || !size_ok(pen.size) || (out == nullptr && cap != 0) ||
-        !isfinite(pen.x) || !isfinite(pen.baseline_y)) {
+    bool unset = text == nullptr || count == nullptr || !size_ok(pen.size);
+    bool no_room = out == nullptr && cap != 0;
+    bool finite = isfinite(pen.x) && isfinite(pen.baseline_y);
+    if (unset || no_room || !finite) {
         return MOTECH_ERR_INVALID;
     }
     Line line = {.size = pen.size, .x = pen.x, .y = pen.baseline_y, .placed = true};

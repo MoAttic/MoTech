@@ -51,9 +51,10 @@ static bool lag_valid(const MoTechRollbackConfig *config) {
     if (config->lag == nullptr) {
         return config->lag_ticks == 0 && config->lag_cap_us == 0;
     }
-    return config->tier == MOTECH_SIM_TIER_PREDICT && config->authority == 1 &&
-           config->lag_ticks >= 1 && config->lag_ticks <= MOTECH_ROLLBACK_LAG_MAX_TICKS &&
-           config->lag_cap_us >= 1 && config->lag_cap_us <= MOTECH_ROLLBACK_LAG_CAP_MAX_US;
+    bool predicted = config->tier == MOTECH_SIM_TIER_PREDICT && config->authority == 1;
+    bool ticks = config->lag_ticks >= 1 && config->lag_ticks <= MOTECH_ROLLBACK_LAG_MAX_TICKS;
+    bool capped = config->lag_cap_us >= 1 && config->lag_cap_us <= MOTECH_ROLLBACK_LAG_CAP_MAX_US;
+    return predicted && ticks && capped;
 }
 
 /** Checks the config and both tables before anything is allocated. */
@@ -71,10 +72,10 @@ static int config_check(const MoTechRollbackConfig *config) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool sided = config->authority == 1 ||
-                 (config->authority == 0 && config->tier == MOTECH_SIM_TIER_PREDICT);
-    bool valid = sided && config->reserved == 0 && motech_tick_rate_valid(config->tick_rate) &&
-                 depths_valid(config) && lag_valid(config);
+    bool predicting = config->authority == 0 && config->tier == MOTECH_SIM_TIER_PREDICT;
+    bool sided = config->authority == 1 || predicting;
+    bool stated = sided && config->reserved == 0 && motech_tick_rate_valid(config->tick_rate);
+    bool valid = stated && depths_valid(config) && lag_valid(config);
     return valid ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
@@ -304,8 +305,8 @@ static int store_past(MoTechRollback *rollback, uint32_t participant, uint64_t t
 
 int motech_rollback_store(MoTechRollback *rollback, MoTechParticipantId participant, uint64_t tick,
                           const MoTechMoveCmd *cmd) {
-    if (rollback == nullptr || cmd == nullptr || !rollback->live ||
-        participant >= MOTECH_PARTICIPANT_MAX || cmd->tick != (uint32_t)tick) {
+    bool unset = rollback == nullptr || cmd == nullptr || !rollback->live;
+    if (unset || participant >= MOTECH_PARTICIPANT_MAX || cmd->tick != (uint32_t)tick) {
         return MOTECH_ERR_INVALID;
     }
     MoTechMoveCmd copy = *cmd;
@@ -586,8 +587,9 @@ int motech_rollback_confirmed_tick(const MoTechRollback *rollback, uint64_t *out
 int motech_rollback_commands(const MoTechRollback *rollback, uint64_t tick,
                              MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX], uint64_t *received,
                              uint64_t *repeated) {
-    if (rollback == nullptr || cmds == nullptr || received == nullptr || repeated == nullptr ||
-        !rollback->live) {
+    bool no_input = rollback == nullptr || cmds == nullptr;
+    bool no_counts = received == nullptr || repeated == nullptr;
+    if (no_input || no_counts || !rollback->live) {
         return MOTECH_ERR_INVALID;
     }
     bool held = tick >= rollback->next ? tick - rollback->next < rollback->history_ticks
@@ -663,8 +665,8 @@ static int correct(MoTechRollback *rollback, uint32_t participant, uint64_t tick
 /** Checks the arguments of a reconcile against the side and the participant. */
 static int reconcile_check(const MoTechRollback *rollback, uint32_t participant, const void *state,
                            size_t size) {
-    if (rollback == nullptr || state == nullptr || !rollback->live || rollback->in_step ||
-        participant >= MOTECH_PARTICIPANT_MAX) {
+    bool unset = rollback == nullptr || state == nullptr || !rollback->live;
+    if (unset || rollback->in_step || participant >= MOTECH_PARTICIPANT_MAX) {
         return MOTECH_ERR_INVALID;
     }
     if (!is_client(rollback)) {
@@ -705,8 +707,9 @@ int motech_rollback_reconcile(MoTechRollback *rollback, MoTechParticipantId part
 
 int motech_rollback_correction(const MoTechRollback *rollback, MoTechParticipantId participant,
                                float alpha, MoTechCorrection *out) {
-    if (rollback == nullptr || out == nullptr || !rollback->live ||
-        participant >= MOTECH_PARTICIPANT_MAX || !(alpha >= 0.0f && alpha <= 1.0f)) {
+    bool blended = alpha >= 0.0f && alpha <= 1.0f;
+    bool unset = rollback == nullptr || out == nullptr || !rollback->live;
+    if (unset || participant >= MOTECH_PARTICIPANT_MAX || !blended) {
         return MOTECH_ERR_INVALID;
     }
     if ((rollback->fading & motech_rollback_bit(participant)) == 0) {

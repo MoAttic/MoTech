@@ -70,8 +70,9 @@ void motech_move_cmd_write(const MoTechMoveCmd *cmd, uint8_t bytes[MOTECH_MOVE_C
 /** True when the flag, seat and action fraction bytes obey the rules of ABI 5.0. */
 static bool bytes_well_formed(const uint8_t *from) {
     bool timed = (from[AT_FLAGS] & MOTECH_MOVE_TIMED) != 0;
+    bool fraction_allowed = timed || from[AT_ACTION_FRACTION] == 0;
     return (from[AT_FLAGS] & ~(unsigned)MOTECH_MOVE_TIMED) == 0 &&
-           from[AT_SEAT] < MOTECH_PEER_SEATS_MAX && (timed || from[AT_ACTION_FRACTION] == 0);
+           from[AT_SEAT] < MOTECH_PEER_SEATS_MAX && fraction_allowed;
 }
 
 int motech_move_cmd_read(const void *bytes, size_t size, MoTechMoveCmd *out) {
@@ -127,8 +128,8 @@ uint64_t motech_tick_expand(uint64_t reference, uint32_t wire) {
 int motech_action_view_time(const MoTechMoveCmd *cmd, const MoTechTickTime *view,
                             uint64_t newest_tick, MoTechTickTime *out) {
     /* TIMED is the only known bit, so equality also refuses a command with an unknown one */
-    if (!cmd || !view || !out || cmd->flags != MOTECH_MOVE_TIMED ||
-        view->fraction >= MOTECH_TICK_FRACTIONS) {
+    bool unset = !cmd || !view || !out;
+    if (unset || cmd->flags != MOTECH_MOVE_TIMED || view->fraction >= MOTECH_TICK_FRACTIONS) {
         return MOTECH_ERR_INVALID;
     }
     uint64_t cmd_tick = motech_tick_expand(newest_tick, cmd->tick);

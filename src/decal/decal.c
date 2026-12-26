@@ -63,9 +63,11 @@ static bool mark_valid(const MoTechDecal *d) {
     for (size_t i = 0; i < CHANNELS; i++) {
         color = color && isfinite(d->color[i]);
     }
-    return finite3(d->center) && positive(d->half_width) && positive(d->half_height) &&
-           positive(d->depth) && d->min_facing >= MOTECH_DECAL_LEAST_FACING &&
-           d->min_facing < 1.0f && isfinite(d->offset) && d->offset >= 0.0f && color;
+    bool sized = finite3(d->center) && positive(d->half_width) && positive(d->half_height);
+    bool facing = d->min_facing >= MOTECH_DECAL_LEAST_FACING && d->min_facing < 1.0f;
+    bool lifted = isfinite(d->offset) && d->offset >= 0.0f;
+    bool boxed = sized && positive(d->depth) && facing;
+    return boxed && lifted && color;
 }
 
 /** Builds the frame of a mark, or refuses a normal and an up that give none. */
@@ -150,7 +152,9 @@ static size_t cut(const Plane *plane, const Corner *in, size_t count, Corner out
         if (da <= 0.0f && kept < POLYGON) {
             out[kept++] = *a;
         }
-        if ((da < 0.0f && db > 0.0f) || (da > 0.0f && db < 0.0f)) {
+        bool falling = da < 0.0f && db > 0.0f;
+        bool rising = da > 0.0f && db < 0.0f;
+        if (falling || rising) {
             if (kept < POLYGON) {
                 out[kept++] = between(a, b, da / (da - db));
             }
@@ -219,7 +223,8 @@ static void project_all(const MoTechLevelMesh *mesh, const MoTechDecal *d, const
 
 int motech_decal_project(const MoTechLevelMesh *mesh, const MoTechDecal *decal,
                          MoTechSceneVertex *vertices, size_t capacity, size_t *count) {
-    if (!mesh || !decal || !vertices || !count) {
+    bool no_source = !mesh || !decal;
+    if (no_source || !vertices || !count) {
         return MOTECH_ERR_INVALID;
     }
     Frame frame;
@@ -243,7 +248,8 @@ int motech_decal_project(const MoTechLevelMesh *mesh, const MoTechDecal *decal,
 
 int motech_decal_ring_init(MoTechDecalRing *ring, MoTechDecalSlot *slots, uint32_t capacity,
                            uint32_t limit, uint32_t fade_ticks) {
-    if (!ring || !slots || limit == 0 || capacity < limit) {
+    bool unset = !ring || !slots || limit == 0;
+    if (unset || capacity < limit) {
         return MOTECH_ERR_INVALID;
     }
     *ring = (MoTechDecalRing){
@@ -258,9 +264,9 @@ static uint32_t ring_place(const MoTechDecalRing *ring, uint32_t age) {
 
 /** True for a ring whose counts agree with each other. */
 static bool ring_valid(const MoTechDecalRing *ring) {
-    return ring && ring->slots && ring->limit > 0 && ring->capacity >= ring->limit &&
-           ring->next < ring->capacity && ring->used <= ring->capacity &&
-           ring->fading <= ring->used;
+    bool held = ring && ring->slots && ring->limit > 0;
+    bool bounded = held && ring->capacity >= ring->limit && ring->next < ring->capacity;
+    return bounded && ring->used <= ring->capacity && ring->fading <= ring->used;
 }
 
 int motech_decal_ring_push(MoTechDecalRing *ring, uint64_t tick, uint32_t *slot) {

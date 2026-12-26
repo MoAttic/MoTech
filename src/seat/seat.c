@@ -42,27 +42,30 @@ static bool in_range(int v, int lo, int hi) {
 
 /** Tells whether the dead zone, sensitivity and ratio rows are inside their ranges. */
 static bool scalars_valid(const MoTechSeatTuning *t) {
-    return in_range(t->move_dead_zone, 0, MOTECH_SEAT_MAX_DEAD_ZONE) &&
-           in_range(t->look_dead_zone, 0, MOTECH_SEAT_MAX_DEAD_ZONE) &&
-           in_range(t->outer_dead_zone, 0, MOTECH_SEAT_MAX_OUTER_DEAD_ZONE) &&
-           in_range(t->trigger_threshold, MOTECH_SEAT_MIN_TRIGGER, MOTECH_SEAT_MAX_TRIGGER) &&
-           in_range(t->move_sensitivity, MOTECH_SEAT_MIN_SENSITIVITY,
-                    MOTECH_SEAT_MAX_SENSITIVITY) &&
-           in_range(t->look_sensitivity, MOTECH_SEAT_MIN_SENSITIVITY,
-                    MOTECH_SEAT_MAX_SENSITIVITY) &&
+    bool dead_zones = in_range(t->move_dead_zone, 0, MOTECH_SEAT_MAX_DEAD_ZONE) &&
+                      in_range(t->look_dead_zone, 0, MOTECH_SEAT_MAX_DEAD_ZONE) &&
+                      in_range(t->outer_dead_zone, 0, MOTECH_SEAT_MAX_OUTER_DEAD_ZONE);
+    bool responses =
+        in_range(t->trigger_threshold, MOTECH_SEAT_MIN_TRIGGER, MOTECH_SEAT_MAX_TRIGGER) &&
+        in_range(t->move_sensitivity, MOTECH_SEAT_MIN_SENSITIVITY, MOTECH_SEAT_MAX_SENSITIVITY) &&
+        in_range(t->look_sensitivity, MOTECH_SEAT_MIN_SENSITIVITY, MOTECH_SEAT_MAX_SENSITIVITY);
+    return dead_zones && responses &&
            in_range(t->look_vertical_ratio, MOTECH_SEAT_MIN_VERTICAL_RATIO,
                     MOTECH_SEAT_MAX_VERTICAL_RATIO);
 }
 
 /** Tells whether the enum, switch and strength rows hold defined values. */
 static bool choices_valid(const MoTechSeatTuning *t) {
-    return in_range(t->shape, MOTECH_SEAT_SHAPE_RADIAL, MOTECH_SEAT_SHAPE_AXIAL) &&
-           in_range(t->curve, MOTECH_SEAT_CURVE_LINEAR, MOTECH_SEAT_CURVE_DYNAMIC) &&
-           in_range(t->stick_layout, MOTECH_SEAT_STICKS_DEFAULT, MOTECH_SEAT_STICKS_SOUTHPAW) &&
-           in_range(t->stick_invert_x, 0, 1) && in_range(t->stick_invert_y, 0, 1) &&
-           in_range(t->move_invert_x, 0, 1) && in_range(t->move_invert_y, 0, 1) &&
-           in_range(t->vibration, 0, 1) &&
-           in_range(t->vibration_strength, 0, MOTECH_SEAT_MAX_VIBRATION);
+    bool sticks =
+        in_range(t->shape, MOTECH_SEAT_SHAPE_RADIAL, MOTECH_SEAT_SHAPE_AXIAL) &&
+        in_range(t->curve, MOTECH_SEAT_CURVE_LINEAR, MOTECH_SEAT_CURVE_DYNAMIC) &&
+        in_range(t->stick_layout, MOTECH_SEAT_STICKS_DEFAULT, MOTECH_SEAT_STICKS_SOUTHPAW);
+    bool stick_flips = in_range(t->stick_invert_x, 0, 1) && in_range(t->stick_invert_y, 0, 1);
+    bool move_flips = in_range(t->move_invert_x, 0, 1) && in_range(t->move_invert_y, 0, 1);
+    bool flips = stick_flips && move_flips;
+    bool rumble = in_range(t->vibration, 0, 1) &&
+                  in_range(t->vibration_strength, 0, MOTECH_SEAT_MAX_VIBRATION);
+    return sticks && flips && rumble;
 }
 
 int motech_seat_validate(const MoTechSeatTuning *t) {
@@ -229,7 +232,8 @@ float motech_seat_rumble(const MoTechSeatTuning *t) {
 }
 
 int motech_seat_semantic(MoTechSeatLayout layout, MoTechSeatFace face, MoTechSeatSemantic *out) {
-    if (!out || (layout != MOTECH_SEAT_SOUTH_CONFIRM && layout != MOTECH_SEAT_EAST_CONFIRM)) {
+    bool unknown_layout = layout != MOTECH_SEAT_SOUTH_CONFIRM && layout != MOTECH_SEAT_EAST_CONFIRM;
+    if (!out || unknown_layout) {
         return MOTECH_ERR_INVALID;
     }
     const bool south_confirms = layout == MOTECH_SEAT_SOUTH_CONFIRM;

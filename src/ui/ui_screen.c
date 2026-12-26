@@ -10,8 +10,9 @@ static bool within(double v, double most) {
 
 /** True for insets that are all finite and in 0 to most. */
 static bool insets_within(MoTechInsets in, float most) {
-    return within((double)in.left, (double)most) && within((double)in.top, (double)most) &&
-           within((double)in.right, (double)most) && within((double)in.bottom, (double)most);
+    bool sides = within((double)in.left, (double)most) && within((double)in.right, (double)most);
+    bool ends = within((double)in.top, (double)most) && within((double)in.bottom, (double)most);
+    return sides && ends;
 }
 
 /** True when the safe percent and the aspect limit are the ones the framing takes. */
@@ -33,10 +34,13 @@ static bool framing_valid(const MoTechUiScreenType *type) {
 static bool slot_valid(const MoTechUiScreenSlot *slot) {
     int region = (int)slot->region;
     int policy = (int)slot->content.policy;
-    return region >= 0 && region < MOTECH_UI_REGION_COUNT && policy >= MOTECH_UI_REGION_FIXED &&
-           policy < MOTECH_UI_REGION_STRETCH && isfinite(slot->content.w) &&
-           slot->content.w > 0.0f && isfinite(slot->content.h) && slot->content.h > 0.0f &&
-           insets_within(slot->pad, MOTECH_UI_SCREEN_MAX_BORDER);
+    bool placed = region >= 0 && region < MOTECH_UI_REGION_COUNT;
+    bool known = policy >= MOTECH_UI_REGION_FIXED && policy < MOTECH_UI_REGION_STRETCH;
+    bool wide = isfinite(slot->content.w) && slot->content.w > 0.0f;
+    bool tall = isfinite(slot->content.h) && slot->content.h > 0.0f;
+    bool sized = wide && tall;
+    bool shaped = placed && known && sized;
+    return shaped && insets_within(slot->pad, MOTECH_UI_SCREEN_MAX_BORDER);
 }
 
 /** Finds the first slot of an id, or returns null. */
@@ -51,8 +55,8 @@ static const MoTechUiScreenSlot *find_slot(const MoTechUiScreenType *type, uint3
 
 /** True when every slot is valid and no id repeats. */
 static bool slots_valid(const MoTechUiScreenType *type) {
-    if (type->slot_count > MOTECH_UI_SCREEN_MAX_SLOTS ||
-        (type->slot_count > 0 && type->slots == nullptr)) {
+    bool missing = type->slot_count > 0 && type->slots == nullptr;
+    if (type->slot_count > MOTECH_UI_SCREEN_MAX_SLOTS || missing) {
         return false;
     }
     for (size_t i = 0; i < type->slot_count; i++) {
@@ -65,8 +69,9 @@ static bool slots_valid(const MoTechUiScreenType *type) {
 
 int motech_ui_screen_check(const MoTechUiScreenType *type) {
     MoTechUiPage page;
-    if (type == nullptr || !framing_valid(type) ||
-        !insets_within(type->borders, MOTECH_UI_SCREEN_MAX_BORDER) || !slots_valid(type)) {
+    bool unframed = type == nullptr || !framing_valid(type);
+    if (unframed || !insets_within(type->borders, MOTECH_UI_SCREEN_MAX_BORDER) ||
+        !slots_valid(type)) {
         return MOTECH_ERR_INVALID;
     }
     return motech_ui_page_init(&page, type->enter_seconds, type->exit_seconds);
@@ -79,8 +84,12 @@ static MoTechInsets scaled(MoTechInsets in, float unit) {
 
 int motech_ui_screen_resolve(const MoTechUiScreenType *type, float width, float height,
                              MoTechUiScreenLayout *out) {
-    if (out == nullptr || !isfinite(width) || !isfinite(height) || !(width > 0.0f) ||
-        !(height > 0.0f) || motech_ui_screen_check(type) != MOTECH_OK) {
+    bool wide = isfinite(width) && width > 0.0f;
+    bool tall = isfinite(height) && height > 0.0f;
+    if (out == nullptr || !wide || !tall) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (motech_ui_screen_check(type) != MOTECH_OK) {
         return MOTECH_ERR_INVALID;
     }
     MoTechUiLayout screen;

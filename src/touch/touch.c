@@ -44,7 +44,9 @@ static Spot spot_of(const MoTechTouchLayout *l, float x, float y) {
 
 /** True when the position lies inside the rectangle, left and top edges included. */
 static bool inside(MoTechViewportRect r, Spot p) {
-    return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+    bool across = p.x >= r.x && p.x < r.x + r.w;
+    bool down = p.y >= r.y && p.y < r.y + r.h;
+    return across && down;
 }
 
 /** Lays a two by two button grid against the bottom right corner of the region. */
@@ -105,8 +107,9 @@ int motech_touch_layout(float width, float height, MoTechViewportOrientation ori
 
 /** True for a finger inside the 0 to 1 square. */
 static bool point_ok(const MoTechTouchPoint *p) {
-    return isfinite(p->x) && isfinite(p->y) && p->x >= 0.0f && p->x <= 1.0f && p->y >= 0.0f &&
-           p->y <= 1.0f;
+    bool across = isfinite(p->x) && p->x >= 0.0f && p->x <= 1.0f;
+    bool down = isfinite(p->y) && p->y >= 0.0f && p->y <= 1.0f;
+    return across && down;
 }
 
 /** True when every finger is on the surface and no id repeats. */
@@ -295,8 +298,13 @@ static void emit_buttons(const MoTechTouchState *before, const MoTechTouchState 
 
 int motech_touch_step(MoTechTouchState *state, const MoTechTouchLayout *layout,
                       const MoTechTouchFrame *frame, MoTechTouchEvents *out) {
-    if (!state || !layout || !frame || !out || (frame->count > 0 && !frame->points) ||
-        state->ready != READY || !positive(layout->width) || !positive(layout->height)) {
+    bool unset = !state || !layout || !frame;
+    if (unset || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool missing = frame->count > 0 && !frame->points;
+    bool sized = positive(layout->width) && positive(layout->height);
+    if (missing || state->ready != READY || !sized) {
         return MOTECH_ERR_INVALID;
     }
     if (frame->count > MOTECH_TOUCH_MAX_FINGERS) {

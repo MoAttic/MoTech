@@ -46,7 +46,8 @@ bool motech_interp_alpha_valid(double alpha) {
 }
 
 int motech_interp_scalar(float prev, float curr, double alpha, float *out) {
-    if (!out || !motech_interp_alpha_valid(alpha) || !isfinite(prev) || !isfinite(curr)) {
+    bool finite = isfinite(prev) && isfinite(curr);
+    if (!out || !motech_interp_alpha_valid(alpha) || !finite) {
         return MOTECH_ERR_INVALID;
     }
     *out = blend(prev, curr, alpha);
@@ -54,7 +55,8 @@ int motech_interp_scalar(float prev, float curr, double alpha, float *out) {
 }
 
 int motech_interp_vec3(MoTechVec3 prev, MoTechVec3 curr, double alpha, MoTechVec3 *out) {
-    if (!out || !motech_interp_alpha_valid(alpha) || !finite3(prev) || !finite3(curr)) {
+    bool finite = finite3(prev) && finite3(curr);
+    if (!out || !motech_interp_alpha_valid(alpha) || !finite) {
         return MOTECH_ERR_INVALID;
     }
     *out = motech_vec3(blend(prev.x, curr.x, alpha), blend(prev.y, curr.y, alpha),
@@ -64,8 +66,10 @@ int motech_interp_vec3(MoTechVec3 prev, MoTechVec3 curr, double alpha, MoTechVec
 
 int motech_interp_vec2(MoTechInterpVec2 prev, MoTechInterpVec2 curr, double alpha,
                        MoTechInterpVec2 *out) {
-    if (!out || !motech_interp_alpha_valid(alpha) || !isfinite(prev.x) || !isfinite(prev.y) ||
-        !isfinite(curr.x) || !isfinite(curr.y)) {
+    bool from = isfinite(prev.x) && isfinite(prev.y);
+    bool to = isfinite(curr.x) && isfinite(curr.y);
+    bool finite = from && to;
+    if (!out || !motech_interp_alpha_valid(alpha) || !finite) {
         return MOTECH_ERR_INVALID;
     }
     *out = (MoTechInterpVec2){blend(prev.x, curr.x, alpha), blend(prev.y, curr.y, alpha)};
@@ -81,7 +85,8 @@ int motech_interp_wrap_angle(float radians, float *out) {
 }
 
 int motech_interp_angle(float prev, float curr, double alpha, float *out) {
-    if (!out || !motech_interp_alpha_valid(alpha) || !isfinite(prev) || !isfinite(curr)) {
+    bool finite = isfinite(prev) && isfinite(curr);
+    if (!out || !motech_interp_alpha_valid(alpha) || !finite) {
         return MOTECH_ERR_INVALID;
     }
     /* Each end wraps alone first, so a huge angle cannot swallow the other in the difference. */
@@ -97,7 +102,8 @@ static bool unit4(MoTechQuat q) {
 }
 
 int motech_interp_quat(MoTechQuat prev, MoTechQuat curr, double alpha, MoTechQuat *out) {
-    if (!out || !motech_interp_alpha_valid(alpha) || !unit4(prev) || !unit4(curr)) {
+    bool normalized = unit4(prev) && unit4(curr);
+    if (!out || !motech_interp_alpha_valid(alpha) || !normalized) {
         return MOTECH_ERR_INVALID;
     }
     float side = motech_quat_dot(prev, curr) < 0.0f ? -1.0f : 1.0f;
@@ -142,7 +148,8 @@ int motech_interp_transform(const MoTechInterpTransform *prev, const MoTechInter
 }
 
 int motech_interp_progress(float start, float end, float value, float *out) {
-    if (!out || !isfinite(start) || !isfinite(end) || !isfinite(value) || start == end) {
+    bool finite = isfinite(start) && isfinite(end) && isfinite(value);
+    if (!out || !finite || start == end) {
         return MOTECH_ERR_INVALID;
     }
     /* Compared as given: beside a far larger bound, the quotient rounds to 1 past the other. */
@@ -161,7 +168,8 @@ static bool rate_ok(double hz) {
 
 int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t ticks,
                               uint64_t last_frame, uint64_t *out) {
-    if (!out || !rate_ok(fixed_hz) || !rate_ok(authored_hz) || ticks > MAX_EXACT_COUNT) {
+    bool rated = rate_ok(fixed_hz) && rate_ok(authored_hz);
+    if (!out || !rated || ticks > MAX_EXACT_COUNT) {
         return MOTECH_ERR_INVALID;
     }
     /* the product is exact for whole rates, and huge rates divide first so it cannot overflow */
@@ -177,8 +185,12 @@ int motech_interp_cadence_due(double fixed_hz, double authored_hz, uint64_t tick
 
 int motech_interp_picture_window(double previous_seconds, double now_seconds, double accumulator,
                                  double fixed_dt, MoTechInterpPictureWindow *out) {
-    if (!out || !finite_double(previous_seconds) || !finite_double(now_seconds) ||
-        !finite_double(accumulator) || !rate_ok(fixed_dt) || now_seconds < previous_seconds) {
+    bool finite =
+        finite_double(previous_seconds) && finite_double(now_seconds) && finite_double(accumulator);
+    if (!out || !finite) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!rate_ok(fixed_dt) || now_seconds < previous_seconds) {
         return MOTECH_ERR_INVALID;
     }
     double alpha = accumulator / fixed_dt;
@@ -191,7 +203,8 @@ int motech_interp_picture_window(double previous_seconds, double now_seconds, do
 }
 
 int motech_interp_tick_seconds(uint64_t tick, double alpha, double fixed_dt, double *out) {
-    if (!out || !motech_interp_alpha_valid(alpha) || !rate_ok(fixed_dt) || tick > MAX_EXACT_COUNT) {
+    bool timed = motech_interp_alpha_valid(alpha) && rate_ok(fixed_dt);
+    if (!out || !timed || tick > MAX_EXACT_COUNT) {
         return MOTECH_ERR_INVALID;
     }
     double seconds = ((double)tick + alpha) * fixed_dt;
@@ -204,8 +217,10 @@ int motech_interp_tick_seconds(uint64_t tick, double alpha, double fixed_dt, dou
 
 int motech_interp_spin(const MoTechInterpSpin *spin, double elapsed_seconds,
                        MoTechInterpSpinPose *out) {
-    if (!spin || !out || fabsf(motech_vec3_length(spin->axis) - 1.0f) > UNIT_TOLERANCE ||
-        !finite3(spin->axis)) {
+    if (!spin || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (fabsf(motech_vec3_length(spin->axis) - 1.0f) > UNIT_TOLERANCE || !finite3(spin->axis)) {
         return MOTECH_ERR_INVALID;
     }
     double turned = spin->start_radians + spin->radians_per_second * elapsed_seconds;

@@ -157,9 +157,9 @@ static int split_tile(const uint8_t *d, size_t size, Tile *t) {
 /** Reads the area of a polygon record whose type and flag bits must agree with it. */
 static uint32_t poly_area(const uint8_t *row, uint32_t type) {
     uint32_t area = row[AT_POLY_AREA] & AREA_MASK;
-    bool sound = area > 0 && area <= MOTECH_NAV_LINK_DIVE &&
-                 (uint32_t)(row[AT_POLY_AREA] >> TYPE_SHIFT) == type &&
-                 le16(row + AT_POLY_FLAGS) == 1U << (area - 1);
+    bool linked = area > 0 && area <= MOTECH_NAV_LINK_DIVE;
+    bool typed = (uint32_t)(row[AT_POLY_AREA] >> TYPE_SHIFT) == type;
+    bool sound = linked && typed && le16(row + AT_POLY_FLAGS) == 1U << (area - 1);
     return sound ? area : 0;
 }
 
@@ -168,8 +168,8 @@ static bool read_poly(const Tile *t, uint32_t index, MoTechNavPoly *p) {
     const uint8_t *row = t->polys + (size_t)index * POLY_BYTES;
     uint32_t area = poly_area(row, 0);
     uint32_t count = row[AT_POLY_COUNT];
-    if ((area != MOTECH_NAV_WALK && area != MOTECH_NAV_SWIM) || count < MIN_VERTS ||
-        count > MOTECH_NAV_MAX_VERTS) {
+    bool unwalkable = area != MOTECH_NAV_WALK && area != MOTECH_NAV_SWIM;
+    if (unwalkable || count < MIN_VERTS || count > MOTECH_NAV_MAX_VERTS) {
         return false;
     }
     p->area = (MoTechNavArea)area;
@@ -178,7 +178,8 @@ static bool read_poly(const Tile *t, uint32_t index, MoTechNavPoly *p) {
         uint32_t vert = le16(row + AT_POLY_VERTS + i * 2);
         uint32_t nei = le16(row + AT_POLY_NEIS + i * 2);
         bool open = nei != 0 && (nei & EXTERNAL_EDGE) == 0;
-        if (vert >= t->n[N_VERTS] || (open && nei > t->n[N_BASE]) ||
+        bool stray = open && nei > t->n[N_BASE];
+        if (vert >= t->n[N_VERTS] || stray ||
             !read_vec3(t->verts + (size_t)vert * VERT_BYTES, &p->verts[i])) {
             return false;
         }
@@ -196,8 +197,8 @@ static bool read_link(const Tile *t, const MoTechNavMesh *mesh, uint32_t index, 
     }
     uint32_t kind = poly_area(t->polys + (size_t)poly * POLY_BYTES, 1);
     bool both = (con[AT_CON_FLAGS] & BOTH_WAYS) != 0;
-    if (kind < MOTECH_NAV_LINK_JUMP || both == (kind == MOTECH_NAV_LINK_DROP) ||
-        !read_vec3(con, &l->start) || !read_vec3(con + AT_CON_END, &l->end)) {
+    bool misdirected = kind < MOTECH_NAV_LINK_JUMP || both == (kind == MOTECH_NAV_LINK_DROP);
+    if (misdirected || !read_vec3(con, &l->start) || !read_vec3(con + AT_CON_END, &l->end)) {
         return false;
     }
     l->kind = (MoTechNavLinkKind)kind;
@@ -242,7 +243,8 @@ int motech_nav_load(const MoTechNavSource *source, MoTechNavMesh **out) {
     if (out) {
         *out = nullptr;
     }
-    if (!out || !source || !source->nav || !source->collision || source->collision_size == 0) {
+    bool unset = !out || !source || !source->nav;
+    if (unset || !source->collision || source->collision_size == 0) {
         return MOTECH_ERR_INVALID;
     }
     const uint8_t *bytes = nullptr;

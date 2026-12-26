@@ -67,7 +67,7 @@ bad_tree() {
     'src/a.c:9: c23.no-compiler-ext' \
     'src/a.c:10: c23.no-compiler-ext' \
     'src/a.c:12: safety.unchecked-allocation' \
-    'src/a.c:17: clean.boolean-chain: warning: ' \
+    'src/a.c:17: clean.boolean-chain: ' \
     'src/a.c:18: clean.ternary' \
     'src/b.cpp:1: clean.no-local-extern'; do
     case $found in

@@ -130,8 +130,9 @@ static uint32_t budget_side(uint32_t long_side, uint32_t short_side, uint64_t ma
 
 int motech_viewport_clamp(MoTechViewportSize size, MoTechViewportLimit limit,
                           MoTechViewportSize *out) {
-    if (!out || size.width == 0 || size.height == 0 || limit.max_side == 0 ||
-        limit.max_pixels == 0) {
+    bool empty = size.width == 0 || size.height == 0;
+    bool limitless = limit.max_side == 0 || limit.max_pixels == 0;
+    if (!out || empty || limitless) {
         return MOTECH_ERR_INVALID;
     }
     bool wide = size.width >= size.height;
@@ -155,7 +156,9 @@ int motech_viewport_clamp(MoTechViewportSize size, MoTechViewportLimit limit,
 
 /** Tells whether a rectangle is finite with no negative size. */
 static bool rect_finite(float x, float y, float w, float h) {
-    return isfinite(x) && isfinite(y) && isfinite(w) && isfinite(h) && w >= 0.0f && h >= 0.0f;
+    bool finite = isfinite(x) && isfinite(y) && isfinite(w);
+    bool sized = w >= 0.0f && h >= 0.0f;
+    return finite && isfinite(h) && sized;
 }
 
 /** True when a span ends past the surface edge, summed in double so it cannot overflow. */
@@ -165,9 +168,10 @@ static bool past_edge(float origin, float length, float size) {
 
 int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
                             MoTechViewportRect *out) {
-    if (!out || !size_ok(width, height) || !rect_finite(norm.x, norm.y, norm.w, norm.h) ||
-        norm.x < 0.0f || norm.y < 0.0f || norm.x + norm.w > 1.0f + SLACK ||
-        norm.y + norm.h > 1.0f + SLACK) {
+    bool unset = !out || !size_ok(width, height) || !rect_finite(norm.x, norm.y, norm.w, norm.h);
+    bool before = norm.x < 0.0f || norm.y < 0.0f;
+    bool beyond = norm.x + norm.w > 1.0f + SLACK || norm.y + norm.h > 1.0f + SLACK;
+    if (unset || before || beyond) {
         return MOTECH_ERR_INVALID;
     }
     MoTechViewportRect r = {norm.x * width, norm.y * height, norm.w * width, norm.h * height};
@@ -180,9 +184,10 @@ int motech_viewport_resolve(float width, float height, MoTechNormRect norm,
 
 int motech_viewport_normalize(float width, float height, MoTechViewportRect rect,
                               MoTechNormRect *out) {
-    if (!out || !size_ok(width, height) || !rect_finite(rect.x, rect.y, rect.w, rect.h) ||
-        rect.x < 0.0f || rect.y < 0.0f || past_edge(rect.x, rect.w, width) ||
-        past_edge(rect.y, rect.h, height)) {
+    bool unset = !out || !size_ok(width, height) || !rect_finite(rect.x, rect.y, rect.w, rect.h);
+    bool before = rect.x < 0.0f || rect.y < 0.0f;
+    bool beyond = past_edge(rect.x, rect.w, width) || past_edge(rect.y, rect.h, height);
+    if (unset || before || beyond) {
         return MOTECH_ERR_INVALID;
     }
     *out = (MoTechNormRect){rect.x / width, rect.y / height, rect.w / width, rect.h / height};
@@ -190,8 +195,8 @@ int motech_viewport_normalize(float width, float height, MoTechViewportRect rect
 }
 
 int motech_viewport_safe_insets(float percent, MoTechNormInsets *out) {
-    if (!out || !isfinite(percent) || percent < 0.0f ||
-        percent > MOTECH_VIEWPORT_MAX_SAFE_PERCENT) {
+    bool outside = percent < 0.0f || percent > MOTECH_VIEWPORT_MAX_SAFE_PERCENT;
+    if (!out || !isfinite(percent) || outside) {
         return MOTECH_ERR_INVALID;
     }
     float f = percent * RATIO_PER_PERCENT;
@@ -201,10 +206,15 @@ int motech_viewport_safe_insets(float percent, MoTechNormInsets *out) {
 
 int motech_viewport_inset(float width, float height, MoTechNormInsets insets,
                           MoTechViewportRect *out) {
-    if (!out || !size_ok(width, height) || !isfinite(insets.left) || !isfinite(insets.top) ||
-        !isfinite(insets.right) || !isfinite(insets.bottom) || insets.left < 0.0f ||
-        insets.top < 0.0f || insets.right < 0.0f || insets.bottom < 0.0f ||
-        insets.left + insets.right >= 1.0f || insets.top + insets.bottom >= 1.0f) {
+    bool sides = isfinite(insets.left) && isfinite(insets.right);
+    bool ends = isfinite(insets.top) && isfinite(insets.bottom);
+    bool finite = sides && ends;
+    bool negative_side = insets.left < 0.0f || insets.right < 0.0f;
+    bool negative_end = insets.top < 0.0f || insets.bottom < 0.0f;
+    bool negative = negative_side || negative_end;
+    bool crossed = insets.left + insets.right >= 1.0f || insets.top + insets.bottom >= 1.0f;
+    bool unset = !out || !size_ok(width, height) || !finite;
+    if (unset || negative || crossed) {
         return MOTECH_ERR_INVALID;
     }
     MoTechViewportRect r = {insets.left * width, insets.top * height,
@@ -219,7 +229,9 @@ int motech_viewport_inset(float width, float height, MoTechNormInsets insets,
 }
 
 int motech_viewport_flip_y(int32_t target_h, int32_t px_y, int32_t px_h, int32_t *out) {
-    if (!out || target_h < 1 || px_h < 1 || px_y >= target_h || (int64_t)px_y + px_h <= 0) {
+    bool sizeless = target_h < 1 || px_h < 1;
+    bool outside = px_y >= target_h || (int64_t)px_y + px_h <= 0;
+    if (!out || sizeless || outside) {
         return MOTECH_ERR_INVALID;
     }
     /* a span that shares a row with the target lands between -px_h and target_h */
@@ -229,8 +241,12 @@ int motech_viewport_flip_y(int32_t target_h, int32_t px_y, int32_t px_h, int32_t
 
 /** Tells whether a grid can cut an area: it has pixels, starts on the target and ends in range. */
 static bool area_ok(MoTechViewportPixels area) {
-    return area.px_x >= 0 && area.px_y >= 0 && area.px_w > 0 && area.px_h > 0 &&
-           area.px_x <= INT32_MAX - area.px_w && area.px_y <= INT32_MAX - area.px_h;
+    bool placed = area.px_x >= 0 && area.px_y >= 0;
+    bool sized = area.px_w > 0 && area.px_h > 0;
+    if (!placed || !sized) {
+        return false;
+    }
+    return area.px_x <= INT32_MAX - area.px_w && area.px_y <= INT32_MAX - area.px_h;
 }
 
 /** Tells whether a value names a way for the last row to stand. */
@@ -274,15 +290,20 @@ static uint32_t nearest_columns(const MoTechViewportGridSpec *spec, uint32_t low
 }
 
 int motech_viewport_grid_plan(const MoTechViewportGridSpec *spec, MoTechViewportGridLayout *out) {
-    if (!spec || !out || spec->count == 0 || spec->columns > spec->count || !area_ok(spec->area) ||
-        !positive(spec->cell_aspect) || !last_row_ok(spec->last_row)) {
+    if (!spec || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool counted = spec->count != 0 && spec->columns <= spec->count;
+    bool shaped = area_ok(spec->area) && positive(spec->cell_aspect) && last_row_ok(spec->last_row);
+    if (!counted || !shaped) {
         return MOTECH_ERR_INVALID;
     }
     /* fewer columns leave a row without a pixel, and more leave a column without one */
     uint32_t low = rows_for(spec->count, (uint32_t)spec->area.px_h);
     uint32_t high = (uint32_t)spec->area.px_w;
     high = high < spec->count ? high : spec->count;
-    if (spec->columns != 0 && (spec->columns < low || spec->columns > high)) {
+    bool outside = spec->columns < low || spec->columns > high;
+    if (spec->columns != 0 && outside) {
         return MOTECH_ERR_FULL;
     }
     if (low > high) {
@@ -301,12 +322,13 @@ int motech_viewport_grid_plan(const MoTechViewportGridSpec *spec, MoTechViewport
 
 /** Tells whether a layout is one that a plan can make. */
 static bool layout_ok(const MoTechViewportGridLayout *layout) {
-    return layout && area_ok(layout->area) && last_row_ok(layout->last_row) && layout->count > 0 &&
-           layout->columns > 0 && layout->columns <= layout->count &&
-           layout->columns <= (uint32_t)layout->area.px_w &&
-           layout->rows <= (uint32_t)layout->area.px_h &&
-           layout->rows == rows_for(layout->count, layout->columns) &&
-           layout->last_columns == layout->count - (layout->rows - 1) * layout->columns;
+    bool planned = layout && area_ok(layout->area) && last_row_ok(layout->last_row);
+    bool columned = planned && layout->count > 0 && layout->columns > 0;
+    bool fitted = columned && layout->columns <= layout->count &&
+                  layout->columns <= (uint32_t)layout->area.px_w;
+    bool rowed = fitted && layout->rows <= (uint32_t)layout->area.px_h &&
+                 layout->rows == rows_for(layout->count, layout->columns);
+    return rowed && layout->last_columns == layout->count - (layout->rows - 1) * layout->columns;
 }
 
 /** The pixel where a step of a length cut into steps starts. Both neighbors read the same one. */
@@ -404,16 +426,17 @@ static MoTechViewportPixels join_spans(PixelSpan x, PixelSpan y) {
 
 /** Tells whether both sides of a target are at least 1 and in the range of a pixel rectangle. */
 static bool target_ok(MoTechViewportSize target) {
-    return target.width > 0 && target.width <= INT32_MAX && target.height > 0 &&
-           target.height <= INT32_MAX;
+    bool wide = target.width > 0 && target.width <= INT32_MAX;
+    bool tall = target.height > 0 && target.height <= INT32_MAX;
+    return wide && tall;
 }
 
 int motech_viewport_subview_resolve(MoTechViewportSize target, MoTechViewportRect bay,
                                     MoTechSubViewport *out) {
     PixelSpan x = {0, 0};
     PixelSpan y = {0, 0};
-    if (!out || !target_ok(target) || !rect_finite(bay.x, bay.y, bay.w, bay.h) ||
-        !pixel_span(bay.x, bay.w, &x) || !pixel_span(bay.y, bay.h, &y)) {
+    bool unusable = !out || !target_ok(target) || !rect_finite(bay.x, bay.y, bay.w, bay.h);
+    if (unusable || !pixel_span(bay.x, bay.w, &x) || !pixel_span(bay.y, bay.h, &y)) {
         return MOTECH_ERR_INVALID;
     }
     PixelSpan shown_x = cut_span(x, target.width);
@@ -441,9 +464,12 @@ static bool bay_ok(MoTechViewportRect bay) {
 /** Tells whether a camera has a picture shape and a panel with an area inside its picture. */
 static bool camera_ok(const MoTechSubViewportCamera *camera) {
     MoTechNormRect panel = camera->panel;
-    return positive(camera->aspect) && rect_finite(panel.x, panel.y, panel.w, panel.h) &&
-           panel.w > 0.0f && panel.h > 0.0f && panel.x >= 0.0f && panel.y >= 0.0f &&
-           !past_edge(panel.x, panel.w, 1.0f) && !past_edge(panel.y, panel.h, 1.0f);
+    bool finite = positive(camera->aspect) && rect_finite(panel.x, panel.y, panel.w, panel.h);
+    bool sized = panel.w > 0.0f && panel.h > 0.0f;
+    bool placed = panel.x >= 0.0f && panel.y >= 0.0f;
+    bool within_edges = !past_edge(panel.x, panel.w, 1.0f) && !past_edge(panel.y, panel.h, 1.0f);
+    bool bounded = sized && placed && within_edges;
+    return finite && bounded;
 }
 
 /** Tells whether a fit draws something: two scales above zero and two finite offsets. */
@@ -455,8 +481,9 @@ static bool fit_ok(const MoTechSubViewportFit *fit) {
 /** Writes a fit, refusing one that left the float range. */
 static int store_fit(double scale_x, double scale_y, double offset_x, double offset_y,
                      MoTechSubViewportFit *out) {
-    if (!float_holds(scale_x) || !float_holds(scale_y) || !float_holds(offset_x) ||
-        !float_holds(offset_y)) {
+    bool scales = float_holds(scale_x) && float_holds(scale_y);
+    bool offsets = float_holds(offset_x) && float_holds(offset_y);
+    if (!scales || !offsets) {
         return MOTECH_ERR_INVALID;
     }
     MoTechSubViewportFit fit = {(float)scale_x, (float)scale_y, (float)offset_x, (float)offset_y};
@@ -469,7 +496,8 @@ static int store_fit(double scale_x, double scale_y, double offset_x, double off
 
 int motech_viewport_embed_fit(MoTechViewportSize target, MoTechViewportRect bay,
                               const MoTechSubViewportCamera *camera, MoTechSubViewportFit *out) {
-    if (!camera || !out || !target_ok(target) || !bay_ok(bay) || !camera_ok(camera)) {
+    bool unset = !camera || !out || !target_ok(target);
+    if (unset || !bay_ok(bay) || !camera_ok(camera)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechNormRect panel = camera->panel;
@@ -490,8 +518,12 @@ int motech_viewport_embed_fit(MoTechViewportSize target, MoTechViewportRect bay,
 
 int motech_viewport_embed_pull_back(MoTechViewportSize target, MoTechViewportRect bay, float scale,
                                     float anchor, MoTechSubViewportFit *fit) {
-    if (!fit || !target_ok(target) || !bay_ok(bay) || !(scale > 0.0f && scale <= 1.0f) ||
-        !(anchor >= 0.0f && anchor <= MOTECH_VIEWPORT_MAX_ANCHOR) || !fit_ok(fit)) {
+    bool scaled = scale > 0.0f && scale <= 1.0f;
+    bool anchored = anchor >= 0.0f && anchor <= MOTECH_VIEWPORT_MAX_ANCHOR;
+    if (!fit || !target_ok(target) || !bay_ok(bay)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!scaled || !anchored || !fit_ok(fit)) {
         return MOTECH_ERR_INVALID;
     }
     double kept = (double)scale;
@@ -504,7 +536,8 @@ int motech_viewport_embed_pull_back(MoTechViewportSize target, MoTechViewportRec
 
 int motech_viewport_embed_project(const MoTechSubViewportFit *fit,
                                   const float projection[MATRIX_FLOATS], float out[MATRIX_FLOATS]) {
-    if (!fit || !projection || !out || !fit_ok(fit)) {
+    bool unset = !fit || !projection || !out;
+    if (unset || !fit_ok(fit)) {
         return MOTECH_ERR_INVALID;
     }
     float folded[MATRIX_FLOATS];
@@ -513,7 +546,9 @@ int motech_viewport_embed_project(const MoTechSubViewportFit *fit,
         double w = (double)in[CLIP_W];
         double x = (double)fit->scale_x * (double)in[0] + (double)fit->offset_x * w;
         double y = (double)fit->scale_y * (double)in[1] + (double)fit->offset_y * w;
-        if (!float_holds(x) || !float_holds(y) || !isfinite(in[2]) || !isfinite(in[CLIP_W])) {
+        bool held = float_holds(x) && float_holds(y);
+        bool finite = isfinite(in[2]) && isfinite(in[CLIP_W]);
+        if (!held || !finite) {
             return MOTECH_ERR_INVALID;
         }
         folded[column] = (float)x;

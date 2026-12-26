@@ -173,7 +173,7 @@ static void test_doc_signature(void) {
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
     CHECK(registry.count == 17);
-    GdRule rule = {"clean.function-size", gd_judge_function_size, GD_REACH_CLEAN, GD_LEVEL_FAIL};
+    GdRule rule = {"clean.function-size", gd_judge_function_size, GD_REACH_CLEAN};
     CHECK(!gd_registry_add(&registry, rule));
     rule.id = "clean.custom";
     CHECK(gd_registry_add(&registry, rule));
@@ -254,25 +254,23 @@ static void test_cpp_references_are_no_operators(void) {
     CHECK_EQ(chained("src/a.cpp", "x = a && !b && (c) && std::d(e);\n"), 1);
 }
 
-/* A warning rule reports, fails nothing and takes no baseline line. */
-static void test_a_boolean_chain_only_warns(void) {
+/* A chain fails the run, and only a baseline line holds it. */
+static void test_a_boolean_chain_fails_the_run(void) {
     static const char *const CODE = DOC "void f(void) {\n    x = a && b || c;\n}\n";
     GdTree tree = gd_tree_make();
     fx_add(&tree, "src/a.c", CODE);
     fx_add(&tree, "base.txt", "");
-    GdVec warnings = gd_vec_make(sizeof(GdFinding));
-    GdVec found = fx_run_warned(FX_CFG_BASE, &tree, &warnings);
-    CHECK_EQ(fx_count(&found, CHAIN), 0);
-    CHECK_EQ(fx_count(&warnings, CHAIN), 1);
+    GdVec found = fx_run(FX_CFG_BASE, &tree);
+    CHECK_EQ(fx_count(&found, CHAIN), 1);
     gd_vec_free(&found);
     gd_tree_free(&tree);
     tree = gd_tree_make();
     fx_add(&tree, "src/a.c", CODE);
     fx_add(&tree, "base.txt", CHAIN " src/a.c 1\n");
     found = fx_run(FX_CFG_BASE, &tree);
-    CHECK_EQ(fx_count(&found, "clean.baseline-stale"), 1);
+    CHECK_EQ(fx_count(&found, CHAIN), 0);
+    CHECK_EQ(fx_count(&found, "clean.baseline-stale"), 0);
     gd_vec_free(&found);
-    gd_vec_free(&warnings);
     gd_tree_free(&tree);
 }
 
@@ -610,6 +608,6 @@ int main(void) {
     test_short_boolean_chains_pass();
     test_long_and_mixed_boolean_chains();
     test_cpp_references_are_no_operators();
-    test_a_boolean_chain_only_warns();
+    test_a_boolean_chain_fails_the_run();
     return test_finish();
 }

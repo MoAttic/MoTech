@@ -24,18 +24,11 @@ typedef void (*GdJudgeFn)(const GdCleanFile *file, GdVec *out);
  */
 typedef enum GdReach { GD_REACH_CLEAN, GD_REACH_WIDE, GD_REACH_BUILD } GdReach;
 
-/**
- * What a finding of a rule does to the run. A failing rule stops it. A warning rule only reports,
- * which is how a new rule meets old code before it fails, and it takes no baseline line.
- */
-typedef enum GdLevel { GD_LEVEL_FAIL, GD_LEVEL_WARN } GdLevel;
-
-/** One registered clean rule: a stable id, its judge, the files it reads and its level. */
+/** One registered clean rule: a stable id, its judge, and the files it reads. */
 typedef struct GdRule {
     const char *id;
     GdJudgeFn judge;
     GdReach reach;
-    GdLevel level;
 } GdRule;
 
 /** Start of the baseline rules that hold findings of clang-tidy. */

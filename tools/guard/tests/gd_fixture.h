@@ -35,8 +35,8 @@ static inline void fx_add(GdTree *tree, const char *path, const char *text) {
     gd_tree_add(tree, path, text, strlen(text));
 }
 
-/* Runs every check of a tree, returns the failing findings and fills the warnings. */
-static inline GdVec fx_run_warned(const char *cfg_text, GdTree *tree, GdVec *warnings) {
+/* Runs every check of a tree under a config text and returns the findings. */
+static inline GdVec fx_run(const char *cfg_text, GdTree *tree) {
     GdVec found = gd_vec_make(sizeof(GdFinding));
     GdConfig cfg;
     GdStats stats = {0};
@@ -46,17 +46,8 @@ static inline GdVec fx_run_warned(const char *cfg_text, GdTree *tree, GdVec *war
     }
     gd_tree_sort(tree);
     GdCtx ctx = {.tree = tree, .cfg = &cfg};
-    GdReport report = {.failed = &found, .warnings = warnings};
-    gd_check_all(&ctx, &report, &stats);
+    gd_check_all(&ctx, &found, &stats);
     gd_config_free(&cfg);
-    return found;
-}
-
-/* Runs every check of a tree under a config text and returns the failing findings. */
-static inline GdVec fx_run(const char *cfg_text, GdTree *tree) {
-    GdVec warnings = gd_vec_make(sizeof(GdFinding));
-    GdVec found = fx_run_warned(cfg_text, tree, &warnings);
-    gd_vec_free(&warnings);
     return found;
 }
 

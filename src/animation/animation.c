@@ -25,13 +25,14 @@ int motech_animation_api_check(const MoTechAnimationApi *api) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool content =
-        api->skeleton_create && api->skeleton_destroy && api->clip_create && api->clip_destroy;
+    bool skeletons = api->skeleton_create && api->skeleton_destroy;
+    bool content = skeletons && api->clip_create && api->clip_destroy;
     bool poses = api->sample && api->blend && api->model_matrices;
     int solvers = (api->two_bone_ik != nullptr) + (api->aim_ik != nullptr);
     bool ik = solvers == ((api->capabilities & MOTECH_ANIMATION_CAP_IK) != 0 ? 2 : 0);
     bool known = (api->capabilities & ~KNOWN_CAPS) == 0;
-    return content && poses && ik && known ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    bool solved = ik && known;
+    return content && poses && solved ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
 bool motech_transforms_valid(const MoTechTransform *pose, size_t joint_count) {
@@ -47,14 +48,15 @@ bool motech_transforms_valid(const MoTechTransform *pose, size_t joint_count) {
 }
 
 int motech_skeleton_validate(const MoTechSkeletonDesc *desc) {
-    if (!desc || !desc->joints || desc->joint_count == 0 ||
-        desc->joint_count > MOTECH_SKELETON_MAX_JOINTS) {
+    bool empty = !desc || !desc->joints || desc->joint_count == 0;
+    if (empty || desc->joint_count > MOTECH_SKELETON_MAX_JOINTS) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < desc->joint_count; i++) {
         const MoTechSkeletonJoint *joint = &desc->joints[i];
-        if (!joint->name || !*joint->name || joint->parent < -1 || joint->parent >= (int32_t)i ||
-            !motech_transforms_valid(&joint->rest, 1)) {
+        bool unnamed = !joint->name || !*joint->name;
+        bool misparented = joint->parent < -1 || joint->parent >= (int32_t)i;
+        if (unnamed || misparented || !motech_transforms_valid(&joint->rest, 1)) {
             return MOTECH_ERR_INVALID;
         }
         for (size_t k = 0; k < i; k++) {
@@ -68,7 +70,8 @@ int motech_skeleton_validate(const MoTechSkeletonDesc *desc) {
 
 /** True when a key time rises above the last one and stays within the clip. */
 static bool time_ok(float seconds, float last, float length) {
-    return isfinite(seconds) && seconds > last && seconds >= 0.0f && seconds <= length;
+    bool rising = isfinite(seconds) && seconds > last;
+    return rising && seconds >= 0.0f && seconds <= length;
 }
 
 /** True when the keys of a position or scale list rise in time and are finite. */
@@ -102,8 +105,8 @@ static bool quat_keys_ok(const MoTechQuatKey *keys, uint32_t count, float length
 }
 
 int motech_clip_validate(const MoTechClipDesc *desc, size_t joint_count) {
-    if (!desc || !desc->tracks || desc->track_count != joint_count || !isfinite(desc->seconds) ||
-        !(desc->seconds > 0.0f)) {
+    bool mismatched = !desc || !desc->tracks || desc->track_count != joint_count;
+    if (mismatched || !isfinite(desc->seconds) || !(desc->seconds > 0.0f)) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < desc->track_count; i++) {
@@ -241,8 +244,12 @@ static int hash_animation(void *self, uint64_t *out) {
 }
 
 int motech_animation_state_part(MoTechAnimationState *state, MoTechStatePart *out) {
-    if (!state || !out || (state->cursor_count > 0 && !state->cursors) ||
-        (state->joint_count > 0 && !state->pose)) {
+    if (!state || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool no_cursors = state->cursor_count > 0 && !state->cursors;
+    bool no_pose = state->joint_count > 0 && !state->pose;
+    if (no_cursors || no_pose) {
         return MOTECH_ERR_INVALID;
     }
     /* in 64 bits, since two counts of 32 bits pass the range of a 32 bit size */

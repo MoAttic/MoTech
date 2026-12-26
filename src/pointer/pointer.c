@@ -42,13 +42,16 @@ static bool kind_ok(MoTechPointerBoxKind kind) {
 
 /** True when the point is inside the rectangle, left and top edge in, right and bottom edge out. */
 static bool contains(MoTechViewportRect r, MoTechPointerPoint p) {
-    return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+    bool across = p.x >= r.x && p.x < r.x + r.w;
+    bool down = p.y >= r.y && p.y < r.y + r.h;
+    return across && down;
 }
 
 /** True when the box is a slider with a finite track of positive size. */
 static bool track_ok(const MoTechPointerBox *box) {
-    return box->kind == MOTECH_POINTER_SLIDER && isfinite(box->track.x) && isfinite(box->track.y) &&
-           positive(box->track.w) && positive(box->track.h);
+    bool placed =
+        box->kind == MOTECH_POINTER_SLIDER && isfinite(box->track.x) && isfinite(box->track.y);
+    return placed && positive(box->track.w) && positive(box->track.h);
 }
 
 /** The level fraction of a point along a track, held to 0 to 1. */
@@ -88,7 +91,8 @@ int motech_pointer_state_init(MoTechPointerState *state) {
 
 int motech_pointer_map(MoTechPointerSurface surface, MoTechPointerPoint window,
                        MoTechPointerPoint *out) {
-    if (!out || !point_ok(window) || !positive(surface.target_w) || !positive(surface.target_h)) {
+    bool sized = positive(surface.target_w) && positive(surface.target_h);
+    if (!out || !point_ok(window) || !sized) {
         return MOTECH_ERR_INVALID;
     }
     MoTechViewportRect fit = {0, 0, 0, 0};
@@ -108,7 +112,9 @@ int motech_pointer_map(MoTechPointerSurface surface, MoTechPointerPoint window,
 
 int motech_pointer_hit(const MoTechPointerBox *boxes, size_t count, MoTechPointerPoint point,
                        size_t *out) {
-    if ((!boxes && count > 0) || !out || !point_ok(point) || !ids_unique(boxes, count)) {
+    bool missing = !boxes && count > 0;
+    bool unset = missing || !out;
+    if (unset || !point_ok(point) || !ids_unique(boxes, count)) {
         return MOTECH_ERR_INVALID;
     }
     bool found = false;
@@ -287,13 +293,18 @@ static bool event_ok(const MoTechPointerEvent *e) {
                   (int)e->button <= (int)MOTECH_POINTER_MIDDLE;
     bool point = e->kind == MOTECH_POINTER_BACK || point_ok(e->point);
     bool wheel = e->kind != MOTECH_POINTER_WHEEL || e->wheel != 0;
-    return e->serial != 0 && kind && button && point && wheel;
+    bool named = e->serial != 0 && kind && button;
+    return named && point && wheel;
 }
 
 int motech_pointer_step(MoTechPointerState *state, const MoTechPointerBox *boxes, size_t count,
                         const MoTechPointerEvent *event, MoTechPointerGesture *out) {
-    if (!state || (!boxes && count > 0) || !event || !out || !event_ok(event) ||
-        !ids_unique(boxes, count)) {
+    bool missing = !boxes && count > 0;
+    bool unset = !state || missing || !event;
+    if (unset || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!event_ok(event) || !ids_unique(boxes, count)) {
         return MOTECH_ERR_INVALID;
     }
     if (event->serial <= state->last_serial) {

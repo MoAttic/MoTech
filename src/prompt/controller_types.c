@@ -96,7 +96,8 @@ const MoTechControllerTable *motech_controller_table(void) {
 const MoTechControllerId *motech_controller_find(unsigned vendor, unsigned product) {
     for (size_t i = 0; i < k_table.id_count; ++i) {
         const MoTechControllerId *id = &k_ids[i];
-        if (vendor == id->vendor && (id->any_product || product == id->product)) {
+        bool product_matches = id->any_product || product == id->product;
+        if (vendor == id->vendor && product_matches) {
             return id;
         }
     }
@@ -132,8 +133,9 @@ static MoTechSeatFace unswapped(MoTechSeatFace face) {
 int motech_controller_resolve_confirm(const MoTechControllerProfile *profile,
                                       MoTechControllerButtons naming, MoTechSeatFace reported,
                                       MoTechSeatSemantic *out) {
-    if (!profile || (naming != MOTECH_CONTROLLER_BUTTONS_POSITIONAL &&
-                     naming != MOTECH_CONTROLLER_BUTTONS_LABELLED)) {
+    bool unknown_naming = naming != MOTECH_CONTROLLER_BUTTONS_POSITIONAL &&
+                          naming != MOTECH_CONTROLLER_BUTTONS_LABELLED;
+    if (!profile || unknown_naming) {
         return MOTECH_ERR_INVALID;
     }
     const bool swap = naming == MOTECH_CONTROLLER_BUTTONS_LABELLED && profile->east_label_a;

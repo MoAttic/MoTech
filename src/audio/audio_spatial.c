@@ -114,12 +114,13 @@ static bool head_frame(const MoTechSpatialListener *listener, HeadFrame *out) {
 
 /** True when every member of an emitter is in range. */
 static bool emitter_valid(const MoTechSpatialEmitter *e) {
-    if (!is_place(e->position) || !is_amount(e->radius) || !is_amount(e->gain) ||
-        e->curve >= MOTECH_SPATIAL_CURVE_COUNT) {
+    bool placed = is_place(e->position) && is_amount(e->radius) && is_amount(e->gain);
+    if (!placed || e->curve >= MOTECH_SPATIAL_CURVE_COUNT) {
         return false;
     }
-    return e->curve == MOTECH_SPATIAL_CURVE_NONE ||
-           (is_amount(e->distance) && e->distance > 0.0f && is_amount(e->power) && e->power > 0.0f);
+    bool distanced = is_amount(e->distance) && e->distance > 0.0f && is_amount(e->power);
+    bool curved = distanced && e->power > 0.0f;
+    return e->curve == MOTECH_SPATIAL_CURVE_NONE || curved;
 }
 
 /** The fade of an emitter at a distance, from 0 to 1. */
@@ -197,7 +198,8 @@ static int ask_occlusion(const MoTechSpatialHooks *hooks, MoTechVec3 ear, MoTech
 
 int motech_spatial_place(const MoTechSpatialScene *scene, const MoTechSpatialEmitter *emitter,
                          MoTechSpatialPlacement *out) {
-    if (!scene || !scene->listeners || !emitter || !out || !emitter_valid(emitter)) {
+    bool unset = !scene || !scene->listeners || !emitter;
+    if (unset || !out || !emitter_valid(emitter)) {
         return MOTECH_ERR_INVALID;
     }
     int rc = hooks_check(scene->hooks);
@@ -224,14 +226,18 @@ int motech_spatial_place(const MoTechSpatialScene *scene, const MoTechSpatialEmi
 
 /** True when a block and its placement can be rendered. */
 static bool render_valid(const MoTechSpatialPlacement *p, const MoTechSpatialBlock *b) {
-    if (!p || !b || b->sample_rate == 0 || b->frames > (size_t)INT_MAX) {
+    bool unset = !p || !b || b->sample_rate == 0;
+    if (unset || b->frames > (size_t)INT_MAX) {
         return false;
     }
-    if (!is_amount(p->attenuation) || !is_amount(p->left) || !is_amount(p->right) ||
-        !is_cutoff(p->cutoff_hz)) {
+    bool amounts = is_amount(p->attenuation) && is_amount(p->left) && is_amount(p->right);
+    if (!amounts || !is_cutoff(p->cutoff_hz)) {
         return false;
     }
-    return b->frames == 0 || (b->mono && b->stereo && motech_audio_all_finite(b->mono, b->frames));
+    if (b->frames == 0) {
+        return true;
+    }
+    return b->mono && b->stereo && motech_audio_all_finite(b->mono, b->frames);
 }
 
 /** Starts a fresh voice at its placement, with no glide. */
@@ -348,8 +354,10 @@ static void crossfeed_frame(MoTechSpatialOutput *o, float frame[2]) {
 
 int motech_spatial_output_apply(MoTechSpatialOutput *output, const float *mix, float *out,
                                 size_t frames) {
-    if (!output || frames > (size_t)INT_MAX || (frames > 0 && (!mix || !out)) ||
-        !motech_audio_all_finite(mix, frames * 2u)) {
+    bool no_buffer = !mix || !out;
+    bool unbuffered = frames > 0 && no_buffer;
+    bool misshapen = !output || frames > (size_t)INT_MAX || unbuffered;
+    if (misshapen || !motech_audio_all_finite(mix, frames * 2u)) {
         return MOTECH_ERR_INVALID;
     }
     const SpeakerFeeds *speakers = output->speakers;

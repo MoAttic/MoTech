@@ -54,8 +54,9 @@ static bool saveable(const char *text) {
 
 /** True when every callback of the backend is set. */
 static bool output_complete(const MoTechAudioOutputApi *api) {
-    return api && api->device_count && api->device_key && api->device_label &&
-           api->speaker_layouts && api->apply && api->set_muted;
+    bool devices = api && api->device_count && api->device_key;
+    bool layouts = devices && api->device_label && api->speaker_layouts;
+    return layouts && api->apply && api->set_muted;
 }
 
 /** The index of a device key in the live list, or the count of the list when it is absent. */
@@ -281,13 +282,16 @@ static int latency_set(void *user, size_t index) {
 
 /** True when a slider has a usable range and callbacks. */
 static bool slider_valid(const MoTechAudioSlider *s) {
-    return s->get && s->set && isfinite(s->min) && isfinite(s->max) && isfinite(s->step) &&
-           s->min < s->max && s->step > 0.0f;
+    bool wired = s->get && s->set;
+    bool finite = isfinite(s->min) && isfinite(s->max) && isfinite(s->step);
+    bool ranged = s->min < s->max && s->step > 0.0f;
+    return wired && finite && ranged;
 }
 
 /** True when every callback of a choice is set. */
 static bool choice_valid(const MoTechAudioChoice *c) {
-    return c->count && c->key && c->label && c->get && c->set;
+    bool listed = c->count && c->key && c->label;
+    return listed && c->get && c->set;
 }
 
 /** True when the control of a descriptor is complete. */
@@ -465,11 +469,17 @@ static int bind_cvar(Slot *slot) {
 
 /** Checks a game or engine descriptor against the rows that are already there. */
 static int admissible(const MoTechAudioOptions *o, const MoTechAudioOptionDesc *desc) {
-    if (!o || !desc || !desc->id || !desc->id[0] || !desc->label || !control_valid(desc) ||
-        (desc->cvar && !motech_cvar_name_valid(desc->cvar))) {
+    bool no_id = !o || !desc || !desc->id;
+    bool unnamed = no_id || !desc->id[0] || !desc->label;
+    if (unnamed || !control_valid(desc)) {
         return MOTECH_ERR_INVALID;
     }
-    if (find_slot(o, desc->id) || (desc->cvar && cvar_taken(o, desc->cvar))) {
+    if (desc->cvar && !motech_cvar_name_valid(desc->cvar)) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool id_used = find_slot(o, desc->id) != nullptr;
+    bool cvar_used = !id_used && desc->cvar && cvar_taken(o, desc->cvar);
+    if (id_used || cvar_used) {
         return MOTECH_ERR_EXISTS;
     }
     return o->count < MOTECH_AUDIO_OPTIONS_MAX ? MOTECH_OK : MOTECH_ERR_FULL;
@@ -584,13 +594,14 @@ static int add_engine_options(MoTechAudioOptions *o) {
 
 /** True when the host stated every field and the opened output is one the backend lists. */
 static bool desc_valid(const MoTechAudioOptionsDesc *d) {
-    if (!d || !d->cvars || !d->refused || !output_complete(d->output)) {
+    bool unstated = !d || !d->cvars || !d->refused;
+    if (unstated || !output_complete(d->output)) {
         return false;
     }
     const MoTechAudioOutputConfig *c = &d->opened;
-    return saveable(c->device) && c->speakers < MOTECH_SPEAKERS_COUNT &&
-           c->latency < MOTECH_AUDIO_LATENCY_COUNT &&
-           (d->output->speaker_layouts(d->output->self) & (1u << c->speakers)) != 0 &&
+    bool named = saveable(c->device) && c->speakers < MOTECH_SPEAKERS_COUNT &&
+                 c->latency < MOTECH_AUDIO_LATENCY_COUNT;
+    return named && (d->output->speaker_layouts(d->output->self) & (1u << c->speakers)) != 0 &&
            device_index(d->output, c->device) < d->output->device_count(d->output->self);
 }
 

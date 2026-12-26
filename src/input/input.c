@@ -123,12 +123,14 @@ int motech_input_define_axis(MoTechInputMap *map, const char *name, int clamp_un
 
 /** Tells whether the id names a defined action. */
 static bool action_ok(const MoTechInputMap *map, int id) {
-    return map && id >= 0 && id < MOTECH_INPUT_MAX_ACTIONS && map->actions[id].used;
+    bool ranged = map && id >= 0 && id < MOTECH_INPUT_MAX_ACTIONS;
+    return ranged && map->actions[id].used;
 }
 
 /** Tells whether the id names a defined axis. */
 static bool axis_ok(const MoTechInputMap *map, int id) {
-    return map && id >= 0 && id < MOTECH_INPUT_MAX_AXES && map->axes[id].used;
+    bool ranged = map && id >= 0 && id < MOTECH_INPUT_MAX_AXES;
+    return ranged && map->axes[id].used;
 }
 
 /** Returns the action to change, or nullptr. */
@@ -143,14 +145,16 @@ static Axis *axis_at(MoTechInputMap *map, int id) {
 
 /** Tells whether the device and type of a source are known ones. */
 static int source_ok(MoTechInputSource s) {
-    return s.device >= MOTECH_DEVICE_KEYBOARD && s.device <= MOTECH_DEVICE_TOUCH &&
-           s.type >= MOTECH_INPUT_BUTTON && s.type <= MOTECH_INPUT_MOTION;
+    bool device = s.device >= MOTECH_DEVICE_KEYBOARD && s.device <= MOTECH_DEVICE_TOUCH;
+    bool type = s.type >= MOTECH_INPUT_BUTTON && s.type <= MOTECH_INPUT_MOTION;
+    return device && type;
 }
 
 /** Tells whether an axis can bind the source with this scale and dead zone. */
 static bool axis_args_ok(MoTechInputSource source, float scale, float dead_zone) {
-    return source_ok(source) && isfinite(scale) && dead_zone >= 0.0f &&
-           (source.type != MOTECH_INPUT_MOTION || source.code <= MOTECH_MOTION_Y);
+    bool shaped = isfinite(scale) && dead_zone >= 0.0f;
+    bool planar = source.type != MOTECH_INPUT_MOTION || source.code <= MOTECH_MOTION_Y;
+    return source_ok(source) && shaped && planar;
 }
 
 /** A value that a backend lost, a NaN or an infinity, reads as rest. */
@@ -449,11 +453,12 @@ static bool action_state_ok(const Action *a) {
     bool held = false;
     for (size_t i = 0; i < a->binding_count; i++) {
         const ActionBinding *b = &a->bindings[i];
-        ok = ok && source_ok(b->source) && b->source.type != MOTECH_INPUT_MOTION &&
-             isfinite(b->value) && !action_source_repeats(a, i);
+        bool bound = ok && source_ok(b->source) && b->source.type != MOTECH_INPUT_MOTION;
+        ok = bound && isfinite(b->value) && !action_source_repeats(a, i);
         held = held || is_active(b->value);
     }
-    return ok && (a->down != 0) == held && (!a->pressed || a->down || a->released);
+    bool latched = !a->pressed || a->down || a->released;
+    return ok && (a->down != 0) == held && latched;
 }
 
 /** Tells whether the bindings of an axis pass the checks of motech_input_bind_axis. */
@@ -461,8 +466,8 @@ static bool axis_state_ok(const Axis *a) {
     bool ok = true;
     for (size_t i = 0; i < a->binding_count; i++) {
         const AxisBinding *b = &a->bindings[i];
-        ok = ok && axis_args_ok(b->source, b->scale, b->dead_zone) && isfinite(b->value) &&
-             !axis_source_repeats(a, i);
+        bool bound = ok && axis_args_ok(b->source, b->scale, b->dead_zone);
+        ok = bound && isfinite(b->value) && !axis_source_repeats(a, i);
     }
     return ok;
 }
@@ -481,7 +486,8 @@ static void walk_action(Walk *w, Action *a) {
         walk_source(w, &b->source);
         walk_word(w, &b->value);
     }
-    w->bad = w->bad || (w->mode == WALK_RESTORE && !action_state_ok(a));
+    bool broken = !w->bad && w->mode == WALK_RESTORE && !action_state_ok(a);
+    w->bad = w->bad || broken;
 }
 
 /** Handles one axis. A place without a binding counts as zero. */
@@ -497,7 +503,8 @@ static void walk_axis(Walk *w, Axis *a) {
         walk_word(w, &b->dead_zone);
         walk_word(w, &b->value);
     }
-    w->bad = w->bad || (w->mode == WALK_RESTORE && !axis_state_ok(a));
+    bool broken = !w->bad && w->mode == WALK_RESTORE && !axis_state_ok(a);
+    w->bad = w->bad || broken;
 }
 
 /** Handles every action and axis that is defined. */

@@ -57,19 +57,19 @@ int motech_character_blend_config_check(const MoTechCharacterBlendConfig *config
     if (!config) {
         return MOTECH_ERR_INVALID;
     }
-    bool ticks = config->death_limb_ticks >= 1 && config->death_limb_ticks < config->death_ticks &&
-                 config->death_ticks <= MOTECH_CHARACTER_BLEND_MAX_TICKS &&
-                 config->flinch_ticks >= 1 &&
-                 config->flinch_ticks <= MOTECH_CHARACTER_BLEND_MAX_TICKS;
+    bool limbs = config->death_limb_ticks >= 1 && config->death_limb_ticks < config->death_ticks;
+    bool flinches =
+        config->flinch_ticks >= 1 && config->flinch_ticks <= MOTECH_CHARACTER_BLEND_MAX_TICKS;
+    bool ticks = limbs && flinches && config->death_ticks <= MOTECH_CHARACTER_BLEND_MAX_TICKS;
     bool flinch = weight_ok(config->flinch_strength) && config->flinch_strength < 1.0f;
-    bool motor = positive(config->hertz) && positive(config->max_torque) &&
-                 isfinite(config->damping_ratio) && config->damping_ratio >= 0.0f;
+    bool damped = isfinite(config->damping_ratio) && config->damping_ratio >= 0.0f;
+    bool motor = positive(config->hertz) && positive(config->max_torque) && damped;
     return ticks && flinch && motor ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
 int motech_character_rig_check(const MoTechCharacterRig *rig) {
-    if (!rig || !rig->parents || rig->joint_count == 0 ||
-        rig->joint_count > MOTECH_RAGDOLL_MAX_JOINTS || rig->parents[0] != -1) {
+    bool empty = !rig || !rig->parents || rig->joint_count == 0;
+    if (empty || rig->joint_count > MOTECH_RAGDOLL_MAX_JOINTS || rig->parents[0] != -1) {
         return MOTECH_ERR_INVALID;
     }
     for (uint32_t i = 1; i < rig->joint_count; i++) {
@@ -94,15 +94,17 @@ static bool flinch_ok(const MoTechCharacterBlend *blend) {
 
 /** True for a record that the functions of the header can write. */
 static bool record_ok(const MoTechCharacterBlend *blend) {
-    if (!blend || blend->enabled > 1 || blend->struck < -1 ||
-        blend->struck >= MOTECH_RAGDOLL_MAX_JOINTS) {
+    bool unset = !blend || blend->enabled > 1;
+    if (unset || blend->struck < -1 || blend->struck >= MOTECH_RAGDOLL_MAX_JOINTS) {
         return false;
     }
     bool alive =
         blend->phase == MOTECH_CHARACTER_ALIVE && blend->dead_ticks == 0 && blend->struck == -1;
-    bool dead = blend->phase == MOTECH_CHARACTER_DEAD && blend->dead_ticks <= SETTLED &&
-                (blend->enabled == 1 || (blend->dead_ticks == SETTLED && blend->struck == -1));
-    return (alive || dead) && flinch_ok(blend);
+    bool settled = blend->dead_ticks == SETTLED && blend->struck == -1;
+    bool limp = blend->enabled == 1 || settled;
+    bool dead = blend->phase == MOTECH_CHARACTER_DEAD && blend->dead_ticks <= SETTLED && limp;
+    bool phased = alive || dead;
+    return phased && flinch_ok(blend);
 }
 
 /** True when the layer is on and the character lives, which is when the IK works. */
@@ -141,8 +143,8 @@ int motech_character_blend_enable(MoTechCharacterBlend *blend, uint32_t enabled)
 
 int motech_character_blend_kill(MoTechCharacterBlend *blend, const MoTechCharacterRig *rig,
                                 int32_t joint) {
-    if (!record_ok(blend) || motech_character_rig_check(rig) != MOTECH_OK || joint < -1 ||
-        joint >= (int32_t)rig->joint_count) {
+    bool unsound = !record_ok(blend) || motech_character_rig_check(rig) != MOTECH_OK;
+    if (unsound || joint < -1 || joint >= (int32_t)rig->joint_count) {
         return MOTECH_ERR_INVALID;
     }
     if (blend->phase == MOTECH_CHARACTER_DEAD) {
@@ -162,15 +164,16 @@ int motech_character_blend_kill(MoTechCharacterBlend *blend, const MoTechCharact
 static void mark_limb(const MoTechCharacterRig *rig, int32_t joint, bool *limb) {
     for (uint32_t i = 0; i < rig->joint_count; i++) {
         const int32_t parent = rig->parents[i];
-        limb[i] = (int32_t)i == joint || (parent >= 0 && limb[parent]);
+        const bool below = parent >= 0 && limb[parent];
+        limb[i] = (int32_t)i == joint || below;
     }
 }
 
 int motech_character_blend_hit(MoTechCharacterBlend *blend, const MoTechCharacterRig *rig,
                                const MoTechCharacterBlendConfig *config, int32_t joint) {
-    if (!record_ok(blend) || motech_character_rig_check(rig) != MOTECH_OK ||
-        motech_character_blend_config_check(config) != MOTECH_OK || joint < 0 ||
-        joint >= (int32_t)rig->joint_count) {
+    bool unsound = !record_ok(blend) || motech_character_rig_check(rig) != MOTECH_OK ||
+                   motech_character_blend_config_check(config) != MOTECH_OK;
+    if (unsound || joint < 0 || joint >= (int32_t)rig->joint_count) {
         return MOTECH_ERR_INVALID;
     }
     if (!living(blend)) {
@@ -231,8 +234,8 @@ int motech_character_blend_active(const MoTechCharacterBlend *blend,
 
 /** True when a frame names a sound rig, config and record. */
 static bool frame_ok(const MoTechCharacterFrame *frame) {
-    return frame && motech_character_rig_check(frame->rig) == MOTECH_OK &&
-           motech_character_blend_config_check(frame->config) == MOTECH_OK &&
+    bool rigged = frame && motech_character_rig_check(frame->rig) == MOTECH_OK;
+    return rigged && motech_character_blend_config_check(frame->config) == MOTECH_OK &&
            record_ok(frame->blend);
 }
 
@@ -305,7 +308,8 @@ static int pin_root(const MoTechCharacterFrame *frame, const MoTechCharacterWorl
 
 int motech_character_blend_apply(const MoTechCharacterFrame *frame,
                                  const MoTechCharacterWorld *world, MoTechRagdollId ragdoll) {
-    if (!animated_ok(frame) || !world || !world->api || !world->world) {
+    bool unplaced = !world || !world->api || !world->world;
+    if (!animated_ok(frame) || unplaced) {
         return MOTECH_ERR_INVALID;
     }
     const int active = motech_character_blend_active(frame->blend, frame->config);
@@ -442,8 +446,8 @@ typedef struct Joint {
 
 /** True when a figure has its arrays and a sound count. */
 static bool figure_ok(const MoTechCharacterFigure *figure) {
-    return figure && figure->parents && figure->pose && figure->joint_count > 0 &&
-           figure->joint_count <= MOTECH_SKELETON_MAX_JOINTS;
+    bool arrays = figure && figure->parents && figure->pose;
+    return arrays && figure->joint_count > 0 && figure->joint_count <= MOTECH_SKELETON_MAX_JOINTS;
 }
 
 /** Lists a joint and its ancestors, the joint first. Returns the count or a negative status. */
@@ -534,9 +538,10 @@ typedef struct Limb {
 
 /** True when the request is finite and in range. */
 static bool two_bone_ok(const MoTechTwoBoneIk *ik) {
-    return ik && finite3(ik->target) && finite3(ik->pole) && finite3(ik->middle_axis) &&
-           unit3(ik->middle_axis) && positive(ik->soften) && ik->soften <= 1.0f &&
-           weight_ok(ik->weight);
+    bool aimed = ik && finite3(ik->target) && finite3(ik->pole);
+    bool hinged = aimed && finite3(ik->middle_axis) && unit3(ik->middle_axis);
+    bool softened = hinged && positive(ik->soften) && ik->soften <= 1.0f;
+    return softened && weight_ok(ik->weight);
 }
 
 /** Reads the chain of a request. */
@@ -665,9 +670,10 @@ int motech_character_blend_grip(const MoTechCharacterBlend *blend,
 
 /** True when the request is finite and in range. */
 static bool aim_ok(const MoTechAimIk *ik) {
-    return ik && finite3(ik->target) && finite3(ik->pole) && finite3(ik->forward) &&
-           unit3(ik->forward) && finite3(ik->up) && unit3(ik->up) && finite3(ik->offset) &&
-           weight_ok(ik->weight);
+    bool aimed = ik && finite3(ik->target) && finite3(ik->pole);
+    bool faced = aimed && finite3(ik->forward) && unit3(ik->forward);
+    bool raised = faced && finite3(ik->up) && unit3(ik->up);
+    return raised && finite3(ik->offset) && weight_ok(ik->weight);
 }
 
 /** The point of the ray from offset along forward that lies `distance` from the joint, in joint
@@ -720,9 +726,11 @@ int motech_character_blend_aim(const MoTechCharacterBlend *blend,
 
 /** True when the request and the world of a foot are sound. */
 static bool foot_ok(const MoTechCharacterFoot *foot, const MoTechCharacterWorld *world) {
-    return foot && two_bone_ok(&foot->leg) && pose_ok(&foot->model) && finite3(foot->up) &&
-           unit3(foot->up) && positive(foot->above) && positive(foot->below) && world &&
-           world->api && world->world;
+    bool posed = foot && two_bone_ok(&foot->leg) && pose_ok(&foot->model);
+    bool raised = posed && finite3(foot->up) && unit3(foot->up);
+    bool reached = raised && positive(foot->above) && positive(foot->below);
+    bool placed = world && world->api && world->world;
+    return reached && placed;
 }
 
 /** Casts the ray of a foot from above its animated place down to below it. */
@@ -856,7 +864,8 @@ static int hash_blends(void *self, uint64_t *out) {
 }
 
 int motech_character_blend_state_part(MoTechCharacterSet *set, MoTechStatePart *out) {
-    if (!set || !out || !set->blends || set->count == 0 ||
+    bool empty = !set || !out || !set->blends;
+    if (empty || set->count == 0 ||
         set->count > MOTECH_STATE_PART_MAX_BYTES / sizeof(MoTechCharacterBlend)) {
         return MOTECH_ERR_INVALID;
     }

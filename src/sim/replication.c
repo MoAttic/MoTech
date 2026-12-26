@@ -68,9 +68,10 @@ static bool class_valid(const MoTechEntityClass *entry) {
 
 /** Tests that every replication callback is set. */
 static bool callbacks_set(const MoTechReplicationOps *ops) {
-    return ops->gather != nullptr && ops->read != nullptr && ops->priority != nullptr &&
-           ops->log_apply != nullptr && ops->baseline_save != nullptr &&
-           ops->baseline_load != nullptr;
+    bool reading = ops->gather != nullptr && ops->read != nullptr && ops->priority != nullptr;
+    bool logging =
+        ops->log_apply != nullptr && ops->baseline_save != nullptr && ops->baseline_load != nullptr;
+    return reading && logging;
 }
 
 int motech_replication_ops_check(const MoTechReplicationOps *ops) {
@@ -82,8 +83,8 @@ int motech_replication_ops_check(const MoTechReplicationOps *ops) {
     if (status != MOTECH_OK) {
         return status;
     }
-    if (!callbacks_set(ops) || ops->classes == nullptr || ops->class_count < 1 ||
-        ops->class_count > MOTECH_ENTITY_CLASS_MAX) {
+    bool miscounted = ops->class_count < 1 || ops->class_count > MOTECH_ENTITY_CLASS_MAX;
+    if (!callbacks_set(ops) || ops->classes == nullptr || miscounted) {
         return MOTECH_ERR_CONTRACT;
     }
     for (uint32_t i = 0; i < ops->class_count; i++) {

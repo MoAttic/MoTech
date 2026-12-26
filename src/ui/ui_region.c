@@ -37,9 +37,9 @@ static bool not_negative(float v) {
 
 /** True for a cell whose origin, size and far edges a float holds. */
 static bool cell_valid(MoTechRect c) {
-    return isfinite(c.x) && isfinite(c.y) && not_negative(c.w) && not_negative(c.h) &&
-           (double)c.x + (double)c.w <= (double)FLT_MAX &&
-           (double)c.y + (double)c.h <= (double)FLT_MAX;
+    bool sized = isfinite(c.x) && isfinite(c.y) && not_negative(c.w);
+    bool wide = sized && not_negative(c.h) && (double)c.x + (double)c.w <= (double)FLT_MAX;
+    return wide && (double)c.y + (double)c.h <= (double)FLT_MAX;
 }
 
 /** Narrows to a float, refusing a value that is out of its range. */
@@ -100,9 +100,9 @@ static int region_run(MoTechRect cell, RegionTile tile, RegionRun run, MoTechUiR
     /* two slots that fit a cell are less than a float apart, so only an unused step is cut */
     double step_x = fmin(tile.w + tile.gap, (double)FLT_MAX);
     double step_y = fmin(tile.h + tile.gap, (double)FLT_MAX);
-    bool held = narrow(x, &s.first.x) && narrow(y, &s.first.y) && narrow(tile.w, &s.first.w) &&
-                narrow(tile.h, &s.first.h) && narrow(step_x, &s.step_x) &&
-                narrow(step_y, &s.step_y);
+    bool placed = narrow(x, &s.first.x) && narrow(y, &s.first.y) && narrow(tile.w, &s.first.w);
+    bool stepped = placed && narrow(tile.h, &s.first.h) && narrow(step_x, &s.step_x);
+    bool held = stepped && narrow(step_y, &s.step_y);
     hold_axis(&s.first.x, &s.step_x, &s.first.w, columns);
     hold_axis(&s.first.y, &s.step_y, &s.first.h, rows);
     if (!held || !(s.first.w > 0.0f) || !(s.first.h > 0.0f)) {
@@ -125,9 +125,13 @@ static double fit_scale(MoTechRect cell, double w, double h) {
 
 int motech_ui_region_layout(float width, float height, MoTechInsets borders,
                             MoTechRect out[MOTECH_UI_REGION_COUNT]) {
-    if (out == nullptr || !positive(width) || !positive(height) || !not_negative(borders.left) ||
-        !not_negative(borders.top) || !not_negative(borders.right) ||
-        !not_negative(borders.bottom)) {
+    bool sized = positive(width) && positive(height);
+    bool sides = not_negative(borders.left) && not_negative(borders.right);
+    bool ends = not_negative(borders.top) && not_negative(borders.bottom);
+    if (out == nullptr || !sized) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!sides || !ends) {
         return MOTECH_ERR_INVALID;
     }
     motech_ui_nine_slice((MoTechRect){0.0f, 0.0f, width, height}, borders, out);
@@ -168,10 +172,14 @@ static int place_repeat(MoTechRect cell, MoTechUiRegionContent content, MoTechUi
 
 int motech_ui_region_place(MoTechUiRegion region, MoTechRect cell, MoTechUiRegionContent content,
                            MoTechUiRegionSlots *out) {
-    if (out == nullptr || (int)region < 0 || (int)region >= MOTECH_UI_REGION_COUNT ||
-        (int)content.policy < MOTECH_UI_REGION_FIXED ||
-        (int)content.policy > MOTECH_UI_REGION_STRETCH || !cell_valid(cell) ||
-        !positive(content.w) || !positive(content.h)) {
+    bool placed = (int)region >= 0 && (int)region < MOTECH_UI_REGION_COUNT;
+    bool known = (int)content.policy >= MOTECH_UI_REGION_FIXED &&
+                 (int)content.policy <= MOTECH_UI_REGION_STRETCH;
+    bool sized = positive(content.w) && positive(content.h);
+    if (out == nullptr || !placed || !known) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!cell_valid(cell) || !sized) {
         return MOTECH_ERR_INVALID;
     }
     if (!(cell.w > 0.0f) || !(cell.h > 0.0f)) {
@@ -189,8 +197,10 @@ static bool count_valid(int count) {
 }
 
 int motech_ui_region_grid(MoTechRect cell, MoTechUiRegionGrid grid, MoTechUiRegionSlots *out) {
-    if (out == nullptr || !cell_valid(cell) || !positive(grid.slot_w) || !positive(grid.slot_h) ||
-        !not_negative(grid.gap) || !count_valid(grid.min_columns) || !count_valid(grid.min_rows)) {
+    bool unset = out == nullptr || !cell_valid(cell);
+    bool slot = positive(grid.slot_w) && positive(grid.slot_h) && not_negative(grid.gap);
+    bool counted = count_valid(grid.min_columns) && count_valid(grid.min_rows);
+    if (unset || !slot || !counted) {
         return MOTECH_ERR_INVALID;
     }
     if (!(cell.w > 0.0f) || !(cell.h > 0.0f)) {
@@ -209,7 +219,9 @@ int motech_ui_region_slot(const MoTechUiRegionSlots *slots, int column, int row,
     if (slots == nullptr || out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    if (column < 0 || column >= slots->columns || row < 0 || row >= slots->rows) {
+    bool off_column = column < 0 || column >= slots->columns;
+    bool off_row = row < 0 || row >= slots->rows;
+    if (off_column || off_row) {
         return MOTECH_ERR_NOT_FOUND;
     }
     MoTechRect r = slots->first;

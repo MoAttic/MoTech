@@ -42,8 +42,12 @@ static bool sum_fits(double carry, double shown, double pending) {
 }
 
 int motech_look_add(MoTechLook *look, const MoTechLookTune *tune, double dx, double dy) {
-    if (!look || !tune || !finite_double(tune->yaw_per_count) ||
-        !finite_double(tune->pitch_per_count) || !finite_double(dx) || !finite_double(dy)) {
+    if (!look || !tune) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool tuned = finite_double(tune->yaw_per_count) && finite_double(tune->pitch_per_count);
+    bool moved = finite_double(dx) && finite_double(dy);
+    if (!tuned || !moved) {
         return MOTECH_ERR_INVALID;
     }
     const double yaw = dx * tune->yaw_per_count;
@@ -100,8 +104,9 @@ MoTechCaptureDecision motech_look_capture_decide(const MoTechCaptureInput *in) {
     if (!in) {
         return decision;
     }
-    decision.capture_relative = in->has_mouse && in->focused && !in->menu_open &&
-                                !in->console_open && !in->paused && !in->touch_mode;
+    bool playing = !in->menu_open && !in->console_open && !in->paused;
+    bool looking = playing && !in->touch_mode;
+    decision.capture_relative = in->has_mouse && in->focused && looking;
     decision.show_system_cursor = in->has_mouse && !decision.capture_relative;
     return decision;
 }

@@ -69,7 +69,8 @@ struct MoTechSoftMixer {
 };
 
 bool motech_audio_api_complete(const MoTechAudioApi *a) {
-    return a && a->play_pcm && a->stop_voice && a->set_gain && a->mix_frames;
+    bool voices = a && a->play_pcm && a->stop_voice;
+    return voices && a->set_gain && a->mix_frames;
 }
 
 /** Turns a gain from 0 to 1 into Q12, holding a value outside the range or not a number. */
@@ -98,15 +99,19 @@ static Voice *find_voice(MoTechSoftMixer *m, int id) {
 
 /** True when the mixer can play the sound as it stands. */
 static bool pcm_playable(const MoTechPcm *p) {
-    return p && p->samples && p->frames != 0 && p->frames < MAX_FRAMES &&
-           (p->channels == 1 || p->channels == 2) && p->sample_rate != 0 &&
-           p->sample_rate <= MAX_SOURCE_RATE_HZ;
+    bool stored = p && p->samples && p->frames != 0;
+    if (!stored) {
+        return false;
+    }
+    bool layout = p->channels == 1 || p->channels == 2;
+    bool rated = p->sample_rate != 0 && p->sample_rate <= MAX_SOURCE_RATE_HZ;
+    return p->frames < MAX_FRAMES && layout && rated;
 }
 
 /** True when every field of a play request is in range. */
 static bool play_valid(const MoTechPlayDesc *d) {
-    return d && pcm_playable(d->pcm) && d->audio_class <= MOTECH_AUDIO_VOICE && isfinite(d->gain) &&
-           isfinite(d->pan);
+    bool classed = d && pcm_playable(d->pcm) && d->audio_class <= MOTECH_AUDIO_VOICE;
+    return classed && isfinite(d->gain) && isfinite(d->pan);
 }
 
 /** Returns a voice that plays nothing, or nullptr. */
@@ -220,7 +225,8 @@ static int64_t volume_gain(const MoTechCvar *cvar) {
 /** Writes the next stereo frames of every playing voice. */
 static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
-    if (!m || frames > (size_t)INT_MAX || (frames > 0 && !out)) {
+    bool no_out = frames > 0 && !out;
+    if (!m || frames > (size_t)INT_MAX || no_out) {
         return MOTECH_ERR_INVALID;
     }
     int64_t master = volume_gain(m->volume);
@@ -319,8 +325,9 @@ static bool buses_valid(const float *const *buses, size_t bus_count, size_t fram
 
 int motech_audio_limit(const float *const *buses, size_t bus_count, float *out, size_t frames,
                        MoTechAudioStats *stats) {
-    if (!stats || frames > (size_t)INT_MAX || (frames > 0 && !out) ||
-        !buses_valid(buses, bus_count, frames)) {
+    bool no_out = frames > 0 && !out;
+    bool misshapen = !stats || frames > (size_t)INT_MAX || no_out;
+    if (misshapen || !buses_valid(buses, bus_count, frames)) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < frames * 2u; i++) {
@@ -344,7 +351,8 @@ int motech_audio_limit(const float *const *buses, size_t bus_count, float *out, 
 
 int motech_audio_stats_pull(MoTechAudioStats *stats, const float *block, size_t frames,
                             size_t ring_fill, bool ran_dry) {
-    if (!stats || frames > (size_t)INT_MAX || (frames > 0 && !block)) {
+    bool no_block = frames > 0 && !block;
+    if (!stats || frames > (size_t)INT_MAX || no_block) {
         return MOTECH_ERR_INVALID;
     }
     if (stats->pulls == 0 || ring_fill < stats->lowest_ring_fill) {
@@ -408,8 +416,10 @@ static void fade_frame(MoTechAudioDryFade *fade, float *frame, bool real) {
 
 int motech_audio_dry_fade_apply(MoTechAudioDryFade *fade, float *block, size_t frames,
                                 size_t real_frames) {
-    if (!fade || fade->length == 0 || frames > (size_t)INT_MAX || (frames > 0 && !block) ||
-        real_frames > frames || !motech_audio_all_finite(block, real_frames * 2u)) {
+    bool no_fade = !fade || fade->length == 0;
+    bool no_block = frames > 0 && !block;
+    bool misshapen = no_fade || frames > (size_t)INT_MAX || no_block;
+    if (misshapen || real_frames > frames || !motech_audio_all_finite(block, real_frames * 2u)) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t f = 0; f < frames; f++) {
@@ -443,8 +453,9 @@ static int wav_format(const uint8_t *body, uint32_t len, WavFormat *fmt) {
     uint32_t channels = le16(body + 2);
     uint32_t rate = le32(body + FMT_RATE_OFFSET_BYTES);
     uint32_t bits = le16(body + FMT_DEPTH_OFFSET_BYTES);
-    if ((channels != 1 && channels != 2) || (bits != PCM8_DEPTH_BITS && bits != PCM16_DEPTH_BITS) ||
-        rate == 0) {
+    bool bad_channels = channels != 1 && channels != 2;
+    bool bad_depth = bits != PCM8_DEPTH_BITS && bits != PCM16_DEPTH_BITS;
+    if (bad_channels || bad_depth || rate == 0) {
         return MOTECH_ERR_FORMAT;
     }
     *fmt = (WavFormat){channels, rate, bits};

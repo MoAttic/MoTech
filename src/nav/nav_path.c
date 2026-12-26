@@ -104,12 +104,13 @@ static MoTechVec3 nearest(const MoTechNavPoly *poly, MoTechVec3 p) {
 /** Tells whether a snap names an area and a reach without negative values. */
 static bool sound_snap(const MoTechNavSnap *query) {
     const MoTechNavReach *reach = &query->reach;
-    return (query->areas & (unsigned)MOTECH_NAV_ANY_AREA) != 0 && reach->side >= 0.0F &&
-           reach->down >= 0.0F && reach->up >= 0.0F;
+    bool reachable = reach->side >= 0.0F && reach->down >= 0.0F && reach->up >= 0.0F;
+    return (query->areas & (unsigned)MOTECH_NAV_ANY_AREA) != 0 && reachable;
 }
 
 int motech_nav_snap(const MoTechNavMesh *mesh, const MoTechNavSnap *query, MoTechNavPoint *out) {
-    if (!mesh || !query || !out || !sound_snap(query)) {
+    bool unset = !mesh || !query || !out;
+    if (unset || !sound_snap(query)) {
         return MOTECH_ERR_INVALID;
     }
     int status = MOTECH_ERR_NOT_FOUND;
@@ -125,7 +126,9 @@ int motech_nav_snap(const MoTechNavMesh *mesh, const MoTechNavSnap *query, MoTec
         float drop = query->point.y - at.y;
         bool in_reach = side <= roundf(query->reach.side * MILLI) && drop <= query->reach.down &&
                         -drop <= query->reach.up;
-        if (in_reach && (side < best_side || (side <= best_side && fabsf(drop) < best_drop))) {
+        bool lower = side <= best_side && fabsf(drop) < best_drop;
+        bool nearer = side < best_side || lower;
+        if (in_reach && nearer) {
             best_side = side;
             best_drop = fabsf(drop);
             *out = (MoTechNavPoint){i, at};
@@ -174,7 +177,8 @@ static void offer(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint *
         cost += distance(position, goal->position);
         position = goal->position;
     }
-    if (n->state == CLOSED || (n->state == OPEN && n->cost <= cost)) {
+    bool cheaper_known = n->state == OPEN && n->cost <= cost;
+    if (n->state == CLOSED || cheaper_known) {
         return;
     }
     *n = (Node){position, cost, distance(position, goal->position), step->parent, step->via,
@@ -195,7 +199,8 @@ static void expand(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint 
     for (int i = 0; i < mesh->link_count; i++) {
         const MoTechNavLink *link = &mesh->links[i];
         bool forward = link->start_poly == from;
-        if (!forward && (link->end_poly != from || link->kind == MOTECH_NAV_LINK_DROP)) {
+        bool barred = link->end_poly != from || link->kind == MOTECH_NAV_LINK_DROP;
+        if (!forward && barred) {
             continue;
         }
         MoTechVec3 near = forward ? link->start : link->end;
@@ -206,6 +211,11 @@ static void expand(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint 
     }
 }
 
+/** True when there is no best node yet or this one has the lower estimated total. */
+static bool preferred(const Node *nodes, int i, int best) {
+    return best < 0 || nodes[i].cost + nodes[i].rest < nodes[best].cost + nodes[best].rest;
+}
+
 /** Runs A* over the polygons and threads the next fields from the start to the goal. */
 static bool search(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint *from,
                    const MoTechNavPoint *to) {
@@ -213,8 +223,7 @@ static bool search(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint 
     for (;;) {
         int best = -1;
         for (int i = 0; i < mesh->poly_count; i++) {
-            if (nodes[i].state == OPEN &&
-                (best < 0 || nodes[i].cost + nodes[i].rest < nodes[best].cost + nodes[best].rest)) {
+            if (nodes[i].state == OPEN && preferred(nodes, i, best)) {
                 best = i;
             }
         }

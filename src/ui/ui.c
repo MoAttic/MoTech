@@ -135,7 +135,8 @@ static float moved(float current, float target, double next) {
 }
 
 float motech_ui_approach(float current, float target, float rate, double dt) {
-    if (!(dt > 0.0) || !(rate > 0.0f) || current == target || isnan(target)) {
+    bool stalled = !(dt > 0.0) || !(rate > 0.0f);
+    if (stalled || current == target || isnan(target)) {
         return current;
     }
     double step = (double)rate * dt;
@@ -148,7 +149,8 @@ float motech_ui_approach(float current, float target, float rate, double dt) {
 }
 
 float motech_ui_smooth(float current, float target, float rate, double dt) {
-    if (!(dt > 0.0) || !(rate > 0.0f) || current == target || isnan(target)) {
+    bool stalled = !(dt > 0.0) || !(rate > 0.0f);
+    if (stalled || current == target || isnan(target)) {
         return current;
     }
     double k = -expm1(-(double)rate * dt);
@@ -213,12 +215,12 @@ static bool duration_valid(double seconds) {
 
 /** Ends a moving phase that has reached its end or takes no time. */
 static void settle(MoTechUiPage *page) {
-    if (page->phase == MOTECH_UI_ENTER &&
-        (page->progress >= 1.0 - PAGE_ARRIVE_SLACK || !(page->enter_seconds > 0.0))) {
+    bool arrived = page->progress >= 1.0 - PAGE_ARRIVE_SLACK || !(page->enter_seconds > 0.0);
+    bool departed = page->progress <= PAGE_ARRIVE_SLACK || !(page->exit_seconds > 0.0);
+    if (page->phase == MOTECH_UI_ENTER && arrived) {
         page->phase = MOTECH_UI_OPEN;
         page->progress = 1.0;
-    } else if (page->phase == MOTECH_UI_EXIT &&
-               (page->progress <= PAGE_ARRIVE_SLACK || !(page->exit_seconds > 0.0))) {
+    } else if (page->phase == MOTECH_UI_EXIT && departed) {
         page->phase = MOTECH_UI_CLOSED;
         page->progress = 0.0;
     }

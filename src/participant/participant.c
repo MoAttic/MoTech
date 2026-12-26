@@ -42,10 +42,11 @@ static int check_member(const MoTechParticipant *record, const MoTechController 
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (record->id >= MOTECH_PARTICIPANT_MAX || record->seat >= MOTECH_PEER_SEATS_MAX ||
-        record->controller != controller->kind || !controller->fill ||
-        controller->kind < MOTECH_CONTROLLER_LOCAL_HUMAN ||
-        controller->kind > MOTECH_CONTROLLER_REPLAY_DEMO) {
+    bool misfiled = record->id >= MOTECH_PARTICIPANT_MAX || record->seat >= MOTECH_PEER_SEATS_MAX ||
+                    record->controller != controller->kind;
+    bool unknown = controller->kind < MOTECH_CONTROLLER_LOCAL_HUMAN ||
+                   controller->kind > MOTECH_CONTROLLER_REPLAY_DEMO;
+    if (misfiled || !controller->fill || unknown) {
         return MOTECH_ERR_INVALID;
     }
     return MOTECH_OK;
@@ -162,8 +163,10 @@ static int fill_one(Entry *entry, uint64_t tick, MoTechMoveCmd *out, bool *repea
 
 int motech_participants_fill(MoTechParticipants *participants, uint64_t tick,
                              MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX], uint64_t *repeated) {
-    if (!participants || !cmds || !repeated ||
-        (participants->filled && tick <= participants->last_tick)) {
+    if (!participants || !cmds || !repeated) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (participants->filled && tick <= participants->last_tick) {
         return MOTECH_ERR_INVALID;
     }
     participants->filled = true;

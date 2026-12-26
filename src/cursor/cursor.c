@@ -13,8 +13,8 @@ static int failure(int status, int fallback) {
 
 /** True when every pack callback is set. */
 static bool pack_ready(const MoTechPackApi *pack) {
-    return pack != nullptr && pack->exists != nullptr && pack->read != nullptr &&
-           pack->release != nullptr;
+    bool readable = pack != nullptr && pack->exists != nullptr && pack->read != nullptr;
+    return readable && pack->release != nullptr;
 }
 
 /** True when both decoder callbacks are set. */
@@ -24,8 +24,8 @@ static bool decoder_ready(const MoTechCursorDecoder *decoder) {
 
 /** True when the image is a usable pixel buffer. */
 static bool image_valid(const MoTechImage *image) {
-    return image->rgba != nullptr && image->width > 0 && image->height > 0 &&
-           image->width <= MOTECH_RENDER_MAX_DIMENSION &&
+    bool pixels = image->rgba != nullptr && image->width > 0 && image->height > 0;
+    return pixels && image->width <= MOTECH_RENDER_MAX_DIMENSION &&
            image->height <= MOTECH_RENDER_MAX_DIMENSION;
 }
 
@@ -129,8 +129,8 @@ void motech_cursor_unload(MoTechCursorSet *set) {
 }
 
 int motech_cursor_scale(float target_height, float reference_height) {
-    if (!isfinite(target_height) || !isfinite(reference_height) || target_height <= 0.0f ||
-        reference_height <= 0.0f) {
+    bool finite = isfinite(target_height) && isfinite(reference_height);
+    if (!finite || target_height <= 0.0f || reference_height <= 0.0f) {
         return 0;
     }
     double ratio = floor((double)target_height / (double)reference_height + 0.5);
@@ -150,8 +150,13 @@ MoTechCursorKind motech_cursor_decide(bool pointer_present, bool hovering, bool 
 
 int motech_cursor_quad(const MoTechCursorSet *set, MoTechCursorKind kind,
                        const MoTechCursorPlace *place, MoTechQuad *out) {
-    if (set == nullptr || place == nullptr || out == nullptr || !set->loaded || place->scale < 1 ||
-        place->scale > MOTECH_CURSOR_MAX_SCALE || !isfinite(place->x) || !isfinite(place->y)) {
+    bool unset = set == nullptr || place == nullptr || out == nullptr;
+    if (unset || !set->loaded) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool scaled = place->scale >= 1 && place->scale <= MOTECH_CURSOR_MAX_SCALE;
+    bool finite = isfinite(place->x) && isfinite(place->y);
+    if (!scaled || !finite) {
         return MOTECH_ERR_INVALID;
     }
     const MoTechImage *image = nullptr;

@@ -125,7 +125,8 @@ static bool code_sized(const char *code) {
 
 int motech_rom_code_find(MoTechRomKind kind, const char *code, MoTechRomCode *out) {
     const CodeTable *table = table_of(kind);
-    if (table == nullptr || code == nullptr || out == nullptr || !code_sized(code)) {
+    bool unset = table == nullptr || code == nullptr || out == nullptr;
+    if (unset || !code_sized(code)) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < table->count; i++) {
@@ -272,7 +273,8 @@ static bool phase_ok(double phase) {
 }
 
 int motech_rom_blink_advance(MoTechRomBlink *blink, double dt) {
-    if (blink == nullptr || !phase_ok(blink->phase) || !(dt >= 0.0 && dt <= DBL_MAX)) {
+    bool elapsed = dt >= 0.0 && dt <= DBL_MAX;
+    if (blink == nullptr || !phase_ok(blink->phase) || !elapsed) {
         return MOTECH_ERR_INVALID;
     }
     /* each term is wrapped first, so a huge dt never swallows the phase */
