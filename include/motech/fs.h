@@ -86,7 +86,9 @@ bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel);
 int motech_fs_mkdirs(const MoTechFs *fs, const char *path);
 /**
  * Writes `<root>/<rel>`, creating the parent folders first.
- * @behavior Stores the bytes in one file below the root.
+ * @behavior Stores the bytes in one file below the root. Below an existing root only the folders of
+ * `rel` are created, so a root behind a junction or a mounted folder takes files. A missing root is
+ * created with its parents.
  * @invariant The file is replaced in one step through the table, never appended. An empty `root`,
  * a `rel` that ends in no file name, a ".." component and null data with a size return
  * MOTECH_ERR_INVALID and touch nothing. A `root` that ends in '/' gets no second one, and a `rel`

@@ -152,7 +152,8 @@ static void test_slash_roots(void) {
     }
     char made[256] = "";
     int writes = 0;
-    const MoTechFs maker = {.self = made, .mkdir = record_mkdir, .write = record_write};
+    const MoTechFs maker = {
+        .self = made, .kind = all_missing, .mkdir = record_mkdir, .write = record_write};
     CHECK_EQ(motech_fs_write_file(&maker, "/", "x", "x", 1), MOTECH_OK);
     CHECK_EQ(motech_fs_write_file(&maker, "/", "a/x", "x", 1), MOTECH_OK);
     CHECK_EQ(motech_fs_write_file(&maker, "r/", "x", "x", 1), MOTECH_OK);
@@ -167,6 +168,21 @@ static void test_slash_roots(void) {
         CHECK_EQ(motech_fs_write_file(&fake, "/", bad[i], "x", 1), MOTECH_ERR_INVALID);
     }
     CHECK_EQ(writes, 0);
+}
+
+static MoTechFsKind all_folders(void *, const char *) {
+    return MOTECH_FS_DIR;
+}
+
+/* Below an existing root only the folders of the relative path are created. */
+static void test_existing_root(void) {
+    char made[256] = "";
+    const MoTechFs maker = {
+        .self = made, .kind = all_folders, .mkdir = record_mkdir, .write = record_write};
+    CHECK_EQ(motech_fs_write_file(&maker, "/mnt/r", "x", "x", 1), MOTECH_OK);
+    CHECK_EQ(motech_fs_write_file(&maker, "/mnt/r", "a/b/x", "x", 1), MOTECH_OK);
+    CHECK_EQ(motech_fs_write_file(&maker, "r/", "a/x", "x", 1), MOTECH_OK);
+    CHECK_STR(made, "/mnt/r/x|/mnt/r/a|/mnt/r/a/b|/mnt/r/a/b/x|r/a|r/a/x|");
 }
 
 /* A table whose folders or writes fail, with a count of what reached it. */
@@ -384,6 +400,10 @@ static void test_fs_edges(const MoTechFs *fs) {
     size_t size = 0;
     put(fs, "edge/real/keep", "keep", 4);
     link_to("real", "edge/link", true);
+    /* a root that is a link takes new folders, a link below the root never does */
+    CHECK_EQ(motech_fs_write_file(fs, at(p, sizeof(p), "edge/link"), "new/file", "x", 1),
+             MOTECH_OK);
+    CHECK_EQ(motech_fs_write_file(fs, g_root, "edge/link/other/file", "x", 1), MOTECH_ERR_IO);
     static const char *const through[] = {"edge/link/", "edge/link/.", "edge/link//./"};
     for (size_t i = 0; i < sizeof(through) / sizeof(through[0]); i++) {
         CHECK_EQ(fs->kind(fs->self, at(p, sizeof(p), through[i])), MOTECH_FS_SYMLINK);
@@ -684,6 +704,7 @@ int main(void) {
     test_climbing_paths();
     test_edge_names();
     test_slash_roots();
+    test_existing_root();
     test_table_failures();
     test_path_limit();
     test_is_root();
