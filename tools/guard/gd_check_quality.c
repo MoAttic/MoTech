@@ -230,14 +230,135 @@ static bool gd_flag_names(GdSpan text, const char *flag, const char *needle) {
     return false;
 }
 
-/** True when a workflow builds or runs under a sanitizer. */
+/** A workflow line: the column of its content and the content without a comment. */
+typedef struct GdYamlLine {
+    size_t column;
+    GdSpan text;
+} GdYamlLine;
+
+/** The key of a job matrix that a line stands under. */
+typedef enum GdAxis { GD_AXIS_OTHER, GD_AXIS_PRESET, GD_AXIS_INCLUDE } GdAxis;
+
+/** What one job has shown so far. A column of 0 means none. */
+typedef struct GdJob {
+    size_t matrix;
+    size_t child;
+    GdAxis axis;
+    bool declares;
+    bool reads;
+} GdJob;
+
+/** The matrix key that lists presets. */
+static const char *const GD_PRESET_AXIS = "preset:";
+
+/** The words that a sanitizer preset has in its name. */
+static const char *const GD_SANITIZER_NAMES[] = {"asan", "ubsan", "sanitiz"};
+
+/** Number of sanitizer words. */
+static const size_t GD_SANITIZER_NAME_COUNT =
+    sizeof GD_SANITIZER_NAMES / sizeof GD_SANITIZER_NAMES[0];
+
+/** True when a text names a sanitizer. */
+static bool gd_names_sanitizer(GdSpan text) {
+    for (size_t i = 0; i < GD_SANITIZER_NAME_COUNT; i++) {
+        if (gd_holds(text, GD_SANITIZER_NAMES[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** True when a comment starts at the offset: a hash at the start or after a blank. */
+static bool gd_starts_comment(GdSpan line, size_t at) {
+    bool opens = at == 0 || gd_is_blank(line.ptr[at - 1]);
+    return line.ptr[at] == '#' && opens;
+}
+
+/** Splits off the indent, the list dash and the comment of a line. */
+static GdYamlLine gd_yaml_line(GdSpan line) {
+    size_t at = 0;
+    while (at < line.len && gd_is_blank(line.ptr[at])) {
+        at++;
+    }
+    if (at + 1 < line.len && line.ptr[at] == '-' && gd_is_blank(line.ptr[at + 1])) {
+        at += 2;
+    }
+    size_t end = at;
+    while (end < line.len && !gd_starts_comment(line, end)) {
+        end++;
+    }
+    GdSpan text = gd_span_trim((GdSpan){.ptr = line.ptr + at, .len = end - at});
+    return (GdYamlLine){.column = at, .text = text};
+}
+
+/** Names the matrix key that a direct child of a matrix opens. */
+static GdAxis gd_axis_of(GdSpan text) {
+    if (gd_span_starts(text, GD_PRESET_AXIS)) {
+        return GD_AXIS_PRESET;
+    }
+    return gd_span_is(text, "include:") ? GD_AXIS_INCLUDE : GD_AXIS_OTHER;
+}
+
+/** Reads one line inside a matrix. Only the preset list and included presets declare. */
+static void gd_matrix_line(GdJob *job, GdYamlLine line) {
+    if (job->child == 0) {
+        job->child = line.column;
+    }
+    if (line.column == job->child) {
+        job->axis = gd_axis_of(line.text);
+    }
+    bool included = job->axis == GD_AXIS_INCLUDE && gd_span_starts(line.text, GD_PRESET_AXIS);
+    if (job->axis == GD_AXIS_PRESET || included) {
+        job->declares = job->declares || gd_names_sanitizer(line.text);
+    }
+}
+
+/** Reads one line of a job. */
+static void gd_job_line(GdJob *job, GdYamlLine line) {
+    job->reads = job->reads || gd_holds(line.text, "matrix.preset");
+    if (job->matrix > 0 && line.column > job->matrix) {
+        gd_matrix_line(job, line);
+        return;
+    }
+    job->matrix = gd_span_is(line.text, "matrix:") ? line.column : 0;
+    job->child = 0;
+}
+
+/** True when some job declares a sanitizer preset in its matrix and reads it. */
+static bool gd_matrix_sanitizes(GdSpan flow) {
+    GdJob job = {.matrix = 0, .child = 0, .axis = GD_AXIS_OTHER, .declares = false, .reads = false};
+    const GdJob none = job;
+    size_t level = 0;
+    size_t pos = 0;
+    GdSpan raw;
+    while (gd_next_line(flow.ptr, flow.len, &pos, &raw)) {
+        GdYamlLine line = gd_yaml_line(raw);
+        if (line.text.len == 0) {
+            continue;
+        }
+        if (line.column == 0) {
+            level = 0;
+        } else if (level == 0) {
+            level = line.column;
+        }
+        if (line.column > level) {
+            gd_job_line(&job, line);
+        } else if (job.declares && job.reads) {
+            return true;
+        } else {
+            job = none;
+        }
+    }
+    return job.declares && job.reads;
+}
+
+/** True when a workflow builds or runs under a sanitizer, by flag, preset or job matrix. */
 static bool gd_runs_sanitizer(const GdFile *file) {
     char *low = gd_lower(file->text, file->len);
     GdSpan text = {.ptr = low, .len = file->len};
-    static const char *const names[] = {"asan", "ubsan", "sanitiz"};
-    bool runs = gd_holds(text, "-fsanitize=");
-    for (size_t i = 0; i < sizeof names / sizeof names[0] && !runs; i++) {
-        runs = gd_flag_names(text, "--preset", names[i]);
+    bool runs = gd_holds(text, "-fsanitize=") || gd_matrix_sanitizes(text);
+    for (size_t i = 0; i < GD_SANITIZER_NAME_COUNT && !runs; i++) {
+        runs = gd_flag_names(text, "--preset", GD_SANITIZER_NAMES[i]);
     }
     free(low);
     return runs;

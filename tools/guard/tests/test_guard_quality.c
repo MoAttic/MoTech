@@ -104,6 +104,55 @@ static void test_no_ci_run_is_found(void) {
     CHECK_EQ(sanitizer_hits(BOTH, "run: cmake --preset release\n"), 1);
 }
 
+/* A workflow job with a matrix, and the step that hands its preset to a script. */
+#define MATRIX "jobs:\n  test:\n    strategy:\n      matrix:\n"
+#define GATE "    steps:\n      - run: ci/ci.sh \"${{ matrix.preset }}\"\n"
+#define PLAIN "        preset: [default, tidy]\n"
+#define LISTED "        preset: [default, headless, sanitize, tidy]\n"
+
+/* Counts the findings of a workflow beside both sanitizer presets. */
+static int matrix_hits(const char *flow) {
+    return sanitizer_hits(BOTH, flow);
+}
+
+static void test_a_listed_matrix_preset_passes(void) {
+    CHECK_EQ(matrix_hits(MATRIX LISTED GATE), 0);
+}
+
+static void test_a_block_list_matrix_preset_passes(void) {
+    CHECK_EQ(matrix_hits(MATRIX "        preset:\n        - default\n        - 'ubsan'\n" GATE), 0);
+}
+
+static void test_an_included_matrix_preset_passes(void) {
+    const char *flow =
+        MATRIX "        include:\n          - os: a\n            preset: asan\n" GATE;
+    CHECK_EQ(matrix_hits(flow), 0);
+}
+
+static void test_a_matrix_without_the_preset_is_found(void) {
+    CHECK_EQ(matrix_hits(MATRIX PLAIN GATE), 1);
+}
+
+static void test_an_excluded_matrix_preset_is_found(void) {
+    CHECK_EQ(matrix_hits(MATRIX PLAIN "        exclude:\n          - preset: sanitize\n" GATE), 1);
+}
+
+static void test_a_commented_matrix_preset_is_found(void) {
+    CHECK_EQ(matrix_hits(MATRIX "        preset: [default] # sanitize\n" GATE), 1);
+}
+
+static void test_a_preset_outside_the_matrix_is_found(void) {
+    CHECK_EQ(matrix_hits(MATRIX PLAIN "    env:\n      preset: sanitize\n" GATE), 1);
+}
+
+static void test_a_matrix_preset_that_no_step_reads_is_found(void) {
+    CHECK_EQ(matrix_hits(MATRIX LISTED "    steps:\n      - run: ctest\n"), 1);
+}
+
+static void test_a_matrix_preset_read_by_another_job_is_found(void) {
+    CHECK_EQ(matrix_hits(MATRIX LISTED "  other:\n" GATE), 1);
+}
+
 static void test_a_test_that_opens_a_file_is_found(void) {
     Case given = {"tests/test_io.c", "void t(void) {\n    FILE *f = fopen(\"a\", \"r\");\n}\n"};
     CHECK_EQ(count(given, IO), 1);
@@ -208,6 +257,15 @@ int main(void) {
     test_no_undefined_preset_is_found();
     test_no_address_preset_is_found();
     test_no_ci_run_is_found();
+    test_a_listed_matrix_preset_passes();
+    test_a_block_list_matrix_preset_passes();
+    test_an_included_matrix_preset_passes();
+    test_a_matrix_without_the_preset_is_found();
+    test_an_excluded_matrix_preset_is_found();
+    test_a_commented_matrix_preset_is_found();
+    test_a_preset_outside_the_matrix_is_found();
+    test_a_matrix_preset_that_no_step_reads_is_found();
+    test_a_matrix_preset_read_by_another_job_is_found();
     test_a_test_that_opens_a_file_is_found();
     test_a_colocated_test_is_judged();
     test_a_file_stream_include_is_found();
