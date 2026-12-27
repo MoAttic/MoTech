@@ -71,10 +71,14 @@ int motech_character_blend_profile(const MoTechRagdollProfile *profile, MoTechTi
                                    MoTechCharacterBlendConfig *config) {
     uint32_t death = 0;
     uint32_t limb = 0;
-    if (!config || motech_ragdoll_profile_validate(profile) != MOTECH_OK ||
-        motech_physics_seconds_to_ticks(rate, profile->death_seconds, &death) != MOTECH_OK ||
-        motech_physics_seconds_to_ticks(rate, profile->limb_seconds, &limb) != MOTECH_OK ||
-        limb >= death || death > MOTECH_CHARACTER_BLEND_MAX_TICKS) {
+    if (!config || motech_ragdoll_profile_validate(profile) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool counted =
+        motech_physics_seconds_to_ticks(rate, profile->death_seconds, &death) == MOTECH_OK &&
+        motech_physics_seconds_to_ticks(rate, profile->limb_seconds, &limb) == MOTECH_OK;
+    bool fits = limb < death && death <= MOTECH_CHARACTER_BLEND_MAX_TICKS;
+    if (!counted || !fits) {
         return MOTECH_ERR_INVALID;
     }
     config->death_ticks = death;

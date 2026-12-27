@@ -104,8 +104,9 @@ See the [sidebar](_Sidebar) for every page.
   - [replay](src/participant/replay.md): participant
 - physics
   - [gib](src/physics/gib.md): physics, 2 functions, 2 types
-  - [physics](src/physics/physics.md): physics, 14 functions, 20 types
+  - [physics](src/physics/physics.md): physics, 9 functions, 19 types
   - [physics_state](src/physics/physics_state.md): physics, 1 functions, 1 types
+  - [ragdoll_profile](src/physics/ragdoll_profile.md): physics, 5 functions, 1 types
 - pointer
   - [pointer](src/pointer/pointer.md): pointer, 4 functions, 10 types
 - prompt

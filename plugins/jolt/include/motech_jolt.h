@@ -2,6 +2,7 @@
 #define MOTECH_JOLT_H
 
 #include "motech/physics.h"
+#include "motech/ragdoll_profile.h"
 #include "motech/safety.h"
 
 /**

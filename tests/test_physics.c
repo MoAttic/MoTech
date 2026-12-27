@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/physics.h"
+#include "motech/ragdoll_profile.h"
 #include "motech/physics_state.h"
 #include "ref_physics.h"
 

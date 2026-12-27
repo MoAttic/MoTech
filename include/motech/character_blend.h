@@ -6,6 +6,7 @@
 
 #include "motech/animation.h"
 #include "motech/physics.h"
+#include "motech/ragdoll_profile.h"
 #include "motech/safety.h"
 #include "motech/state.h"
 #include "motech/status.h"
