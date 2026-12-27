@@ -41,14 +41,14 @@ static void check_auto(void) {
     CHECK_EQ(cap_of(MOTECH_SYNC_VSYNC, follow, 59940), 59940u);
     CHECK_EQ(cap_of(MOTECH_SYNC_VRR, follow, 60000), 57000u);
     CHECK_EQ(cap_of(MOTECH_SYNC_VRR, follow, 144000), 141000u);
-    CHECK_EQ(cap_of(MOTECH_SYNC_OFF, follow, 4000000), 2000000u);
+    CHECK_EQ(cap_of(MOTECH_SYNC_OFF, follow, 4000000), 4000000u);
     CHECK_EQ(frames_in_a_second(cap_of(MOTECH_SYNC_VSYNC, follow, 60000)), 60u);
     CHECK_EQ(frames_in_a_second(cap_of(MOTECH_SYNC_VSYNC, follow, 59940)), 60u);
     CHECK_EQ(frames_in_a_second(cap_of(MOTECH_SYNC_VRR, follow, 60000)), 57u);
 }
 
 static void check_fixed_and_unlimited(void) {
-    static const uint32_t rates[] = {1, 30, 144, 500, 1000, 2000};
+    static const uint32_t rates[] = {1, 30, 144, 1000, 2001, 4294967};
     for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
         for (int sync = 0; sync < MOTECH_SYNC_COUNT; sync++) {
             CHECK_EQ(cap_of((MoTechSyncMode)sync, fixed(rates[i]), 0), rates[i] * 1000u);
@@ -56,8 +56,19 @@ static void check_fixed_and_unlimited(void) {
     }
     CHECK_EQ(frames_in_a_second(cap_of(MOTECH_SYNC_OFF, fixed(2000), 60000)), 2000u);
     const MoTechFrameLimit open = {MOTECH_FRAME_LIMIT_UNLIMITED, 0};
-    CHECK_EQ(cap_of(MOTECH_SYNC_OFF, open, 60000), 2000000u);
-    CHECK_EQ(cap_of(MOTECH_SYNC_VRR, open, 60000), 2000000u);
+    CHECK_EQ(cap_of(MOTECH_SYNC_OFF, open, 60000), MOTECH_FRAME_LIMIT_UNCAPPED);
+    CHECK_EQ(cap_of(MOTECH_SYNC_VRR, open, 0), MOTECH_FRAME_LIMIT_UNCAPPED);
+}
+
+/* Uncapped admits every call, and a cap set after it starts a new grid. */
+static void check_uncapped(void) {
+    MoTechFramePacer pacer = {0};
+    CHECK_EQ(motech_frame_pacer_admit(&pacer, 0, 60000), 1);
+    for (uint64_t now = 1; now <= 1000; now++) {
+        CHECK_EQ(motech_frame_pacer_admit(&pacer, now, MOTECH_FRAME_LIMIT_UNCAPPED), 1);
+    }
+    CHECK_EQ(motech_frame_pacer_admit(&pacer, 1001, 60000), 1);
+    CHECK_EQ(motech_frame_pacer_admit(&pacer, 1002, 60000), 0);
 }
 
 static void check_refusals(void) {
@@ -66,12 +77,11 @@ static void check_refusals(void) {
     CHECK_EQ(motech_frame_limit_cap(MOTECH_SYNC_OFF, follow, 0, &cap), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_frame_limit_cap(MOTECH_SYNC_VRR, follow, 3000, &cap), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_frame_limit_cap(MOTECH_SYNC_OFF, fixed(0), 60000, &cap), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_frame_limit_cap(MOTECH_SYNC_OFF, fixed(2001), 60000, &cap), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_frame_limit_cap(MOTECH_SYNC_OFF, fixed(4294968), 60000, &cap),
+             MOTECH_ERR_INVALID);
     CHECK_EQ(motech_frame_limit_cap(MOTECH_SYNC_COUNT, follow, 60000, &cap), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_frame_limit_cap(MOTECH_SYNC_OFF, follow, 60000, nullptr), MOTECH_ERR_INVALID);
     CHECK_EQ(cap, 7u);
-    MoTechFramePacer pacer = {0};
-    CHECK_EQ(motech_frame_pacer_admit(&pacer, 0, 0), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_frame_pacer_admit(nullptr, 0, 60000), MOTECH_ERR_INVALID);
 }
 
@@ -85,26 +95,21 @@ static void check_hitch(void) {
 }
 
 static void check_text(void) {
-    static const char *const bad[] = {"",     "0",    "060",  "-1",       "+60",       "60 ",
-                                      "60.0", "2001", "Auto", "uncapped", "4294967356"};
+    static const char *const bad[] = {"",     "0",       "060",  "-1",       "+60",       "60 ",
+                                      "60.0", "4294968", "Auto", "uncapped", "4294967356"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         MoTechFrameLimit limit = fixed(75);
         CHECK_EQ(motech_frame_limit_parse(bad[i], &limit), MOTECH_ERR_INVALID);
         CHECK_EQ(limit.hz, 75u);
     }
-    for (size_t i = 0; i < motech_frame_limit_choice_count(); i++) {
-        MoTechFrameLimit choice = {0};
-        MoTechFrameLimit again = {0};
+    static const char *const good[] = {"auto", "unlimited", "1", "90", "2001", "4294967"};
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        MoTechFrameLimit limit = {0};
         char key[MOTECH_FRAME_LIMIT_TEXT_MAX];
-        CHECK_EQ(motech_frame_limit_choice(i, &choice), MOTECH_OK);
-        CHECK_EQ(motech_frame_limit_key(choice, key, sizeof(key)), MOTECH_OK);
-        CHECK_EQ(motech_frame_limit_parse(key, &again), MOTECH_OK);
-        CHECK_EQ(again.kind, choice.kind);
-        CHECK_EQ(again.hz, choice.hz);
+        CHECK_EQ(motech_frame_limit_parse(good[i], &limit), MOTECH_OK);
+        CHECK_EQ(motech_frame_limit_key(limit, key, sizeof(key)), MOTECH_OK);
+        CHECK_STR(key, good[i]);
     }
-    MoTechFrameLimit past = {0};
-    CHECK_EQ(motech_frame_limit_choice(motech_frame_limit_choice_count(), &past),
-             MOTECH_ERR_NOT_FOUND);
     char label[MOTECH_FRAME_LIMIT_TEXT_MAX];
     CHECK_EQ(motech_frame_limit_label(fixed(2000), label, sizeof(label)), MOTECH_OK);
     CHECK_STR(label, "2000 Hz");
@@ -140,6 +145,7 @@ int main(void) {
     test_begin();
     check_auto();
     check_fixed_and_unlimited();
+    check_uncapped();
     check_refusals();
     check_hitch();
     check_text();

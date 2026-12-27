@@ -69,6 +69,8 @@
     * [cursor](src/cursor/cursor.md)
   * decal
     * [decal](src/decal/decal.md)
+  * display_mode
+    * [display_mode](src/display_mode/display_mode.md)
   * frame_limit
     * [frame_limit](src/frame_limit/frame_limit.md)
   * gpu

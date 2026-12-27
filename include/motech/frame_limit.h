@@ -19,9 +19,12 @@
 #define MOTECH_SYNC_ROW_LABEL "Sync"
 #define MOTECH_FRAME_LIMIT_ROW_LABEL "Frame Limit"
 
-/* The lowest and highest numeric cap. The highest is also the ceiling of Auto and Unlimited. */
+/* The lowest numeric cap, and the highest that millihertz in 32 bits can hold. The second is the
+ * range of the number and no ceiling of the pacer. */
 constexpr uint32_t MOTECH_FRAME_LIMIT_MIN_HZ = 1;
-constexpr uint32_t MOTECH_FRAME_LIMIT_MAX_HZ = 2000;
+constexpr uint32_t MOTECH_FRAME_LIMIT_HZ_RANGE = UINT32_MAX / 1000;
+/* The cap of Unlimited: the pacer holds no frame back. */
+constexpr uint32_t MOTECH_FRAME_LIMIT_UNCAPPED = 0;
 /* How far Auto stays under the display refresh with VRR, so the picture stays in the VRR range. */
 constexpr uint32_t MOTECH_FRAME_LIMIT_VRR_HEADROOM_HZ = 3;
 /* Rates of displays and caps are in millihertz, so that a 59.94 Hz display is exact. */
@@ -43,7 +46,7 @@ typedef enum MoTechSyncMode {
 
 /**
  * The three kinds of a Frame Limit choice.
- * @behavior Follows the display, holds a numeric cap or lifts the cap to the engine ceiling.
+ * @behavior Follows the display, holds a numeric cap or holds no cap.
  * @invariant The kinds exclude each other. A zero value is Auto.
  */
 typedef enum MoTechFrameLimitKind {
@@ -112,23 +115,10 @@ MOTECH_NULLABLE(const char *) motech_sync_mode_label(MoTechSyncMode mode);
 [[nodiscard]] int motech_frame_limit_label(MoTechFrameLimit limit, char *text, size_t size);
 
 /**
- * Counts the entries of the Frame Limit selector.
- * @behavior Returns the number of listed choices: Auto, the common numeric caps and Unlimited.
- * @invariant A saved numeric cap outside the list stays valid.
- */
-size_t motech_frame_limit_choice_count(void);
-/**
- * Reads one entry of the Frame Limit selector.
- * @behavior Writes the choice at the index, from Auto first through rising caps to Unlimited.
- * @invariant An index past the end returns MOTECH_ERR_NOT_FOUND and writes nothing.
- */
-[[nodiscard]] int motech_frame_limit_choice(size_t index, MoTechFrameLimit *limit);
-
-/**
  * Turns the two options into the frame cap of the picture.
- * @behavior Auto gives the refresh of the active display, less the headroom with VRR, and never
- * more than the ceiling. A numeric cap gives that number with every Sync mode. Unlimited gives the
- * ceiling. All rates are in millihertz.
+ * @behavior Auto gives the refresh of the active display, less the headroom with VRR. A numeric cap
+ * gives that number with every Sync mode. Unlimited gives MOTECH_FRAME_LIMIT_UNCAPPED. All rates
+ * are in millihertz.
  * @invariant `display_mhz` is read for Auto only. Auto without a refresh rate, or with VRR on a
  * display at or under the headroom, returns MOTECH_ERR_INVALID, as do an invalid mode or choice
  * and a null `cap_mhz`. A refused call writes nothing.
@@ -141,8 +131,9 @@ size_t motech_frame_limit_choice_count(void);
  * @behavior Returns 1 when a frame is due and 0 when it is early. Frames keep an even grid at the
  * cap. A loop that falls a whole frame behind starts a new grid and draws no burst to catch up.
  * @invariant By any time, the frames admitted since a grid began never outnumber the cap, so no
- * extra frame queues behind the display. `now_ns` MUST come from a monotonic clock. A null pacer
- * or a cap of 0 returns MOTECH_ERR_INVALID.
+ * extra frame queues behind the display. `now_ns` MUST come from a monotonic clock. A cap of
+ * MOTECH_FRAME_LIMIT_UNCAPPED admits every call and ends the grid. A null pacer returns
+ * MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_frame_pacer_admit(MoTechFramePacer *pacer, uint64_t now_ns,
                                            uint32_t cap_mhz);

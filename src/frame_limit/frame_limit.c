@@ -1,4 +1,3 @@
-/* motech:cartridge-boundary this file holds the listed frame caps of the selector. */
 #include "motech/frame_limit.h"
 
 #include <string.h>
@@ -22,13 +21,6 @@ typedef struct Words {
 static const Words KEYS = {"auto", "unlimited", ""};
 static const Words LABELS = {"Auto", "Unlimited", " Hz"};
 
-static const MoTechFrameLimit CHOICES[] = {
-    {MOTECH_FRAME_LIMIT_AUTO, 0},     {MOTECH_FRAME_LIMIT_FIXED, 60},
-    {MOTECH_FRAME_LIMIT_FIXED, 120},  {MOTECH_FRAME_LIMIT_FIXED, 144},
-    {MOTECH_FRAME_LIMIT_FIXED, 240},  {MOTECH_FRAME_LIMIT_FIXED, 500},
-    {MOTECH_FRAME_LIMIT_FIXED, 1000}, {MOTECH_FRAME_LIMIT_FIXED, MOTECH_FRAME_LIMIT_MAX_HZ},
-    {MOTECH_FRAME_LIMIT_UNLIMITED, 0}};
-
 /** True for a value inside the modes. */
 static bool sync_valid(MoTechSyncMode mode) {
     return mode >= MOTECH_SYNC_OFF && mode < MOTECH_SYNC_COUNT;
@@ -42,7 +34,7 @@ static bool limit_valid(MoTechFrameLimit limit) {
         return limit.hz == 0;
     case MOTECH_FRAME_LIMIT_FIXED: {
         bool enough = limit.hz >= MOTECH_FRAME_LIMIT_MIN_HZ;
-        return enough && limit.hz <= MOTECH_FRAME_LIMIT_MAX_HZ;
+        return enough && limit.hz <= MOTECH_FRAME_LIMIT_HZ_RANGE;
     }
     }
     return false;
@@ -69,7 +61,7 @@ const char *motech_sync_mode_label(MoTechSyncMode mode) {
     return sync_valid(mode) ? SYNC_LABELS[mode] : nullptr;
 }
 
-/** Reads a numeric cap: digits only, no leading zero, no more than the ceiling. */
+/** Reads a numeric cap: digits only, no leading zero, within the range of the number. */
 static int parse_hz(const char *text, uint32_t *hz) {
     if (text[0] == '0' || text[0] == '\0') {
         return MOTECH_ERR_INVALID;
@@ -79,10 +71,11 @@ static int parse_hz(const char *text, uint32_t *hz) {
         if (*at < '0' || *at > '9') {
             return MOTECH_ERR_INVALID;
         }
-        value = value * DECIMAL + (uint32_t)(*at - '0');
-        if (value > MOTECH_FRAME_LIMIT_MAX_HZ) {
+        uint32_t digit = (uint32_t)(*at - '0');
+        if (value > (MOTECH_FRAME_LIMIT_HZ_RANGE - digit) / DECIMAL) {
             return MOTECH_ERR_INVALID;
         }
+        value = value * DECIMAL + digit;
     }
     *hz = value;
     return MOTECH_OK;
@@ -130,21 +123,6 @@ int motech_frame_limit_label(MoTechFrameLimit limit, char *text, size_t size) {
     return write_limit(limit, &LABELS, text, size);
 }
 
-size_t motech_frame_limit_choice_count(void) {
-    return sizeof(CHOICES) / sizeof(CHOICES[0]);
-}
-
-int motech_frame_limit_choice(size_t index, MoTechFrameLimit *limit) {
-    if (!limit) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (index >= motech_frame_limit_choice_count()) {
-        return MOTECH_ERR_NOT_FOUND;
-    }
-    *limit = CHOICES[index];
-    return MOTECH_OK;
-}
-
 /** The Auto cap of a display, or 0 when the display gives no usable rate. */
 static uint32_t auto_cap(MoTechSyncMode sync, uint32_t display_mhz) {
     uint32_t headroom = 0;
@@ -154,9 +132,7 @@ static uint32_t auto_cap(MoTechSyncMode sync, uint32_t display_mhz) {
     if (display_mhz <= headroom) {
         return 0;
     }
-    uint32_t ceiling = MOTECH_FRAME_LIMIT_MAX_HZ * MOTECH_MILLIHERTZ_PER_HERTZ;
-    uint32_t cap = display_mhz - headroom;
-    return cap < ceiling ? cap : ceiling;
+    return display_mhz - headroom;
 }
 
 int motech_frame_limit_cap(MoTechSyncMode sync, MoTechFrameLimit limit, uint32_t display_mhz,
@@ -169,24 +145,28 @@ int motech_frame_limit_cap(MoTechSyncMode sync, MoTechFrameLimit limit, uint32_t
     switch (limit.kind) {
     case MOTECH_FRAME_LIMIT_AUTO:
         cap = auto_cap(sync, display_mhz);
+        if (cap == 0) {
+            return MOTECH_ERR_INVALID;
+        }
         break;
     case MOTECH_FRAME_LIMIT_FIXED:
         cap = limit.hz * MOTECH_MILLIHERTZ_PER_HERTZ;
         break;
     case MOTECH_FRAME_LIMIT_UNLIMITED:
-        cap = MOTECH_FRAME_LIMIT_MAX_HZ * MOTECH_MILLIHERTZ_PER_HERTZ;
+        cap = MOTECH_FRAME_LIMIT_UNCAPPED;
         break;
-    }
-    if (cap == 0) {
-        return MOTECH_ERR_INVALID;
     }
     *cap_mhz = cap;
     return MOTECH_OK;
 }
 
 int motech_frame_pacer_admit(MoTechFramePacer *pacer, uint64_t now_ns, uint32_t cap_mhz) {
-    if (!pacer || cap_mhz == 0) {
+    if (!pacer) {
         return MOTECH_ERR_INVALID;
+    }
+    if (cap_mhz == MOTECH_FRAME_LIMIT_UNCAPPED) {
+        pacer->started = false;
+        return 1;
     }
     if (pacer->started && now_ns < pacer->due_ns) {
         return 0;
