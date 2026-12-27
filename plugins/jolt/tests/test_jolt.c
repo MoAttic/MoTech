@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "motech/conformance.h"
 #include "motech/conformance_proof.h"
@@ -15,7 +16,7 @@
  * processor, so an x86 run and an arm64 run compare against one number.
  */
 
-constexpr uint64_t PILE_HASH = 0x9d46ad5fcc02f96c;
+constexpr uint64_t PILE_HASH = 0xb59a5f0137e5c017;
 constexpr uint64_t PROOF_HASH = 0x0377a561483c4e15;
 constexpr uint32_t THREADS = 4;
 constexpr uint32_t PROOF_BACK = 8;
@@ -1699,6 +1700,208 @@ static void test_proof(void) {
     CHECK(result.hash == PROOF_HASH);
 }
 
+/* How far a resting bone may be into a floor, or the lowest one over it. */
+constexpr float REST_MOST = 0.005f;
+/* The height of a floor over x is this times x, so 0 is flat and 0.2 is 11 degrees. */
+constexpr float SLOPE = 0.2f;
+constexpr size_t FALLERS = 4;
+
+/* A floor of 12 by 12 metres in one metre squares that rises along x. */
+static void add_floor(MoTechPhysicsWorld *world, float rise) {
+    constexpr uint32_t SIDE = 12;
+    constexpr uint32_t ROW = SIDE + 1;
+    constexpr float HALF = 6.0f;
+    MoTechVec3 corners[ROW * ROW];
+    uint32_t indices[SIDE * SIDE * 6];
+    uint16_t surfaces[SIDE * SIDE * 2] = {0};
+    for (uint32_t i = 0; i < ROW * ROW; i++) {
+        uint32_t row = i / ROW;
+        float x = (float)(i % ROW) - HALF;
+        corners[i] = motech_vec3(x, rise * x, (float)row - HALF);
+    }
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < SIDE * SIDE; i++) {
+        uint32_t a = i / SIDE * ROW + i % SIDE;
+        const uint32_t square[] = {a, a + ROW, a + 1, a + 1, a + ROW, a + ROW + 1};
+        memcpy(&indices[n], square, sizeof(square));
+        n += 6;
+    }
+    MoTechLevelMesh mesh = {corners, indices, surfaces, ROW * ROW, SIDE * SIDE * 2};
+    MoTechMeshId id = 0;
+    CHECK(g_api->mesh_create(world, &mesh, &id) == MOTECH_OK);
+    MoTechBodyDesc floor = {.shape = MOTECH_SHAPE_MESH,
+                            .motion = MOTECH_MOTION_FIXED,
+                            .mesh = id,
+                            .rotation = {0, 0, 0, 1},
+                            .friction = 0.8f,
+                            .group = 1,
+                            .mask = 1};
+    MoTechBodyId body = 0;
+    CHECK(g_api->body_create(world, &floor, &body) == MOTECH_OK);
+}
+
+/* The distance of a point over the plane of a floor. */
+static float over(MoTechVec3 p, float rise) {
+    return (p.y - rise * p.x) / sqrtf(1.0f + rise * rise);
+}
+
+/* The distance of the lowest point of a bone over a floor, negative when it is in it. A box has
+ * edges rounded as the plugin rounds them. */
+static float clearance(const MoTechBodyDesc *body, const MoTechPose *pose, float rise) {
+    const MoTechVec3 size = body->size;
+    const bool box = body->shape == MOTECH_SHAPE_BOX;
+    const float edge = box ? fminf(0.05f, 0.25f * fminf(size.x, fminf(size.y, size.z))) : size.x;
+    float low = INFINITY;
+    for (int corner = 0; corner < 8; corner++) {
+        MoTechVec3 local = {0, (corner & 2) != 0 ? size.y : -size.y, 0};
+        if (box) {
+            local.x = (corner & 1) != 0 ? size.x - edge : edge - size.x;
+            local.y += (corner & 2) != 0 ? -edge : edge;
+            local.z = (corner & 4) != 0 ? size.z - edge : edge - size.z;
+        }
+        const MoTechVec3 at =
+            motech_vec3_add(pose->position, motech_quat_rotate(pose->rotation, local));
+        low = fminf(low, over(at, rise));
+    }
+    return low - edge;
+}
+
+/* Four people on one floor: capsules and boxes, each limp and driven. */
+typedef struct Fall {
+    MoTechPhysicsWorld *world;
+    MoTechRagdollJoint joints[FALLERS][BONES];
+    MoTechRagdollId people[FALLERS];
+} Fall;
+
+static void open_fall(Fall *f, uint64_t rate, float rise) {
+    f->world = open_world_at(1, rate);
+    add_floor(f->world, rise);
+    for (size_t p = 0; p < FALLERS; p++) {
+        const float x = 2.5f * (float)p - 3.75f;
+        make_person(f->joints[p], motech_vec3(x, rise * x + 0.15f, 0),
+                    motech_vec3(0, 0, p % 2 == 0 ? 1.0f : -1.0f));
+        for (size_t i = 0; p >= 2 && i < BONES; i++) {
+            MoTechBodyDesc *body = &f->joints[p][i].body;
+            body->size = motech_vec3(body->size.x, body->size.y + body->size.x, body->size.x);
+            body->shape = MOTECH_SHAPE_BOX;
+        }
+        MoTechRagdollDesc desc = {f->joints[p], BONES};
+        CHECK(g_api->ragdoll_create(f->world, &desc, &f->people[p]) == MOTECH_OK);
+        if (p % 2 == 1) {
+            MoTechQuat targets[BONES];
+            float strengths[BONES];
+            for (size_t i = 0; i < BONES; i++) {
+                targets[i] = motech_quat_identity();
+                strengths[i] = 1.0f;
+            }
+            const MoTechRagdollDrive drive = {targets, strengths, BONES, 4.0f, 1.0f, 60.0f};
+            CHECK(g_api->ragdoll_drive(f->world, f->people[p], &drive) == MOTECH_OK);
+        }
+    }
+}
+
+/* Steps once, keeps every bone center over the floor and returns true when all of them sleep. */
+static bool fall_tick(Fall *f, float rise) {
+    CHECK(g_api->step(f->world) == MOTECH_OK);
+    bool rest = true;
+    for (size_t p = 0; p < FALLERS; p++) {
+        for (size_t i = 0; i < BONES; i++) {
+            MoTechBodyId bone = 0;
+            MoTechBodyState state = {0};
+            CHECK(g_api->ragdoll_bone(f->world, f->people[p], PERSON[i].name, &bone) == MOTECH_OK);
+            CHECK(g_api->body_state(f->world, bone, &state) == MOTECH_OK);
+            CHECK(over(state.position, rise) > 0.0f);
+            rest = rest && state.resting == 1;
+        }
+    }
+    return rest;
+}
+
+/* Limp and driven people come to rest on flat and sloped triangles, no bone deeper than 5 mm, and
+ * then not one bit of them moves. A state saved in the fall plays the same bits again, also in a
+ * second world. */
+static void test_floor_rest(uint64_t rate, float rise) {
+    static Fall fall;
+    static Fall twin;
+    static uint8_t state[STATE_BYTES];
+    open_fall(&fall, rate, rise);
+    for (uint64_t tick = 0; tick < rate / 2; tick++) {
+        (void)fall_tick(&fall, rise);
+    }
+    size_t size = 0;
+    CHECK(g_api->state_save(fall.world, state, sizeof(state), &size) == MOTECH_OK);
+    for (uint64_t tick = 0; tick < rate / 2; tick++) {
+        (void)fall_tick(&fall, rise);
+    }
+    const uint64_t later = hash_of(fall.world);
+    uint64_t ticks = rate;
+    bool rest = false;
+    while (!rest && ticks < 12 * rate) {
+        rest = fall_tick(&fall, rise);
+        ticks++;
+    }
+    CHECK(rest);
+    const uint64_t hash = hash_of(fall.world);
+
+    float deepest = 0.0f;
+    float highest = -1.0f;
+    for (size_t p = 0; p < FALLERS; p++) {
+        MoTechPose pose[BONES];
+        CHECK(g_api->ragdoll_pose(fall.world, fall.people[p], pose, BONES) == MOTECH_OK);
+        float lowest = INFINITY;
+        for (size_t i = 0; i < BONES; i++) {
+            lowest = fminf(lowest, clearance(&fall.joints[p][i].body, &pose[i], rise));
+        }
+        deepest = fminf(deepest, lowest);
+        highest = fmaxf(highest, lowest);
+    }
+    CHECK(deepest >= -REST_MOST);
+    CHECK(highest <= REST_MOST);
+
+    for (uint64_t tick = 0; tick < rate; tick++) {
+        CHECK(fall_tick(&fall, rise));
+    }
+    CHECK(hash_of(fall.world) == hash);
+
+    open_fall(&twin, rate, rise);
+    Fall *again[] = {&fall, &twin};
+    for (size_t w = 0; w < 2; w++) {
+        CHECK(g_api->state_restore(again[w]->world, state, size) == MOTECH_OK);
+        for (uint64_t tick = 0; tick < rate / 2; tick++) {
+            (void)fall_tick(again[w], rise);
+        }
+        CHECK(hash_of(again[w]->world) == later);
+    }
+    (void)printf("floor: %" PRIu64 " Hz, slope %.1f, rest after %.2f s, deepest %.2f mm, highest "
+                 "%.2f mm\n",
+                 rate, (double)rise, (double)ticks / (double)rate, (double)deepest * 1000,
+                 (double)highest * 1000);
+    g_api->world_destroy(fall.world);
+    g_api->world_destroy(twin.world);
+}
+
+/* People thrown down at the largest speed of the world never get a bone center under the floor,
+ * since their bones are swept. */
+static void test_thrown_down(uint64_t rate, float rise) {
+    static Fall fall;
+    open_fall(&fall, rate, rise);
+    for (size_t p = 0; p < FALLERS; p++) {
+        for (size_t i = 0; i < BONES; i++) {
+            MoTechBodyId bone = 0;
+            MoTechBodyState state = {0};
+            CHECK(g_api->ragdoll_bone(fall.world, fall.people[p], PERSON[i].name, &bone) ==
+                  MOTECH_OK);
+            CHECK(g_api->body_state(fall.world, bone, &state) == MOTECH_OK);
+            state.velocity = motech_vec3(0, -MAX_SPEED, 0);
+            CHECK(g_api->body_set_state(fall.world, bone, &state) == MOTECH_OK);
+        }
+    }
+    for (uint64_t tick = 0; tick < rate / 2; tick++) {
+        (void)fall_tick(&fall, rise);
+    }
+    g_api->world_destroy(fall.world);
+}
+
 int main(void) {
     MoTechJolt *plugin = nullptr;
     MoTechJolt *second = nullptr;
@@ -1739,6 +1942,18 @@ int main(void) {
     test_rates();
     test_grounded_profile(60);
     test_grounded_profile(240);
+    for (uint64_t rate = 30; rate <= 60; rate += 30) {
+        const float rises[] = {0, SLOPE};
+        for (size_t i = 0; i < 2; i++) {
+            const clock_t before = clock();
+            test_floor_rest(rate, rises[i]);
+            const clock_t between = clock();
+            test_thrown_down(rate, rises[i]);
+            (void)printf("floor: %" PRIu64 " Hz, rest %.0f ms and thrown %.0f ms of CPU\n", rate,
+                         (double)(between - before) * 1000 / CLOCKS_PER_SEC,
+                         (double)(clock() - between) * 1000 / CLOCKS_PER_SEC);
+        }
+    }
     static const uint64_t odd[] = {1, 37, 984};
     for (size_t i = 0; i < sizeof(odd) / sizeof(odd[0]); i++) {
         test_bone_range(odd[i]);

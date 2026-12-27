@@ -26,6 +26,10 @@ ctest --test-dir build-jolt --output-on-failure
 
 It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. Built alone with `SHARED_SOURCES` in the environment, it takes the source from that folder, where it lies once for every build. To build offline, set `FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS` to a local copy.
 
+## Contacts and steps
+
+A resting contact may stay 3 mm deep, so a thin limb does not sink into a floor and a game pads no collider. A tick splits into the fewest equal collision steps of at most 1/60 s: 2 at 30 ticks per second, 1 at 60 and above. A body with `fast` 1 is swept, ragdoll bones included. Set it on every bone that can be thrown.
+
 ## Scratch memory
 
 A step works in one block that the world takes at its creation: 16 MiB, or more when `max_bodies` can ask for more, so a step within the limits never goes to the heap. `motech_jolt_scratch` reads the block size, the peak use and the count of heap fallbacks.

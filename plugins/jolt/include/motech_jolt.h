@@ -12,7 +12,7 @@
  * half height or half extent outside 0.02 to 2, or a joint anchor more than 4 from the center of
  * its bone, and state_restore returns MOTECH_ERR_FORMAT for a state with such a bone. While the
  * two anchors of any joint of a driven ragdoll are more than 1 apart, all its motors are limp.
- * One step runs one collision step of the whole tick. The plugin applies no ragdoll profile by
+ * One step runs the fewest equal collision steps of at most 1/60 s each. The plugin applies no ragdoll profile by
  * itself: a game asks motech_ragdoll_profile_grounded and writes it into its descriptions.
  */
 
