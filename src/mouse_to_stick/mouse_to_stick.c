@@ -35,8 +35,8 @@ static bool travel_valid(const MoTechStickProfile *profile) {
 /** True when every field of the profile is inside its range. */
 static bool profile_valid(const MoTechStickProfile *profile) {
     bool curved = positive(profile->curve_exponent) && positive(profile->max_degrees_per_second);
-    bool budget = finite_double(profile->overflow_budget_degrees) &&
-                  profile->overflow_budget_degrees >= 0.0;
+    bool budget =
+        finite_double(profile->overflow_budget_degrees) && profile->overflow_budget_degrees >= 0.0;
     bool ticking = profile->tick_rate.ticks > 0 && profile->tick_rate.period_ns > 0;
     bool stepped = travel_valid(profile) && profile->axis_steps > 0;
     bool speeds = curved && budget;
@@ -105,8 +105,8 @@ int motech_mouse_to_stick_sample(MoTechMouseStick *state, const MoTechStickProfi
     if (!profile_valid(profile)) {
         return MOTECH_ERR_INVALID;
     }
-    const double seconds = (double)profile->tick_rate.period_ns /
-                           (double)profile->tick_rate.ticks / (double)MOTECH_NS_PER_SECOND;
+    const double seconds = (double)profile->tick_rate.period_ns / (double)profile->tick_rate.ticks /
+                           (double)MOTECH_NS_PER_SECOND;
     const double steps = (double)profile->axis_steps;
     const double dead = floor(profile->inner_deadzone * steps + STEP_SLACK);
     const double capped = ceil(profile->outer_cap * steps - STEP_SLACK);

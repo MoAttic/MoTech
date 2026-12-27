@@ -10,10 +10,8 @@ static constexpr int RESETS = 64;
 static constexpr double PER_COUNT = 0x1p-20;
 static constexpr double PER_RESET = 0x1p-6;
 
-static const MoTechLookTune TUNE = {.yaw_per_count = PER_COUNT,
-                                    .pitch_per_count = PER_COUNT,
-                                    .pitch_min = -1.0,
-                                    .pitch_max = 1.0};
+static const MoTechLookTune TUNE = {
+    .yaw_per_count = PER_COUNT, .pitch_per_count = PER_COUNT, .pitch_min = -1.0, .pitch_max = 1.0};
 
 typedef struct Shared {
     MoTechLookMailbox *box;
@@ -111,8 +109,7 @@ static void test_reset_order(void) {
     CHECK_EQ(motech_look_mailbox_publish(nullptr, &look), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_look_mailbox_accept(box, &look, nullptr), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_look_mailbox_reset(box, nullptr, (MoTechLookAngles){0}), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_look_mailbox_reset(nullptr, &TUNE, (MoTechLookAngles){0}),
-             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_mailbox_reset(nullptr, &TUNE, (MoTechLookAngles){0}), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_look_mailbox_read(box, nullptr), MOTECH_ERR_INVALID);
     motech_look_mailbox_destroy(box);
     motech_look_mailbox_destroy(nullptr);

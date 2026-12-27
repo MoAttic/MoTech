@@ -23,8 +23,8 @@ static double game_turn(const MoTechStickProfile *p, int32_t level) {
     const double travel = fabs((double)level) / (double)p->axis_steps;
     double used = (travel - p->inner_deadzone) / (p->outer_cap - p->inner_deadzone);
     used = fmax(0.0, fmin(used, 1.0));
-    const double turn = p->max_degrees_per_second / (double)p->tick_rate.ticks *
-                        pow(used, p->curve_exponent);
+    const double turn =
+        p->max_degrees_per_second / (double)p->tick_rate.ticks * pow(used, p->curve_exponent);
     return level < 0 ? -turn : turn;
 }
 
