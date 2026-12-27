@@ -49,7 +49,6 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [weapon](../../src/core/weapon.md)
   - [cursor](../../src/cursor/cursor.md)
   - [decal](../../src/decal/decal.md)
-  - [display_mode](../../src/display_mode/display_mode.md)
   - [frame_limit](../../src/frame_limit/frame_limit.md)
   - [gpu](../../src/gpu/gpu.md)
   - [input](../../src/input/input.md)
