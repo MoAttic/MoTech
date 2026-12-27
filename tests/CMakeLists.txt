@@ -231,7 +231,7 @@ endforeach()
 
 # One test per leaf module, registered when its test file exists next to its module. A leaf test
 # may also use the viewport and input modules when they are built.
-foreach(leaf look mouse_to_stick frame_limit pointer cursor touch seat prompt)
+foreach(leaf mailbox look mouse_to_stick frame_limit pointer cursor touch seat prompt)
   if(TARGET motech_${leaf} AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test_${leaf}.c)
     set(MOTECH_TEST_LIBS motech_${leaf})
     foreach(dep motech_viewport motech_input)
@@ -242,6 +242,12 @@ foreach(leaf look mouse_to_stick frame_limit pointer cursor touch seat prompt)
     motech_test(test_${leaf})
   endif()
 endforeach()
+
+# The pause test drives the real engine clock and the real mixer beside a fake game.
+if(TARGET motech_pause AND TARGET motech_audio)
+  set(MOTECH_TEST_LIBS motech_pause motech_mailbox motech_audio motech_core)
+  motech_test(test_pause)
+endif()
 
 # The mailbox test runs three threads. WebAssembly without threads and MSVC have no pthread.
 if(TARGET motech_look AND NOT EMSCRIPTEN AND NOT MSVC)

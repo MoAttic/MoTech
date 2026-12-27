@@ -49,10 +49,12 @@ typedef struct Voice {
     uint64_t step; /* source frames per output frame, 32.32 */
 } Voice;
 
-constexpr size_t CLASS_COUNT = MOTECH_AUDIO_VOICE + 1;
+constexpr size_t CLASS_COUNT = MOTECH_AUDIO_UI + 1;
+/* The classes with a volume cvar of their own. A UI voice takes that of the effects. */
+constexpr size_t CVAR_COUNT = MOTECH_AUDIO_VOICE + 1;
 
-/* The volume cvar of each voice class, in class order, and its default. */
-static const char *const CLASS_CVARS[CLASS_COUNT][2] = {
+/* The volume cvar of each such class, in class order, and its default. */
+static const char *const CLASS_CVARS[CVAR_COUNT][2] = {
     {MOTECH_CVAR_S_SFXVOLUME, "1"},
     {MOTECH_CVAR_S_MUSICVOLUME, "0.25"},
     {MOTECH_CVAR_S_VOICEVOLUME, "1"},
@@ -63,14 +65,15 @@ struct MoTechSoftMixer {
     MoTechAudioApi api;
     uint32_t rate;
     const MoTechCvar *volume;
-    const MoTechCvar *buses[CLASS_COUNT];
+    const MoTechCvar *buses[CVAR_COUNT];
     Voice voices[MOTECH_AUDIO_MAX_VOICES];
     int next_id;
+    bool gameplay_held;
 };
 
 bool motech_audio_api_complete(const MoTechAudioApi *a) {
     bool voices = a && a->play_pcm && a->stop_voice;
-    return voices && a->set_gain && a->mix_frames;
+    return voices && a->set_gain && a->mix_frames && a->set_gameplay_hold;
 }
 
 /** Turns a gain from 0 to 1 into Q12, holding a value outside the range or not a number. */
@@ -110,7 +113,7 @@ static bool pcm_playable(const MoTechPcm *p) {
 
 /** True when every field of a play request is in range. */
 static bool play_valid(const MoTechPlayDesc *d) {
-    bool classed = d && pcm_playable(d->pcm) && d->audio_class <= MOTECH_AUDIO_VOICE;
+    bool classed = d && pcm_playable(d->pcm) && d->audio_class <= MOTECH_AUDIO_UI;
     return classed && isfinite(d->gain) && isfinite(d->pan);
 }
 
@@ -124,11 +127,20 @@ static Voice *free_voice(MoTechSoftMixer *m) {
     return nullptr;
 }
 
+/** True for the classes that a gameplay hold silences. */
+static bool gameplay_class(uint32_t audio_class) {
+    return audio_class == MOTECH_AUDIO_SFX || audio_class == MOTECH_AUDIO_VOICE;
+}
+
 /** Starts a sound on a free voice and returns its id. */
 static int sm_play_pcm(void *self, const MoTechPlayDesc *d) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
     if (!m || !play_valid(d)) {
         return MOTECH_ERR_INVALID;
+    }
+    bool missed = m->gameplay_held && gameplay_class(d->audio_class) && !d->loop;
+    if (missed && m->next_id != INT_MAX) {
+        return ++m->next_id; /* over at once: it takes an id and no voice */
     }
     Voice *v = m->next_id == INT_MAX ? nullptr : free_voice(m);
     if (!v) {
@@ -222,6 +234,21 @@ static int64_t volume_gain(const MoTechCvar *cvar) {
     return cvar ? to_q12(cvar->value) : UNITY;
 }
 
+/** Holds or releases the gameplay voices. */
+static int sm_set_gameplay_hold(void *self, bool held) {
+    MoTechSoftMixer *m = (MoTechSoftMixer *)self;
+    if (!m) {
+        return MOTECH_ERR_INVALID;
+    }
+    m->gameplay_held = held;
+    return MOTECH_OK;
+}
+
+/** True when a voice plays in this block. A held one keeps its place. */
+static bool mixes(const MoTechSoftMixer *m, const Voice *v) {
+    return v->id != 0 && !(m->gameplay_held && gameplay_class(v->audio_class));
+}
+
 /** Writes the next stereo frames of every playing voice. */
 static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
@@ -231,16 +258,17 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     }
     int64_t master = volume_gain(m->volume);
     int64_t bus[CLASS_COUNT];
-    for (size_t c = 0; c < CLASS_COUNT; c++) {
+    for (size_t c = 0; c < CVAR_COUNT; c++) {
         bus[c] = volume_gain(m->buses[c]);
     }
+    bus[MOTECH_AUDIO_UI] = bus[MOTECH_AUDIO_SFX];
     int32_t acc[MIX_BLOCK_FRAMES * 2u];
     MOTECH_PROFILE_BEGIN(mix_zone, "Audio Mix", MOTECH_PROFILE_TAG_AUDIO, MOTECH_PROFILE_CPU);
     for (size_t done = 0; done < frames;) {
         size_t block = frames - done < MIX_BLOCK_FRAMES ? frames - done : MIX_BLOCK_FRAMES;
         memset(acc, 0, sizeof(acc));
         for (size_t vi = 0; vi < MOTECH_AUDIO_MAX_VOICES; vi++) {
-            if (m->voices[vi].id != 0) {
+            if (mixes(m, &m->voices[vi])) {
                 mix_voice(&m->voices[vi], acc, block, master, bus);
             }
         }
@@ -257,7 +285,7 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
 static bool register_volumes(MoTechSoftMixer *m, MoTechCvarRegistry *cvars) {
     m->volume = motech_cvar_register(cvars, MOTECH_CVAR_S_VOLUME, "0.8", MOTECH_CVAR_ARCHIVE);
     bool registered = m->volume != nullptr;
-    for (size_t c = 0; c < CLASS_COUNT; c++) {
+    for (size_t c = 0; c < CVAR_COUNT; c++) {
         m->buses[c] =
             motech_cvar_register(cvars, CLASS_CVARS[c][0], CLASS_CVARS[c][1], MOTECH_CVAR_ARCHIVE);
         registered = registered && m->buses[c] != nullptr;
@@ -278,7 +306,8 @@ MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegist
         free(m);
         return nullptr;
     }
-    m->api = (MoTechAudioApi){m, sm_play_pcm, sm_stop_voice, sm_set_gain, sm_mix_frames};
+    m->api = (MoTechAudioApi){m,           sm_play_pcm,   sm_stop_voice,
+                              sm_set_gain, sm_mix_frames, sm_set_gameplay_hold};
     return m;
 }
 

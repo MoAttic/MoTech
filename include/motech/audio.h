@@ -39,7 +39,8 @@ typedef struct MoTechPcm {
 typedef enum MoTechAudioClass {
     MOTECH_AUDIO_SFX = 0, /* scaled by s_volume and s_sfxvolume */
     MOTECH_AUDIO_MUSIC,   /* scaled by s_volume and s_musicvolume */
-    MOTECH_AUDIO_VOICE    /* scaled by s_volume and s_voicevolume */
+    MOTECH_AUDIO_VOICE,   /* scaled by s_volume and s_voicevolume */
+    MOTECH_AUDIO_UI       /* a menu cue, scaled by s_volume and s_sfxvolume, never held */
 } MoTechAudioClass;
 
 /**
@@ -73,6 +74,14 @@ typedef struct MoTechAudioApi {
      * count or a negative status.
      */
     int (*mix_frames)(void *self, int16_t *out, size_t frames);
+    /*
+     * Holds or releases the gameplay voices, the classes MOTECH_AUDIO_SFX and
+     * MOTECH_AUDIO_VOICE. A held voice is silent and keeps its place. Music and UI
+     * voices play on. A gameplay one shot that starts during a hold is over at
+     * once, so a release never plays a burst of old sounds. A loop that starts
+     * during a hold plays from its start on the release.
+     */
+    int (*set_gameplay_hold)(void *self, bool held);
 } MoTechAudioApi;
 
 /**

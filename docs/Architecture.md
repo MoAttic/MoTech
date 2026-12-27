@@ -11,7 +11,7 @@ One tick is a pure step from the prior state, the tick inputs and the seed to th
 - State: everything a tick reads or writes belongs to a named part of one state set. The functions of `motech/state.h` save, restore and hash that set for the engine, the GameMod, rewind, savestate and the rollback ring.
 - Inputs: keys, simulation commands and `MOTECH_CVAR_SIMULATION` cvars enter at the top of a tick and nowhere else. `motech_engine_set_recorder` sees them all for replay.
 - Seed: the boot seed is drawn once from outside, with no pointer value in it. Boot logs it, the cvar `engine.boot_seed` shows it and the saved state holds it.
-- Pause: `motech_engine_set_paused` stops every tick of the whole engine. `motech_engine_step` runs one tick and stops.
+- Pause: `motech/pause.h` decides what a pause stops. `motech_engine_set_paused` stops every tick of the whole engine and takes `sim_frozen`. `motech_engine_step` runs one tick and stops.
 - Picture: `render` blends two ticks and never changes state. Only the picture reads the clock. A tick that reads the host clock fails with `MOTECH_ERR_CONTRACT`.
 - Sound and prompts: they follow the state through tick events and never live in it. The engine delivers an event once, so a rollback never plays a sound twice.
 - Proof: every GameMod MUST pass `motech_conformance_proof`. See [GameModConformance](GameModConformance).
@@ -49,6 +49,7 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 - Navigation: `motech_nav` finds paths.
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
 - Screen and input leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_mouse_to_stick`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_seat`, `motech_prompt`.
+- Pause and threads: `motech_pause` holds the pause contract. `motech_mailbox` shares one small value between threads without a lock.
 - Conformance: `motech_conformance`. Umbrella target: `motech`.
 
 ## Boot Contract

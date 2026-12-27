@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../look/look_mailbox.md) | [Up](../../Home.md) | [Next](../nav/nav.md)
+[Prev](../mailbox/mailbox.md) | [Up](../../Home.md) | [Next](../nav/nav.md)
 
 # mouse_to_stick
 

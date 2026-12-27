@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../participant/replay.md) | [Up](../../Home.md) | [Next](physics.md)
+[Prev](../pause/pause.md) | [Up](../../Home.md) | [Next](physics.md)
 
 # gib
 

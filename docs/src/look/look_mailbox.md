@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](look.md) | [Up](../../Home.md) | [Next](../mouse_to_stick/mouse_to_stick.md)
+[Prev](look.md) | [Up](../../Home.md) | [Next](../mailbox/mailbox.md)
 
 # look_mailbox
 
@@ -29,4 +29,5 @@ Lock free sharing of a look between the threads of a game. Exactly one input thr
 - Module: `look`
 - Uses:
   - [look](look.md)
+  - [mailbox](../mailbox/mailbox.md)
 - Used By: none

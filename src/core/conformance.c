@@ -712,6 +712,22 @@ static void audio_volume(MoTechConformance *r, const MoTechAudioApi *api, MoTech
     }
 }
 
+/** A gameplay hold silences the looping effect, keeps a UI cue live and releases again. */
+static void audio_hold(MoTechConformance *r, const MoTechAudioApi *api,
+                       const MoTechPlayDesc *loop_sfx) {
+    MoTechPlayDesc cue = *loop_sfx;
+    cue.audio_class = MOTECH_AUDIO_UI;
+    int effect = api->play_pcm(api->self, loop_sfx);
+    EXPECT(r, api->set_gameplay_hold(api->self, true) == MOTECH_OK);
+    EXPECT(r, !audible(api, PROBE_FRAMES));
+    int menu = api->play_pcm(api->self, &cue);
+    EXPECT(r, audible(api, PROBE_FRAMES));
+    EXPECT(r, api->stop_voice(api->self, menu) == MOTECH_OK);
+    EXPECT(r, api->set_gameplay_hold(api->self, false) == MOTECH_OK);
+    EXPECT(r, audible(api, PROBE_FRAMES));
+    EXPECT(r, api->stop_voice(api->self, effect) == MOTECH_OK);
+}
+
 int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
                              MoTechCvarRegistry *cvars) {
     if (!r) {
@@ -742,6 +758,7 @@ int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
     int voice = audio_loop_voice(r, api, &loop_sfx);
     audio_one_shot(r, api, &blip_pcm, voice);
     audio_pan_and_input(r, api, &loop_pcm);
+    audio_hold(r, api, &loop_sfx);
     if (cvars) {
         audio_volume(r, api, cvars, &loop_sfx);
     }

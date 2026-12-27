@@ -236,7 +236,9 @@ endfunction()
 
 # Each leaf names the modules whose headers it includes, so a consumer links it with no
 # undefined symbols. Each list is a subset of its module line in tools/motech_guard.cfg.
-motech_leaf_module(look DEPS motech_contracts)
+motech_leaf_module(mailbox DEPS motech_contracts)
+motech_leaf_module(pause DEPS motech_contracts)
+motech_leaf_module(look DEPS motech_contracts motech_mailbox)
 if(TARGET motech_look)
   target_sources(motech_look PRIVATE src/look/look_mailbox.c)
 endif()
