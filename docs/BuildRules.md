@@ -9,7 +9,7 @@
 - `quality.warnings`: the CMake files turn on `-Wall`, `-Wextra`, `-Wpedantic` and `-Werror`, or `/W4` and `/WX`.
 - `quality.clang-tidy`: `.clang-tidy` names its checks and makes every warning an error.
 - `quality.sanitizers`: `CMakePresets.json` has address and undefined behavior sanitizer presets, and a CI workflow runs one. A workflow runs one by `-fsanitize=`, by `--preset` with a sanitizer name, or by a job whose `strategy.matrix` lists a sanitizer under `preset` and reads `matrix.preset`.
-- `quality.mocked-io`: a unit test calls no real file, socket, clock, process or window function. A unit test is a `*_test` source, or a `test_*` source under `tests/` or `test/`.
+- `quality.mocked-io`: a unit test calls no real file, socket, clock, process or window function. A unit test is a `*_test` source, or a `test_*` source under `tests/` or `test/`. A `std::filesystem` path value or `#include <filesystem>` is no finding. An operation that reads or changes the disk is one, also through an alias, a `using` line or a call with no qualifier. A file that defines its own `read`, `open` or other such name makes its calls without a qualifier local. `::read(` and `std::fopen(` stay findings, and a call into any other namespace is none.
 - `quality.c23-header`: under profile `c23`, no header holds a C++ construct or a C++ include.
 - `quality.stray-language`: the tree holds no scripting language file.
 

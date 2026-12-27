@@ -183,6 +183,101 @@ static void test_a_host_seam_is_no_unit_test(void) {
     CHECK_EQ(count((Case){"tests/host.c", "void t(void) { sleep(1); }\n"}, IO), 0);
 }
 
+/* Counts the mocked I/O findings of one C++ unit test. */
+static int io_hits(const char *text) {
+    return count((Case){"tests/test_a.cpp", text}, IO);
+}
+
+#define FS "#include <filesystem>\nnamespace fs = std::filesystem;\n"
+
+static void test_pure_path_values_pass(void) {
+    CHECK_EQ(io_hits(FS "std::map<std::filesystem::path, int> m;\n"
+                        "void t(const fs::path &p) { auto q = fs::path(\"/a\") / p.filename(); }\n"
+                        "void u() { throw std::filesystem::filesystem_error(\"x\", {}); }\n"),
+             0);
+}
+
+static void test_a_variable_with_an_operation_name_passes(void) {
+    CHECK_EQ(io_hits(FS "void t(int x) { Status status(x); std::string absolute(x); }\n"), 0);
+}
+
+static void test_a_local_helper_named_read_passes(void) {
+    CHECK_EQ(io_hits("static int read(const Fs &t, std::string &out) {\n    return 0;\n}\n"
+                     "void t(void) { assert(read(table, out) == 0); }\n"),
+             0);
+}
+
+static void test_a_local_lambda_named_read_passes(void) {
+    CHECK_EQ(io_hits("void t() { const auto read = [&] { return 1; };\n auto a = read(); }\n"), 0);
+}
+
+static void test_a_local_member_named_open_passes(void) {
+    CHECK_EQ(io_hits("struct S {\n    void open(int a) const {}\n    void t() { open(1); }\n};\n"),
+             0);
+}
+
+static void test_a_namespaced_open_passes(void) {
+    CHECK_EQ(io_hits("void t() { bodies::open(kRate); }\n"), 0);
+}
+
+static void test_a_local_helper_with_an_operation_name_passes(void) {
+    CHECK_EQ(io_hits(FS "bool exists(int a) { return a; }\nvoid t() { CHECK(exists(1)); }\n"), 0);
+}
+
+static void test_an_aliased_disk_operation_is_found(void) {
+    CHECK_EQ(io_hits(FS "void t() { fs::remove_all(\"/a\"); }\n"), 1);
+}
+
+static void test_a_qualified_disk_operation_is_found(void) {
+    CHECK_EQ(io_hits("bool b = std::filesystem::exists(p);\n"
+                     "void t() { std::filesystem::remove(p); }\n"),
+             2);
+}
+
+static void test_a_directory_walk_is_found(void) {
+    CHECK_EQ(io_hits(FS "void t() { for (auto &e : fs::recursive_directory_iterator(d)) {} }\n"),
+             1);
+}
+
+static void test_a_using_declaration_is_found(void) {
+    CHECK_EQ(io_hits("using std::filesystem::copy_file;\n"), 1);
+}
+
+static void test_operations_under_a_using_directive_are_found(void) {
+    CHECK_EQ(io_hits("using namespace std::filesystem;\n"
+                     "void t() { current_path(); directory_iterator it(p); }\n"),
+             2);
+}
+
+static void test_an_unqualified_disk_operation_is_found(void) {
+    CHECK_EQ(
+        io_hits(FS "void t(const fs::path &p) { create_directories(p); if (!exists(p)) {} }\n"), 2);
+}
+
+static void test_an_alias_of_a_header_is_found(void) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, "tests/fakes/disk.h", "namespace disk = ::std::filesystem;\n");
+    fx_add(&tree, "tests/test_h.cpp", "void t() { disk::file_size(p); }\n");
+    GdVec found = fx_run(CFG, &tree);
+    CHECK_EQ(fx_count(&found, IO), 1);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+}
+
+static void test_descriptor_calls_are_found(void) {
+    CHECK_EQ(io_hits("void t() { int fd = open(\"a\", 0);\n    while (read(fd, &c, 1) > 0) {}\n"
+                     "    if (n > write(fd, &c, 1)) {} std::fopen(\"a\", \"r\"); }\n"),
+             4);
+}
+
+static void test_a_global_call_beside_a_local_helper_is_found(void) {
+    CHECK_EQ(io_hits("int read(int a) { return a; }\nvoid t() { ::read(fd, &c, 1); }\n"), 1);
+}
+
+static void test_a_file_stream_of_a_path_is_found(void) {
+    CHECK_EQ(io_hits("std::ifstream in(std::filesystem::path(a));\n"), 1);
+}
+
 static void test_a_pure_c_header_passes(void) {
     Case given = {"include/a.h", "#include <stddef.h>\n/* class A { */\nint a;\n"};
     CHECK_EQ(count(given, HEADER), 0);
@@ -273,6 +368,23 @@ int main(void) {
     test_a_member_call_passes();
     test_a_call_in_a_text_passes();
     test_a_host_seam_is_no_unit_test();
+    test_pure_path_values_pass();
+    test_a_variable_with_an_operation_name_passes();
+    test_a_local_helper_named_read_passes();
+    test_a_local_lambda_named_read_passes();
+    test_a_local_member_named_open_passes();
+    test_a_namespaced_open_passes();
+    test_a_local_helper_with_an_operation_name_passes();
+    test_an_aliased_disk_operation_is_found();
+    test_a_qualified_disk_operation_is_found();
+    test_a_directory_walk_is_found();
+    test_a_using_declaration_is_found();
+    test_operations_under_a_using_directive_are_found();
+    test_an_unqualified_disk_operation_is_found();
+    test_an_alias_of_a_header_is_found();
+    test_descriptor_calls_are_found();
+    test_a_global_call_beside_a_local_helper_is_found();
+    test_a_file_stream_of_a_path_is_found();
     test_a_pure_c_header_passes();
     test_a_cpp_guard_is_found();
     test_an_extern_c_block_is_found();

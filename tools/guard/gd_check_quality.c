@@ -15,9 +15,6 @@ static const char *const RULE_TIDY = "quality.clang-tidy";
 /** Rule id of the sanitizer check. */
 static const char *const RULE_SANITIZERS = "quality.sanitizers";
 
-/** Rule id of the real I/O check of unit tests. */
-static const char *const RULE_IO = "quality.mocked-io";
-
 /** Rule id of the pure C header check. */
 static const char *const RULE_HEADER = "quality.c23-header";
 
@@ -42,75 +39,12 @@ static const char *const GD_GCC_FLAGS[] = {"-Wall", "-Wextra", "-Wpedantic", "-W
 /** Number of GCC warning switches. */
 static const size_t GD_GCC_FLAG_COUNT = sizeof GD_GCC_FLAGS / sizeof GD_GCC_FLAGS[0];
 
-/** Functions that reach a real file, socket, clock, process or window system. */
-static const char *const GD_IO_CALLS[] = {"fopen",
-                                          "freopen",
-                                          "fread",
-                                          "fwrite",
-                                          "open",
-                                          "creat",
-                                          "read",
-                                          "write",
-                                          "socket",
-                                          "connect",
-                                          "bind",
-                                          "listen",
-                                          "accept",
-                                          "send",
-                                          "recv",
-                                          "sleep",
-                                          "usleep",
-                                          "nanosleep",
-                                          "stat",
-                                          "clock_gettime",
-                                          "system",
-                                          "gettimeofday",
-                                          "popen",
-                                          "fork",
-                                          "execv",
-                                          "execvp",
-                                          "execve",
-                                          "execvpe",
-                                          "getenv",
-                                          "remove",
-                                          "rename",
-                                          "opendir",
-                                          "mkdir",
-                                          "SDL_Init",
-                                          "SDL_CreateWindow",
-                                          "glfwInit",
-                                          "curl_easy_perform",
-                                          "SDL_Delay"};
-
-/** C++ names that reach a real file, clock or thread. */
-static const char *const GD_IO_NAMES[] = {"std::ifstream",
-                                          "std::ofstream",
-                                          "std::fstream",
-                                          "std::filesystem",
-                                          "std::this_thread::sleep_for",
-                                          "std::chrono::system_clock",
-                                          "std::chrono::steady_clock"};
-
-/** Headers whose whole purpose is real I/O. */
-static const char *const GD_IO_HEADERS[] = {"fstream", "filesystem", "sys/socket.h", "netinet/in.h",
-                                            "dirent.h"};
-
 /** Extensions of headers that only C++ has. */
 static const char *const GD_CPP_HEADERS[] = {".hpp", ".hh", ".hxx", ".h++"};
 
 /** Extensions of scripting languages that a native tree does not hold. */
 static const char *const GD_SCRIPTS[] = {".py", ".js",  ".mjs", ".cjs", ".ts",  ".rb",
                                          ".pl", ".lua", ".php", ".ps1", ".bat", ".cmd"};
-
-/** True when the span equals one of the names. */
-static bool gd_one_of(GdSpan word, const char *const *names, size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        if (gd_span_is(word, names[i])) {
-            return true;
-        }
-    }
-    return false;
-}
 
 /** True when a text holds the piece anywhere. */
 static bool gd_holds(GdSpan text, const char *piece) {
@@ -390,94 +324,6 @@ void gd_check_sanitizers(const GdCtx *ctx, GdVec *out) {
     if (!gd_ci_sanitizes(ctx->tree)) {
         site.path = GD_WORKFLOWS;
         gd_report(out, site, "no CI job runs a sanitizer preset");
-    }
-}
-
-/** True for a unit test source: a colocated test, or a test file of a test folder. */
-static bool gd_is_unit_test(const char *path) {
-    if (!gd_is_source_ext(path, true) || gd_is_header(path)) {
-        return false;
-    }
-    char stem[GD_PATH_CAP];
-    gd_stem(path, stem, sizeof stem);
-    bool folder = gd_path_in_dir(path, "tests") || gd_path_in_dir(path, "test");
-    bool named = folder && gd_starts_with(gd_basename(path), "test_");
-    return named || gd_ends_with(stem, "_test");
-}
-
-/** Reports a real I/O use at an offset of the code of one test. */
-static void gd_report_io(const GdFile *file, int line, GdSpan what, GdVec *out) {
-    gd_report(out, (GdSite){.rule = RULE_IO, .path = file->path, .line = line},
-              "%.*s is real I/O, mock it", (int)what.len, what.ptr);
-}
-
-/** True when the word at these offsets is a call that is no member of an object. */
-static bool gd_is_real_call(GdSpan code, size_t start, size_t end) {
-    bool member = start > 0 && strchr(".>", code.ptr[start - 1]) != nullptr;
-    while (end < code.len && gd_is_space(code.ptr[end])) {
-        end++;
-    }
-    return !member && end < code.len && code.ptr[end] == '(';
-}
-
-/** Reports every real call of one line. */
-static void gd_io_calls(const GdFile *file, GdSpan line, int number, GdVec *out) {
-    size_t i = 0;
-    while (i < line.len) {
-        if (!gd_is_word(line.ptr[i])) {
-            i++;
-            continue;
-        }
-        size_t end = i;
-        while (end < line.len && gd_is_word(line.ptr[end])) {
-            end++;
-        }
-        GdSpan word = {.ptr = line.ptr + i, .len = end - i};
-        if (gd_one_of(word, GD_IO_CALLS, sizeof GD_IO_CALLS / sizeof GD_IO_CALLS[0]) &&
-            gd_is_real_call(line, i, end)) {
-            gd_report_io(file, number, word, out);
-        }
-        i = end;
-    }
-}
-
-/** Reports the C++ names and headers of real I/O that one line holds. */
-static void gd_io_names(const GdFile *file, GdSpan line, int number, GdVec *out) {
-    for (size_t i = 0; i < sizeof GD_IO_NAMES / sizeof GD_IO_NAMES[0]; i++) {
-        if (gd_holds(line, GD_IO_NAMES[i])) {
-            gd_report_io(file, number, gd_span_of(GD_IO_NAMES[i]), out);
-        }
-    }
-    GdSpan word;
-    GdSpan rest;
-    if (!gd_directive(line, &word, &rest) || !gd_span_is(word, "include")) {
-        return;
-    }
-    for (size_t i = 0; i < sizeof GD_IO_HEADERS / sizeof GD_IO_HEADERS[0]; i++) {
-        size_t len = strlen(GD_IO_HEADERS[i]);
-        bool angled = rest.len >= len + 2 && rest.ptr[0] == '<' && rest.ptr[len + 1] == '>';
-        if (angled && memcmp(rest.ptr + 1, GD_IO_HEADERS[i], len) == 0) {
-            gd_report_io(file, number, gd_span_of(GD_IO_HEADERS[i]), out);
-        }
-    }
-}
-
-void gd_check_mocked_io(const GdCtx *ctx, GdVec *out) {
-    for (size_t i = 0; i < ctx->tree->files.count; i++) {
-        const GdFile *file = gd_tree_at(ctx->tree, i);
-        if (!gd_is_unit_test(file->path)) {
-            continue;
-        }
-        char *code = gd_strip_code(file->text, file->len);
-        size_t pos = 0;
-        GdSpan line;
-        int number = 0;
-        while (gd_next_line(code, file->len, &pos, &line)) {
-            number++;
-            gd_io_calls(file, line, number, out);
-            gd_io_names(file, line, number, out);
-        }
-        free(code);
     }
 }
 
