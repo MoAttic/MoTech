@@ -122,12 +122,17 @@ static void check_cvars(void) {
     CHECK_EQ(motech_frame_limit_register(cvars, MOTECH_SYNC_VSYNC), MOTECH_OK);
     CHECK_EQ(motech_frame_limit_read(cvars, &sync, &limit), MOTECH_OK);
     CHECK_EQ(sync, MOTECH_SYNC_VSYNC);
-    CHECK_EQ(limit.kind, MOTECH_FRAME_LIMIT_AUTO);
+    CHECK_EQ(limit.kind, MOTECH_FRAME_LIMIT_UNLIMITED);
     CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_R_SYNC, "on"), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_R_FRAMELIMIT, "0"), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_R_FRAMELIMIT, "unlimited"), MOTECH_OK);
+    CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_R_FRAMELIMIT, "auto"), MOTECH_OK);
     CHECK_EQ(motech_frame_limit_read(cvars, &sync, &limit), MOTECH_OK);
-    CHECK_EQ(limit.kind, MOTECH_FRAME_LIMIT_UNLIMITED);
+    CHECK_EQ(limit.kind, MOTECH_FRAME_LIMIT_AUTO);
+    CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_R_FRAMELIMIT, "2000"), MOTECH_OK);
+    CHECK_EQ(motech_frame_limit_read(cvars, &sync, &limit), MOTECH_OK);
+    CHECK_EQ(limit.kind, MOTECH_FRAME_LIMIT_FIXED);
+    CHECK_EQ(limit.hz, 2000);
+    CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_R_FRAMELIMIT, "unlimited"), MOTECH_OK);
     motech_cvar_registry_destroy(cvars);
 }
 

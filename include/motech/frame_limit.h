@@ -149,8 +149,9 @@ size_t motech_frame_limit_choice_count(void);
 
 /**
  * Creates the two archived cvars of the options.
- * @behavior Registers r_sync with the mode that the game names and r_frameLimit with "auto", and
- * makes both refuse any text that does not parse. A cvar that exists keeps its value.
+ * @behavior Registers r_sync with the mode that the game names and r_frameLimit with "unlimited",
+ * so only the Sync mode paces the display until a player sets a cap. Makes both refuse any text
+ * that does not parse. A cvar that exists keeps its value.
  * @invariant A null registry, an invalid mode or a held value that does not parse returns an error.
  */
 [[nodiscard]] int motech_frame_limit_register(MoTechCvarRegistry *cvars, MoTechSyncMode sync);

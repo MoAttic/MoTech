@@ -28,7 +28,7 @@ The two picture pacing options that every game shares: Sync and Frame Limit. One
 - `motech_frame_limit_choice`: Writes the choice at the index, from Auto first through rising caps to Unlimited.
 - `motech_frame_limit_cap`: Auto gives the refresh of the active display, less the headroom with VRR, and never more than the ceiling. A numeric cap gives that number with every Sync mode. Unlimited gives the ceiling. All rates are in millihertz.
 - `motech_frame_pacer_admit`: Returns 1 when a frame is due and 0 when it is early. Frames keep an even grid at the cap. A loop that falls a whole frame behind starts a new grid and draws no burst to catch up.
-- `motech_frame_limit_register`: Registers r_sync with the mode that the game names and r_frameLimit with "auto", and makes both refuse any text that does not parse. A cvar that exists keeps its value.
+- `motech_frame_limit_register`: Registers r_sync with the mode that the game names and r_frameLimit with "unlimited", so only the Sync mode paces the display until a player sets a cap. Makes both refuse any text that does not parse. A cvar that exists keeps its value.
 - `motech_frame_limit_read`: Writes the Sync mode and the Frame Limit that are in force.
 
 ---

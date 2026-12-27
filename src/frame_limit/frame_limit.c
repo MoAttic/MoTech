@@ -230,7 +230,7 @@ int motech_frame_limit_register(MoTechCvarRegistry *cvars, MoTechSyncMode sync) 
     if (status != MOTECH_OK) {
         return status;
     }
-    return add_cvar(cvars, MOTECH_CVAR_R_FRAMELIMIT, KEYS.follow, limit_text_valid);
+    return add_cvar(cvars, MOTECH_CVAR_R_FRAMELIMIT, KEYS.unlimited, limit_text_valid);
 }
 
 int motech_frame_limit_read(const MoTechCvarRegistry *cvars, MoTechSyncMode *sync,
