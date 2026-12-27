@@ -10,9 +10,24 @@ typedef struct GdCheck {
 } GdCheck;
 
 static const GdCheck GD_CHECKS[] = {
-    {"graph", gd_check_graph},         {"plugins", gd_check_plugins}, {"c23", gd_check_c23},
-    {"docblocks", gd_check_docblocks}, {"docs", gd_check_docs},       {"hygiene", gd_check_hygiene},
+    {"graph", gd_check_graph},
+    {"plugins", gd_check_plugins},
+    {"c23", gd_check_c23},
+    {"docblocks", gd_check_docblocks},
+    {"docs", gd_check_docs},
+    {"hygiene", gd_check_hygiene},
     {"colocated", gd_check_colocated},
+    {"quality.warnings", gd_check_warnings},
+    {"quality.clang-tidy", gd_check_tidy_config},
+    {"quality.sanitizers", gd_check_sanitizers},
+    {"quality.mocked-io", gd_check_mocked_io},
+    {"quality.c23-header", gd_check_c23_header},
+    {"quality.stray-language", gd_check_stray_language},
+    {"cache.thinlto", gd_check_thinlto},
+    {"cache.third-party-lto", gd_check_third_party_lto},
+    {"cache.pch", gd_check_pch},
+    {"cache.revision", gd_check_revision},
+    {"cache.offline", gd_check_offline},
 };
 
 /** Number of rows in the check table. */
@@ -21,15 +36,15 @@ static const size_t GD_CHECK_ROWS = sizeof GD_CHECKS / sizeof GD_CHECKS[0];
 /** Name of the timing check, which also counts the files it scans. */
 static const char *const GD_TIMING = "timing";
 
-/** The rule families. The name of one selects every rule whose id starts with it. */
-static const char *const GD_FAMILIES[] = {"clean", "safety", "boundary"};
+/** The check and rule families. The name of one selects every id that starts with it. */
+static const char *const GD_FAMILIES[] = {"clean", "safety", "boundary", "quality", "cache"};
 
 /** True when the config runs this name. */
 static bool gd_selected(const GdConfig *cfg, const char *name) {
     return gd_list_has(gd_cfg_list(cfg, GD_KEY_CHECKS), name);
 }
 
-/** True when the config runs a rule, by its own id or by its family. */
+/** True when the config runs a check or a rule, by its own id or by its family. */
 static bool gd_rule_selected(const GdConfig *cfg, const char *id) {
     for (size_t i = 0; i < sizeof GD_FAMILIES / sizeof GD_FAMILIES[0]; i++) {
         size_t len = strlen(GD_FAMILIES[i]);
@@ -89,7 +104,7 @@ static void gd_check_clean(const GdCtx *ctx, const GdVec *registry, GdVec *out, 
 
 void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
     for (size_t i = 0; i < GD_CHECK_ROWS; i++) {
-        if (gd_selected(ctx->cfg, GD_CHECKS[i].name)) {
+        if (gd_rule_selected(ctx->cfg, GD_CHECKS[i].name)) {
             GD_CHECKS[i].run(ctx, out);
         }
     }

@@ -11,7 +11,7 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 - `motech_enable_guardrails(CONFIG <file>)` in `cmake/MoTechGuardrails.cmake` registers CTest `motech_guard`. A game that fetches MoTech passes its own tracked config.
 - An unreadable file or folder fails the run and is named.
 - Profile `c23` bans `#pragma once` and compiler extensions. `cpp` allows `#pragma once` and reads `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp` and `.inl` files.
-- `checks` names what runs and what `--baseline` covers: `graph plugins c23 docblocks docs hygiene colocated timing`, the families `clean`, `safety` and `boundary`, or a rule id. A config without it, or with an unknown name, fails.
+- `checks` names what runs and what `--baseline` covers: `graph plugins c23 docblocks docs hygiene colocated timing`, the families `clean`, `safety`, `boundary` and [quality and cache](BuildRules), or a rule id. A config without it, or with an unknown name, fails.
 
 ## Module Dependency Graph
 

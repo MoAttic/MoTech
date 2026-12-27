@@ -5,7 +5,8 @@ add_library(motech_guard_lib STATIC
   gd_rules_discard.c gd_rules_smell.c gd_rules_alloc.c gd_rules_condition.c gd_rules_feature.c gd_clean.c gd_tidy.c
   gd_check_c23.c gd_check_graph.c gd_check_plugins.c gd_check_timing.c gd_check_hygiene.c
   gd_check_docblocks.c gd_check_docs.c gd_docs_parse.c gd_docs_find.c gd_docs_render.c
-  gd_check_colocated.c gd_generate.c gd_host.c gd_run.c)
+  gd_check_colocated.c gd_check_quality.c gd_check_cache.c
+  gd_generate.c gd_host.c gd_run.c)
 target_include_directories(motech_guard_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(motech_guard_lib PUBLIC motech_flags)
 
@@ -31,6 +32,8 @@ if(MOTECH_BUILD_TESTS)
   motech_guard_test(test_guard_host)
   motech_guard_test(test_guard_safety)
   motech_guard_test(test_guard_boundary)
+  motech_guard_test(test_guard_quality)
+  motech_guard_test(test_guard_cache)
   if(UNIX)
     add_test(NAME test_guard_ci_render
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_guard_ci_render.sh ${PROJECT_SOURCE_DIR})

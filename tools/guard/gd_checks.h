@@ -42,6 +42,39 @@ void gd_check_colocated(const GdCtx *ctx, GdVec *out);
 /** Checks for bare rates, pixel sizes and aspects and returns how many files were scanned. */
 size_t gd_check_timing(const GdCtx *ctx, GdVec *out);
 
+/** Checks that the CMake files turn every strict warning into an error. */
+void gd_check_warnings(const GdCtx *ctx, GdVec *out);
+
+/** Checks that the clang-tidy config names its checks and fails on every warning. */
+void gd_check_tidy_config(const GdCtx *ctx, GdVec *out);
+
+/** Checks that address and undefined behavior sanitizer presets exist and CI runs them. */
+void gd_check_sanitizers(const GdCtx *ctx, GdVec *out);
+
+/** Checks that no unit test calls a real file, socket, clock or process function. */
+void gd_check_mocked_io(const GdCtx *ctx, GdVec *out);
+
+/** Checks that every header of a C23 tree holds no C++ construct. */
+void gd_check_c23_header(const GdCtx *ctx, GdVec *out);
+
+/** Checks that a native tree holds no file of a scripting language. */
+void gd_check_stray_language(const GdCtx *ctx, GdVec *out);
+
+/** Checks that ThinLTO keeps a capped cache and a capped job count. */
+void gd_check_thinlto(const GdCtx *ctx, GdVec *out);
+
+/** Checks that third party static libraries build without LTO. */
+void gd_check_third_party_lto(const GdCtx *ctx, GdVec *out);
+
+/** Checks that precompiled headers are off around every fetched dependency. */
+void gd_check_pch(const GdCtx *ctx, GdVec *out);
+
+/** Checks that no dependency revision comes from git describe. */
+void gd_check_revision(const GdCtx *ctx, GdVec *out);
+
+/** Checks that fetched dependencies never touch the network. */
+void gd_check_offline(const GdCtx *ctx, GdVec *out);
+
 /** Makes the list of every name the checks key of a config accepts, which needs at least one. */
 GdVec gd_check_names(void);
 
