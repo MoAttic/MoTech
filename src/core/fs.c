@@ -107,6 +107,31 @@ int motech_fs_mkdirs(const MoTechFs *fs, const char *path) {
     return fs->mkdir(fs->self, buf);
 }
 
+/**
+ * Creates the folders of `dir`, which is `root` or lies below it. An existing root and its parents
+ * are the caller's and are never created again, since a junction or a mounted folder among them
+ * reads as a link. A missing root is created with its parents.
+ */
+static int make_below(const MoTechFs *fs, const char *root, char *dir) {
+    if (fs->kind(fs->self, root) == MOTECH_FS_MISSING) {
+        return motech_fs_mkdirs(fs, dir);
+    }
+    size_t len = strlen(root);
+    char *p = dir + (root[len - 1] == '/' ? len - 1 : len);
+    while (*p != 0) {
+        p++; /* past the slash */
+        p += strcspn(p, "/");
+        char kept = *p;
+        *p = 0;
+        int rc = fs->mkdir(fs->self, dir);
+        *p = kept;
+        if (rc != MOTECH_OK) {
+            return rc;
+        }
+    }
+    return MOTECH_OK;
+}
+
 int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, const void *data,
                          size_t size) {
     if (fs == nullptr || root == nullptr || rel == nullptr || root[0] == 0 || !names_file(rel) ||
@@ -122,7 +147,7 @@ int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, 
     char *slash = strrchr(dir, '/');
     if (slash != nullptr && slash != dir) {
         *slash = 0;
-        int rc = motech_fs_mkdirs(fs, dir);
+        int rc = make_below(fs, root, dir);
         if (rc != MOTECH_OK) {
             return rc;
         }
