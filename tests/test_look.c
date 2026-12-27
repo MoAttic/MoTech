@@ -161,6 +161,10 @@ static void test_refusals(void) {
     bad.pitch_min = 2.0;
     CHECK_EQ(motech_look_mouse(&look, &bad, 1.0, 1.0), MOTECH_ERR_INVALID);
     bad = TUNE;
+    bad.pitch_min = 0.0;
+    bad.pitch_max = 0.0;
+    CHECK_EQ(motech_look_mouse(&look, &bad, 1.0, 1.0), MOTECH_ERR_INVALID);
+    bad = TUNE;
     bad.yaw_per_second = (double)NAN;
     CHECK_EQ(motech_look_mouse(&look, &bad, 1.0, 1.0), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_look_reset(&look, &bad, (MoTechLookAngles){0}), MOTECH_ERR_INVALID);

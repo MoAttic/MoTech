@@ -18,13 +18,13 @@ static bool finite_double(double value) {
     return fabs(value) <= DBL_MAX;
 }
 
-/** True when every value of the tune is finite and the pitch limits are in order. */
+/** True when every value of the tune is finite and the pitch limits span a range. */
 static bool tune_valid(const MoTechLookTune *tune) {
     bool counts = finite_double(tune->yaw_per_count) && finite_double(tune->pitch_per_count);
     bool rates = finite_double(tune->yaw_per_second) && finite_double(tune->pitch_per_second);
     bool limits = finite_double(tune->pitch_min) && finite_double(tune->pitch_max);
     bool scales = counts && rates;
-    return scales && limits && tune->pitch_min <= tune->pitch_max;
+    return scales && limits && tune->pitch_min < tune->pitch_max;
 }
 
 /** Holds a pitch inside the limits of the tune. */

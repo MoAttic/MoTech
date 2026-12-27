@@ -17,8 +17,9 @@
  * How mouse counts and stick deflections become angles, and where the pitch ends.
  * @behavior Holds the radians per mouse count, the radians per second of a stick at full
  * deflection, the two pitch limits and a flag that flips the pitch of the mouse and the stick.
- * @invariant There is no acceleration, smoothing or dead zone field. Every value must be finite
- * and pitch_min must not be above pitch_max. No field has a default.
+ * @invariant There is no acceleration, smoothing or dead zone field. No field has a default.
+ * Every value must be finite and pitch_min must be below pitch_max, so limits left at zero are
+ * refused.
  */
 typedef struct MoTechLookTune {
     double yaw_per_count;
