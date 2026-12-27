@@ -256,6 +256,17 @@ if(TARGET motech_look AND NOT EMSCRIPTEN AND NOT MSVC)
   motech_test(test_look_mailbox)
 endif()
 
+if(TARGET motech_input)
+  set(MOTECH_TEST_LIBS motech_input)
+  motech_test(test_tick_input)
+  # Two threads. WebAssembly without threads and MSVC have no pthread.
+  if(NOT EMSCRIPTEN AND NOT MSVC)
+    find_package(Threads REQUIRED)
+    set(MOTECH_TEST_LIBS motech_input Threads::Threads)
+    motech_test(test_tick_input_threads)
+  endif()
+endif()
+
 if(TARGET motech_prompt)
   set(MOTECH_TEST_LIBS motech_prompt motech_contracts)
   motech_test(test_controller_types)

@@ -11,8 +11,8 @@ One tick of the engine: its inputs, its events, its state, the pause and the sin
 
 ## Types
 
-- `MoTechTickInputKind`: `EVENT` is a key, an axis or a motion. `COMMAND` is a console statement whose command changes the simulation. `CVAR` is the name of a simulation cvar, one space and its new value.
-- `MoTechTickInput`: Holds an input event or a text, by its kind.
+- `MoTechTickEntryKind`: `EVENT` is a key, an axis or a motion. `COMMAND` is a console statement whose command changes the simulation. `CVAR` is the name of a simulation cvar, one space and its new value.
+- `MoTechTickEntry`: Holds an input event or a text, by its kind.
 - `MoTechTickEvent`: Names the tick, a kind and values that the game defines, and a place in the world.
 - `MoTechTickRecorderFn`: Is called after the tick with its number and its inputs, so a replay can hold them.
 

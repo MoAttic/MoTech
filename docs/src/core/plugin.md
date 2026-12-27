@@ -52,6 +52,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
   - [profiler](profiler.md)
   - [step](step.md)
   - [gpu](../gpu/gpu.md)
+  - [tick_input](../input/tick_input.md)
   - [mouse_to_stick](../mouse_to_stick/mouse_to_stick.md)
   - [net](../net/net.md)
   - [participant](../participant/participant.md)

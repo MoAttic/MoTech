@@ -39,7 +39,7 @@ typedef struct MoTechConformanceProof {
     uint64_t seed; /* not 0 */
     int (*open)(void *user, uint32_t threads, MoTechEngine **out);
     void (*close)(void *user, MoTechEngine *engine);
-    size_t (*inputs)(void *user, uint64_t tick, MoTechTickInput *out, size_t capacity);
+    size_t (*inputs)(void *user, uint64_t tick, MoTechTickEntry *out, size_t capacity);
     void *user;
 } MoTechConformanceProof;
 

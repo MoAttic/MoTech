@@ -28,7 +28,7 @@ typedef struct Game {
 
 /* The inputs of every tick that the engine ran by itself. */
 typedef struct Tape {
-    MoTechTickInput inputs[INPUTS_KEPT];
+    MoTechTickEntry inputs[INPUTS_KEPT];
     size_t counts[LOG_TICKS];
     size_t total;
 } Tape;
@@ -221,7 +221,7 @@ static int restore_from(MoTechEngine *engine, const uint8_t *block, size_t size)
     return motech_state_restore(&set, block, size);
 }
 
-static void tape_tick(void *user, uint64_t tick, const MoTechTickInput *inputs, size_t count) {
+static void tape_tick(void *user, uint64_t tick, const MoTechTickEntry *inputs, size_t count) {
     Tape *tape = user;
     const bool fits = tick < LOG_TICKS && tape->total + count <= INPUTS_KEPT;
     CHECK(fits);
@@ -283,12 +283,12 @@ static void test_inputs_and_replay(void) {
     CHECK_EQ(again.game.place, live.game.place);
 
     /* malformed inputs are refused before anything runs */
-    MoTechTickInput bad = {.kind = 0};
+    MoTechTickEntry bad = {.kind = 0};
     CHECK_EQ(motech_engine_run_tick(again.engine, &bad, 1), MOTECH_ERR_INVALID);
-    bad = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_CVAR, .text = "g_speed"};
+    bad = (MoTechTickEntry){.kind = MOTECH_TICK_ENTRY_CVAR, .text = "g_speed"};
     CHECK_EQ(motech_engine_run_tick(again.engine, &bad, 1), MOTECH_ERR_INVALID);
     memset(bad.text, 'x', sizeof(bad.text));
-    bad.kind = MOTECH_TICK_INPUT_COMMAND;
+    bad.kind = MOTECH_TICK_ENTRY_COMMAND;
     CHECK_EQ(motech_engine_run_tick(again.engine, &bad, 1), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_engine_run_tick(again.engine, nullptr, 1), MOTECH_ERR_INVALID);
     CHECK_EQ(hash_of(again.engine), hash_of(live.engine));
@@ -346,10 +346,10 @@ static void test_queue(void) {
         r.feed.events[i] = key(1000 + i, 1);
     }
     r.feed.next = 0;
-    CHECK_EQ(motech_engine_pump_input(r.engine), (int)MOTECH_TICK_INPUTS_MAX - 1);
+    CHECK_EQ(motech_engine_pump_input(r.engine), (int)MOTECH_TICK_ENTRIES_MAX - 1);
     CHECK_EQ(motech_console_exec(motech_engine_console(r.engine), "jump"), MOTECH_ERR_FULL);
     CHECK_EQ(motech_engine_advance(r.engine, STEP), 1);
-    CHECK_EQ(motech_engine_pump_input(r.engine), 500 - ((int)MOTECH_TICK_INPUTS_MAX - 1));
+    CHECK_EQ(motech_engine_pump_input(r.engine), 500 - ((int)MOTECH_TICK_ENTRIES_MAX - 1));
     motech_engine_destroy(r.engine);
 }
 
@@ -427,7 +427,7 @@ static void test_state(void) {
     rig_open(&pinned, 1, MOTECH_OK);
     motech_engine_destroy(second.engine);
     rig_open(&second, 777, MOTECH_OK);
-    const MoTechTickInput pin = {.kind = MOTECH_TICK_INPUT_CVAR, .text = "g_rngSeed 777"};
+    const MoTechTickEntry pin = {.kind = MOTECH_TICK_ENTRY_CVAR, .text = "g_rngSeed 777"};
     CHECK_EQ(motech_engine_run_tick(pinned.engine, &pin, 1), MOTECH_OK);
     CHECK_EQ(motech_engine_run_tick(second.engine, nullptr, 0), MOTECH_OK);
     CHECK_EQ(hash_of(pinned.engine), hash_of(second.engine));
@@ -500,12 +500,12 @@ static void test_hostile_events(void) {
     CHECK_EQ(tape.inputs[1].event.dx, 3e38f);
 
     const uint64_t before = hash_of(r.engine);
-    MoTechTickInput bad = {.kind = MOTECH_TICK_INPUT_EVENT, .event = key(3, -INFINITY)};
+    MoTechTickEntry bad = {.kind = MOTECH_TICK_ENTRY_EVENT, .event = key(3, -INFINITY)};
     CHECK_EQ(motech_engine_run_tick(r.engine, &bad, 1), MOTECH_ERR_INVALID);
     bad.event = motion;
     bad.event.dy = NAN;
     CHECK_EQ(motech_engine_run_tick(r.engine, &bad, 1), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_engine_run_tick(r.engine, &bad, MOTECH_TICK_INPUTS_MAX + 1),
+    CHECK_EQ(motech_engine_run_tick(r.engine, &bad, MOTECH_TICK_ENTRIES_MAX + 1),
              MOTECH_ERR_INVALID);
     CHECK_EQ(hash_of(r.engine), before);
 
@@ -579,7 +579,7 @@ static void test_event_limits(void) {
 /* Null engines, huge counts and unknown kinds are refused before a tick runs. */
 static void test_null_and_huge(void) {
     MoTechStateSet set;
-    const MoTechTickInput none = {.kind = MOTECH_TICK_INPUT_COMMAND};
+    const MoTechTickEntry none = {.kind = MOTECH_TICK_ENTRY_COMMAND};
     CHECK_EQ(motech_engine_run_tick(nullptr, &none, 1), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_engine_state(nullptr, &set), MOTECH_ERR_INVALID);
     motech_engine_set_recorder(nullptr, tape_tick, nullptr);
@@ -590,13 +590,13 @@ static void test_null_and_huge(void) {
     rig_open(&r, 5, MOTECH_OK);
     CHECK_EQ(motech_engine_state(r.engine, nullptr), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_engine_run_tick(r.engine, &none, SIZE_MAX), MOTECH_ERR_INVALID);
-    MoTechTickInput bad = {.kind = MOTECH_TICK_INPUT_CVAR + 1};
+    MoTechTickEntry bad = {.kind = MOTECH_TICK_ENTRY_CVAR + 1};
     CHECK_EQ(motech_engine_run_tick(r.engine, &bad, 1), MOTECH_ERR_INVALID);
     bad.kind = UINT32_MAX;
     CHECK_EQ(motech_engine_run_tick(r.engine, &bad, 1), MOTECH_ERR_INVALID);
-    bad = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_CVAR, .text = " 1"};
+    bad = (MoTechTickEntry){.kind = MOTECH_TICK_ENTRY_CVAR, .text = " 1"};
     CHECK_EQ(motech_engine_run_tick(r.engine, &bad, 1), MOTECH_ERR_INVALID);
-    bad = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_CVAR, .text = "g_missing 1"};
+    bad = (MoTechTickEntry){.kind = MOTECH_TICK_ENTRY_CVAR, .text = "g_missing 1"};
     CHECK(motech_engine_run_tick(r.engine, &bad, 1) != MOTECH_OK);
     CHECK_EQ(motech_engine_tick_count(r.engine), 0u);
     CHECK_EQ(r.game.ticks, 0);

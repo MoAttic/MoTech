@@ -30,8 +30,8 @@ static bool applies_now(const MoTechEngine *e) {
 }
 
 /** Appends an input to the next tick. */
-static int push_input(MoTechEngine *e, const MoTechTickInput *input) {
-    if (e->queued == MOTECH_TICK_INPUTS_MAX) {
+static int push_input(MoTechEngine *e, const MoTechTickEntry *input) {
+    if (e->queued == MOTECH_TICK_ENTRIES_MAX) {
         return MOTECH_ERR_FULL;
     }
     e->queue[e->queued++] = *input;
@@ -43,7 +43,7 @@ int motech_tick_defer_command(void *engine, const char *text) {
     if (applies_now(e)) {
         return 1;
     }
-    MoTechTickInput input = {.kind = MOTECH_TICK_INPUT_COMMAND};
+    MoTechTickEntry input = {.kind = MOTECH_TICK_ENTRY_COMMAND};
     const size_t size = strlen(text) + 1;
     if (size > sizeof(input.text)) {
         return MOTECH_ERR_FULL;
@@ -57,7 +57,7 @@ int motech_tick_defer_cvar(void *engine, const char *name, const char *value) {
     if (applies_now(e)) {
         return 1;
     }
-    MoTechTickInput input = {.kind = MOTECH_TICK_INPUT_CVAR};
+    MoTechTickEntry input = {.kind = MOTECH_TICK_ENTRY_CVAR};
     const int length = snprintf(input.text, sizeof(input.text), "%s %s", name, value);
     if (length < 0 || (size_t)length >= sizeof(input.text)) {
         return MOTECH_ERR_FULL;
@@ -80,8 +80,8 @@ static bool merge_motion(MoTechEngine *e, const MoTechInputEvent *event) {
     if (event->type != MOTECH_INPUT_MOTION || e->queued == 0) {
         return false;
     }
-    MoTechTickInput *last = &e->queue[e->queued - 1];
-    if (last->kind != MOTECH_TICK_INPUT_EVENT || !same_source(&last->event, event)) {
+    MoTechTickEntry *last = &e->queue[e->queued - 1];
+    if (last->kind != MOTECH_TICK_ENTRY_EVENT || !same_source(&last->event, event)) {
         return false;
     }
     const float dx = last->event.dx + event->dx;
@@ -97,8 +97,8 @@ static bool merge_motion(MoTechEngine *e, const MoTechInputEvent *event) {
 /** While paused only the last value of a key or an axis counts. */
 static bool replace_waiting(MoTechEngine *e, const MoTechInputEvent *event) {
     for (uint32_t i = 0; i < e->queued; i++) {
-        MoTechTickInput *input = &e->queue[i];
-        if (input->kind == MOTECH_TICK_INPUT_EVENT && same_source(&input->event, event)) {
+        MoTechTickEntry *input = &e->queue[i];
+        if (input->kind == MOTECH_TICK_ENTRY_EVENT && same_source(&input->event, event)) {
             input->event = *event;
             return true;
         }
@@ -117,28 +117,28 @@ bool motech_tick_queue_event(MoTechEngine *e, const MoTechInputEvent *event) {
     if (absorbed) {
         return true;
     }
-    const MoTechTickInput input = {.kind = MOTECH_TICK_INPUT_EVENT, .event = *event};
+    const MoTechTickEntry input = {.kind = MOTECH_TICK_ENTRY_EVENT, .event = *event};
     return merge_motion(e, event) || push_input(e, &input) == MOTECH_OK;
 }
 
 /** True when an input has a known kind and a text that ends and fits its kind. */
-static bool input_ok(const MoTechTickInput *input) {
+static bool input_ok(const MoTechTickEntry *input) {
     if (memchr(input->text, 0, sizeof(input->text)) == nullptr) {
         return false;
     }
-    if (input->kind == MOTECH_TICK_INPUT_CVAR) {
+    if (input->kind == MOTECH_TICK_ENTRY_CVAR) {
         const char *space = strchr(input->text, ' ');
         return space != nullptr && space != input->text;
     }
-    if (input->kind == MOTECH_TICK_INPUT_EVENT) {
+    if (input->kind == MOTECH_TICK_ENTRY_EVENT) {
         return event_finite(&input->event);
     }
-    return input->kind == MOTECH_TICK_INPUT_COMMAND;
+    return input->kind == MOTECH_TICK_ENTRY_COMMAND;
 }
 
 /** Sets a cvar from the text of a tick input, which is its name, a space and its value. */
 static int apply_cvar(MoTechEngine *e, const char *text) {
-    char name[MOTECH_TICK_INPUT_TEXT_BYTES];
+    char name[MOTECH_TICK_ENTRY_TEXT_BYTES];
     const char *space = strchr(text, ' ');
     if (space == nullptr) {
         return MOTECH_ERR_INVALID;
@@ -150,12 +150,12 @@ static int apply_cvar(MoTechEngine *e, const char *text) {
 }
 
 /** Hands one input to the simulation. A command that fails says so on the console. */
-static int apply_input(MoTechEngine *e, const MoTechTickInput *input) {
-    if (input->kind == MOTECH_TICK_INPUT_EVENT) {
+static int apply_input(MoTechEngine *e, const MoTechTickEntry *input) {
+    if (input->kind == MOTECH_TICK_ENTRY_EVENT) {
         e->mod->on_input(e->mod->self, &input->event);
         return MOTECH_OK;
     }
-    if (input->kind == MOTECH_TICK_INPUT_CVAR) {
+    if (input->kind == MOTECH_TICK_ENTRY_CVAR) {
         return apply_cvar(e, input->text);
     }
     (void)motech_console_exec(e->console, input->text);
@@ -228,7 +228,7 @@ static int fail_tick(MoTechEngine *e, int status, const char *reason) {
 }
 
 /** The one place a tick runs: the inputs in order, then the tick of the GameMod. */
-static int run_one(MoTechEngine *e, const MoTechTickInput *inputs, size_t count) {
+static int run_one(MoTechEngine *e, const MoTechTickEntry *inputs, size_t count) {
     int rc = MOTECH_OK;
     if (e->ticks == UINT64_MAX) {
         return fail_tick(e, MOTECH_ERR_FULL, "no tick follows the last tick number");
@@ -265,10 +265,10 @@ int motech_tick_run_queued(MoTechEngine *e) {
     return rc;
 }
 
-int motech_engine_run_tick(MoTechEngine *e, const MoTechTickInput *inputs, size_t count) {
+int motech_engine_run_tick(MoTechEngine *e, const MoTechTickEntry *inputs, size_t count) {
     bool inputs_missing = count > 0 && inputs == nullptr;
     bool busy = e == nullptr || !e->booted || e->in_tick;
-    if (busy || count > MOTECH_TICK_INPUTS_MAX || inputs_missing) {
+    if (busy || count > MOTECH_TICK_ENTRIES_MAX || inputs_missing) {
         return MOTECH_ERR_INVALID;
     }
     for (size_t i = 0; i < count; i++) {

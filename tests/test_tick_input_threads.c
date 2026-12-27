@@ -1,0 +1,85 @@
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
+
+#include "check.h"
+#include "motech/tick_input.h"
+
+/* A poll thread against this thread as the simulation. The sanitizer build watches the handoff. */
+
+static constexpr int CLICKS = 400;
+static constexpr int FLOOD = 20000;
+static constexpr MoTechTickRate RATE = {30, MOTECH_NS_PER_SECOND};
+
+typedef struct Shared {
+    MoTechTickAccumulator *acc;
+    _Atomic int seen;
+    _Atomic bool done;
+} Shared;
+
+/** Records a level, again while the ring is full. */
+static void record(Shared *shared, uint32_t button, bool down) {
+    int status = motech_tick_input_record(shared->acc, button, down);
+    while (status == MOTECH_ERR_FULL) {
+        sched_yield();
+        status = motech_tick_input_record(shared->acc, button, down);
+    }
+    CHECK_EQ(status, MOTECH_OK);
+}
+
+/* Each click waits until a tick has seen it, then the flood runs without waiting. */
+static void *poll_thread(void *arg) {
+    Shared *shared = arg;
+    for (int i = 0; i < CLICKS; i++) {
+        record(shared, 0, true);
+        record(shared, 0, false);
+        while (atomic_load(&shared->seen) <= i) {
+            sched_yield();
+        }
+    }
+    for (int i = 0; i < FLOOD; i++) {
+        const uint32_t button = 1U + (uint32_t)i % 63U;
+        record(shared, button, true);
+        record(shared, button, false);
+    }
+    atomic_store(&shared->done, true);
+    return nullptr;
+}
+
+/** True when the snapshot follows from the buttons held at the commit before it. */
+static bool follows(uint64_t held, const MoTechTickInput *input) {
+    return input->active_in_window == (input->held_now | input->pressed_in_window) &&
+           (input->held_now & ~held & ~input->pressed_in_window) == 0 &&
+           (held & ~input->held_now & ~input->released_in_window) == 0;
+}
+
+int main(void) {
+    test_begin();
+    Shared shared = {.acc = motech_tick_input_create()};
+    CHECK(shared.acc != nullptr);
+    pthread_t poll;
+    CHECK_EQ(pthread_create(&poll, nullptr, poll_thread, &shared), 0);
+    uint64_t held = 0;
+    uint64_t tick = 0;
+    int clicks = 0;
+    int broken = 0;
+    bool last = false;
+    while (!last) {
+        /* read before the commit, so the last commit drains what the poll thread left */
+        last = atomic_load(&shared.done);
+        MoTechTickInput input;
+        CHECK_EQ(motech_tick_input_commit(shared.acc, RATE, &input), MOTECH_OK);
+        broken += input.tick != tick++ || !follows(held, &input);
+        held = input.held_now;
+        if ((input.pressed_in_window & 1U) != 0) {
+            atomic_store(&shared.seen, ++clicks);
+        }
+        sched_yield();
+    }
+    CHECK_EQ(pthread_join(poll, nullptr), 0);
+    CHECK_EQ(clicks, CLICKS);
+    CHECK_EQ(broken, 0);
+    CHECK_EQ(held, 0U);
+    motech_tick_input_destroy(shared.acc);
+    return test_finish();
+}

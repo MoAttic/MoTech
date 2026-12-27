@@ -51,7 +51,7 @@ struct MoTechEngine {
     void *recorder_user;
     uint32_t queued;
     uint32_t pending;
-    MoTechTickInput queue[MOTECH_TICK_INPUTS_MAX];        /* the inputs of the next tick */
+    MoTechTickEntry queue[MOTECH_TICK_ENTRIES_MAX];        /* the inputs of the next tick */
     MoTechTickEvent events[MOTECH_ENGINE_PENDING_EVENTS]; /* the new events of the last tick */
     MoTechEventSlot delivered[MOTECH_TICK_EVENT_WINDOW];
     MoTechStatePart parts[MOTECH_STATE_PARTS_MAX];

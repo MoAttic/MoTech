@@ -28,7 +28,7 @@ typedef struct Proof {
     MoTechProofResult *result;
     const Pass *pass;
     MoTechStateHash *want; /* the hash of each tick of the first pass */
-    MoTechTickInput *inputs;
+    MoTechTickEntry *inputs;
     uint8_t *middle; /* the state of the first pass in the middle of the run */
     size_t middle_bytes;
     uint8_t *state; /* the state before a rollback */
@@ -78,7 +78,7 @@ static void compare_tick(Proof *p, MoTechEngine *engine, uint64_t tick) {
 
 /** Runs one tick with its inputs. */
 static bool run_tick(Proof *p, MoTechEngine *engine, uint64_t tick) {
-    const size_t count = p->plan->inputs(p->plan->user, tick, p->inputs, MOTECH_TICK_INPUTS_MAX);
+    const size_t count = p->plan->inputs(p->plan->user, tick, p->inputs, MOTECH_TICK_ENTRIES_MAX);
     return passed(p, motech_engine_run_tick(engine, p->inputs, count), tick, "tick");
 }
 
@@ -215,7 +215,7 @@ int motech_conformance_proof(MoTechConformance *report, const MoTechConformanceP
         return MOTECH_ERR_CONTRACT;
     }
     p.want = calloc(plan->ticks, sizeof(*p.want));
-    p.inputs = calloc(MOTECH_TICK_INPUTS_MAX, sizeof(*p.inputs));
+    p.inputs = calloc(MOTECH_TICK_ENTRIES_MAX, sizeof(*p.inputs));
     MOTECH_TOY_EXPECT(report, p.want != nullptr && p.inputs != nullptr);
     p.failed = !p.want || !p.inputs;
     for (size_t i = 0; !p.failed && i < sizeof(passes) / sizeof(passes[0]); i++) {

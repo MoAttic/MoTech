@@ -18,9 +18,9 @@
 typedef struct MoTechEngine MoTechEngine;
 
 /* The bytes of the text of a tick input, with its end. */
-#define MOTECH_TICK_INPUT_TEXT_BYTES 256u
+#define MOTECH_TICK_ENTRY_TEXT_BYTES 256u
 /* The most inputs of one tick. */
-#define MOTECH_TICK_INPUTS_MAX 256u
+#define MOTECH_TICK_ENTRIES_MAX 256u
 /* The ticks for which the engine remembers which events it delivered. */
 #define MOTECH_TICK_EVENT_WINDOW 256u
 /* The most events of one tick. */
@@ -32,11 +32,11 @@ typedef struct MoTechEngine MoTechEngine;
  * changes the simulation. `CVAR` is the name of a simulation cvar, one space and its new value.
  * @invariant 0 is not a kind.
  */
-typedef enum MoTechTickInputKind : uint32_t {
-    MOTECH_TICK_INPUT_EVENT = 1,
-    MOTECH_TICK_INPUT_COMMAND,
-    MOTECH_TICK_INPUT_CVAR
-} MoTechTickInputKind;
+typedef enum MoTechTickEntryKind : uint32_t {
+    MOTECH_TICK_ENTRY_EVENT = 1,
+    MOTECH_TICK_ENTRY_COMMAND,
+    MOTECH_TICK_ENTRY_CVAR
+} MoTechTickEntryKind;
 
 /**
  * One input of a tick.
@@ -44,11 +44,11 @@ typedef enum MoTechTickInputKind : uint32_t {
  * @invariant The text ends within its bytes and is empty for an EVENT. The event is zero for every
  * other kind.
  */
-typedef struct MoTechTickInput {
-    uint32_t kind; /* MoTechTickInputKind */
+typedef struct MoTechTickEntry {
+    uint32_t kind; /* MoTechTickEntryKind */
     MoTechInputEvent event;
-    char text[MOTECH_TICK_INPUT_TEXT_BYTES];
-} MoTechTickInput;
+    char text[MOTECH_TICK_ENTRY_TEXT_BYTES];
+} MoTechTickEntry;
 
 /**
  * Something a tick tells the outside, such as a sound or a prompt.
@@ -71,7 +71,7 @@ typedef struct MoTechTickEvent {
  * @behavior Is called after the tick with its number and its inputs, so a replay can hold them.
  * @invariant The inputs are valid during the call only. motech_engine_run_tick never calls it.
  */
-typedef void (*MoTechTickRecorderFn)(void *user, uint64_t tick, const MoTechTickInput *inputs,
+typedef void (*MoTechTickRecorderFn)(void *user, uint64_t tick, const MoTechTickEntry *inputs,
                                      size_t count);
 
 /**
@@ -84,7 +84,7 @@ typedef void (*MoTechTickRecorderFn)(void *user, uint64_t tick, const MoTechTick
  * UINT64_MAX returns MOTECH_ERR_FULL and runs nothing, since no tick could follow it. Equal states
  * and inputs give equal states.
  */
-[[nodiscard]] int motech_engine_run_tick(MoTechEngine *engine, const MoTechTickInput *inputs,
+[[nodiscard]] int motech_engine_run_tick(MoTechEngine *engine, const MoTechTickEntry *inputs,
                                          size_t count);
 /**
  * Sets the recorder of the tick inputs. A null function removes it.

@@ -518,23 +518,23 @@ static void close_engine(void *user, MoTechEngine *engine) {
 }
 
 /** The scripted inputs of a tick: a key, a command and a cvar, each now and then. */
-static size_t script(void *, uint64_t tick, MoTechTickInput *out, size_t capacity) {
+static size_t script(void *, uint64_t tick, MoTechTickEntry *out, size_t capacity) {
     MoTechRng rng;
     motech_rng_seed(&rng, tick, motech_rng_key("proof.inputs"));
     size_t count = 0;
     if (motech_rng_next_u32(&rng) % KEY_ODDS == 0 && count < capacity) {
         const float value = motech_rng_next_u32(&rng) % 2 == 0 ? 0.0f : 1.0f;
-        out[count++] = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_EVENT,
+        out[count++] = (MoTechTickEntry){.kind = MOTECH_TICK_ENTRY_EVENT,
                                          .event = {.type = MOTECH_INPUT_BUTTON,
                                                    .device = MOTECH_DEVICE_KEYBOARD,
                                                    .code = PUSH_KEY,
                                                    .value = value}};
     }
     if (motech_rng_next_u32(&rng) % KICK_ODDS == 0 && count < capacity) {
-        out[count++] = (MoTechTickInput){.kind = MOTECH_TICK_INPUT_COMMAND, .text = KICK_COMMAND};
+        out[count++] = (MoTechTickEntry){.kind = MOTECH_TICK_ENTRY_COMMAND, .text = KICK_COMMAND};
     }
     if (motech_rng_next_u32(&rng) % PUSH_ODDS == 0 && count < capacity) {
-        MoTechTickInput push = {.kind = MOTECH_TICK_INPUT_CVAR};
+        MoTechTickEntry push = {.kind = MOTECH_TICK_ENTRY_CVAR};
         if (motech_text_format(push.text, sizeof(push.text), PUSH_CVAR " %u.5",
                                motech_rng_next_u32(&rng) % PUSH_VALUES) == MOTECH_OK) {
             out[count++] = push;

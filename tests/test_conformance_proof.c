@@ -102,7 +102,7 @@ static int empty_open(void *, uint32_t, MoTechEngine **) {
 static void empty_close(void *, MoTechEngine *) {
 }
 
-static size_t no_inputs(void *, uint64_t, MoTechTickInput *, size_t) {
+static size_t no_inputs(void *, uint64_t, MoTechTickEntry *, size_t) {
     return 0;
 }
 

@@ -789,7 +789,7 @@ int motech_engine_pump_input(MoTechEngine *e) {
     const MoTechInputApi *api = (const MoTechInputApi *)info->api;
     MoTechInputEvent event;
     int count = 0;
-    while (api->poll && e->queued < MOTECH_TICK_INPUTS_MAX && api->poll(api->self, &event) == 1) {
+    while (api->poll && e->queued < MOTECH_TICK_ENTRIES_MAX && api->poll(api->self, &event) == 1) {
         if (!motech_console_handle_input(e->console, &event) &&
             !motech_config_handle_input(e->config, &event)) {
             pass_event(e, &event);
