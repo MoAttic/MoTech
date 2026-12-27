@@ -1,9 +1,9 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../interp/interp.md) | [Up](../../Home.md) | [Next](../nav/nav.md)
+[Prev](../interp/interp.md) | [Up](../../Home.md) | [Next](look_mailbox.md)
 
 # look
 
-Late latched mouse look and the relative capture decision, with no device, window or renderer facts in it. Nothing here locks, so a caller with several threads MUST guard the latch.
+Camera look at the rate of the input, and the relative capture decision, with no device, window or renderer facts in it. A look is a plain value and nothing here locks, so one thread owns it and MUST share it with other threads through motech/look_mailbox.h.
 
 - Module: `look`
 - Header: `include/motech/look.h`
@@ -11,18 +11,23 @@ Late latched mouse look and the relative capture decision, with no device, windo
 
 ## Types
 
-- `MoTechLookTune`: Holds the yaw and pitch radians per count and a flag that flips the pitch sign.
-- `MoTechLookOffset`: Holds a yaw and a pitch offset.
-- `MoTechLook`: Holds the pending offset that no picture has shown and the shown offset that pictures have. It also holds the carry the last picture showed above the pose of the tick, and the alpha of the latest picture.
+- `MoTechLookTune`: Holds the radians per mouse count, the radians per second of a stick at full deflection, the two pitch limits and a flag that flips the pitch of the mouse and the stick.
+- `MoTechLook`: Holds the yaw and pitch in radians, the yaw turned since the last reset without any wrap, and the generation that each reset raises. A positive yaw turns counter clockwise seen from above and a positive pitch looks up, in the right handed +Y up world of the scene.
+- `MoTechLookAngles`: Holds a yaw and a pitch.
+- `MoTechLookBasis`: Holds the unit vectors to the right, up and forward of the view.
+- `MoTechLookRotation`: Holds a 3x3 rotation, column major, with x right, y up and z back.
 - `MoTechCaptureInput`: Holds whether a mouse exists, whether the window has focus, and whether a menu, the console, a pause or touch mode is up.
 - `MoTechCaptureDecision`: Says whether to capture the mouse in relative mode and whether to show the system cursor.
 
 ## Functions
 
-- `motech_look_add`: Scales the counts by the tune (the pitch sign flips when invert_pitch is set) and adds the angles to the pending offset.
-- `motech_look_take`: Writes the pending offset to out, moves it to the shown offset and clears pending. Returns true when the offset is not zero.
-- `motech_look_picture`: Takes the pending counts, then writes everything the mouse moved since the last tick plus the carry that falls away as alpha rises. An alpha that is not finite or above 1 counts as 1 and below 0 counts as 0.
-- `motech_look_tick`: Keeps the offset the last picture showed as the carry for the pictures after the tick and clears pending and shown.
+- `motech_look_mouse`: Scales the counts by the tune and turns the view at once. The pitch stops at its limits, so a count past a limit is dropped and the first count back moves the view.
+- `motech_look_stick`: Scales the deflections, each from -1 to 1, by the rates of the tune and by the seconds, and turns the view like the mouse does. The caller applies its dead zone first.
+- `motech_look_turn`: Adds the angles and stops the pitch at its limits. The invert flag does not apply.
+- `motech_look_reset`: Writes the angles with the pitch inside its limits, clears the turned yaw and raises the generation by one.
+- `motech_look_consume`: Writes to moved what the view turned from the snapshot of the last tick to the look of now, then makes now the snapshot of the last tick. It works at any tick rate.
+- `motech_look_basis`: Turns the camera by the yaw around the world up axis and then by the pitch around its own right axis.
+- `motech_look_rotation`: Writes the matrix that takes a direction in the camera space of from into the camera space of to. A renderer puts it in front of the view matrix of the tick.
 - `motech_look_capture_decide`: Captures relative only when a mouse exists and the window has focus and no menu, console, pause or touch mode is up. The system cursor shows when a mouse exists and the capture is off.
 
 ---
@@ -32,4 +37,6 @@ Late latched mouse look and the relative capture decision, with no device, windo
 - Module: `look`
 - Uses:
   - [status](../../include/motech/status.md)
-- Used By: none
+  - [vec3](../../include/motech/vec3.md)
+- Used By:
+  - [look_mailbox](look_mailbox.md)

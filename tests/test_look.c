@@ -1,137 +1,185 @@
 #include <float.h>
 
 #include "check.h"
-#include "matrix.h"
 #include "motech/look.h"
-#include "weird.h"
 
-constexpr int FRAMES_PER_TICK = 5;
+static constexpr double HALF_TURN = 3.14159265358979323846;
+static constexpr double LIMIT = 1.5;
+static constexpr double PER_COUNT = 0x1p-12;
 
-/* Counts for one frame, derived from the tick and frame numbers by formula. */
-static double frame_dx(int tick, int frame) {
-    return (double)((tick * 7 + frame * 3) % 11 - 5);
-}
+static const MoTechLookTune TUNE = {.yaw_per_count = PER_COUNT,
+                                    .pitch_per_count = PER_COUNT,
+                                    .yaw_per_second = 2.0,
+                                    .pitch_per_second = 1.0,
+                                    .pitch_min = -LIMIT,
+                                    .pitch_max = LIMIT};
 
-static double frame_dy(int tick, int frame) {
-    return (double)((tick * 5 + frame * 2) % 9 - 4);
-}
-
-/* One second of ticks at the rate: every count added comes out of the latch exactly once, and the
- * view never steps at a tick. */
-static void run_rate(int rate, bool invert) {
-    const double dt = 1.0 / (double)rate;
-    const MoTechLookTune tune = {dt * 0.5, dt * 0.25, invert};
-    const double sign = invert ? -1.0 : 1.0;
+/* One second of one count per picture: the view moves on every picture, and the ticks together
+ * get exactly what the pictures showed. */
+static void run_slow_turn(int picture_hz, int tick_hz) {
     MoTechLook look = {0};
-    double want_yaw = 0.0;
-    double want_pitch = 0.0;
-    double got_yaw = 0.0;
-    double got_pitch = 0.0;
-
-    for (int tick = 0; tick < rate; tick++) {
-        MoTechLookOffset last = {0};
-        for (int frame = 0; frame < FRAMES_PER_TICK; frame++) {
-            const double dx = frame_dx(tick, frame);
-            const double dy = frame_dy(tick, frame);
-            CHECK_EQ(motech_look_add(&look, &tune, dx, dy), MOTECH_OK);
-            want_yaw += dx * tune.yaw_per_count;
-            want_pitch += dy * tune.pitch_per_count * sign;
-            const double alpha = (double)frame / (double)FRAMES_PER_TICK;
-            MoTechLookOffset moved;
-            CHECK_EQ(motech_look_take(&look, &moved), dx != 0.0 || dy != 0.0);
-            got_yaw += moved.yaw;
-            got_pitch += moved.pitch;
-            CHECK_EQ(motech_look_picture(&look, alpha, &last), MOTECH_OK);
+    MoTechLook last_tick = {0};
+    double shown = 0.0;
+    double ticked = 0.0;
+    int ticks = 0;
+    for (int frame = 0; frame < picture_hz; frame++) {
+        const MoTechLook before = look;
+        CHECK_EQ(motech_look_mouse(&look, &TUNE, 1.0, 0.0), MOTECH_OK);
+        CHECK(look.turned > before.turned);
+        CHECK_EQ(look.turned - before.turned, PER_COUNT);
+        shown += look.turned - before.turned;
+        while (ticks < (frame + 1) * tick_hz / picture_hz) {
+            MoTechLookAngles moved;
+            CHECK_EQ(motech_look_consume(&look, &last_tick, &moved), MOTECH_OK);
+            ticked += moved.yaw;
+            ticks++;
         }
-        MoTechLookOffset end;
-        CHECK_EQ(motech_look_picture(&look, 1.0, &end), MOTECH_OK);
-        motech_look_tick(&look);
-        MoTechLookOffset start;
-        CHECK_EQ(motech_look_picture(&look, 0.0, &start), MOTECH_OK);
-        CHECK_NEAR(start.yaw, end.yaw, 1e-12);
-        CHECK_NEAR(start.pitch, end.pitch, 1e-12);
-        CHECK_EQ(look.pending.yaw, 0.0);
     }
-    CHECK_NEAR(got_yaw, want_yaw, 1e-9);
-    CHECK_NEAR(got_pitch, want_pitch, 1e-9);
+    CHECK_EQ(ticks, tick_hz);
+    CHECK_EQ(shown, (double)picture_hz * PER_COUNT);
+    CHECK_EQ(ticked, shown);
 }
 
-static void test_rates(void) {
-    for (size_t i = 0; i < MATRIX_RATE_COUNT; i++) {
-        run_rate(MATRIX_RATES[i], false);
-        run_rate(MATRIX_RATES[i], true);
+static void test_slow_turn(void) {
+    static const int pictures[] = {60, 144, 240};
+    static const int ticks[] = {30, 60, 120};
+    for (size_t p = 0; p < sizeof pictures / sizeof pictures[0]; p++) {
+        for (size_t t = 0; t < sizeof ticks / sizeof ticks[0]; t++) {
+            run_slow_turn(pictures[p], ticks[t]);
+        }
     }
 }
 
-static void test_weird_rates(void) {
-    bool low = false;
-    bool high = false;
-    for (size_t i = 0; i < MATRIX_RATE_COUNT; i++) {
-        low = low || (double)MATRIX_RATES[i] == WEIRD_HZ_LOW;
-        high = high || (double)MATRIX_RATES[i] == WEIRD_HZ_HIGH;
+/* The pitch is never shown past a limit, and the first count back moves it. */
+static void test_pitch_limits(void) {
+    static const double ends[] = {LIMIT, -LIMIT};
+    for (size_t i = 0; i < 2; i++) {
+        const double way = ends[i] > 0.0 ? 1.0 : -1.0;
+        MoTechLook look = {0};
+        for (int frame = 0; frame < 200; frame++) {
+            CHECK_EQ(motech_look_mouse(&look, &TUNE, 0.0, way * 100.0), MOTECH_OK);
+            CHECK(fabs(look.pitch) <= LIMIT);
+        }
+        CHECK_EQ(look.pitch, ends[i]);
+        CHECK_EQ(motech_look_mouse(&look, &TUNE, 0.0, -way), MOTECH_OK);
+        CHECK_EQ(look.pitch, ends[i] - way * PER_COUNT);
     }
-    CHECK(low);
-    CHECK(high);
 }
 
-static void test_add_and_take(void) {
-    const MoTechLookTune tune = {0.002, 0.003, false};
-    const MoTechLookTune flipped = {0.002, 0.003, true};
+static void test_stick_turn_reset(void) {
     MoTechLook look = {0};
-    MoTechLookOffset out = {1.0, 1.0};
-    CHECK(!motech_look_take(&look, &out));
-    CHECK_EQ(out.yaw, 0.0);
-    CHECK_EQ(out.pitch, 0.0);
+    CHECK_EQ(motech_look_stick(&look, &TUNE, 0.5, -1.0, 0.25), MOTECH_OK);
+    CHECK_EQ(look.yaw, 0.25);
+    CHECK_EQ(look.pitch, -0.25);
+    MoTechLookTune inverted = TUNE;
+    inverted.invert_pitch = true;
+    CHECK_EQ(motech_look_stick(&look, &inverted, 0.0, -1.0, 0.25), MOTECH_OK);
+    CHECK_EQ(look.pitch, 0.0);
+    CHECK_EQ(motech_look_mouse(&look, &inverted, 0.0, 1.0), MOTECH_OK);
+    CHECK_EQ(look.pitch, -PER_COUNT);
 
-    CHECK_EQ(motech_look_add(&look, &tune, 10.0, 4.0), MOTECH_OK);
-    CHECK_EQ(motech_look_add(&look, &flipped, 0.0, 4.0), MOTECH_OK);
-    CHECK(motech_look_take(&look, &out));
-    CHECK_NEAR(out.yaw, 10.0 * 0.002, 1e-15);
-    CHECK_NEAR(out.pitch, 4.0 * 0.003 - 4.0 * 0.003, 1e-15);
-    CHECK(!motech_look_take(&look, &out));
+    /* The yaw wraps and the turned yaw does not. */
+    CHECK_EQ(motech_look_turn(&look, &TUNE, (MoTechLookAngles){3.0 * HALF_TURN, 9.0}), MOTECH_OK);
+    CHECK(fabs(look.yaw) <= HALF_TURN);
+    CHECK_NEAR(look.turned, 0.25 + 3.0 * HALF_TURN, 1e-12);
+    CHECK_EQ(look.pitch, LIMIT);
 
-    /* Bad input is refused and changes nothing. */
-    MoTechLook before = look;
-    CHECK_EQ(motech_look_add(nullptr, &tune, 1.0, 1.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_look_add(&look, nullptr, 1.0, 1.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_look_add(&look, &tune, (double)NAN, 1.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_look_add(&look, &tune, 1.0, (double)INFINITY), MOTECH_ERR_INVALID);
-    const MoTechLookTune bad = {(double)NAN, 1.0, false};
-    CHECK_EQ(motech_look_add(&look, &bad, 1.0, 1.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(look.pending.yaw, before.pending.yaw);
-    CHECK_EQ(look.shown.yaw, before.shown.yaw);
-    CHECK(!motech_look_take(nullptr, &out));
-    CHECK(!motech_look_take(&look, nullptr));
-    CHECK_EQ(motech_look_picture(nullptr, 0.5, &out), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_look_picture(&look, 0.5, nullptr), MOTECH_ERR_INVALID);
-    motech_look_tick(nullptr);
+    MoTechLook last_tick = look;
+    CHECK_EQ(motech_look_reset(&look, &TUNE, (MoTechLookAngles){0.5, -9.0}), MOTECH_OK);
+    CHECK_EQ(look.yaw, 0.5);
+    CHECK_EQ(look.pitch, -LIMIT);
+    CHECK_EQ(look.turned, 0.0);
+    CHECK_EQ(look.generation, 1U);
+    MoTechLookAngles moved = {1.0, 1.0};
+    CHECK_EQ(motech_look_consume(&look, &last_tick, &moved), MOTECH_OK);
+    CHECK_EQ(moved.yaw, 0.0);
+    CHECK_EQ(moved.pitch, 0.0);
+    CHECK_EQ(last_tick.generation, 1U);
 }
 
-static void test_picture_alpha(void) {
-    const MoTechLookTune tune = {1.0, 1.0, false};
-    MoTechLook look = {0};
-    MoTechLookOffset out;
-    CHECK_EQ(motech_look_add(&look, &tune, 8.0, -2.0), MOTECH_OK);
-    CHECK_EQ(motech_look_picture(&look, 0.25, &out), MOTECH_OK);
-    CHECK_EQ(out.yaw, 8.0);
-    CHECK_EQ(out.pitch, -2.0);
-    motech_look_tick(&look);
-    CHECK_EQ(look.carry.yaw, out.yaw);
-    CHECK_EQ(look.carry.pitch, out.pitch);
-    CHECK_EQ(look.shown.yaw, 0.0);
+static bool same(MoTechVec3 a, MoTechVec3 b) {
+    const MoTechVec3 d = motech_vec3_sub(a, b);
+    return motech_vec3_dot(d, d) < 1e-12f;
+}
 
-    /* The carry falls away linearly as alpha rises and a bad alpha clamps. */
-    for (int i = 0; i <= 10; i++) {
-        const double a = (double)i / 10.0;
-        CHECK_EQ(motech_look_picture(&look, a, &out), MOTECH_OK);
-        CHECK_NEAR(out.yaw, look.carry.yaw * (1.0 - a), 1e-12);
+/* At every view the axes are a right handed orthonormal set, the right axis is level, and the
+ * height of the forward axis depends on the pitch alone. */
+static void test_basis(void) {
+    for (int y = -8; y <= 8; y++) {
+        for (int p = -3; p <= 3; p++) {
+            const MoTechLook look = {.yaw = y * HALF_TURN / 8.0, .pitch = p * 0.5};
+            MoTechLookBasis b;
+            CHECK_EQ(motech_look_basis(&look, &b), MOTECH_OK);
+            CHECK_NEAR(motech_vec3_dot(b.right, b.right), 1.0, 1e-6);
+            CHECK_NEAR(motech_vec3_dot(b.up, b.up), 1.0, 1e-6);
+            CHECK_NEAR(motech_vec3_dot(b.forward, b.forward), 1.0, 1e-6);
+            CHECK(same(motech_vec3_cross(b.right, b.up), motech_vec3_scale(b.forward, -1.0f)));
+            CHECK_EQ(b.right.y, 0.0f);
+            CHECK_NEAR(b.forward.y, sin(look.pitch), 1e-6);
+            CHECK(b.up.y > 0.0f);
+        }
     }
-    CHECK_EQ(motech_look_picture(&look, 7.0, &out), MOTECH_OK);
-    CHECK_EQ(out.yaw, 0.0);
-    CHECK_EQ(motech_look_picture(&look, (double)NAN, &out), MOTECH_OK);
-    CHECK_EQ(out.yaw, 0.0);
-    CHECK_EQ(motech_look_picture(&look, -3.0, &out), MOTECH_OK);
-    CHECK_EQ(out.yaw, look.carry.yaw);
+    const MoTechLook left = {.yaw = HALF_TURN / 2.0};
+    MoTechLookBasis b;
+    CHECK_EQ(motech_look_basis(&left, &b), MOTECH_OK);
+    CHECK(same(b.forward, motech_vec3(-1.0f, 0.0f, 0.0f)));
+}
+
+/* A world direction seen by the tick camera and turned by the rotation is what the camera of now
+ * sees. */
+static void test_rotation(void) {
+    const MoTechLook from = {.yaw = 0.7, .pitch = -0.4};
+    const MoTechLook to = {.yaw = -2.1, .pitch = 1.1};
+    MoTechLookBasis a;
+    MoTechLookBasis b;
+    MoTechLookRotation d;
+    CHECK_EQ(motech_look_basis(&from, &a), MOTECH_OK);
+    CHECK_EQ(motech_look_basis(&to, &b), MOTECH_OK);
+    CHECK_EQ(motech_look_rotation(&from, &to, &d), MOTECH_OK);
+    const MoTechVec3 world = motech_vec3(0.3f, -0.5f, 0.8f);
+    const float old[] = {motech_vec3_dot(world, a.right), motech_vec3_dot(world, a.up),
+                         -motech_vec3_dot(world, a.forward)};
+    const float want[] = {motech_vec3_dot(world, b.right), motech_vec3_dot(world, b.up),
+                          -motech_vec3_dot(world, b.forward)};
+    for (int row = 0; row < 3; row++) {
+        const float got = d.m[row] * old[0] + d.m[3 + row] * old[1] + d.m[6 + row] * old[2];
+        CHECK_NEAR(got, want[row], 1e-6);
+    }
+    CHECK_EQ(motech_look_rotation(&from, &from, &d), MOTECH_OK);
+    for (int cell = 0; cell < 9; cell++) {
+        CHECK_NEAR(d.m[cell], cell % 4 == 0 ? 1.0 : 0.0, 1e-6);
+    }
+}
+
+static void test_refusals(void) {
+    MoTechLook look = {0};
+    MoTechLook other = {0};
+    MoTechLookAngles moved;
+    MoTechLookBasis basis;
+    MoTechLookRotation rotation;
+    MoTechLookTune bad = TUNE;
+    bad.pitch_min = 2.0;
+    CHECK_EQ(motech_look_mouse(&look, &bad, 1.0, 1.0), MOTECH_ERR_INVALID);
+    bad = TUNE;
+    bad.yaw_per_second = (double)NAN;
+    CHECK_EQ(motech_look_mouse(&look, &bad, 1.0, 1.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_reset(&look, &bad, (MoTechLookAngles){0}), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_mouse(nullptr, &TUNE, 1.0, 1.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_mouse(&look, nullptr, 1.0, 1.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_mouse(&look, &TUNE, (double)INFINITY, 0.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_mouse(&look, &TUNE, 0.0, (double)NAN), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_stick(&look, &TUNE, 1.5, 0.0, 0.1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_stick(&look, &TUNE, 0.0, 0.0, -0.1), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_reset(&look, &TUNE, (MoTechLookAngles){(double)NAN, 0.0}),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(look.yaw, 0.0);
+    CHECK_EQ(look.pitch, 0.0);
+    CHECK_EQ(look.generation, 0U);
+    CHECK_EQ(motech_look_consume(&look, nullptr, &moved), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_basis(nullptr, &basis), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_look_rotation(&look, nullptr, &rotation), MOTECH_ERR_INVALID);
+    other.yaw = (double)INFINITY;
+    CHECK_EQ(motech_look_rotation(&other, &look, &rotation), MOTECH_ERR_INVALID);
 }
 
 static void test_capture(void) {
@@ -157,133 +205,14 @@ static void test_capture(void) {
     CHECK(!none.show_system_cursor);
 }
 
-/* Counts as large as the weird surface are kept exactly. */
-static void test_large_counts(void) {
-    const MoTechLookTune tune = {1.0, 1.0, false};
-    MoTechLook look = {0};
-    MoTechLookOffset out;
-    for (unsigned i = 0; i < WEIRD_SURFACES; i++) {
-        float w = 0.0f;
-        float h = 0.0f;
-        weird_surface(i, &w, &h);
-        CHECK_EQ(motech_look_add(&look, &tune, wd(w), wd(h)), MOTECH_OK);
-        CHECK(motech_look_take(&look, &out));
-        CHECK_EQ(out.yaw, wd(w));
-        CHECK_EQ(out.pitch, wd(h));
-    }
-}
-
-/* MinGW-w64 warns on a double given to isfinite, so the range is tested in its place. */
-static bool finite_value(double v) {
-    return fabs(v) <= DBL_MAX;
-}
-
-static bool latch_finite(const MoTechLook *look) {
-    return finite_value(look->pending.yaw) && finite_value(look->pending.pitch) &&
-           finite_value(look->shown.yaw) && finite_value(look->shown.pitch) &&
-           finite_value(look->carry.yaw) && finite_value(look->carry.pitch);
-}
-
-/* No run of finite counts takes the latch to infinity, at the slow and at the fast rate. */
-static void test_overflow(void) {
-    const MoTechLookTune tune = {1.0, 1.0, false};
-    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
-    for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
-        MoTechLook look = {0};
-        MoTechLookOffset out;
-        CHECK_EQ(motech_look_add(&look, &tune, DBL_MAX, 0.0), MOTECH_OK);
-        CHECK_EQ(motech_look_add(&look, &tune, DBL_MAX, 0.0), MOTECH_ERR_INVALID);
-        CHECK_EQ(look.pending.yaw, DBL_MAX);
-        CHECK_EQ(motech_look_picture(&look, 1.0 / rates[r], &out), MOTECH_OK);
-        CHECK_EQ(motech_look_add(&look, &tune, DBL_MAX, 0.0), MOTECH_ERR_INVALID);
-        motech_look_tick(&look);
-        CHECK_EQ(motech_look_add(&look, &tune, DBL_MAX, 0.0), MOTECH_ERR_INVALID);
-        CHECK_EQ(motech_look_add(&look, &tune, 0.0, -DBL_MAX), MOTECH_OK);
-        CHECK_EQ(motech_look_add(&look, &tune, 0.0, -DBL_MAX), MOTECH_ERR_INVALID);
-        CHECK_EQ(motech_look_picture(&look, (double)INFINITY, &out), MOTECH_OK);
-        CHECK(finite_value(out.yaw) && finite_value(out.pitch));
-        motech_look_tick(&look);
-        CHECK(latch_finite(&look));
-    }
-    MoTechLook look = {0};
-    const MoTechLookTune huge = {DBL_MAX, (double)INFINITY, false};
-    CHECK_EQ(motech_look_add(&look, &huge, 1.0, 1.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_look_add(&look, &tune, -(double)INFINITY, 0.0), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_look_add(&look, &tune, 0.0, (double)NAN), MOTECH_ERR_INVALID);
-    CHECK_EQ(look.pending.yaw, 0.0);
-    CHECK_EQ(look.pending.pitch, 0.0);
-}
-
-/* A picture rate below the tick rate runs several ticks between two pictures. The carry of the
- * older picture is already in the pose of those ticks and must not come back. */
-static void test_ticks_without_picture(void) {
-    const int ticks_per_slow_picture = (int)(WEIRD_HZ_HIGH / WEIRD_HZ_LOW);
-    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
-    for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
-        const double dt = 1.0 / rates[r];
-        const MoTechLookTune tune = {dt, dt, false};
-        MoTechLook look = {0};
-        MoTechLookOffset out;
-        CHECK_EQ(motech_look_add(&look, &tune, 1.0, -1.0), MOTECH_OK);
-        CHECK_EQ(motech_look_picture(&look, 0.5, &out), MOTECH_OK);
-        for (int tick = 0; tick < ticks_per_slow_picture; tick++) {
-            CHECK_EQ(motech_look_add(&look, &tune, 1.0, -1.0), MOTECH_OK);
-            motech_look_tick(&look);
-        }
-        CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
-        CHECK_EQ(out.yaw, 0.0);
-        CHECK_EQ(out.pitch, 0.0);
-
-        /* what a caller took and showed since the last tick is still carried */
-        motech_look_tick(&look);
-        CHECK_EQ(motech_look_add(&look, &tune, 1.0, -1.0), MOTECH_OK);
-        CHECK(motech_look_take(&look, &out));
-        motech_look_tick(&look);
-        CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
-        CHECK_EQ(out.yaw, dt);
-        CHECK_EQ(out.pitch, -dt);
-    }
-}
-
-/* Three angles whose sizes add up to a finite double in one order and to infinity in another. */
-static void test_rounding_overflow(void) {
-    constexpr double CARRIED = 0x1p1023;
-    constexpr double SHOWN = 0x1p1022 + 0x1p970;
-    constexpr double PENDING = 0x1p1022 - 0x1p971;
-    const MoTechLookTune tune = {1.0, 1.0, false};
-    static const double rates[] = {WEIRD_HZ_LOW, WEIRD_HZ_HIGH};
-    static const double signs[] = {1.0, -1.0};
-    for (size_t r = 0; r < sizeof rates / sizeof rates[0]; r++) {
-        for (size_t s = 0; s < sizeof signs / sizeof signs[0]; s++) {
-            const double sign = signs[s];
-            MoTechLook look = {0};
-            MoTechLookOffset out;
-            CHECK_EQ(motech_look_add(&look, &tune, sign * CARRIED, 0.0), MOTECH_OK);
-            CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
-            motech_look_tick(&look);
-            CHECK_EQ(motech_look_add(&look, &tune, sign * SHOWN, 0.0), MOTECH_OK);
-            CHECK(motech_look_take(&look, &out));
-            CHECK_EQ(motech_look_add(&look, &tune, sign * PENDING, 0.0), MOTECH_OK);
-            CHECK_EQ(motech_look_picture(&look, 0.0, &out), MOTECH_OK);
-            CHECK_EQ(out.yaw, sign * DBL_MAX);
-            CHECK_EQ(motech_look_picture(&look, 1.0 / rates[r], &out), MOTECH_OK);
-            CHECK(finite_value(out.yaw));
-            motech_look_tick(&look);
-            CHECK(latch_finite(&look));
-        }
-    }
-}
-
 int main(void) {
     test_begin();
-    test_large_counts();
-    test_overflow();
-    test_rounding_overflow();
-    test_ticks_without_picture();
-    test_rates();
-    test_weird_rates();
-    test_add_and_take();
-    test_picture_alpha();
+    test_slow_turn();
+    test_pitch_limits();
+    test_stick_turn_reset();
+    test_basis();
+    test_rotation();
+    test_refusals();
     test_capture();
     return test_finish();
 }

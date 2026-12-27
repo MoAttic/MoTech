@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../look/look.md) | [Up](../../Home.md) | [Next](nav_path.md)
+[Prev](../mouse_to_stick/mouse_to_stick.md) | [Up](../../Home.md) | [Next](nav_path.md)
 
 # nav
 

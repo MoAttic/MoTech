@@ -48,7 +48,7 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 - GPU: `motech_gpu` holds the device contract with a software and an OpenGL backend. It includes no GL header and links no GL library.
 - Navigation: `motech_nav` finds paths.
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
-- Screen and input leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_seat`, `motech_prompt`.
+- Screen and input leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_mouse_to_stick`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_seat`, `motech_prompt`.
 - Conformance: `motech_conformance`. Umbrella target: `motech`.
 
 ## Boot Contract
@@ -65,7 +65,7 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 - Frame timing: `motech_engine_set_frame_ring` records each frame in a ring of the caller. A frame longer than its threshold reaches the spike hook.
 - Order inside a tick: the tick inputs in the order they arrived, game logic and animation, one physics step, reading the bodies back, then the save for rollback. A push of this tick then moves the body in this tick.
 - The picture blends the last two ticks with `motech_interp_pose`, so its rate has no limit and never changes a match. The world is drawn one tick late, and the own view angle is not. A body that appears or teleports is not blended.
-- No restarts: settings, graphics, audio, bindings, and content pack changes MUST apply live, with no process restart.
+- No restarts: settings, graphics, audio, bindings, and content pack changes MUST apply live.
 
 ## Packs and Content Sandboxing
 

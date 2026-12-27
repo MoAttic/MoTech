@@ -2,6 +2,13 @@
 
 #include <float.h>
 #include <math.h>
+#include <stddef.h>
+
+/** One full turn in radians. */
+static constexpr double FULL_TURN = 6.283185307179586476925286766559;
+
+/** Cells of one column of a rotation. */
+static constexpr size_t SIDE = 3;
 
 /**
  * True for a double that is neither infinite nor a NaN.
@@ -11,92 +18,129 @@ static bool finite_double(double value) {
     return fabs(value) <= DBL_MAX;
 }
 
-/**
- * Holds an alpha inside 0 to 1.
- * @behavior Returns 1 for an alpha that is not finite or above 1 and 0 for one below 0.
- * @invariant Pure: the result is always inside 0 to 1.
- */
-static double clamp_alpha(double alpha) {
-    if (!finite_double(alpha) || alpha > 1.0) {
-        return 1.0;
-    }
-    return alpha < 0.0 ? 0.0 : alpha;
+/** True when every value of the tune is finite and the pitch limits are in order. */
+static bool tune_valid(const MoTechLookTune *tune) {
+    bool counts = finite_double(tune->yaw_per_count) && finite_double(tune->pitch_per_count);
+    bool rates = finite_double(tune->yaw_per_second) && finite_double(tune->pitch_per_second);
+    bool limits = finite_double(tune->pitch_min) && finite_double(tune->pitch_max);
+    bool scales = counts && rates;
+    return scales && limits && tune->pitch_min <= tune->pitch_max;
 }
 
-/**
- * Holds a sum of angles inside the range of a double.
- * @behavior Returns the largest double of the same sign for an infinite sum.
- * @invariant Pure: sum_fits adds in one order, and another order can round past that range.
- */
-static double held(double angle) {
-    return fmax(-DBL_MAX, fmin(angle, DBL_MAX));
+/** Holds a pitch inside the limits of the tune. */
+static double limited(const MoTechLookTune *tune, double pitch) {
+    return fmax(tune->pitch_min, fmin(pitch, tune->pitch_max));
 }
 
-/**
- * True when the sizes of three angles of the latch add up to a finite double.
- * @behavior Adds their sizes, so the signs of the later sums do not matter.
- * @invariant Pure: a NaN or an infinite angle gives false.
- */
-static bool sum_fits(double carry, double shown, double pending) {
-    return finite_double(fabs(carry) + fabs(shown) + fabs(pending));
+/** The sign of the pitch of the mouse and the stick. */
+static double pitch_sign(const MoTechLookTune *tune) {
+    return tune->invert_pitch ? -1.0 : 1.0;
 }
 
-int motech_look_add(MoTechLook *look, const MoTechLookTune *tune, double dx, double dy) {
-    if (!look || !tune) {
+int motech_look_turn(MoTechLook *look, const MoTechLookTune *tune, MoTechLookAngles angles) {
+    if (!look || !tune || !tune_valid(tune)) {
         return MOTECH_ERR_INVALID;
     }
-    bool tuned = finite_double(tune->yaw_per_count) && finite_double(tune->pitch_per_count);
-    bool moved = finite_double(dx) && finite_double(dy);
-    if (!tuned || !moved) {
+    const double turned = look->turned + angles.yaw;
+    const double pitch = look->pitch + angles.pitch;
+    if (!finite_double(turned) || !finite_double(pitch)) {
         return MOTECH_ERR_INVALID;
     }
-    const double yaw = dx * tune->yaw_per_count;
-    const double pitch = dy * tune->pitch_per_count * (tune->invert_pitch ? -1.0 : 1.0);
-    const MoTechLookOffset next = {look->pending.yaw + yaw, look->pending.pitch + pitch};
-    if (!sum_fits(look->carry.yaw, look->shown.yaw, next.yaw) ||
-        !sum_fits(look->carry.pitch, look->shown.pitch, next.pitch)) {
-        return MOTECH_ERR_INVALID;
-    }
-    look->pending = next;
+    look->yaw = remainder(look->yaw + remainder(angles.yaw, FULL_TURN), FULL_TURN);
+    look->turned = turned;
+    look->pitch = limited(tune, pitch);
     return MOTECH_OK;
 }
 
-bool motech_look_take(MoTechLook *look, MoTechLookOffset *out) {
-    if (!look || !out) {
-        if (out) {
-            *out = (MoTechLookOffset){0};
+int motech_look_mouse(MoTechLook *look, const MoTechLookTune *tune, double dx, double dy) {
+    if (!tune) {
+        return MOTECH_ERR_INVALID;
+    }
+    const MoTechLookAngles angles = {dx * tune->yaw_per_count,
+                                     dy * tune->pitch_per_count * pitch_sign(tune)};
+    return motech_look_turn(look, tune, angles);
+}
+
+/** True for a stick deflection from -1 to 1. */
+static bool deflection(double value) {
+    return fabs(value) <= 1.0;
+}
+
+int motech_look_stick(MoTechLook *look, const MoTechLookTune *tune, double x, double y,
+                      double seconds) {
+    bool held = deflection(x) && deflection(y);
+    bool timed = finite_double(seconds) && seconds >= 0.0;
+    if (!tune || !held || !timed) {
+        return MOTECH_ERR_INVALID;
+    }
+    const MoTechLookAngles angles = {x * tune->yaw_per_second * seconds,
+                                     y * tune->pitch_per_second * seconds * pitch_sign(tune)};
+    return motech_look_turn(look, tune, angles);
+}
+
+int motech_look_reset(MoTechLook *look, const MoTechLookTune *tune, MoTechLookAngles angles) {
+    bool finite = finite_double(angles.yaw) && finite_double(angles.pitch);
+    if (!look || !tune || !finite) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!tune_valid(tune)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *look = (MoTechLook){.yaw = remainder(angles.yaw, FULL_TURN),
+                         .pitch = limited(tune, angles.pitch),
+                         .generation = look->generation + 1U};
+    return MOTECH_OK;
+}
+
+int motech_look_consume(const MoTechLook *now, MoTechLook *last_tick, MoTechLookAngles *moved) {
+    if (!now || !last_tick || !moved) {
+        return MOTECH_ERR_INVALID;
+    }
+    *moved = (MoTechLookAngles){0};
+    if (now->generation == last_tick->generation) {
+        *moved = (MoTechLookAngles){now->turned - last_tick->turned, now->pitch - last_tick->pitch};
+    }
+    *last_tick = *now;
+    return MOTECH_OK;
+}
+
+/** True when both view angles are finite. */
+static bool view_finite(const MoTechLook *look) {
+    return finite_double(look->yaw) && finite_double(look->pitch);
+}
+
+int motech_look_basis(const MoTechLook *look, MoTechLookBasis *out) {
+    if (!look || !out || !view_finite(look)) {
+        return MOTECH_ERR_INVALID;
+    }
+    const float sy = (float)sin(look->yaw);
+    const float cy = (float)cos(look->yaw);
+    const float sp = (float)sin(look->pitch);
+    const float cp = (float)cos(look->pitch);
+    out->right = motech_vec3(cy, 0.0f, -sy);
+    out->up = motech_vec3(sy * sp, cp, cy * sp);
+    out->forward = motech_vec3(-sy * cp, sp, -cy * cp);
+    return MOTECH_OK;
+}
+
+int motech_look_rotation(const MoTechLook *from, const MoTechLook *to, MoTechLookRotation *out) {
+    MoTechLookBasis a;
+    MoTechLookBasis b;
+    if (!out || motech_look_basis(from, &a) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (motech_look_basis(to, &b) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    /* the columns of a camera to world matrix are right, up and back */
+    const MoTechVec3 was[] = {a.right, a.up, motech_vec3_scale(a.forward, -1.0f)};
+    const MoTechVec3 now[] = {b.right, b.up, motech_vec3_scale(b.forward, -1.0f)};
+    for (size_t col = 0; col < SIDE; col++) {
+        for (size_t row = 0; row < SIDE; row++) {
+            out->m[col * SIDE + row] = motech_vec3_dot(now[row], was[col]);
         }
-        return false;
     }
-    *out = look->pending;
-    look->shown.yaw = held(look->shown.yaw + look->pending.yaw);
-    look->shown.pitch = held(look->shown.pitch + look->pending.pitch);
-    look->pending = (MoTechLookOffset){0};
-    return out->yaw != 0.0 || out->pitch != 0.0;
-}
-
-int motech_look_picture(MoTechLook *look, double alpha, MoTechLookOffset *out) {
-    if (!look || !out) {
-        return MOTECH_ERR_INVALID;
-    }
-    alpha = clamp_alpha(alpha);
-    MoTechLookOffset moved;
-    (void)motech_look_take(look, &moved);
-    look->last_alpha = alpha;
-    *out = (MoTechLookOffset){held(look->shown.yaw + look->carry.yaw * (1.0 - alpha)),
-                              held(look->shown.pitch + look->carry.pitch * (1.0 - alpha))};
     return MOTECH_OK;
-}
-
-void motech_look_tick(MoTechLook *look) {
-    if (!look) {
-        return;
-    }
-    const double keep = 1.0 - look->last_alpha;
-    const MoTechLookOffset last = {held(look->shown.yaw + look->carry.yaw * keep),
-                                   held(look->shown.pitch + look->carry.pitch * keep)};
-    /* at alpha 1 nothing is left of this carry, so a second tick without a picture drops it */
-    *look = (MoTechLook){.carry = last, .last_alpha = 1.0};
 }
 
 MoTechCaptureDecision motech_look_capture_decide(const MoTechCaptureInput *in) {

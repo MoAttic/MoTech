@@ -46,6 +46,7 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
   - [tick](../../src/core/tick.md)
   - [decal](../../src/decal/decal.md)
   - [interp](../../src/interp/interp.md)
+  - [look](../../src/look/look.md)
   - [nav](../../src/nav/nav.md)
   - [gib](../../src/physics/gib.md)
   - [physics](../../src/physics/physics.md)

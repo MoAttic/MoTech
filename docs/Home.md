@@ -21,6 +21,7 @@
 - [input](Index/SrcInput.md)
 - [interp](Index/SrcInterp.md)
 - [look](Index/SrcLook.md)
+- [mouse_to_stick](Index/SrcMouseToStick.md)
 - [nav](Index/SrcNav.md)
 - [net](Index/SrcNet.md)
 - [pack](Index/SrcPack.md)
