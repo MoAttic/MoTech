@@ -1439,6 +1439,46 @@ static void test_crowd(uint64_t rate) {
     g_api->world_destroy(world);
 }
 
+/* The grounded preset runs in the solver: a driven person falls onto the floor and stays whole, at
+ * rates far apart. */
+static void test_grounded_profile(uint64_t rate) {
+    const MoTechRagdollProfile profile = motech_ragdoll_profile_grounded();
+    MoTechPhysicsWorld *world = open_world_at(1, rate);
+    add_level(world);
+    static MoTechRagdollJoint joints[BONES];
+    make_person(joints, motech_vec3(2, 0.2f, 2), motech_vec3(0, 0, 0));
+    CHECK(motech_ragdoll_profile_apply(&profile, joints, BONES) == MOTECH_OK);
+    MoTechRagdollDesc desc = {joints, BONES};
+    MoTechRagdollId doll = 0;
+    CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+    MoTechQuat targets[BONES];
+    float strengths[BONES];
+    for (size_t i = 0; i < BONES; i++) {
+        targets[i] = (MoTechQuat){0, 0, 0, 1};
+        strengths[i] = 1.0f;
+    }
+    MoTechRagdollDrive drive = {.targets = targets,
+                                .strengths = strengths,
+                                .joint_count = BONES,
+                                .hertz = profile.drive_hertz,
+                                .damping_ratio = profile.drive_damping_ratio,
+                                .max_torque = profile.drive_max_torque};
+    CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
+    uint32_t ticks = 0;
+    CHECK(motech_physics_seconds_to_ticks((MoTechTickRate){rate, MOTECH_NS_PER_SECOND},
+                                          profile.death_seconds, &ticks) == MOTECH_OK);
+    for (uint32_t tick = 0; tick < 3 * ticks; tick++) {
+        CHECK(g_api->step(world) == MOTECH_OK);
+    }
+    MoTechPose pose[BONES];
+    CHECK(g_api->ragdoll_pose(world, doll, pose, BONES) == MOTECH_OK);
+    for (size_t i = 0; i < BONES; i++) {
+        CHECK(pose[i].position.y > 0.0f && pose[i].position.y < 3.0f);
+    }
+    CHECK(gap_of(joints, pose) < 0.1f);
+    g_api->world_destroy(world);
+}
+
 /* The way out of an overlap is a unit vector also where the shapes share their center, and broken
  * rays and probes are refused. */
 static void test_hostile_queries(uint64_t rate) {
@@ -1697,6 +1737,8 @@ int main(void) {
     test_engine_section(37);
     test_engine_section(984);
     test_rates();
+    test_grounded_profile(60);
+    test_grounded_profile(240);
     static const uint64_t odd[] = {1, 37, 984};
     for (size_t i = 0; i < sizeof(odd) / sizeof(odd[0]); i++) {
         test_bone_range(odd[i]);

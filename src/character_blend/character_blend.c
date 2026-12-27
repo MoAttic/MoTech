@@ -67,6 +67,24 @@ int motech_character_blend_config_check(const MoTechCharacterBlendConfig *config
     return ticks && flinch && motor ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
+int motech_character_blend_profile(const MoTechRagdollProfile *profile, MoTechTickRate rate,
+                                   MoTechCharacterBlendConfig *config) {
+    uint32_t death = 0;
+    uint32_t limb = 0;
+    if (!config || motech_ragdoll_profile_validate(profile) != MOTECH_OK ||
+        motech_physics_seconds_to_ticks(rate, profile->death_seconds, &death) != MOTECH_OK ||
+        motech_physics_seconds_to_ticks(rate, profile->limb_seconds, &limb) != MOTECH_OK ||
+        limb >= death || death > MOTECH_CHARACTER_BLEND_MAX_TICKS) {
+        return MOTECH_ERR_INVALID;
+    }
+    config->death_ticks = death;
+    config->death_limb_ticks = limb;
+    config->hertz = profile->drive_hertz;
+    config->damping_ratio = profile->drive_damping_ratio;
+    config->max_torque = profile->drive_max_torque;
+    return MOTECH_OK;
+}
+
 int motech_character_rig_check(const MoTechCharacterRig *rig) {
     bool empty = !rig || !rig->parents || rig->joint_count == 0;
     if (empty || rig->joint_count > MOTECH_RAGDOLL_MAX_JOINTS || rig->parents[0] != -1) {

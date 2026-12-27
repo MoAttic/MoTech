@@ -465,8 +465,37 @@ static void test_save_restore(void) {
     CHECK_EQ(part.save(part.self, saved, size - 1, &size), MOTECH_ERR_FULL);
 }
 
+static void test_profile(void) {
+    MoTechRagdollProfile profile = motech_ragdoll_profile_grounded();
+    MoTechCharacterBlendConfig config = {.flinch_ticks = 9, .flinch_strength = 0.5f};
+    MoTechTickRate rate = {60, MOTECH_NS_PER_SECOND};
+    CHECK_EQ(motech_character_blend_profile(&profile, rate, &config), MOTECH_OK);
+    CHECK_EQ(config.death_ticks, 48);
+    CHECK_EQ(config.death_limb_ticks, 12);
+    CHECK_EQ(config.flinch_ticks, 9);
+    CHECK_NEAR(config.hertz, 4.0, 0.0);
+    CHECK_NEAR(config.max_torque, 60.0, 0.0);
+    CHECK_EQ(motech_character_blend_config_check(&config), MOTECH_OK);
+    rate.ticks = 240;
+    profile.drive_max_torque = 150.0f;
+    CHECK_EQ(motech_character_blend_profile(&profile, rate, &config), MOTECH_OK);
+    CHECK_EQ(config.death_ticks, 192);
+    CHECK_EQ(config.death_limb_ticks, 48);
+    CHECK_NEAR(config.max_torque, 150.0, 0.0);
+
+    CHECK_EQ(motech_character_blend_profile(&profile, rate, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_character_blend_profile(nullptr, rate, &config), MOTECH_ERR_INVALID);
+    rate.ticks = 1; /* both durations round to one tick */
+    CHECK_EQ(motech_character_blend_profile(&profile, rate, &config), MOTECH_ERR_INVALID);
+    rate.ticks = 1000;
+    profile.death_seconds = 100.0; /* past the longest death */
+    CHECK_EQ(motech_character_blend_profile(&profile, rate, &config), MOTECH_ERR_INVALID);
+    CHECK_EQ(config.death_ticks, 192);
+}
+
 int main(void) {
     test_begin();
+    test_profile();
     test_refusals();
     test_death();
     test_flinch();

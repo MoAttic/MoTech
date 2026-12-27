@@ -81,6 +81,18 @@ typedef struct MoTechCharacterBlendConfig {
 } MoTechCharacterBlendConfig;
 
 /**
+ * Takes the death and the drive of a config from a ragdoll profile.
+ * @behavior Writes death_ticks and death_limb_ticks from the seconds of the profile at the rate,
+ * and hertz, damping_ratio and max_torque from its drive. The flinch fields stay.
+ * @invariant Returns MOTECH_ERR_INVALID and writes nothing on a bad profile or rate, a null config
+ * or a rate at which the limb is not fewer ticks than the death or the death passes
+ * MOTECH_CHARACTER_BLEND_MAX_TICKS. A game calls it again when its rate changes.
+ */
+[[nodiscard]] int motech_character_blend_profile(const MoTechRagdollProfile *profile,
+                                                 MoTechTickRate rate,
+                                                 MoTechCharacterBlendConfig *config);
+
+/**
  * What the blend of one character reads in a tick.
  * @behavior Names the rig, the config, the record and the world pose that the running death, hit
  * or live animation gives each joint of the rig in this tick.

@@ -490,8 +490,104 @@ static void test_hostile_sizes_and_rays(void) {
     api->world_destroy(w);
 }
 
+static void test_profile_defaults(void) {
+    const MoTechRagdollProfile p = motech_ragdoll_profile_grounded();
+    CHECK_EQ(motech_ragdoll_profile_validate(&p), MOTECH_OK);
+    CHECK_NEAR(p.gravity, 9.81, 1.0e-6);
+    CHECK_NEAR(p.friction, 0.8, 1.0e-6);
+    CHECK_NEAR(p.bounce, 0.05, 1.0e-6);
+    CHECK_NEAR(p.damping, 0.1, 1.0e-6);
+    CHECK_NEAR(p.spin_damping, 0.3, 1.0e-6);
+    CHECK_NEAR(p.joint_friction, 0.5, 1.0e-6);
+    CHECK_NEAR(p.drive_hertz, 4.0, 0.0);
+    CHECK_NEAR(p.drive_damping_ratio, 1.0, 0.0);
+    CHECK_NEAR(p.drive_max_torque, 60.0, 0.0);
+    CHECK_NEAR(p.death_seconds, 0.8, 0.0);
+    CHECK_NEAR(p.limb_seconds, 0.2, 0.0);
+}
+
+static uint32_t ticks_at(uint64_t ticks, uint64_t period_ns, double seconds) {
+    uint32_t out = 0;
+    const MoTechTickRate rate = {ticks, period_ns};
+    CHECK_EQ(motech_physics_seconds_to_ticks(rate, seconds, &out), MOTECH_OK);
+    return out;
+}
+
+static void test_seconds_to_ticks(void) {
+    static const uint64_t rates[] = {30, 60, 120, 240, 1000};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        CHECK_EQ(ticks_at(rates[i], MOTECH_NS_PER_SECOND, 0.8), rates[i] * 4 / 5);
+        CHECK_EQ(ticks_at(rates[i], MOTECH_NS_PER_SECOND, 0.2), rates[i] / 5);
+    }
+    CHECK_EQ(ticks_at(60000, 1001 * MOTECH_NS_PER_SECOND, 0.8), 48);
+    CHECK_EQ(ticks_at(60, MOTECH_NS_PER_SECOND, 0.8f), 48); /* a float override */
+    CHECK_EQ(ticks_at(10, MOTECH_NS_PER_SECOND, 0.25), 3);  /* a tie goes up */
+    CHECK_EQ(ticks_at(10, MOTECH_NS_PER_SECOND, 0.24), 2);
+    CHECK_EQ(ticks_at(1, MOTECH_NS_PER_SECOND, 0.2), 1);
+    CHECK_EQ(ticks_at(1000, MOTECH_NS_PER_SECOND, MOTECH_PHYSICS_SECONDS_MOST), 1000000000);
+
+    uint32_t out = 7;
+    const MoTechTickRate rate = {60, MOTECH_NS_PER_SECOND};
+    const double wrong[] = {0.0, -1.0, NAN, INFINITY, 2.0 * MOTECH_PHYSICS_SECONDS_MOST};
+    for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
+        CHECK_EQ(motech_physics_seconds_to_ticks(rate, wrong[i], &out), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_physics_seconds_to_ticks((MoTechTickRate){0, 1}, 1.0, &out),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_physics_seconds_to_ticks(rate, 1.0, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(out, 7);
+}
+
+static void test_profile_overrides(void) {
+    MoTechRagdollProfile p = motech_ragdoll_profile_grounded();
+    p.joint_friction = 2.0f;
+    p.death_seconds = 0.75;
+    MoTechRagdollJoint joints[2] = {
+        bone("hip", -1, sphere(0, 1, 0, 0.2f, 10)),
+        bone("leg", 0, sphere(0, 0.5f, 0, 0.1f, 5)),
+    };
+    joints[0].friction_torque = 9.0f;
+    CHECK_EQ(motech_ragdoll_profile_apply(&p, joints, 2), MOTECH_OK);
+    CHECK_NEAR(joints[1].friction_torque, 2.0, 0.0);
+    CHECK_NEAR(joints[0].friction_torque, 9.0, 0.0); /* the root has no joint */
+    CHECK_NEAR(joints[0].body.friction, 0.8, 1.0e-6);
+    CHECK_NEAR(joints[1].body.bounce, 0.05, 1.0e-6);
+    CHECK_NEAR(joints[1].body.damping, 0.1, 1.0e-6);
+    CHECK_NEAR(joints[1].body.spin_damping, 0.3, 1.0e-6);
+    CHECK_NEAR(joints[1].body.mass, 5.0, 0.0);
+    CHECK_NEAR(motech_ragdoll_profile_grounded().joint_friction, 0.5, 0.0);
+
+    MoTechVec3 gravity = {1, 2, 3};
+    CHECK_EQ(motech_ragdoll_profile_gravity(&p, motech_vec3(0, 0, 1), &gravity), MOTECH_OK);
+    CHECK_NEAR(gravity.z, -9.81, 1.0e-6);
+    CHECK_NEAR(gravity.x, 0.0, 0.0);
+    CHECK_EQ(motech_ragdoll_profile_gravity(&p, motech_vec3(0, 2, 0), &gravity),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ragdoll_profile_gravity(&p, motech_vec3(0, 1, 0), nullptr),
+             MOTECH_ERR_INVALID);
+
+    CHECK_EQ(motech_ragdoll_profile_apply(&p, joints, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ragdoll_profile_apply(&p, joints, MOTECH_RAGDOLL_MAX_JOINTS + 1),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ragdoll_profile_apply(&p, nullptr, 2), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ragdoll_profile_validate(nullptr), MOTECH_ERR_INVALID);
+    p.limb_seconds = p.death_seconds;
+    CHECK_EQ(motech_ragdoll_profile_validate(&p), MOTECH_ERR_INVALID);
+    p = motech_ragdoll_profile_grounded();
+    p.bounce = 1.5f;
+    joints[1].body.friction = 0.25f;
+    CHECK_EQ(motech_ragdoll_profile_apply(&p, joints, 2), MOTECH_ERR_INVALID);
+    CHECK_NEAR(joints[1].body.friction, 0.25, 0.0);
+    p.bounce = 0.0f;
+    p.drive_max_torque = 0.0f;
+    CHECK_EQ(motech_ragdoll_profile_validate(&p), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
+    test_profile_defaults();
+    test_seconds_to_ticks();
+    test_profile_overrides();
     test_vec3();
     test_quat();
     test_body_validate();

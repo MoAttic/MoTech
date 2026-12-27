@@ -23,6 +23,7 @@ Blends the animation of a character with its ragdoll and corrects the pose of a 
 
 ## Functions
 
+- `motech_character_blend_profile`: Writes death_ticks and death_limb_ticks from the seconds of the profile at the rate, and hertz, damping_ratio and max_torque from its drive. The flinch fields stay.
 - `motech_character_blend_config_check`: Returns MOTECH_OK when every field is finite and in range.
 - `motech_character_rig_check`: Returns MOTECH_OK for one root at joint 0 and parents that come before their joints.
 - `motech_character_blend_init`: Writes an ALIVE record without any timer and with the given toggle.
