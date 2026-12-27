@@ -1,5 +1,4 @@
 # MoTech Specs
-See the [sidebar](_Sidebar) for every page.
 <!-- motech:modules:begin -->
 ## Source Modules
 
