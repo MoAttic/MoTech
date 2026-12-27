@@ -521,7 +521,7 @@ static void test_seconds_to_ticks(void) {
         CHECK_EQ(ticks_at(rates[i], MOTECH_NS_PER_SECOND, 0.2), rates[i] / 5);
     }
     CHECK_EQ(ticks_at(60000, 1001 * MOTECH_NS_PER_SECOND, 0.8), 48);
-    CHECK_EQ(ticks_at(60, MOTECH_NS_PER_SECOND, 0.8f), 48); /* a float override */
+    CHECK_EQ(ticks_at(60, MOTECH_NS_PER_SECOND, (double)0.8f), 48); /* a float override */
     CHECK_EQ(ticks_at(10, MOTECH_NS_PER_SECOND, 0.25), 3);  /* a tie goes up */
     CHECK_EQ(ticks_at(10, MOTECH_NS_PER_SECOND, 0.24), 2);
     CHECK_EQ(ticks_at(1, MOTECH_NS_PER_SECOND, 0.2), 1);
@@ -529,7 +529,8 @@ static void test_seconds_to_ticks(void) {
 
     uint32_t out = 7;
     const MoTechTickRate rate = {60, MOTECH_NS_PER_SECOND};
-    const double wrong[] = {0.0, -1.0, NAN, INFINITY, 2.0 * MOTECH_PHYSICS_SECONDS_MOST};
+    const double wrong[] = {0.0, -1.0, (double)NAN, (double)INFINITY,
+                            2.0 * MOTECH_PHYSICS_SECONDS_MOST};
     for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
         CHECK_EQ(motech_physics_seconds_to_ticks(rate, wrong[i], &out), MOTECH_ERR_INVALID);
     }
