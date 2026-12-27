@@ -73,7 +73,8 @@ struct MoTechSoftMixer {
 
 bool motech_audio_api_complete(const MoTechAudioApi *a) {
     bool voices = a && a->play_pcm && a->stop_voice;
-    return voices && a->set_gain && a->mix_frames && a->set_gameplay_hold;
+    bool mixing = voices && a->set_gain && a->mix_frames;
+    return mixing && a->set_gameplay_hold;
 }
 
 /** Turns a gain from 0 to 1 into Q12, holding a value outside the range or not a number. */
