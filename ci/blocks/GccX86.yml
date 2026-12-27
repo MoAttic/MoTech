@@ -11,11 +11,12 @@
           apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 gcc-14-multilib libc6-dev libc6-dev-i386
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 gcc-14-multilib g++-14 g++-14-multilib libc6-dev libc6-dev-i386
       - name: Configure ISO C23 for 32 bit x86
         env:
           CC: gcc-14
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32
+          CXX: g++-14
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32
       - name: Build the random tests
         run: cmake --build build --target test_rng test_shared_random test_conformance_rng
       - name: Run the random tests

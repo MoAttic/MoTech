@@ -11,12 +11,12 @@ Declarative table of popular controllers: resolves a pad to its profile and norm
 
 ## Types
 
-- `MoTechControllerKind`: Names each popular pad, the standard gamepad and the generic HID joystick.
+- `MoTechPadKind`: Names each popular pad, the standard gamepad and the generic HID joystick.
 - `MoTechControllerButtons`: POSITIONAL names a button by its place on the pad. LABELLED names it by its print, so on a pad whose east button reads A the host reports east as south and north as west.
 - `MoTechControllerProfile`: Holds the prompt family, the confirm layout, whether the east button reads A, the gyro and rumble support and the place of the button that confirms.
 - `MoTechControllerType`: Holds the name of the pad, the pad type a gamepad layer reports for it and its profile.
 - `MoTechControllerId`: Maps a vendor and product to a controller. With any_product set it matches every product of the vendor.
-- `MoTechControllerTable`: Holds the controllers, indexed by MoTechControllerKind, and their identities.
+- `MoTechControllerTable`: Holds the controllers, indexed by MoTechPadKind, and their identities.
 
 ## Functions
 

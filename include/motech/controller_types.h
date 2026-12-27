@@ -24,9 +24,9 @@
  * The controllers of the table.
  * @behavior Names each popular pad, the standard gamepad and the generic HID joystick.
  * @invariant The values start at 0, index the types of the table and end before
- * MOTECH_CONTROLLER_KIND_COUNT.
+ * MOTECH_PAD_KIND_COUNT.
  */
-typedef enum MoTechControllerKind {
+typedef enum MoTechPadKind {
     MOTECH_CONTROLLER_XBOX_360 = 0,
     MOTECH_CONTROLLER_XBOX_ONE,
     MOTECH_CONTROLLER_XBOX_SERIES,
@@ -43,8 +43,8 @@ typedef enum MoTechControllerKind {
     MOTECH_CONTROLLER_STEAM_DECK,
     MOTECH_CONTROLLER_STANDARD,
     MOTECH_CONTROLLER_GENERIC_HID,
-    MOTECH_CONTROLLER_KIND_COUNT
-} MoTechControllerKind;
+    MOTECH_PAD_KIND_COUNT
+} MoTechPadKind;
 
 /**
  * How the host names the face buttons it reports.
@@ -94,13 +94,13 @@ typedef struct MoTechControllerId {
     unsigned vendor;
     unsigned product;
     bool any_product;
-    MoTechControllerKind kind;
+    MoTechPadKind kind;
 } MoTechControllerId;
 
 /**
  * The whole controller table.
- * @behavior Holds the controllers, indexed by MoTechControllerKind, and their identities.
- * @invariant The header passes motech_table_check, type_count is MOTECH_CONTROLLER_KIND_COUNT and
+ * @behavior Holds the controllers, indexed by MoTechPadKind, and their identities.
+ * @invariant The header passes motech_table_check, type_count is MOTECH_PAD_KIND_COUNT and
  * the arrays are static and read only.
  */
 typedef struct MoTechControllerTable {

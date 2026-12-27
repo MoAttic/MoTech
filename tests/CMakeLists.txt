@@ -246,6 +246,17 @@ endforeach()
 if(TARGET motech_prompt)
   set(MOTECH_TEST_LIBS motech_prompt motech_contracts)
   motech_test(test_controller_types)
+
+  # C++ consumers include these headers together, so one test compiles them as C++.
+  enable_language(CXX)
+  add_executable(test_headers test_headers.cpp)
+  set_target_properties(test_headers PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+                                                CXX_EXTENSIONS OFF)
+  target_include_directories(test_headers PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(test_headers PRIVATE motech_flags motech_test_host motech_prompt
+                                             motech_participant)
+  add_test(NAME test_headers COMMAND test_headers)
+  set_tests_properties(test_headers PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
 endif()
 
 if(TARGET motech_conformance)

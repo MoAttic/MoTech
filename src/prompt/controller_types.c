@@ -6,7 +6,7 @@
 #define SOUTH(family, gyro, rumble)                                                                \
     {(family), MOTECH_SEAT_SOUTH_CONFIRM, false, (gyro), (rumble), MOTECH_SEAT_FACE_SOUTH}
 
-static const MoTechControllerType k_types[MOTECH_CONTROLLER_KIND_COUNT] = {
+static const MoTechControllerType k_types[MOTECH_PAD_KIND_COUNT] = {
     [MOTECH_CONTROLLER_XBOX_360] = {"Xbox 360", MOTECH_PAD_XBOX360,
                                     SOUTH(MOTECH_PROMPT_XBOX, false, true)},
     [MOTECH_CONTROLLER_XBOX_ONE] = {"Xbox One", MOTECH_PAD_XBOXONE,
@@ -69,13 +69,13 @@ static const MoTechControllerId k_ids[] = {
 static const MoTechControllerTable k_table = {
     MOTECH_TABLE_HEADER(MoTechControllerTable),
     k_types,
-    MOTECH_CONTROLLER_KIND_COUNT,
+    MOTECH_PAD_KIND_COUNT,
     k_ids,
     sizeof k_ids / sizeof k_ids[0],
 };
 
 /* The controller of a pad whose identity is not on the table. */
-static const MoTechControllerKind k_type_kinds[MOTECH_PAD_TYPE_COUNT] = {
+static const MoTechPadKind k_type_kinds[MOTECH_PAD_TYPE_COUNT] = {
     [MOTECH_PAD_UNKNOWN] = MOTECH_CONTROLLER_GENERIC_HID,
     [MOTECH_PAD_STANDARD] = MOTECH_CONTROLLER_STANDARD,
     [MOTECH_PAD_XBOX360] = MOTECH_CONTROLLER_XBOX_360,

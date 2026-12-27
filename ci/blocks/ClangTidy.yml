@@ -13,10 +13,11 @@
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 clang-tidy-23
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 clang-tidy-23 g++
       - name: Configure
         env:
           CC: clang-23
+          CXX: clang++-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - name: Every check and the analyzer over every file
         run: cmake --build build --target motech_tidy_full

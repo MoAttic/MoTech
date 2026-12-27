@@ -12,23 +12,27 @@ base apt git
 guardrails apt cmake
 guardrails apt ninja-build
 guardrails apt gcc-14
+guardrails apt g++-14
 guardrails apt libc6-dev
 
 # Every test under ASan, UBSan and LSan. The LLVM pin holds for every Clang job.
 clang-sanitize toolchain llvm=23
 clang-sanitize apt cmake
 clang-sanitize apt ninja-build
+clang-sanitize apt g++
 clang-sanitize llvm clang
 clang-sanitize llvm libclang-rt
 
 # Every test in a player build of Clang, with the bounds traps on.
 clang-release apt cmake
 clang-release apt ninja-build
+clang-release apt g++
 clang-release llvm clang
 
 # clang-tidy over the compile database of a Clang configure.
 clang-tidy apt cmake
 clang-tidy apt ninja-build
+clang-tidy apt g++
 clang-tidy llvm clang
 clang-tidy llvm clang-tidy
 
@@ -36,6 +40,7 @@ clang-tidy llvm clang-tidy
 gcc apt cmake
 gcc apt ninja-build
 gcc apt gcc-14
+gcc apt g++-14
 gcc apt libc6-dev
 gcc apt libegl1
 gcc apt libgl1-mesa-dri
@@ -44,7 +49,9 @@ gcc apt libgl1-mesa-dri
 gcc-x86 apt cmake
 gcc-x86 apt ninja-build
 gcc-x86 apt gcc-14
+gcc-x86 apt g++-14
 gcc-x86 apt gcc-14-multilib
+gcc-x86 apt g++-14-multilib
 gcc-x86 apt libc6-dev
 gcc-x86 apt libc6-dev-i386
 
@@ -52,6 +59,7 @@ gcc-x86 apt libc6-dev-i386
 gcc-arm64 apt cmake
 gcc-arm64 apt ninja-build
 gcc-arm64 apt gcc-14-aarch64-linux-gnu
+gcc-arm64 apt g++-14-aarch64-linux-gnu
 gcc-arm64 apt libc6-dev-arm64-cross
 gcc-arm64 apt qemu-user
 

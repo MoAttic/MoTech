@@ -11,10 +11,11 @@
           apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14-aarch64-linux-gnu g++-14-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
       - name: Configure ISO C23 for arm64
         env:
           CC: aarch64-linux-gnu-gcc-14
+          CXX: aarch64-linux-gnu-g++-14
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64

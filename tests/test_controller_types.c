@@ -20,7 +20,7 @@ static MoTechSeatSemantic press(const MoTechControllerProfile *profile,
 static void test_table_shape(void) {
     const MoTechControllerTable *table = motech_controller_table();
     CHECK_EQ(motech_table_check(&table->table, sizeof *table), MOTECH_OK);
-    CHECK_EQ(table->type_count, (size_t)MOTECH_CONTROLLER_KIND_COUNT);
+    CHECK_EQ(table->type_count, (size_t)MOTECH_PAD_KIND_COUNT);
     for (size_t i = 0; i < table->type_count; ++i) {
         const MoTechControllerProfile *profile = &table->types[i].profile;
         const bool east = profile->confirm_layout == MOTECH_SEAT_EAST_CONFIRM;
@@ -56,7 +56,7 @@ static void test_every_identity(void) {
 /* Every vendor and product of the table with the controller it must name. */
 static const struct {
     unsigned vendor, product;
-    MoTechControllerKind kind;
+    MoTechPadKind kind;
 } k_expected[] = {
     {0x045e, 0x028e, MOTECH_CONTROLLER_XBOX_360},
     {0x045e, 0x02d1, MOTECH_CONTROLLER_XBOX_ONE},

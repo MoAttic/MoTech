@@ -19,7 +19,7 @@
           7z x -y -otoolchain toolchain.zip > /dev/null
           cygpath -w "$PWD/toolchain/mingw64/bin" >> "$GITHUB_PATH"
       - name: Configure ISO C23 for Windows
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/gcc.exe")" -DMOTECH_BUILD_GUARD=OFF 2>&1 | tee windows.log
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/gcc.exe")" -DCMAKE_CXX_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/g++.exe")" -DMOTECH_BUILD_GUARD=OFF 2>&1 | tee windows.log
       - name: Build the tests, the determinism proof and the netplay soak
         run: cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng determinism_proof netplay_soak -- -k 0 2>&1 | tee -a windows.log
       - name: Run the file system test on NTFS and the random tests

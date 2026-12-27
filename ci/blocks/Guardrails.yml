@@ -13,10 +13,11 @@
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 g++-14 libc6-dev
       - name: Configure ISO C23
         env:
           CC: gcc-14
+          CXX: g++-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build motech_guard and its unit tests
         run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_plugins test_guard_docs test_guard_host test_guard_safety test_guard_boundary test_guard_quality test_guard_cache test_guard_cli

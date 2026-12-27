@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@10bf3be1d8b0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@2f139e5118e8 ClangSanitize@8b350ea035c5 ClangRelease@cf473f675ad2 ClangTidy@77e67b6ef0fd GccBuild@dc18109dcb0e GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Wasm@f32d0ee08b22 Plugins@f971b46778e7 ClangFormat@3de3dbac489d
-# ci-blocks: body sha256 400e17d652b2  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@a04efa8a2b3e ClangSanitize@bd8cda6cffd9 ClangRelease@a584e9409239 ClangTidy@8878709bc036 GccBuild@1e41472328eb GccX86@b457ed5e2574 GccArm64@a6d8cd299092 WindowsBuild@70893de63667 Wasm@f32d0ee08b22 Plugins@f971b46778e7 ClangFormat@3de3dbac489d
+# ci-blocks: body sha256 82f870c7fc6d  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -62,10 +62,11 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 g++-14 libc6-dev
       - name: Configure ISO C23
         env:
           CC: gcc-14
+          CXX: g++-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build motech_guard and its unit tests
         run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_plugins test_guard_docs test_guard_host test_guard_safety test_guard_boundary test_guard_quality test_guard_cache test_guard_cli
@@ -84,10 +85,11 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 libclang-rt-23-dev
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 libclang-rt-23-dev g++
       - name: Configure ISO C23 with sanitizers
         env:
           CC: clang-23
+          CXX: clang++-23
         run: cmake --preset sanitize
       - name: Build with hardened warnings and -Werror
         run: cmake --build build
@@ -106,10 +108,11 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 g++
       - name: Configure ISO C23 as a player build
         env:
           CC: clang-23
+          CXX: clang++-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build with hardened warnings and -Werror
         run: cmake --build build
@@ -130,10 +133,11 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 clang-tidy-23
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 clang-tidy-23 g++
       - name: Configure
         env:
           CC: clang-23
+          CXX: clang++-23
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - name: Every check and the analyzer over every file
         run: cmake --build build --target motech_tidy_full
@@ -150,10 +154,11 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev libegl1 libgl1-mesa-dri
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 g++-14 libc6-dev libegl1 libgl1-mesa-dri
       - name: Configure ISO C23
         env:
           CC: gcc-14
+          CXX: g++-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build with hardened warnings and -Werror
         run: cmake --build build
@@ -176,11 +181,12 @@ jobs:
           apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 gcc-14-multilib libc6-dev libc6-dev-i386
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 gcc-14-multilib g++-14 g++-14-multilib libc6-dev libc6-dev-i386
       - name: Configure ISO C23 for 32 bit x86
         env:
           CC: gcc-14
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32
+          CXX: g++-14
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32
       - name: Build the random tests
         run: cmake --build build --target test_rng test_shared_random test_conformance_rng
       - name: Run the random tests
@@ -204,10 +210,11 @@ jobs:
           apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14-aarch64-linux-gnu g++-14-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
       - name: Configure ISO C23 for arm64
         env:
           CC: aarch64-linux-gnu-gcc-14
+          CXX: aarch64-linux-gnu-g++-14
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64
@@ -244,7 +251,7 @@ jobs:
           7z x -y -otoolchain toolchain.zip > /dev/null
           cygpath -w "$PWD/toolchain/mingw64/bin" >> "$GITHUB_PATH"
       - name: Configure ISO C23 for Windows
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/gcc.exe")" -DMOTECH_BUILD_GUARD=OFF 2>&1 | tee windows.log
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/gcc.exe")" -DCMAKE_CXX_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/g++.exe")" -DMOTECH_BUILD_GUARD=OFF 2>&1 | tee windows.log
       - name: Build the tests, the determinism proof and the netplay soak
         run: cmake --build build --target test_fs test_rng test_shared_random test_conformance_rng determinism_proof netplay_soak -- -k 0 2>&1 | tee -a windows.log
       - name: Run the file system test on NTFS and the random tests
