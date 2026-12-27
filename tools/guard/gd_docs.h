@@ -4,6 +4,9 @@
 #include "gd_base.h"
 #include "gd_checks.h"
 
+/** The folder under the docs folder that holds the generated index pages. */
+#define GD_INDEX_DIR "Index"
+
 /** What kind of declaration a docblock documents. */
 typedef enum GdSymKind { GD_SYM_FUNCTION, GD_SYM_TYPE, GD_SYM_ENUM, GD_SYM_TYPEDEF } GdSymKind;
 
@@ -62,8 +65,8 @@ void gd_render_home_block(const GdVec *mods, GdBuf *out);
 /** Renders the module index block of the sidebar. */
 void gd_render_sidebar_block(const GdVec *mods, GdBuf *out);
 
-/** True when a path is a page of a generated mirror folder under the docs folder. */
-bool gd_docs_is_mirrored(const GdCtx *ctx, const char *path);
+/** True when a path is a page of a mirror folder or of the index folder under the docs folder. */
+bool gd_docs_is_owned(const GdCtx *ctx, const char *path);
 
 /** Rewrites every generated page on disk and removes leftovers, returning pages written or minus
  * one. */

@@ -6,145 +6,34 @@
 
 ### include
 
-- motech
-  - [gamemode_hud](include/motech/gamemode_hud.md): gamemode, 0 functions, 2 types
-  - [gpu_draw](include/motech/gpu_draw.md): gpu, 0 functions, 12 types
-  - [oled_care](include/motech/oled_care.md): gpu, 0 functions, 2 types
-  - [safety](include/motech/safety.md): contracts
-  - [sim](include/motech/sim.md): sim, 4 functions, 10 types
-  - [status](include/motech/status.md): contracts, 1 functions, 1 types
-  - [vec3](include/motech/vec3.md): contracts, 16 functions, 3 types
+- [motech](Index/IncludeMotech.md)
 
 ### src
 
-- animation
-  - [animation](src/animation/animation.md): animation, 6 functions, 14 types
-- audio
-  - [audio](src/audio/audio.md): audio, 11 functions, 8 types
-  - [audio_options](src/audio/audio_options.md): audio, 11 functions, 12 types
-  - [audio_spatial](src/audio/audio_spatial.md): audio, 6 functions, 10 types
-- character_blend
-  - [character_blend](src/character_blend/character_blend.md): character_blend, 17 functions, 9 types
-- core
-  - [config](src/core/config.md): core, 18 functions, 1 types
-  - [conformance](src/core/conformance.md): conformance, 31 functions, 6 types
-  - [conformance_animation](src/core/conformance_animation.md): conformance
-  - [conformance_controllers](src/core/conformance_controllers.md): conformance
-  - [conformance_gpu](src/core/conformance_gpu.md): conformance
-  - [conformance_gpu_field](src/core/conformance_gpu_field.md): conformance
-  - [conformance_gpu_show](src/core/conformance_gpu_show.md): conformance
-  - [conformance_lighting](src/core/conformance_lighting.md): conformance
-  - [conformance_net](src/core/conformance_net.md): conformance
-  - [conformance_netplay](src/core/conformance_netplay.md): conformance
-  - [conformance_participant](src/core/conformance_participant.md): conformance
-  - [conformance_physics](src/core/conformance_physics.md): conformance
-  - [conformance_proof](src/core/conformance_proof.md): conformance, 3 functions, 3 types
-  - [conformance_proof_game](src/core/conformance_proof_game.md): conformance
-  - [conformance_rng](src/core/conformance_rng.md): conformance
-  - [conformance_rollback](src/core/conformance_rollback.md): conformance
-  - [conformance_session](src/core/conformance_session.md): conformance
-  - [conformance_sim](src/core/conformance_sim.md): conformance
-  - [conformance_tick_rate](src/core/conformance_tick_rate.md): conformance
-  - [conformance_timing](src/core/conformance_timing.md): conformance
-  - [conformance_toy](src/core/conformance_toy.md): conformance
-  - [console](src/core/console.md): core, 29 functions, 1 types
-  - [cvar](src/core/cvar.md): core, 15 functions, 6 types
-  - [engine](src/core/engine.md): core, 24 functions, 5 types
-  - [frame_ring](src/core/frame_ring.md): contracts, 6 functions, 3 types
-  - [fs](src/core/fs.md): contracts, 4 functions, 2 types
-  - [fs_posix](src/core/fs_posix.md): contracts
-  - [fs_win32](src/core/fs_win32.md): contracts
-  - [gamemode](src/core/gamemode.md): gamemode, 18 functions, 18 types
-  - [gamemode_state](src/core/gamemode_state.md): gamemode, 1 functions, 1 types
-  - [plugin](src/core/plugin.md): contracts, 14 functions, 5 types
-  - [profiler](src/core/profiler.md): contracts, 10 functions, 5 types
-  - [rng](src/core/rng.md): rng, 11 functions, 1 types
-  - [shared_random](src/core/shared_random.md): rng, 7 functions, 1 types
-  - [state](src/core/state.md): contracts, 11 functions, 3 types
-  - [step](src/core/step.md): contracts, 6 functions, 1 types
-  - [text](src/core/text.md): contracts, 2 functions, 0 types
-  - [tick](src/core/tick.md): core, 7 functions, 4 types
-  - [weapon](src/core/weapon.md): weapon, 7 functions, 10 types
-- cursor
-  - [cursor](src/cursor/cursor.md): cursor, 6 functions, 5 types
-- decal
-  - [decal](src/decal/decal.md): decal, 4 functions, 3 types
-- frame_limit
-  - [frame_limit](src/frame_limit/frame_limit.md): frame_limit, 12 functions, 7 types
-- gpu
-  - [gl_api](src/gpu/gl_api.md): gpu
-  - [gl_shader](src/gpu/gl_shader.md): gpu
-  - [gpu](src/gpu/gpu.md): gpu, 8 functions, 20 types
-  - [gpu_gl](src/gpu/gpu_gl.md): gpu
-  - [gpu_raster](src/gpu/gpu_raster.md): gpu
-  - [gpu_soft](src/gpu/gpu_soft.md): gpu
-- input
-  - [input](src/input/input.md): input, 19 functions, 6 types
-- interp
-  - [interp](src/interp/interp.md): interp, 15 functions, 5 types
-- look
-  - [look](src/look/look.md): look, 5 functions, 5 types
-- nav
-  - [nav](src/nav/nav.md): nav, 6 functions, 11 types
-  - [nav_path](src/nav/nav_path.md): nav
-- net
-  - [cookie](src/net/cookie.md): net
-  - [loopback](src/net/loopback.md): net
-  - [net](src/net/net.md): net, 12 functions, 15 types
-- pack
-  - [catalog](src/pack/catalog.md): pack, 16 functions, 18 types
-  - [catalog_boot](src/pack/catalog_boot.md): pack
-  - [manifest](src/pack/manifest.md): pack
-  - [validate](src/pack/validate.md): pack
-  - [vfs](src/pack/vfs.md): pack, 30 functions, 5 types
-- participant
-  - [move_cmd](src/participant/move_cmd.md): participant
-  - [participant](src/participant/participant.md): participant, 14 functions, 8 types
-  - [replay](src/participant/replay.md): participant
-- physics
-  - [gib](src/physics/gib.md): physics, 2 functions, 2 types
-  - [physics](src/physics/physics.md): physics, 9 functions, 19 types
-  - [physics_state](src/physics/physics_state.md): physics, 1 functions, 1 types
-  - [ragdoll_profile](src/physics/ragdoll_profile.md): physics, 5 functions, 1 types
-- pointer
-  - [pointer](src/pointer/pointer.md): pointer, 4 functions, 10 types
-- prompt
-  - [controller_types](src/prompt/controller_types.md): prompt, 4 functions, 6 types
-  - [prompt](src/prompt/prompt.md): prompt, 6 functions, 3 types
-- render
-  - [light](src/render/light.md): render
-  - [light_style](src/render/light_style.md): render, 11 functions, 7 types
-  - [lighting](src/render/lighting.md): render
-  - [material](src/render/material.md): render, 2 functions, 6 types
-  - [render](src/render/render.md): render, 6 functions, 10 types
-  - [scene](src/render/scene.md): render, 17 functions, 16 types
-  - [shadow](src/render/shadow.md): render, 3 functions, 6 types
-- rollback
-  - [lag](src/rollback/lag.md): rollback
-  - [rollback](src/rollback/rollback.md): rollback, 15 functions, 4 types
-- seat
-  - [seat](src/seat/seat.md): seat, 8 functions, 8 types
-- session
-  - [clock](src/session/clock.md): session
-  - [commands](src/session/commands.md): session
-  - [handshake](src/session/handshake.md): session
-  - [session](src/session/session.md): session, 24 functions, 8 types
-  - [session_play](src/session/session_play.md): session
-  - [snapshot](src/session/snapshot.md): session
-  - [snapshot_receive](src/session/snapshot_receive.md): session
-  - [world_log](src/session/world_log.md): session
-- sim
-  - [replication](src/sim/replication.md): sim
-  - [sim_ops](src/sim/sim_ops.md): sim
-- touch
-  - [touch](src/touch/touch.md): touch, 3 functions, 7 types
-- ui
-  - [font](src/ui/font.md): ui, 9 functions, 3 types
-  - [font_data](src/ui/font_data.md): ui
-  - [rom_screen](src/ui/rom_screen.md): ui, 6 functions, 6 types
-  - [ui](src/ui/ui.md): ui, 24 functions, 12 types
-  - [ui_region](src/ui/ui_region.md): ui, 4 functions, 5 types
-  - [ui_screen](src/ui/ui_screen.md): ui, 6 functions, 4 types
-- viewport
-  - [viewport](src/viewport/viewport.md): viewport, 21 functions, 17 types
+- [animation](Index/SrcAnimation.md)
+- [audio](Index/SrcAudio.md)
+- [character_blend](Index/SrcCharacterBlend.md)
+- [core](Index/SrcCore.md)
+- [cursor](Index/SrcCursor.md)
+- [decal](Index/SrcDecal.md)
+- [frame_limit](Index/SrcFrameLimit.md)
+- [gpu](Index/SrcGpu.md)
+- [input](Index/SrcInput.md)
+- [interp](Index/SrcInterp.md)
+- [look](Index/SrcLook.md)
+- [nav](Index/SrcNav.md)
+- [net](Index/SrcNet.md)
+- [pack](Index/SrcPack.md)
+- [participant](Index/SrcParticipant.md)
+- [physics](Index/SrcPhysics.md)
+- [pointer](Index/SrcPointer.md)
+- [prompt](Index/SrcPrompt.md)
+- [render](Index/SrcRender.md)
+- [rollback](Index/SrcRollback.md)
+- [seat](Index/SrcSeat.md)
+- [session](Index/SrcSession.md)
+- [sim](Index/SrcSim.md)
+- [touch](Index/SrcTouch.md)
+- [ui](Index/SrcUi.md)
+- [viewport](Index/SrcViewport.md)
 <!-- motech:modules:end -->

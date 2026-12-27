@@ -1,0 +1,12 @@
+<!-- motech:generated, do not edit by hand -->
+[Up](../Home.md)
+
+# include/motech
+
+- [gamemode_hud](../include/motech/gamemode_hud.md): gamemode, 0 functions, 2 types
+- [gpu_draw](../include/motech/gpu_draw.md): gpu, 0 functions, 12 types
+- [oled_care](../include/motech/oled_care.md): gpu, 0 functions, 2 types
+- [safety](../include/motech/safety.md): contracts
+- [sim](../include/motech/sim.md): sim, 4 functions, 10 types
+- [status](../include/motech/status.md): contracts, 1 functions, 1 types
+- [vec3](../include/motech/vec3.md): contracts, 16 functions, 3 types

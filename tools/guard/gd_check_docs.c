@@ -79,15 +79,20 @@ static bool gd_is_mirrored(const char *rel, const GdVec *roots) {
     return strchr(rel, '/') != nullptr && gd_path_under(rel, roots);
 }
 
-bool gd_docs_is_mirrored(const GdCtx *ctx, const char *path) {
+/** True when the generator owns a page, so one it does not render is a leftover. */
+static bool gd_is_owned(const char *rel, const GdVec *roots) {
+    return gd_is_mirrored(rel, roots) || gd_path_in_dir(rel, GD_INDEX_DIR);
+}
+
+bool gd_docs_is_owned(const GdCtx *ctx, const char *path) {
     const char *docs = gd_cfg_one(ctx->cfg, GD_KEY_DOCS_DIR);
     GdVec roots = gd_list_make();
     gd_add_roots(gd_cfg_list(ctx->cfg, GD_KEY_HEADER_DIRS), &roots);
     gd_add_roots(gd_cfg_list(ctx->cfg, GD_KEY_SOURCE_DIRS), &roots);
     bool inside = gd_path_in_dir(path, docs) && gd_ends_with(path, ".md");
-    bool mirrored = inside && gd_is_mirrored(path + strlen(docs) + 1, &roots);
+    bool owned = inside && gd_is_owned(path + strlen(docs) + 1, &roots);
     gd_list_free(&roots);
-    return mirrored;
+    return owned;
 }
 
 /** True when the stem is a capital letter followed by letters and digits only. */
@@ -297,10 +302,10 @@ static void gd_check_parity(const GdCtx *ctx, const GdDocSet *set, const char *d
         const GdFile *file = gd_tree_at(ctx->tree, i);
         const char *rel = file->path + strlen(docs) + 1;
         bool page = gd_path_in_dir(file->path, docs) && gd_ends_with(file->path, ".md");
-        if (page && gd_is_mirrored(rel, &set->roots) &&
+        if (page && gd_is_owned(rel, &set->roots) &&
             gd_tree_find(&expected, file->path) == nullptr) {
             gd_report(out, (GdSite){.rule = RULE_STALE, .path = file->path, .line = 0},
-                      "Leftover generated page not matched by any source unit");
+                      "Leftover generated page not matched by any source unit or folder");
         }
     }
     for (size_t i = 0; i < expected.files.count; i++) {

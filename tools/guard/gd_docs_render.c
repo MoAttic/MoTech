@@ -173,21 +173,6 @@ static void gd_emit(const GdCtx *ctx, GdTree *tree, const char *rel, const GdBuf
     gd_tree_add(tree, path, text->data != nullptr ? text->data : "", text->len);
 }
 
-void gd_docs_render(const GdCtx *ctx, const GdVec *mods, GdTree *out) {
-    bool *uses = gd_uses_matrix(ctx, mods);
-    for (size_t i = 0; i < mods->count; i++) {
-        GdBuf page = {.data = nullptr, .len = 0, .cap = 0};
-        gd_render_page(mods, i, uses, &page);
-        gd_emit(ctx, out, gd_mod_at(mods, i)->doc_rel, &page);
-        gd_buf_free(&page);
-    }
-    GdBuf hazards = {.data = nullptr, .len = 0, .cap = 0};
-    gd_render_hazards(mods, &hazards);
-    gd_emit(ctx, out, "PointerHazards.md", &hazards);
-    gd_buf_free(&hazards);
-    free(uses);
-}
-
 /** Counts the functions and the other symbols of a unit. */
 static void gd_count_syms(const GdModDoc *mod, int *funcs, int *types) {
     *funcs = 0;
@@ -212,6 +197,88 @@ static bool gd_new_folder(const GdVec *mods, size_t index) {
     return strcmp(prev->root, mod->root) != 0 || strcmp(prev->dir, mod->dir) != 0;
 }
 
+/**
+ * Writes the path of the index page of a unit's folder under the docs folder: the index folder, then
+ * the root and folder names joined in PascalCase.
+ */
+static void gd_index_rel(const GdModDoc *mod, char *out, size_t cap) {
+    const char *const parts[] = {mod->root, mod->dir};
+    char name[GD_PATH_CAP];
+    size_t n = 0;
+    for (size_t p = 0; p < sizeof parts / sizeof parts[0]; p++) {
+        bool upper = true;
+        for (const char *c = parts[p]; *c != '\0' && n + sizeof ".md" < sizeof name; c++) {
+            if (*c == '/' || *c == '_' || *c == '-') {
+                upper = true;
+                continue;
+            }
+            name[n++] = upper && *c >= 'a' && *c <= 'z' ? (char)(*c - 'a' + 'A') : *c;
+            upper = false;
+        }
+    }
+    gd_copy(name + n, sizeof name - n, ".md");
+    gd_join(GD_INDEX_DIR, name, out, cap);
+}
+
+/** Writes the line that lists one unit on the index page of its folder. */
+static void gd_render_entry(const GdModDoc *mod, const char *from_rel, GdBuf *out) {
+    int funcs;
+    int types;
+    gd_count_syms(mod, &funcs, &types);
+    gd_buf_puts(out, "- ");
+    gd_link(out, from_rel, mod->doc_rel, mod->stem);
+    gd_buf_addf(out, ": %s", mod->module);
+    /* A unit without a public symbol has no counts. */
+    if (funcs + types > 0) {
+        gd_buf_addf(out, ", %d functions, %d types", funcs, types);
+    }
+    gd_buf_puts(out, "\n");
+}
+
+/** Renders one index page for every source folder, listing the units of that folder. */
+static void gd_render_index_pages(const GdCtx *ctx, const GdVec *mods, GdTree *out) {
+    size_t i = 0;
+    while (i < mods->count) {
+        const GdModDoc *first = gd_mod_at(mods, i);
+        char rel[GD_PATH_CAP];
+        gd_index_rel(first, rel, sizeof rel);
+        GdBuf page = {.data = nullptr, .len = 0, .cap = 0};
+        gd_buf_addf(&page, "%s\n", GD_GENERATED_MARKER);
+        gd_link(&page, rel, "Home.md", "Up");
+        gd_buf_addf(&page, "\n\n# %s%s%s\n\n", first->root, first->dir[0] != '\0' ? "/" : "",
+                    first->dir);
+        do {
+            gd_render_entry(gd_mod_at(mods, i), rel, &page);
+            i++;
+        } while (i < mods->count && !gd_new_folder(mods, i));
+        gd_emit(ctx, out, rel, &page);
+        gd_buf_free(&page);
+    }
+}
+
+void gd_docs_render(const GdCtx *ctx, const GdVec *mods, GdTree *out) {
+    bool *uses = gd_uses_matrix(ctx, mods);
+    for (size_t i = 0; i < mods->count; i++) {
+        GdBuf page = {.data = nullptr, .len = 0, .cap = 0};
+        gd_render_page(mods, i, uses, &page);
+        gd_emit(ctx, out, gd_mod_at(mods, i)->doc_rel, &page);
+        gd_buf_free(&page);
+    }
+    GdBuf hazards = {.data = nullptr, .len = 0, .cap = 0};
+    gd_render_hazards(mods, &hazards);
+    gd_emit(ctx, out, "PointerHazards.md", &hazards);
+    gd_buf_free(&hazards);
+    free(uses);
+    gd_render_index_pages(ctx, mods, out);
+}
+
+/** Writes the link of one folder's index page after its list prefix. */
+static void gd_render_folder_link(const GdModDoc *mod, const char *prefix, GdBuf *out) {
+    char rel[GD_PATH_CAP];
+    gd_index_rel(mod, rel, sizeof rel);
+    gd_buf_addf(out, "%s[%s](%s)\n", prefix, mod->dir[0] != '\0' ? mod->dir : mod->root, rel);
+}
+
 void gd_render_home_block(const GdVec *mods, GdBuf *out) {
     gd_buf_addf(out, "%s\n## Source Modules\n\n", GD_BLOCK_BEGIN);
     gd_buf_puts(
@@ -221,19 +288,9 @@ void gd_render_home_block(const GdVec *mods, GdBuf *out) {
         if (i == 0 || strcmp(gd_mod_at(mods, i - 1)->root, mod->root) != 0) {
             gd_buf_addf(out, "\n### %s\n\n", mod->root);
         }
-        if (gd_new_folder(mods, i) && mod->dir[0] != '\0') {
-            gd_buf_addf(out, "- %s\n", mod->dir);
+        if (gd_new_folder(mods, i)) {
+            gd_render_folder_link(mod, "- ", out);
         }
-        int funcs;
-        int types;
-        gd_count_syms(mod, &funcs, &types);
-        gd_buf_addf(out, "%s- [%s](%s): %s", mod->dir[0] != '\0' ? "  " : "", mod->stem,
-                    mod->doc_rel, mod->module);
-        /* A unit without a public symbol has no counts, which keeps the page within its budget. */
-        if (funcs + types > 0) {
-            gd_buf_addf(out, ", %d functions, %d types", funcs, types);
-        }
-        gd_buf_puts(out, "\n");
     }
     gd_buf_addf(out, "%s", GD_BLOCK_END);
 }
@@ -245,11 +302,9 @@ void gd_render_sidebar_block(const GdVec *mods, GdBuf *out) {
         if (i == 0 || strcmp(gd_mod_at(mods, i - 1)->root, mod->root) != 0) {
             gd_buf_addf(out, "* %s\n", mod->root);
         }
-        if (gd_new_folder(mods, i) && mod->dir[0] != '\0') {
-            gd_buf_addf(out, "  * %s\n", mod->dir);
+        if (gd_new_folder(mods, i)) {
+            gd_render_folder_link(mod, "  * ", out);
         }
-        gd_buf_addf(out, "%s* [%s](%s)\n", mod->dir[0] != '\0' ? "    " : "  ", mod->stem,
-                    mod->doc_rel);
     }
     gd_buf_addf(out, "%s", GD_BLOCK_END);
 }

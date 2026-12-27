@@ -93,10 +93,16 @@ static void test_generated_pages_match(void) {
     const GdFile *hazards = gd_tree_find(&tree, "docs/PointerHazards.md");
     CHECK(hazards != nullptr && strstr(hazards->text, "The caller owns nothing.") != nullptr);
     const GdFile *home = gd_tree_find(&tree, "docs/Home.md");
-    CHECK(home != nullptr &&
-          strstr(home->text, "[a](src/core/a.md): core, 1 functions, 1 types\n") != nullptr);
+    CHECK(home != nullptr && strstr(home->text, "- [core](Index/SrcCore.md)\n") != nullptr);
+    CHECK(home != nullptr && strstr(home->text, "src/core/a.md") == nullptr);
+    const GdFile *sidebar = gd_tree_find(&tree, "docs/_Sidebar.md");
+    CHECK(sidebar != nullptr && strstr(sidebar->text, "  * [core](Index/SrcCore.md)\n") != nullptr);
+    const GdFile *index = gd_tree_find(&tree, "docs/Index/SrcCore.md");
+    CHECK(index != nullptr && strstr(index->text, "[Up](../Home.md)\n\n# src/core\n") != nullptr);
+    CHECK(index != nullptr &&
+          strstr(index->text, "[a](../src/core/a.md): core, 1 functions, 1 types\n") != nullptr);
     /* A unit without a public symbol shows its module alone. */
-    CHECK(home != nullptr && strstr(home->text, "[b](src/core/b.md): core\n") != nullptr);
+    CHECK(index != nullptr && strstr(index->text, "[b](../src/core/b.md): core\n") != nullptr);
     gd_tree_free(&tree);
 }
 
@@ -112,6 +118,10 @@ static void test_parity_failures(void) {
             file->text[0] = 'X';
         }
     }
+    CHECK_EQ(count_rule(&tree, "docs.stale-generated"), 1);
+    gd_tree_free(&tree);
+    tree = generated(HEADER);
+    fx_add(&tree, "docs/Index/SrcGone.md", "gone\n");
     CHECK_EQ(count_rule(&tree, "docs.stale-generated"), 1);
     gd_tree_free(&tree);
     tree = project(HEADER);

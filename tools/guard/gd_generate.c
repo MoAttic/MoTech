@@ -4,12 +4,12 @@
 #include "gd_docs.h"
 #include "gd_host.h"
 
-/** Removes the generated pages that no source unit owns any more, naming each that stays. */
+/** Removes the generated pages that no source unit or folder owns any more, naming each that stays. */
 static bool gd_remove_leftovers(const GdCtx *ctx, const GdTree *expected, const char *root) {
     bool ok = true;
     for (size_t i = 0; i < ctx->tree->files.count; i++) {
         const GdFile *file = gd_tree_at(ctx->tree, i);
-        if (gd_docs_is_mirrored(ctx, file->path) && gd_tree_find(expected, file->path) == nullptr &&
+        if (gd_docs_is_owned(ctx, file->path) && gd_tree_find(expected, file->path) == nullptr &&
             !gd_host_remove_file(root, file->path)) {
             (void)fprintf(stderr, "guard: cannot remove %s\n", file->path);
             ok = false;
