@@ -2,13 +2,12 @@
 #define MOTECH_NETUDP_RELAY_H
 
 #include "check.h"
+#include "fake_net.h"
 #include "internal.h"
 
-#include <time.h>
-
 /*
- * A relay between one client and one host over real sockets. It drops, repeats and reorders
- * datagrams, and it keeps copies for replay and tamper tests.
+ * A relay between one client and one host on the network of fake_net.c. It drops, repeats and
+ * reorders datagrams, and it keeps copies for replay and tamper tests.
  */
 
 enum { RELAY_HISTORY = 256, RELAY_PERCENT = 100 };
@@ -35,11 +34,9 @@ typedef struct Relay {
     RelayCopy held[2]; /* a reordered datagram for each direction */
 } Relay;
 
-/** Waits in real time. */
+/** Lets virtual time pass. */
 static inline void pause_ns(uint64_t elapsed_ns) {
-    struct timespec wait = {(time_t)(elapsed_ns / 1000000000u),
-                            (int32_t)(elapsed_ns % 1000000000u)};
-    (void)nanosleep(&wait, nullptr);
+    fake_net_advance(elapsed_ns);
 }
 
 /** The local machine at a port. */

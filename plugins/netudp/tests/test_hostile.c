@@ -4,7 +4,7 @@
 
 #include <stdlib.h>
 
-/* Attacks a host over real sockets and checks the promises that a friendly peer never tests. */
+/* Attacks a host on the fake network and checks the promises that a friendly peer never tests. */
 
 static const char PASSPHRASE[] = "correct horse";
 static const char WRONG[] = "wrong horse";
@@ -817,15 +817,13 @@ static void test_lan(void) {
     side_open(&client, MOTECH_NET_CLIENT, MOTECH_NET_OPTION_IPV4 | MOTECH_NET_OPTION_IPV6, 0,
               PASSPHRASE);
     MoTechNetAddress lan = {.family = MOTECH_NET_FAMILY_LAN, .port = port};
-    int rc = client.api.send_unconnected(client.api.self, &lan, MARKER, sizeof(MARKER));
-    if (rc == MOTECH_ERR_NOT_FOUND) {
-        (void)printf("lan: skipped, this machine has no link\n");
-    } else {
-        CHECK(rc == MOTECH_OK);
-        settle(&host, &client, nullptr);
-        CHECK(host.plain > 0);
-        (void)printf("lan: %u copies arrived\n", host.plain);
-    }
+    fake_net_link(false);
+    CHECK(client.api.send_unconnected(client.api.self, &lan, MARKER, sizeof(MARKER)) ==
+          MOTECH_ERR_NOT_FOUND);
+    fake_net_link(true);
+    CHECK(client.api.send_unconnected(client.api.self, &lan, MARKER, sizeof(MARKER)) == MOTECH_OK);
+    settle(&host, &client, nullptr);
+    CHECK(host.plain > 0);
     side_close(&client);
     side_close(&host);
 }

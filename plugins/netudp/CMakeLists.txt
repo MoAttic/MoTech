@@ -56,7 +56,8 @@ endif()
 
 if(MOTECH_NETUDP_BUILD_TESTS)
   enable_testing()
-  # The unit tests read the private seams. The link tests use real sockets on this machine.
+  # The unit tests read the private seams. The link and hostile tests run on the network and the
+  # clock of tests/fake_net.c, which takes the place of the socket file.
   function(motech_netudp_test name)
     add_executable(motech_netudp_${name} tests/${name}.c)
     target_include_directories(motech_netudp_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -75,13 +76,24 @@ if(MOTECH_NETUDP_BUILD_TESTS)
   add_test(NAME motech_netudp_test_inbox COMMAND motech_netudp_test_inbox)
   set_tests_properties(motech_netudp_test_inbox PROPERTIES TIMEOUT 0.1)
   if(UNIX)
-    motech_netudp_test(test_link motech_conformance)
+    get_target_property(faked_sources motech_netudp SOURCES)
+    list(FILTER faked_sources EXCLUDE REGEX "socket_(posix|win32)")
+    add_library(motech_netudp_faked STATIC ${faked_sources} tests/fake_net.c)
+    target_include_directories(motech_netudp_faked PUBLIC
+      "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_link_libraries(motech_netudp_faked PUBLIC motech_net motech_netudp_monocypher
+                                              PRIVATE motech_netudp_flags)
+    foreach(name test_link test_hostile)
+      add_executable(motech_netudp_${name} tests/${name}.c)
+      target_link_libraries(motech_netudp_${name} PRIVATE
+        motech_netudp_faked motech_netudp_flags motech_conformance)
+    endforeach()
     foreach(mode ipv4 ipv6 dual faults)
       add_test(NAME motech_netudp_link_${mode} COMMAND motech_netudp_test_link ${mode})
-      set_tests_properties(motech_netudp_link_${mode} PROPERTIES TIMEOUT 180)
+      set_tests_properties(motech_netudp_link_${mode} PROPERTIES TIMEOUT 30)
     endforeach()
-    motech_netudp_test(test_hostile)
     add_test(NAME motech_netudp_test_hostile COMMAND motech_netudp_test_hostile)
-    set_tests_properties(motech_netudp_test_hostile PROPERTIES TIMEOUT 180)
+    set_tests_properties(motech_netudp_test_hostile PROPERTIES TIMEOUT 30)
   endif()
 endif()

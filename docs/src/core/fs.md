@@ -19,7 +19,7 @@ The file system seam. Every disk access of the engine MUST go through one table.
 - `motech_fs_host`: Returns the table that reads and writes the real file system.
 - `motech_fs_contained`: Returns true when every existing component of `<root>/<rel>` below the root is not a link. A component that does not exist yet passes. The root itself is not checked.
 - `motech_fs_mkdirs`: Makes the whole folder chain and succeeds when it already exists. A drive root such as `C:/` counts as present and is never created.
-- `motech_fs_write_file`: Stores the bytes in one file below the root.
+- `motech_fs_write_file`: Stores the bytes in one file below the root. Below an existing root only the folders of `rel` are created, so a root behind a junction or a mounted folder takes files. A missing root is created with its parents.
 
 ---
 

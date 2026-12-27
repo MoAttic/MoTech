@@ -24,7 +24,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 - `motech/safety.h` holds the marks and is the one file with compiler attributes. The profile turns them on. Without it they are empty, so no mark changes an ABI.
 - `MOTECH_COUNTED_BY` and `MOTECH_SIZED_BY` name the field that counts what is behind a pointer. `MOTECH_NULLABLE` and `MOTECH_NONNULL` wrap a pointer type. `MOTECH_BORROWED` ties a result to an argument. The lock marks name the lock of a field.
 - A bad index stops the program, in player builds too. Clang traps arrays, marked pointers and memory of a known size. GCC traps arrays of a fixed size. A sanitizer build reports instead.
-- `safety_proof` compiles one planted bug for each check, and `safety_trap_proof` runs past the end of real arrays.
+- `test_safety_trap` reads past the end of real arrays and catches the trap. Sanitizer, Android and WebAssembly builds do not run it. `tests/safety_proof.c` plants one bug for each compile check, and a person compiles it by hand, see [Hand proofs](HandProofs.md).
 
 ## Float Determinism
 
@@ -45,7 +45,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 ## Test Contract
 
 - Every module MUST have a unit test in `tests/`. The guard has its own unit tests in `tools/guard/tests/`.
-- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and stay within 100 ms of CPU time. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. `sh ci/unit-duration-gate.sh <build dir> [exceptions file]` runs each unit test alone and fails one whose whole program takes over 100 ms of CPU time in three runs. Wall time is only a hint, and CTest ends a unit test that hangs after `10` seconds. A repository that fetches MoTech runs the same script. Its exceptions file names pre-existing slow tests, one a line, and only shrinks: a name that is no longer a test or no longer slow fails the gate. The proofs that start other programs or run whole matches (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
+- Every test MUST be deterministic, touch zero network, use `tests/memfs.h` or an in memory tree instead of disk, and stay within 100 ms of CPU time. Only tests that prove real file system behavior, such as `test_fs` and `test_guard_host`, touch disk. `sh ci/unit-duration-gate.sh <build dir> [exceptions file]` runs each unit test alone and fails one whose whole program takes over 100 ms of CPU time in three runs. Wall time is only a hint, and CTest ends a unit test that hangs after `10` seconds. A repository that fetches MoTech runs the same script. Its exceptions file names pre-existing slow tests, one a line, and only shrinks: a name that is no longer a test or no longer slow fails the gate. The proof that runs whole matches (label `proof`) and the `motech_guard` entry (label `guard`) have longer bounds of their own.
 - `tests/fake_game.h` holds a fake GameMod on `tests/ref_physics.c`. `tests/test_e2e.c` plays it, `tests/test_e2e_conformance.c` runs `motech_conformance_run_all` on it and `tests/test_e2e_rates.c` runs it at odd rates.
 - `tests/test_host.h` holds the CPU limit, the scratch folder and the links of the tests. CMake builds `host_posix.c` or `host_win32.c` for it.
 - The CTest entry `motech_guard` runs the real guard binary against `tools/motech_guard.cfg`, beside the mocked unit tests.

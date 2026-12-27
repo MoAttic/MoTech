@@ -1,6 +1,7 @@
 /*
  * One planted bug per case, each of which the lint profile must refuse at compile time. Case 0
- * holds the corrected twin of every bug and must compile. safety_proof.sh compiles each case.
+ * holds the corrected twin of every bug and must compile. The hand check of
+ * docs/HandProofs.md compiles each case.
  */
 #include <stddef.h>
 

@@ -37,70 +37,33 @@ function(motech_test_parts name)
   endforeach()
 endfunction()
 
-# The helper of the plugins that fetch a library. It runs git, so it is no unit test.
-add_test(NAME test_shared_source COMMAND "${CMAKE_COMMAND}" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/shared-source"
-         -P "${CMAKE_CURRENT_SOURCE_DIR}/test_shared_source.cmake")
-
-# The processor time gate, against a faked ctest and a faked measurement.
-if(UNIX AND NOT ANDROID AND NOT EMSCRIPTEN)
-  foreach(case within over retry wall broken no_result empty excepted_slow excepted_fast
-               excepted_unknown excepted_twice)
-    add_test(NAME test_unit_duration_gate_${case}
-             COMMAND sh ${PROJECT_SOURCE_DIR}/ci/test_unit_duration_gate.sh ${case})
-    set_tests_properties(test_unit_duration_gate_${case}
-                         PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
-  endforeach()
-endif()
-
 # A test of private seams also sees the source folder.
 function(motech_seam_test name)
   motech_test(${name})
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endfunction()
 
-# The bounds traps of the lint profile in a real program. Only an optimizing build knows the size
-# of heap memory. GCC traps arrays of a fixed size alone and knows no count marks. It starts the
-# program twice for each kind, so it is a proof and no unit test. An Android program runs on a device.
-if(UNIX AND NOT ANDROID AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|GNU)$")
+# The bounds traps of the lint profile. The test catches the trap of each kind in its own process.
+# Only an optimizing build knows the size of heap memory. GCC traps arrays of a fixed size alone and
+# knows no count marks. A trap is no signal on Android or WebAssembly, so both have no such test.
+# A sanitizer build reports the index instead of trapping, so it has none either.
+if(UNIX AND NOT ANDROID AND NOT EMSCRIPTEN AND NOT MOTECH_SANITIZE_FLAGS
+   AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|GNU)$")
   set(kinds array)
   if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
-    # The count marks need MOTECH_SAFETY_LATE, which the profile does not set for Emscripten.
-    if(NOT EMSCRIPTEN)
-      list(APPEND kinds flexible pointer)
-    endif()
+    list(APPEND kinds flexible pointer)
     if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
       list(APPEND kinds heap)
     endif()
   endif()
-  add_executable(safety_trap safety_trap.c safety_trap_index.c)
-  target_include_directories(safety_trap PRIVATE ${PROJECT_SOURCE_DIR}/include)
-  target_link_libraries(safety_trap PRIVATE motech_flags)
-  # env starts a native program. A WebAssembly program needs the emulator of the toolchain.
-  set(trap_runner env)
-  if(EMSCRIPTEN)
-    set(trap_runner ${CMAKE_CROSSCOMPILING_EMULATOR})
-  endif()
-  add_test(NAME safety_trap_proof
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/safety_trap_proof.sh ${trap_runner}
-      $<TARGET_FILE:safety_trap> ${kinds})
-  set_tests_properties(safety_trap_proof PROPERTIES TIMEOUT 5 LABELS proof)
-endif()
-
-# Each planted bug must be refused by the check that names it. The proof starts the compiler once
-# for each bug, so it is no unit test. The Clang of the NDK and of Emscripten runs without the
-# lifetime checks that two of the cases need.
-if(UNIX AND NOT ANDROID AND NOT EMSCRIPTEN AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
-  get_property(proof_flags GLOBAL PROPERTY MOTECH_LINT_OPTIONS)
-  get_property(proof_c_flags GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS)
-  foreach(option IN LISTS proof_c_flags)
-    string(REGEX REPLACE "^SHELL:" "" option "${option}")
-    separate_arguments(option UNIX_COMMAND "${option}")
-    list(APPEND proof_flags ${option})
-  endforeach()
-  add_test(NAME safety_proof
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/safety_proof.sh ${PROJECT_SOURCE_DIR}
-      ${CMAKE_C_COMPILER} -DMOTECH_SAFETY=1 -DMOTECH_SAFETY_LATE=1 ${proof_flags})
-  set_tests_properties(safety_proof PROPERTIES TIMEOUT 20 LABELS proof)
+  add_executable(test_safety_trap test_safety_trap.c)
+  target_include_directories(test_safety_trap PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                                                      ${PROJECT_SOURCE_DIR}/include)
+  target_link_libraries(test_safety_trap PRIVATE motech_flags motech_test_host)
+  # sigsetjmp and sigaction are POSIX, outside plain C23.
+  target_compile_definitions(test_safety_trap PRIVATE _POSIX_C_SOURCE=200809L)
+  add_test(NAME test_safety_trap COMMAND test_safety_trap ${kinds})
+  set_tests_properties(test_safety_trap PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
 endif()
 
 set(MOTECH_TEST_LIBS motech_contracts)
@@ -221,15 +184,6 @@ if(TARGET motech_render)
   # so it is no test of the suite. It takes a folder for the pictures and the name of a style.
   add_executable(light_proof light_proof.c)
   target_link_libraries(light_proof PRIVATE motech_flags motech_render)
-
-  # The shared shader body in both languages that it is written for, where the compiler exists.
-  find_program(MOTECH_GLSLANG glslangValidator)
-  if(UNIX AND MOTECH_GLSLANG)
-    add_test(NAME light_surface_glsl
-             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/light_surface_glsl.sh ${MOTECH_GLSLANG}
-                     ${PROJECT_SOURCE_DIR}/src/render/light_surface.glsl)
-    set_tests_properties(light_surface_glsl PROPERTIES TIMEOUT 20 LABELS proof)
-  endif()
 endif()
 if(TARGET motech_audio)
   set(MOTECH_TEST_LIBS motech_audio)

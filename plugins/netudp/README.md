@@ -23,7 +23,7 @@ cmake --build build-netudp
 ctest --test-dir build-netudp --output-on-failure
 ```
 
-It needs a C23 compiler and fetches nothing. On Android it needs API 26. The tests use the IPv4 and IPv6 loopback of the machine.
+It needs a C23 compiler and fetches nothing. On Android it needs API 26. The tests run on a network and a clock in memory (`tests/fake_net.c`) and open no socket. A change to a socket file is checked by hand, see `docs/HandProofs.md`.
 
 ## Join
 

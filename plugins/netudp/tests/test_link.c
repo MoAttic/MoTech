@@ -2,7 +2,7 @@
 
 #include "motech/conformance.h"
 
-/* Runs the Network conformance checks of the engine over real sockets, one mode per process. */
+/* Runs the Network conformance checks of the engine over the fake network, one mode per run. */
 
 static const char PASSPHRASE[] = "correct horse";
 static const char WRONG[] = "correct hearse";
@@ -12,7 +12,7 @@ static void print_line([[maybe_unused]] void *user, const char *line) {
     (void)fprintf(stderr, "%s\n", line);
 }
 
-/** Lets real time pass and moves the relay when there is one. */
+/** Lets time pass and moves the relay when there is one. */
 static void elapse(void *user, uint64_t elapsed_ns) {
     enum { SLICES = 4 };
     for (int i = 0; i < SLICES; i++) {

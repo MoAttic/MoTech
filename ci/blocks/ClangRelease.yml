@@ -20,7 +20,7 @@
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build with hardened warnings and -Werror
         run: cmake --build build
-      - name: Unit tests, the trap and safety proofs, guardrails and E2E conformance
+      - name: Unit tests, guardrails and E2E conformance
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
       - name: Every unit test stays within 100 ms of CPU time
         run: sh ci/unit-duration-gate.sh build

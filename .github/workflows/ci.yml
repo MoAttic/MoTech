@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@10bf3be1d8b0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@a36722d23fc0 ClangSanitize@8b350ea035c5 ClangRelease@7983e8c6147f ClangTidy@77e67b6ef0fd GccBuild@dc18109dcb0e GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Wasm@f32d0ee08b22 Plugins@34ff3995a7b3 ClangFormat@3de3dbac489d
-# ci-blocks: body sha256 ddabd9616f1b  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@2f139e5118e8 ClangSanitize@8b350ea035c5 ClangRelease@cf473f675ad2 ClangTidy@77e67b6ef0fd GccBuild@dc18109dcb0e GccX86@c9ee2aac0fe6 GccArm64@dacfa053fd99 WindowsBuild@316c711ddbc8 Wasm@f32d0ee08b22 Plugins@f971b46778e7 ClangFormat@3de3dbac489d
+# ci-blocks: body sha256 400e17d652b2  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -68,7 +68,7 @@ jobs:
           CC: gcc-14
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build motech_guard and its unit tests
-        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_plugins test_guard_docs test_guard_host test_guard_safety test_guard_quality test_guard_cache
+        run: cmake --build build --target motech_guard test_guard_text test_guard_clean test_guard_checks test_guard_plugins test_guard_docs test_guard_host test_guard_safety test_guard_boundary test_guard_quality test_guard_cache test_guard_cli
       - name: Run the guard unit tests and the real guard through CTest
         run: ctest --test-dir build --output-on-failure --no-tests=error -R guard
   clang-sanitize:
@@ -113,7 +113,7 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build with hardened warnings and -Werror
         run: cmake --build build
-      - name: Unit tests, the trap and safety proofs, guardrails and E2E conformance
+      - name: Unit tests, guardrails and E2E conformance
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
       - name: Every unit test stays within 100 ms of CPU time
         run: sh ci/unit-duration-gate.sh build
@@ -292,10 +292,7 @@ jobs:
   plugins:
     name: GCC 14 plugins alone, x86 and arm64
     runs-on: ubuntu-latest
-    # The Network plugin is tested over the IPv6 loopback, which a container may start without.
-    container:
-      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-      options: --sysctl net.ipv6.conf.all.disable_ipv6=0
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
       - name: Install git
         run: |
