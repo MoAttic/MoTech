@@ -113,6 +113,16 @@ typedef struct MoTechShadowPlan {
 } MoTechShadowPlan;
 
 /**
+ * What a light row says beyond the MoTechLightFlags of its light.
+ * @behavior CONSTANT_FALLOFF marks a lamp whose light does not fade with distance but by the window
+ * of its range. Its radiance is already divided by the constant of its falloff.
+ * @invariant Each bit is distinct from every MoTechLightFlags bit.
+ */
+typedef enum MoTechLightRowFlags : uint32_t {
+    MOTECH_LIGHT_ROW_CONSTANT_FALLOFF = 1u << 8
+} MoTechLightRowFlags;
+
+/**
  * One light, four vec4 as the shader reads it.
  * @behavior Holds a light with the weights of the level applied and the tiles that shade it.
  * @invariant inverse_range is 0 for a directional light and greater than 0 for a lamp.
@@ -128,7 +138,7 @@ typedef struct MoTechLightRow {
     float inner_cosine;
     float first_tile;
     float tile_count;
-    float flags; /* MoTechLightFlags */
+    float flags; /* MoTechLightFlags and MoTechLightRowFlags */
 } MoTechLightRow;
 static_assert(sizeof(MoTechLightRow) == sizeof(float[16]));
 static_assert(offsetof(MoTechLightRow, radiance) == sizeof(float[4]));
@@ -159,7 +169,8 @@ static_assert(offsetof(MoTechLightRow, inner_cosine) == sizeof(float[12]));
  * Packs light number `index` of a plan for the shader.
  * @behavior Applies the style of the level, if any, and finds the tiles of the light. Returns
  * MOTECH_ERR_INVALID for a broken argument or a disabled light, and MOTECH_ERR_UNSUPPORTED for an
- * area light or a lamp without a range or whose falloff is not the inverse square.
+ * area light or a lamp without a range or whose falloff is neither the inverse square nor a
+ * constant alone.
  * @invariant A refused call writes nothing, so no light is lost without a code.
  */
 [[nodiscard]] int motech_light_pack(const MoTechLight *light, uint32_t index,

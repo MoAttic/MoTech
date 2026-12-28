@@ -9,4 +9,4 @@
 - [material](../src/render/material.md): render, 2 functions, 6 types
 - [render](../src/render/render.md): render, 6 functions, 10 types
 - [scene](../src/render/scene.md): render, 17 functions, 16 types
-- [shadow](../src/render/shadow.md): render, 3 functions, 6 types
+- [shadow](../src/render/shadow.md): render, 3 functions, 7 types

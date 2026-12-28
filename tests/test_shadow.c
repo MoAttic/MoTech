@@ -558,6 +558,63 @@ static void test_pack(void) {
     CHECK(figure_same_bits(&kept, &row[2], sizeof(kept)));
 }
 
+/* The red a row gives at `distance` from its lamp, by the formula of light_surface.glsl. */
+static float row_red(const MoTechLightRow *row, float distance) {
+    float square = distance * distance;
+    float far = square * row->inverse_range * row->inverse_range;
+    if (far >= 1.0f) {
+        return 0.0f;
+    }
+    float window = 1.0f - far * far;
+    bool constant = ((uint32_t)row->flags & MOTECH_LIGHT_ROW_CONSTANT_FALLOFF) != 0;
+    float radius = row->source_radius;
+    float denom = constant ? 1.0f : fmaxf(square + radius * radius, 1e-4f);
+    return row->radiance[0] * window * window / denom;
+}
+
+/* A packed lamp lights each distance as motech_light_sample does. */
+static void check_row_matches_sample(const MoTechLight *light) {
+    MoTechLightRow row;
+    CHECK_EQ(motech_light_pack(light, 0, nullptr, &g_plan, &row), MOTECH_OK);
+    const float distances[] = {0.5f, 2.0f, 5.0f, 7.5f};
+    for (size_t i = 0; i < 4; i++) {
+        MoTechVec3 point = {light->position.x, light->position.y - distances[i], light->position.z};
+        MoTechLightSample sample;
+        CHECK(motech_light_sample(light, point, &sample));
+        CHECK_NEAR(row_red(&row, distances[i]), sample.radiance.x, 1e-4);
+    }
+}
+
+static void test_pack_falloff(void) {
+    MoTechLight flat = lamp((MoTechVec3){0, 4, 0}, 8.0f);
+    flat.intensity = 0.5f;
+    flat.source_radius = 0.25f;
+    flat.flags = MOTECH_LIGHT_NO_SHADOW;
+    flat.attenuation = (MoTechAttenuation){2.0f, 0.0f, 0.0f, 8.0f};
+    MoTechLightRow row;
+    CHECK_EQ(motech_light_pack(&flat, 0, nullptr, &g_plan, &row), MOTECH_OK);
+    CHECK_NEAR(row.radiance[0], 0.25, 1e-6);
+    CHECK_NEAR(row.inverse_range, 0.125, 0.0);
+    CHECK_NEAR(row.flags, 257.0, 0.0);
+    check_row_matches_sample(&flat);
+
+    MoTechLight squared = lamp((MoTechVec3){0, 4, 0}, 8.0f);
+    squared.flags = MOTECH_LIGHT_ROW_CONSTANT_FALLOFF;
+    CHECK_EQ(motech_light_pack(&squared, 0, nullptr, &g_plan, &row), MOTECH_OK);
+    CHECK_NEAR(row.flags, 0.0, 0.0);
+    check_row_matches_sample(&squared);
+
+    const MoTechAttenuation refused[] = {{0, 1, 0, 8}, {1, 1, 0, 8}, {1, 0, 1, 8},
+                                         {0, 0, 2, 8}, {1, 0, 0, 0}};
+    const MoTechLightRow kept = row;
+    for (size_t i = 0; i < 5; i++) {
+        MoTechLight bad = flat;
+        bad.attenuation = refused[i];
+        CHECK_EQ(motech_light_pack(&bad, 0, nullptr, &g_plan, &row), MOTECH_ERR_UNSUPPORTED);
+    }
+    CHECK(figure_same_bits(&row, &kept, sizeof(kept)));
+}
+
 /* A wide thin deck and a lamp close over it. The ball around the deck holds the lamp, its box does
  * not, so the box gives the floor under it a shadow. */
 static void test_wide_deck(void) {
@@ -592,6 +649,7 @@ static void test_planner(void) {
     test_each_body_has_one();
     test_refusals();
     test_pack();
+    test_pack_falloff();
 }
 
 int main(int argc, char **argv) {

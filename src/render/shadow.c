@@ -475,6 +475,11 @@ bool motech_shadow_project(const MoTechShadowTile *tile, MoTechVec3 position, Mo
     return true;
 }
 
+/** True for a falloff of a constant alone, which lights every distance alike up to the range. */
+static bool constant_falloff(const MoTechAttenuation *a) {
+    return a->constant > 0.0f && !(a->linear > 0.0f) && !(a->quadratic > 0.0f);
+}
+
 /** True for a light whose falloff the rows can hold. */
 static bool packable(const MoTechLight *light) {
     const MoTechAttenuation *a = &light->attenuation;
@@ -483,7 +488,7 @@ static bool packable(const MoTechLight *light) {
     }
     bool ranged = light->type != MOTECH_LIGHT_AREA && a->range > 0.0f;
     bool squared = !(a->constant > 0.0f) && !(a->linear > 0.0f) && a->quadratic == 1.0f;
-    return ranged && squared;
+    return ranged && (squared || constant_falloff(a));
 }
 
 /** The radiance of a light with the weights of the level. An effect light takes none. */
@@ -532,6 +537,12 @@ int motech_light_pack(const MoTechLight *light, uint32_t index,
     bool sun = light->type == MOTECH_LIGHT_DIRECTIONAL;
     bool spot = light->type == MOTECH_LIGHT_SPOT;
     MoTechVec3 radiance = weighed_radiance(light, level);
+    uint32_t marks = light->flags & ~(uint32_t)MOTECH_LIGHT_ROW_CONSTANT_FALLOFF;
+    if (!sun && constant_falloff(&light->attenuation)) {
+        float divisor = fmaxf(light->attenuation.constant, MIN_ATTENUATION_DENOM);
+        radiance = motech_vec3_scale(radiance, 1.0f / divisor);
+        marks |= (uint32_t)MOTECH_LIGHT_ROW_CONSTANT_FALLOFF;
+    }
     MoTechVec3 aim = light->type == MOTECH_LIGHT_POINT ? motech_vec3(0.0f, 0.0f, 0.0f)
                                                        : motech_vec3_normalize(light->direction);
     float outer_cosine = spot ? cosf(light->outer_cone) : NO_CONE_COSINE;
@@ -545,6 +556,6 @@ int motech_light_pack(const MoTechLight *light, uint32_t index,
                             .inner_cosine = inner_cosine,
                             .first_tile = (float)first,
                             .tile_count = (float)(end - first),
-                            .flags = (float)light->flags};
+                            .flags = (float)marks};
     return MOTECH_OK;
 }

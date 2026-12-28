@@ -25,6 +25,8 @@
 const float MOTECH_PI = 3.14159265358979;
 const int MOTECH_LIGHT_ROWS = 4;
 const int MOTECH_TILE_ROWS = 7;
+/* MOTECH_LIGHT_ROW_CONSTANT_FALLOFF of the row flags. */
+const int MOTECH_ROW_CONSTANT_FALLOFF = 256;
 
 /* How much of light number `light` passes the casters of its tiles, from 0 to 1. */
 float motech_shadow(int light, vec3 world, vec3 normal) {
@@ -97,9 +99,11 @@ vec3 motech_light_reach(int light, vec3 world, out vec3 toward) {
     if (far >= 1.0 || square <= 0.0) return vec3(0.0);
     toward = offset * inversesqrt(square);
     float window = 1.0 - far * far;
-    float share = window * window / max(square + glow.w * glow.w, 1e-4);
+    vec4 span = motech_light_at(row + 3);
+    bool constant = (int(span.w) & MOTECH_ROW_CONSTANT_FALLOFF) != 0;
+    float share = window * window / (constant ? 1.0 : max(square + glow.w * glow.w, 1e-4));
     if (aim.w > -1.5) {
-        float inner = motech_light_at(row + 3).x;
+        float inner = span.x;
         float t = clamp((dot(-toward, aim.xyz) - aim.w) / max(inner - aim.w, 1e-6), 0.0, 1.0);
         share *= t * t * (3.0 - 2.0 * t);
     }

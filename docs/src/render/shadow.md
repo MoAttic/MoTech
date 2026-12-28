@@ -16,13 +16,14 @@ Shadow maps of real geometry. The planner turns lights and moving bodies into ti
 - `MoTechShadowRequest`: Borrows the lights, the casters and the eye of every view.
 - `MoTechShadowTile`: Holds how the depth pass writes and how a receiver reads one light and one caster.
 - `MoTechShadowPlan`: Holds the tiles sorted by light, then by worth, and counts what did not fit.
+- `MoTechLightRowFlags`: CONSTANT_FALLOFF marks a lamp whose light does not fade with distance but by the window of its range. Its radiance is already divided by the constant of its falloff.
 - `MoTechLightRow`: Holds a light with the weights of the level applied and the tiles that shade it.
 
 ## Functions
 
 - `motech_shadow_plan`: Gives a tile to each pair of a shadowed light and a caster it reaches, the pairs that show most first. A directional light gets a parallel tile that moves in whole texels, a point or spot light one that looks from the lamp at the caster. A lamp inside a caster or against it gets no tile for that caster, as with the flash of a held weapon. An area light gets none. Returns MOTECH_ERR_INVALID for a broken request, which leaves out unchanged.
 - `motech_shadow_project`: Fills the atlas uv in x and y and the depth to compare in z, and returns true. It returns false for a point outside the tile, which that caster does not shade. The shader does the same.
-- `motech_light_pack`: Applies the style of the level, if any, and finds the tiles of the light. Returns MOTECH_ERR_INVALID for a broken argument or a disabled light, and MOTECH_ERR_UNSUPPORTED for an area light or a lamp without a range or whose falloff is not the inverse square.
+- `motech_light_pack`: Applies the style of the level, if any, and finds the tiles of the light. Returns MOTECH_ERR_INVALID for a broken argument or a disabled light, and MOTECH_ERR_UNSUPPORTED for an area light or a lamp without a range or whose falloff is neither the inverse square nor a constant alone.
 
 ---
 
