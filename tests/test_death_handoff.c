@@ -2,6 +2,7 @@
 
 #include <math.h>
 
+#include "motech/physics.h"
 #include "motech/ragdoll_profile.h"
 #include "motech/status.h"
 
@@ -110,6 +111,69 @@ static void test_refusals(void) {
     CHECK_EQ(ticks, 7u);
 }
 
+/* A made up clip that leaps: 2 m/s along x, 4.9 m/s up and gravity, one root joint. It leaves the
+ * ground in tick 0 and lands after a second. */
+static MoTechPose leap(uint32_t tick) {
+    const float seconds = (float)tick / 60.0f;
+    const float height = 1.0f + 4.9f * seconds - 4.9f * seconds * seconds;
+    return (MoTechPose){{2.0f * seconds, height, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
+}
+
+/* Runs one death as a game does and returns the tick of the release. The ragdoll is made once. */
+static uint32_t die_leaping(const MoTechDeathProfile *profile, uint32_t clip,
+                            MoTechRagdollJoint *joint) {
+    uint32_t released = UINT32_MAX;
+    uint32_t releases = 0;
+    for (uint32_t tick = 0; tick < 60; tick++) {
+        MoTechDeathStage stage = 0;
+        CHECK_EQ(motech_death_stage(profile, clip, RATE_60, tick, &stage), MOTECH_OK);
+        if (stage == MOTECH_DEATH_CLIP) {
+            CHECK_EQ(releases, 0u);
+        } else if (stage == MOTECH_DEATH_RELEASE) {
+            const MoTechPose before = leap(tick > 0 ? tick - 1 : 0);
+            const MoTechPose now = leap(tick);
+            const MoTechRagdollEntry entry = {&before, &now, 1, RATE_60, 30.0f};
+            CHECK_EQ(motech_ragdoll_enter(&entry, joint, 1), MOTECH_OK);
+            released = tick;
+            releases++;
+        } else {
+            CHECK_EQ(stage, MOTECH_DEATH_RAGDOLL);
+            CHECK_EQ(releases, 1u);
+        }
+    }
+    CHECK_EQ(releases, 1u);
+    return released;
+}
+
+/* A body in the air follows its clip to the mark and keeps the speed of the clip from there. */
+static void test_airborne_follows_to_mark(void) {
+    static const MoTechDeathMark marks[] = {{7, 0.8}};
+    static const MoTechDeathProfile profile = {marks, 1};
+    MoTechRagdollJoint joint = {0};
+    CHECK_EQ(die_leaping(&profile, 7, &joint), 48u);
+    CHECK(leap(48).position.y > 1.5f); /* still in the air */
+    CHECK_NEAR(joint.body.position.x, 1.6, 1e-5);
+    CHECK_NEAR(joint.body.position.y, leap(48).position.y, 1e-5);
+    CHECK_NEAR(joint.body.velocity.x, 2.0, 1e-3);
+    CHECK_NEAR(joint.body.velocity.y, (leap(48).position.y - leap(47).position.y) * 60.0f, 1e-3);
+    CHECK(joint.body.velocity.y < -2.0f); /* past the top, on the way down */
+
+    CHECK_EQ(die_leaping(&BARE, 7, &joint), 24u); /* no mark: 0.4 s */
+    CHECK_NEAR(joint.body.position.y, leap(24).position.y, 1e-5);
+    CHECK(joint.body.velocity.y > 0.0f);
+    CHECK_EQ(die_leaping(&CARTRIDGE, 7004, &joint), 0u); /* a mark of 0 */
+}
+
+static void test_stage_refusals(void) {
+    MoTechDeathStage stage = MOTECH_DEATH_RAGDOLL;
+    CHECK_EQ(motech_death_stage(nullptr, 1, RATE_60, 0, &stage), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_death_stage(&BARE, 1, (MoTechTickRate){0, 1}, 0, &stage), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_death_stage(&BARE, 1, RATE_60, 0, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(stage, MOTECH_DEATH_RAGDOLL);
+    CHECK_EQ(motech_death_stage(&BARE, 1, RATE_60, UINT32_MAX, &stage), MOTECH_OK);
+    CHECK_EQ(stage, MOTECH_DEATH_RAGDOLL);
+}
+
 int main(void) {
     test_begin();
     test_mark_hit();
@@ -117,5 +181,7 @@ int main(void) {
     test_fallback();
     test_short_mark();
     test_refusals();
+    test_airborne_follows_to_mark();
+    test_stage_refusals();
     return test_finish();
 }

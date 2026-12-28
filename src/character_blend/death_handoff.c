@@ -58,3 +58,19 @@ int motech_death_release_ticks(const MoTechDeathProfile *profile, uint32_t clip,
     *ticks = 0;
     return MOTECH_OK;
 }
+
+int motech_death_stage(const MoTechDeathProfile *profile, uint32_t clip, MoTechTickRate rate,
+                       uint32_t dead_ticks, MoTechDeathStage *stage) {
+    uint32_t release = 0;
+    if (!stage || motech_death_release_ticks(profile, clip, rate, &release) != MOTECH_OK) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (dead_ticks < release) {
+        *stage = MOTECH_DEATH_CLIP;
+    } else if (dead_ticks == release) {
+        *stage = MOTECH_DEATH_RELEASE;
+    } else {
+        *stage = MOTECH_DEATH_RAGDOLL;
+    }
+    return MOTECH_OK;
+}
