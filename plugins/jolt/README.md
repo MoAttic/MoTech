@@ -28,7 +28,9 @@ It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. 
 
 ## Contacts and steps
 
-A resting contact may stay 3 mm deep, so a thin limb does not sink into a floor and a game pads no collider. A tick splits into the `collision_steps` of the config, which the game derives from its tick rate. The plugin has no bound of its own. Long steps let bones pass a floor: test ragdolls at 30 ticks per second with 2. A body with `fast` 1 is swept, ragdoll bones included. Set it on every bone that can be thrown.
+A resting contact may stay 2.5 mm deep, so a thin limb does not sink into a floor and a game pads no collider. A tick splits into the `collision_steps` of the config, which the game derives from its tick rate. The plugin has no bound of its own. Long steps let bones pass a floor: test ragdolls at 30 ticks per second with 2. A body with `fast` 1 is swept, ragdoll bones included. Set it on every bone that can be thrown.
+
+Each joint keeps the range of its anatomy from `motech/ragdoll_anatomy.h`. The cone of a ball leans to the middle of its range, so a hip reaches far to the front and little to the back. The engine alone lets a hard hit push a joint far past its range. After each step the plugin stops a bone that is more than 3 degrees outside and turns it back, together with all that hangs on it. What it went out in that step is taken back at once. A bone that starts outside eases in within a few steps. A turn that would put a bone into the level is left out.
 
 The bones of a new ragdoll pass through each other. `ragdoll_contacts` names the pairs that stop at each other, and never a bone and its parent, which meet at their joint. Name no pair that is in each other at that moment, or the step drives it apart. The pairs are part of a saved state and of its hash.
 

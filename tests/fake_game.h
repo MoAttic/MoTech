@@ -14,6 +14,7 @@
 #include "motech/render.h"
 #include "motech/ui.h"
 #include "motech/viewport.h"
+#include "motech/ragdoll_anatomy.h"
 #include "ref_animation.h"
 #include "ref_physics.h"
 
@@ -105,18 +106,20 @@ static inline int game_make_ragdoll(Game *g, MoTechTickRate rate) {
                         .mass = 5.0f,
                         .group = 1,
                         .mask = 1};
-    MoTechPose middle = {{0, 1, 0}, {0, 0, 0, 1}};
-    MoTechPose below = {{0, -1, 0}, {0, 0, 0, 1}};
-    MoTechRagdollJoint joints[2] = {
-        {.bone = "hips", .parent = -1, .body = b},
-        {.bone = "head",
-         .parent = 0,
-         .kind = MOTECH_JOINT_BALL,
-         .body = b,
-         .parent_frame = middle,
-         .child_frame = below,
-         .swing = 1},
-    };
+    const MoTechJointPlace neck = {.anatomy = MOTECH_ANATOMY_NECK,
+                                   .parent = {{0, 0, 0}, {0, 0, 0, 1}},
+                                   .child = {{0, 2, 0}, {0, 0, 0, 1}},
+                                   .pivot = {0, 1, 0},
+                                   .bone = {0, 1, 0},
+                                   .along = {0, 1, 0},
+                                   .bend = {0, 0, 1},
+                                   .out = {1, 0, 0}};
+    MoTechRagdollJoint joints[2] = {{.bone = "hips", .parent = -1, .body = b},
+                                    {.bone = "head", .parent = 0, .body = b}};
+    rc = motech_joint_bind(&neck, &joints[1]);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
     joints[1].body.position = motech_vec3(0, 2, 0);
     MoTechRagdollDesc desc = {joints, 2};
     rc = g->physics->ragdoll_create(g->world, &desc, &g->ragdoll);

@@ -6,10 +6,22 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 8.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 9.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
+
+## From 8.1 to 9.0
+
+A ragdoll joint names the joint of the body it stands for, so no knee or elbow bends the wrong way.
+
+- `MoTechRagdollJoint` gained `anatomy`, `bend`, `bend_min`, `bend_max`, `side_min`, `side_max` and `twist`. It lost `swing`, `twist_min` and `twist_max`.
+- The limits count from the straight limb, never from the pose at creation. The zero of a hinge is a straight limb.
+- `motech_joint_stance`, `motech_joint_bind` and `motech_joint_settle` of `motech/ragdoll_anatomy.h` write a joint. Call them in this order.
+- `motech_ragdoll_validate` refuses a hinge that goes past straight, a reversed axis, an elbow off a shoulder, a knee off a hip and a limit past `motech_joint_range`.
+- A saved physics state of 8.1 and a plugin or a table built for it return `MOTECH_ERR_VERSION`.
+
+A game moves its engine pin, gives each bone its anatomy and builds the engine, the game and every plugin together.
 
 ## From 7.0 to 8.0
 
@@ -34,16 +46,6 @@ A light is shadowed by default. `MOTECH_LIGHT_CAST_SHADOW` is gone and bit 0 of 
 
 A game moves its engine pin, removes the old flag, marks its unshadowed lights and builds the engine, the game and every plugin together.
 
-## From 5.0 to 6.0
-
-`MoTechGpuOverlayRun` gained `blend`, `repeat`, `vertices` and `indices` with their counts. A show holds the runs in an array, so each run after the first moved and this is no minor change. No member changed its name or its meaning.
-
-- A zeroed new member keeps what 5.0 drew: source over, clamped texture places and no triangles.
-- `quads` may be nullptr when `quad_count` is 0.
-- `blend` stands right after `linear`, so a list by position no longer compiles. Write the members of a run by name.
-
-A game moves its engine pin and builds the engine, the game and every plugin together.
-
 ## Table prefix
 
 Every table and config record that can grow starts with `MoTechTableHeader table`.
@@ -51,7 +53,7 @@ Every table and config record that can grow starts with `MoTechTableHeader table
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.
 - Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
-- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 8.0 member)`, never `sizeof`.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 9.0 member)`, never `sizeof`.
 - A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
 - A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
 

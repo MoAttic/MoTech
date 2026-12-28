@@ -2,6 +2,7 @@
 #include "motech/physics.h"
 #include "motech/ragdoll_profile.h"
 #include "motech/physics_state.h"
+#include "motech/ragdoll_anatomy.h"
 #include "ref_physics.h"
 #include <stddef.h>
 
@@ -32,16 +33,19 @@ static MoTechPhysicsConfig config(void) {
                                  .collision_steps = 1};
 }
 
+/* A bone of one unit that stands on its parent, as a part of a back. */
 static MoTechRagdollJoint bone(const char *name, int32_t parent, MoTechBodyDesc body) {
-    return (MoTechRagdollJoint){.bone = name,
-                                .parent = parent,
-                                .kind = MOTECH_JOINT_BALL,
-                                .body = body,
-                                .parent_frame = {{0, 0.5f, 0}, {0, 0, 0, 1}},
-                                .child_frame = {{0, -0.5f, 0}, {0, 0, 0, 1}},
-                                .swing = 1,
-                                .twist_min = -1,
-                                .twist_max = 1};
+    const MoTechJointPlace place = {.anatomy = MOTECH_ANATOMY_SPINE,
+                                    .parent = {{0, 0, 0}, {0, 0, 0, 1}},
+                                    .child = {{0, 1, 0}, {0, 0, 0, 1}},
+                                    .pivot = {0, 0.5f, 0},
+                                    .bone = {0, 1, 0},
+                                    .along = {0, 1, 0},
+                                    .bend = {0, 0, 1},
+                                    .out = {1, 0, 0}};
+    MoTechRagdollJoint joint = {.bone = name, .parent = parent, .body = body};
+    CHECK_EQ(motech_joint_bind(&place, &joint), MOTECH_OK);
+    return joint;
 }
 
 static void test_vec3(void) {
@@ -165,16 +169,22 @@ static void test_ragdoll_validate(void) {
     CHECK_EQ(validate(low, 1), MOTECH_ERR_INVALID);
 
     /* joints and limbs */
+    ok[1].friction_torque = -1;
+    CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID);
+    ok[1].friction_torque = 0;
     ok[1].kind = 0;
     CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID);
-    ok[1].kind = MOTECH_JOINT_HINGE;
-    CHECK_EQ(validate(ok, 4), MOTECH_OK);
-    ok[1].twist_min = 0.5f; /* the limits hold the angle 0 */
+    ok[1].kind = MOTECH_JOINT_HINGE; /* a spine is a ball */
     CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID);
-    ok[1].twist_min = -1;
+    ok[1].kind = MOTECH_JOINT_BALL;
+    CHECK_EQ(validate(ok, 4), MOTECH_OK);
+    ok[1].bend_min = 0.5f; /* the limits hold the angle 0 */
+    CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID);
+    ok[1].bend_min = 0;
+    const MoTechQuat upright = ok[1].parent_frame.rotation;
     ok[1].parent_frame.rotation.w = 0;
     CHECK_EQ(validate(ok, 4), MOTECH_ERR_INVALID);
-    ok[1].parent_frame.rotation.w = 1;
+    ok[1].parent_frame.rotation = upright;
     ok[2].body.velocity = motech_vec3(0, MOTECH_RAGDOLL_ENTRY_SPEED, 0);
     CHECK_EQ(validate(ok, 4), MOTECH_OK);
     ok[2].body.velocity.y += 1;

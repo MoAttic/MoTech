@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "motech/physics.h"
+#include "motech/ragdoll_anatomy.h"
 #include "ref_physics.h"
 
 /*
@@ -135,13 +136,16 @@ static void test_ragdoll(void) {
     for (int32_t i = 0; i < 3; i++) {
         joints[i] = (MoTechRagdollJoint){.bone = names[i],
                                          .parent = i - 1,
-                                         .kind = MOTECH_JOINT_BALL,
-                                         .body = ball(motech_vec3((float)i * 5.0f + 2.0f, 0, 0)),
-                                         .parent_frame = {{2.5f, 0, 0}, {0, 0, 0, 1}},
-                                         .child_frame = {{-2.5f, 0, 0}, {0, 0, 0, 1}},
-                                         .swing = 1,
-                                         .twist_min = -1,
-                                         .twist_max = 1};
+                                         .body = ball(motech_vec3((float)i * 5.0f + 2.0f, 0, 0))};
+        const MoTechJointPlace place = {.anatomy = MOTECH_ANATOMY_SPINE,
+                                        .parent = {{0, 0, 0}, {0, 0, 0, 1}},
+                                        .child = {{5, 0, 0}, {0, 0, 0, 1}},
+                                        .pivot = {2.5f, 0, 0},
+                                        .bone = {1, 0, 0},
+                                        .along = {1, 0, 0},
+                                        .bend = {0, 1, 0},
+                                        .out = {0, 0, 1}};
+        CHECK_EQ(motech_joint_bind(&place, &joints[i]), MOTECH_OK);
     }
     const MoTechRagdollDesc desc = {joints, 3};
     MoTechRagdollId doll = 0;

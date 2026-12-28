@@ -47,23 +47,24 @@ JPH::Ref<JPH::TwoBodyConstraintSettings> joint_settings(const JointRecord &joint
         hinge->mHingeAxis2 = b.RotateAxisX();
         hinge->mNormalAxis1 = a.RotateAxisY();
         hinge->mNormalAxis2 = b.RotateAxisY();
-        hinge->mLimitsMin = joint.twist_min;
-        hinge->mLimitsMax = joint.twist_max;
+        hinge->mLimitsMin = joint.bend_min;
+        hinge->mLimitsMax = joint.bend_max;
         hinge->mMaxFrictionTorque = joint.friction_torque;
         return hinge;
     }
+    const JPH::Quat middle = a * lean_of(joint);
     auto *ball = new JPH::SwingTwistConstraintSettings;
     ball->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
     ball->mPosition1 = JPH::RVec3(to_jolt(joint.parent_frame.position));
     ball->mPosition2 = JPH::RVec3(to_jolt(joint.child_frame.position));
-    ball->mTwistAxis1 = a.RotateAxisX();
+    ball->mTwistAxis1 = middle.RotateAxisX();
     ball->mTwistAxis2 = b.RotateAxisX();
-    ball->mPlaneAxis1 = a.RotateAxisZ();
+    ball->mPlaneAxis1 = middle.RotateAxisZ();
     ball->mPlaneAxis2 = b.RotateAxisZ();
-    ball->mNormalHalfConeAngle = joint.swing;
-    ball->mPlaneHalfConeAngle = joint.swing;
-    ball->mTwistMinAngle = joint.twist_min;
-    ball->mTwistMaxAngle = joint.twist_max;
+    ball->mNormalHalfConeAngle = 0.5f * (joint.bend_max - joint.bend_min);
+    ball->mPlaneHalfConeAngle = 0.5f * (joint.side_max - joint.side_min);
+    ball->mTwistMinAngle = -joint.twist;
+    ball->mTwistMaxAngle = joint.twist;
     ball->mMaxFrictionTorque = joint.friction_torque;
     return ball;
 }
@@ -78,11 +79,15 @@ JointRecord record_of(const MoTechRagdollJoint &joint) {
         return r; /* the root has no joint */
     }
     r.kind = joint.kind;
+    r.anatomy = joint.anatomy;
     r.parent_frame = joint.parent_frame;
     r.child_frame = joint.child_frame;
-    r.swing = joint.swing;
-    r.twist_min = joint.twist_min;
-    r.twist_max = joint.twist_max;
+    r.bend = joint.bend;
+    r.bend_min = joint.bend_min;
+    r.bend_max = joint.bend_max;
+    r.side_min = joint.side_min;
+    r.side_max = joint.side_max;
+    r.twist = joint.twist;
     r.friction_torque = joint.friction_torque;
     return r;
 }
@@ -371,16 +376,22 @@ void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index) {
     }
 }
 
+bool is_torn(const RagdollSlot &slot) {
+    for (size_t i = 1; i < slot.constraints.size(); i++) {
+        if (!(gap_of(*slot.constraints[i], slot.joints[i]) <= TORN_MOST)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void slacken_torn(MoTechPhysicsWorld &world) {
     for (RagdollSlot &slot : world.ragdolls) {
         if (!slot.used || slot.drive.on == 0) {
             continue;
         }
         /* all from the state of the engine, so a rollback finds the same motors on */
-        bool whole = true;
-        for (size_t i = 1; whole && i < slot.constraints.size(); i++) {
-            whole = gap_of(*slot.constraints[i], slot.joints[i]) <= TORN_MOST;
-        }
+        const bool whole = !is_torn(slot);
         for (size_t i = 1; i < slot.constraints.size(); i++) {
             power_joint(*slot.constraints[i], whole && slot.strengths[i] > 0.0f);
         }

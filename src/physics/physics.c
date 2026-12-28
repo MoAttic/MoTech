@@ -1,9 +1,9 @@
 #include "motech/physics.h"
+#include "motech/ragdoll_anatomy.h"
 
 #include <math.h>
 #include <string.h>
 
-constexpr float PI = 3.14159265358979323846f;
 constexpr float UNIT_TOLERANCE = 1.0e-3f;
 constexpr uint32_t BODIES_MAX = 32768;
 constexpr uint32_t THREADS_MAX = 64;
@@ -180,16 +180,14 @@ static bool pose_ok(const MoTechPose *pose) {
     return finite3(pose->position) && unit4(pose->rotation);
 }
 
-/** True when the frames and the limits of a joint are in range. */
-static bool joint_ok(const MoTechRagdollJoint *joint) {
-    bool frames = pose_ok(&joint->parent_frame) && pose_ok(&joint->child_frame);
-    bool kind = joint->kind == MOTECH_JOINT_BALL || joint->kind == MOTECH_JOINT_HINGE;
-    bool swings = not_negative(joint->swing) && joint->swing <= PI;
-    bool twist_low = joint->twist_min >= -PI && joint->twist_min <= 0.0f;
-    bool twist_high = not_negative(joint->twist_max) && joint->twist_max <= PI;
-    bool limits = swings && twist_low && twist_high;
-    bool shaped = frames && kind && limits;
-    return shaped && not_negative(joint->friction_torque);
+/** True when a bone is the root, or is tied to a bone before it the way its anatomy allows. */
+static bool tied_ok(const MoTechRagdollDesc *desc, size_t index) {
+    const MoTechRagdollJoint *joint = &desc->joints[index];
+    if (index == 0) {
+        return joint->parent == -1; /* a single root, listed first */
+    }
+    return motech_joint_check(desc->joints, index) == MOTECH_OK &&
+           not_negative(joint->friction_torque);
 }
 
 /** True when the body of a bone is free and starts within the entry speed. */
@@ -223,10 +221,7 @@ int motech_ragdoll_validate(const MoTechRagdollDesc *desc) {
         if (rc != MOTECH_OK) {
             return rc;
         }
-        /* a single root, listed first, and every parent before its children */
-        bool parent = i == 0 ? joint->parent == -1
-                             : joint->parent >= 0 && (size_t)joint->parent < i && joint_ok(joint);
-        if (!parent || !limb_ok(&joint->body)) {
+        if (!tied_ok(desc, i) || !limb_ok(&joint->body)) {
             return MOTECH_ERR_INVALID;
         }
     }

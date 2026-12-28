@@ -132,6 +132,16 @@ int overlap(MoTechPhysicsWorld *world, const MoTechBodyDesc *shape, MoTechOverla
 
 } // namespace
 
+float depth_in_level(const MoTechPhysicsWorld &world, const JPH::Body &body,
+                     const MoTechBodyDesc &desc, JPH::Vec3Arg place, JPH::QuatArg turn) {
+    const JPH::RMat44 pose = JPH::RMat44::sRotationTranslation(turn, JPH::RVec3(place));
+    JPH::ClosestHitCollisionCollector<JPH::CollideShapeCollector> deepest;
+    world.system.GetNarrowPhaseQueryNoLock().CollideShape(
+        body.GetShape(), JPH::Vec3::sOne(), pose, JPH::CollideShapeSettings(),
+        pose.GetTranslation(), deepest, {}, ProbeLayers(layer_of(desc)), LevelOnly());
+    return deepest.HadHit() ? JPH::max(0.0f, deepest.mHit.mPenetrationDepth) : 0.0f;
+}
+
 void fill_query_calls(MoTechPhysicsApi &api) {
     api.raycast = raycast;
     api.overlap = overlap;

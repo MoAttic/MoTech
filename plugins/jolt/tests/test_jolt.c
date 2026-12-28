@@ -8,6 +8,7 @@
 #include "motech/conformance.h"
 #include "motech/conformance_proof.h"
 #include "motech/debris.h"
+#include "motech/ragdoll_anatomy.h"
 #include "motech_jolt.h"
 
 /*
@@ -16,8 +17,8 @@
  * processor, so an x86 run and an arm64 run compare against one number.
  */
 
-constexpr uint64_t PILE_HASH = 0x25abdf074d6d1df7;
-constexpr uint64_t PROOF_HASH = 0x619316520fdc4455;
+constexpr uint64_t PILE_HASH = 0x7d4cd2d254946ba1;
+constexpr uint64_t PROOF_HASH = 0xeb6361bb94289c9a;
 constexpr uint32_t THREADS = 4;
 constexpr uint32_t PROOF_BACK = 8;
 constexpr int RATE = 60;
@@ -25,7 +26,6 @@ constexpr int PEOPLE = 10;
 constexpr size_t BONES = 11;
 constexpr size_t STATE_BYTES = 1048576;
 constexpr float MAX_SPEED = 25.0f;
-constexpr float DEGREE = 0.01745329252f;
 
 static int g_failures;
 static int g_checks;
@@ -81,40 +81,14 @@ typedef struct Limb {
     float radius;
     float mass;
     MoTechVec3 anchor;
-    MoTechVec3 axis;
-    uint32_t kind;
-    float swing;
-    float low;
-    float high;
+    uint32_t anatomy;
 } Limb;
 
-/* 11 capsules and 73 kg, standing, x to the side, y up. */
+/* 11 capsules and 73 kg, standing with its arms out, x to its left, y up, z to its front. */
 static const Limb PERSON[BONES] = {
-    {"hips", -1, {-0.07f, 1, 0}, {0.07f, 1, 0}, 0.13f, 12, {0, 0, 0}, {0, 0, 0}, 0, 0, 0, 0},
-    {"chest",
-     0,
-     {0, 1.22f, 0},
-     {0, 1.42f, 0},
-     0.15f,
-     22,
-     {0, 1.12f, 0},
-     {0, 1, 0},
-     MOTECH_JOINT_BALL,
-     30,
-     -20,
-     20},
-    {"head",
-     1,
-     {0, 1.62f, 0},
-     {0, 1.7f, 0},
-     0.1f,
-     5.5f,
-     {0, 1.54f, 0},
-     {0, 1, 0},
-     MOTECH_JOINT_BALL,
-     40,
-     -40,
-     40},
+    {"hips", -1, {-0.07f, 1, 0}, {0.07f, 1, 0}, 0.13f, 12, {0, 0, 0}, 0},
+    {"chest", 0, {0, 1.22f, 0}, {0, 1.42f, 0}, 0.15f, 22, {0, 1.12f, 0}, MOTECH_ANATOMY_SPINE},
+    {"head", 1, {0, 1.62f, 0}, {0, 1.7f, 0}, 0.1f, 5.5f, {0, 1.54f, 0}, MOTECH_ANATOMY_NECK},
     {"arm_l",
      1,
      {0.24f, 1.42f, 0},
@@ -122,11 +96,7 @@ static const Limb PERSON[BONES] = {
      0.05f,
      5.5f,
      {0.2f, 1.42f, 0},
-     {1, 0, 0},
-     MOTECH_JOINT_BALL,
-     80,
-     -45,
-     45},
+     MOTECH_ANATOMY_SHOULDER},
     {"hand_l",
      3,
      {0.52f, 1.42f, 0},
@@ -134,11 +104,7 @@ static const Limb PERSON[BONES] = {
      0.045f,
      2,
      {0.48f, 1.42f, 0},
-     {0, 1, 0},
-     MOTECH_JOINT_HINGE,
-     0,
-     -140,
-     0},
+     MOTECH_ANATOMY_ELBOW},
     {"arm_r",
      1,
      {-0.24f, 1.42f, 0},
@@ -146,11 +112,7 @@ static const Limb PERSON[BONES] = {
      0.05f,
      5.5f,
      {-0.2f, 1.42f, 0},
-     {-1, 0, 0},
-     MOTECH_JOINT_BALL,
-     80,
-     -45,
-     45},
+     MOTECH_ANATOMY_SHOULDER},
     {"hand_r",
      5,
      {-0.52f, 1.42f, 0},
@@ -158,11 +120,7 @@ static const Limb PERSON[BONES] = {
      0.045f,
      2,
      {-0.48f, 1.42f, 0},
-     {0, 1, 0},
-     MOTECH_JOINT_HINGE,
-     0,
-     0,
-     140},
+     MOTECH_ANATOMY_ELBOW},
     {"leg_l",
      0,
      {0.09f, 0.87f, 0},
@@ -170,11 +128,7 @@ static const Limb PERSON[BONES] = {
      0.075f,
      8,
      {0.09f, 0.92f, 0},
-     {0, -1, 0},
-     MOTECH_JOINT_BALL,
-     60,
-     -20,
-     20},
+     MOTECH_ANATOMY_HIP},
     {"foot_l",
      7,
      {0.09f, 0.45f, 0},
@@ -182,11 +136,7 @@ static const Limb PERSON[BONES] = {
      0.06f,
      4.5f,
      {0.09f, 0.5f, 0},
-     {1, 0, 0},
-     MOTECH_JOINT_HINGE,
-     0,
-     0,
-     140},
+     MOTECH_ANATOMY_KNEE},
     {"leg_r",
      0,
      {-0.09f, 0.87f, 0},
@@ -194,11 +144,7 @@ static const Limb PERSON[BONES] = {
      0.075f,
      8,
      {-0.09f, 0.92f, 0},
-     {0, -1, 0},
-     MOTECH_JOINT_BALL,
-     60,
-     -20,
-     20},
+     MOTECH_ANATOMY_HIP},
     {"foot_r",
      9,
      {-0.09f, 0.45f, 0},
@@ -206,18 +152,26 @@ static const Limb PERSON[BONES] = {
      0.06f,
      4.5f,
      {-0.09f, 0.5f, 0},
-     {1, 0, 0},
-     MOTECH_JOINT_HINGE,
-     0,
-     0,
-     140},
+     MOTECH_ANATOMY_KNEE},
 };
 
-/* A joint frame in the space of a body. */
-static MoTechPose frame_in(const MoTechBodyDesc *body, MoTechVec3 anchor, MoTechQuat turn) {
-    MoTechQuat back = motech_quat_inverse(body->rotation);
-    return (MoTechPose){motech_quat_rotate(back, motech_vec3_sub(anchor, body->position)),
-                        motech_quat_normalize(motech_quat_mul(back, turn))};
+/* The direction of a limb from its start to its end. */
+static MoTechVec3 way_of(const Limb *limb) {
+    return motech_vec3_normalize(motech_vec3_sub(limb->to, limb->from));
+}
+
+/* Ties a limb of a person to its parent the way its anatomy says. */
+static void tie(MoTechRagdollJoint out[BONES], size_t index) {
+    const Limb *limb = &PERSON[index];
+    const MoTechBodyDesc *upper = &out[limb->parent].body;
+    const MoTechTrunk trunk = {{limb->anchor.x < 0 ? -1.0f : 1.0f, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    MoTechJointPlace place = {.anatomy = limb->anatomy,
+                              .parent = {upper->position, upper->rotation},
+                              .child = {out[index].body.position, out[index].body.rotation},
+                              .pivot = limb->anchor,
+                              .bone = way_of(limb)};
+    CHECK(motech_joint_stance(&trunk, way_of(&PERSON[limb->parent]), &place) == MOTECH_OK);
+    CHECK(motech_joint_bind(&place, &out[index]) == MOTECH_OK);
 }
 
 /* A person whose feet stand at `at`, falling with `velocity`. */
@@ -230,10 +184,6 @@ static void make_person(MoTechRagdollJoint out[BONES], MoTechVec3 at, MoTechVec3
         out[i] = (MoTechRagdollJoint){
             .bone = limb->name,
             .parent = limb->parent,
-            .kind = limb->kind,
-            .swing = limb->swing * DEGREE,
-            .twist_min = limb->low * DEGREE,
-            .twist_max = limb->high * DEGREE,
             .friction_torque = 3.0f,
             .body = {.shape = MOTECH_SHAPE_CAPSULE,
                      .motion = MOTECH_MOTION_FREE,
@@ -250,9 +200,7 @@ static void make_person(MoTechRagdollJoint out[BONES], MoTechVec3 at, MoTechVec3
                      .fast = 1},
         };
         if (limb->parent >= 0) {
-            MoTechQuat frame = basis(limb->axis, beside(limb->axis));
-            out[i].parent_frame = frame_in(&out[limb->parent].body, limb->anchor, frame);
-            out[i].child_frame = frame_in(&out[i].body, limb->anchor, frame);
+            tie(out, i);
         }
     }
     for (size_t i = 0; i < BONES; i++) {
@@ -987,7 +935,7 @@ enum {
     DOLL_BYTES = 28,
     IDS_AT = DOLL_AT + DOLL_BYTES,
     JOINTS_AT = IDS_AT + 8,
-    JOINT_BYTES = 112,
+    JOINT_BYTES = 136,
     STRENGTHS_AT = JOINTS_AT + 2 * JOINT_BYTES,
     TOUCHES_AT = STRENGTHS_AT + 8,
     ORDER_AT = TOUCHES_AT + 16,
@@ -1259,7 +1207,7 @@ static void test_spoiled_state(uint64_t rate) {
     refuse_spoiled(world, state, size, DOLL_AT + 16, &faint, sizeof(faint));
     const float distant = 1.0e30f; /* the x of the anchor in the child */
     refuse_spoiled(world, state, size,
-                   JOINTS_AT + JOINT_BYTES + MOTECH_RAGDOLL_BONE_BYTES + 8 + sizeof(MoTechPose),
+                   JOINTS_AT + JOINT_BYTES + MOTECH_RAGDOLL_BONE_BYTES + 12 + sizeof(MoTechPose),
                    &distant, sizeof(distant));
     const uint32_t unused = 0;
     refuse_spoiled(world, state, size, DOLL_AT, &unused, sizeof(unused));
@@ -1361,6 +1309,22 @@ static void test_bone_range(uint64_t rate) {
     g_api->world_destroy(world);
 }
 
+/* Ties a bone to its parent by two anchors, each in the space of its body, with the turn of the
+ * bone against its parent. False when the bone lies along its own hinge. */
+static bool tie_anchors(MoTechRagdollJoint *joint, uint32_t anatomy, MoTechVec3 along,
+                        MoTechVec3 bend, const MoTechVec3 anchors[2], MoTechQuat turn) {
+    const MoTechVec3 reach = motech_quat_rotate(turn, anchors[1]);
+    const MoTechJointPlace place = {.anatomy = anatomy,
+                                    .parent = {{0, 0, 0}, {0, 0, 0, 1}},
+                                    .child = {motech_vec3_sub(anchors[0], reach), turn},
+                                    .pivot = anchors[0],
+                                    .bone = motech_vec3_normalize(motech_vec3_scale(reach, -1.0f)),
+                                    .along = along,
+                                    .bend = bend,
+                                    .out = {1, 0, 0}};
+    return motech_joint_bind(&place, joint) == MOTECH_OK;
+}
+
 /* Bones at the corners of the range, with the longest anchors, the strongest motors and a joint
  * torn far apart, stay finite at any rate, and the world can take back its own state. */
 static void test_hostile_ragdolls(uint64_t rate) {
@@ -1372,15 +1336,21 @@ static void test_hostile_ragdolls(uint64_t rate) {
         const uint32_t shape = c % 3 == 0 ? MOTECH_SHAPE_BOX : MOTECH_SHAPE_CAPSULE;
         corner_bone(&joints[0].body, c % 8, shape);
         corner_bone(&joints[1].body, c / 8, shape);
-        joints[1].kind = c % 2 == 0 ? MOTECH_JOINT_BALL : MOTECH_JOINT_HINGE;
-        joints[1].parent_frame.position = motech_vec3(0, ANCHOR_HIGH, 0);
-        joints[1].child_frame.position = motech_vec3(ANCHOR_HIGH, 0, 0);
-        const MoTechRagdollDesc desc = {joints, 2};
+        corner_bone(&joints[2].body, c / 8, shape);
+        const size_t bones = c % 2 == 0 ? 2 : 3; /* the third hangs on a hinge */
+        const MoTechVec3 anchors[2] = {{0, ANCHOR_HIGH, 0}, {ANCHOR_HIGH, 0, 0}};
+        const MoTechVec3 along = motech_vec3(-1, 0, 0);
+        const MoTechVec3 bend = motech_vec3(0, 0, 1);
+        const MoTechQuat level = motech_quat_identity();
+        CHECK(tie_anchors(&joints[1], MOTECH_ANATOMY_SHOULDER, along, bend, anchors, level));
+        CHECK(tie_anchors(&joints[2], MOTECH_ANATOMY_ELBOW, along, bend, anchors, level));
+        joints[2].parent = 1;
+        const MoTechRagdollDesc desc = {joints, bones};
         MoTechRagdollId doll = 0;
         CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
-        MoTechQuat targets[2] = {{0, 0, 0, 1}, {0, 0, 0, 1}};
-        float strengths[2] = {1.0f, 1.0f};
-        MoTechRagdollDrive drive = {targets, strengths, 2, 1.0e6f, 1.0e6f, 3.0e38f};
+        MoTechQuat targets[3] = {{0, 0, 0, 1}, {0, 0, 0, 1}, {0, 0, 0, 1}};
+        float strengths[3] = {1.0f, 1.0f, 1.0f};
+        MoTechRagdollDrive drive = {targets, strengths, bones, 1.0e6f, 1.0e6f, 3.0e38f};
         CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
         MoTechBodyId bone = 0;
         MoTechBodyState thrown = {0};
@@ -1391,7 +1361,7 @@ static void test_hostile_ragdolls(uint64_t rate) {
         bool finite = true;
         for (int tick = 0; tick < 8 && finite; tick++) {
             CHECK(g_api->step(world) == MOTECH_OK);
-            finite = finite_doll(world, doll, 2);
+            finite = finite_doll(world, doll, bones);
         }
         size_t size = 0;
         CHECK(g_api->state_save(world, state, sizeof(state), &size) == MOTECH_OK);
@@ -1436,9 +1406,12 @@ static void test_crowd(uint64_t rate) {
                        &joints[10].body.damping,
                        &joints[10].parent_frame.position.x,
                        &joints[10].child_frame.rotation.w,
-                       &joints[10].swing,
-                       &joints[10].twist_min,
-                       &joints[10].twist_max,
+                       &joints[10].bend.z,
+                       &joints[10].bend_min,
+                       &joints[10].bend_max,
+                       &joints[10].side_min,
+                       &joints[10].side_max,
+                       &joints[10].twist,
                        &joints[10].friction_torque};
     static const float wrong[] = {NAN, INFINITY, -INFINITY};
     for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
@@ -1596,6 +1569,39 @@ static MoTechVec3 draw_place(uint64_t *seed, float reach) {
     return motech_vec3(x, y, draw(seed, -reach, reach));
 }
 
+/* A unit vector at right angles to `axis`. */
+static MoTechVec3 draw_beside(uint64_t *seed, MoTechVec3 axis) {
+    const MoTechVec3 any = motech_quat_rotate(draw_turn(seed), axis);
+    const MoTechVec3 off =
+        motech_vec3_sub(any, motech_vec3_scale(axis, motech_vec3_dot(any, axis)));
+    return motech_vec3_length(off) > 0.01f ? motech_vec3_normalize(off) : beside(axis);
+}
+
+/* Ties a bone to its parent by drawn anchors: by a hinge below every other shoulder and hip, else
+ * by one of the balls. */
+static void draw_joint(uint64_t *seed, MoTechRagdollJoint joints[BONES], size_t index) {
+    const MoTechRagdollJoint *upper = &joints[joints[index].parent];
+    const bool arm = joints[index].parent > 0 && upper->anatomy == MOTECH_ANATOMY_SHOULDER;
+    const bool leg = joints[index].parent > 0 && upper->anatomy == MOTECH_ANATOMY_HIP;
+    const bool hinge = (arm || leg) && draw(seed, 0, 1) < 0.5f;
+    static const uint32_t balls[] = {MOTECH_ANATOMY_SHOULDER, MOTECH_ANATOMY_HIP,
+                                     MOTECH_ANATOMY_SPINE, MOTECH_ANATOMY_NECK};
+    bool tied = false;
+    while (!tied) {
+        const MoTechVec3 anchors[2] = {draw_place(seed, 0.2f), draw_place(seed, 0.2f)};
+        MoTechVec3 along = motech_quat_rotate(draw_turn(seed), motech_vec3(0, 1, 0));
+        MoTechVec3 bend = draw_beside(seed, along);
+        uint32_t anatomy = balls[(size_t)draw(seed, 0, 3.99f)];
+        if (hinge) {
+            const MoTechQuat frame = upper->child_frame.rotation;
+            along = motech_quat_rotate(frame, motech_vec3(1, 0, 0));
+            bend = motech_quat_rotate(frame, motech_vec3(0, arm ? 1.0f : -1.0f, 0));
+            anatomy = arm ? MOTECH_ANATOMY_ELBOW : MOTECH_ANATOMY_KNEE;
+        }
+        tied = tie_anchors(&joints[index], anatomy, along, bend, anchors, draw_turn(seed));
+    }
+}
+
 /* Person sized skeletons with any joint frames, scattered so that their joints start torn, hold a
  * gentle drive. The torn joints go limp instead of turning the bones into NaN, and a rollback gives
  * the same bits. */
@@ -1617,15 +1623,10 @@ static void test_torn_drive(uint64_t rate) {
             joints[i].body.position = draw_place(&seed, spread);
             joints[i].body.rotation = draw_turn(&seed);
             joints[i].parent = i == 0 ? -1 : (int32_t)draw(&seed, 0, (float)i - 0.01f);
-            joints[i].kind = draw(&seed, 0, 1) < 0.5f ? MOTECH_JOINT_BALL : MOTECH_JOINT_HINGE;
             joints[i].friction_torque = 0;
-            joints[i].swing = 1.0f;
-            joints[i].twist_min = -0.7f;
-            joints[i].twist_max = 0.7f;
-            joints[i].parent_frame.position = draw_place(&seed, 0.2f);
-            joints[i].parent_frame.rotation = draw_turn(&seed);
-            joints[i].child_frame.position = draw_place(&seed, 0.2f);
-            joints[i].child_frame.rotation = draw_turn(&seed);
+            if (i > 0) {
+                draw_joint(&seed, joints, i);
+            }
         }
         const MoTechRagdollDesc desc = {joints, BONES};
         MoTechRagdollId doll = 0;

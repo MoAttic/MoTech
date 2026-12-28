@@ -181,7 +181,8 @@ if(MOTECH_BUILD_INPUT)
 endif()
 if(MOTECH_BUILD_PHYSICS)
   motech_library(motech_physics src/physics/physics.c src/physics/physics_state.c
-                 src/physics/debris.c src/physics/ragdoll_profile.c)
+                 src/physics/debris.c src/physics/ragdoll_profile.c
+                 src/physics/ragdoll_anatomy.c)
   target_link_libraries(motech_physics PUBLIC motech_core)
   target_compile_options(motech_physics PRIVATE ${MOTECH_EXACT_FLOATS})
   list(APPEND MOTECH_MODULES motech_physics)

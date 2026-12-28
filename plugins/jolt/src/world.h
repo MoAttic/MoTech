@@ -55,11 +55,15 @@ struct JointRecord {
     char bone[MOTECH_RAGDOLL_BONE_BYTES];
     int32_t parent;
     uint32_t kind;
+    uint32_t anatomy;
     MoTechPose parent_frame;
     MoTechPose child_frame;
-    float swing;
-    float twist_min;
-    float twist_max;
+    MoTechVec3 bend;
+    float bend_min;
+    float bend_max;
+    float side_min;
+    float side_max;
+    float twist;
     float friction_torque;
 };
 
@@ -89,6 +93,10 @@ struct RagdollSlot {
  * store of nodes and grows with a larger one. */
 constexpr uint32_t ADDS_FLOOR = 64;
 constexpr uint32_t ADDS_SHARE = 8;
+
+/** How deep a resting contact may stay. The engine default of 2 cm suits bodies of a meter and lets
+ * a thin limb sink into a floor. It stays above 0, so a resting body still falls asleep. */
+constexpr float PENETRATION_SLOP = 0.0025f;
 
 /** The pairs of bodies and the contacts that the engine of a world can cache. */
 constexpr uint32_t PAIRS_FLOOR = 2048;
@@ -288,6 +296,8 @@ bool touches_fit(const std::vector<JointRecord> &joints, const uint64_t *touches
 void apply_touches(MoTechPhysicsWorld &world, uint32_t index);
 /** Takes the bodies and joints of a ragdoll out of the engine and leaves the slots alone. */
 void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index);
+/** True when the anchors of a joint have come so far apart that nothing can hold the ragdoll. */
+bool is_torn(const RagdollSlot &slot);
 /** Before a step, leaves every motor of a driven ragdoll with a torn joint limp. */
 void slacken_torn(MoTechPhysicsWorld &world);
 /** True when the frequency and the damping of a motor keep its stiffness finite and above 0. */
@@ -300,8 +310,26 @@ bool anchors_fit(MoTechVec3 parent, MoTechVec3 child);
 void apply_drive(RagdollSlot &slot);
 void fill_ragdoll_calls(MoTechPhysicsApi &api);
 
+/* ---- joint_limits.cpp ---- */
+
+/** The middle of the range of a ball, as the frame of its parent sees it. The cone of the engine is
+ * even, so it stands around this turn and not around the straight limb. */
+JPH::Quat lean_of(const JointRecord &joint);
+/** After a step, turns every bone back that left the range of its joint. */
+void hold_joints(MoTechPhysicsWorld &world);
+/** The engine body of a bone. */
+inline const JPH::Body &slot_body(const MoTechPhysicsWorld &world, const RagdollSlot &slot,
+                                  size_t bone) {
+    const uint32_t index = index_of(slot.bodies[bone]);
+    return *world.system.GetBodyLockInterfaceNoLock().TryGetBody(
+        engine_id(index, world.bodies[index].generation));
+}
+
 /* ---- query.cpp ---- */
 
+/** How deep a body would sit in the level at a pose, 0 when it touches none of it. */
+float depth_in_level(const MoTechPhysicsWorld &world, const JPH::Body &body,
+                     const MoTechBodyDesc &desc, JPH::Vec3Arg place, JPH::QuatArg turn);
 void fill_query_calls(MoTechPhysicsApi &api);
 
 /* ---- state.cpp ---- */

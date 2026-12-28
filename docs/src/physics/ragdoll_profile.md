@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](physics_state.md) | [Up](../../Home.md) | [Next](../pointer/pointer.md)
+[Prev](ragdoll_anatomy.md) | [Up](../../Home.md) | [Next](../pointer/pointer.md)
 
 # ragdoll_profile
 

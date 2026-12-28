@@ -60,7 +60,7 @@ struct RagdollRecord {
 /** Every record is made of 4 byte words, or its unset padding would reach the saved bytes. */
 static_assert(sizeof(BodyRecord) == 20 + sizeof(MoTechBodyDesc));
 static_assert(sizeof(MoTechBodyDesc) == 104);
-static_assert(sizeof(JointRecord) == MOTECH_RAGDOLL_BONE_BYTES + 8 + 2 * sizeof(MoTechPose) + 16);
+static_assert(sizeof(JointRecord) == MOTECH_RAGDOLL_BONE_BYTES + 12 + 2 * sizeof(MoTechPose) + 36);
 
 /** Writes into memory of the caller and remembers when it ran out. */
 class Writer final : public JPH::StateRecorder {
@@ -305,10 +305,20 @@ bool ragdoll_fits(const Saved &saved, uint32_t index) {
             !anchors_fit(joint.parent_frame.position, joint.child_frame.position)) {
             return false;
         }
-        joints[i] = {
-            joint.bone,         joint.parent,         joint.kind,  saved.bodies[place].desc,
-            joint.parent_frame, joint.child_frame,    joint.swing, joint.twist_min,
-            joint.twist_max,    joint.friction_torque};
+        joints[i] = {joint.bone,
+                     joint.parent,
+                     joint.kind,
+                     joint.anatomy,
+                     saved.bodies[place].desc,
+                     joint.parent_frame,
+                     joint.child_frame,
+                     joint.bend,
+                     joint.bend_min,
+                     joint.bend_max,
+                     joint.side_min,
+                     joint.side_max,
+                     joint.twist,
+                     joint.friction_torque};
     }
     const MoTechRagdollDesc desc = {joints.data(), joints.size()};
     return motech_ragdoll_validate(&desc) == MOTECH_OK &&

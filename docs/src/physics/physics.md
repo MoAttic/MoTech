@@ -21,8 +21,8 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 - `MoTechOverlap`: Names the deepest `FIXED` or `MOVED` body, the depth and the unit way out.
 - `MoTechLevelMesh`: Lists the corners, three indices and one surface number for each triangle.
 - `MoTechJointKind`: `BALL` swings in a cone and twists. `HINGE` turns around one axis.
-- `MoTechRagdollJoint`: Names a bone, its parent, its body and the joint that ties it to the parent. The frames give the joint in the space of each body. Their x axis is the twist or hinge axis.
-- `MoTechRagdollDesc`: Holds the joints of the skeleton and their count.
+- `MoTechRagdollJoint`: Names a bone, its parent and its body. motech_joint_bind writes the joint. Its frames agree in a straight limb: bone, flexion and side of a ball, axis, bone and flexion of a hinge.
+- `MoTechRagdollDesc`: Holds the joints of the skeleton, at most MOTECH_RAGDOLL_MAX_JOINTS.
 - `MoTechRagdollDrive`: Gives each bone its wanted rotation in the space of its parent and a strength from 0 to 1 that scales the torque. A strength of 0 leaves the joint limp.
 - `MoTechPhysicsConfig`: Sets the gravity, the exact rate, the limits of bodies, speeds and state size, and when a body falls asleep.
 - `MoTechPhysicsCaps`: SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor. POSE_DRIVE poses ragdolls. LEVEL_MESH simulates level meshes. OWN_CONTACTS stops own bones.
@@ -53,6 +53,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [plugin](../core/plugin.md)
+  - [ragdoll_anatomy](ragdoll_anatomy.md)
 - Used By:
   - [character_blend](../character_blend/character_blend.md)
   - [conformance](../core/conformance.md)
@@ -60,4 +61,5 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
   - [decal](../decal/decal.md)
   - [debris](debris.md)
   - [physics_state](physics_state.md)
+  - [ragdoll_anatomy](ragdoll_anatomy.md)
   - [ragdoll_profile](ragdoll_profile.md)

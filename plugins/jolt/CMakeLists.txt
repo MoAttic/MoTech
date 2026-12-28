@@ -56,7 +56,7 @@ FetchContent_Declare(JoltPhysics
   EXCLUDE_FROM_ALL SYSTEM)
 FetchContent_MakeAvailable(JoltPhysics)
 
-add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/ragdoll.cpp src/query.cpp src/state.cpp
+add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/ragdoll.cpp src/joint_limits.cpp src/query.cpp src/state.cpp
                                src/engine_state.cpp)
 target_include_directories(motech_jolt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(motech_jolt PUBLIC motech_physics PRIVATE Jolt)
@@ -77,6 +77,16 @@ if(MOTECH_JOLT_BUILD_TESTS)
   target_compile_options(test_jolt PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
                                            -Wsign-conversion -Wshadow -ffp-contract=off)
   add_test(NAME test_jolt COMMAND test_jolt)
+  add_executable(test_joint_limits tests/test_joint_limits.c)
+  target_link_libraries(test_joint_limits PRIVATE motech_jolt)
+  target_compile_options(test_joint_limits PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
+                                                   -Wsign-conversion -Wshadow -ffp-contract=off)
+  # An emulator and the sanitizers run many times slower, so only a native build holds the budget.
+  if(NOT CMAKE_CROSSCOMPILING AND NOT MOTECH_JOLT_SANITIZE)
+    target_compile_definitions(test_joint_limits PRIVATE MOTECH_JOLT_TIMED)
+  endif()
+  add_test(NAME test_joint_limits_1 COMMAND test_joint_limits 1)
+  add_test(NAME test_joint_limits_2 COMMAND test_joint_limits 2)
   # An emulator runs the same checks many times slower, about 700 s for arm64 under qemu on a loaded host.
   if(CMAKE_CROSSCOMPILING)
     set_tests_properties(test_jolt PROPERTIES TIMEOUT 1800)

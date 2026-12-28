@@ -15,4 +15,5 @@ Checks a Physics plugin table with flight, level, ragdoll, drive and rollback sc
 - Module: `conformance`
 - Uses:
   - [conformance](conformance.md)
+  - [ragdoll_anatomy](../physics/ragdoll_anatomy.md)
 - Used By: none

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "conformance_toy.h"
+#include "motech/ragdoll_anatomy.h"
 
 /**
  * @module Checks a Physics plugin table with flight, level, ragdoll, drive and rollback scenarios.
@@ -42,8 +43,6 @@ constexpr float FLOOR_HALF = 10.0f;
 constexpr float BONE_RADIUS = 0.1f;
 constexpr float BONE_GAP = 0.5f;
 constexpr size_t BONES = 3;
-constexpr float LIMIT = 1.5f;
-constexpr float FOLD_LIMIT = 2.5f; /* the ends of the chain meet before their joints stop them */
 constexpr float FOLD_SIN = 0.90929743f; /* each end begins turned by two radians */
 constexpr float FOLD_COS = -0.41614684f;
 constexpr float FOLD_HALF_SIN = 0.84147098f;
@@ -325,30 +324,67 @@ static void check_level(const Bench *b) {
     EXPECT_PHYSICS(b->report, api->body_destroy(b->world, lift) == MOTECH_OK);
 }
 
-/** Three balls on ball joints, one above the other. */
-static void chain(MoTechRagdollJoint joints[BONES], MoTechVec3 at) {
+/** Three balls one above the other, on two joints that flex to one side. */
+static void chain(const Bench *b, MoTechRagdollJoint joints[BONES], MoTechVec3 at,
+                  const uint32_t anatomy[BONES], float flex) {
     static const char *const names[BONES] = {"hips", "spine", "head"};
+    MoTechJointPlace place = {
+        .bone = {0, 1, 0}, .along = {0, 1, 0}, .bend = {flex, 0, 0}, .out = {0, 0, 1}};
     for (size_t i = 0; i < BONES; i++) {
-        MoTechVec3 place = motech_vec3(at.x, at.y + (float)i * BONE_GAP, at.z);
-        joints[i] = (MoTechRagdollJoint){
-            .bone = names[i],
-            .parent = (int32_t)i - 1,
-            .kind = MOTECH_JOINT_BALL,
-            .body = ball(MOTECH_MOTION_FREE, place, BONE_RADIUS),
-            .parent_frame = {{0, BONE_GAP / 2, 0}, {0, 0, 0, 1}},
-            .child_frame = {{0, -BONE_GAP / 2, 0}, {0, 0, 0, 1}},
-            .swing = LIMIT,
-            .twist_min = -LIMIT,
-            .twist_max = LIMIT,
-        };
+        const MoTechVec3 middle = motech_vec3(at.x, at.y + (float)i * BONE_GAP, at.z);
+        joints[i] = (MoTechRagdollJoint){.bone = names[i],
+                                         .parent = (int32_t)i - 1,
+                                         .body = ball(MOTECH_MOTION_FREE, middle, BONE_RADIUS)};
+        place.parent = place.child;
+        place.child = (MoTechPose){middle, {0, 0, 0, 1}};
+        place.pivot = motech_vec3(at.x, middle.y - BONE_GAP / 2, at.z);
+        place.anatomy = anatomy[i];
+        EXPECT_PHYSICS(b->report, i == 0 || motech_joint_bind(&place, &joints[i]) == MOTECH_OK);
     }
+}
+
+/** The chain as a back with a neck. */
+static void back(const Bench *b, MoTechRagdollJoint joints[BONES], MoTechVec3 at) {
+    static const uint32_t anatomy[BONES] = {0, MOTECH_ANATOMY_SPINE, MOTECH_ANATOMY_NECK};
+    chain(b, joints, at, anatomy, -1.0f);
+}
+
+/** The chain as an arm, whose second joint is a hinge. */
+static void arm(const Bench *b, MoTechRagdollJoint joints[BONES], MoTechVec3 at) {
+    static const uint32_t anatomy[BONES] = {0, MOTECH_ANATOMY_SHOULDER, MOTECH_ANATOMY_ELBOW};
+    chain(b, joints, at, anatomy, -1.0f);
+}
+
+/** A joint that bends the wrong way or too far is refused, whatever plugin runs it. */
+static void check_anatomy(const Bench *b) {
+    MoTechRagdollJoint joints[BONES];
+    arm(b, joints, motech_vec3(FAR_AWAY, 0, 0));
+    const MoTechRagdollJoint right = joints[2];
+    const MoTechRagdollDesc desc = {joints, BONES};
+    enum { AGAINST, REVERSED, BACKWARDS, TOO_FAR, NAMELESS, WRONGS };
+    MoTechRagdollJoint wrong[WRONGS] = {right, right, right, right, right};
+    wrong[AGAINST].bend = motech_vec3_scale(right.bend, -1.0f);
+    wrong[REVERSED].parent_frame.rotation = /* half a turn around the bone */
+        motech_quat_mul(right.parent_frame.rotation, (MoTechQuat){0, 1, 0, 0});
+    wrong[BACKWARDS].bend_min = -right.bend_max;
+    wrong[TOO_FAR].bend_max = 2.0f * right.bend_max;
+    wrong[NAMELESS].anatomy = 0;
+    MoTechRagdollId rag = 0;
+    for (size_t i = 0; i < WRONGS; i++) {
+        joints[2] = wrong[i];
+        EXPECT_PHYSICS(b->report,
+                       b->api->ragdoll_create(b->world, &desc, &rag) == MOTECH_ERR_INVALID);
+    }
+    joints[2] = right;
+    EXPECT_PHYSICS(b->report, b->api->ragdoll_create(b->world, &desc, &rag) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, b->api->ragdoll_destroy(b->world, rag) == MOTECH_OK);
 }
 
 /** Names, poses, hits and refusals of a ragdoll. */
 static void check_ragdoll(const Bench *b) {
     const MoTechPhysicsApi *api = b->api;
     MoTechRagdollJoint joints[BONES];
-    chain(joints, motech_vec3(FAR_AWAY, 0, 0));
+    back(b, joints, motech_vec3(FAR_AWAY, 0, 0));
     MoTechRagdollDesc desc = {joints, BONES};
     MoTechRagdollId rag = 0;
     joints[1].body.velocity = motech_vec3(2.0f * MOTECH_RAGDOLL_ENTRY_SPEED, 0, 0);
@@ -394,7 +430,7 @@ static Replay replay_death(const Bench *b, MoTechBodyId gone) {
     Replay out = {0};
     EXPECT_PHYSICS(b->report, api->body_destroy(b->world, gone) == MOTECH_OK);
     MoTechRagdollJoint joints[BONES];
-    chain(joints, motech_vec3(0, 2.0f, 0));
+    back(b, joints, motech_vec3(0, 2.0f, 0));
     joints[0].body.velocity = motech_vec3(1.0f, 0, 2.0f);
     MoTechRagdollDesc desc = {joints, BONES};
     EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &out.ragdoll) == MOTECH_OK);
@@ -533,7 +569,7 @@ static void check_mesh(const Bench *b) {
 static void check_drive(const Bench *b) {
     const MoTechPhysicsApi *api = b->api;
     MoTechRagdollJoint joints[BONES];
-    chain(joints, motech_vec3(0, 0, 0));
+    back(b, joints, motech_vec3(0, 0, 0));
     MoTechRagdollDesc desc = {joints, BONES};
     MoTechRagdollId rag = 0;
     EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &rag) == MOTECH_OK);
@@ -558,20 +594,17 @@ static void check_drive(const Bench *b) {
 }
 
 /** The chain bent into a hook, its two ends on their way to each other. */
-static void hook(MoTechRagdollJoint joints[BONES], MoTechVec3 at) {
-    chain(joints, at);
-    const float arm = BONE_GAP / 2;
+static void hook(const Bench *b, MoTechRagdollJoint joints[BONES], MoTechVec3 at) {
+    /* the ends meet before two shoulders stop them */
+    static const uint32_t anatomy[BONES] = {0, MOTECH_ANATOMY_SHOULDER, MOTECH_ANATOMY_SHOULDER};
+    chain(b, joints, at, anatomy, 1.0f);
+    const float reach = BONE_GAP / 2;
     for (size_t i = 0; i < BONES; i += 2) {
         const float side = i == 0 ? -1.0f : 1.0f; /* the hips hang under the spine */
         joints[i].body.position = motech_vec3(
-            at.x + arm * FOLD_SIN, at.y + BONE_GAP + side * arm * (1.0f + FOLD_COS), at.z);
+            at.x + reach * FOLD_SIN, at.y + BONE_GAP + side * reach * (1.0f + FOLD_COS), at.z);
         joints[i].body.rotation = (MoTechQuat){0, 0, -side * FOLD_HALF_SIN, FOLD_HALF_COS};
         joints[i].body.velocity = motech_vec3(0, -side, 0);
-    }
-    for (size_t i = 1; i < BONES; i++) {
-        joints[i].swing = FOLD_LIMIT;
-        joints[i].twist_min = -FOLD_LIMIT;
-        joints[i].twist_max = FOLD_LIMIT;
     }
 }
 
@@ -579,7 +612,7 @@ static void hook(MoTechRagdollJoint joints[BONES], MoTechVec3 at) {
 static float nearest_ends(const Bench *b, MoTechVec3 at, const uint64_t *touches) {
     const MoTechPhysicsApi *api = b->api;
     MoTechRagdollJoint joints[BONES];
-    hook(joints, at);
+    hook(b, joints, at);
     MoTechRagdollDesc desc = {joints, BONES};
     MoTechRagdollId rag = 0;
     EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &rag) == MOTECH_OK);
@@ -611,7 +644,7 @@ static void check_own_contacts(const Bench *b) {
     EXPECT_PHYSICS(b->report, nearest_ends(b, at, ends) > touching - SOFT);
 
     MoTechRagdollJoint joints[BONES];
-    chain(joints, at);
+    back(b, joints, at);
     MoTechRagdollDesc desc = {joints, BONES};
     MoTechRagdollId rag = 0;
     EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &rag) == MOTECH_OK);
@@ -663,6 +696,7 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     in_world(&b, GRAVITY, check_sleep);
     in_world(&b, 0.0f, check_level);
     in_world(&b, 0.0f, check_ragdoll);
+    in_world(&b, 0.0f, check_anatomy);
     if ((api->capabilities & MOTECH_PHYSICS_CAP_LEVEL_MESH) != 0) {
         in_world(&b, GRAVITY, check_mesh);
     }

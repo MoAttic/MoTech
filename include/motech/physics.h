@@ -157,29 +157,29 @@ typedef struct MoTechLevelMesh {
 typedef enum MoTechJointKind { MOTECH_JOINT_BALL = 1, MOTECH_JOINT_HINGE } MoTechJointKind;
 /**
  * One bone of a ragdoll skeleton.
- * @behavior Names a bone, its parent, its body and the joint that ties it to the parent. The
- * frames give the joint in the space of each body. Their x axis is the twist or hinge axis.
- * @invariant The parent is a lower joint index, or -1 for the root. swing is from 0 to pi.
- * twist_min is from -pi to 0 and twist_max from 0 to pi, and they bound the twist or the hinge
- * angle. The body is FREE and starts no faster than MOTECH_RAGDOLL_ENTRY_SPEED.
+ * @behavior Names a bone, its parent and its body. motech_joint_bind writes the joint. Its frames
+ * agree in a straight limb: bone, flexion and side of a ball, axis, bone and flexion of a hinge.
+ * @invariant The parent is a lower joint index, or -1 for the root. motech_joint_check judges the
+ * joint. The body is FREE and no faster than MOTECH_RAGDOLL_ENTRY_SPEED.
  */
 typedef struct MoTechRagdollJoint {
     const char *bone;
     int32_t parent;
-    uint32_t kind; /* MoTechJointKind */
+    uint32_t kind;    /* MoTechJointKind */
+    uint32_t anatomy; /* MoTechAnatomy of motech/ragdoll_anatomy.h */
     MoTechBodyDesc body;
     MoTechPose parent_frame;
     MoTechPose child_frame;
-    float swing;
-    float twist_min;
-    float twist_max;
+    MoTechVec3 bend;          /* unit, the way it flexes, as the parent sees it */
+    float bend_min, bend_max; /* radians from the straight limb, below 0 is against bend */
+    float side_min, side_max; /* above 0 is towards z. Both are 0 for a hinge */
+    float twist;              /* to either side around the bone, 0 for a hinge */
     float friction_torque;
 } MoTechRagdollJoint;
 /**
  * Describes a ragdoll to create.
- * @behavior Holds the joints of the skeleton and their count.
- * @invariant The joint count stays within MOTECH_RAGDOLL_MAX_JOINTS. Bones of one ragdoll pass
- * through each other until ragdoll_contacts names the pairs that touch.
+ * @behavior Holds the joints of the skeleton, at most MOTECH_RAGDOLL_MAX_JOINTS.
+ * @invariant Bones of one ragdoll pass through each other until ragdoll_contacts names pairs.
  */
 typedef struct MoTechRagdollDesc {
     const MoTechRagdollJoint *joints MOTECH_COUNTED_BY(joint_count);

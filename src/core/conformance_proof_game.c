@@ -5,6 +5,7 @@
 
 #include "conformance_toy.h"
 #include "motech/physics_state.h"
+#include "motech/ragdoll_anatomy.h"
 #include "motech/shared_random.h"
 #include "motech/text.h"
 
@@ -200,13 +201,13 @@ static void change_matter(Game *g, uint32_t which, MoTechRng *rng) {
     }
     MoTechBodyId bone = 0;
     matter.mass = 1.0f; /* a bone keeps its mass */
-    must(g, api->ragdoll_bone(g->world, g->now.ragdoll, "spine", &bone));
+    must(g, api->ragdoll_bone(g->world, g->now.ragdoll, "arm", &bone));
     must(g, api->body_set_matter(g->world, bone, &matter));
 }
 
-/** Creates a chain of three bones with a ball joint and a hinge, or removes it. */
+/** Creates a chain of three bones with a shoulder and an elbow, or removes it. */
 static void toggle_ragdoll(Game *g) {
-    static const char *const names[BONES] = {"hips", "spine", "head"};
+    static const char *const names[BONES] = {"chest", "arm", "hand"};
     const MoTechPhysicsApi *api = g->spec->physics;
     if (g->now.ragdoll != 0) {
         must(g, api->ragdoll_destroy(g->world, g->now.ragdoll));
@@ -214,18 +215,22 @@ static void toggle_ragdoll(Game *g) {
         return;
     }
     MoTechRagdollJoint joints[BONES];
+    static const uint32_t anatomy[BONES] = {0, MOTECH_ANATOMY_SHOULDER, MOTECH_ANATOMY_ELBOW};
+    MoTechJointPlace at = {
+        .bone = {0, 1, 0}, .along = {0, 1, 0}, .bend = {0, 0, 1}, .out = {1, 0, 0}};
     for (int i = 0; i < BONES; i++) {
         const MoTechVec3 place = motech_vec3(SMALL, DROP_LOW + (float)i * BONE_GAP, SPREAD);
         joints[i] = (MoTechRagdollJoint){.bone = names[i],
                                          .parent = i - 1,
-                                         .kind = i == 1 ? MOTECH_JOINT_BALL : MOTECH_JOINT_HINGE,
                                          .body = sphere(MOTECH_MOTION_FREE, place, BONE_RADIUS),
-                                         .parent_frame = {{0, BONE_GAP / 2, 0}, {0, 0, 0, 1}},
-                                         .child_frame = {{0, -BONE_GAP / 2, 0}, {0, 0, 0, 1}},
-                                         .swing = 1.0f,
-                                         .twist_min = -1.0f,
-                                         .twist_max = 1.0f,
                                          .friction_torque = SMALL};
+        at.parent = at.child;
+        at.child = (MoTechPose){place, {0, 0, 0, 1}};
+        at.pivot = motech_vec3(place.x, place.y - BONE_GAP / 2, place.z);
+        at.anatomy = anatomy[i];
+        if (i > 0) {
+            must(g, motech_joint_bind(&at, &joints[i]));
+        }
     }
     const MoTechRagdollDesc desc = {joints, BONES};
     must(g, api->ragdoll_create(g->world, &desc, &g->now.ragdoll));
