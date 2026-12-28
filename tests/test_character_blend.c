@@ -61,6 +61,9 @@ static int fake_set_state(MoTechPhysicsWorld *world, MoTechBodyId body,
 
 static int fake_state(MoTechPhysicsWorld *world, MoTechBodyId body, MoTechBodyState *out) {
     CHECK(body >= FIRST_BONE && body < FIRST_BONE + BONES);
+    if (body < FIRST_BONE || body >= FIRST_BONE + BONES) {
+        return MOTECH_ERR_INVALID;
+    }
     world->reads++;
     *out = world->bones[body - FIRST_BONE];
     return world->state_result;
@@ -77,11 +80,10 @@ static int fake_raycast(MoTechPhysicsWorld *world, const MoTechRay *ray, MoTechR
     return 1;
 }
 
-static const MoTechPhysicsApi API = {
-    .ragdoll_drive = fake_drive,
-    .body_state = fake_state,
-    .body_set_state = fake_set_state,
-    .raycast = fake_raycast};
+static const MoTechPhysicsApi API = {.ragdoll_drive = fake_drive,
+                                     .body_state = fake_state,
+                                     .body_set_state = fake_set_state,
+                                     .raycast = fake_raycast};
 
 /* ---- helpers ---- */
 

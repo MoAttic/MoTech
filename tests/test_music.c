@@ -73,7 +73,7 @@ static void loop_wraps(uint32_t source_rate, size_t up, size_t down) {
     MoTechMusicTrack track = {&pcm, LOOP_START, SONG, true};
     CHECK_EQ(motech_music_play(&music, &track, 0), MOTECH_OK);
     size_t wrong = 0;
-    for (size_t done = 0; done < BLOCK * 8; done += BLOCK) {
+    for (size_t done = 0; done < (size_t)BLOCK * 8; done += BLOCK) {
         const int32_t *out = pull(&music, BLOCK);
         for (size_t i = 0; i < BLOCK; i++) {
             size_t n = done + i;
@@ -82,7 +82,8 @@ static void loop_wraps(uint32_t source_rate, size_t up, size_t down) {
         }
     }
     CHECK_EQ(wrong, 0);
-    CHECK_EQ(motech_music_position(&music), expected_frame(BLOCK * 8, up, down, LOOP_START));
+    CHECK_EQ(motech_music_position(&music),
+             expected_frame((size_t)BLOCK * 8, up, down, LOOP_START));
 }
 
 static void one_shot_ends(void) {

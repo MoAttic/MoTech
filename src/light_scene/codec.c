@@ -360,7 +360,7 @@ static void write_base64(MoTechLightCodec *c, const uint8_t *in, uint32_t count)
         uint32_t left = count - i < B64_GROUP ? count - i : B64_GROUP;
         uint32_t group = 0;
         for (uint32_t b = 0; b < B64_GROUP; b++) {
-            group = group << BYTE_BITS | (b < left ? in[i + b] : 0);
+            group = group << BYTE_BITS | (b < left ? (uint32_t)in[i + b] : 0U);
         }
         char text[B64_CHARS];
         for (uint32_t k = 0; k < B64_CHARS; k++) {

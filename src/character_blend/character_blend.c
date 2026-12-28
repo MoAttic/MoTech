@@ -461,8 +461,9 @@ int motech_character_blend_pose(const MoTechCharacterFrame *frame, const MoTechP
     const bool on = frame->blend->enabled == 1;
     const bool dead = frame->blend->phase == MOTECH_CHARACTER_DEAD;
     /* a living character stands where its animation says, however far its pinned ragdoll lags */
-    const MoTechVec3 lag = dead ? motech_vec3(0.0f, 0.0f, 0.0f)
-                                : motech_vec3_sub(frame->animation[0].position, ragdoll[0].position);
+    const MoTechVec3 lag = dead
+                               ? motech_vec3(0.0f, 0.0f, 0.0f)
+                               : motech_vec3_sub(frame->animation[0].position, ragdoll[0].position);
     for (uint32_t i = 0; i < frame->rig->joint_count; i++) {
         const float weight = dead ? 1.0f : 1.0f - strengths[i];
         MoTechPose limb = ragdoll[i];

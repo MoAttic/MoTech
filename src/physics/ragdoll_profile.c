@@ -58,14 +58,12 @@ int motech_ragdoll_profile_validate(const MoTechRagdollProfile *profile) {
         return MOTECH_ERR_INVALID;
     }
     bool bounces = not_negative(profile->bounce) && profile->bounce <= 1.0f;
-    bool surface =
-        bounces && not_negative(profile->friction) && not_negative(profile->damping);
+    bool surface = bounces && not_negative(profile->friction) && not_negative(profile->damping);
     bool pulls = not_negative(profile->gravity) && not_negative(profile->spin_damping) &&
                  not_negative(profile->joint_friction);
     bool drive = positive(profile->drive_hertz) && not_negative(profile->drive_damping_ratio) &&
                  positive(profile->drive_max_torque);
-    bool lasting =
-        duration_ok(profile->death_seconds) && duration_ok(profile->limb_seconds);
+    bool lasting = duration_ok(profile->death_seconds) && duration_ok(profile->limb_seconds);
     bool timed = lasting && profile->limb_seconds < profile->death_seconds;
     bool shaped = surface && pulls && drive;
     return shaped && timed ? MOTECH_OK : MOTECH_ERR_INVALID;

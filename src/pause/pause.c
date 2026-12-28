@@ -6,11 +6,12 @@ static_assert(sizeof(MoTechPause) % sizeof(uint64_t) == 0, "a pause is whole 64 
 
 /** Every reason bit. */
 static constexpr uint32_t ALL_REASONS =
-    MOTECH_PAUSE_MENU | MOTECH_PAUSE_CONSOLE | MOTECH_PAUSE_FOCUS_LOST | MOTECH_PAUSE_TOGGLE;
+    (uint32_t)MOTECH_PAUSE_MENU | (uint32_t)MOTECH_PAUSE_CONSOLE |
+    (uint32_t)MOTECH_PAUSE_FOCUS_LOST | (uint32_t)MOTECH_PAUSE_TOGGLE;
 
 /** The reasons that put a screen up. */
 static constexpr uint32_t SCREEN_REASONS =
-    MOTECH_PAUSE_MENU | MOTECH_PAUSE_CONSOLE | MOTECH_PAUSE_TOGGLE;
+    (uint32_t)MOTECH_PAUSE_MENU | (uint32_t)MOTECH_PAUSE_CONSOLE | (uint32_t)MOTECH_PAUSE_TOGGLE;
 
 /** True for one of the two sessions. */
 static bool known_session(uint32_t session) {

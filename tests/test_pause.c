@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "check.h"
 #include "motech/audio.h"
 #include "motech/engine.h"
@@ -85,19 +87,32 @@ static uint64_t state_hash(MoTechEngine *engine) {
     return hash.total;
 }
 
+/* A value no enumerator names, made from bytes as a damaged caller would pass it. */
+static MoTechPauseSession unknown_session(int value) {
+    MoTechPauseSession session;
+    memcpy(&session, &value, sizeof session);
+    return session;
+}
+
+static MoTechPauseReason unknown_reason(int value) {
+    MoTechPauseReason reason;
+    memcpy(&reason, &value, sizeof reason);
+    return reason;
+}
+
 static void test_refusals(void) {
     MoTechPause p = {0};
     uint64_t cursor = 0;
     CHECK_EQ(motech_pause_init(nullptr, MOTECH_PAUSE_SOLO), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_pause_init(&p, (MoTechPauseSession)0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pause_init(&p, unknown_session(0)), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_pause_set(&p, MOTECH_PAUSE_MENU, true), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_pause_set_session(&p, MOTECH_PAUSE_SOLO), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_pause_step(nullptr), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_pause_init(&p, MOTECH_PAUSE_SOLO), MOTECH_OK);
-    CHECK_EQ(motech_pause_set(&p, (MoTechPauseReason)0, true), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_pause_set(&p, (MoTechPauseReason)3, true), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_pause_set(&p, (MoTechPauseReason)16, true), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_pause_set_session(&p, (MoTechPauseSession)3), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pause_set(&p, unknown_reason(0), true), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pause_set(&p, unknown_reason(3), true), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pause_set(&p, unknown_reason(16), true), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pause_set_session(&p, unknown_session(3)), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_pause_step(&p), MOTECH_ERR_INVALID);
     CHECK(!motech_pause_take_step(&p, nullptr));
     CHECK(!motech_pause_take_step(nullptr, &cursor));

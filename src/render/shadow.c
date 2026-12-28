@@ -124,7 +124,8 @@ typedef struct BoxFit {
     float near_depth, far_depth;
 } BoxFit;
 
-/** Fits a view around a box. False for a corner beside or behind the lamp, or for too wide a view. */
+/** Fits a view around a box. False for a corner beside or behind the lamp, or for too wide a view.
+ */
 static bool box_fit(const MoTechLight *light, const MoTechShadowCaster *c, BoxFit *out) {
     MoTechVec3 along = motech_vec3_sub(c->center, light->position);
     MoTechVec3 forward = motech_vec3_normalize(along);
@@ -147,7 +148,8 @@ static bool box_fit(const MoTechLight *light, const MoTechShadowCaster *c, BoxFi
         if (!(depth > 0.0f)) {
             return false;
         }
-        float side = fmaxf(fabsf(motech_vec3_dot(right, corner)), fabsf(motech_vec3_dot(up, corner)));
+        float side =
+            fmaxf(fabsf(motech_vec3_dot(right, corner)), fabsf(motech_vec3_dot(up, corner)));
         out->slope = fmaxf(out->slope, side / depth);
         out->near_depth = fminf(out->near_depth, depth);
         out->far_depth = fmaxf(out->far_depth, depth);
@@ -188,8 +190,8 @@ static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster)
     if (enclosing || beyond) {
         return 0.0f;
     }
-    if (light->type == MOTECH_LIGHT_SPOT &&
-        !cone_reaches(light, motech_vec3_normalize(along), fminf(caster->radius / distance, 1.0f))) {
+    if (light->type == MOTECH_LIGHT_SPOT && !cone_reaches(light, motech_vec3_normalize(along),
+                                                          fminf(caster->radius / distance, 1.0f))) {
         return 0.0f;
     }
     return peak / (distance * distance + light->source_radius * light->source_radius);

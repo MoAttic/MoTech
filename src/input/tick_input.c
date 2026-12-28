@@ -64,7 +64,7 @@ int motech_tick_input_commit(MoTechTickAccumulator *accumulator, MoTechTickRate 
     uint32_t tail = atomic_load_explicit(&accumulator->tail, memory_order_relaxed);
     for (; tail != head; tail++) {
         const uint8_t edge = accumulator->edges[tail % MOTECH_TICK_EDGES_MAX];
-        const uint64_t bit = UINT64_C(1) << (edge & (uint8_t)~PRESS);
+        const uint64_t bit = UINT64_C(1) << (edge & ~(uint32_t)PRESS);
         if ((edge & PRESS) != 0) {
             input.pressed_in_window |= bit;
             accumulator->held |= bit;

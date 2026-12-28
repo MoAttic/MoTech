@@ -82,8 +82,7 @@ static void test_rates(void) {
     MoTechTickAccumulator *acc = motech_tick_input_create();
     CHECK(acc != nullptr);
     for (size_t r = 0; r < sizeof HERTZ / sizeof HERTZ[0]; r++) {
-        const MoTechTickInput input =
-            commit(acc, (MoTechTickRate){HERTZ[r], MOTECH_NS_PER_SECOND});
+        const MoTechTickInput input = commit(acc, (MoTechTickRate){HERTZ[r], MOTECH_NS_PER_SECOND});
         CHECK_EQ(input.tick, r);
         CHECK(input.fixed_dt == 1.0 / (double)HERTZ[r]);
     }

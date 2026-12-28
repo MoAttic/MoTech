@@ -342,7 +342,7 @@ int motech_light_scene_write(const MoTechLightScene *scene, MoTechLightFileForma
 
 int motech_light_scene_read(const uint8_t *data, size_t size, MoTechLightFileFormat format,
                             MoTechLightScene **out) {
-    if (!read_args(data, size, format, out)) {
+    if (!read_args(data, size, format, (const void *)out)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechLightScene probe = {0};
@@ -375,7 +375,7 @@ int motech_light_bake_write(const MoTechLightBake *bake, MoTechLightFileFormat f
 
 int motech_light_bake_read(const uint8_t *data, size_t size, MoTechLightFileFormat format,
                            MoTechLightBake **out) {
-    if (!read_args(data, size, format, out)) {
+    if (!read_args(data, size, format, (const void *)out)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechLightBake probe = {0};

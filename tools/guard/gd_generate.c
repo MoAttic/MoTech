@@ -4,7 +4,8 @@
 #include "gd_docs.h"
 #include "gd_host.h"
 
-/** Removes the generated pages that no source unit or folder owns any more, naming each that stays. */
+/** Removes the generated pages that no source unit or folder owns any more, naming each that stays.
+ */
 static bool gd_remove_leftovers(const GdCtx *ctx, const GdTree *expected, const char *root) {
     bool ok = true;
     for (size_t i = 0; i < ctx->tree->files.count; i++) {

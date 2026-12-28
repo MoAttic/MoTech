@@ -125,7 +125,7 @@ static uint32_t die_leaping(const MoTechDeathProfile *profile, uint32_t clip,
     uint32_t released = UINT32_MAX;
     uint32_t releases = 0;
     for (uint32_t tick = 0; tick < 60; tick++) {
-        MoTechDeathStage stage = 0;
+        MoTechDeathStage stage = MOTECH_DEATH_CLIP;
         CHECK_EQ(motech_death_stage(profile, clip, RATE_60, tick, &stage), MOTECH_OK);
         if (stage == MOTECH_DEATH_CLIP) {
             CHECK_EQ(releases, 0u);

@@ -198,8 +198,8 @@ static bool gd_new_folder(const GdVec *mods, size_t index) {
 }
 
 /**
- * Writes the path of the index page of a unit's folder under the docs folder: the index folder, then
- * the root and folder names joined in PascalCase.
+ * Writes the path of the index page of a unit's folder under the docs folder: the index folder,
+ * then the root and folder names joined in PascalCase.
  */
 static void gd_index_rel(const GdModDoc *mod, char *out, size_t cap) {
     const char *const parts[] = {mod->root, mod->dir};

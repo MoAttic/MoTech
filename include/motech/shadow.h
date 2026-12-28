@@ -40,7 +40,7 @@ enum : uint32_t {
 typedef struct MoTechShadowCaster {
     MoTechVec3 center;
     float radius;
-    uint32_t id; /* the game's own number, given back in the tile */
+    uint32_t id;     /* the game's own number, given back in the tile */
     MoTechVec3 half; /* half the box around center, along x, y and z, or all 0 for the ball alone */
 } MoTechShadowCaster;
 

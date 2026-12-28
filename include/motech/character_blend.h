@@ -123,8 +123,8 @@ typedef struct MoTechCharacterWorld {
  * @behavior Names the bodies of the bones in the joint order of the rig, the velocity the character
  * had, the extra velocity that the bone farthest along up gets to tip the body over, and the world
  * up direction.
- * @invariant No field has a default. count is the joint count of the rig. velocity is finite. up has
- * unit length. topple is finite, is not zero and stands at a right angle to up.
+ * @invariant No field has a default. count is the joint count of the rig. velocity is finite. up
+ * has unit length. topple is finite, is not zero and stands at a right angle to up.
  */
 typedef struct MoTechCharacterRelease {
     const MoTechBodyId *bones MOTECH_COUNTED_BY(count);
@@ -271,11 +271,11 @@ typedef struct MoTechCharacterSet {
 
 /**
  * Lets the ragdoll of a character go at its death, so it never stays standing or hangs in the air.
- * @behavior Returns 1 after it moved every bone by the same step, so that joint 0 is where the frame
- * animation puts it, and gave every bone the velocity of the release plus its own velocity relative
- * to joint 0. A bone also gets a share of topple that grows from 0 at the lowest bone along up to
- * all of it at the highest one, and all of it when no bone is higher than another. Every bone wakes.
- * The game calls it once in the tick of the death, before it pushes the bones.
+ * @behavior Returns 1 after it moved every bone by the same step, so that joint 0 is where the
+ * frame animation puts it, and gave every bone the velocity of the release plus its own velocity
+ * relative to joint 0. A bone also gets a share of topple that grows from 0 at the lowest bone
+ * along up to all of it at the highest one, and all of it when no bone is higher than another.
+ * Every bone wakes. The game calls it once in the tick of the death, before it pushes the bones.
  * @invariant Returns 0 and calls nothing when the layer is off or the character died in an earlier
  * tick. A bad argument changes nothing. A failed call of the plugin returns its status and may
  * leave bones moved.

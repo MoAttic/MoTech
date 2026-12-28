@@ -1,6 +1,8 @@
 #include <setjmp.h>
 #include <signal.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "check.h"
 #include "motech/safety.h"
@@ -78,6 +80,14 @@ static bool traps(int (*fetch)(size_t index), size_t index, int *value) {
     return trapped;
 }
 
+/* The place behind the last element, read back from text, so that no build or analyzer knows it. */
+static size_t end_index(void) {
+    char text[8];
+    const int length = snprintf(text, sizeof text, "%d", ROOM);
+    CHECK(length > 0 && (size_t)length < sizeof text);
+    return (size_t)strtoul(text, nullptr, 10);
+}
+
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
@@ -92,14 +102,15 @@ int main(int argc, char **argv) {
     CHECK_EQ(sigaction(SIGILL, &action, nullptr), 0);
     CHECK_EQ(sigaction(SIGTRAP, &action, nullptr), 0);
     CHECK(argc > 1);
+    const size_t end = end_index();
     for (int arg = 1; arg < argc; arg++) {
         size_t ran = 0;
         for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
             if (strcmp(argv[arg], kinds[i].name) == 0) {
                 int value = 0;
-                CHECK(!traps(kinds[i].fetch, ROOM - 1, &value));
+                CHECK(!traps(kinds[i].fetch, end - 1, &value));
                 CHECK_EQ(value, 13);
-                CHECK(traps(kinds[i].fetch, ROOM, &value));
+                CHECK(traps(kinds[i].fetch, end, &value));
                 ran++;
             }
         }

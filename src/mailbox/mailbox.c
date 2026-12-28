@@ -77,7 +77,7 @@ int motech_mailbox_read(const MoTechMailbox *box, void *out, size_t bytes) {
     if (box == nullptr || out == nullptr || !sized(box, bytes)) {
         return MOTECH_ERR_INVALID;
     }
-    uint64_t words[WORDS_MAX];
+    uint64_t words[WORDS_MAX] = {0};
     bool whole = false;
     while (!whole) {
         const uint64_t count = atomic_load_explicit(&box->latest, memory_order_acquire);

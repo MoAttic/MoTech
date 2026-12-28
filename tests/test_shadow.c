@@ -305,7 +305,8 @@ static void test_snap(void) {
 /* A flash in the hand of a body gets no tile on that body and one on its neighbor. */
 static void test_lamp_inside(void) {
     const MoTechLight flash = lamp((MoTechVec3){0.5f, 1, 0}, 10.0f);
-    const MoTechShadowCaster both[2] = {{{0, 1, 0}, 1.0f, 1, {0, 0, 0}}, {{4, 1, 0}, 1.0f, 2, {0, 0, 0}}};
+    const MoTechShadowCaster both[2] = {{{0, 1, 0}, 1.0f, 1, {0, 0, 0}},
+                                        {{4, 1, 0}, 1.0f, 2, {0, 0, 0}}};
     MoTechShadowRequest request = request_of(&flash, both);
     request.caster_count = 2;
     CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
@@ -361,7 +362,8 @@ static void check_layout(uint32_t atlas_side) {
 static void test_budget(void) {
     MoTechShadowCaster crowd[20];
     for (uint32_t i = 0; i < 20; i++) {
-        crowd[i] = (MoTechShadowCaster){{(float)i * 3.0f, 1, (float)(i % 3u) * -8.0f}, 1.0f, i, {0, 0, 0}};
+        crowd[i] =
+            (MoTechShadowCaster){{(float)i * 3.0f, 1, (float)(i % 3u) * -8.0f}, 1.0f, i, {0, 0, 0}};
     }
     const MoTechLight lights[3] = {sun((MoTechVec3){0.2f, -1, 0}), sun((MoTechVec3){-0.4f, -1, 0}),
                                    lamp((MoTechVec3){5, 6, 3}, 100.0f)};
@@ -499,7 +501,8 @@ static MoTechLevelLight warm_level(void) {
 }
 
 static void test_pack(void) {
-    const MoTechShadowCaster pair[2] = {{{0, 1, 0}, 0.5f, 1, {0, 0, 0}}, {{3, 1, 0}, 0.5f, 2, {0, 0, 0}}};
+    const MoTechShadowCaster pair[2] = {{{0, 1, 0}, 0.5f, 1, {0, 0, 0}},
+                                        {{3, 1, 0}, 0.5f, 2, {0, 0, 0}}};
     MoTechLight lights[3] = {sun((MoTechVec3){0, -2, 0}), sun((MoTechVec3){0, -1, 0}),
                              lamp((MoTechVec3){0, 4, 0}, 8.0f)};
     lights[1].flags = MOTECH_LIGHT_NO_SHADOW;
@@ -604,8 +607,8 @@ static void test_pack_falloff(void) {
     CHECK_NEAR(row.flags, 0.0, 0.0);
     check_row_matches_sample(&squared);
 
-    const MoTechAttenuation refused[] = {{0, 1, 0, 8}, {1, 1, 0, 8}, {1, 0, 1, 8},
-                                         {0, 0, 2, 8}, {1, 0, 0, 0}};
+    const MoTechAttenuation refused[] = {
+        {0, 1, 0, 8}, {1, 1, 0, 8}, {1, 0, 1, 8}, {0, 0, 2, 8}, {1, 0, 0, 0}};
     const MoTechLightRow kept = row;
     for (size_t i = 0; i < 5; i++) {
         MoTechLight bad = flat;

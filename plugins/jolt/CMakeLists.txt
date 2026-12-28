@@ -77,5 +77,10 @@ if(MOTECH_JOLT_BUILD_TESTS)
   target_compile_options(test_jolt PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
                                            -Wsign-conversion -Wshadow -ffp-contract=off)
   add_test(NAME test_jolt COMMAND test_jolt)
-  set_tests_properties(test_jolt PROPERTIES TIMEOUT 300)
+  # An emulator runs the same checks many times slower, about 700 s for arm64 under qemu on a loaded host.
+  if(CMAKE_CROSSCOMPILING)
+    set_tests_properties(test_jolt PROPERTIES TIMEOUT 1800)
+  else()
+    set_tests_properties(test_jolt PROPERTIES TIMEOUT 300)
+  endif()
 endif()

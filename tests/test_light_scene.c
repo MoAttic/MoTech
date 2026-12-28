@@ -102,7 +102,9 @@ static void round_trip_scene(MoTechLightFileFormat format) {
     CHECK_EQ(read->surface_count, SURFACES);
     CHECK_EQ(read->light_count, LIGHTS);
     CHECK_EQ(read->surfaces[1].surface, 5);
-    CHECK_EQ(memcmp(read->surfaces[0].vertices, kQuad, sizeof kQuad), 0);
+    CHECK_EQ(memcmp((const unsigned char *)read->surfaces[0].vertices, (const unsigned char *)kQuad,
+                    sizeof kQuad),
+             0);
     CHECK_EQ(memcmp(read->surfaces[0].indices, kIndices, sizeof kIndices), 0);
     CHECK_EQ(read->lights[1].group, 9);
     CHECK_NEAR(read->lights[1].light.position.z, 0.3f, 0.0);
@@ -216,8 +218,9 @@ static void group_filtering(void) {
     CHECK_EQ(motech_light_scene_group_lights(&f.scene, 9, &list), MOTECH_OK);
     CHECK_EQ(list.count, 1);
     CHECK_NEAR(lights[0].position.x, 1.0f, 0.0);
-    CHECK_EQ(motech_light_scene_live_lights(&f.scene, (MoTechLightBackend)99, &list),
-             MOTECH_ERR_INVALID);
+    MoTechLightBackend unknown_backend;
+    memcpy(&unknown_backend, &(const int){99}, sizeof unknown_backend);
+    CHECK_EQ(motech_light_scene_live_lights(&f.scene, unknown_backend, &list), MOTECH_ERR_INVALID);
     list = (MoTechLightList){lights, 1, 77};
     CHECK_EQ(motech_light_scene_live_lights(&f.scene, MOTECH_LIGHT_BACKEND_BAKED, &list),
              MOTECH_ERR_FULL);

@@ -137,6 +137,10 @@ if(TARGET motech_pack)
   # The test needs the real disk and its links, which node gives a program only with this.
   if(EMSCRIPTEN)
     target_link_options(test_fs PRIVATE -sNODERAWFS=1)
+    # Their main functions hold more locals than the 64 KiB stack Emscripten gives by default.
+    # test_pack also walks a mod folder to the path limit, at about 8 KiB of stack for each level.
+    target_link_options(test_pack PRIVATE -sSTACK_SIZE=2MB)
+    target_link_options(test_catalog PRIVATE -sSTACK_SIZE=1MB)
   endif()
 endif()
 if(TARGET motech_nav)
