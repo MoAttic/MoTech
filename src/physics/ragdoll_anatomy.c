@@ -144,41 +144,50 @@ static void limb_stance(const MoTechTrunk *trunk, MoTechVec3 parent_bone, MoTech
     }
 }
 
-int motech_joint_stance(const MoTechTrunk *trunk, MoTechVec3 parent_bone, MoTechJointPlace *place) {
-    MoTechJointRange range;
-    bool known = trunk && place && motech_joint_range(place->anatomy, &range) == MOTECH_OK;
-    if (!known || !unit3(place->bone)) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (!square(trunk->out, trunk->up) || !square(trunk->up, trunk->front) ||
-        !square(trunk->out, trunk->front)) {
-        return MOTECH_ERR_INVALID;
-    }
+/** Writes the directions of a joint of the trunk itself. False for one below a shoulder or a hip.
+ */
+static bool trunk_stance(const MoTechTrunk *trunk, MoTechJointPlace *place) {
     switch (place->anatomy) {
     case MOTECH_ANATOMY_SPINE:
     case MOTECH_ANATOMY_NECK:
         place->along = trunk->up;
         place->bend = trunk->front;
-        break;
+        return true;
     case MOTECH_ANATOMY_CLAVICLE:
         place->along = trunk->out;
         place->bend = trunk->front;
-        break;
+        return true;
     case MOTECH_ANATOMY_SHOULDER:
     case MOTECH_ANATOMY_HIP:
         place->along = against(trunk->up);
         place->bend = trunk->front;
-        break;
+        return true;
     case MOTECH_ANATOMY_TAIL:
         place->along = against(trunk->front);
         place->bend = trunk->up;
-        break;
+        return true;
     default:
+        return false;
+    }
+}
+
+/** True for a trunk of three unit axes at right angles. */
+static bool trunk_ok(const MoTechTrunk *trunk) {
+    return square(trunk->out, trunk->up) && square(trunk->up, trunk->front) &&
+           square(trunk->out, trunk->front);
+}
+
+int motech_joint_stance(const MoTechTrunk *trunk, MoTechVec3 parent_bone, MoTechJointPlace *place) {
+    MoTechJointRange range;
+    bool known = trunk && place && motech_joint_range(place->anatomy, &range) == MOTECH_OK;
+    if (!known || !trunk_ok(trunk) || !unit3(place->bone)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!trunk_stance(trunk, place)) {
         if (!unit3(parent_bone)) {
             return MOTECH_ERR_INVALID;
         }
         limb_stance(trunk, parent_bone, place);
-        break;
     }
     place->out = trunk->out;
     return MOTECH_OK;
