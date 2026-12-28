@@ -181,6 +181,7 @@ struct MoTechPhysicsWorld {
     JPH::ObjectLayerPairFilterMask pairs;
     motech_jolt::Scratch scratch;
     std::unique_ptr<JPH::JobSystem> jobs;
+    JPH::JobSystemSingleThreaded alone{JPH::cMaxPhysicsJobs}; /* the steps of few awake bodies */
     JPH::PhysicsSystem system;
     JPH::Ref<JPH::GroupFilterTable> own_bones; /* bones of one ragdoll never touch */
     std::vector<motech_jolt::BodySlot> bodies;

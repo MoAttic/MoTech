@@ -46,7 +46,7 @@ Meshes are content and are not saved. `mesh_destroy` refuses a mesh that a live 
 
 - Friction of two bodies is the root of their product, and bounce is the larger of both.
 - The engine evens out the masses of a ragdoll, so a push on a bone may differ slightly from impulse over mass.
-- `threads` of the config sets how many threads share a step. The result has the same bits for every count. Create and destroy plugins on one thread.
+- `threads` of the config sets how many threads share a step with 64 or more awake bodies. The caller steps fewer alone. The result has the same bits for every count. Create and destroy plugins on one thread.
 - Equal bits need the same build of this plugin on every machine of a match.
 - `body_set_state` cancels a `body_move` that still waits for its step, so the body stays where it was set.
 

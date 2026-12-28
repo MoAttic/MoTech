@@ -22,6 +22,9 @@ constexpr float LIMIT_MOST = 1.0e6f;
 /** How deep a resting contact may stay. The engine default of 2 cm suits bodies of a meter and lets
  * a thin limb sink into a floor. It stays above 0, so a resting body still falls asleep. */
 constexpr float PENETRATION_SLOP = 0.003f;
+/** The awake bodies from which a step is shared with the other threads. Below it, waking them costs
+ * more than they take off. The result has the same bits either way. */
+constexpr uint32_t SHARED_LEAST = 64;
 
 /** The plugins that share the engine setup of the process. */
 int g_plugins = 0;
@@ -104,9 +107,10 @@ int step(MoTechPhysicsWorld *world) {
         return MOTECH_ERR_INVALID;
     }
     slacken_torn(*world);
-    JPH::EPhysicsUpdateError error =
-        world->system.Update(world->dt, static_cast<int>(world->config.collision_steps),
-                             &world->scratch, world->jobs.get());
+    const bool few = world->system.GetNumActiveBodies(JPH::EBodyType::RigidBody) < SHARED_LEAST;
+    JPH::JobSystem *jobs = few ? &world->alone : world->jobs.get();
+    JPH::EPhysicsUpdateError error = world->system.Update(
+        world->dt, static_cast<int>(world->config.collision_steps), &world->scratch, jobs);
     /* a moved body stands still again until the next body_move */
     for (uint32_t i = 0; i < world->bodies.size(); i++) {
         BodySlot &slot = world->bodies[i];
