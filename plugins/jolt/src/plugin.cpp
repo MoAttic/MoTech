@@ -99,6 +99,30 @@ void world_destroy(MoTechPhysicsWorld *world) {
     delete world;
 }
 
+/** Starts the rest of a loose body anew while any point of it moves faster than a resting one. The
+ * engine alone lets a body sleep that stays in a small place, and a box that rocks slowly on its
+ * edge does, so it would stop while it leans. The bones of a heap never lie that still, so the
+ * engine alone settles them. */
+void keep_moving_awake(MoTechPhysicsWorld &world) {
+    for (uint32_t i = 0; i < world.bodies.size(); i++) {
+        const BodySlot &slot = world.bodies[i];
+        if (!slot.used || slot.ragdoll != 0) {
+            continue;
+        }
+        const JPH::BodyID id = engine_id(i, slot.generation);
+        const JPH::Body &body = *world.system.GetBodyLockInterfaceNoLock().TryGetBody(id);
+        if (!body.IsDynamic() || !body.IsActive()) {
+            continue;
+        }
+        const float reach = body.GetShape()->GetLocalBounds().GetExtent().Length();
+        const float speed =
+            body.GetLinearVelocity().Length() + reach * body.GetAngularVelocity().Length();
+        if (speed > world.config.rest_speed) {
+            world.bodies_api().ResetSleepTimer(id);
+        }
+    }
+}
+
 int step(MoTechPhysicsWorld *world) {
     if (world == nullptr) {
         return MOTECH_ERR_INVALID;
@@ -109,6 +133,7 @@ int step(MoTechPhysicsWorld *world) {
     JPH::EPhysicsUpdateError error = world->system.Update(
         world->dt, static_cast<int>(world->config.collision_steps), &world->scratch, jobs);
     hold_joints(*world);
+    keep_moving_awake(*world);
     /* a moved body stands still again until the next body_move */
     for (uint32_t i = 0; i < world->bodies.size(); i++) {
         BodySlot &slot = world->bodies[i];

@@ -5,6 +5,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "heavy_trunk.h"
+#include "joint_measure.h"
 #include "motech/conformance.h"
 #include "motech/conformance_proof.h"
 #include "motech/debris.h"
@@ -17,7 +19,7 @@
  * processor, so an x86 run and an arm64 run compare against one number.
  */
 
-constexpr uint64_t PILE_HASH = 0x7d4cd2d254946ba1;
+constexpr uint64_t PILE_HASH = 0x353d2b63d87cfbe7;
 constexpr uint64_t PROOF_HASH = 0xeb6361bb94289c9a;
 constexpr uint32_t THREADS = 4;
 constexpr uint32_t PROOF_BACK = 8;
@@ -1772,8 +1774,9 @@ static void test_proof(void) {
     CHECK(result.hash == PROOF_HASH);
 }
 
-/* How far a resting bone may be into a floor, or the lowest one over it. */
-constexpr float REST_MOST = 0.005f;
+/* How far a resting bone may be into a floor, or the lowest one over it. A contact may stay 3 mm
+ * deep, and a person falls asleep before the longest steps have worked the rest out. */
+constexpr float REST_MOST = 0.006f;
 /* The height of a floor over x is this times x, so 0 is flat and 0.2 is 11 degrees. */
 constexpr float SLOPE = 0.2f;
 constexpr size_t FALLERS = 4;
@@ -1889,7 +1892,7 @@ static bool fall_tick(Fall *f, float rise) {
     return rest;
 }
 
-/* Limp and driven people come to rest on flat and sloped triangles, no bone deeper than 5 mm, and
+/* Limp and driven people come to rest on flat and sloped triangles, no bone deeper than 6 mm, and
  * then not one bit of them moves. A state saved in the fall plays the same bits again, also in a
  * second world. */
 static void test_floor_rest(uint64_t rate, float rise) {
@@ -1952,26 +1955,473 @@ static void test_floor_rest(uint64_t rate, float rise) {
     g_api->world_destroy(twin.world);
 }
 
+/* Gives every bone of a person one velocity. A person may not start faster than a limb may. */
+static void throw_person(MoTechPhysicsWorld *world, MoTechRagdollId doll, MoTechVec3 velocity) {
+    for (size_t i = 0; i < BONES; i++) {
+        MoTechBodyId bone = 0;
+        MoTechBodyState state = {0};
+        CHECK(g_api->ragdoll_bone(world, doll, PERSON[i].name, &bone) == MOTECH_OK);
+        CHECK(g_api->body_state(world, bone, &state) == MOTECH_OK);
+        state.velocity = velocity;
+        CHECK(g_api->body_set_state(world, bone, &state) == MOTECH_OK);
+    }
+}
+
 /* People thrown down at the largest speed of the world never get a bone center under the floor,
  * since their bones are swept. */
 static void test_thrown_down(uint64_t rate, float rise) {
     static Fall fall;
     open_fall(&fall, rate, rise);
     for (size_t p = 0; p < FALLERS; p++) {
-        for (size_t i = 0; i < BONES; i++) {
-            MoTechBodyId bone = 0;
-            MoTechBodyState state = {0};
-            CHECK(g_api->ragdoll_bone(fall.world, fall.people[p], PERSON[i].name, &bone) ==
-                  MOTECH_OK);
-            CHECK(g_api->body_state(fall.world, bone, &state) == MOTECH_OK);
-            state.velocity = motech_vec3(0, -MAX_SPEED, 0);
-            CHECK(g_api->body_set_state(fall.world, bone, &state) == MOTECH_OK);
-        }
+        throw_person(fall.world, fall.people[p], motech_vec3(0, -MAX_SPEED, 0));
     }
     for (uint64_t tick = 0; tick < rate / 2; tick++) {
         (void)fall_tick(&fall, rise);
     }
     g_api->world_destroy(fall.world);
+}
+
+/* People that hit a wall end no farther back than this, where the throw began at 0. */
+constexpr float WALL_BACK = -1.0f;
+constexpr int WALL_THROWS = 20;
+/* The farthest that the hips of a person move that only straightens on the floor, in metres. */
+constexpr float TRUNK_WAY = 1.0f;
+constexpr float TRUNK_RISE = 0.3f;
+constexpr float HEAVY_WAY = 1.5f;
+constexpr int TRUNKS = 24;
+constexpr float QUARTER = 0.78539816f; /* half of a right angle */
+constexpr size_t RAISES = 6;
+constexpr float RAISED_MOST = 0.35f;
+/* How far a joint may give for a moment in a crash and in a free fall, in degrees. A wall stops a
+ * limb within one step, so a joint gives more in a longer one. */
+constexpr float WALL_GIVE = 12.0f;
+constexpr float WALL_GIVE_SLOW = 32.0f;
+constexpr float FREE_GIVE = 8.0f;
+constexpr int THROWS = 24;
+/* What the steps of the engine alone add to a person in a free fall, in m/s and kg m2/s. */
+constexpr float GAIN_MOST = 0.001f;
+constexpr float WHIRL_MOST = 25.0f;
+constexpr int BOX_DROPS = 60;
+constexpr float FLAT_LEAST = 0.995f;
+
+/* The floor of a room and its wall across x, each of two large triangles. */
+constexpr float WALL = 4.0f;
+
+static void add_room(MoTechPhysicsWorld *world) {
+    static const MoTechVec3 corners[] = {{-60, 0, -60},  {-60, 0, 60},    {60, 0, 60},
+                                         {60, 0, -60},   {WALL, -1, -60}, {WALL, -1, 60},
+                                         {WALL, 30, 60}, {WALL, 30, -60}};
+    static const uint32_t indices[] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+    static const uint16_t surfaces[4] = {0};
+    const MoTechLevelMesh mesh = {corners, indices, surfaces, 8, 4};
+    MoTechMeshId id = 0;
+    CHECK(g_api->mesh_create(world, &mesh, &id) == MOTECH_OK);
+    const MoTechBodyDesc room = {.shape = MOTECH_SHAPE_MESH,
+                                 .motion = MOTECH_MOTION_FIXED,
+                                 .mesh = id,
+                                 .rotation = {0, 0, 0, 1},
+                                 .friction = 0.8f,
+                                 .group = 1,
+                                 .mask = 1};
+    MoTechBodyId body = 0;
+    CHECK(g_api->body_create(world, &room, &body) == MOTECH_OK);
+}
+
+/* How far the worst joint of a person is past its range, in degrees. */
+static float worst_joint(const MoTechRagdollJoint joints[BONES], const MoTechPose pose[BONES]) {
+    float worst = -INFINITY;
+    for (size_t i = 1; i < BONES; i++) {
+        worst = fmaxf(worst, past_range(&joints[i], &pose[joints[i].parent], &pose[i]));
+    }
+    return worst;
+}
+
+/* Turns a person as a whole around a place, and that place lands on another. */
+static void turn_person(MoTechRagdollJoint joints[BONES], MoTechQuat turn, MoTechVec3 from,
+                        MoTechVec3 to) {
+    for (size_t i = 0; i < BONES; i++) {
+        MoTechBodyDesc *body = &joints[i].body;
+        const MoTechVec3 arm = motech_vec3_sub(body->position, from);
+        body->position = motech_vec3_add(to, motech_quat_rotate(turn, arm));
+        body->rotation = motech_quat_normalize(motech_quat_mul(turn, body->rotation));
+    }
+}
+
+/* People thrown at a wall at 18 metres a second, turned any way, drop in front of it. Their joints
+ * hold their range and throw nobody back from the wall. */
+static void test_wall_throw(uint64_t rate) {
+    uint64_t seed = 5;
+    float nearest = INFINITY;
+    float worst = -INFINITY;
+    for (int throw = 0; throw < WALL_THROWS; throw++) {
+        MoTechPhysicsWorld *world = open_world_at(1, rate);
+        add_room(world);
+        MoTechRagdollJoint joints[BONES];
+        make_person(joints, motech_vec3(0, 0, 0), motech_vec3(0, 0, 0));
+        turn_person(joints, draw_turn(&seed), motech_vec3(0, 1, 0), motech_vec3(0, 1.2f, 0));
+        const MoTechRagdollDesc desc = {joints, BONES};
+        MoTechRagdollId doll = 0;
+        CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+        throw_person(world, doll, motech_vec3(18, 8, 0));
+        MoTechPose pose[BONES];
+        for (uint64_t tick = 0; tick < 3 * rate; tick++) {
+            CHECK(g_api->step(world) == MOTECH_OK);
+            CHECK(g_api->ragdoll_pose(world, doll, pose, BONES) == MOTECH_OK);
+            CHECK(pose[0].position.x < WALL);
+            worst = fmaxf(worst, worst_joint(joints, pose));
+        }
+        nearest = fminf(nearest, pose[0].position.x);
+        g_api->world_destroy(world);
+    }
+    (void)printf("wall: %" PRIu64 " Hz, the hips end at %.2f m or more of %.0f, the worst joint "
+                 "%.1f degrees past its range\n",
+                 rate, (double)nearest, (double)WALL, (double)worst);
+    CHECK(nearest >= WALL_BACK);
+    CHECK(worst <= (rate < 240 ? WALL_GIVE_SLOW : WALL_GIVE));
+}
+
+/* Turns a limb of a person around its joint with all that hangs on it. */
+static void bend_limb(MoTechRagdollJoint joints[BONES], size_t limb, MoTechQuat turn) {
+    const MoTechVec3 at = motech_vec3_add(
+        joints[limb].body.position,
+        motech_quat_rotate(joints[limb].body.rotation, joints[limb].child_frame.position));
+    for (size_t i = limb; i < BONES && (i == limb || joints[i].parent == (int32_t)limb); i++) {
+        MoTechBodyDesc *body = &joints[i].body;
+        const MoTechVec3 arm = motech_vec3_sub(body->position, at);
+        body->position = motech_vec3_add(at, motech_quat_rotate(turn, arm));
+        body->rotation = motech_quat_normalize(motech_quat_mul(turn, body->rotation));
+    }
+}
+
+/* People with a large box for a chest start on the floor, with limbs far past the ends of their
+ * joints. The limbs ease back in, and nobody leaves the place or flies up from it. */
+static void test_pressed_trunk(uint64_t rate) {
+    uint64_t seed = 9;
+    float farthest = 0;
+    float highest = 0;
+    float least = INFINITY;
+    for (int person = 0; person < TRUNKS; person++) {
+        MoTechPhysicsWorld *world = open_world_at(1, rate);
+        add_floor(world, 0);
+        MoTechRagdollJoint joints[BONES];
+        make_person(joints, motech_vec3(0, 0, 0), motech_vec3(0, 0, 0));
+        joints[1].body.shape = MOTECH_SHAPE_BOX;
+        joints[1].body.size = motech_vec3(0.3f, 0.25f, 0.3f);
+        for (size_t limb = 2; limb < BONES; limb++) {
+            const MoTechVec3 axis = motech_vec3_normalize(draw_place(&seed, 1));
+            const float half = draw(&seed, 0.5f, 1.2f);
+            const MoTechVec3 part = motech_vec3_scale(axis, sinf(half));
+            bend_limb(joints, limb, motech_quat(part.x, part.y, part.z, cosf(half)));
+        }
+        turn_person(joints, draw_turn(&seed), motech_vec3(0, 1, 0), motech_vec3(0, 0, 0));
+        MoTechPose pose[BONES];
+        float lowest = INFINITY;
+        for (size_t i = 0; i < BONES; i++) {
+            pose[i] = (MoTechPose){joints[i].body.position, joints[i].body.rotation};
+            lowest = fminf(lowest, clearance(&joints[i].body, &pose[i], 0));
+        }
+        least = fminf(least, worst_joint(joints, pose));
+        turn_person(joints, motech_quat_identity(), motech_vec3(0, lowest, 0),
+                    motech_vec3(0, 0, 0));
+        const MoTechRagdollDesc desc = {joints, BONES};
+        MoTechRagdollId doll = 0;
+        CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+        const MoTechVec3 began = joints[0].body.position;
+        for (uint64_t tick = 0; tick < 2 * rate; tick++) {
+            CHECK(g_api->step(world) == MOTECH_OK);
+            CHECK(g_api->ragdoll_pose(world, doll, pose, BONES) == MOTECH_OK);
+            const float x = pose[0].position.x - began.x;
+            const float z = pose[0].position.z - began.z;
+            farthest = fmaxf(farthest, sqrtf(x * x + z * z));
+            highest = fmaxf(highest, pose[0].position.y - began.y);
+        }
+        g_api->world_destroy(world);
+    }
+    (void)printf("trunk: %" PRIu64 " Hz, a joint starts %.0f degrees out or more, the hips move "
+                 "%.2f m and rise %.2f m at most\n",
+                 rate, (double)least, (double)farthest, (double)highest);
+    CHECK(least >= 30);
+    CHECK(farthest <= TRUNK_WAY && highest <= TRUNK_RISE);
+}
+
+/* A limp person lies on its back with an arm or a leg straight up, a little to a side. No limb
+ * stays up there. */
+static void test_raised_limb(uint64_t rate) {
+    static const size_t limbs[] = {3, 5, 7, 9};
+    float highest = 0;
+    for (size_t n = 0; n < 4 * RAISES; n++) {
+        const size_t limb = limbs[n % 4];
+        MoTechPhysicsWorld *world = open_world_at(1, rate);
+        add_floor(world, 0);
+        MoTechRagdollJoint joints[BONES];
+        make_person(joints, motech_vec3(0, 0, 0), motech_vec3(0, 0, 0));
+        const bool arm = limb < 7;
+        const MoTechQuat up =
+            arm ? basis(motech_vec3(0, 0, limb == 3 ? 1.0f : -1.0f), motech_vec3(0, 1, 0))
+                : motech_quat(-sinf(QUARTER), 0, 0, cosf(QUARTER));
+        const float lean = 0.1f * ((float)(n / 4) - 0.5f * (float)(RAISES - 1)); /* to a side */
+        const MoTechQuat side = {0, sinf(lean / 2), 0, cosf(lean / 2)};
+        bend_limb(joints, limb, motech_quat_mul(side, up));
+        for (size_t i = 1; i < BONES; i++) {
+            joints[i].friction_torque = 0.5f; /* less than the weight of a leaning limb */
+        }
+        const MoTechQuat back = {-sinf(QUARTER), 0, 0, cosf(QUARTER)};
+        turn_person(joints, back, motech_vec3(0, 1, 0), motech_vec3(0, 0.16f, 0));
+        CHECK(joints[limb + 1].body.position.y > 0.5f);
+        const MoTechRagdollDesc desc = {joints, BONES};
+        MoTechRagdollId doll = 0;
+        CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+        MoTechPose pose[BONES] = {0};
+        for (uint64_t tick = 0; tick < 3 * rate; tick++) {
+            CHECK(g_api->step(world) == MOTECH_OK);
+        }
+        CHECK(g_api->ragdoll_pose(world, doll, pose, BONES) == MOTECH_OK);
+        highest = fmaxf(highest, pose[limb + 1].position.y);
+        g_api->world_destroy(world);
+    }
+    (void)printf("raised limbs: %" PRIu64 " Hz, the end of one is %.2f m up after 3 s at most\n",
+                 rate, (double)highest);
+    CHECK(highest <= RAISED_MOST);
+}
+
+/* A frame of a table, whose numbers are rounded, with a turn of length 1. */
+static MoTechPose clean(MoTechPose frame) {
+    return (MoTechPose){frame.position, motech_quat_normalize(frame.rotation)};
+}
+
+/* A body with nearly all of its weight in its chest falls onto a pelvis that weighs next to
+ * nothing, with a foot in the floor. A turn at its waist swings that weight, and the floor answers.
+ * It falls over and never rises. */
+static void test_heavy_trunk(uint64_t rate) {
+    MoTechPhysicsWorld *world = open_world_at(1, rate);
+    add_room(world);
+    MoTechRagdollJoint joints[HEAVY_BONES];
+    for (size_t i = 0; i < HEAVY_BONES; i++) {
+        const HeavyBone *bone = &HEAVY_TRUNK[i];
+        joints[i] = (MoTechRagdollJoint){
+            .bone = bone->name,
+            .parent = bone->parent,
+            .body = {.shape = MOTECH_SHAPE_BOX,
+                     .motion = MOTECH_MOTION_FREE,
+                     .size = bone->half,
+                     .position = motech_vec3_sub(bone->at, motech_vec3(6, 0, 0)),
+                     .rotation = motech_quat_normalize(bone->turned),
+                     .velocity = bone->velocity,
+                     .spin = bone->spin,
+                     .mass = bone->mass,
+                     .friction = 0.8f,
+                     .damping = 0.1f,
+                     .spin_damping = 0.3f,
+                     .group = 1,
+                     .mask = 1,
+                     .fast = 1}};
+        if (bone->parent < 0) {
+            continue;
+        }
+        const bool hinge =
+            bone->anatomy == MOTECH_ANATOMY_KNEE || bone->anatomy == MOTECH_ANATOMY_ELBOW;
+        joints[i].kind = hinge ? MOTECH_JOINT_HINGE : MOTECH_JOINT_BALL;
+        joints[i].anatomy = bone->anatomy;
+        joints[i].parent_frame = clean(bone->parent_frame);
+        joints[i].child_frame = clean(bone->child_frame);
+        joints[i].bend = motech_vec3_normalize(bone->bend);
+        joints[i].bend_min = bone->limits[0];
+        joints[i].bend_max = bone->limits[1];
+        joints[i].side_min = bone->limits[2];
+        joints[i].side_max = bone->limits[3];
+        joints[i].twist = bone->limits[4];
+        joints[i].friction_torque = 0.5f;
+    }
+    const MoTechRagdollDesc desc = {joints, HEAVY_BONES};
+    MoTechRagdollId doll = 0;
+    CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+    float highest = 0;
+    float farthest = 0;
+    MoTechPose pose[HEAVY_BONES] = {0};
+    for (uint64_t tick = 0; tick < 3 * rate; tick++) {
+        CHECK(g_api->step(world) == MOTECH_OK);
+        CHECK(g_api->ragdoll_pose(world, doll, pose, HEAVY_BONES) == MOTECH_OK);
+        const MoTechVec3 way = motech_vec3_sub(pose[7].position, joints[7].body.position);
+        highest = fmaxf(highest, way.y);
+        farthest = fmaxf(farthest, sqrtf(way.x * way.x + way.z * way.z));
+    }
+    (void)printf("heavy trunk: %" PRIu64 " Hz, the chest rises %.2f m and moves %.2f m\n", rate,
+                 (double)highest, (double)farthest);
+    CHECK(highest <= TRUNK_RISE);
+    CHECK(farthest <= HEAVY_WAY);
+    g_api->world_destroy(world);
+}
+
+/* The mass of a bone and its inertia about the axes of its body, as the engine balanced them. */
+typedef struct Heft {
+    float mass;
+    float about[3];
+} Heft;
+
+/* Asks the engine by small pushes on a person that nothing else moves. */
+static void weigh(MoTechPhysicsWorld *world, MoTechRagdollId doll, Heft out[BONES]) {
+    constexpr float PUSH = 0.05f;
+    constexpr float ARM = 0.1f;
+    static const MoTechVec3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    for (size_t i = 0; i < BONES; i++) {
+        MoTechBodyId bone = 0;
+        MoTechBodyState was = {0};
+        MoTechBodyState is = {0};
+        CHECK(g_api->ragdoll_bone(world, doll, PERSON[i].name, &bone) == MOTECH_OK);
+        CHECK(g_api->body_state(world, bone, &was) == MOTECH_OK);
+        CHECK(g_api->body_impulse(world, bone, motech_vec3(1, 0, 0), nullptr) == MOTECH_OK);
+        CHECK(g_api->body_state(world, bone, &is) == MOTECH_OK);
+        out[i].mass = 1.0f / (is.velocity.x - was.velocity.x);
+        for (size_t a = 0; a < 3; a++) {
+            const MoTechVec3 axis = motech_quat_rotate(was.rotation, axes[a]);
+            const MoTechVec3 arm = motech_quat_rotate(was.rotation, axes[(a + 1) % 3]);
+            const MoTechVec3 way = motech_quat_rotate(was.rotation, axes[(a + 2) % 3]);
+            const MoTechVec3 at = motech_vec3_add(was.position, motech_vec3_scale(arm, ARM));
+            const float before = motech_vec3_dot(is.spin, axis);
+            CHECK(g_api->body_impulse(world, bone, motech_vec3_scale(way, PUSH), &at) == MOTECH_OK);
+            CHECK(g_api->body_state(world, bone, &is) == MOTECH_OK);
+            out[i].about[a] = PUSH * ARM / (motech_vec3_dot(is.spin, axis) - before);
+        }
+    }
+}
+
+/* What a person carries as a whole. */
+typedef struct Carried {
+    MoTechVec3 speed; /* of its center of mass */
+    MoTechVec3 whirl; /* the angular momentum about that center */
+} Carried;
+
+static Carried carried_by(MoTechPhysicsWorld *world, MoTechRagdollId doll, const Heft heft[BONES]) {
+    MoTechBodyState states[BONES] = {0};
+    MoTechVec3 center = {0, 0, 0};
+    Carried sum = {{0, 0, 0}, {0, 0, 0}};
+    float mass = 0;
+    for (size_t i = 0; i < BONES; i++) {
+        MoTechBodyId bone = 0;
+        CHECK(g_api->ragdoll_bone(world, doll, PERSON[i].name, &bone) == MOTECH_OK);
+        CHECK(g_api->body_state(world, bone, &states[i]) == MOTECH_OK);
+        mass += heft[i].mass;
+        center = motech_vec3_add(center, motech_vec3_scale(states[i].position, heft[i].mass));
+        sum.speed = motech_vec3_add(sum.speed, motech_vec3_scale(states[i].velocity, heft[i].mass));
+    }
+    center = motech_vec3_scale(center, 1 / mass);
+    sum.speed = motech_vec3_scale(sum.speed, 1 / mass);
+    for (size_t i = 0; i < BONES; i++) {
+        const MoTechQuat turn = states[i].rotation;
+        const MoTechVec3 arm = motech_vec3_sub(states[i].position, center);
+        const MoTechVec3 speed = motech_vec3_sub(states[i].velocity, sum.speed);
+        const MoTechVec3 spin = motech_quat_rotate(motech_quat_inverse(turn), states[i].spin);
+        const MoTechVec3 own = {heft[i].about[0] * spin.x, heft[i].about[1] * spin.y,
+                                heft[i].about[2] * spin.z};
+        sum.whirl = motech_vec3_add(
+            sum.whirl,
+            motech_vec3_add(motech_vec3_scale(motech_vec3_cross(arm, speed), heft[i].mass),
+                            motech_quat_rotate(turn, own)));
+    }
+    return sum;
+}
+
+/* In a free fall nothing but the weight changes the speed of the center of mass, and nothing
+ * changes the angular momentum, however hard the limbs fly against the ends of their joints. */
+static void test_momentum(uint64_t rate) {
+    uint64_t seed = 7;
+    float gained = 0;
+    float whirled = 0;
+    float worst = -INFINITY;
+    for (int throw = 0; throw < THROWS; throw++) {
+        MoTechPhysicsWorld *world = open_world_at(1, rate);
+        MoTechRagdollJoint joints[BONES];
+        make_person(joints, motech_vec3(0, 0, 0), motech_vec3(0, 0, 0));
+        for (size_t i = 0; i < BONES; i++) {
+            joints[i].body.damping = 0;
+            joints[i].body.spin_damping = 0;
+        }
+        const MoTechRagdollDesc desc = {joints, BONES};
+        MoTechRagdollId doll = 0;
+        CHECK(g_api->ragdoll_create(world, &desc, &doll) == MOTECH_OK);
+        Heft heft[BONES];
+        weigh(world, doll, heft);
+        for (size_t i = 1; i < BONES; i++) {
+            MoTechBodyId bone = 0;
+            const float push = 8.0f * heft[i].mass;
+            CHECK(g_api->ragdoll_bone(world, doll, PERSON[i].name, &bone) == MOTECH_OK);
+            CHECK(g_api->body_impulse(world, bone, draw_place(&seed, push), nullptr) == MOTECH_OK);
+        }
+        CHECK(g_api->step(world) == MOTECH_OK);
+        const Carried first = carried_by(world, doll, heft);
+        for (uint64_t tick = 1; tick <= rate / 2; tick++) {
+            CHECK(g_api->step(world) == MOTECH_OK);
+            const Carried now = carried_by(world, doll, heft);
+            const MoTechVec3 fell = {0, -9.81f * (float)tick / (float)rate, 0};
+            const MoTechVec3 speed = motech_vec3_sub(now.speed, motech_vec3_add(first.speed, fell));
+            gained = fmaxf(gained, motech_vec3_length(speed));
+            whirled = fmaxf(whirled, motech_vec3_length(motech_vec3_sub(now.whirl, first.whirl)));
+            MoTechPose pose[BONES];
+            CHECK(g_api->ragdoll_pose(world, doll, pose, BONES) == MOTECH_OK);
+            worst = fmaxf(worst, worst_joint(joints, pose));
+        }
+        g_api->world_destroy(world);
+    }
+    (void)printf("momentum: %" PRIu64 " Hz, the center gains %.4f m/s and the body %.3f kg m2/s, "
+                 "the worst joint %.1f degrees past its range\n",
+                 rate, (double)gained, (double)whirled, (double)worst);
+    CHECK(gained <= GAIN_MOST);
+    CHECK(whirled <= WHIRL_MOST);
+    CHECK(worst <= FREE_GIVE);
+}
+
+/* How upright the most upright axis of a turned body stands, 1 when it lies flat on a side. */
+static float flatness(MoTechQuat turn) {
+    const float x = fabsf(motech_quat_rotate(turn, motech_vec3(1, 0, 0)).y);
+    const float y = fabsf(motech_quat_rotate(turn, motech_vec3(0, 1, 0)).y);
+    const float z = fabsf(motech_quat_rotate(turn, motech_vec3(0, 0, 1)).y);
+    return fmaxf(x, fmaxf(y, z));
+}
+
+/* A loose box of 12 by 41 by 33 cm falls asleep flat on a side, however it was dropped. */
+static void test_loose_box(uint64_t rate) {
+    uint64_t seed = 11;
+    float least = 1;
+    float highest = -INFINITY;
+    int leaning = 0;
+    for (int drop = 0; drop < BOX_DROPS; drop++) {
+        MoTechPhysicsWorld *world = open_world_at(1, rate);
+        add_room(world);
+        const MoTechBodyDesc box = {.shape = MOTECH_SHAPE_BOX,
+                                    .motion = MOTECH_MOTION_FREE,
+                                    .size = {0.06f, 0.205f, 0.165f},
+                                    .position = {-20, 0.4f + draw(&seed, 0, 3), 0},
+                                    .rotation = draw_turn(&seed),
+                                    .velocity = draw_place(&seed, 4),
+                                    .spin = draw_place(&seed, 6),
+                                    .mass = 6,
+                                    .friction = 0.8f,
+                                    .bounce = 0.35f,
+                                    .damping = 0.05f,
+                                    .spin_damping = 0.2f,
+                                    .group = 1,
+                                    .mask = 1,
+                                    .fast = 1};
+        MoTechBodyId id = 0;
+        CHECK(g_api->body_create(world, &box, &id) == MOTECH_OK);
+        MoTechBodyState state = {0};
+        for (uint64_t tick = 0; tick < 12 * rate && state.resting == 0; tick++) {
+            CHECK(g_api->step(world) == MOTECH_OK);
+            CHECK(g_api->body_state(world, id, &state) == MOTECH_OK);
+        }
+        CHECK(state.resting == 1);
+        const float flat = flatness(state.rotation);
+        const MoTechPose pose = {state.position, state.rotation};
+        leaning += flat < FLAT_LEAST ? 1 : 0;
+        least = fminf(least, flat);
+        highest = fmaxf(highest, fabsf(clearance(&box, &pose, 0)));
+        g_api->world_destroy(world);
+    }
+    (void)printf("box: %" PRIu64 " Hz, %d of %d fell asleep leaning, the worst at %.4f, the lowest "
+                 "skin at most %.2f mm off the floor\n",
+                 rate, leaning, BOX_DROPS, (double)least, (double)highest * 1000);
+    CHECK(leaning == 0);
+    CHECK(highest <= REST_MOST);
 }
 
 int main(void) {
@@ -2029,6 +2479,15 @@ int main(void) {
                          (double)(between - before) * 1000 / CLOCKS_PER_SEC,
                          (double)(clock() - between) * 1000 / CLOCKS_PER_SEC);
         }
+    }
+    static const uint64_t steady[] = {60, 240};
+    for (size_t i = 0; i < 2; i++) {
+        test_wall_throw(steady[i]);
+        test_pressed_trunk(steady[i]);
+        test_heavy_trunk(steady[i]);
+        test_raised_limb(steady[i]);
+        test_momentum(steady[i]);
+        test_loose_box(steady[i]);
     }
     static const uint64_t odd[] = {1, 37, 984};
     for (size_t i = 0; i < sizeof(odd) / sizeof(odd[0]); i++) {

@@ -132,14 +132,26 @@ int overlap(MoTechPhysicsWorld *world, const MoTechBodyDesc *shape, MoTechOverla
 
 } // namespace
 
-float depth_in_level(const MoTechPhysicsWorld &world, const JPH::Body &body,
-                     const MoTechBodyDesc &desc, JPH::Vec3Arg place, JPH::QuatArg turn) {
+JPH::Vec3 way_out(const MoTechPhysicsWorld &world, const JPH::Body &body,
+                  const MoTechBodyDesc &desc, JPH::Vec3Arg place, JPH::QuatArg turn) {
     const JPH::RMat44 pose = JPH::RMat44::sRotationTranslation(turn, JPH::RVec3(place));
     JPH::ClosestHitCollisionCollector<JPH::CollideShapeCollector> deepest;
     world.system.GetNarrowPhaseQueryNoLock().CollideShape(
         body.GetShape(), JPH::Vec3::sOne(), pose, JPH::CollideShapeSettings(),
         pose.GetTranslation(), deepest, {}, ProbeLayers(layer_of(desc)), LevelOnly());
-    return deepest.HadHit() ? JPH::max(0.0f, deepest.mHit.mPenetrationDepth) : 0.0f;
+    if (!deepest.HadHit() || !(deepest.mHit.mPenetrationDepth > 0.0f)) {
+        return JPH::Vec3::sZero();
+    }
+    return -deepest.mHit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero()) *
+           deepest.mHit.mPenetrationDepth;
+}
+
+bool level_between(const MoTechPhysicsWorld &world, const MoTechBodyDesc &desc, JPH::Vec3Arg from,
+                   JPH::Vec3Arg to) {
+    JPH::RayCastResult hit;
+    return world.system.GetNarrowPhaseQueryNoLock().CastRay(
+        JPH::RRayCast(JPH::RVec3(from), to - from), hit, {}, ProbeLayers(layer_of(desc)),
+        LevelOnly());
 }
 
 void fill_query_calls(MoTechPhysicsApi &api) {

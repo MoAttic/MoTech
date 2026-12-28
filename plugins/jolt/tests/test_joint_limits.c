@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include "joint_measure.h"
 #include "motech/ragdoll_anatomy.h"
 #include "motech_jolt.h"
 
@@ -12,15 +13,16 @@
  * spine or neck leaves its range. The program stays within 100 ms of processor time.
  */
 
+#ifdef MOTECH_JOLT_TIMED
 constexpr int BUDGET_MS = 100;
+#endif
 constexpr uint64_t RATE = 60;
 constexpr float KICK = 15.0f; /* the most speed that one push may add, in metres a second */
 constexpr int PUSHED_TICKS = 4;
 constexpr int REST_TICKS = 6;
-constexpr float DEGREE = 0.01745329252f;
 /* How far a joint may give for a moment while it is hit, and once nothing pushes it, in degrees. */
-constexpr float GIVE = 10.0f;
-constexpr float SETTLED = 10.0f;
+constexpr float GIVE = 8.0f;
+constexpr float SETTLED = 8.0f;
 
 enum {
     HIPS,
@@ -125,37 +127,6 @@ static void make_person(MoTechRagdollJoint joints[BONES]) {
         CHECK(motech_joint_stance(&trunk, way_of(&PERSON[bone->parent]), &place) == MOTECH_OK);
         CHECK(motech_joint_bind(&place, &joints[i]) == MOTECH_OK);
     }
-}
-
-/* How far a joint is past its range, in degrees, and below 0 within it. */
-static float past_range(const MoTechRagdollJoint *joint, const MoTechPose *upper,
-                        const MoTechPose *lower) {
-    const bool hinge = joint->kind == MOTECH_JOINT_HINGE;
-    const MoTechQuat frame = motech_quat_mul(upper->rotation, joint->parent_frame.rotation);
-    const MoTechQuat bone = motech_quat_mul(lower->rotation, joint->child_frame.rotation);
-    const MoTechVec3 along = hinge ? motech_vec3(0, 1, 0) : motech_vec3(1, 0, 0);
-    /* the bone as the joint sees it while the limb is straight */
-    const MoTechVec3 way =
-        motech_quat_rotate(motech_quat_inverse(frame), motech_quat_rotate(bone, along));
-    if (hinge) {
-        const float angle = atan2f(way.z, way.y);
-        const float off_plane = asinf(fminf(fabsf(way.x), 1.0f));
-        const float past = fmaxf(joint->bend_min - angle, angle - joint->bend_max);
-        return fmaxf(past, off_plane) / DEGREE;
-    }
-    /* the reach to the back and to each side, where the range ends short of a right angle */
-    const float back = asinf(fminf(-way.y, 1.0f)) + joint->bend_min;
-    float past = back;
-    if (joint->bend_max < 90 * DEGREE) {
-        past = fmaxf(past, asinf(fminf(way.y, 1.0f)) - joint->bend_max);
-    }
-    if (joint->side_max < 90 * DEGREE) {
-        past = fmaxf(past, asinf(fminf(way.z, 1.0f)) - joint->side_max);
-    }
-    if (joint->side_min > -90 * DEGREE) {
-        past = fmaxf(past, asinf(fminf(-way.z, 1.0f)) + joint->side_min);
-    }
-    return past / DEGREE;
 }
 
 /* The worst joint of a person now, in degrees past its range. */

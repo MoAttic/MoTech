@@ -96,7 +96,7 @@ constexpr uint32_t ADDS_SHARE = 8;
 
 /** How deep a resting contact may stay. The engine default of 2 cm suits bodies of a meter and lets
  * a thin limb sink into a floor. It stays above 0, so a resting body still falls asleep. */
-constexpr float PENETRATION_SLOP = 0.0025f;
+constexpr float PENETRATION_SLOP = 0.003f;
 
 /** The pairs of bodies and the contacts that the engine of a world can cache. */
 constexpr uint32_t PAIRS_FLOOR = 2048;
@@ -327,9 +327,12 @@ inline const JPH::Body &slot_body(const MoTechPhysicsWorld &world, const Ragdoll
 
 /* ---- query.cpp ---- */
 
-/** How deep a body would sit in the level at a pose, 0 when it touches none of it. */
-float depth_in_level(const MoTechPhysicsWorld &world, const JPH::Body &body,
-                     const MoTechBodyDesc &desc, JPH::Vec3Arg place, JPH::QuatArg turn);
+/** The shortest way out of the level for a body at a pose, 0 when it touches none of it. */
+JPH::Vec3 way_out(const MoTechPhysicsWorld &world, const JPH::Body &body,
+                  const MoTechBodyDesc &desc, JPH::Vec3Arg place, JPH::QuatArg turn);
+/** True when the level lies between two places of the center of a body. */
+bool level_between(const MoTechPhysicsWorld &world, const MoTechBodyDesc &desc, JPH::Vec3Arg from,
+                   JPH::Vec3Arg to);
 void fill_query_calls(MoTechPhysicsApi &api);
 
 /* ---- state.cpp ---- */
