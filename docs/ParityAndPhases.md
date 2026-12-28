@@ -66,15 +66,25 @@ Both sides use the same seed, inputs, config and save fixture, as far as the bas
 
 A reader judges what is drawn: scene rendering, HUD, menus, text, layout and art. A difference is either a defect to fix or an intended change that is written down with its reason. Sound, controls and timing are checked outside these pairs.
 
-## Phases
+## Display timing and mouse look
 
-Each phase ends with evidence. The next phase starts when the current one holds.
+Display interrupt timing and a stick emulated mouse cause jitter. A port MUST leave both before Stable first light, ahead of any graphics shim removal.
 
-1. Baseline. Record menu photos, detail sweeps and demo clips from the baseline once, then freeze them. Later cycles reuse them with `KEEP_REF=1`.
-2. Determinism. Move game randomness to the seed contract. Run one scenario twice and get the same result.
-3. Contract. Move the game onto the GameMod contract and pass `motech_conformance_run_all` and the [size and rate matrix](ParityCapture#size-and-rate-matrix).
-4. Parity. Capture the native build with the same scenarios, tick offsets and fixtures and pair it with the frozen baseline. A PS2 port also meets its [field pacing budgets](ParityCapture#ps2-field-pacing-budgets).
-5. Cleanup. Remove original console and legacy quirks one at a time, then capture and compare again after each.
+- The tick clock alone starts a tick. A VI or VBlank interrupt MUST NOT start a tick, a picture or an audio refill.
+- Recompiled code that still waits for a display interrupt gets it as an event of the tick. The interrupt never drives the clock.
+- Each input poll passes raw mouse counts to `motech_look_mouse`. A tick takes the turn with `motech_look_consume`. See [look](src/look/look.md).
+- `motech_mouse_to_stick` is a bridge for a port that cannot set its view angles yet. It MUST be gone at Stable first light.
+
+## Order of work
+
+Each step ends with evidence. The steps have names and no numbers. Phase numbers belong to [CakeUnbake Phases](https://github.com/MoAttic/CakeUnbake/blob/main/docs/Phases.md), which holds the gate of each.
+
+- Baseline: record menu photos, detail sweeps and demo clips once, then freeze them. Later cycles reuse them with `KEEP_REF=1`.
+- Determinism: move game randomness to the seed contract. Run one scenario twice and get the same result.
+- Timing and look: meet the section above. Stable first light closes here.
+- Contract: move onto the GameMod contract and pass `motech_conformance_run_all` and the [size and rate matrix](ParityCapture#size-and-rate-matrix).
+- Parity: pair the native build with the frozen baseline. A PS2 port also meets its [field pacing budgets](ParityCapture#ps2-field-pacing-budgets).
+- Cleanup: remove console quirks one at a time, in Phases 3 to 6, and compare again after each.
 
 ## Mechanisms that enforce parity
 
@@ -91,4 +101,4 @@ Refactoring MAY remove the limits of the original hardware: fixed frame rates, f
 
 ## Standalone decompilations
 
-A standalone decompilation keeps zero dependency on MoTech. It documents its matching parity separately, in its own repository. The phases above apply to builds that run on MoTech.
+A standalone decompilation keeps zero dependency on MoTech. It documents its matching parity separately, in its own repository. The steps above apply to builds that run on MoTech.

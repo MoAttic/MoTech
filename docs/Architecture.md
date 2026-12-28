@@ -61,9 +61,9 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 - Mandatory commands: `help`, `cvarlist`, `cmdlist`, `set`, `get`, `toggle`, `echo`, `exec`, `history`, `clear`.
 - The engine adds `pause`, `step` and `rng_reset`.
 - `writeconfig`, `bind`, `unbind`, `unbindall`, `seta`, and `exec` persist archived cvars and key binds.
-- Fixed timestep loop: `tick(fixed_dt)`, `render(alpha)`. Every due tick runs before the picture. The loop keeps its time in a `MoTechStepClock`, as a tool without an engine does.
+- Fixed timestep loop: `tick(fixed_dt)`, `render(alpha)`. Every due tick runs before the picture. A `MoTechStepClock` keeps the time, never [a display interrupt](ParityAndPhases#display-timing-and-mouse-look).
 - Frame timing: `motech_engine_set_frame_ring` records each frame in a ring of the caller. A frame longer than its threshold reaches the spike hook.
-- Order inside a tick: the tick inputs in the order they arrived, game logic and animation, one physics step, reading the bodies back, then the save for rollback. A push of this tick then moves the body in this tick.
+- Order inside a tick: the tick inputs in the order they arrived, game logic and animation, one physics step, reading the bodies back, then the save for rollback. A push of this tick moves the body in it.
 - The picture blends the last two ticks with `motech_interp_pose`, so its rate has no limit and never changes a match. The world is drawn one tick late, and the own view angle is not. A body that appears or teleports is not blended.
 - No restarts: settings, graphics, audio, bindings, and content pack changes MUST apply live.
 
@@ -77,4 +77,4 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 - Boot asset catalog: a game declares a `MoTechModpackDecl` with its capabilities, its allowed folders and one `MoTechEditionCatalog` per recognized ROM edition. Each catalog lists the exact files, formats and geometry rules. See [catalog](src/pack/catalog.md).
 - Integrity gate: `MoTechBootGate` detects the edition from the pack manifest and checks as many catalog files per step as the caller asks. A host worker or a headless test drives the scan. An unknown edition is fatal. A bad base file blocks Continue when its catalog entry sets `fatal_if_missing`. A bad mod is never fatal: a bad file, a non canonical path or a folder that cannot be listed masks that whole mod back to base on Continue. Re-extract runs the game callback and scans again without a restart.
 - HD overrides: a `MoTechAssetRule` states a design size in logical units. An image passes when it keeps the aspect ratio, is at least `min_scale` times the design size and fits in `max_dim`, if set. A font grid also divides evenly into its columns and rows. The game declares `MOTECH_MOD_HD_TEXTURES` or `MOTECH_MOD_HD_FONTS` to accept oversized overrides.
-- Content isolation: user and mod packs are data-only and read-only through `MoTechPackApi`. Native binaries, path traversal, and host filesystem escapes are forbidden.
+- Content isolation: user and mod packs are data-only and read-only through `MoTechPackApi`. Native binaries, path traversal and escapes are forbidden.
