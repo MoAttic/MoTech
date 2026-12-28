@@ -26,13 +26,14 @@
 - [conformance_toy](../src/core/conformance_toy.md): conformance
 - [console](../src/core/console.md): core, 29 functions, 1 types
 - [cvar](../src/core/cvar.md): core, 15 functions, 6 types
-- [engine](../src/core/engine.md): core, 24 functions, 5 types
+- [engine](../src/core/engine.md): core, 25 functions, 5 types
 - [frame_ring](../src/core/frame_ring.md): contracts, 6 functions, 3 types
 - [fs](../src/core/fs.md): contracts, 4 functions, 2 types
 - [fs_posix](../src/core/fs_posix.md): contracts
 - [fs_win32](../src/core/fs_win32.md): contracts
 - [gamemode](../src/core/gamemode.md): gamemode, 18 functions, 18 types
 - [gamemode_state](../src/core/gamemode_state.md): gamemode, 1 functions, 1 types
+- [picture_clock](../src/core/picture_clock.md): contracts, 2 functions, 1 types
 - [plugin](../src/core/plugin.md): contracts, 14 functions, 5 types
 - [profiler](../src/core/profiler.md): contracts, 10 functions, 5 types
 - [rng](../src/core/rng.md): rng, 11 functions, 1 types

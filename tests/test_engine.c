@@ -451,7 +451,7 @@ static void test_frame_ring(void) {
     motech_engine_destroy(e);
 }
 
-/* A booted engine on a fake clock that takes its frame times in seconds. */
+/* A booted engine on a fake clock. */
 typedef struct Paced {
     Fake fake;
     Mod mod;
@@ -469,94 +469,96 @@ static void paced_boot(Paced *p) {
     CHECK_EQ(motech_engine_frame(p->engine), 0);
 }
 
-static int paced_frame(Paced *p, double seconds) {
-    p->fake.now += seconds;
-    return motech_engine_frame(p->engine);
+/* A wake up error for each frame, in seconds, up to 2 ms early or late. */
+static const double LATE[] = {2.0e-3, -2.0e-3, 0.7e-3,   -0.057e-3,
+                              1.6e-3, -1.1e-3, 0.004e-3, -2.0e-3};
+
+static double woken(double shown, int frame) {
+    return 1000.0 + shown + LATE[(size_t)frame % (sizeof(LATE) / sizeof(LATE[0]))];
 }
 
-/* Wake up jitter around a period, in seconds. It sums to nothing over one round. */
-static const double JITTER[] = {0.3e-3,  -0.3e-3, -0.057e-3, 0.053e-3, -0.3e-3,
-                                -0.3e-3, 0.3e-3,  0.3e-3,    0.004e-3, 0.0};
-
-static double jittered(double period, int frame) {
-    return period + JITTER[(size_t)frame % (sizeof(JITTER) / sizeof(JITTER[0]))];
+/* The simulated seconds up to the picture that was drawn last. */
+static double drawn_at(const Paced *p) {
+    const uint64_t ticks = motech_engine_tick_count(p->engine);
+    return ((double)ticks + motech_engine_alpha(p->engine)) * motech_engine_fixed_dt(p->engine);
 }
 
-/* Frames at half a tick, one tick and two ticks keep their cadence from any phase. */
-static void test_cadence(void) {
-    constexpr int FRAMES = 600;
-    const double tick = 1.0 / 60.0;
-    /* a lead that is no cadence leaves the phase at 0, in mid tick or just beside a boundary */
-    static const double leads[] = {0.0, 0.5, 0.999999, 1.000001, 0.996};
-    for (size_t i = 0; i < sizeof(leads) / sizeof(leads[0]); i++) {
+/* Shows pictures at a rate and returns the worst step of the world, as a part of a period. */
+static double worst_step(Paced *p, double hz, int frames) {
+    double worst = 0.0;
+    double before = 0.0;
+    for (int f = 1; f <= frames; f++) {
+        p->fake.now = woken(f / hz, f);
+        CHECK(motech_engine_frame(p->engine) >= 0);
+        const double now = drawn_at(p);
+        if (f > frames / 2) {
+            worst = fmax(worst, fabs((now - before) * hz - 1.0));
+        }
+        before = now;
+    }
+    return worst;
+}
+
+/* On a display with a fixed rate every picture moves the world alike, however late the loop is. */
+static void test_even_pictures(void) {
+    static const double rates[] = {30.0, 59.94, 60.0, 90.0, 120.0, 144.0};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        const int frames = (int)rates[i] * 8;
         Paced p;
         paced_boot(&p);
-        CHECK(motech_engine_advance(p.engine, leads[i] * tick) >= 0);
-        bool equal = true;
-        for (int f = 0; f < FRAMES; f++) {
-            equal = paced_frame(&p, jittered(tick, f)) == 1 && equal;
-        }
-        CHECK(equal);
-        CHECK_NEAR(p.mod.last_dt, tick, 0.0);
-        bool twice = true;
-        for (int f = 0; f < FRAMES; f++) {
-            twice = paced_frame(&p, jittered(2.0 * tick, f)) == 2 && twice;
-        }
-        CHECK(twice);
-        int last = paced_frame(&p, jittered(0.5 * tick, 0));
-        bool alternate = true;
-        for (int f = 1; f < FRAMES; f++) {
-            const int steps = paced_frame(&p, jittered(0.5 * tick, f));
-            alternate = steps + last == 1 && alternate;
-            last = steps;
-        }
-        CHECK(alternate);
+        CHECK(worst_step(&p, rates[i], frames) > 0.05); /* no period: as measured */
+        motech_engine_destroy(p.engine);
+        paced_boot(&p);
+        CHECK_EQ(motech_engine_set_picture_period(p.engine, 1e9 / rates[i]), MOTECH_OK);
+        CHECK(worst_step(&p, rates[i], frames) < 0.02);
+        CHECK_NEAR(drawn_at(&p), (double)frames / rates[i], 0.05);
+        CHECK_NEAR(p.mod.last_dt, 1.0 / 60.0, 0.0);
         motech_engine_destroy(p.engine);
     }
 }
 
-/* A stall runs its catch up ticks at the fixed dt, and the cadence holds again after it. */
-static void test_cadence_stall(void) {
+/* At the tick rate each picture runs one tick, also after a stall that dropped time. */
+static void test_picture_stall(void) {
     const double tick = 1.0 / 60.0;
     Paced p;
     paced_boot(&p);
-    CHECK_EQ(paced_frame(&p, 0.0100), 0); /* outside every window, so used as measured */
-    CHECK_EQ(paced_frame(&p, 0.0240), 2);
-    CHECK_EQ(paced_frame(&p, 0.1), 6);
-    CHECK_NEAR(p.mod.last_dt, tick, 0.0);
-    for (int f = 0; f < 100; f++) {
-        CHECK_EQ(paced_frame(&p, jittered(tick, f)), 1);
+    CHECK_EQ(motech_engine_set_picture_period(p.engine, tick * 1e9), MOTECH_OK);
+    double shown = 0.0;
+    for (int stall = 0; stall < 2; stall++) {
+        shown += tick;
+        p.fake.now = woken(shown, 0);
+        CHECK(motech_engine_frame(p.engine) >= 0); /* it leaves the edge of the tick */
+        bool one = true;
+        for (int f = 1; f < 200; f++) {
+            shown += tick;
+            p.fake.now = woken(shown, f);
+            one = motech_engine_frame(p.engine) == 1 && one;
+        }
+        CHECK(one);
+        shown += 5.0;
+        p.fake.now = woken(shown, 3);
+        CHECK_EQ(motech_engine_frame(p.engine), 8);
+        CHECK_EQ(motech_engine_alpha(p.engine), 0.0);
     }
-    CHECK_EQ(paced_frame(&p, 5.0), 8);
-    CHECK_EQ(motech_engine_alpha(p.engine), 0.0);
-    CHECK_EQ(paced_frame(&p, jittered(tick, 0)), 1);
     motech_engine_destroy(p.engine);
 }
 
-/* A picture a little off the tick rate is never more than a tick away from the clock. */
-static void test_cadence_keeps_time(void) {
-    constexpr int FRAMES = 3000;
-    static const double rates[] = {59.94, 60.05};
-    for (size_t i = 0; i < 2; i++) {
-        Paced p;
-        paced_boot(&p);
-        int beats = 0;
-        for (int f = 0; f < FRAMES; f++) {
-            beats += paced_frame(&p, 1.0 / rates[i]) != 1;
-        }
-        const double due = (double)FRAMES * 60.0 / rates[i];
-        const uint64_t ran = motech_engine_tick_count(p.engine);
-        CHECK_NEAR(ran, due, 1.5);
-        CHECK(beats >= 1 && beats <= 4);
-        motech_engine_destroy(p.engine);
-    }
+static void test_picture_period_refusals(void) {
+    Paced p;
+    paced_boot(&p);
+    CHECK_EQ(motech_engine_set_picture_period(nullptr, 1.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_picture_period(p.engine, -1.0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_picture_period(p.engine, (double)NAN), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_picture_period(p.engine, (double)INFINITY), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_engine_set_picture_period(p.engine, 0.0), MOTECH_OK);
+    motech_engine_destroy(p.engine);
 }
 
 int main(void) {
     test_begin();
-    test_cadence();
-    test_cadence_stall();
-    test_cadence_keeps_time();
+    test_even_pictures();
+    test_picture_stall();
+    test_picture_period_refusals();
     test_frame_ring();
     test_live_reconfigure();
     test_table_refusals();

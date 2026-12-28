@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gamemode.md) | [Up](../../Home.md) | [Next](plugin.md)
+[Prev](gamemode.md) | [Up](../../Home.md) | [Next](picture_clock.md)
 
 # gamemode_state
 

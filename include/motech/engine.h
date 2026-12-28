@@ -253,12 +253,22 @@ int motech_engine_advance(MoTechEngine *engine, double dt);
  */
 void motech_engine_set_frame_ring(MoTechEngine *engine, MoTechFrameRing *ring);
 /**
- * Same as advance with the dt measured from the configured clock and paced to the tick rate.
- * @behavior Measures the elapsed time and advances by it. A time near half a tick, one tick or two
- * ticks counts as exactly that, so wake up jitter never makes a beat.
- * @invariant The elapsed time always comes from the configured clock. A time counts as a period
- * within 400 microseconds and a sixteenth of it, any other time is used as measured, and the
- * difference is held back less than one tick. Every tick still gets exactly the fixed dt.
+ * Names the time between two pictures as they reach the screen: the refresh of the display, or the
+ * slot of a frame cap when that is longer.
+ * @behavior Every later motech_engine_frame advances by whole periods of it. 0, the value of a new
+ * engine, means that the pictures come at no fixed rate, such as on a variable refresh display.
+ * @invariant Returns MOTECH_ERR_INVALID and keeps the period on a null engine or a period that is
+ * negative or not finite. It never changes the tick rate.
+ */
+int motech_engine_set_picture_period(MoTechEngine *engine, double period_ns);
+/**
+ * Same as advance with the dt of one picture, taken from the configured clock.
+ * @behavior Advances by the whole picture periods that passed (motech/picture_clock.h), so an early
+ * or late wake up moves nothing on the screen. Without a period it advances by the measured time. A
+ * picture that a start or a dropped stall left on the edge of a tick moves off it once.
+ * @invariant The time given out stays with the configured clock. The timing ring gets the measured
+ * time. Every tick still gets exactly the fixed dt. A clock that reads no time from 0 up returns
+ * MOTECH_ERR_INVALID and the next good reading starts over.
  */
 int motech_engine_frame(MoTechEngine *engine);
 /**

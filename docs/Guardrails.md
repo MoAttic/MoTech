@@ -17,7 +17,7 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 
 Dependencies MUST flow downward only.
 
-- Contracts (`status.h`, `safety.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `src/core/{plugin,state,step,frame_ring,profiler,fs,fs_posix,fs_win32,text}.c`): ISO C23 stdlib and contracts only.
+- Contracts (`status.h`, `safety.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `src/core/{plugin,state,step,picture_clock,frame_ring,profiler,fs,fs_posix,fs_win32,text}.c`): ISO C23 stdlib and contracts only.
 - Input (`motech_input`): contracts and `-lm` only.
 - Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h`, `src/core/{rng,shared_random}.c`): contracts only. A game MAY link it without the engine.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.

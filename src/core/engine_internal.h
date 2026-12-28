@@ -2,6 +2,7 @@
 #define MOTECH_CORE_ENGINE_INTERNAL_H
 
 #include "motech/engine.h"
+#include "motech/picture_clock.h"
 #include "motech/step.h"
 
 /*
@@ -35,11 +36,10 @@ struct MoTechEngine {
     const MoTechCvar *seed_cvar; /* g_rngSeed, registered at creation */
     MoTechConsole *console;
     MoTechConfig *config;
-    MoTechStepClock loop;    /* the simulated time of the loop */
-    MoTechFrameRing *frames; /* the timing ring of the caller, or nullptr */
-    double last_time;
-    double owed; /* measured frame time that the snapping has not yet given to the loop */
-    bool have_time;
+    MoTechStepClock loop;        /* the simulated time of the loop */
+    MoTechFrameRing *frames;     /* the timing ring of the caller, or nullptr */
+    MoTechPictureClock pictures; /* the time of the pictures, for motech_engine_frame */
+    double picture_ns;           /* the time between two pictures, 0 at no fixed rate */
     bool booted;
     bool paused;
     bool in_tick;   /* a tick runs, so a change to the simulation applies at once */

@@ -26,15 +26,8 @@ constexpr unsigned SEED_WORD_BITS = 32;
 constexpr size_t SEED_LOG_BYTES = 48;
 
 constexpr double SECONDS_PER_NANOSECOND = 1e-9;
-
-/* A frame this close to a cadence period is that period, within this part of the period at most. */
-constexpr double SNAP_SECONDS = 400e-6;
-constexpr double SNAP_PART = 1.0 / 16.0;
-/* A snapped frame that ends this close to a tick boundary ends on it, again within a part. */
-constexpr double DEADBAND_SECONDS = 100e-6;
-constexpr double DEADBAND_PART = 1.0 / 64.0;
-/* The cadences of a picture, in ticks per frame: double rate, equal rate and half rate. */
-static const double CADENCE_TICKS[] = {0.5, 1.0, 2.0};
+/* A clock past this many seconds, or below 0, has no reading in nanoseconds. */
+constexpr double CLOCK_SECONDS_MAX = 1e10;
 
 /** Reads the monotonic clock, which a change of the wall clock never moves. */
 static double system_clock(void *user) {
@@ -258,7 +251,6 @@ static void retime_loop(void *user, const MoTechCvar *cvar, const char *old_valu
         return; /* the validator admits valid texts only */
     }
     (void)motech_step_clock_retime(&e->loop, e->cfg.tick_rate); /* the parsed rate is valid */
-    e->owed = 0.0;
     if (e->booted && e->mod->reconfigure) {
         e->mod->reconfigure(e->mod->self, e->cfg.tick_rate);
     }
@@ -670,8 +662,7 @@ static int start_game(MoTechEngine *e, const MoTechGameModApi *mod) {
     e->paused = false;
     (void)motech_step_clock_init(&e->loop, e->cfg.tick_rate); /* the rate is valid */
     e->ticks = 0;
-    e->have_time = false;
-    e->owed = 0.0;
+    e->pictures = (MoTechPictureClock){0};
     e->queued = 0;
     e->pending = 0;
     motech_engine_forget_events(e);
@@ -781,68 +772,32 @@ void motech_engine_set_frame_ring(MoTechEngine *e, MoTechFrameRing *ring) {
     }
 }
 
-/** The cadence period that a measured frame stands for, or 0 when it stands for none. */
-static double cadence_period(double measured, double tick) {
-    for (size_t i = 0; i < sizeof(CADENCE_TICKS) / sizeof(CADENCE_TICKS[0]); i++) {
-        const double period = CADENCE_TICKS[i] * tick;
-        if (fabs(measured - period) <= fmin(SNAP_SECONDS, period * SNAP_PART)) {
-            return period;
-        }
+int motech_engine_set_picture_period(MoTechEngine *e, double period_ns) {
+    if (!e || !(period_ns >= 0.0) || period_ns > DBL_MAX) {
+        return MOTECH_ERR_INVALID;
     }
-    return 0.0;
-}
-
-/**
- * The time of a snapped frame, moved out of the deadband of a tick boundary and never across it: an
- * end just past a boundary lands on it and an end just short of one stays a whole band short. The
- * frame runs the same ticks, and rounding can no longer move one into the next frame.
- */
-static double settle_phase(const MoTechStepClock *loop, double dt, double tick) {
-    const double held = (double)loop->elapsed_ns + loop->sub_ns;
-    const double end = held + dt * (double)MOTECH_NS_PER_SECOND;
-    const double band = fmin(DEADBAND_SECONDS, tick * DEADBAND_PART) * (double)MOTECH_NS_PER_SECOND;
-    const uint64_t before = motech_tick_rate_tick_at(loop->rate, (uint64_t)end);
-    for (uint64_t at = before; at <= before + 1; at++) {
-        const uint64_t start = motech_tick_rate_time_ns(loop->rate, at);
-        const double boundary = (double)start;
-        if (fabs(end - boundary) <= band) {
-            /* a tick is due from 1 ns before its boundary */
-            const double settled = end + 1.0 >= boundary ? boundary : boundary - band;
-            return (settled - held) * SECONDS_PER_NANOSECOND;
-        }
-    }
-    return dt;
-}
-
-/**
- * The time that the loop gets for a measured frame. A frame near a cadence period counts as exactly
- * that period, so the jitter of a wake up never makes a frame of two ticks or of none. The
- * difference is held and paid once it reaches a whole tick, so the loop keeps to the clock. Any
- * other frame passes as measured.
- */
-static double pace_frame(MoTechEngine *e, double measured) {
-    const double tick = motech_engine_fixed_dt(e);
-    const double period = cadence_period(measured, tick);
-    if (e->paused || period == 0.0) {
-        return measured;
-    }
-    e->owed += measured - period;
-    const double dt =
-        fabs(e->owed) >= tick ? fmax(0.0, period + e->owed) : settle_phase(&e->loop, period, tick);
-    e->owed -= dt - period;
-    return dt;
+    e->picture_ns = period_ns;
+    return MOTECH_OK;
 }
 
 int motech_engine_frame(MoTechEngine *e) {
     if (!e) {
         return MOTECH_ERR_INVALID;
     }
-    double now = e->cfg.clock(e->cfg.clock_user);
-    double dt = e->have_time ? now - e->last_time : 0.0;
-    e->last_time = now;
-    e->have_time = true;
-    const double measured = dt < 0.0 ? 0.0 : dt;
-    return advance_frame(e, pace_frame(e, measured), measured);
+    const double now = e->cfg.clock(e->cfg.clock_user);
+    if (!(now >= 0.0 && now < CLOCK_SECONDS_MAX)) {
+        e->pictures = (MoTechPictureClock){0}; /* the next good reading starts over */
+        return MOTECH_ERR_INVALID;
+    }
+    const uint64_t now_ns = (uint64_t)llround(now * (double)MOTECH_NS_PER_SECOND);
+    const uint64_t last_ns = e->pictures.started ? e->pictures.last_ns : now_ns;
+    const double measured = now_ns > last_ns ? (double)(now_ns - last_ns) : 0.0;
+    double step = motech_picture_clock_step(&e->pictures, now_ns, e->picture_ns);
+    if (e->picture_ns > 0.0 && !e->paused) {
+        step +=
+            motech_picture_clock_settle(motech_engine_alpha(e), step, motech_engine_fixed_dt(e));
+    }
+    return advance_frame(e, step, measured * SECONDS_PER_NANOSECOND);
 }
 
 /** Hands an event to the picture now and to the simulation in the next tick. */

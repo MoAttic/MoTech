@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gamemode_state.md) | [Up](../../Home.md) | [Next](profiler.md)
+[Prev](picture_clock.md) | [Up](../../Home.md) | [Next](profiler.md)
 
 # plugin
 
@@ -49,6 +49,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
   - [audio_spatial](../audio/audio_spatial.md)
   - [engine](engine.md)
   - [gamemode](gamemode.md)
+  - [picture_clock](picture_clock.md)
   - [profiler](profiler.md)
   - [step](step.md)
   - [gpu](../gpu/gpu.md)

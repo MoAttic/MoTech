@@ -6,10 +6,14 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 9.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 9.1.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
+
+## From 9.0 to 9.1
+
+`motech_engine_frame` steps by the period that `motech_engine_set_picture_period` names, else as measured. A host with its own loop uses `motech/picture_clock.h`.
 
 ## From 8.1 to 9.0
 
