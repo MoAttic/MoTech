@@ -19,12 +19,17 @@ static const MoTechCharacterBlendConfig CONFIG = {.death_ticks = 8,
 
 /* ---- the fake physics ---- */
 
+enum { FIRST_BONE = 10 };
+
 struct MoTechPhysicsWorld {
     int drives, pins, rays;
     int drive_result;
     float strengths[BONES];
     MoTechQuat targets[BONES];
     MoTechBodyState root;
+    MoTechBodyState bones[BONES]; /* the bodies from FIRST_BONE */
+    int reads, sets;
+    int state_result;
     MoTechRay ray;
     int ground; /* 0 makes every ray miss */
     float height;
@@ -43,10 +48,22 @@ static int fake_drive(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll,
 
 static int fake_set_state(MoTechPhysicsWorld *world, MoTechBodyId body,
                           const MoTechBodyState *state) {
+    if (body >= FIRST_BONE && body < FIRST_BONE + BONES) {
+        world->bones[body - FIRST_BONE] = *state;
+        world->sets++;
+        return MOTECH_OK;
+    }
     CHECK_EQ(body, 3u);
     world->root = *state;
     world->pins++;
     return MOTECH_OK;
+}
+
+static int fake_state(MoTechPhysicsWorld *world, MoTechBodyId body, MoTechBodyState *out) {
+    CHECK(body >= FIRST_BONE && body < FIRST_BONE + BONES);
+    world->reads++;
+    *out = world->bones[body - FIRST_BONE];
+    return world->state_result;
 }
 
 static int fake_raycast(MoTechPhysicsWorld *world, const MoTechRay *ray, MoTechRayHit *hit) {
@@ -61,7 +78,10 @@ static int fake_raycast(MoTechPhysicsWorld *world, const MoTechRay *ray, MoTechR
 }
 
 static const MoTechPhysicsApi API = {
-    .ragdoll_drive = fake_drive, .body_set_state = fake_set_state, .raycast = fake_raycast};
+    .ragdoll_drive = fake_drive,
+    .body_state = fake_state,
+    .body_set_state = fake_set_state,
+    .raycast = fake_raycast};
 
 /* ---- helpers ---- */
 
@@ -159,6 +179,7 @@ static void test_flinch(void) {
     const MoTechCharacterFrame frame = {&RIG, &CONFIG, &blend, animation, 3};
     animation_pose(animation, 0.0f);
     animation_pose(ragdoll, 4.0f);
+    ragdoll[CHEST].position.x += 2.0f;
     CHECK_EQ(motech_character_blend_init(&blend, 1), MOTECH_OK);
     CHECK_EQ(motech_character_blend_apply(&frame, &world, 7), 0);
     CHECK_EQ(motech_character_blend_hit(&blend, &RIG, &CONFIG, CHEST), 1);
@@ -172,7 +193,9 @@ static void test_flinch(void) {
         CHECK(tick != 0 || last == CONFIG.flinch_strength);
         CHECK_EQ(motech_character_blend_pose(&frame, ragdoll, out), MOTECH_OK);
         CHECK(same_bits(&out[SHIN], &animation[SHIN], sizeof(out[SHIN])));
-        CHECK_NEAR(out[CHEST].position.x, 3.0f + 4.0f * (1.0f - last), 1e-5);
+        /* the ragdoll trails 4 m behind, and only the own 2 m of the hit limb are drawn */
+        CHECK_NEAR(out[CHEST].position.x, 3.0f + 2.0f * (1.0f - last), 1e-5);
+        CHECK(same_bits(&out[PELVIS].position, &animation[PELVIS].position, sizeof(MoTechVec3)));
         CHECK_EQ(motech_character_blend_step(&blend, &CONFIG), MOTECH_OK);
     }
     CHECK_EQ(fake.pins, (int)CONFIG.flinch_ticks);
@@ -184,6 +207,114 @@ static void test_flinch(void) {
     fake.drive_result = MOTECH_ERR_NOT_FOUND;
     CHECK_EQ(motech_character_blend_hit(&blend, &RIG, &CONFIG, HEAD), 1);
     CHECK_EQ(motech_character_blend_apply(&frame, &world, 7), MOTECH_ERR_NOT_FOUND);
+}
+
+/* ---- the death handoff ---- */
+
+static const MoTechBodyId BONE_IDS[BONES] = {10, 11, 12, 13, 14};
+
+/* A standing ragdoll that sleeps one meter behind its animation. */
+static void stand_ragdoll(MoTechPhysicsWorld *fake) {
+    const float heights[BONES] = {1.0f, 0.5f, 0.0f, 1.5f, 2.0f};
+    for (int i = 0; i < BONES; i++) {
+        fake->bones[i] = (MoTechBodyState){.position = motech_vec3(-1.0f, heights[i], 0.0f),
+                                           .rotation = motech_quat_identity(),
+                                           .resting = 1};
+    }
+    fake->bones[SHIN].velocity = motech_vec3(0.0f, 0.0f, 0.25f);
+}
+
+static const MoTechCharacterRelease RELEASE = {.bones = BONE_IDS,
+                                               .count = BONES,
+                                               .velocity = {3.0f, 1.0f, 0.0f},
+                                               .topple = {0.0f, 0.0f, -0.5f},
+                                               .up = {0.0f, 1.0f, 0.0f}};
+
+/* A death leaves no bone standing still or behind. */
+static void test_release(void) {
+    MoTechPhysicsWorld fake = {0};
+    const MoTechCharacterWorld world = {&API, &fake};
+    MoTechCharacterBlend blend;
+    MoTechPose animation[BONES];
+    const MoTechCharacterFrame frame = {&RIG, &CONFIG, &blend, animation, 3};
+    animation_pose(animation, 0.0f);
+    stand_ragdoll(&fake);
+    CHECK_EQ(motech_character_blend_init(&blend, 1), MOTECH_OK);
+    CHECK_EQ(motech_character_blend_kill(&blend, &RIG, -1), 1);
+    CHECK_EQ(motech_character_blend_release(&frame, &world, &RELEASE), 1);
+    CHECK_EQ(fake.sets, BONES);
+    for (int i = 0; i < BONES; i++) {
+        CHECK_NEAR(fake.bones[i].position.x, 0.0f, 1e-6);
+        CHECK_NEAR(fake.bones[i].velocity.x, 3.0f, 1e-6);
+        CHECK_NEAR(fake.bones[i].velocity.y, 1.0f, 1e-6);
+    }
+    /* the feet stay, the head tips by all of the topple and the hips by half */
+    CHECK_NEAR(fake.bones[SHIN].velocity.z, 0.25f, 1e-6);
+    CHECK_NEAR(fake.bones[PELVIS].velocity.z, -0.25f, 1e-6);
+    CHECK_NEAR(fake.bones[HEAD].velocity.z, -0.5f, 1e-6);
+    CHECK_EQ(motech_character_blend_step(&blend, &CONFIG), MOTECH_OK);
+    CHECK_EQ(motech_character_blend_release(&frame, &world, &RELEASE), 0);
+    CHECK_EQ(fake.sets, BONES);
+}
+
+/* A release refuses what would leave a body standing, and a layer that is off calls nothing. */
+static void test_release_refusals(void) {
+    MoTechPhysicsWorld fake = {0};
+    const MoTechCharacterWorld world = {&API, &fake};
+    MoTechCharacterBlend blend;
+    MoTechPose animation[BONES];
+    const MoTechCharacterFrame frame = {&RIG, &CONFIG, &blend, animation, 3};
+    animation_pose(animation, 0.0f);
+    stand_ragdoll(&fake);
+    CHECK_EQ(motech_character_blend_init(&blend, 0), MOTECH_OK);
+    CHECK_EQ(motech_character_blend_kill(&blend, &RIG, -1), 0);
+    CHECK_EQ(motech_character_blend_release(&frame, &world, &RELEASE), 0);
+    CHECK_EQ(fake.reads, 0);
+    CHECK_EQ(motech_character_blend_init(&blend, 1), MOTECH_OK);
+    CHECK_EQ(motech_character_blend_kill(&blend, &RIG, -1), 1);
+    MoTechCharacterRelease bad = RELEASE;
+    bad.topple = motech_vec3(0.0f, 0.0f, 0.0f);
+    CHECK_EQ(motech_character_blend_release(&frame, &world, &bad), MOTECH_ERR_INVALID);
+    bad.topple = motech_vec3(0.0f, 1.0f, 0.0f);
+    CHECK_EQ(motech_character_blend_release(&frame, &world, &bad), MOTECH_ERR_INVALID);
+    bad = RELEASE;
+    bad.count = BONES - 1;
+    CHECK_EQ(motech_character_blend_release(&frame, &world, &bad), MOTECH_ERR_INVALID);
+    fake.state_result = MOTECH_ERR_NOT_FOUND;
+    CHECK_EQ(motech_character_blend_release(&frame, &world, &RELEASE), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(fake.sets, 0);
+}
+
+/* A death in a flinch only raises the weight of the ragdoll, and never pins its root again. */
+static void test_handoff(void) {
+    MoTechPhysicsWorld fake = {0};
+    const MoTechCharacterWorld world = {&API, &fake};
+    MoTechCharacterBlend blend;
+    MoTechPose animation[BONES];
+    MoTechPose ragdoll[BONES];
+    MoTechPose out[BONES];
+    const MoTechCharacterFrame frame = {&RIG, &CONFIG, &blend, animation, 3};
+    animation_pose(animation, 0.0f);
+    animation_pose(ragdoll, 0.0f);
+    ragdoll[HEAD].position.x += 1.0f;
+    CHECK_EQ(motech_character_blend_init(&blend, 1), MOTECH_OK);
+    CHECK_EQ(motech_character_blend_hit(&blend, &RIG, &CONFIG, HEAD), 1);
+    CHECK_EQ(motech_character_blend_apply(&frame, &world, 7), 1);
+    CHECK_EQ(motech_character_blend_pose(&frame, ragdoll, out), MOTECH_OK);
+    float weight = out[HEAD].position.x - animation[HEAD].position.x;
+    CHECK(weight > 0.0f && weight < 1.0f);
+    CHECK_EQ(motech_character_blend_kill(&blend, &RIG, HEAD), 1);
+    const int pins = fake.pins;
+    for (uint32_t tick = 0; tick < 2 * CONFIG.death_ticks; tick++) {
+        CHECK(motech_character_blend_apply(&frame, &world, 7) >= 0);
+        CHECK_EQ(motech_character_blend_pose(&frame, ragdoll, out), MOTECH_OK);
+        const float next = out[HEAD].position.x - animation[HEAD].position.x;
+        CHECK(next >= weight);
+        weight = next;
+        CHECK_EQ(motech_character_blend_step(&blend, &CONFIG), MOTECH_OK);
+    }
+    CHECK_EQ(weight, 1.0f);
+    CHECK_EQ(fake.pins, pins);
 }
 
 /* ---- part C ---- */
@@ -499,6 +630,9 @@ int main(void) {
     test_refusals();
     test_death();
     test_flinch();
+    test_release();
+    test_release_refusals();
+    test_handoff();
     test_two_bone();
     test_aim_and_grip();
     test_foot();

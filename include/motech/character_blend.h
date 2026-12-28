@@ -119,6 +119,22 @@ typedef struct MoTechCharacterWorld {
 } MoTechCharacterWorld;
 
 /**
+ * How a ragdoll leaves its living character at a death.
+ * @behavior Names the bodies of the bones in the joint order of the rig, the velocity the character
+ * had, the extra velocity that the bone farthest along up gets to tip the body over, and the world
+ * up direction.
+ * @invariant No field has a default. count is the joint count of the rig. velocity is finite. up has
+ * unit length. topple is finite, is not zero and stands at a right angle to up.
+ */
+typedef struct MoTechCharacterRelease {
+    const MoTechBodyId *bones MOTECH_COUNTED_BY(count);
+    uint32_t count;
+    MoTechVec3 velocity;
+    MoTechVec3 topple;
+    MoTechVec3 up;
+} MoTechCharacterRelease;
+
+/**
  * A skeleton of the animation and the local pose to correct.
  * @behavior Holds the parent of each joint and the pose in the joint order of the Animation
  * contract.
@@ -254,9 +270,26 @@ typedef struct MoTechCharacterSet {
                                                MoTechRagdollId ragdoll);
 
 /**
+ * Lets the ragdoll of a character go at its death, so it never stays standing or hangs in the air.
+ * @behavior Returns 1 after it moved every bone by the same step, so that joint 0 is where the frame
+ * animation puts it, and gave every bone the velocity of the release plus its own velocity relative
+ * to joint 0. A bone also gets a share of topple that grows from 0 at the lowest bone along up to
+ * all of it at the highest one, and all of it when no bone is higher than another. Every bone wakes.
+ * The game calls it once in the tick of the death, before it pushes the bones.
+ * @invariant Returns 0 and calls nothing when the layer is off or the character died in an earlier
+ * tick. A bad argument changes nothing. A failed call of the plugin returns its status and may
+ * leave bones moved.
+ */
+[[nodiscard]] int motech_character_blend_release(const MoTechCharacterFrame *frame,
+                                                 const MoTechCharacterWorld *world,
+                                                 const MoTechCharacterRelease *release);
+
+/**
  * The pose to draw.
- * @behavior Mixes the pose of the ragdoll over the animation, more where a joint is weaker. A dead
- * character whose layer is on takes the ragdoll pose.
+ * @behavior Mixes the pose of the ragdoll over the animation, more where a joint is weaker. The
+ * ragdoll of a living character is first moved so that its joint 0 lies on that of the animation,
+ * so no limb trails behind a moving character. A dead character whose layer is on takes the ragdoll
+ * pose.
  * @invariant ragdoll and out hold one entry for each joint. A joint at strength 1 and every joint
  * of a record that is off or idle and alive gets the bits of the animation.
  */

@@ -362,6 +362,66 @@ int motech_character_blend_apply(const MoTechCharacterFrame *frame,
     return driven == MOTECH_OK ? 1 : driven;
 }
 
+/* ---- the death handoff ---- */
+
+/** True for a release that names one body for each joint and sound vectors. */
+static bool release_ok(const MoTechCharacterRelease *release, uint32_t joint_count) {
+    if (!release || !release->bones || release->count != joint_count) {
+        return false;
+    }
+    if (!finite3(release->velocity) || !finite3(release->topple) || !unit3(release->up)) {
+        return false;
+    }
+    const float length = motech_vec3_length(release->topple);
+    return positive(length) &&
+           fabsf(motech_vec3_dot(release->topple, release->up)) <= UNIT_TOLERANCE * length;
+}
+
+/** Moves the bones of a ragdoll onto the animation root and gives them their death velocities. */
+static int let_go(const MoTechCharacterFrame *frame, const MoTechCharacterWorld *world,
+                  const MoTechCharacterRelease *release) {
+    MoTechBodyState states[MOTECH_RAGDOLL_MAX_JOINTS];
+    float lowest = 0.0f;
+    float highest = 0.0f;
+    for (uint32_t i = 0; i < release->count; i++) {
+        const int read = world->api->body_state(world->world, release->bones[i], &states[i]);
+        if (read != MOTECH_OK) {
+            return read;
+        }
+        const float height = motech_vec3_dot(states[i].position, release->up);
+        lowest = i == 0 || height < lowest ? height : lowest;
+        highest = i == 0 || height > highest ? height : highest;
+    }
+    const MoTechVec3 step = motech_vec3_sub(frame->animation[0].position, states[0].position);
+    const MoTechVec3 root = states[0].velocity;
+    for (uint32_t i = 0; i < release->count; i++) {
+        MoTechBodyState next = states[i];
+        const float height = motech_vec3_dot(next.position, release->up) - lowest;
+        const float share = highest > lowest ? height / (highest - lowest) : 1.0f;
+        next.position = motech_vec3_add(next.position, step);
+        next.velocity = motech_vec3_add(
+            motech_vec3_add(release->velocity, motech_vec3_sub(next.velocity, root)),
+            motech_vec3_scale(release->topple, share));
+        const int set = world->api->body_set_state(world->world, release->bones[i], &next);
+        if (set != MOTECH_OK) {
+            return set;
+        }
+    }
+    return 1;
+}
+
+int motech_character_blend_release(const MoTechCharacterFrame *frame,
+                                   const MoTechCharacterWorld *world,
+                                   const MoTechCharacterRelease *release) {
+    bool unplaced = !world || !world->api || !world->world;
+    if (!animated_ok(frame) || unplaced || !release_ok(release, frame->rig->joint_count)) {
+        return MOTECH_ERR_INVALID;
+    }
+    const MoTechCharacterBlend *blend = frame->blend;
+    /* dead_ticks is 0 for a living character and in the tick of its death */
+    return blend->enabled == 1 && blend->dead_ticks == 0 ? let_go(frame, world, release) : 0;
+}
+
 /** The shortest mix of two unit rotations, `weight` of the way from a to b. */
 static MoTechQuat mix_quat(MoTechQuat a, MoTechQuat b, float weight) {
     const float sign = motech_quat_dot(a, b) < 0.0f ? -1.0f : 1.0f;
@@ -399,9 +459,14 @@ int motech_character_blend_pose(const MoTechCharacterFrame *frame, const MoTechP
     fill_strengths(frame, strengths);
     const bool on = frame->blend->enabled == 1;
     const bool dead = frame->blend->phase == MOTECH_CHARACTER_DEAD;
+    /* a living character stands where its animation says, however far its pinned ragdoll lags */
+    const MoTechVec3 lag = dead ? motech_vec3(0.0f, 0.0f, 0.0f)
+                                : motech_vec3_sub(frame->animation[0].position, ragdoll[0].position);
     for (uint32_t i = 0; i < frame->rig->joint_count; i++) {
         const float weight = dead ? 1.0f : 1.0f - strengths[i];
-        out[i] = mix_pose(&frame->animation[i], &ragdoll[i], on ? weight : 0.0f);
+        MoTechPose limb = ragdoll[i];
+        limb.position = motech_vec3_add(limb.position, lag);
+        out[i] = mix_pose(&frame->animation[i], &limb, on ? weight : 0.0f);
     }
     return MOTECH_OK;
 }
