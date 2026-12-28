@@ -16,4 +16,10 @@ void fake_net_advance(uint64_t elapsed_ns);
 /** Gives or takes the LAN link of the machine. It has one at the start. */
 void fake_net_link(bool present);
 
+/** Drops the next `count` datagrams whose first byte is `kind`, in place of any earlier order. */
+void fake_net_drop(uint8_t kind, uint32_t count);
+
+/** The datagrams of the current order that no send has lost yet. */
+uint32_t fake_net_drops_left(void);
+
 #endif

@@ -232,9 +232,9 @@ static void take_proof(MoTechNetUdp *net, const NetudpDatagram *datagram) {
     const uint8_t *nonce = datagram->bytes + NETUDP_NONCE_AT;
     const NetudpPeer *peer = motech_netudp_peer_by_nonce(net, &datagram->from, nonce);
     if (peer != nullptr) {
-        if (peer->state == NETUDP_UP) {
-            send_accept(net, peer);
-        }
+        /* Also while CLOSING: a host that refuses right after CONNECT ends the peer, and the client
+         * hears the goodbye only once an ACCEPT brought it up. */
+        send_accept(net, peer);
         return;
     }
     NetudpPending *pending = pending_find(net, datagram);

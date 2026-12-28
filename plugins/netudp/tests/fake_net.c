@@ -30,6 +30,8 @@ static uint64_t g_now_ns = 3600000000000;
 static uint64_t g_random = 0x9E3779B97F4A7C15ull;
 static uint16_t g_next_port = FAKE_FIRST_PORT;
 static bool g_link = true;
+static uint8_t g_drop_kind;
+static uint32_t g_drops;
 
 void fake_net_advance(uint64_t elapsed_ns) {
     g_now_ns += elapsed_ns;
@@ -37,6 +39,15 @@ void fake_net_advance(uint64_t elapsed_ns) {
 
 void fake_net_link(bool present) {
     g_link = present;
+}
+
+void fake_net_drop(uint8_t kind, uint32_t count) {
+    g_drop_kind = kind;
+    g_drops = count;
+}
+
+uint32_t fake_net_drops_left(void) {
+    return g_drops;
 }
 
 int motech_netudp_system_start(void) {
@@ -143,6 +154,10 @@ static void deliver(FakeSocket *to, const MoTechNetAddress *from, NetudpSpan dat
 
 int motech_netudp_socket_send(const NetudpSocket *used, const MoTechNetAddress *to,
                               NetudpSpan data) {
+    if (g_drops > 0 && data.size > 0 && data.data[0] == g_drop_kind) {
+        g_drops--;
+        return MOTECH_OK; /* lost on the way, as the sender cannot tell */
+    }
     MoTechNetAddress local = loopback(to->family, to->port);
     FakeSocket *target = holder(to->family, to->port);
     if (target != nullptr && memcmp(local.bytes, to->bytes, sizeof(local.bytes)) == 0) {
