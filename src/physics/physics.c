@@ -83,7 +83,8 @@ static bool counts_ok(const MoTechPhysicsConfig *config) {
     bool bodies = config->max_bodies >= 1 && config->max_bodies <= BODIES_MAX;
     bool ragdolls = bodies && config->max_ragdolls <= config->max_bodies;
     bool steps = config->collision_steps >= 1 && config->collision_steps <= STEPS_MAX;
-    return ragdolls && steps && config->threads >= 1 && config->threads <= THREADS_MAX;
+    bool threads = config->threads >= 1 && config->threads <= THREADS_MAX;
+    return ragdolls && steps && threads;
 }
 
 int motech_physics_config_check(const MoTechPhysicsConfig *config) {
