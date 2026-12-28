@@ -7,13 +7,12 @@
 #include <string.h>
 
 #include "internal.h"
+#include "motech/music.h"
 #include "motech/profiler.h"
 
 constexpr int64_t UNITY = 4096; /* Q12 */
 constexpr uint32_t MIN_RATE_HZ = 8000;
 constexpr uint32_t MAX_RATE_HZ = 192000;
-/* A source may run faster than the mixer and is resampled down. */
-constexpr uint32_t MAX_SOURCE_RATE_HZ = 4 * MAX_RATE_HZ;
 /* The fraction part of a source position and step. */
 constexpr unsigned POSITION_FRACTION_BITS = 32;
 /* The layout of a RIFF WAVE file. */
@@ -32,7 +31,6 @@ constexpr uint32_t PCM16_DEPTH_BITS = 16;
 /* The unsigned 8 bit sample value of silence, and what scales a sample to 16 bit. */
 constexpr int PCM8_SILENCE_LEVEL = 128;
 constexpr int PCM8_TO_PCM16_RATIO = 256;
-constexpr uint64_t MAX_FRAMES = 1ull << 30;
 constexpr size_t MIX_BLOCK_FRAMES = 256; /* the mixer sums on the stack in blocks of this size */
 constexpr uint32_t MS_PER_SECOND = 1000;
 constexpr float FULL_SCALE = 1.0f;
@@ -67,6 +65,7 @@ struct MoTechSoftMixer {
     const MoTechCvar *volume;
     const MoTechCvar *buses[CVAR_COUNT];
     Voice voices[MOTECH_AUDIO_MAX_VOICES];
+    MoTechMusic music;
     int next_id;
     bool gameplay_held;
 };
@@ -101,20 +100,9 @@ static Voice *find_voice(MoTechSoftMixer *m, int id) {
     return nullptr;
 }
 
-/** True when the mixer can play the sound as it stands. */
-static bool pcm_playable(const MoTechPcm *p) {
-    bool stored = p && p->samples && p->frames != 0;
-    if (!stored) {
-        return false;
-    }
-    bool layout = p->channels == 1 || p->channels == 2;
-    bool rated = p->sample_rate != 0 && p->sample_rate <= MAX_SOURCE_RATE_HZ;
-    return p->frames < MAX_FRAMES && layout && rated;
-}
-
 /** True when every field of a play request is in range. */
 static bool play_valid(const MoTechPlayDesc *d) {
-    bool classed = d && pcm_playable(d->pcm) && d->audio_class <= MOTECH_AUDIO_UI;
+    bool classed = d && motech_audio_pcm_playable(d->pcm) && d->audio_class <= MOTECH_AUDIO_UI;
     return classed && isfinite(d->gain) && isfinite(d->pan);
 }
 
@@ -273,6 +261,8 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
                 mix_voice(&m->voices[vi], acc, block, master, bus);
             }
         }
+        int64_t music = master * bus[MOTECH_AUDIO_MUSIC] / UNITY;
+        (void)motech_music_mix(&m->music, acc, block, (float)music / (float)UNITY);
         for (size_t i = 0; i < block * 2u; i++) {
             out[done * 2u + i] = clip16(acc[i]);
         }
@@ -303,7 +293,9 @@ MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegist
         return nullptr;
     }
     m->rate = sample_rate;
-    if (cvars && !register_volumes(m, cvars)) {
+    bool started = motech_music_init(&m->music, sample_rate) == MOTECH_OK;
+    bool unregistered = cvars && !register_volumes(m, cvars);
+    if (!started || unregistered) {
         free(m);
         return nullptr;
     }
@@ -318,6 +310,10 @@ void motech_soft_mixer_destroy(MoTechSoftMixer *m) {
 
 const MoTechAudioApi *motech_soft_mixer_api(const MoTechSoftMixer *m) {
     return m ? &m->api : nullptr;
+}
+
+MoTechMusic *motech_soft_mixer_music(MoTechSoftMixer *m) {
+    return m ? &m->music : nullptr;
 }
 
 size_t motech_soft_mixer_active_voices(const MoTechSoftMixer *m) {
@@ -499,7 +495,7 @@ static int wav_samples(const uint8_t *body, uint32_t len, const WavFormat *fmt, 
     }
     size_t width = (size_t)(fmt->bits / BYTE_BITS) * fmt->channels;
     size_t frames = len / width;
-    if (frames == 0 || frames >= MAX_FRAMES) {
+    if (frames == 0 || frames >= MOTECH_AUDIO_MAX_PCM_FRAMES) {
         return MOTECH_ERR_FORMAT;
     }
     size_t count = frames * fmt->channels;

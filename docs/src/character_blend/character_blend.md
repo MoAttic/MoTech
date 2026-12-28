@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../audio/audio_spatial.md) | [Up](../../Home.md) | [Next](../core/config.md)
+[Prev](../audio/music.md) | [Up](../../Home.md) | [Next](../core/config.md)
 
 # character_blend
 

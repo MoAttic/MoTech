@@ -12,6 +12,7 @@ extern "C" {
 #include "check.h"
 #include "motech/controller_types.h"
 #include "motech/light_scene.h"
+#include "motech/music.h"
 #include "motech/participant.h"
 }
 
