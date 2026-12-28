@@ -3,4 +3,4 @@
 
 # src/character_blend
 
-- [character_blend](../src/character_blend/character_blend.md): character_blend, 17 functions, 9 types
+- [character_blend](../src/character_blend/character_blend.md): character_blend, 18 functions, 10 types
