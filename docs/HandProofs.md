@@ -37,6 +37,8 @@ Call `motech_shared_source` from `cmake -P` against a local repository of three 
 Run after a change of `ci/unit-duration-gate.sh`. Set `CTEST` and `METER` to scripts that answer in its place.
 
 - It passes a test of 100 ms and fails one of 101 ms after three runs. One run within the limit in three passes.
+- A run that ends with the line `test budget of <budget> exceeded` counts as over. Two such runs and one within the limit pass. Three such runs fail.
+- Such a run fails at once when a check failed before it, or when the exceptions file names the test.
 - Wall time alone only prints a hint.
 - A failing test, a run without a result and a build with no test fail.
 - The exceptions file fails on a name that is within the limit, is no test or stands twice.

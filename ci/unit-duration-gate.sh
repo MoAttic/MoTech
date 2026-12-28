@@ -9,6 +9,11 @@
 # to three times, and fails when no run is within. Wall time never fails the gate. It is printed as
 # a hint, and the TIMEOUT of CTest ends a test that hangs. A test that fails also fails the gate.
 #
+# A test may stop itself at its own CPU budget. It then exits with status 3 and prints the line
+# "test budget of <budget> exceeded". That run counts as over, so the test runs again. A stopped run
+# with a failed check is a failed test, and so is a stopped run of an excepted test, which never
+# reached its last check.
+#
 # The exceptions file names one slow test a line, with # comments. It only shrinks: a name that is
 # no test, or a test that is within 100 ms in three runs, fails the gate until its line is gone.
 #
@@ -32,6 +37,11 @@ meter() {
     ) | awk 'NR == 1 { status = $0 }
         NR == 3 { for (i = 1; i <= 2; i++) { split($i, t, /[ms]/); ms += t[1] * 60000 + t[2] * 1000 } }
         END { printf "%.0f %d\n", ms, status }'
+}
+
+# stopped: true when the last run ended at the CPU budget of the test and no check had failed.
+stopped() {
+    grep -q '^test budget of .* exceeded$' "$work/log" && ! grep -q 'CHECK failed: ' "$work/log"
 }
 
 case $# in
@@ -75,6 +85,12 @@ while read -r name; do
         result=$($meter "$ctest" --test-dir "$build" -R "$pattern" --no-tests=error \
             --output-on-failure --output-junit "$work/junit.xml")
         if [ "${result#* }" != 0 ]; then
+            if [ "$want" = within ] && stopped; then
+                seen=over
+                spent="stopped at its own CPU budget"
+                try=$((try + 1))
+                continue
+            fi
             cat "$work/log" >&2
             seen=broken
             break
@@ -86,6 +102,7 @@ while read -r name; do
         # without the test.
         listed=$($meter "$ctest" --test-dir "$build" -N -R "$pattern")
         cpu=$((${result% *} - ${listed% *}))
+        spent="$cpu ms of CPU alone"
         seen=within
         [ "$cpu" -le "$limit" ] || seen=over
         try=$((try + 1))
@@ -94,7 +111,7 @@ while read -r name; do
         echo "unit-duration-gate: FAIL $name: the test itself failed" >&2
         failed=$((failed + 1))
     elif [ "$seen" != "$want" ] && [ "$want" = within ]; then
-        echo "unit-duration-gate: FAIL $name: $cpu ms of CPU alone, the limit is $limit ms" >&2
+        echo "unit-duration-gate: FAIL $name: $spent, the limit is $limit ms" >&2
         failed=$((failed + 1))
     elif [ "$seen" != "$want" ]; then
         echo "unit-duration-gate: FAIL $name is within $limit ms, remove it from $exceptions" >&2
