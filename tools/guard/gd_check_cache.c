@@ -135,7 +135,11 @@ static void gd_fetches(const GdFile *file, const GdVec *lines, GdVec *out) {
     }
 }
 
-void gd_check_pch(const GdCtx *ctx, GdVec *out) {
+/** Judges the lines of one CMake file, its comments blanked. */
+typedef void (*GdLinesFn)(const GdFile *file, const GdVec *lines, GdVec *out);
+
+/** Hands the lines of every CMake file that the cache rules read to the judge. */
+static void gd_each_cache_file(const GdCtx *ctx, GdLinesFn judge, GdVec *out) {
     for (size_t i = 0; i < ctx->tree->files.count; i++) {
         const GdFile *file = gd_tree_at(ctx->tree, i);
         if (!gd_is_cache_file(file->path)) {
@@ -148,10 +152,14 @@ void gd_check_pch(const GdCtx *ctx, GdVec *out) {
         while (gd_next_line(code, file->len, &pos, &line)) {
             *(GdSpan *)gd_vec_push(&lines) = line;
         }
-        gd_fetches(file, &lines, out);
+        judge(file, &lines, out);
         gd_vec_free(&lines);
         free(code);
     }
+}
+
+void gd_check_pch(const GdCtx *ctx, GdVec *out) {
+    gd_each_cache_file(ctx, gd_fetches, out);
 }
 
 /** True when a line takes a dependency revision from git describe. */
@@ -164,23 +172,16 @@ static bool gd_is_described(GdSpan line) {
     return run || gd_holds(code, "SDL_REVISION");
 }
 
-void gd_check_revision(const GdCtx *ctx, GdVec *out) {
-    for (size_t i = 0; i < ctx->tree->files.count; i++) {
-        const GdFile *file = gd_tree_at(ctx->tree, i);
-        if (!gd_is_cache_file(file->path)) {
-            continue;
+/** Reports every line of one file that takes a revision from git describe. */
+static void gd_revisions(const GdFile *file, const GdVec *lines, GdVec *out) {
+    for (size_t i = 0; i < lines->count; i++) {
+        if (gd_is_described(*(const GdSpan *)gd_vec_at(lines, i))) {
+            gd_report(out, (GdSite){.rule = RULE_REVISION, .path = file->path, .line = (int)i + 1},
+                      "pin the revision from the release tag, not git describe");
         }
-        char *code = gd_strip_cmake_comments(file->text, file->len);
-        size_t pos = 0;
-        GdSpan line;
-        int number = 0;
-        while (gd_next_line(code, file->len, &pos, &line)) {
-            number++;
-            if (gd_is_described(line)) {
-                gd_report(out, (GdSite){.rule = RULE_REVISION, .path = file->path, .line = number},
-                          "pin the revision from the release tag, not git describe");
-            }
-        }
-        free(code);
     }
+}
+
+void gd_check_revision(const GdCtx *ctx, GdVec *out) {
+    gd_each_cache_file(ctx, gd_revisions, out);
 }

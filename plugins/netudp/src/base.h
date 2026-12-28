@@ -43,6 +43,7 @@ typedef enum NetudpFrameKind {
     NETUDP_FRAME_PONG = 5 /* value: echoed time, u64 newest counter seen, u64 packets seen */
 } NetudpFrameKind;
 
+/** The sizes and offsets of the wire format and the limits of the transport. */
 enum {
     NETUDP_WIRE_VERSION = 1,
     NETUDP_PREFIX_BYTES = 4,
@@ -72,7 +73,7 @@ enum {
     NETUDP_CLOSE_COPIES = 5 /* sends of each unconfirmed chunk when a close ends the resends */
 };
 
-/* The flag bits of a sealed frame. */
+/** The flag bits of a sealed frame. */
 enum : uint32_t {
     NETUDP_FLAG_LAST = 1, /* the last chunk of a message */
     NETUDP_FLAG_END = 2   /* the peer leaves, with a u32 code */

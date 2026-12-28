@@ -102,6 +102,16 @@ static void gd_set_doc_rel(GdModDoc *mod) {
     gd_buf_free(&path);
 }
 
+/** Reads the description of a unit from its source file, whose symbols are private. */
+static void gd_describe_source(const GdFile *file, GdModDoc *mod) {
+    GdVec ignored = gd_vec_make(sizeof(GdDocSym));
+    gd_parse_docblocks(file, &mod->desc, &ignored);
+    for (size_t i = 0; i < ignored.count; i++) {
+        gd_docsym_free(gd_vec_at(&ignored, i));
+    }
+    gd_vec_free(&ignored);
+}
+
 /** Reads the description and symbols of a file into a unit, as the header would give them. */
 static void gd_read_unit(const GdCtx *ctx, GdModDoc *mod, const char *header, const char *source) {
     gd_copy(mod->header, sizeof mod->header, header != nullptr ? header : "");
@@ -115,12 +125,7 @@ static void gd_read_unit(const GdCtx *ctx, GdModDoc *mod, const char *header, co
         gd_collect_includes(hf, &mod->includes);
     }
     if (mod->desc.len == 0 && sf != nullptr) {
-        GdVec ignored = gd_vec_make(sizeof(GdDocSym));
-        gd_parse_docblocks(sf, &mod->desc, &ignored);
-        for (size_t i = 0; i < ignored.count; i++) {
-            gd_docsym_free(gd_vec_at(&ignored, i));
-        }
-        gd_vec_free(&ignored);
+        gd_describe_source(sf, mod);
     }
     if (sf != nullptr) {
         gd_collect_includes(sf, &mod->includes);

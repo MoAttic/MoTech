@@ -1,4 +1,5 @@
 #include "base.h"
+#include "native_address.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -13,16 +14,10 @@
 #include <time.h>
 #include <unistd.h>
 
+/** The send and receive buffer of a socket. */
 enum { SOCKET_BUFFER_BYTES = 1 << 20 };
 
 static constexpr uint64_t NS_PER_SECOND = 1000000000;
-
-/** A socket address of either family. */
-typedef union NativeAddress {
-    struct sockaddr any;
-    struct sockaddr_in v4;
-    struct sockaddr_in6 v6;
-} NativeAddress;
 
 int motech_netudp_system_start(void) {
     struct timespec now;
@@ -47,38 +42,6 @@ uint64_t motech_netudp_clock_ns([[maybe_unused]] void *self) {
     return (uint64_t)now.tv_sec * NS_PER_SECOND + (uint64_t)now.tv_nsec;
 }
 
-/** Converts an address record for the system and returns its size. */
-static socklen_t to_native(const MoTechNetAddress *address, NativeAddress *out) {
-    memset(out, 0, sizeof(*out));
-    if (address->family == MOTECH_NET_FAMILY_IPV4) {
-        out->v4.sin_family = AF_INET;
-        out->v4.sin_port = htons(address->port);
-        memcpy(&out->v4.sin_addr, address->bytes, sizeof(out->v4.sin_addr));
-        return sizeof(out->v4);
-    }
-    out->v6.sin6_family = AF_INET6;
-    out->v6.sin6_port = htons(address->port);
-    out->v6.sin6_scope_id = address->scope;
-    memcpy(&out->v6.sin6_addr, address->bytes, sizeof(out->v6.sin6_addr));
-    return sizeof(out->v6);
-}
-
-/** Converts an address of the system to the canonical record. */
-static MoTechNetAddress from_native(const NativeAddress *native) {
-    MoTechNetAddress address = {0};
-    if (native->any.sa_family == AF_INET) {
-        address.family = MOTECH_NET_FAMILY_IPV4;
-        address.port = ntohs(native->v4.sin_port);
-        memcpy(address.bytes, &native->v4.sin_addr, sizeof(native->v4.sin_addr));
-        return address;
-    }
-    address.family = MOTECH_NET_FAMILY_IPV6;
-    address.port = ntohs(native->v6.sin6_port);
-    address.scope = IN6_IS_ADDR_LINKLOCAL(&native->v6.sin6_addr) ? native->v6.sin6_scope_id : 0;
-    memcpy(address.bytes, &native->v6.sin6_addr, sizeof(native->v6.sin6_addr));
-    return address;
-}
-
 /** Sets the options of a new socket and binds it. */
 static int prepare(int handle, uint32_t family, uint16_t port) {
     const int on = 1;
@@ -97,7 +60,7 @@ static int prepare(int handle, uint32_t family, uint16_t port) {
     }
     MoTechNetAddress local = {.family = (uint8_t)family, .port = port};
     NativeAddress native;
-    socklen_t size = to_native(&local, &native);
+    socklen_t size = (socklen_t)to_native(&local, &native);
     return bind(handle, &native.any, size) == 0 ? MOTECH_OK : MOTECH_ERR_IO;
 }
 
@@ -157,7 +120,7 @@ static int send_native(const NetudpSocket *used, const NativeAddress *to, sockle
 int motech_netudp_socket_send(const NetudpSocket *used, const MoTechNetAddress *to,
                               NetudpSpan data) {
     NativeAddress native;
-    socklen_t size = to_native(to, &native);
+    socklen_t size = (socklen_t)to_native(to, &native);
     return send_native(used, &native, size, data);
 }
 

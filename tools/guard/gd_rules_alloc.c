@@ -190,6 +190,20 @@ static void gd_widen_group(GdSpan code, size_t *begin, size_t *end) {
     }
 }
 
+/** True when the pointer named between the positions is tested there or takes a new value. */
+static bool gd_is_checked(GdSpan code, size_t begin, size_t end) {
+    size_t next = end;
+    for (size_t i = 0; i < sizeof GD_TESTS_AFTER / sizeof GD_TESTS_AFTER[0]; i++) {
+        if (gd_code_take(code, &next, GD_TESTS_AFTER[i])) {
+            return true;
+        }
+    }
+    size_t before = begin;
+    bool tested = gd_code_take_back(code, &before, "!") || gd_code_take_back(code, &before, "&&") ||
+                  gd_code_take_back(code, &before, "||");
+    return tested || gd_code_take(code, &next, "=");
+}
+
 /** Judges what the code does with the pointer that is named from one position to another. */
 static GdPointerUse gd_use_at(GdSpan code, size_t begin, size_t end) {
     gd_widen_group(code, &begin, &end);
@@ -199,18 +213,11 @@ static GdPointerUse gd_use_at(GdSpan code, size_t begin, size_t end) {
     if (gd_reads_through(code, begin, end)) {
         return GD_USE_BLIND;
     }
-    size_t next = end;
-    for (size_t i = 0; i < sizeof GD_TESTS_AFTER / sizeof GD_TESTS_AFTER[0]; i++) {
-        if (gd_code_take(code, &next, GD_TESTS_AFTER[i])) {
-            return GD_USE_SAFE;
-        }
-    }
-    size_t before = begin;
-    bool tested = gd_code_take_back(code, &before, "!") || gd_code_take_back(code, &before, "&&") ||
-                  gd_code_take_back(code, &before, "||");
-    if (tested || gd_code_take(code, &next, "=")) {
+    if (gd_is_checked(code, begin, end)) {
         return GD_USE_SAFE;
     }
+    size_t next = end;
+    size_t before = begin;
     if (gd_code_take_back(code, &before, "(") && gd_code_take(code, &next, ")")) {
         return gd_alone_in(gd_code_word_before(code, &before));
     }

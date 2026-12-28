@@ -203,6 +203,21 @@ static size_t gd_group_end(const char *mask, size_t len, size_t open) {
     return open;
 }
 
+/** Returns the end of the group that an attribute word at pos opens, or pos for another word. */
+static size_t gd_word_group_end(const char *mask, size_t len, size_t pos, GdSpan word) {
+    size_t open = gd_blanks((GdSpan){.ptr = mask, .len = len}, pos + word.len);
+    if (open >= len || mask[open] != '(') {
+        return pos;
+    }
+    for (size_t i = 0; i < sizeof GD_ATTRIBUTE_WORDS / sizeof GD_ATTRIBUTE_WORDS[0]; i++) {
+        if (gd_span_is(word, GD_ATTRIBUTE_WORDS[i])) {
+            size_t close = gd_group_end(mask, len, open);
+            return close == open ? pos : close;
+        }
+    }
+    return pos;
+}
+
 /**
  * Returns the position after the attribute, null mark or template parameter list that starts at
  * pos, or pos when none does.
@@ -222,17 +237,7 @@ static size_t gd_attribute_end(const char *mask, size_t len, size_t pos) {
     GdSpan rest = {.ptr = mask, .len = len};
     GdSpan word = gd_ident_at(rest, pos);
     size_t mark = gd_null_mark_end(rest, pos);
-    if (mark != pos) {
-        return mark;
-    }
-    size_t open = gd_blanks(rest, pos + word.len);
-    for (size_t i = 0; i < sizeof GD_ATTRIBUTE_WORDS / sizeof GD_ATTRIBUTE_WORDS[0]; i++) {
-        if (open < len && mask[open] == '(' && gd_span_is(word, GD_ATTRIBUTE_WORDS[i])) {
-            size_t close = gd_group_end(mask, len, open);
-            return close == open ? pos : close;
-        }
-    }
-    return pos;
+    return mark != pos ? mark : gd_word_group_end(mask, len, pos, word);
 }
 
 void gd_blank_attributes(char *out, const char *mask, size_t len) {

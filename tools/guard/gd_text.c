@@ -155,23 +155,44 @@ size_t gd_find_text(GdSpan span, const char *needle) {
     return span.len;
 }
 
+/** What finds one piece in a span and returns its offset, or the span length. */
+typedef size_t (*GdFindFn)(GdSpan span, const char *piece);
+
+/** Finds the next piece at or after pos with the given search and moves pos one past its start. */
+static bool gd_next_piece(GdSpan span, size_t *pos, const char *piece, size_t *at, GdFindFn find) {
+    if (*pos >= span.len) {
+        return false;
+    }
+    GdSpan rest = {.ptr = span.ptr + *pos, .len = span.len - *pos};
+    size_t found = find(rest, piece);
+    if (found == rest.len) {
+        return false;
+    }
+    *at = *pos + found;
+    *pos = *at + 1;
+    return true;
+}
+
+bool gd_next_text(GdSpan span, size_t *pos, const char *needle, size_t *at) {
+    return gd_next_piece(span, pos, needle, at, gd_find_text);
+}
+
+bool gd_next_whole_word(GdSpan span, size_t *pos, const char *word, size_t *at) {
+    return gd_next_piece(span, pos, word, at, gd_find_word);
+}
+
 size_t gd_find_call(GdSpan span, const char *name) {
     size_t wlen = strlen(name);
     size_t from = 0;
-    while (from < span.len) {
-        GdSpan rest = {.ptr = span.ptr + from, .len = span.len - from};
-        size_t at = gd_find_word(rest, name);
-        if (at == rest.len) {
-            break;
-        }
-        size_t next = from + at + wlen;
+    size_t at = 0;
+    while (gd_next_whole_word(span, &from, name, &at)) {
+        size_t next = at + wlen;
         while (next < span.len && gd_is_blank(span.ptr[next])) {
             next++;
         }
         if (next < span.len && span.ptr[next] == '(') {
-            return from + at;
+            return at;
         }
-        from += at + 1;
     }
     return span.len;
 }
@@ -299,6 +320,15 @@ static bool gd_opens_literal(const char *text, size_t i) {
 /** Offset of the byte that follows the three bytes of an opening docblock mark. */
 enum { GD_EMPTY_BLOCK = 3 };
 
+/** Returns the end of the block comment whose text starts at the index, or the end of the text. */
+static size_t gd_block_end(const char *text, size_t len, size_t from) {
+    size_t end = from;
+    while (end + 1 < len && !(text[end] == '*' && text[end + 1] == '/')) {
+        end++;
+    }
+    return end + 1 < len ? end + 2 : len;
+}
+
 /** Measures the comment that starts at index i, or reports that none starts there. */
 static bool gd_comment_at(const char *text, size_t len, size_t i, GdComment *out) {
     if (text[i] != '/' || i + 1 >= len) {
@@ -315,10 +345,7 @@ static bool gd_comment_at(const char *text, size_t len, size_t i, GdComment *out
     if (text[i + 1] != '*') {
         return false;
     }
-    while (end + 1 < len && !(text[end] == '*' && text[end + 1] == '/')) {
-        end++;
-    }
-    end = end + 1 < len ? end + 2 : len;
+    end = gd_block_end(text, len, end);
     bool empty = i + GD_EMPTY_BLOCK < len && text[i + GD_EMPTY_BLOCK] == '/';
     bool doc = i + 2 < len && text[i + 2] == '*' && !empty;
     *out = (GdComment){.begin = i, .end = end, .block = true, .doc = doc};

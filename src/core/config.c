@@ -27,7 +27,7 @@ constexpr uint32_t DECIMAL_BASE = 10;
 constexpr uint32_t FUNCTION_KEYS = 12;
 constexpr uint32_t MOUSE_BUTTONS = 8;
 constexpr uint32_t PAD_BUTTON_LAST = 31;
-constexpr size_t KEY_NAME_BYTES = 16; /* the size of a key name in the header */
+
 constexpr size_t TEXT_FIRST_CAP = 256;
 constexpr size_t FULL_PATH_BYTES = 1024;
 constexpr size_t NOTICE_BYTES = 300;
@@ -132,10 +132,10 @@ static bool parse_word(const char *key, MoTechInputSource *s) {
 
 int motech_config_key_parse(const char *name, MoTechInputSource *source) {
     bool unusable = !name || !source || !name[0];
-    if (unusable || strlen(name) >= KEY_NAME_BYTES) {
+    if (unusable || strlen(name) >= MOTECH_CONFIG_KEY_BYTES) {
         return MOTECH_ERR_INVALID;
     }
-    char key[KEY_NAME_BYTES] = {0};
+    char key[MOTECH_CONFIG_KEY_BYTES] = {0};
     size_t n = strlen(name);
     for (size_t i = 0; i <= n; i++) {
         key[i] = (char)tolower((unsigned char)name[i]);
@@ -150,34 +150,40 @@ int motech_config_key_parse(const char *name, MoTechInputSource *source) {
     return MOTECH_OK;
 }
 
-bool motech_config_key_format(MoTechInputSource s, char out[KEY_NAME_BYTES]) {
+/** Writes the name of a keyboard code: a word, a function key or its own character. */
+static bool keyboard_name(uint32_t code, char out[MOTECH_CONFIG_KEY_BYTES]) {
+    for (size_t i = 0; i < sizeof(named_keys) / sizeof(named_keys[0]); i++) {
+        if (named_keys[i].code == code) {
+            return motech_text_format(out, MOTECH_CONFIG_KEY_BYTES, "%s", named_keys[i].name) ==
+                   MOTECH_OK;
+        }
+    }
+    if (code >= KEY_F1 && code < KEY_F1 + FUNCTION_KEYS) {
+        return motech_text_format(out, MOTECH_CONFIG_KEY_BYTES, "f%u", code - KEY_F1 + 1u) ==
+               MOTECH_OK;
+    }
+    if (code > ASCII_SPACE && code < ASCII_DELETE && !isupper((int)code)) {
+        out[0] = (char)code;
+        out[1] = 0;
+        return true;
+    }
+    return false;
+}
+
+bool motech_config_key_format(MoTechInputSource s, char out[MOTECH_CONFIG_KEY_BYTES]) {
     out[0] = 0;
     if (s.type != MOTECH_INPUT_BUTTON) {
         return false;
     }
     if (s.device == MOTECH_DEVICE_MOUSE && s.code >= 1 && s.code <= MOUSE_BUTTONS) {
-        return motech_text_format(out, KEY_NAME_BYTES, "%s%u", MOUSE_PREFIX, s.code) == MOTECH_OK;
+        return motech_text_format(out, MOTECH_CONFIG_KEY_BYTES, "%s%u", MOUSE_PREFIX, s.code) ==
+               MOTECH_OK;
     }
     if (s.device == MOTECH_DEVICE_GAMEPAD && s.code <= PAD_BUTTON_LAST) {
-        return motech_text_format(out, KEY_NAME_BYTES, "%s%u", PAD_PREFIX, s.code) == MOTECH_OK;
+        return motech_text_format(out, MOTECH_CONFIG_KEY_BYTES, "%s%u", PAD_PREFIX, s.code) ==
+               MOTECH_OK;
     }
-    if (s.device != MOTECH_DEVICE_KEYBOARD) {
-        return false;
-    }
-    for (size_t i = 0; i < sizeof(named_keys) / sizeof(named_keys[0]); i++) {
-        if (named_keys[i].code == s.code) {
-            return motech_text_format(out, KEY_NAME_BYTES, "%s", named_keys[i].name) == MOTECH_OK;
-        }
-    }
-    if (s.code >= KEY_F1 && s.code < KEY_F1 + FUNCTION_KEYS) {
-        return motech_text_format(out, KEY_NAME_BYTES, "f%u", s.code - KEY_F1 + 1u) == MOTECH_OK;
-    }
-    if (s.code > ASCII_SPACE && s.code < ASCII_DELETE && !isupper((int)s.code)) {
-        out[0] = (char)s.code;
-        out[1] = 0;
-        return true;
-    }
-    return false;
+    return s.device == MOTECH_DEVICE_KEYBOARD && keyboard_name(s.code, out);
 }
 
 bool motech_config_path_valid(const char *path) {
@@ -362,7 +368,7 @@ int motech_config_render(const MoTechConfig *c, char **text) {
     text_add(&t, "// MoTech config, written by writeconfig\nunbindall\n");
     motech_cvar_each(c->cvars, render_cvar, &t);
     for (size_t i = 0; i < c->count; i++) {
-        char key[KEY_NAME_BYTES];
+        char key[MOTECH_CONFIG_KEY_BYTES];
         if (!motech_config_key_format(c->binds[i].source, key)) {
             continue;
         }

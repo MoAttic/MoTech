@@ -6,6 +6,7 @@
 
 #include "motech/safety.h"
 #include "motech/scene.h"
+#include "motech/vec3.h"
 
 /**
  * @module Shadow maps of real geometry. The planner turns lights and moving bodies into tiles of
@@ -19,7 +20,7 @@
  */
 
 /**
- * Shadow limits.
+ * The limits of a shadow plan.
  * @behavior Names the most tiles of one plan and the smallest and largest side of a tile.
  * @invariant Every side is a power of two.
  */
@@ -76,6 +77,10 @@ typedef struct MoTechShadowRequest {
     MoTechShadowBudget budget;
 } MoTechShadowRequest;
 
+/* The vec4 rows of one tile and of one light. */
+constexpr size_t MOTECH_SHADOW_TILE_ROWS = 7;
+constexpr size_t MOTECH_LIGHT_ROW_ROWS = 4;
+
 /**
  * One tile of the atlas, seven vec4 as the shader reads it.
  * @behavior Holds how the depth pass writes and how a receiver reads one light and one caster.
@@ -84,7 +89,7 @@ typedef struct MoTechShadowRequest {
  * caster for a sun.
  */
 typedef struct MoTechShadowTile {
-    float world_to_clip[16];
+    float world_to_clip[MOTECH_MATRIX_FLOATS];
     float offset[2]; /* of the top left corner in atlas uv */
     float scale[2];
     float depth_bias;    /* taken off the depth of a receiver */
@@ -96,10 +101,13 @@ typedef struct MoTechShadowTile {
     float softness;     /* spread of the outer taps in texels */
     float throw_length; /* the shadow fades out over the last quarter of it */
 } MoTechShadowTile;
-static_assert(sizeof(MoTechShadowTile) == sizeof(float[28]));
-static_assert(offsetof(MoTechShadowTile, offset) == sizeof(float[16]));
-static_assert(offsetof(MoTechShadowTile, depth_bias) == sizeof(float[20]));
-static_assert(offsetof(MoTechShadowTile, light) == sizeof(float[24]));
+static_assert(sizeof(MoTechShadowTile) ==
+              sizeof(float[MOTECH_SHADOW_TILE_ROWS * MOTECH_VEC4_FLOATS]));
+static_assert(offsetof(MoTechShadowTile, offset) == sizeof(float[MOTECH_MATRIX_FLOATS]));
+static_assert(offsetof(MoTechShadowTile, depth_bias) ==
+              sizeof(float[MOTECH_MATRIX_FLOATS + MOTECH_VEC4_FLOATS]));
+static_assert(offsetof(MoTechShadowTile, light) ==
+              sizeof(float[MOTECH_MATRIX_FLOATS + 2 * MOTECH_VEC4_FLOATS]));
 
 /**
  * The tiles of one frame.
@@ -129,21 +137,23 @@ typedef enum MoTechLightRowFlags : uint32_t {
  * outer_cosine is -2 for a light that is no spot.
  */
 typedef struct MoTechLightRow {
-    float position[3];
+    float position[MOTECH_VEC3_FLOATS];
     float inverse_range;
-    float radiance[3]; /* color times intensity, after the style */
+    float radiance[MOTECH_VEC3_FLOATS]; /* color times intensity, after the style */
     float source_radius;
-    float direction[3]; /* the way the light travels, unit length, zero for a point light */
+    /* the way the light travels, unit length, zero for a point light */
+    float direction[MOTECH_VEC3_FLOATS];
     float outer_cosine;
     float inner_cosine;
     float first_tile;
     float tile_count;
     float flags; /* MoTechLightFlags and MoTechLightRowFlags */
 } MoTechLightRow;
-static_assert(sizeof(MoTechLightRow) == sizeof(float[16]));
-static_assert(offsetof(MoTechLightRow, radiance) == sizeof(float[4]));
-static_assert(offsetof(MoTechLightRow, direction) == sizeof(float[8]));
-static_assert(offsetof(MoTechLightRow, inner_cosine) == sizeof(float[12]));
+static_assert(sizeof(MoTechLightRow) == sizeof(float[MOTECH_LIGHT_ROW_ROWS * MOTECH_VEC4_FLOATS]));
+static_assert(offsetof(MoTechLightRow, radiance) == sizeof(float[MOTECH_VEC4_FLOATS]));
+static_assert(offsetof(MoTechLightRow, direction) == sizeof(float[2 * MOTECH_VEC4_FLOATS]));
+static_assert(offsetof(MoTechLightRow, inner_cosine) ==
+              sizeof(float[(MOTECH_LIGHT_ROW_ROWS - 1) * MOTECH_VEC4_FLOATS]));
 
 /**
  * Plans the shadow tiles of a frame.

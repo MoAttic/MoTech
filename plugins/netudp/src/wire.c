@@ -1,5 +1,6 @@
 #include "base.h"
 
+/** The bits of a byte and the place of the zero bytes in a prefix. */
 enum { BYTE_BITS = 8, RESERVED_AT = 2 };
 
 /** Writes the low bytes of a number, the lowest first. */

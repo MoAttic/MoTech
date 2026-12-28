@@ -31,8 +31,8 @@
 #define MOTECH_CVAR_G_RNGSEED "g_rngSeed"
 
 /**
- * One generator. The caller owns it, and the same seed and key always give the same sequence on
- * every run and platform.
+ * One generator of random numbers. The caller owns it, and the same seed and key always give the
+ * same sequence on every run and platform.
  * @behavior Holds the whole state of a SplitMix64 sequence in 8 bytes.
  * @invariant It is plain data, so a copy replays the draws of the original. Every state is valid.
  */
@@ -40,7 +40,7 @@ typedef struct MoTechRng {
     uint64_t state;
 } MoTechRng;
 
-static_assert(sizeof(MoTechRng) == 8, "a generator is exactly 8 bytes");
+static_assert(sizeof(MoTechRng) == sizeof(uint64_t), "a generator is exactly 8 bytes");
 
 /**
  * Turns a text label into a key at start up, so each Local module owns a sequence of its own.

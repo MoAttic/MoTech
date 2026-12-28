@@ -25,6 +25,8 @@ static uint32_t g_threads;
 enum { SLED_ENTRY = 0, SLED_EXIT = 1, SLED_TAIL = 2, SLED_ENTRY_WITH_ARGUMENTS = 3 };
 /** The answer of the runtime to a patch that worked. */
 constexpr int PATCHED = 1;
+/** The base of the function numbers in the map. */
+constexpr int DECIMAL_BASE = 10;
 
 /** Sends an entry or an exit to the stack of the calling thread. */
 static void on_sled(int32_t function, int type) {
@@ -66,8 +68,9 @@ static int read_line(const char *line) {
     }
     const char *name = strstr(line, NAME);
     char *end = nullptr;
-    uint64_t number = strtoull(id + sizeof ID - 1, &end, 10);
-    if (!name || end == id + sizeof ID - 1 || number == 0 || number >= g_count) {
+    uint64_t number = strtoull(id + sizeof ID - 1, &end, DECIMAL_BASE);
+    bool unread = !name || end == id + sizeof ID - 1;
+    if (unread || number == 0 || number >= g_count) {
         return MOTECH_ERR_FORMAT;
     }
     name += sizeof NAME - 1;

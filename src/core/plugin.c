@@ -18,37 +18,29 @@ struct MoTechPluginRegistry {
     Slot slots[MOTECH_PLUGIN_KIND_COUNT];
 };
 
+/** The names of the status codes. Every code is negative, so its place is the code negated. */
+static const char *const STATUS_NAMES[] = {
+    [-MOTECH_OK] = "ok",
+    [-MOTECH_ERR_INVALID] = "invalid",
+    [-MOTECH_ERR_NOT_FOUND] = "not found",
+    [-MOTECH_ERR_EXISTS] = "exists",
+    [-MOTECH_ERR_NOMEM] = "out of memory",
+    [-MOTECH_ERR_IO] = "io error",
+    [-MOTECH_ERR_UNSUPPORTED] = "unsupported",
+    [-MOTECH_ERR_VERSION] = "version mismatch",
+    [-MOTECH_ERR_FORMAT] = "bad format",
+    [-MOTECH_ERR_FULL] = "full",
+    [-MOTECH_ERR_READONLY] = "read only",
+    [-MOTECH_ERR_CONTRACT] = "contract violated",
+    [-MOTECH_ERR_CONSOLE] = "console missing",
+};
+static_assert(sizeof(STATUS_NAMES) / sizeof(STATUS_NAMES[0]) == 1 - MOTECH_ERR_CONSOLE);
+
 const char *motech_status_name(int status) {
-    switch (status) {
-    case MOTECH_OK:
-        return "ok";
-    case MOTECH_ERR_INVALID:
-        return "invalid";
-    case MOTECH_ERR_NOT_FOUND:
-        return "not found";
-    case MOTECH_ERR_EXISTS:
-        return "exists";
-    case MOTECH_ERR_NOMEM:
-        return "out of memory";
-    case MOTECH_ERR_IO:
-        return "io error";
-    case MOTECH_ERR_UNSUPPORTED:
-        return "unsupported";
-    case MOTECH_ERR_VERSION:
-        return "version mismatch";
-    case MOTECH_ERR_FORMAT:
-        return "bad format";
-    case MOTECH_ERR_FULL:
-        return "full";
-    case MOTECH_ERR_READONLY:
-        return "read only";
-    case MOTECH_ERR_CONTRACT:
-        return "contract violated";
-    case MOTECH_ERR_CONSOLE:
-        return "console missing";
-    default:
+    if (status > MOTECH_OK || status < MOTECH_ERR_CONSOLE) {
         return "unknown";
     }
+    return STATUS_NAMES[-status];
 }
 
 bool motech_abi_compatible(uint32_t host, uint32_t plugin) {

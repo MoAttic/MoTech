@@ -13,7 +13,7 @@
  */
 
 /**
- * A rectangle.
+ * A rectangle of floats.
  * @behavior Holds the origin x, y and the size w, h as floats.
  * @invariant The rectangle is a plain value.
  */
@@ -22,13 +22,16 @@ typedef struct MoTechRect {
 } MoTechRect;
 
 /**
- * Border widths.
+ * The widths of a border.
  * @behavior Holds the left, top, right and bottom insets.
  * @invariant The insets are a plain value.
  */
 typedef struct MoTechInsets {
     float left, top, right, bottom;
 } MoTechInsets;
+
+/* The parts that a nine slice cuts a rectangle into. */
+constexpr size_t MOTECH_UI_NINE_SLICE_PARTS = 9;
 
 /**
  * 9 slice. Fills out[9] row by row: top left, top, top right, left, center,
@@ -38,7 +41,8 @@ typedef struct MoTechInsets {
  * @invariant Insets that do not fit shrink together. A side or an inset that is not above 0 counts
  * as 0 and an infinite one as the largest float. No width or height is negative.
  */
-void motech_ui_nine_slice(MoTechRect dst, MoTechInsets insets, MoTechRect out[9]);
+void motech_ui_nine_slice(MoTechRect dst, MoTechInsets insets,
+                          MoTechRect out[MOTECH_UI_NINE_SLICE_PARTS]);
 
 #define MOTECH_UI_MAX_SAFE_PERCENT 15.0f
 

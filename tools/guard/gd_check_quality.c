@@ -147,17 +147,13 @@ static bool gd_token_holds(GdSpan text, size_t from, const char *needle) {
 /** True when some place of the text has the flag and its token holds the needle. */
 static bool gd_flag_names(GdSpan text, const char *flag, const char *needle) {
     size_t from = 0;
-    while (from < text.len) {
-        GdSpan rest = {.ptr = text.ptr + from, .len = text.len - from};
-        size_t at = gd_find_text(rest, flag);
-        if (at == rest.len) {
-            return false;
+    size_t at = 0;
+    while (gd_next_text(text, &from, flag, &at)) {
+        size_t token = at + strlen(flag);
+        while (token < text.len && gd_is_blank(text.ptr[token])) {
+            token++;
         }
-        from += at + strlen(flag);
-        while (from < text.len && gd_is_blank(text.ptr[from])) {
-            from++;
-        }
-        if (gd_token_holds(text, from, needle)) {
+        if (gd_token_holds(text, token, needle)) {
             return true;
         }
     }

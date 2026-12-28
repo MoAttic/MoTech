@@ -27,7 +27,7 @@ typedef uint32_t MoTechMeshId;    /* 0 is invalid */
 #define MOTECH_RAGDOLL_ENTRY_SPEED 10.0f
 
 /**
- * Body shape.
+ * The shape of a body.
  * @behavior Names the shapes a body can take.
  * @invariant A plugin returns MOTECH_ERR_UNSUPPORTED for a shape it cannot simulate.
  */
@@ -100,7 +100,7 @@ typedef struct MoTechBodyMatter {
     float spin_damping;
 } MoTechBodyMatter;
 /**
- * A ray.
+ * A ray to cast.
  * @behavior Starts at the origin and reaches max_distance along a unit direction.
  * @invariant Only bodies whose group has a bit in the mask are hit.
  */
@@ -377,7 +377,7 @@ typedef struct MoTechRagdollEntry {
                                              const MoTechRay *ray, float magnitude,
                                              MoTechRayHit *hit);
 /**
- * An explosion.
+ * An explosion in a world.
  * @behavior The push falls evenly from impulse at the center to nothing at radius. lift adds that
  * share of it along up, so a body leaves the ground. max_impulse limits the whole push.
  * @invariant center is finite, up has unit length, lift is not negative and the others are above 0.

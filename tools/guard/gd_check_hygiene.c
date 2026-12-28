@@ -39,21 +39,16 @@ static bool gd_boundary_before(GdSpan text, size_t at) {
 /** Finds a stem followed by digits and a word boundary, such as a numbered host name. */
 static bool gd_find_numbered(GdSpan low, const char *stem) {
     size_t from = 0;
-    while (from < low.len) {
-        GdSpan rest = {.ptr = low.ptr + from, .len = low.len - from};
-        size_t at = gd_find_text(rest, stem);
-        if (at == rest.len) {
-            return false;
-        }
-        size_t end = from + at + strlen(stem);
+    size_t at = 0;
+    while (gd_next_text(low, &from, stem, &at)) {
+        size_t end = at + strlen(stem);
         while (end < low.len && gd_is_digit(low.ptr[end])) {
             end++;
         }
         bool closed = end == low.len || !gd_is_word(low.ptr[end]);
-        if (closed && gd_boundary_before(low, from + at)) {
+        if (closed && gd_boundary_before(low, at)) {
             return true;
         }
-        from += at + 1;
     }
     return false;
 }

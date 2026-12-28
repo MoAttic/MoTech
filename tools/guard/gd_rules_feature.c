@@ -18,21 +18,6 @@ static const char *gd_feature_in(GdSpan text, const GdVec *features) {
     return nullptr;
 }
 
-/** Finds the next run of word bytes at or after pos and moves pos past it. */
-static bool gd_next_identifier(GdSpan code, size_t *pos, GdSpan *word) {
-    size_t begin = *pos;
-    while (begin < code.len && !gd_is_word(code.ptr[begin])) {
-        begin++;
-    }
-    size_t end = begin;
-    while (end < code.len && gd_is_word(code.ptr[end])) {
-        end++;
-    }
-    *pos = end;
-    *word = (GdSpan){.ptr = code.ptr + begin, .len = end - begin};
-    return end > begin;
-}
-
 /** Records a word and returns true when the list did not hold it yet. */
 static bool gd_first_seen(GdVec *seen, GdSpan word) {
     char name[GD_NAME_CAP];

@@ -53,18 +53,22 @@ static bool weight_ok(float weight) {
     return isfinite(weight) && weight >= 0.0f && weight <= 1.0f;
 }
 
+/** True when the ticks of a death and a flinch are in range and the limbs end before the body. */
+static bool ticks_ok(const MoTechCharacterBlendConfig *config) {
+    bool limbs = config->death_limb_ticks >= 1 && config->death_limb_ticks < config->death_ticks;
+    bool flinches =
+        config->flinch_ticks >= 1 && config->flinch_ticks <= MOTECH_CHARACTER_BLEND_MAX_TICKS;
+    return limbs && flinches && config->death_ticks <= MOTECH_CHARACTER_BLEND_MAX_TICKS;
+}
+
 int motech_character_blend_config_check(const MoTechCharacterBlendConfig *config) {
     if (!config) {
         return MOTECH_ERR_INVALID;
     }
-    bool limbs = config->death_limb_ticks >= 1 && config->death_limb_ticks < config->death_ticks;
-    bool flinches =
-        config->flinch_ticks >= 1 && config->flinch_ticks <= MOTECH_CHARACTER_BLEND_MAX_TICKS;
-    bool ticks = limbs && flinches && config->death_ticks <= MOTECH_CHARACTER_BLEND_MAX_TICKS;
     bool flinch = weight_ok(config->flinch_strength) && config->flinch_strength < 1.0f;
     bool damped = isfinite(config->damping_ratio) && config->damping_ratio >= 0.0f;
     bool motor = positive(config->hertz) && positive(config->max_torque) && damped;
-    return ticks && flinch && motor ? MOTECH_OK : MOTECH_ERR_INVALID;
+    return ticks_ok(config) && flinch && motor ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
 int motech_character_blend_profile(const MoTechRagdollProfile *profile, MoTechTickRate rate,
@@ -114,19 +118,23 @@ static bool flinch_ok(const MoTechCharacterBlend *blend) {
     return true;
 }
 
+/** True when the ticks and the struck joint of a record fit its phase. */
+static bool phase_ok(const MoTechCharacterBlend *blend) {
+    bool alive =
+        blend->phase == MOTECH_CHARACTER_ALIVE && blend->dead_ticks == 0 && blend->struck == -1;
+    bool settled = blend->dead_ticks == SETTLED && blend->struck == -1;
+    bool limp = blend->enabled == 1 || settled;
+    bool dead = blend->phase == MOTECH_CHARACTER_DEAD && blend->dead_ticks <= SETTLED && limp;
+    return alive || dead;
+}
+
 /** True for a record that the functions of the header can write. */
 static bool record_ok(const MoTechCharacterBlend *blend) {
     bool unset = !blend || blend->enabled > 1;
     if (unset || blend->struck < -1 || blend->struck >= MOTECH_RAGDOLL_MAX_JOINTS) {
         return false;
     }
-    bool alive =
-        blend->phase == MOTECH_CHARACTER_ALIVE && blend->dead_ticks == 0 && blend->struck == -1;
-    bool settled = blend->dead_ticks == SETTLED && blend->struck == -1;
-    bool limp = blend->enabled == 1 || settled;
-    bool dead = blend->phase == MOTECH_CHARACTER_DEAD && blend->dead_ticks <= SETTLED && limp;
-    bool phased = alive || dead;
-    return phased && flinch_ok(blend);
+    return phase_ok(blend) && flinch_ok(blend);
 }
 
 /** True when the layer is on and the character lives, which is when the IK works. */

@@ -467,14 +467,18 @@ static int bind_cvar(Slot *slot) {
     return motech_cvar_observe(cvars, name, on_cvar, slot);
 }
 
+/** True when a descriptor has an id, a label, a sound control and a cvar name that is allowed. */
+static bool row_valid(const MoTechAudioOptionDesc *desc) {
+    bool unnamed = !desc || !desc->id || !desc->id[0];
+    if (unnamed || !desc->label || !control_valid(desc)) {
+        return false;
+    }
+    return !desc->cvar || motech_cvar_name_valid(desc->cvar);
+}
+
 /** Checks a game or engine descriptor against the rows that are already there. */
 static int admissible(const MoTechAudioOptions *o, const MoTechAudioOptionDesc *desc) {
-    bool no_id = !o || !desc || !desc->id;
-    bool unnamed = no_id || !desc->id[0] || !desc->label;
-    if (unnamed || !control_valid(desc)) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (desc->cvar && !motech_cvar_name_valid(desc->cvar)) {
+    if (!o || !row_valid(desc)) {
         return MOTECH_ERR_INVALID;
     }
     bool id_used = find_slot(o, desc->id) != nullptr;

@@ -12,6 +12,7 @@
  * that a shared library frees or allocates on its own never breaks the program.
  */
 
+/** The parts of the table. */
 enum { SHARDS = 64 };
 constexpr uint64_t HASH = 0x9e3779b97f4a7c15u;
 constexpr unsigned SHARD_SHIFT = 58; /* leaves the 6 bits that name a shard */
@@ -172,18 +173,23 @@ void mp_heap_take(const void *address, size_t bytes) {
     mp_leave();
 }
 
-void mp_heap_give(const void *address) {
+/** Takes the row of a freed block out of the table, books the end and writes the row. */
+static void book_end(const void *address, Block *row) {
     if (!address || !atomic_load_explicit(&g_auditing, memory_order_relaxed) || !mp_enter()) {
         return;
     }
-    Block block;
-    if (take_out((uintptr_t)address, &block)) {
-        atomic_fetch_sub(&g_totals.tags[block.tag].live_bytes, block.bytes);
-        atomic_fetch_add(&g_totals.tags[block.tag].frees, 1);
+    if (take_out((uintptr_t)address, row)) {
+        atomic_fetch_sub(&g_totals.tags[row->tag].live_bytes, row->bytes);
+        atomic_fetch_add(&g_totals.tags[row->tag].frees, 1);
     } else {
         atomic_fetch_add(&g_totals.foreign_frees, 1);
     }
     mp_leave();
+}
+
+void mp_heap_give(const void *address) {
+    Block row = {0};
+    book_end(address, &row);
 }
 
 /** Puts a block back that the C library did not take. */
@@ -198,30 +204,25 @@ static void restore(const Block *block) {
     mp_leave();
 }
 
+/** Takes the place of malloc and books the block. */
 void *__wrap_malloc(size_t bytes) {
     void *block = __real_malloc(bytes);
     mp_heap_take(block, bytes);
     return block;
 }
 
+/** Takes the place of calloc and books the block. */
 void *__wrap_calloc(size_t count, size_t bytes) {
     void *block = __real_calloc(count, bytes);
     mp_heap_take(block, count * bytes); /* the library refused a product that overflows */
     return block;
 }
 
+/** Takes the place of realloc and moves the row with the block. */
 void *__wrap_realloc(void *old, size_t bytes) {
     /* The old address is free for another thread inside the call, so its row goes first. */
     Block row = {0};
-    if (old && atomic_load_explicit(&g_auditing, memory_order_relaxed) && mp_enter()) {
-        if (take_out((uintptr_t)old, &row)) {
-            atomic_fetch_sub(&g_totals.tags[row.tag].live_bytes, row.bytes);
-            atomic_fetch_add(&g_totals.tags[row.tag].frees, 1);
-        } else {
-            atomic_fetch_add(&g_totals.foreign_frees, 1);
-        }
-        mp_leave();
-    }
+    book_end(old, &row);
     void *block = __real_realloc(old, bytes);
     if (block) {
         mp_heap_take(block, bytes);
@@ -231,7 +232,8 @@ void *__wrap_realloc(void *old, size_t bytes) {
     return block;
 }
 
-/* The C library resizes inside itself, past the wrapper of realloc, so this one goes through it. */
+/** The C library resizes inside itself, past the wrapper of realloc, so this one goes through it.
+ */
 void *__wrap_reallocarray(void *block, size_t count, size_t bytes) {
     size_t total = 0;
     if (ckd_mul(&total, count, bytes)) {
@@ -241,12 +243,14 @@ void *__wrap_reallocarray(void *block, size_t count, size_t bytes) {
     return __wrap_realloc(block, total);
 }
 
+/** Takes the place of aligned_alloc and books the block. */
 void *__wrap_aligned_alloc(size_t alignment, size_t bytes) {
     void *block = __real_aligned_alloc(alignment, bytes);
     mp_heap_take(block, bytes);
     return block;
 }
 
+/** Takes the place of posix_memalign and books the block. */
 int __wrap_posix_memalign(void **out, size_t alignment, size_t bytes) {
     int rc = __real_posix_memalign(out, alignment, bytes);
     if (rc == 0) {
@@ -255,6 +259,7 @@ int __wrap_posix_memalign(void **out, size_t alignment, size_t bytes) {
     return rc;
 }
 
+/** Takes the place of free and books the end of the block. */
 void __wrap_free(void *block) {
     mp_heap_give(block);
     __real_free(block);

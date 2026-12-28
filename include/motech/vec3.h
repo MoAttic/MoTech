@@ -2,11 +2,17 @@
 #define MOTECH_VEC3_H
 
 #include <math.h>
+#include <stddef.h>
 
 /**
  * @module The 3D vector type and its float math, shared by physics and the scene renderer. The
  * rotation of a pose MUST have unit length.
  */
+
+/* The floats of a vector of three, of a vector of four and of a 4x4 matrix. */
+constexpr size_t MOTECH_VEC3_FLOATS = 3;
+constexpr size_t MOTECH_VEC4_FLOATS = 4;
+#define MOTECH_MATRIX_FLOATS 16
 
 /**
  * The one 3D vector of MoTech, shared by physics and the scene renderer.
@@ -51,7 +57,7 @@ static inline MoTechVec3 motech_vec3_scale(MoTechVec3 a, float s) {
     return motech_vec3(a.x * s, a.y * s, a.z * s);
 }
 /**
- * Dot product.
+ * Multiplies two vectors into their dot product.
  * @behavior Returns the sum of the component products of a and b.
  * @invariant The result is symmetric in a and b.
  */
@@ -59,7 +65,7 @@ static inline float motech_vec3_dot(MoTechVec3 a, MoTechVec3 b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 /**
- * Cross product.
+ * Multiplies two vectors into their cross product.
  * @behavior Returns a cross b, a vector perpendicular to both in a right handed frame.
  * @invariant Swapping the inputs negates the result.
  */
@@ -78,7 +84,7 @@ static inline float motech_vec3_largest(MoTechVec3 a) {
     return fmaxf(fabsf(a.x), fmaxf(fabsf(a.y), fabsf(a.z)));
 }
 /**
- * Vector length.
+ * Measures the length of a vector.
  * @behavior Returns the Euclidean length of a, also for a vector too small for its squares. A
  * vector whose squared length passes the float range reads as infinity.
  * @invariant The result is never negative for a finite input.
@@ -113,7 +119,7 @@ static inline MoTechVec3 motech_vec3_normalize(MoTechVec3 a) {
 }
 
 /**
- * A rotation.
+ * A rotation in space.
  * @behavior Holds a unit quaternion with the vector part x, y, z and the real part w.
  * @invariant A quaternion and its negative are the same rotation. {0, 0, 0, 1} turns nothing.
  */

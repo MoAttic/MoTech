@@ -211,6 +211,19 @@ static bool edition_declared(const MoTechEditionCatalog *ed) {
     return declared && table_declared(ed->extras, ed->extras_count);
 }
 
+/** Checks that the path prefixes a title allows are there and valid. */
+static bool prefixes_declared(const MoTechModpackDecl *decl) {
+    if (decl->allowed_prefix_count != 0 && decl->allowed_prefixes == nullptr) {
+        return false;
+    }
+    for (size_t i = 0; i < decl->allowed_prefix_count; i++) {
+        if (!motech_pack_prefix_valid(decl->allowed_prefixes[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload) {
     if (decl == nullptr || decl->editions == nullptr || decl->edition_count == 0) {
         return MOTECH_ERR_CONTRACT;
@@ -219,13 +232,8 @@ int motech_modpack_decl_validate(const MoTechModpackDecl *decl, bool has_reload)
     if ((decl->capabilities & ~MOTECH_MOD_ALL) != 0 || reload_missing) {
         return MOTECH_ERR_CONTRACT;
     }
-    if (decl->allowed_prefix_count != 0 && decl->allowed_prefixes == nullptr) {
+    if (!prefixes_declared(decl)) {
         return MOTECH_ERR_CONTRACT;
-    }
-    for (size_t i = 0; i < decl->allowed_prefix_count; i++) {
-        if (!motech_pack_prefix_valid(decl->allowed_prefixes[i])) {
-            return MOTECH_ERR_CONTRACT;
-        }
     }
     for (size_t i = 0; i < decl->edition_count; i++) {
         if (!edition_declared(&decl->editions[i])) {

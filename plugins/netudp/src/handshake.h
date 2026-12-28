@@ -3,7 +3,7 @@
 
 #include "internal.h"
 
-/* Offsets and sizes of the handshake datagrams. The list in base.h names their fields. */
+/** Offsets and sizes of the handshake datagrams. The list in base.h names their fields. */
 enum {
     NETUDP_WORD_AT = NETUDP_PREFIX_BYTES,
     NETUDP_NONCE_AT = NETUDP_WORD_AT + 4,

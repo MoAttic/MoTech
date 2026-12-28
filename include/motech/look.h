@@ -67,13 +67,16 @@ typedef struct MoTechLookBasis {
     MoTechVec3 forward;
 } MoTechLookBasis;
 
+/* The floats of a 3x3 rotation. */
+constexpr size_t MOTECH_LOOK_ROTATION_FLOATS = 9;
+
 /**
  * A rotation inside the space of the camera.
  * @behavior Holds a 3x3 rotation, column major, with x right, y up and z back.
  * @invariant The matrix is orthonormal.
  */
 typedef struct MoTechLookRotation {
-    float m[9];
+    float m[MOTECH_LOOK_ROTATION_FLOATS];
 } MoTechLookRotation;
 
 /**

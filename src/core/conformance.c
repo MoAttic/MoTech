@@ -57,16 +57,22 @@ enum { CVAR_START_VALUE = 3, CVAR_SET_VALUE = 7, RING_OVERFLOW_LINES = 5 };
 static constexpr uint32_t CONSOLE_PLAIN_CODE = 42;
 static const char *const TYPED_LINE = "echo typed";
 
+/** Checks that the console has every command of a list and that each one explains itself. */
+static void commands_explained(MoTechConformance *r, const MoTechConsole *con,
+                               const char *const *names, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        const char *help = motech_console_help(con, names[i]);
+        EXPECT(r, motech_console_has_command(con, names[i]));
+        EXPECT(r, help != nullptr && help[0] != 0);
+    }
+}
+
 /** Checks that every built in command exists and explains itself. */
 static void console_builtins(MoTechConformance *r, MoTechConsole *con) {
     static const char *const builtins[] = {"help",   "cvarlist", "cmdlist", "set",     "get",
                                            "toggle", "echo",     "exec",    "history", "clear"};
     EXPECT(r, motech_console_is_complete(con));
-    for (size_t i = 0; i < sizeof(builtins) / sizeof(builtins[0]); i++) {
-        const char *help = motech_console_help(con, builtins[i]);
-        EXPECT(r, motech_console_has_command(con, builtins[i]));
-        EXPECT(r, help != nullptr && help[0] != 0);
-    }
+    commands_explained(r, con, builtins, sizeof(builtins) / sizeof(builtins[0]));
 }
 
 /** Checks cvars through set, get, toggle and the bare name form. */
@@ -786,11 +792,7 @@ static int count_lines_with(const char *text, const char *needle) {
 static void config_commands(MoTechConformance *r, MoTechConsole *con) {
     static const char *const names[] = {"writeconfig", "bind", "unbind",
                                         "unbindall",   "seta", "exec"};
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        const char *help = motech_console_help(con, names[i]);
-        EXPECT(r, motech_console_has_command(con, names[i]));
-        EXPECT(r, help != nullptr && help[0] != 0);
-    }
+    commands_explained(r, con, names, sizeof(names) / sizeof(names[0]));
     EXPECT(r, motech_config_is_complete(con));
 }
 

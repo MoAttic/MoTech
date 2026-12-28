@@ -96,9 +96,11 @@ constexpr uint32_t PAIRS_PER_BODY = 16;
 constexpr uint32_t CONTACTS_FLOOR = 1024;
 constexpr uint32_t CONTACTS_PER_BODY = 8;
 
+/** The pairs of bodies that a world of so many bodies can cache. */
 constexpr uint32_t pair_limit(uint32_t bodies) {
     return PAIRS_FLOOR + PAIRS_PER_BODY * bodies;
 }
+/** The contacts that a world of so many bodies can cache. */
 constexpr uint32_t contact_limit(uint32_t bodies) {
     return CONTACTS_FLOOR + CONTACTS_PER_BODY * bodies;
 }
@@ -108,11 +110,14 @@ constexpr uint32_t contact_limit(uint32_t bodies) {
  * gets a block that holds them all, at these bytes per contact and per body next to the constraint
  * of the engine. The fixed part covers the queue of body pairs and the records of a step.
  */
-constexpr size_t SCRATCH_FLOOR_BYTES = size_t{16} * 1024 * 1024;
-constexpr size_t SCRATCH_FIXED_BYTES = size_t{1024} * 1024;
+constexpr size_t BYTES_PER_MIB = 1048576;
+constexpr size_t SCRATCH_FLOOR_MIB = 16;
+constexpr size_t SCRATCH_FLOOR_BYTES = SCRATCH_FLOOR_MIB * BYTES_PER_MIB;
+constexpr size_t SCRATCH_FIXED_BYTES = BYTES_PER_MIB;
 constexpr size_t SCRATCH_PER_CONTACT_BYTES = 48;
 constexpr size_t SCRATCH_PER_BODY_BYTES = 512;
 
+/** The bytes of the scratch block for a world of so many bodies. */
 constexpr size_t scratch_limit(uint32_t bodies) {
     const size_t per_contact =
         size_t{JPH::ContactConstraintManager::cMaxConstraintSize} + SCRATCH_PER_CONTACT_BYTES;
@@ -191,15 +196,19 @@ struct MoTechPhysicsWorld {
 
 namespace motech_jolt {
 
+/** The vector in the type of the engine. */
 inline JPH::Vec3 to_jolt(MoTechVec3 v) {
     return JPH::Vec3(v.x, v.y, v.z);
 }
+/** The rotation in the type of the engine. */
 inline JPH::Quat to_jolt(MoTechQuat q) {
     return JPH::Quat(q.x, q.y, q.z, q.w);
 }
+/** The vector in the type of the contract. */
 inline MoTechVec3 from_jolt(JPH::Vec3Arg v) {
     return motech_vec3(v.GetX(), v.GetY(), v.GetZ());
 }
+/** The rotation in the type of the contract. */
 inline MoTechQuat from_jolt(JPH::QuatArg q) {
     return motech_quat(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
 }
@@ -208,9 +217,11 @@ inline MoTechQuat from_jolt(JPH::QuatArg q) {
 constexpr uint32_t ID_INDEX_BITS = 16;
 constexpr uint32_t ID_INDEX_MASK = (1u << ID_INDEX_BITS) - 1u;
 
+/** The id of a slot at an index in its generation. */
 inline uint32_t make_id(uint32_t index, uint32_t generation) {
     return (generation << ID_INDEX_BITS) | (index + 1u);
 }
+/** The index of the slot that an id names. */
 inline uint32_t index_of(uint32_t id) {
     return (id & ID_INDEX_MASK) - 1u;
 }

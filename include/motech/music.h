@@ -24,7 +24,7 @@ constexpr uint32_t MOTECH_MUSIC_MIN_RATE_HZ = 8000;
 constexpr uint32_t MOTECH_MUSIC_MAX_RATE_HZ = 192000;
 
 /**
- * One song.
+ * One song to play.
  * @behavior Names the samples and, for a looping song, the frames of its loop. A looping song
  * plays from frame 0, then repeats the frames from loop_start up to and without loop_end.
  * @invariant With loop set, loop_start is below loop_end and loop_end is at most the frame count.
@@ -52,7 +52,7 @@ typedef struct MoTechMusicDeck {
 } MoTechMusicDeck;
 
 /**
- * The transport.
+ * The transport of the music.
  * @behavior Holds the current track, the one that fades out under it, what is left of a track that
  * was cut while it faded, and the hold.
  * @invariant motech_music_init comes first and only the music calls change it.

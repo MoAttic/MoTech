@@ -165,10 +165,15 @@ static float box_gap(const MoTechShadowCaster *c, MoTechVec3 point) {
                                           fmaxf(fabsf(away.z) - c->half.z, 0.0f)));
 }
 
+/** True for a light that can shade at all: it is on, it casts and it has no area. */
+static bool light_shades(const MoTechLight *light) {
+    const uint32_t off = MOTECH_LIGHT_NO_SHADOW | MOTECH_LIGHT_DISABLED;
+    return (light->flags & off) == 0 && light->type != MOTECH_LIGHT_AREA;
+}
+
 /** The light that arrives at a caster, 0 when the pair takes no tile. */
 static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster) {
-    if ((light->flags & MOTECH_LIGHT_NO_SHADOW) != 0 ||
-        (light->flags & MOTECH_LIGHT_DISABLED) != 0 || light->type == MOTECH_LIGHT_AREA) {
+    if (!light_shades(light)) {
         return 0.0f;
     }
     float peak = motech_vec3_largest(light->color) * light->intensity;

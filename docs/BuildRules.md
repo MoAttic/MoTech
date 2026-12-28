@@ -25,4 +25,5 @@ These rules read the root `CMakeLists.txt` and `cmake/*.cmake`. They belong to a
 
 ## The Guard of MoTech
 
+The clean code rules read `src`, `tools/guard`, `include` and `plugins`, with `max_complexity` 12 and `duplicate_min_tokens` 60. The baseline is empty.
 MoTech runs every quality rule but `quality.c23-header`, since `safety.h` serves C++ users and the Jolt plugin is C++.

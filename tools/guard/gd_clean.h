@@ -57,6 +57,12 @@ bool gd_registry_add(GdVec *registry, GdRule rule);
 /** Makes the registry holding every built in clean rule. */
 GdVec gd_registry_default(void);
 
+/** Judges one place of a word in the code of a file. */
+typedef void (*GdWordFn)(const GdParsed *parsed, GdSpan code, size_t word, GdVec *out);
+
+/** Hands every place of a whole word to the judge, with comments and literals blanked. */
+void gd_judge_each_word(const GdParsed *parsed, const char *word, GdWordFn judge, GdVec *out);
+
 /** Judges function size and statements. */
 void gd_judge_function_size(const GdCleanFile *file, GdVec *out);
 

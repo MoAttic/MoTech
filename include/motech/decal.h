@@ -35,7 +35,7 @@ typedef struct MoTechDecal {
     float depth;
     float min_facing;
     float offset;
-    float color[4];
+    float color[MOTECH_VEC4_FLOATS]; /* linear rgb and alpha */
 } MoTechDecal;
 
 /* The lowest min_facing. A face that looks further away than this cannot be unfolded. */

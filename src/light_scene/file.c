@@ -2,6 +2,7 @@
 #include "motech/light_scene.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "codec.h"
 
@@ -322,12 +323,49 @@ static int read_document(const Document *doc, const uint8_t *data, size_t size, 
     return MOTECH_OK;
 }
 
-/** Checks the arguments that both readers share. */
-static bool read_args(const uint8_t *data, size_t size, MoTechLightFileFormat format,
-                      const void *out) {
-    bool given = data != nullptr && out != nullptr;
-    bool bounded = size <= MOTECH_LIGHT_FILE_MAX_BYTES;
-    return given && bounded && format_known(format);
+/** True when a block that was read holds a valid light scene. */
+static bool scene_block_valid(const void *block) {
+    return motech_light_scene_valid(block);
+}
+
+/** True when a block that was read holds a valid light bake. */
+static bool bake_block_valid(const void *block) {
+    return motech_light_bake_valid(block);
+}
+
+/** One kind of file: its schema, the bytes of its top struct and the check of what was read. */
+typedef struct FileKind {
+    SchemaFn schema;
+    size_t head;
+    bool (*valid)(const void *block);
+} FileKind;
+
+static const FileKind SCENE_KIND = {scene_file, sizeof(MoTechLightScene), scene_block_valid};
+static const FileKind BAKE_KIND = {bake_file, sizeof(MoTechLightBake), bake_block_valid};
+
+/** Reads a file of a kind into a valid block that the caller frees. */
+static int read_kind(const FileKind *kind, const uint8_t *data, size_t size,
+                     MoTechLightFileFormat format, void **out) {
+    if (data == nullptr || size > MOTECH_LIGHT_FILE_MAX_BYTES || !format_known(format)) {
+        return MOTECH_ERR_INVALID;
+    }
+    union {
+        MoTechLightScene scene;
+        MoTechLightBake bake;
+    } probe;
+    memset(&probe, 0, sizeof probe);
+    Document doc = {kind->schema, &probe, format == MOTECH_LIGHT_FILE_JSON};
+    void *block = nullptr;
+    int status = read_document(&doc, data, size, kind->head, &block);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    if (!kind->valid(block)) {
+        free(block);
+        return MOTECH_ERR_FORMAT;
+    }
+    *out = block;
+    return MOTECH_OK;
 }
 
 int motech_light_scene_write(const MoTechLightScene *scene, MoTechLightFileFormat format,
@@ -342,17 +380,11 @@ int motech_light_scene_write(const MoTechLightScene *scene, MoTechLightFileForma
 
 int motech_light_scene_read(const uint8_t *data, size_t size, MoTechLightFileFormat format,
                             MoTechLightScene **out) {
-    if (!read_args(data, size, format, (const void *)out)) {
+    if (out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    MoTechLightScene probe = {0};
-    Document doc = {scene_file, &probe, format == MOTECH_LIGHT_FILE_JSON};
     void *block = nullptr;
-    int status = read_document(&doc, data, size, sizeof probe, &block);
-    if (status == MOTECH_OK && !motech_light_scene_valid(block)) {
-        free(block);
-        return MOTECH_ERR_FORMAT;
-    }
+    int status = read_kind(&SCENE_KIND, data, size, format, &block);
     if (status == MOTECH_OK) {
         *out = block;
     }
@@ -375,17 +407,11 @@ int motech_light_bake_write(const MoTechLightBake *bake, MoTechLightFileFormat f
 
 int motech_light_bake_read(const uint8_t *data, size_t size, MoTechLightFileFormat format,
                            MoTechLightBake **out) {
-    if (!read_args(data, size, format, (const void *)out)) {
+    if (out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    MoTechLightBake probe = {0};
-    Document doc = {bake_file, &probe, format == MOTECH_LIGHT_FILE_JSON};
     void *block = nullptr;
-    int status = read_document(&doc, data, size, sizeof probe, &block);
-    if (status == MOTECH_OK && !motech_light_bake_valid(block)) {
-        free(block);
-        return MOTECH_ERR_FORMAT;
-    }
+    int status = read_kind(&BAKE_KIND, data, size, format, &block);
     if (status == MOTECH_OK) {
         *out = block;
     }

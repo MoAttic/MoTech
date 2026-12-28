@@ -33,7 +33,7 @@
  * @invariant Elements are column major, so m[column * 4 + row].
  */
 typedef struct MoTechMat4 {
-    float m[16];
+    float m[MOTECH_MATRIX_FLOATS];
 } MoTechMat4;
 
 /**
@@ -92,7 +92,7 @@ typedef enum MoTechLightType {
 } MoTechLightType;
 
 /**
- * Light flags.
+ * The flags of a light.
  * @behavior Selects an unshadowed light, ray traced shadows, the disabled state and effect lights.
  * A light without MOTECH_LIGHT_NO_SHADOW is shadowed: surfaces with CAST_SHADOW occlude it, a body
  * on itself too.
@@ -145,7 +145,7 @@ typedef struct MoTechAttenuation {
 [[nodiscard]] MoTechAttenuation motech_attenuation_inverse_square(float range);
 
 /**
- * A light.
+ * A light of a scene.
  * @behavior Describes a light by type, flags, position, direction, color, intensity and shape.
  * @invariant A spot light has inner <= outer <= pi / 2. source_radius is 0 or more, and 0 for an
  * area light. Nothing nearer to a lamp than source_radius shades it, so a lamp inside a projectile
@@ -250,7 +250,7 @@ typedef struct MoTechSceneVertex {
     MoTechVec3 position;
     MoTechVec3 normal; /* unit length, from the converted map */
     float u, v;
-    float color[4]; /* linear rgb and alpha, all 1 for no tint */
+    float color[MOTECH_VEC4_FLOATS]; /* linear rgb and alpha, all 1 for no tint */
 } MoTechSceneVertex;
 
 /**
@@ -301,7 +301,7 @@ typedef struct MoTechSceneInstance {
 } MoTechSceneInstance;
 
 /**
- * Scene limits.
+ * The limits of a scene.
  * @behavior Names the most lights and instances one scene takes.
  * @invariant Submissions past these limits return MOTECH_ERR_FULL.
  */

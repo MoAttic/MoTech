@@ -182,12 +182,8 @@ static bool names_stream(const wchar_t *rest) {
     return wcschr(names, L':') != nullptr;
 }
 
-/**
- * Turns a UTF-8 path into an absolute wide path without a length limit.
- * Returns ERROR_SUCCESS or the reason. A device name such as "con", a stream name such as
- * "file:stream" and a name that ends in a dot or a space are refused.
- */
-static DWORD widen(const char *path, WidePath *out) {
+/** Resolves a UTF-8 path to the full wide path that the system gives it, or returns the reason. */
+static DWORD resolve(const char *path, wchar_t full[FULL_CAP]) {
     if (path[0] == 0) {
         return ERROR_PATH_NOT_FOUND;
     }
@@ -198,10 +194,23 @@ static DWORD widen(const char *path, WidePath *out) {
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, given, PATH_CAP) == 0) {
         return ERROR_INVALID_NAME;
     }
-    wchar_t full[FULL_CAP];
     DWORD size = GetFullPathNameW(given, FULL_CAP, full, nullptr);
     if (size == 0 || size >= FULL_CAP || starts_with(full, DEVICE_PREFIX)) {
         return ERROR_INVALID_NAME;
+    }
+    return ERROR_SUCCESS;
+}
+
+/**
+ * Turns a UTF-8 path into an absolute wide path without a length limit.
+ * Returns ERROR_SUCCESS or the reason. A device name such as "con", a stream name such as
+ * "file:stream" and a name that ends in a dot or a space are refused.
+ */
+static DWORD widen(const char *path, WidePath *out) {
+    wchar_t full[FULL_CAP];
+    DWORD reason = resolve(path, full);
+    if (reason != ERROR_SUCCESS) {
+        return reason;
     }
     const wchar_t *prefix = LONG_PREFIX;
     const wchar_t *rest = full;
@@ -347,6 +356,15 @@ static bool write_new(const WidePath *path, const unsigned char *bytes, size_t s
     return CloseHandle(file) != 0 && ok;
 }
 
+/** Clears the place of a temporary file. A stale one never carries over, and a folder stays. */
+static bool clear_stale(const WidePath *tmp) {
+    DWORD stale = GetFileAttributesW(tmp->text);
+    if (stale == INVALID_FILE_ATTRIBUTES) {
+        return true;
+    }
+    return (stale & FILE_ATTRIBUTE_DIRECTORY) == 0 && remove_one(tmp, stale);
+}
+
 /** Replaces a file through a temporary file beside it and one move. */
 static int win32_write([[maybe_unused]] void *self, const char *path, const void *data,
                        size_t size) {
@@ -365,12 +383,8 @@ static int win32_write([[maybe_unused]] void *self, const char *path, const void
     if (kind_of(&wide) == MOTECH_FS_SYMLINK || kind_of(&tmp) == MOTECH_FS_SYMLINK) {
         return MOTECH_ERR_INVALID;
     }
-    DWORD stale = GetFileAttributesW(tmp.text);
-    if (stale != INVALID_FILE_ATTRIBUTES) {
-        if ((stale & FILE_ATTRIBUTE_DIRECTORY) != 0 || !remove_one(&tmp, stale)) {
-            /* a stale temporary file never carries over, and a folder stays */
-            return MOTECH_ERR_IO;
-        }
+    if (!clear_stale(&tmp)) {
+        return MOTECH_ERR_IO;
     }
     if (!write_new(&tmp, (const unsigned char *)data, size) ||
         MoveFileExW(tmp.text, wide.text, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {

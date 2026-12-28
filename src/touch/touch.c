@@ -296,12 +296,9 @@ static void emit_buttons(const MoTechTouchState *before, const MoTechTouchState 
     }
 }
 
-int motech_touch_step(MoTechTouchState *state, const MoTechTouchLayout *layout,
-                      const MoTechTouchFrame *frame, MoTechTouchEvents *out) {
-    bool unset = !state || !layout || !frame;
-    if (unset || !out) {
-        return MOTECH_ERR_INVALID;
-    }
+/** Checks what a step reads: a ready state, a layout with an area and the points of a frame. */
+static int step_check(const MoTechTouchState *state, const MoTechTouchLayout *layout,
+                      const MoTechTouchFrame *frame) {
     bool missing = frame->count > 0 && !frame->points;
     bool sized = positive(layout->width) && positive(layout->height);
     if (missing || state->ready != READY || !sized) {
@@ -310,8 +307,18 @@ int motech_touch_step(MoTechTouchState *state, const MoTechTouchLayout *layout,
     if (frame->count > MOTECH_TOUCH_MAX_FINGERS) {
         return MOTECH_ERR_FULL;
     }
-    if (!points_ok(frame)) {
+    return points_ok(frame) ? MOTECH_OK : MOTECH_ERR_INVALID;
+}
+
+int motech_touch_step(MoTechTouchState *state, const MoTechTouchLayout *layout,
+                      const MoTechTouchFrame *frame, MoTechTouchEvents *out) {
+    bool unset = !state || !layout || !frame;
+    if (unset || !out) {
         return MOTECH_ERR_INVALID;
+    }
+    int rc = step_check(state, layout, frame);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
 
     MoTechTouchState next = *state;

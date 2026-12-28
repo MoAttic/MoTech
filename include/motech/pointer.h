@@ -114,7 +114,7 @@ typedef enum MoTechPointerGestureKind {
 } MoTechPointerGestureKind;
 
 /**
- * One gesture.
+ * One gesture of a pointer.
  * @behavior Holds the kind, the id of the box it targets and the level fraction of a set level. It
  * also holds the direction of a turn or wheel turn.
  * @invariant A fraction lies in 0 to 1 and a turn is minus one or one. Unused fields are 0.

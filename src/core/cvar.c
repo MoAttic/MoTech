@@ -167,6 +167,30 @@ void motech_cvar_registry_destroy(MoTechCvarRegistry *r) {
     free(r);
 }
 
+/** Makes an entry that holds its default, or returns null without memory. */
+static Entry *entry_new(const char *name, const char *def, uint32_t flags) {
+    Entry *e = (Entry *)calloc(1, sizeof(Entry));
+    if (!e) {
+        return nullptr;
+    }
+    e->name = motech_strdup(name);
+    e->string = motech_strdup(def);
+    e->reset = motech_strdup(def);
+    if (!e->name || !e->string || !e->reset) {
+        free(e->name);
+        free(e->string);
+        free(e->reset);
+        free(e);
+        return nullptr;
+    }
+    e->pub.name = e->name;
+    e->pub.string = e->string;
+    e->pub.reset = e->reset;
+    e->pub.flags = flags;
+    parse_numbers(e);
+    return e;
+}
+
 const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *r, const char *name, const char *def,
                                        uint32_t flags) {
     if (!r || !def || !motech_cvar_name_valid(name)) {
@@ -193,25 +217,10 @@ const MoTechCvar *motech_cvar_register(MoTechCvarRegistry *r, const char *name, 
         r->items = items;
         r->cap = cap;
     }
-    e = (Entry *)calloc(1, sizeof(Entry));
+    e = entry_new(name, def, flags);
     if (!e) {
         return nullptr;
     }
-    e->name = motech_strdup(name);
-    e->string = motech_strdup(def);
-    e->reset = motech_strdup(def);
-    if (!e->name || !e->string || !e->reset) {
-        free(e->name);
-        free(e->string);
-        free(e->reset);
-        free(e);
-        return nullptr;
-    }
-    e->pub.name = e->name;
-    e->pub.string = e->string;
-    e->pub.reset = e->reset;
-    e->pub.flags = flags;
-    parse_numbers(e);
     r->items[r->count++] = e;
     return &e->pub;
 }

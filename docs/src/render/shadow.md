@@ -32,5 +32,6 @@ Shadow maps of real geometry. The planner turns lights and moving bodies into ti
 - Module: `render`
 - Uses:
   - [safety](../../include/motech/safety.md)
+  - [vec3](../../include/motech/vec3.md)
   - [scene](scene.md)
 - Used By: none

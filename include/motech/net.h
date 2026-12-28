@@ -68,6 +68,10 @@ typedef enum MoTechNetFamily {
     MOTECH_NET_FAMILY_LAN = 4
 } MoTechNetFamily;
 
+/* The bytes of the longest address and of a digest that two sides compare. */
+constexpr size_t MOTECH_NET_ADDRESS_BYTES = 16;
+constexpr size_t MOTECH_NET_DIGEST_BYTES = 32;
+
 /**
  * One network address.
  * @behavior Holds the family, the port in host order, the IPv6 scope and the address bytes in
@@ -81,7 +85,7 @@ typedef struct MoTechNetAddress {
     uint8_t reserved;
     uint16_t port;
     uint32_t scope;
-    uint8_t bytes[16];
+    uint8_t bytes[MOTECH_NET_ADDRESS_BYTES];
 } MoTechNetAddress;
 
 /**
@@ -278,6 +282,14 @@ typedef struct MoTechNetApi {
  */
 [[nodiscard]] int motech_net_api_check(const MoTechNetApi *api);
 /**
+ * Answers the stats call of a backend from its own counters.
+ * @behavior Writes the counters and the number of peers and keeps the table header of the caller.
+ * @invariant Returns MOTECH_ERR_INVALID on a null argument and the refusals of motech_table_check.
+ * A refused call writes nothing.
+ */
+[[nodiscard]] int motech_net_stats_write(const MoTechNetStats *counters, uint32_t peer_count,
+                                         MoTechNetStats *out);
+/**
  * Compares two 16 bit sequence numbers across the wrap.
  * @behavior Returns true when `a` is newer than `b`.
  * @invariant Equal numbers give false.
@@ -288,7 +300,8 @@ typedef struct MoTechNetApi {
  * @behavior Returns true when all bytes are equal.
  * @invariant The time does not depend on where the bytes differ. A null argument gives false.
  */
-[[nodiscard]] bool motech_net_digest_equal(const uint8_t a[32], const uint8_t b[32]);
+[[nodiscard]] bool motech_net_digest_equal(const uint8_t a[MOTECH_NET_DIGEST_BYTES],
+                                           const uint8_t b[MOTECH_NET_DIGEST_BYTES]);
 
 #define MOTECH_NET_COOKIE_BYTES 16u
 #define MOTECH_NET_COOKIE_SECRET_BYTES 16u

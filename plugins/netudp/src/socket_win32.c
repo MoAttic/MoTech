@@ -1,10 +1,6 @@
 #include "base.h"
+#include "native_address.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <mswsock.h>
 #include <iphlpapi.h>
 #include <windows.h>
@@ -14,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/** The buffer of a socket, the version of Winsock and how the adapter list is read. */
 enum {
     SOCKET_BUFFER_BYTES = 1 << 20,
     WINSOCK_MAJOR = 2,
@@ -24,13 +21,6 @@ enum {
 };
 
 static constexpr uint64_t NS_PER_SECOND = 1000000000;
-
-/** A socket address of either family. */
-typedef union NativeAddress {
-    struct sockaddr any;
-    struct sockaddr_in v4;
-    struct sockaddr_in6 v6;
-} NativeAddress;
 
 int motech_netudp_system_start(void) {
     WSADATA data;
@@ -60,38 +50,6 @@ uint64_t motech_netudp_clock_ns([[maybe_unused]] void *self) {
     return ticks / per_second * NS_PER_SECOND + ticks % per_second * NS_PER_SECOND / per_second;
 }
 
-/** Converts an address record for the system and returns its size. */
-static int to_native(const MoTechNetAddress *address, NativeAddress *out) {
-    memset(out, 0, sizeof(*out));
-    if (address->family == MOTECH_NET_FAMILY_IPV4) {
-        out->v4.sin_family = AF_INET;
-        out->v4.sin_port = htons(address->port);
-        memcpy(&out->v4.sin_addr, address->bytes, sizeof(out->v4.sin_addr));
-        return (int)sizeof(out->v4);
-    }
-    out->v6.sin6_family = AF_INET6;
-    out->v6.sin6_port = htons(address->port);
-    out->v6.sin6_scope_id = address->scope;
-    memcpy(&out->v6.sin6_addr, address->bytes, sizeof(out->v6.sin6_addr));
-    return (int)sizeof(out->v6);
-}
-
-/** Converts an address of the system to the canonical record. */
-static MoTechNetAddress from_native(const NativeAddress *native) {
-    MoTechNetAddress address = {0};
-    if (native->any.sa_family == AF_INET) {
-        address.family = MOTECH_NET_FAMILY_IPV4;
-        address.port = ntohs(native->v4.sin_port);
-        memcpy(address.bytes, &native->v4.sin_addr, sizeof(native->v4.sin_addr));
-        return address;
-    }
-    address.family = MOTECH_NET_FAMILY_IPV6;
-    address.port = ntohs(native->v6.sin6_port);
-    address.scope = IN6_IS_ADDR_LINKLOCAL(&native->v6.sin6_addr) ? native->v6.sin6_scope_id : 0;
-    memcpy(address.bytes, &native->v6.sin6_addr, sizeof(native->v6.sin6_addr));
-    return address;
-}
-
 /** Turns on one integer option of a socket. */
 static bool set_option(SOCKET handle, int level, int name, int value) {
     return setsockopt(handle, level, name, (const char *)&value, (int)sizeof(value)) == 0;
@@ -110,15 +68,15 @@ static int prepare(SOCKET handle, uint32_t family, uint16_t port) {
     bool wide = family == MOTECH_NET_FAMILY_IPV6;
     bool ready = wide ? set_option(handle, IPPROTO_IPV6, IPV6_V6ONLY, 1)
                       : set_option(handle, SOL_SOCKET, SO_BROADCAST, 1);
-    ready = ready && set_option(handle, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1) &&
-            set_option(handle, SOL_SOCKET, SO_RCVBUF, SOCKET_BUFFER_BYTES) &&
+    ready = ready && set_option(handle, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
+    ready = ready && set_option(handle, SOL_SOCKET, SO_RCVBUF, SOCKET_BUFFER_BYTES) &&
             set_option(handle, SOL_SOCKET, SO_SNDBUF, SOCKET_BUFFER_BYTES);
     if (!ready) {
         return MOTECH_ERR_IO;
     }
     MoTechNetAddress local = {.family = (uint8_t)family, .port = port};
     NativeAddress native;
-    int size = to_native(&local, &native);
+    int size = (int)to_native(&local, &native);
     return bind(handle, &native.any, size) == 0 ? MOTECH_OK : MOTECH_ERR_IO;
 }
 
@@ -162,7 +120,7 @@ int motech_netudp_socket_send(const NetudpSocket *used, const MoTechNetAddress *
         return MOTECH_ERR_INVALID; /* the system takes the size as an int */
     }
     NativeAddress native;
-    int size = to_native(to, &native);
+    int size = (int)to_native(to, &native);
     int sent =
         sendto((SOCKET)used->handle, (const char *)data.data, (int)data.size, 0, &native.any, size);
     if (sent != SOCKET_ERROR) {
@@ -222,9 +180,10 @@ static bool link_target(const IP_ADAPTER_ADDRESSES *adapter,
         out->port = port;
         return true;
     }
-    if (address->sa_family != AF_INET6 || length < (int)sizeof(native.v6) ||
-        (adapter->Flags & IP_ADAPTER_NO_MULTICAST) != 0 || adapter->Ipv6IfIndex == 0) {
-        return false; /* no scope means that the link has no IPv6 */
+    /* no scope means that the link has no IPv6 */
+    bool linkless = (adapter->Flags & IP_ADAPTER_NO_MULTICAST) != 0 || adapter->Ipv6IfIndex == 0;
+    if (linkless || address->sa_family != AF_INET6 || length < (int)sizeof(native.v6)) {
+        return false;
     }
     memcpy(&native.v6, address, sizeof(native.v6));
     if (!IN6_IS_ADDR_LINKLOCAL(&native.v6.sin6_addr)) {

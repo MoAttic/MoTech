@@ -4,6 +4,7 @@
 
 static constexpr uint64_t LIMIT_PERIOD_NS = 60000 * NETUDP_NS_PER_MS;
 
+/** The bytes of an address that name its source: all of IPv4 and the network of IPv6. */
 enum { IPV4_BYTES = 4, IPV6_NETWORK_BYTES = 8 };
 
 MoTechNetAddress motech_netudp_limit_source(const MoTechNetAddress *address) {

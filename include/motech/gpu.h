@@ -124,7 +124,7 @@ typedef struct MoTechGpuReadback {
 } MoTechGpuReadback;
 
 /**
- * One command.
+ * One command of a list.
  * @behavior `kind` names the member of `as` that is set.
  * @invariant An unknown kind returns MOTECH_ERR_INVALID.
  */
@@ -162,7 +162,7 @@ typedef struct MoTechGpuList {
 typedef struct MoTechGpuOverlayQuad {
     float x, y, width, height;
     float u0, v0, u1, v1;
-    float color[4];
+    float color[MOTECH_GPU_COLOR_CHANNELS];
 } MoTechGpuOverlayQuad;
 
 /**
@@ -174,10 +174,10 @@ typedef struct MoTechGpuOverlayQuad {
 typedef struct MoTechGpuOverlayVertex {
     float x, y;
     float u, v;
-    float color[4];
+    float color[MOTECH_GPU_COLOR_CHANNELS];
 } MoTechGpuOverlayVertex;
 
-static_assert(sizeof(MoTechGpuOverlayVertex) == 32,
+static_assert(sizeof(MoTechGpuOverlayVertex) == sizeof(float[MOTECH_GPU_OVERLAY_VERTEX_FLOATS]),
               "an overlay vertex is 8 floats without padding");
 
 /**

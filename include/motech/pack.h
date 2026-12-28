@@ -102,13 +102,16 @@ int motech_pack_validate_path(const char *path);
  */
 size_t motech_pack_max_bytes(MoTechAssetKind kind);
 
+/* The bytes of a SHA-256 digest. */
+constexpr size_t MOTECH_DIGEST_BYTES = 32;
+
 /**
  * A SHA-256 digest.
  * @behavior Holds the 32 bytes of one SHA-256 result.
  * @invariant The same input always gives the same bytes on every machine.
  */
 typedef struct MoTechDigest {
-    uint8_t bytes[32];
+    uint8_t bytes[MOTECH_DIGEST_BYTES];
 } MoTechDigest;
 
 /**

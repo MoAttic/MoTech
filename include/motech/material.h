@@ -14,7 +14,7 @@
  */
 
 /**
- * Surface flags. A zero flag word is a lit surface that nothing sees through.
+ * The flags of a surface. A zero flag word is a lit surface that nothing sees through.
  * @behavior Selects shadow, side, light and ray tracing behavior of a surface.
  * @invariant Each flag is one distinct bit.
  */

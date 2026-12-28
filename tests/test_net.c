@@ -22,6 +22,22 @@ static void test_digest_equal(void) {
     CHECK(!motech_net_digest_equal(a, nullptr));
 }
 
+static void test_stats_write(void) {
+    const MoTechNetStats counters = {.bytes_sent = 7, .packets_refused = 3, .peer_count = 99};
+    MoTechNetStats out = {.table = MOTECH_TABLE_HEADER(MoTechNetStats)};
+    const MoTechTableHeader table = out.table;
+    CHECK_EQ(motech_net_stats_write(&counters, 2, &out), MOTECH_OK);
+    CHECK_EQ(out.bytes_sent, 7u);
+    CHECK_EQ(out.packets_refused, 3u);
+    CHECK_EQ(out.peer_count, 2u);
+    CHECK_EQ(memcmp(&out.table, &table, sizeof(table)), 0);
+    CHECK_EQ(motech_net_stats_write(nullptr, 2, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_net_stats_write(&counters, 2, nullptr), MOTECH_ERR_INVALID);
+    MoTechNetStats blank = {0};
+    CHECK(motech_net_stats_write(&counters, 2, &blank) != MOTECH_OK);
+    CHECK_EQ(blank.bytes_sent, 0u);
+}
+
 /* Parses `text`, formats it and expects `canonical`, which reads back to the same record. */
 static void check_round_trip(const char *text, const char *canonical) {
     MoTechNetAddress first;
@@ -293,6 +309,7 @@ int main(void) {
     test_size_bounds();
     test_sequence_order();
     test_digest_equal();
+    test_stats_write();
     test_address_text();
     test_address_records();
     test_address_refusals();

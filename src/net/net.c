@@ -2,7 +2,6 @@
 
 #include <string.h>
 
-constexpr size_t DIGEST_BYTES = 32;
 constexpr size_t TEXT_BYTES = 64;
 constexpr size_t IPV4_BYTES = 4;
 constexpr size_t IPV6_BYTES = 16;
@@ -54,12 +53,29 @@ bool motech_net_sequence_newer(uint16_t a, uint16_t b) {
     return diff != 0u && diff < SEQUENCE_HALF;
 }
 
-bool motech_net_digest_equal(const uint8_t a[32], const uint8_t b[32]) {
+int motech_net_stats_write(const MoTechNetStats *counters, uint32_t peer_count,
+                           MoTechNetStats *out) {
+    if (counters == nullptr || out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    int rc = motech_table_check(&out->table, MOTECH_TABLE_BYTES_THROUGH(MoTechNetStats, reserved));
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    MoTechTableHeader table = out->table;
+    *out = *counters;
+    out->table = table;
+    out->peer_count = peer_count;
+    return MOTECH_OK;
+}
+
+bool motech_net_digest_equal(const uint8_t a[MOTECH_NET_DIGEST_BYTES],
+                             const uint8_t b[MOTECH_NET_DIGEST_BYTES]) {
     if (a == nullptr || b == nullptr) {
         return false;
     }
     uint32_t diff = 0;
-    for (size_t i = 0; i < DIGEST_BYTES; i++) {
+    for (size_t i = 0; i < MOTECH_NET_DIGEST_BYTES; i++) {
         diff |= (uint32_t)a[i] ^ (uint32_t)b[i];
     }
     return diff == 0u;

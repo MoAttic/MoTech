@@ -2,7 +2,7 @@
 
 #include <monocypher.h>
 
-/* The associated data of a side: its role, the other role, the wire version, a zero byte, the ABI
+/** The associated data of a side: its role, the other role, the wire version, a zero byte, the ABI
  * version and the id that it gave to the connection. */
 enum { DATA_VERSION_AT = 2, DATA_ABI_AT = 4, DATA_ID_AT = 8, DATA_BYTES = 12 };
 

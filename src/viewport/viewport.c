@@ -128,6 +128,17 @@ static uint32_t budget_side(uint32_t long_side, uint32_t short_side, uint64_t ma
     return side > 0 ? (uint32_t)side : 1;
 }
 
+/** Cuts a long side of at most `to` until its picture fits the pixel budget. */
+static uint32_t fitted_side(uint32_t long_side, uint32_t short_side, uint32_t to,
+                            uint64_t max_pixels) {
+    if ((uint64_t)to * kept_side(short_side, long_side, to) <= max_pixels) {
+        return to;
+    }
+    uint32_t fitted = long_side == short_side ? (uint32_t)root_below(max_pixels)
+                                              : budget_side(long_side, short_side, max_pixels);
+    return fitted < to ? fitted : to;
+}
+
 int motech_viewport_clamp(MoTechViewportSize size, MoTechViewportLimit limit,
                           MoTechViewportSize *out) {
     bool empty = size.width == 0 || size.height == 0;
@@ -139,13 +150,7 @@ int motech_viewport_clamp(MoTechViewportSize size, MoTechViewportLimit limit,
     uint32_t long_side = wide ? size.width : size.height;
     uint32_t short_side = wide ? size.height : size.width;
     uint32_t to = long_side < limit.max_side ? long_side : limit.max_side;
-    uint64_t max_pixels = limit.max_pixels;
-    if ((uint64_t)to * kept_side(short_side, long_side, to) > max_pixels) {
-        uint64_t square = root_below(max_pixels);
-        uint32_t fitted = long_side == short_side ? (uint32_t)square
-                                                  : budget_side(long_side, short_side, max_pixels);
-        to = fitted < to ? fitted : to;
-    }
+    to = fitted_side(long_side, short_side, to, limit.max_pixels);
     uint32_t other = kept_side(short_side, long_side, to);
     *out = (MoTechViewportSize){to, other};
     if (!wide) {
@@ -204,17 +209,21 @@ int motech_viewport_safe_insets(float percent, MoTechNormInsets *out) {
     return MOTECH_OK;
 }
 
-int motech_viewport_inset(float width, float height, MoTechNormInsets insets,
-                          MoTechViewportRect *out) {
+/** Tells whether insets are finite, not negative and leave an area between them. */
+static bool insets_ok(MoTechNormInsets insets) {
     bool sides = isfinite(insets.left) && isfinite(insets.right);
     bool ends = isfinite(insets.top) && isfinite(insets.bottom);
-    bool finite = sides && ends;
     bool negative_side = insets.left < 0.0f || insets.right < 0.0f;
     bool negative_end = insets.top < 0.0f || insets.bottom < 0.0f;
     bool negative = negative_side || negative_end;
     bool crossed = insets.left + insets.right >= 1.0f || insets.top + insets.bottom >= 1.0f;
-    bool unset = !out || !size_ok(width, height) || !finite;
-    if (unset || negative || crossed) {
+    bool refused = negative || crossed;
+    return sides && ends && !refused;
+}
+
+int motech_viewport_inset(float width, float height, MoTechNormInsets insets,
+                          MoTechViewportRect *out) {
+    if (!out || !size_ok(width, height) || !insets_ok(insets)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechViewportRect r = {insets.left * width, insets.top * height,
@@ -289,13 +298,15 @@ static uint32_t nearest_columns(const MoTechViewportGridSpec *spec, uint32_t low
     return more ? first : first - 1;
 }
 
-int motech_viewport_grid_plan(const MoTechViewportGridSpec *spec, MoTechViewportGridLayout *out) {
-    if (!spec || !out) {
-        return MOTECH_ERR_INVALID;
-    }
+/** Tells whether a grid has cells, no more columns than cells and a shape for each of them. */
+static bool spec_ok(const MoTechViewportGridSpec *spec) {
     bool counted = spec->count != 0 && spec->columns <= spec->count;
     bool shaped = area_ok(spec->area) && positive(spec->cell_aspect) && last_row_ok(spec->last_row);
-    if (!counted || !shaped) {
+    return counted && shaped;
+}
+
+int motech_viewport_grid_plan(const MoTechViewportGridSpec *spec, MoTechViewportGridLayout *out) {
+    if (!spec || !out || !spec_ok(spec)) {
         return MOTECH_ERR_INVALID;
     }
     /* fewer columns leave a row without a pixel, and more leave a column without one */

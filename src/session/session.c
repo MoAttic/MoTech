@@ -178,16 +178,20 @@ void motech_session_joined(MoTechSession *session) {
     motech_session_emit(session, &event);
 }
 
+/** Checks that a config lists its transports and no more than a session holds. */
+static bool transports_valid(const MoTechSessionConfig *config) {
+    return config->transports != nullptr && config->transport_count >= 1 &&
+           config->transport_count <= MOTECH_SESSION_TRANSPORTS_MAX;
+}
+
 /** Checks the members that every role needs. */
 static bool common_valid(const MoTechSessionConfig *config) {
     bool role = config->role == MOTECH_NET_HOST || config->role == MOTECH_NET_CLIENT;
-    bool transports = config->transports != nullptr && config->transport_count >= 1 &&
-                      config->transport_count <= MOTECH_SESSION_TRANSPORTS_MAX;
     bool named =
         config->name != nullptr && memchr(config->name, 0, MOTECH_SESSION_NAME_BYTES) != nullptr;
     bool tier = config->rules.tier >= MOTECH_SIM_TIER_LOCKSTEP &&
                 config->rules.tier <= MOTECH_SIM_TIER_ROLLBACK;
-    bool chosen = role && transports && named;
+    bool chosen = role && named && transports_valid(config);
     bool wired = chosen && tier && config->clock != nullptr;
     bool clear = config->reserved == 0 && config->rules.reserved == 0;
     bool usable = wired && config->sim != nullptr && clear;

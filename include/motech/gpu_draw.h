@@ -12,6 +12,12 @@
 /* The corners of one triangle. */
 #define MOTECH_GPU_TRIANGLE_VERTICES 3u
 
+/* The channels of a color, those of the fog, which has no alpha, and the floats of each vertex. */
+constexpr uint32_t MOTECH_GPU_COLOR_CHANNELS = 4;
+constexpr uint32_t MOTECH_GPU_FOG_CHANNELS = 3;
+constexpr uint32_t MOTECH_GPU_VERTEX_FLOATS = 14;
+constexpr uint32_t MOTECH_GPU_OVERLAY_VERTEX_FLOATS = 8;
+
 /**
  * A rectangle in pixels from the top left corner.
  * @behavior Names a block of pixels of a target, a texture or the output.
@@ -169,7 +175,7 @@ typedef struct MoTechGpuPipeline {
     uint32_t lightmapped;
     MoTechGpuSampler lightmap;
     uint32_t fog;
-    float fog_color[3];
+    float fog_color[MOTECH_GPU_FOG_CHANNELS];
     uint32_t force_alpha; /* stores alpha 1, after the alpha test */
     MoTechGpuRect scissor;
 } MoTechGpuPipeline;
@@ -188,7 +194,8 @@ typedef struct MoTechGpuVertex {
     float u2, v2; /* of the lightmap, as fractions of its size */
 } MoTechGpuVertex;
 
-static_assert(sizeof(MoTechGpuVertex) == 56, "a GPU vertex is 14 floats without padding");
+static_assert(sizeof(MoTechGpuVertex) == sizeof(float[MOTECH_GPU_VERTEX_FLOATS]),
+              "a GPU vertex is 14 floats without padding");
 
 /**
  * Triangles with one pipeline.

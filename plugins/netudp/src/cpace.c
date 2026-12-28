@@ -9,6 +9,7 @@
  * key confirmation of its section 10.4. Monocypher supplies every primitive.
  */
 
+/** The sizes of the hash and the bytes of the field prime. */
 enum {
     HASH_BYTES = 64,
     HASH_BLOCK_BYTES = 128,
@@ -19,7 +20,7 @@ enum {
     PRIME_TOP = 0x7F
 };
 
-/* Masks and shifts. */
+/** The masks and shifts of lengths and field elements. */
 enum : uint32_t {
     LENGTH_BITS = 7,
     LENGTH_MORE = 0x80,

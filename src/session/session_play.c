@@ -56,6 +56,13 @@ static bool command_sendable(const MoTechMoveCmd *cmd) {
     return motech_move_cmd_read(image, sizeof(image), &checked) == MOTECH_OK;
 }
 
+/** True when a tick is the first of a seat or follows its newest one. */
+static bool tick_follows(const MoTechSeatHistory *history, uint64_t tick) {
+    /* the last tick has no successor, so tick 0 never follows it */
+    bool gap = history->newest == UINT64_MAX || tick != history->newest + 1;
+    return history->count == 0 || !gap;
+}
+
 int motech_session_submit(MoTechSession *session, uint32_t seat, uint64_t tick,
                           const MoTechMoveCmd *cmd, const MoTechTickTime *view) {
     bool absent = session == nullptr || cmd == nullptr || view == nullptr;
@@ -69,9 +76,7 @@ int motech_session_submit(MoTechSession *session, uint32_t seat, uint64_t tick,
         return MOTECH_ERR_NOT_FOUND;
     }
     MoTechSeatHistory *history = &session->client.seats[seat];
-    /* the last tick has no successor, so tick 0 never follows it */
-    bool gap = history->newest == UINT64_MAX || tick != history->newest + 1;
-    if (history->count > 0 && gap) {
+    if (!tick_follows(history, tick)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechSeatCommands *recent = &history->recent;
@@ -530,6 +535,14 @@ static int view_intervals(const MoTechSession *session, uint32_t *out) {
     return MOTECH_OK;
 }
 
+/** Raises the floor of the view to a time that lies after it, so the view never runs back. */
+static void raise_floor(MoTechTickTime *low, const MoTechTickTime *time) {
+    bool same_tick_later = time->tick == low->tick && time->fraction > low->fraction;
+    if (time->tick > low->tick || same_tick_later) {
+        *low = *time;
+    }
+}
+
 int motech_session_view_time(MoTechSession *session, double alpha, MoTechTickTime *out) {
     bool in_range = alpha >= 0.0 && alpha <= 1.0;
     if (session == nullptr || out == nullptr || !in_range) {
@@ -558,11 +571,7 @@ int motech_session_view_time(MoTechSession *session, double alpha, MoTechTickTim
     /* Ticks and fractions stay apart, since 1/256 ticks of a far tick do not fit in 64 bits. */
     MoTechTickTime time = {.tick = motech_session_tick_after(base, ahead / MOTECH_TICK_FRACTIONS),
                            .fraction = (uint32_t)(ahead % MOTECH_TICK_FRACTIONS)};
-    const MoTechTickTime *low = &client->view_floor;
-    bool same_tick_later = time.tick == low->tick && time.fraction > low->fraction;
-    if (time.tick > low->tick || same_tick_later) {
-        client->view_floor = time;
-    }
+    raise_floor(&client->view_floor, &time);
     *out = client->view_floor;
     return MOTECH_OK;
 }

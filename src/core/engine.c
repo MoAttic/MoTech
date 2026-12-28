@@ -448,6 +448,16 @@ static void wire_deferral(MoTechEngine *e) {
     motech_console_set_deferral(e->console, motech_tick_defer_command, e);
 }
 
+/** Creates the registries and the console and registers what the engine itself puts on them. */
+static bool build_registries(MoTechEngine *e) {
+    e->plugins = motech_plugin_registry_create();
+    e->cvars = motech_cvar_registry_create();
+    e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
+    bool failed = !e->plugins || !e->cvars || !e->console;
+    failed = failed || !register_tick_rate(e) || !register_rng_seed(e);
+    return !failed && motech_tick_register_commands(e);
+}
+
 MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
     if (!config_acceptable(config)) {
         return nullptr;
@@ -464,12 +474,7 @@ MoTechEngine *motech_engine_create(const MoTechEngineConfig *config) {
         free(e);
         return nullptr;
     }
-    e->plugins = motech_plugin_registry_create();
-    e->cvars = motech_cvar_registry_create();
-    e->console = e->cvars ? motech_console_create(e->cvars) : nullptr;
-    bool failed = !e->plugins || !e->cvars || !e->console;
-    failed = failed || !register_tick_rate(e) || !register_rng_seed(e);
-    if (failed || !motech_tick_register_commands(e)) {
+    if (!build_registries(e)) {
         motech_engine_destroy(e);
         return nullptr;
     }
@@ -546,14 +551,18 @@ static bool tick_services_complete(const MoTechHost *h) {
     return timed && h->tick && h->emit;
 }
 
+/** True when the services that read the mounted pack are wired. */
+static bool pack_services_complete(const MoTechHost *h) {
+    return h->pack_exists && h->pack_read && h->pack_free;
+}
+
 /** Every host service a plugin may call must be wired. */
 static bool host_complete(const MoTechHost *h) {
     bool ok = h->table.abi_version == MOTECH_ABI_VERSION && h->table.struct_size == sizeof(*h);
     ok = ok && h->engine && h->log;
     ok = ok && h->cvar_register && h->cvar_set;
     ok = ok && h->cmd_register && h->cmd_exec;
-    ok = ok && h->clock && h->pack_exists;
-    ok = ok && h->pack_read && h->pack_free;
+    ok = ok && h->clock && pack_services_complete(h);
     return ok && h->query_plugin && tick_services_complete(h);
 }
 

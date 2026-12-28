@@ -13,6 +13,20 @@ static bool gd_is_gap(char ch) {
     return gd_is_space(ch) || ch == '\\';
 }
 
+bool gd_next_identifier(GdSpan code, size_t *pos, GdSpan *word) {
+    size_t begin = *pos;
+    while (begin < code.len && !gd_is_word(code.ptr[begin])) {
+        begin++;
+    }
+    size_t end = begin;
+    while (end < code.len && gd_is_word(code.ptr[end])) {
+        end++;
+    }
+    *pos = end;
+    *word = (GdSpan){.ptr = code.ptr + begin, .len = end - begin};
+    return end > begin;
+}
+
 size_t gd_code_skip_blank(GdSpan code, size_t at) {
     while (at < code.len && gd_is_gap(code.ptr[at])) {
         at++;

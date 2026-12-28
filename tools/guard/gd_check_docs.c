@@ -213,6 +213,16 @@ typedef struct GdPageUnit {
     const GdDocSet *set;
 } GdPageUnit;
 
+/** Reports a link to a picture that the docs folder does not hold. */
+static void gd_check_asset(const GdPageUnit *unit, const char *text, GdSite site,
+                           const char *resolved, GdVec *out) {
+    char asset[GD_PATH_CAP];
+    gd_join(gd_cfg_one(unit->ctx->cfg, GD_KEY_DOCS_DIR), resolved, asset, sizeof asset);
+    if (gd_tree_find(unit->ctx->tree, asset) == nullptr) {
+        gd_report(out, site, "Missing asset link \"%s\"", text);
+    }
+}
+
 /** Checks one link target found in a page. */
 static void gd_check_link_target(const GdPageUnit *unit, GdSpan target, int number, GdVec *out) {
     const GdCtx *ctx = unit->ctx;
@@ -242,11 +252,7 @@ static void gd_check_link_target(const GdPageUnit *unit, GdSpan target, int numb
     gd_join(here, text, joined, sizeof joined);
     gd_normpath(joined, resolved, sizeof resolved);
     if (gd_ends_with(text, ".svg") || gd_ends_with(text, ".png")) {
-        char asset[GD_PATH_CAP];
-        gd_join(docs, resolved, asset, sizeof asset);
-        if (gd_tree_find(ctx->tree, asset) == nullptr) {
-            gd_report(out, site, "Missing asset link \"%s\"", text);
-        }
+        gd_check_asset(unit, text, site, resolved, out);
         return;
     }
     char with_ext[GD_PATH_CAP];

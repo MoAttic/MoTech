@@ -155,21 +155,6 @@ static void gd_push_span(GdVec *spans, GdSpan word) {
     *slot = word;
 }
 
-/** Reads the next identifier at or after the position and moves past it. */
-static bool gd_next_word(GdSpan code, size_t *at, GdSpan *word) {
-    size_t from = *at;
-    while (from < code.len && !gd_is_word(code.ptr[from])) {
-        from++;
-    }
-    size_t end = from;
-    while (end < code.len && gd_is_word(code.ptr[end])) {
-        end++;
-    }
-    *at = end;
-    *word = (GdSpan){.ptr = code.ptr + from, .len = end - from};
-    return end > from;
-}
-
 /** Takes std::filesystem, with or without a leading scope, when it is next. */
 static bool gd_take_fs(GdSpan code, size_t *at) {
     size_t from = *at;
@@ -186,7 +171,7 @@ static bool gd_take_fs(GdSpan code, size_t *at) {
 static void gd_add_aliases(GdSpan code, GdVec *aliases) {
     size_t at = 0;
     GdSpan word;
-    while (gd_next_word(code, &at, &word)) {
+    while (gd_next_identifier(code, &at, &word)) {
         if (!gd_span_is(word, "namespace")) {
             continue;
         }
@@ -203,7 +188,7 @@ static void gd_add_aliases(GdSpan code, GdVec *aliases) {
 static bool gd_opens_fs(const GdIoFile *io) {
     size_t at = 0;
     GdSpan word;
-    while (gd_next_word(io->code, &at, &word)) {
+    while (gd_next_identifier(io->code, &at, &word)) {
         size_t from = at;
         if (!gd_span_is(word, "using") ||
             !gd_span_is(gd_code_take_word(io->code, &from), "namespace")) {
@@ -275,7 +260,7 @@ static bool gd_is_watched(GdSpan word) {
 static void gd_add_helpers(GdIoFile *io) {
     size_t at = 0;
     GdSpan word;
-    while (gd_next_word(io->code, &at, &word)) {
+    while (gd_next_identifier(io->code, &at, &word)) {
         size_t start = (size_t)(word.ptr - io->code.ptr);
         if (gd_is_watched(word) && gd_defines(io->code, start, at)) {
             gd_push_span(&io->helpers, word);
@@ -354,7 +339,7 @@ static void gd_io_uses(const GdFile *file, const GdIoFile *io, GdVec *out) {
     size_t counted = 0;
     int line = 1;
     GdSpan word;
-    while (gd_next_word(io->code, &at, &word)) {
+    while (gd_next_identifier(io->code, &at, &word)) {
         size_t start = (size_t)(word.ptr - io->code.ptr);
         for (; counted < start; counted++) {
             line += io->code.ptr[counted] == '\n' ? 1 : 0;

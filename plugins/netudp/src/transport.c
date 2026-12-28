@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/** The sizes and address bytes that the transport reads. */
 enum {
     END_BYTES = 4,
     IPV4_BYTES = 4,
@@ -50,8 +51,8 @@ static int config_check(const MoTechNetConfig *config) {
     bool role_ok = host ? config->port != 0 : config->role == MOTECH_NET_CLIENT;
     bool options_ok = (config->options & families) != 0u && (config->options & ~known) == 0u;
     bool peers_ok = config->max_peers >= 1 && config->max_peers <= NETUDP_PEERS_MAX;
-    bool valid = role_ok && options_ok && peers_ok && secret_valid(config);
-    return valid ? MOTECH_OK : MOTECH_ERR_INVALID;
+    bool shaped = role_ok && options_ok && peers_ok;
+    return shaped && secret_valid(config) ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
 /** Closes the sockets, wipes every secret and frees every peer. A disconnected peer that has not
@@ -169,8 +170,9 @@ static uint32_t count_live(const MoTechNetUdp *net) {
 /** Starts a join of the host at an address. */
 static int udp_connect(void *self, const MoTechNetAddress *address, MoTechNetPeerId *out) {
     MoTechNetUdp *net = self;
-    if (!net->open || net->host || address == nullptr || out == nullptr ||
-        !target_valid(net, address)) {
+    bool idle = !net->open || net->host;
+    bool absent = address == nullptr || out == nullptr;
+    if (idle || absent || !target_valid(net, address)) {
         return MOTECH_ERR_INVALID;
     }
     if (count_live(net) >= net->max_peers || net->event_count >= JOIN_EVENTS_MAX) {
@@ -239,7 +241,8 @@ static int udp_send(void *self, MoTechNetPeerId id, uint32_t channel, const void
     }
     bool reliable = channel == MOTECH_NET_RELIABLE;
     size_t limit = reliable ? MOTECH_NET_MAX_MESSAGE_BYTES : MOTECH_NET_MAX_PAYLOAD_BYTES;
-    if (channel > MOTECH_NET_RELIABLE || size > limit || (size > 0 && data == nullptr)) {
+    bool missing_data = size > 0 && data == nullptr;
+    if (channel > MOTECH_NET_RELIABLE || size > limit || missing_data) {
         return MOTECH_ERR_INVALID;
     }
     uint64_t now = motech_netudp_clock_ns(nullptr);
@@ -279,8 +282,9 @@ static int send_lan(MoTechNetUdp *net, uint16_t port, NetudpSpan data) {
 static int udp_send_unconnected(void *self, const MoTechNetAddress *to, const void *data,
                                 size_t size) {
     MoTechNetUdp *net = self;
-    if (!net->open || to == nullptr || size > MOTECH_NET_MAX_PAYLOAD_BYTES ||
-        (size > 0 && data == nullptr)) {
+    bool missing_data = size > 0 && data == nullptr;
+    bool unusable = !net->open || to == nullptr;
+    if (unusable || size > MOTECH_NET_MAX_PAYLOAD_BYTES || missing_data) {
         return MOTECH_ERR_INVALID;
     }
     bool lan = to->family == MOTECH_NET_FAMILY_LAN;
@@ -374,6 +378,16 @@ static void service(MoTechNetUdp *net, uint64_t now_ns, bool drained) {
     }
 }
 
+/** Takes the oldest queued event or the next whole message of a peer, when one waits. */
+static bool take_waiting(MoTechNetUdp *net, MoTechNetEvent *out) {
+    while (net->event_count > 0 || net->ready != nullptr) {
+        if (pop_event(net, out) == 1 || motech_netudp_inbox_pop(net, out) == 1) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Writes the next event. */
 static int udp_poll(void *self, MoTechNetEvent *out) {
     MoTechNetUdp *net = self;
@@ -388,10 +402,8 @@ static int udp_poll(void *self, MoTechNetEvent *out) {
         service(net, now, false); /* also for a caller that never polls until nothing waits */
     }
     for (;;) {
-        while (net->event_count > 0 || net->ready != nullptr) {
-            if (pop_event(net, out) == 1 || motech_netudp_inbox_pop(net, out) == 1) {
-                return 1;
-            }
+        if (take_waiting(net, out)) {
+            return 1;
         }
         NetudpDatagram datagram;
         if (net->drained >= NETUDP_DATAGRAMS_PER_DRAIN || !receive_datagram(net, &datagram)) {
@@ -410,18 +422,10 @@ static int udp_poll(void *self, MoTechNetEvent *out) {
 /** Reports the counters of the transport. */
 static int udp_stats(void *self, MoTechNetStats *out) {
     const MoTechNetUdp *net = self;
-    if (out == nullptr || !net->open) {
+    if (!net->open) {
         return MOTECH_ERR_INVALID;
     }
-    int rc = motech_table_check(&out->table, MOTECH_TABLE_BYTES_THROUGH(MoTechNetStats, reserved));
-    if (rc != MOTECH_OK) {
-        return rc;
-    }
-    MoTechTableHeader table = out->table;
-    *out = net->counters;
-    out->table = table;
-    out->peer_count = motech_netudp_peers_up(net);
-    return MOTECH_OK;
+    return motech_net_stats_write(&net->counters, motech_netudp_peers_up(net), out);
 }
 
 /** Reports the link quality of one peer. The loss is the share of sent packets that vanished. */

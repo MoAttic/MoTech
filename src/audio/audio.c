@@ -121,6 +121,14 @@ static bool gameplay_class(uint32_t audio_class) {
     return audio_class == MOTECH_AUDIO_SFX || audio_class == MOTECH_AUDIO_VOICE;
 }
 
+/** Holds a pan between full left and full right. */
+static float held_pan(float pan) {
+    if (pan < -1.0f) {
+        return -1.0f;
+    }
+    return pan > 1.0f ? 1.0f : pan;
+}
+
 /** Starts a sound on a free voice and returns its id. */
 static int sm_play_pcm(void *self, const MoTechPlayDesc *d) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
@@ -135,12 +143,7 @@ static int sm_play_pcm(void *self, const MoTechPlayDesc *d) {
     if (!v) {
         return MOTECH_ERR_FULL;
     }
-    float pan = d->pan;
-    if (pan < -1.0f) {
-        pan = -1.0f;
-    } else if (pan > 1.0f) {
-        pan = 1.0f;
-    }
+    float pan = held_pan(d->pan);
     v->pcm = d->pcm;
     v->audio_class = d->audio_class;
     v->gain = to_q12(d->gain);

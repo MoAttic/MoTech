@@ -24,6 +24,9 @@
 
 typedef void (*MoTechConformanceLogFn)(void *user, const char *line);
 
+/* The bytes that the text of the first failure takes at most, its end included. */
+constexpr size_t MOTECH_CONFORMANCE_FAILURE_BYTES = 192;
+
 /**
  * Reusable E2E conformance and clean code checks. A GameMod links
  * motech_conformance into its own CTest suite, boots its engine and calls
@@ -36,7 +39,7 @@ typedef struct MoTechConformance {
     uint32_t passed;
     uint32_t failed;
     uint32_t skipped;
-    char first_failure[192];
+    char first_failure[MOTECH_CONFORMANCE_FAILURE_BYTES];
     MoTechConformanceLogFn log; /* may be nullptr */
     void *log_user;
 } MoTechConformance;

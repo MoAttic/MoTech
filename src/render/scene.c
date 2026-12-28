@@ -139,6 +139,16 @@ static bool vertex_valid(const MoTechSceneVertex *v) {
     return shaped && mapped && tinted;
 }
 
+/** True when every index of a mesh names a vertex, also for a mesh without indices. */
+static bool indices_valid(const MoTechSceneMesh *mesh, uint32_t count) {
+    for (uint32_t i = 0; mesh->indices && i < count; i++) {
+        if (mesh->indices[i] >= mesh->vertex_count) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /** True when the material, the indices and every vertex of a mesh can be drawn. */
 static bool mesh_valid(const MoTechSceneMesh *mesh) {
     bool lost = mesh && mesh->vertex_count > 0 && !mesh->vertices;
@@ -146,15 +156,8 @@ static bool mesh_valid(const MoTechSceneMesh *mesh) {
         return false;
     }
     uint32_t count = mesh->indices ? mesh->index_count : mesh->vertex_count;
-    if (count % CORNERS != 0) {
+    if (count % CORNERS != 0 || !indices_valid(mesh, count)) {
         return false;
-    }
-    if (mesh->indices) {
-        for (uint32_t i = 0; i < count; i++) {
-            if (mesh->indices[i] >= mesh->vertex_count) {
-                return false;
-            }
-        }
     }
     for (uint32_t i = 0; i < mesh->vertex_count; i++) {
         if (!vertex_valid(&mesh->vertices[i])) {
@@ -619,9 +622,7 @@ static MoTechVec3 light_point(const MoTechSoftScene *s, size_t tri_count, const 
     if (level && !sun) {
         weigh_sample(level, light, &sample);
     }
-    if ((s->lighting & MOTECH_LIGHTING_SHADOWS) != 0 &&
-        (mat->flags & MOTECH_SURFACE_RECEIVE_SHADOW) != 0 &&
-        (light->flags & MOTECH_LIGHT_NO_SHADOW) == 0) {
+    if (takes_shadow(s->lighting, mat, light)) {
         MoTechVec3 origin =
             motech_vec3_add(at->position, motech_vec3_scale(at->normal, SHADOW_BIAS));
         float visible = source_visibility(s, tri_count, light, origin, &sample);

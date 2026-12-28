@@ -127,28 +127,18 @@ static const char *gd_discarded_call(GdSpan code, size_t at) {
     return nullptr;
 }
 
-void gd_judge_void_discard(const GdCleanFile *file, GdVec *out) {
-    const GdParsed *parsed = file->parsed;
-    char *text = gd_strip_code(parsed->raw, parsed->len);
-    GdSpan code = {.ptr = text, .len = parsed->len};
-    size_t from = 0;
-    while (from < code.len) {
-        GdSpan rest = {.ptr = code.ptr + from, .len = code.len - from};
-        size_t found = gd_find_word(rest, GD_VOID);
-        if (found == rest.len) {
-            break;
-        }
-        size_t word = from + found;
-        from = word + 1;
-        size_t operand = gd_cast_operand(code, word);
-        const char *call = operand != 0 ? gd_discarded_call(code, operand) : nullptr;
-        if (call != nullptr) {
-            GdSite site = {.rule = RULE_DISCARD,
-                           .path = parsed->path,
-                           .line = gd_lines_of(&parsed->lines, word)};
-            gd_report(out, site,
-                      "%s reports an error or a cut, check it instead of casting it away", call);
-        }
+/** Judges what one void casts away, when it is a cast. */
+static void gd_void_at(const GdParsed *parsed, GdSpan code, size_t word, GdVec *out) {
+    size_t operand = gd_cast_operand(code, word);
+    const char *call = operand != 0 ? gd_discarded_call(code, operand) : nullptr;
+    if (call != nullptr) {
+        GdSite site = {
+            .rule = RULE_DISCARD, .path = parsed->path, .line = gd_lines_of(&parsed->lines, word)};
+        gd_report(out, site, "%s reports an error or a cut, check it instead of casting it away",
+                  call);
     }
-    free(text);
+}
+
+void gd_judge_void_discard(const GdCleanFile *file, GdVec *out) {
+    gd_judge_each_word(file->parsed, GD_VOID, gd_void_at, out);
 }

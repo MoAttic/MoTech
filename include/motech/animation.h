@@ -22,7 +22,6 @@ typedef uint32_t MoTechClipId;     /* 0 is invalid */
 
 #define MOTECH_SKELETON_MAX_JOINTS 256
 #define MOTECH_BLEND_MAX_LAYERS 16
-#define MOTECH_MATRIX_FLOATS 16
 
 /**
  * The place of a joint in the space of its parent.

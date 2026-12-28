@@ -207,15 +207,19 @@ static bool samplers_valid(const MoTechGpuPipeline *p) {
     return sampled && lit;
 }
 
+/** True when every channel of the fog color is finite. */
+static bool fog_finite(const MoTechGpuPipeline *p) {
+    return isfinite(p->fog_color[0]) && isfinite(p->fog_color[1]) && isfinite(p->fog_color[2]);
+}
+
 /** True when every field of a pipeline that a draw reads is in range. */
 static bool pipeline_valid(const MoTechGpuPipeline *p) {
     bool compares = p->alpha_compare <= MOTECH_GPU_COMPARE_NOT_EQUAL &&
                     p->depth_compare <= MOTECH_GPU_COMPARE_NOT_EQUAL;
     bool modes = p->space <= MOTECH_GPU_SPACE_CLIP && compares && p->color_mask <= ALL_CHANNELS;
-    bool fog = isfinite(p->fog_color[0]) && isfinite(p->fog_color[1]) && isfinite(p->fog_color[2]);
     bool scaled = p->one > 0.0f && p->one <= 1.0f && isfinite(p->alpha_reference);
     bool scissor = p->scissor.width >= 0 && p->scissor.height >= 0;
-    bool fields = modes && scaled && fog;
+    bool fields = modes && scaled && fog_finite(p);
     bool bounded = fields && scissor;
     return bounded && blend_valid(&p->blend) && samplers_valid(p);
 }

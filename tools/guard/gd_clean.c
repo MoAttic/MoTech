@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gd_code.h"
 #include "gd_paths.h"
 #include "gd_text.h"
 
@@ -14,6 +15,17 @@ static const char *const RULE_BASELINE = "clean.baseline-invalid";
 
 /** Number of words in one baseline line: rule, path and count. */
 enum { GD_BASELINE_WORDS = 3 };
+
+void gd_judge_each_word(const GdParsed *parsed, const char *word, GdWordFn judge, GdVec *out) {
+    char *text = gd_strip_code(parsed->raw, parsed->len);
+    GdSpan code = {.ptr = text, .len = parsed->len};
+    size_t from = 0;
+    size_t at = 0;
+    while (gd_next_whole_word(code, &from, word, &at)) {
+        judge(parsed, code, at, out);
+    }
+    free(text);
+}
 
 GdVec gd_registry_make(void) {
     return gd_vec_make(sizeof(GdRule));

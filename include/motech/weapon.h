@@ -60,7 +60,7 @@ typedef struct MoTechAmmoPool {
 } MoTechAmmoPool;
 
 /**
- * One weapon.
+ * One weapon of a title.
  * @behavior Holds the numbers of its archetype. Lengths are in units of the title.
  * @invariant ammo_cost is 0 with MOTECH_AMMO_NONE and at least 1 with a pool. Every number is
  * finite and not negative. A melee swing needs range and radius. A boomerang needs range, radius

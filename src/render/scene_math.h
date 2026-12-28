@@ -41,6 +41,14 @@ static inline bool nonneg3(MoTechVec3 v) {
     return finite3(v) && signs;
 }
 
+/** True when a surface takes the shadow of a light under the lighting flags of the scene. */
+static inline bool takes_shadow(uint32_t lighting, const MoTechMaterial *mat,
+                                const MoTechLight *light) {
+    bool receives = (mat->flags & MOTECH_SURFACE_RECEIVE_SHADOW) != 0;
+    bool casts = (light->flags & MOTECH_LIGHT_NO_SHADOW) == 0;
+    return (lighting & MOTECH_LIGHTING_SHADOWS) != 0 && receives && casts;
+}
+
 /** Holds radiance in the float range, so that no blend subtracts infinity. A lost one gives 0. */
 static inline float held_radiance(float v) {
     return v > 0.0f ? fminf(v, FLT_MAX) : 0.0f;

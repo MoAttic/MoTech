@@ -62,14 +62,20 @@ static float distance(MoTechVec3 a, MoTechVec3 b) {
     return motech_vec3_length(motech_vec3_sub(a, b));
 }
 
+/** Twice the area, seen from above, that an edge spans with the way from a corner to a point. */
+static float edge_area(MoTechVec3 from, MoTechVec3 to, MoTechVec3 way) {
+    return (from.z - to.z) * way.x + (to.x - from.x) * way.z;
+}
+
 /** Writes the height of a triangle under a point and tells whether the point is over it. */
 static bool over_triangle(const MoTechVec3 *t, MoTechVec3 p, float *height) {
-    float det = (t[1].z - t[2].z) * (t[0].x - t[2].x) + (t[2].x - t[1].x) * (t[0].z - t[2].z);
+    float det = edge_area(t[1], t[2], motech_vec3_sub(t[0], t[2]));
     if (fabsf(det) <= FLAT) {
         return false;
     }
-    float u = ((t[1].z - t[2].z) * (p.x - t[2].x) + (t[2].x - t[1].x) * (p.z - t[2].z)) / det;
-    float v = ((t[2].z - t[0].z) * (p.x - t[2].x) + (t[0].x - t[2].x) * (p.z - t[2].z)) / det;
+    MoTechVec3 way = motech_vec3_sub(p, t[2]);
+    float u = edge_area(t[1], t[2], way) / det;
+    float v = edge_area(t[2], t[0], way) / det;
     float w = 1.0F - u - v;
     *height = u * t[0].y + v * t[1].y + w * t[2].y;
     return u >= INSIDE && v >= INSIDE && w >= INSIDE;
@@ -108,6 +114,11 @@ static bool sound_snap(const MoTechNavSnap *query) {
     return (query->areas & (unsigned)MOTECH_NAV_ANY_AREA) != 0 && reachable;
 }
 
+/** Tells whether a place that lies so far to the side and below is within the reach of a snap. */
+static bool in_reach(const MoTechNavReach *reach, float side, float drop) {
+    return side <= roundf(reach->side * MILLI) && drop <= reach->down && -drop <= reach->up;
+}
+
 int motech_nav_snap(const MoTechNavMesh *mesh, const MoTechNavSnap *query, MoTechNavPoint *out) {
     bool unset = !mesh || !query || !out;
     if (unset || !sound_snap(query)) {
@@ -124,11 +135,9 @@ int motech_nav_snap(const MoTechNavMesh *mesh, const MoTechNavSnap *query, MoTec
         MoTechVec3 at = nearest(poly, query->point);
         float side = roundf(sqrtf(flat_squared(query->point, at)) * MILLI);
         float drop = query->point.y - at.y;
-        bool in_reach = side <= roundf(query->reach.side * MILLI) && drop <= query->reach.down &&
-                        -drop <= query->reach.up;
         bool lower = side <= best_side && fabsf(drop) < best_drop;
         bool nearer = side < best_side || lower;
-        if (in_reach && nearer) {
+        if (nearer && in_reach(&query->reach, side, drop)) {
             best_side = side;
             best_drop = fabsf(drop);
             *out = (MoTechNavPoint){i, at};

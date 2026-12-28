@@ -3,6 +3,7 @@
 #include <monocypher.h>
 #include <string.h>
 
+/** The nonce of the cipher and the bits of one word of the replay window. */
 enum { IETF_NONCE_BYTES = 12, NONCE_COUNTER_AT = 4, WORD_BITS = 64 };
 
 /** Prepares the RFC 8439 cipher for the counter in the header of a packet. */

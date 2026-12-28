@@ -71,16 +71,21 @@ static GdParen gd_paren_kind(GdSpan code, size_t open) {
     return word.len > 0 && !attribute ? GD_PAREN_FUNCTION : GD_PAREN_SKIP;
 }
 
+/** True when the brackets of an attribute open at the position. */
+static bool gd_opens_attribute(GdSpan code, size_t at) {
+    return at + 1 < code.len && code.ptr[at] == '[' && code.ptr[at + 1] == '[';
+}
+
 /** True when the declaration that starts at the position is a function prototype. */
 static bool gd_is_prototype(GdSpan code, size_t at) {
     int depth = 0;
     GdParen kind = GD_PAREN_SKIP;
     while (at < code.len) {
-        char ch = code.ptr[at];
-        if (ch == '[' && at + 1 < code.len && code.ptr[at + 1] == '[') {
+        if (gd_opens_attribute(code, at)) {
             at = gd_skip_attribute(code, at);
             continue;
         }
+        char ch = code.ptr[at];
         bool ends = ch == ';' || ch == '{' || ch == '=';
         if (depth == 0 && ends) {
             return ch == ';' && kind == GD_PAREN_FUNCTION;
@@ -122,23 +127,9 @@ static void gd_extern_at(const GdParsed *parsed, GdSpan code, size_t word, GdVec
 }
 
 void gd_judge_local_extern(const GdCleanFile *file, GdVec *out) {
-    const GdParsed *parsed = file->parsed;
-    if (!gd_is_unit(parsed->path)) {
-        return;
+    if (gd_is_unit(file->parsed->path)) {
+        gd_judge_each_word(file->parsed, "extern", gd_extern_at, out);
     }
-    char *text = gd_strip_code(parsed->raw, parsed->len);
-    GdSpan code = {.ptr = text, .len = parsed->len};
-    size_t from = 0;
-    while (from < code.len) {
-        GdSpan rest = {.ptr = code.ptr + from, .len = code.len - from};
-        size_t found = gd_find_word(rest, "extern");
-        if (found == rest.len) {
-            break;
-        }
-        gd_extern_at(parsed, code, from + found, out);
-        from += found + 1;
-    }
-    free(text);
 }
 
 /** True when the word makes a neighbouring long part of long long or long double. */
@@ -161,27 +152,18 @@ static bool gd_is_wide_long(GdSpan code, size_t word) {
     return gd_widens(next) || gd_widens(last);
 }
 
-void gd_judge_bare_long(const GdCleanFile *file, GdVec *out) {
-    const GdParsed *parsed = file->parsed;
-    char *text = gd_strip_code(parsed->raw, parsed->len);
-    GdSpan code = {.ptr = text, .len = parsed->len};
-    size_t from = 0;
-    while (from < code.len) {
-        GdSpan rest = {.ptr = code.ptr + from, .len = code.len - from};
-        size_t found = gd_find_word(rest, GD_LONG);
-        if (found == rest.len) {
-            break;
-        }
-        size_t word = from + found;
-        if (!gd_is_wide_long(code, word)) {
-            gd_smell_report(parsed, RULE_LONG, word,
-                            "long differs between LP64 and LLP64, use int32_t, int64_t, uint32_t, "
-                            "uint64_t, intptr_t, uintptr_t, size_t or ptrdiff_t",
-                            out);
-        }
-        from = word + 1;
+/** Judges one long, which may be a part of long long or long double. */
+static void gd_long_at(const GdParsed *parsed, GdSpan code, size_t word, GdVec *out) {
+    if (!gd_is_wide_long(code, word)) {
+        gd_smell_report(parsed, RULE_LONG, word,
+                        "long differs between LP64 and LLP64, use int32_t, int64_t, uint32_t, "
+                        "uint64_t, intptr_t, uintptr_t, size_t or ptrdiff_t",
+                        out);
     }
-    free(text);
+}
+
+void gd_judge_bare_long(const GdCleanFile *file, GdVec *out) {
+    gd_judge_each_word(file->parsed, GD_LONG, gd_long_at, out);
 }
 
 /** Moves past a pointer type, type words then stars, when one is next. */

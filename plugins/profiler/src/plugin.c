@@ -41,7 +41,7 @@ typedef struct Slot {
     uint64_t frame_cpu_ns; /* the CPU clock of the thread when its frame began */
 } Slot;
 
-/** The plugin. The configuration is all that a caller could see. */
+/** The plugin of one run. The configuration is all that a caller could see. */
 struct MoTechProfiler {
     MoTechProfilerConfig config;
 };
@@ -207,7 +207,8 @@ bool mp_enter(void) {
         return false;
     }
     uint32_t epoch = atomic_load(&g_epoch);
-    if ((!t_slot || t_epoch != epoch) && !claim_slot(epoch)) {
+    bool stale = !t_slot || t_epoch != epoch;
+    if (stale && !claim_slot(epoch)) {
         return false;
     }
     t_inside = true;
@@ -317,6 +318,7 @@ static bool site_named(const MoTechProfileSite *site) {
     return site && site->name && site->file;
 }
 
+/** Opens a zone on the stack of the calling thread. */
 static void on_zone_begin([[maybe_unused]] void *self, const MoTechProfileSite *site) {
     if (!site_named(site) || !mp_enter()) {
         return;
@@ -365,6 +367,7 @@ static void close_zone(Stack *stack, uint32_t zone, uint64_t now) {
     push_span(&span);
 }
 
+/** Closes the zone of a site and books its time. */
 static void on_zone_end([[maybe_unused]] void *self, const MoTechProfileSite *site) {
     if (!site_named(site) || !mp_enter()) {
         return;
@@ -417,6 +420,7 @@ static void close_function(Stack *stack, uint32_t at, uint64_t now, uint32_t thr
     }
 }
 
+/** Closes a function and everything that is still open inside it. */
 void mp_function_end(int32_t function) {
     if (!mp_enter()) {
         return;
@@ -438,21 +442,27 @@ void mp_function_end(int32_t function) {
     mp_leave();
 }
 
+/** Drops the zone on top of a stack and hands the time of its functions to what is around it. */
+static void drop_zone(Stack *stack) {
+    const uint64_t inner_functions_ns = stack->open[stack->depth - 1].inner_functions_ns;
+    pop_to(stack, stack->depth - 1);
+    if (stack->depth > 0) {
+        stack->open[stack->depth - 1].inner_functions_ns += inner_functions_ns;
+    }
+}
+
 /** Books the functions that still run at the end, such as the loop of a thread. */
 static void close_running(void) {
     uint64_t now = mp_now_ns();
     for (uint32_t i = 0; i < g_threads + MP_STACKS; i++) {
         Stack *stack = &g_stacks[i];
+        const uint64_t end = stack->away ? stack->left_wall_ns : now;
+        const uint32_t thread = i < g_threads ? i : 0;
         while (stack->depth > 0) {
-            const Open top = stack->open[stack->depth - 1];
-            if (top.function != A_ZONE) {
-                close_function(stack, stack->depth - 1, stack->away ? stack->left_wall_ns : now,
-                               i < g_threads ? i : 0);
-                continue;
-            }
-            pop_to(stack, stack->depth - 1);
-            if (stack->depth > 0) {
-                stack->open[stack->depth - 1].inner_functions_ns += top.inner_functions_ns;
+            if (stack->open[stack->depth - 1].function == A_ZONE) {
+                drop_zone(stack);
+            } else {
+                close_function(stack, stack->depth - 1, end, thread);
             }
         }
     }
@@ -472,6 +482,7 @@ static Stack *stack_of(const void *key) {
     return nullptr;
 }
 
+/** Switches the calling thread to the stack of a key, or back to its own for null. */
 static void on_stack([[maybe_unused]] void *self, const void *key) {
     if (!mp_enter()) {
         return;
@@ -497,6 +508,7 @@ static void on_stack([[maybe_unused]] void *self, const void *key) {
 
 /* Sums. */
 
+/** Adds to one of the counters. */
 static void on_count([[maybe_unused]] void *self, uint32_t counter, uint64_t amount) {
     if (counter < MOTECH_PROFILE_COUNTER_COUNT && mp_enter()) {
         add(&g_counters[counter], amount);
@@ -504,6 +516,7 @@ static void on_count([[maybe_unused]] void *self, uint32_t counter, uint64_t amo
     }
 }
 
+/** Books how full an arena is. */
 static void on_arena([[maybe_unused]] void *self, const MoTechProfileSite *site, uint64_t used,
                      uint64_t capacity) {
     if (!site_named(site) || !mp_enter()) {
@@ -519,6 +532,7 @@ static void on_arena([[maybe_unused]] void *self, const MoTechProfileSite *site,
     mp_leave();
 }
 
+/** Adds to the time that the GPU worked. */
 static void on_gpu_time([[maybe_unused]] void *self, uint64_t ns) {
     if (mp_enter()) {
         add(&g_gpu_ns, ns);
@@ -548,6 +562,7 @@ void mp_book_allocation(size_t bytes) {
     }
 }
 
+/** Closes a frame and hands it to the writer. */
 static void on_frame_end([[maybe_unused]] void *self) {
     if (!mp_enter()) {
         return;
@@ -599,6 +614,20 @@ static bool has_text(const char *text) {
     return text && text[0] != 0;
 }
 
+/** True when every text of the configuration that a run needs is there. */
+static bool texts_given(const MoTechProfilerConfig *c) {
+    bool mapped = !c->function_map || has_text(c->function_map);
+    bool named = has_text(c->product) && has_text(c->commit) && has_text(c->out_dir);
+    return named && mapped;
+}
+
+/** True when the budget and the sizes of the configuration are in range. */
+static bool sizes_ok(const MoTechProfilerConfig *c) {
+    bool threads = c->threads > 0 && c->threads <= MOTECH_PROFILER_THREADS_MAX;
+    bool rows = c->spans > 0 && c->allocations > 0;
+    return threads && rows && c->budget_ns > 0;
+}
+
 /** Checks every field of the configuration. */
 static int check_config(const MoTechProfilerConfig *c) {
     if (!c) {
@@ -609,13 +638,9 @@ static int check_config(const MoTechProfilerConfig *c) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool texts = has_text(c->product) && has_text(c->commit) && has_text(c->out_dir) &&
-                 (!c->function_map || has_text(c->function_map));
-    bool bounds = c->budget_ns > 0 && c->threads > 0 && c->threads <= MOTECH_PROFILER_THREADS_MAX &&
-                  c->spans > 0 && c->allocations > 0;
     bool verbosity =
         c->verbosity >= MOTECH_PROFILER_BASIC && c->verbosity <= MOTECH_PROFILER_DETAILED;
-    return texts && bounds && verbosity ? MOTECH_OK : MOTECH_ERR_INVALID;
+    return verbosity && texts_given(c) && sizes_ok(c) ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
 /** Frees the stacks and the rings. */

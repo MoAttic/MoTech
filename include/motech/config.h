@@ -126,12 +126,16 @@ size_t motech_config_bind_count(const MoTechConfig *config);
  * @invariant Upper and lower case names give the same source.
  */
 int motech_config_key_parse(const char *name, MoTechInputSource *source);
+
+/* The bytes of the longest key name, its end included. */
+constexpr size_t MOTECH_CONFIG_KEY_BYTES = 16;
+
 /**
  * Formats a key name. Format needs 16 bytes, "" for no name.
  * @behavior Writes the lowercase name of the source and returns true, or writes "" and false.
  * @invariant The output never exceeds 16 bytes.
  */
-bool motech_config_key_format(MoTechInputSource source, char out[16]);
+bool motech_config_key_format(MoTechInputSource source, char out[MOTECH_CONFIG_KEY_BYTES]);
 
 /**
  * Runs the command of a bound button. Returns true when the event is consumed:

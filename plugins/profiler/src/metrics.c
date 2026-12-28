@@ -41,8 +41,9 @@ static bool same_text(const char *a, const char *b) {
 
 /** True when two sites write the same labels, as one zone of an inline function in two units. */
 static bool same_labels(const MoTechProfileSite *a, const MoTechProfileSite *b) {
-    return a->line == b->line && strcmp(mp_tag_name(a->tag), mp_tag_name(b->tag)) == 0 &&
-           same_text(a->name, b->name) && same_text(mp_base_name(a->file), mp_base_name(b->file));
+    bool owned = a->line == b->line && strcmp(mp_tag_name(a->tag), mp_tag_name(b->tag)) == 0;
+    return owned && same_text(a->name, b->name) &&
+           same_text(mp_base_name(a->file), mp_base_name(b->file));
 }
 
 /** Adds one total to another. */
@@ -103,11 +104,14 @@ typedef struct ZoneMetric {
     size_t offset;
 } ZoneMetric;
 
+/** The metric type of a total that only rises. */
+static const char COUNTER_TYPE[] = "counter";
+
 /** The duration totals, each in a family of its own. */
 static const ZoneMetric ZONE_METRICS[] = {
-    {"motech_zone_self_seconds", "motech_zone_self_seconds_total", "counter",
+    {"motech_zone_self_seconds", "motech_zone_self_seconds_total", COUNTER_TYPE,
      offsetof(MpSiteTotals, self_ns)},
-    {"motech_zone_cpu_seconds", "motech_zone_cpu_seconds_total", "counter",
+    {"motech_zone_cpu_seconds", "motech_zone_cpu_seconds_total", COUNTER_TYPE,
      offsetof(MpSiteTotals, cpu_ns)},
     {"motech_zone_max_seconds", "motech_zone_max_seconds", "gauge",
      offsetof(MpSiteTotals, max_ns)}};

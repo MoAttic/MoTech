@@ -1,4 +1,4 @@
-#include "motech/gib.h"
+#include "motech/debris.h"
 
 #include <math.h>
 
@@ -13,15 +13,28 @@ static bool below(MoTechVec3 a, MoTechVec3 b) {
 }
 
 /** True when a point lies in the box of the limits, its faces included. */
-static bool inside(const MoTechGibLimits *limits, MoTechVec3 p) {
+static bool inside(const MoTechDebrisLimits *limits, MoTechVec3 p) {
     bool in_x = p.x >= limits->low.x && p.x <= limits->high.x;
     bool in_y = p.y >= limits->low.y && p.y <= limits->high.y;
     bool in_plane = in_x && in_y;
     return in_plane && p.z >= limits->low.z && p.z <= limits->high.z;
 }
 
-int motech_gib_spawn(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
-                     const MoTechGibThrow *thrown, MoTechBodyId *out) {
+/** True when the body of a throw is free and its push is finite. */
+static bool push_ok(const MoTechDebrisThrow *thrown) {
+    bool point_bad = thrown->point && !finite3(*thrown->point);
+    bool unmoved = thrown->body.motion != MOTECH_MOTION_FREE || !finite3(thrown->impulse);
+    return !point_bad && !unmoved;
+}
+
+/** True when the box of the limits is finite and not empty and the resting switch is a flag. */
+static bool limits_ok(const MoTechDebrisLimits *limits) {
+    bool finite = finite3(limits->low) && finite3(limits->high);
+    return finite && below(limits->low, limits->high) && limits->cull_resting <= 1;
+}
+
+int motech_debris_spawn(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
+                        const MoTechDebrisThrow *thrown, MoTechBodyId *out) {
     int rc = motech_physics_api_check(api);
     if (rc != MOTECH_OK) {
         return rc;
@@ -33,8 +46,7 @@ int motech_gib_spawn(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool point_bad = thrown->point && !finite3(*thrown->point);
-    if (thrown->body.motion != MOTECH_MOTION_FREE || !finite3(thrown->impulse) || point_bad) {
+    if (!push_ok(thrown)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechBodyId body = 0;
@@ -51,43 +63,41 @@ int motech_gib_spawn(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
     return MOTECH_OK;
 }
 
-/** Destroys one gib when the limits end it, and tells whether it did. */
+/** Destroys one piece when the limits end it, and tells whether it did. */
 static int cull_one(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
-                    const MoTechGibLimits *limits, MoTechBodyId gib, bool *gone) {
+                    const MoTechDebrisLimits *limits, MoTechBodyId piece, bool *gone) {
     MoTechBodyState state;
-    int rc = api->body_state(world, gib, &state);
+    int rc = api->body_state(world, piece, &state);
     if (rc != MOTECH_OK) {
         return rc;
     }
     bool resting = limits->cull_resting && state.resting;
     bool done = !inside(limits, state.position) || resting;
     if (done) {
-        rc = api->body_destroy(world, gib);
+        rc = api->body_destroy(world, piece);
     }
     *gone = done && rc == MOTECH_OK;
     return rc;
 }
 
-int motech_gib_cull(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
-                    const MoTechGibLimits *limits, MoTechBodyId *gibs, size_t *count) {
+int motech_debris_cull(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
+                       const MoTechDebrisLimits *limits, MoTechBodyId *pieces, size_t *count) {
     int rc = motech_physics_api_check(api);
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool absent = !world || !limits || !gibs;
-    bool unbounded = absent || !count || !finite3(limits->low);
-    unbounded = unbounded || !finite3(limits->high) || !below(limits->low, limits->high);
-    if (unbounded || limits->cull_resting > 1) {
+    bool absent = !world || !limits || !pieces;
+    if (absent || !count || !limits_ok(limits)) {
         return MOTECH_ERR_INVALID;
     }
     size_t kept = 0;
     for (size_t i = 0; i < *count; i++) {
         bool gone = false;
         if (rc == MOTECH_OK) {
-            rc = cull_one(api, world, limits, gibs[i], &gone);
+            rc = cull_one(api, world, limits, pieces[i], &gone);
         }
         if (!gone) {
-            gibs[kept++] = gibs[i];
+            pieces[kept++] = pieces[i];
         }
     }
     *count = kept;

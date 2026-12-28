@@ -26,6 +26,7 @@ constexpr float STRONG_PICTURE_SCALE = 0.85f;
 constexpr float STRONG_OVERLAY_SCALE = 0.7f;
 constexpr uint64_t STRONG_STEP_NS = 15000000000ull;
 
+/** The filter: the driver under it, its settings and the copies that it dims and moves. */
 struct MoTechOledHealthFilter {
     MoTechGpuApi inner;
     MoTechGpuApi api;

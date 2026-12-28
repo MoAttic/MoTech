@@ -16,6 +16,14 @@ static bool unit4(MoTechQuat q) {
     return fabsf(motech_quat_dot(q, q) - 1.0f) <= UNIT_TOLERANCE;
 }
 
+/** True when the capabilities are known and the table has both IK solvers exactly when it says so.
+ */
+static bool capabilities_ok(const MoTechAnimationApi *api) {
+    int solvers = (api->two_bone_ik != nullptr) + (api->aim_ik != nullptr);
+    bool ik = solvers == ((api->capabilities & MOTECH_ANIMATION_CAP_IK) != 0 ? 2 : 0);
+    return ik && (api->capabilities & ~KNOWN_CAPS) == 0;
+}
+
 int motech_animation_api_check(const MoTechAnimationApi *api) {
     if (!api) {
         return MOTECH_ERR_INVALID;
@@ -28,11 +36,7 @@ int motech_animation_api_check(const MoTechAnimationApi *api) {
     bool skeletons = api->skeleton_create && api->skeleton_destroy;
     bool content = skeletons && api->clip_create && api->clip_destroy;
     bool poses = api->sample && api->blend && api->model_matrices;
-    int solvers = (api->two_bone_ik != nullptr) + (api->aim_ik != nullptr);
-    bool ik = solvers == ((api->capabilities & MOTECH_ANIMATION_CAP_IK) != 0 ? 2 : 0);
-    bool known = (api->capabilities & ~KNOWN_CAPS) == 0;
-    bool solved = ik && known;
-    return content && poses && solved ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    return content && poses && capabilities_ok(api) ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
 bool motech_transforms_valid(const MoTechTransform *pose, size_t joint_count) {
@@ -47,6 +51,16 @@ bool motech_transforms_valid(const MoTechTransform *pose, size_t joint_count) {
     return true;
 }
 
+/** True when an earlier joint has the name of the joint at the index. */
+static bool name_repeats(const MoTechSkeletonDesc *desc, size_t index) {
+    for (size_t k = 0; k < index; k++) {
+        if (strcmp(desc->joints[k].name, desc->joints[index].name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int motech_skeleton_validate(const MoTechSkeletonDesc *desc) {
     bool empty = !desc || !desc->joints || desc->joint_count == 0;
     if (empty || desc->joint_count > MOTECH_SKELETON_MAX_JOINTS) {
@@ -59,10 +73,8 @@ int motech_skeleton_validate(const MoTechSkeletonDesc *desc) {
         if (unnamed || misparented || !motech_transforms_valid(&joint->rest, 1)) {
             return MOTECH_ERR_INVALID;
         }
-        for (size_t k = 0; k < i; k++) {
-            if (strcmp(desc->joints[k].name, joint->name) == 0) {
-                return MOTECH_ERR_EXISTS;
-            }
+        if (name_repeats(desc, i)) {
+            return MOTECH_ERR_EXISTS;
         }
     }
     return MOTECH_OK;

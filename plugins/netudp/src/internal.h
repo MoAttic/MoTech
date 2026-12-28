@@ -211,10 +211,11 @@ typedef struct NetudpFrame {
     NetudpSpan body;
 } NetudpFrame;
 
-/* A caller that polls until nothing waits gets a 0 after this many datagrams, so a flood can
+/** A caller that polls until nothing waits gets a 0 after this many datagrams, so a flood can
  * neither hold it nor stop the timers. */
 enum { NETUDP_DATAGRAMS_PER_DRAIN = 1024 };
 
+/** One endpoint: its sockets, its peers, its pending joins and what waits for poll. */
 struct MoTechNetUdp {
     bool open;
     bool host;

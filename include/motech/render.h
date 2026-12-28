@@ -42,7 +42,7 @@ typedef struct MoTechImage {
 } MoTechImage;
 
 /**
- * Target pixels. Zero width or height selects the whole target.
+ * The pixels of a target. Zero width or height selects the whole target.
  * @behavior Holds the clip rectangle of the target in pixels.
  * @invariant A zero width or height selects the whole target. A negative one is refused.
  */
@@ -51,7 +51,7 @@ typedef struct MoTechViewport {
 } MoTechViewport;
 
 /**
- * 2D camera. A world point (wx, wy) lands on the viewport pixel
+ * A camera in 2D. A world point (wx, wy) lands on the viewport pixel
  * ((wx - x) * zoom, (wy - y) * zoom). The default camera {0, 0, 1} makes world
  * units equal to viewport pixels.
  * @behavior Maps world units to viewport pixels by an offset and a zoom.

@@ -60,6 +60,15 @@ size_t gd_find_part(GdSpan span, const char *name);
 /** Finds a piece of text anywhere in a span and returns its offset, or the span length. */
 size_t gd_find_text(GdSpan span, const char *needle);
 
+/**
+ * Finds the next place of a piece of text at or after pos, writes it to at and moves pos one past
+ * its start. Returns false when none is left.
+ */
+bool gd_next_text(GdSpan span, size_t *pos, const char *needle, size_t *at);
+
+/** Finds the next place of a whole word the way gd_next_text finds a piece of text. */
+bool gd_next_whole_word(GdSpan span, size_t *pos, const char *word, size_t *at);
+
 /** Finds a call of the named function, a word then optional blanks then an open paren. */
 size_t gd_find_call(GdSpan span, const char *name);
 

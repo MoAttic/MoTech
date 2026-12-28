@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gib.md) | [Up](../../Home.md) | [Next](physics_state.md)
+[Prev](debris.md) | [Up](../../Home.md) | [Next](physics_state.md)
 
 # physics
 
@@ -58,6 +58,6 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
   - [conformance](../core/conformance.md)
   - [conformance_proof](../core/conformance_proof.md)
   - [decal](../decal/decal.md)
-  - [gib](gib.md)
+  - [debris](debris.md)
   - [physics_state](physics_state.md)
   - [ragdoll_profile](ragdoll_profile.md)

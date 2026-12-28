@@ -355,17 +355,21 @@ static bool same_blend(const MoTechGpuBlend *a, const MoTechGpuBlend *b) {
     return inputs && outputs;
 }
 
+/** True when two samplers read the same part of their texture. */
+static bool same_part(const MoTechGpuSampler *a, const MoTechGpuSampler *b) {
+    bool across = a->min_u == b->min_u && a->max_u == b->max_u;
+    return across && a->min_v == b->min_v && a->max_v == b->max_v;
+}
+
 /** True when two samplers read one texture alike. */
 static bool same_sampler(const MoTechGpuSampler *a, const MoTechGpuSampler *b) {
     bool filtered =
         a->texture == b->texture && a->linear == b->linear && a->mip_linear == b->mip_linear;
     bool wrapped = a->wrap_u == b->wrap_u && a->wrap_v == b->wrap_v;
     bool sampled = a->function == b->function && a->alpha_from_texture == b->alpha_from_texture;
-    bool limits = a->min_u == b->min_u && a->max_u == b->max_u;
-    limits = limits && a->min_v == b->min_v && a->max_v == b->max_v;
     bool scaled = a->lod_bias == b->lod_bias && a->uv_scale == b->uv_scale;
     bool modes = filtered && wrapped && sampled;
-    return modes && limits && scaled;
+    return modes && scaled && same_part(a, b);
 }
 
 /** True when two pipelines test and write depth alike. */
@@ -388,15 +392,19 @@ static bool same_tests(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
     return alike && same_rect(&a->scissor, &b->scissor) && a->color_mask == b->color_mask;
 }
 
+/** True when two pipelines fade into the same fog. */
+static bool same_fog(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
+    bool fog = a->fog == b->fog && a->fog_color[0] == b->fog_color[0];
+    return fog && a->fog_color[1] == b->fog_color[1] && a->fog_color[2] == b->fog_color[2];
+}
+
 /** True when two pipelines draw alike, so neighbors share one call. */
 static bool same_pipeline(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
-    bool fog = a->fog == b->fog && a->fog_color[0] == b->fog_color[0];
-    fog = fog && a->fog_color[1] == b->fog_color[1] && a->fog_color[2] == b->fog_color[2];
     bool sampled = !a->textured || same_sampler(&a->sampler, &b->sampler);
     bool lit = !a->lightmapped || same_sampler(&a->lightmap, &b->lightmap);
     bool albedo = a->textured == b->textured && sampled;
     bool texture = albedo && a->lightmapped == b->lightmapped && lit;
-    bool shaped = a->space == b->space && a->one == b->one && fog;
+    bool shaped = a->space == b->space && a->one == b->one && same_fog(a, b);
     bool drawn = shaped && texture && same_tests(a, b);
     return drawn && same_blend(&a->blend, &b->blend);
 }

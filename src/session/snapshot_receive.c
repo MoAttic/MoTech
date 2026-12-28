@@ -262,12 +262,16 @@ static uint32_t field_value(const MoTechFieldDef *field, uint32_t code) {
     return raw;
 }
 
+/** The words of one entity of a class: its field codes and its state record. */
+static uint32_t entity_words(const MoTechEntityClass *entry) {
+    return (uint32_t)(entry->field_count + entry->state_bytes / SNAP_WORD_BYTES);
+}
+
 /** Appends a changed entity with its codes and its rebuilt state record. */
 static int add_changed(MoTechSnapshotReceiver *receiver, uint32_t id) {
     const SnapItem *item = &receiver->changes.items[receiver->change_at[id]];
     const MoTechEntityClass *entry = &receiver->ops->classes[item->ref.entity_class];
-    uint32_t words = (uint32_t)(entry->field_count + entry->state_bytes / SNAP_WORD_BYTES);
-    uint32_t *out = snap_view_add(&receiver->scratch.view, item->ref, words);
+    uint32_t *out = snap_view_add(&receiver->scratch.view, item->ref, entity_words(entry));
     if (out == nullptr) {
         return MOTECH_ERR_NOMEM;
     }
@@ -284,8 +288,7 @@ static int add_changed(MoTechSnapshotReceiver *receiver, uint32_t id) {
 /** Appends an entity that the payload left out, with the value of the baseline. */
 static int add_unchanged(MoTechSnapshotReceiver *receiver, const SnapView *baseline,
                          const SnapItem *item) {
-    const MoTechEntityClass *entry = &receiver->ops->classes[item->ref.entity_class];
-    uint32_t words = (uint32_t)(entry->field_count + entry->state_bytes / SNAP_WORD_BYTES);
+    uint32_t words = entity_words(&receiver->ops->classes[item->ref.entity_class]);
     uint32_t *out = snap_view_add(&receiver->scratch.view, item->ref, words);
     if (out == nullptr) {
         return MOTECH_ERR_NOMEM;
@@ -339,6 +342,35 @@ void motech_snapshot_anchor(MoTechSnapshotReceiver *receiver, uint64_t tick) {
     }
 }
 
+/** Finds the snapshot that a payload builds on, or null for one that stands alone. */
+static int find_baseline(const MoTechSnapshotReceiver *receiver, uint32_t sequence,
+                         const Received **out) {
+    *out = nullptr;
+    if (sequence == 0) {
+        return MOTECH_OK;
+    }
+    const Received *slot = &receiver->slots[sequence % MOTECH_SESSION_SNAPSHOT_HISTORY];
+    if (slot->sequence != sequence) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    *out = slot;
+    return MOTECH_OK;
+}
+
+/** Builds the new snapshot in the work space from the owners and entities of a payload. */
+static int build_scratch(MoTechSnapshotReceiver *receiver, SnapReader *reader, uint32_t owner_count,
+                         const Received *baseline) {
+    const SnapView *base_view = baseline ? &baseline->view : nullptr;
+    int status = read_owners(receiver, reader, owner_count, baseline);
+    if (status == MOTECH_OK) {
+        status = read_stream(receiver, reader, base_view);
+    }
+    if (status == MOTECH_OK) {
+        status = merge(receiver, base_view);
+    }
+    return status;
+}
+
 int motech_snapshot_decode(MoTechSnapshotReceiver *receiver, const void *data, size_t size,
                            MoTechSnapshotHead *out) {
     if (receiver == nullptr || data == nullptr || out == nullptr) {
@@ -351,25 +383,16 @@ int motech_snapshot_decode(MoTechSnapshotReceiver *receiver, const void *data, s
         return status;
     }
     const Received *baseline = nullptr;
-    if (wire.baseline != 0) {
-        baseline = &receiver->slots[wire.baseline % MOTECH_SESSION_SNAPSHOT_HISTORY];
-        if (baseline->sequence != wire.baseline) {
-            return MOTECH_ERR_NOT_FOUND;
-        }
+    status = find_baseline(receiver, wire.baseline, &baseline);
+    if (status != MOTECH_OK) {
+        return status;
     }
     bool first = receiver->newest == 0;
     uint64_t tick = motech_tick_expand(first ? receiver->anchor : receiver->newest_tick, wire.tick);
     if (!first && tick < receiver->newest_tick) {
         return MOTECH_ERR_FORMAT;
     }
-    const SnapView *base_view = baseline ? &baseline->view : nullptr;
-    status = read_owners(receiver, &reader, wire.owner_count, baseline);
-    if (status == MOTECH_OK) {
-        status = read_stream(receiver, &reader, base_view);
-    }
-    if (status == MOTECH_OK) {
-        status = merge(receiver, base_view);
-    }
+    status = build_scratch(receiver, &reader, wire.owner_count, baseline);
     if (status != MOTECH_OK) {
         return status;
     }

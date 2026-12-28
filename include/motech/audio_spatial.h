@@ -139,7 +139,7 @@ typedef struct MoTechSpatialHooks {
 } MoTechSpatialHooks;
 
 /**
- * Who listens.
+ * Who listens to an output.
  * @behavior Names every listener of this output, such as each seat of a split screen.
  * @invariant count is above 0. A sound for one seat names that listener alone.
  */

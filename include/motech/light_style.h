@@ -178,8 +178,9 @@ typedef struct MoTechPreviewBasis {
  */
 typedef struct MoTechPreviewLight {
     MoTechVec3 to_light; /* from the model to the light, against the way that the light travels */
-    uint8_t ambient[3];  /* red, green, blue as sRGB bytes, for a title that lights in them */
-    uint8_t diffuse[3];  /* the same, on a surface that faces the light */
+    /* red, green, blue as sRGB bytes, for a title that lights in them */
+    uint8_t ambient[MOTECH_VEC3_FLOATS];
+    uint8_t diffuse[MOTECH_VEC3_FLOATS]; /* the same, on a surface that faces the light */
 } MoTechPreviewLight;
 
 /**

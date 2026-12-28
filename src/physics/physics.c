@@ -137,16 +137,20 @@ static bool surface_ok(const MoTechBodyDesc *desc) {
     return contact && not_negative(desc->damping) && not_negative(desc->spin_damping);
 }
 
+/** True when the size, the place and the motion of a body are finite and its rotation is a unit. */
+static bool motion_ok(const MoTechBodyDesc *desc) {
+    /* the unused axes of a size are checked too, so no plugin or state hash ever sees a NaN */
+    bool place = finite3(desc->size) && finite3(desc->position) && unit4(desc->rotation);
+    return place && finite3(desc->velocity) && finite3(desc->spin);
+}
+
 int motech_body_validate(const MoTechBodyDesc *desc) {
     bool unknown = !desc || desc->motion < MOTECH_MOTION_FIXED || desc->motion > MOTECH_MOTION_FREE;
     if (unknown || !size_ok(desc)) {
         return MOTECH_ERR_INVALID;
     }
-    /* the unused axes of a size are checked too, so no plugin or state hash ever sees a NaN */
-    bool place = finite3(desc->size) && finite3(desc->position) && unit4(desc->rotation);
-    place = place && finite3(desc->velocity) && finite3(desc->spin);
     bool mass = desc->motion == MOTECH_MOTION_FREE ? positive(desc->mass) : desc->mass == 0.0f;
-    bool usable = place && mass && surface_ok(desc);
+    bool usable = mass && motion_ok(desc) && surface_ok(desc);
     usable = usable && desc->fast <= 1;
     return usable ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
@@ -171,11 +175,14 @@ int motech_level_mesh_validate(const MoTechLevelMesh *mesh) {
     return MOTECH_OK;
 }
 
+/** True when a pose holds a finite position and a unit rotation. */
+static bool pose_ok(const MoTechPose *pose) {
+    return finite3(pose->position) && unit4(pose->rotation);
+}
+
 /** True when the frames and the limits of a joint are in range. */
 static bool joint_ok(const MoTechRagdollJoint *joint) {
-    bool frames = finite3(joint->parent_frame.position) && unit4(joint->parent_frame.rotation) &&
-                  finite3(joint->child_frame.position);
-    frames = frames && unit4(joint->child_frame.rotation);
+    bool frames = pose_ok(&joint->parent_frame) && pose_ok(&joint->child_frame);
     bool kind = joint->kind == MOTECH_JOINT_BALL || joint->kind == MOTECH_JOINT_HINGE;
     bool swings = not_negative(joint->swing) && joint->swing <= PI;
     bool twist_low = joint->twist_min >= -PI && joint->twist_min <= 0.0f;
@@ -278,9 +285,14 @@ static MoTechVec3 spin_between(MoTechQuat from, MoTechQuat to, float per_second)
     return motech_vec3_scale(motech_vec3(turn.x, turn.y, turn.z), scale);
 }
 
-/** True when a pose holds a finite position and a unit rotation. */
-static bool pose_ok(const MoTechPose *pose) {
-    return finite3(pose->position) && unit4(pose->rotation);
+/** True when both poses of every joint of an entry are finite. */
+static bool poses_ok(const MoTechRagdollEntry *entry) {
+    for (size_t i = 0; i < entry->joint_count; i++) {
+        if (!pose_ok(&entry->previous[i]) || !pose_ok(&entry->current[i])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 int motech_ragdoll_enter(const MoTechRagdollEntry *entry, MoTechRagdollJoint *joints,
@@ -289,13 +301,8 @@ int motech_ragdoll_enter(const MoTechRagdollEntry *entry, MoTechRagdollJoint *jo
     bool mismatched = absent || !entry->current || joint_count == 0;
     mismatched = mismatched || entry->joint_count != joint_count ||
                  !motech_tick_rate_valid(entry->tick_rate);
-    if (mismatched || !positive(entry->max_spin)) {
+    if (mismatched || !positive(entry->max_spin) || !poses_ok(entry)) {
         return MOTECH_ERR_INVALID;
-    }
-    for (size_t i = 0; i < joint_count; i++) {
-        if (!pose_ok(&entry->previous[i]) || !pose_ok(&entry->current[i])) {
-            return MOTECH_ERR_INVALID;
-        }
     }
     float per_second = (float)motech_tick_rate_hz(entry->tick_rate);
     for (size_t i = 0; i < joint_count; i++) {
@@ -311,6 +318,19 @@ int motech_ragdoll_enter(const MoTechRagdollEntry *entry, MoTechRagdollJoint *jo
     return MOTECH_OK;
 }
 
+/** Writes a ray with a direction of unit length, and refuses one that is not finite or has none. */
+static bool unit_ray(const MoTechRay *ray, MoTechRay *unit) {
+    if (!finite3(ray->origin) || !positive(ray->max_distance)) {
+        return false;
+    }
+    *unit = *ray;
+    unit->direction = motech_vec3_normalize(ray->direction);
+    if (!(fabsf(motech_vec3_length(unit->direction) - 1.0f) <= UNIT_TOLERANCE)) {
+        unit->direction = direction_of(ray->direction); /* too long or short to square */
+    }
+    return motech_vec3_length(unit->direction) != 0.0f;
+}
+
 int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
                                const MoTechRay *ray, float magnitude, MoTechRayHit *hit) {
     bool unusable = !api || !api->raycast || !api->body_impulse;
@@ -318,15 +338,8 @@ int motech_physics_hit_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *
     if (absent || !isfinite(magnitude)) {
         return MOTECH_ERR_INVALID;
     }
-    if (!finite3(ray->origin) || !positive(ray->max_distance)) {
-        return MOTECH_ERR_INVALID;
-    }
-    MoTechRay unit = *ray;
-    unit.direction = motech_vec3_normalize(ray->direction);
-    if (!(fabsf(motech_vec3_length(unit.direction) - 1.0f) <= UNIT_TOLERANCE)) {
-        unit.direction = direction_of(ray->direction); /* too long or short to square */
-    }
-    if (motech_vec3_length(unit.direction) == 0.0f) {
+    MoTechRay unit;
+    if (!unit_ray(ray, &unit)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechRayHit local;
@@ -371,6 +384,30 @@ static bool list_ok(const MoTechBodyId *bodies, size_t count) {
     return count == 0 || bodies;
 }
 
+/** Reads every body of a list and returns the first refusal, so a list with a dead id is found. */
+static int bodies_alive(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
+                        const MoTechBodyId *bodies, size_t count) {
+    int rc = MOTECH_OK;
+    for (size_t i = 0; i < count && rc == MOTECH_OK; i++) {
+        MoTechBodyState state;
+        rc = api->body_state(world, bodies[i], &state);
+    }
+    return rc;
+}
+
+/** Pushes one body when the blast reaches it, and counts it. */
+static int blast_body(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
+                      const MoTechBlast *blast, MoTechBodyId body, int *reached) {
+    MoTechBodyState state;
+    int rc = api->body_state(world, body, &state);
+    MoTechVec3 push;
+    if (rc != MOTECH_OK || !blast_reaches(blast, state.position, &push)) {
+        return rc;
+    }
+    (*reached)++;
+    return api->body_impulse(world, body, push, nullptr);
+}
+
 int motech_physics_blast_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld *world,
                                  const MoTechBlast *blast, const MoTechBodyId *bodies,
                                  size_t count) {
@@ -379,24 +416,10 @@ int motech_physics_blast_impulse(const MoTechPhysicsApi *api, MoTechPhysicsWorld
     if (refused || !blast_ok(blast) || !list_ok(bodies, count)) {
         return MOTECH_ERR_INVALID;
     }
-    MoTechBodyState state;
-    for (size_t i = 0; i < count; i++) { /* a list with a dead id pushes nobody */
-        int rc = api->body_state(world, bodies[i], &state);
-        if (rc != MOTECH_OK) {
-            return rc;
-        }
-    }
+    int rc = bodies_alive(api, world, bodies, count); /* a list with a dead id pushes nobody */
     int reached = 0;
-    for (size_t i = 0; i < count; i++) {
-        MoTechVec3 push;
-        int rc = api->body_state(world, bodies[i], &state);
-        if (rc == MOTECH_OK && blast_reaches(blast, state.position, &push)) {
-            rc = api->body_impulse(world, bodies[i], push, nullptr);
-            reached++;
-        }
-        if (rc != MOTECH_OK) {
-            return rc;
-        }
+    for (size_t i = 0; i < count && rc == MOTECH_OK; i++) {
+        rc = blast_body(api, world, blast, bodies[i], &reached);
     }
-    return reached;
+    return rc == MOTECH_OK ? reached : rc;
 }

@@ -458,16 +458,11 @@ static void gd_unit_source_size(const GdUnit *unit, GdVec *out) {
 /** True when some place of the line starts a word with the marker, as its longer forms do. */
 static bool gd_starts_a_word(GdSpan raw, const char *marker) {
     size_t from = 0;
-    while (from < raw.len) {
-        GdSpan rest = {.ptr = raw.ptr + from, .len = raw.len - from};
-        size_t at = gd_find_text(rest, marker);
-        if (at == rest.len) {
-            return false;
-        }
-        if (from + at == 0 || !gd_is_word(raw.ptr[from + at - 1])) {
+    size_t at = 0;
+    while (gd_next_text(raw, &from, marker, &at)) {
+        if (at == 0 || !gd_is_word(raw.ptr[at - 1])) {
             return true;
         }
-        from += at + 1;
     }
     return false;
 }

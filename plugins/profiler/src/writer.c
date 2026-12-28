@@ -69,6 +69,11 @@ static void begin_line(FILE *out, const char *kind) {
     (void)fputc('"', out);
 }
 
+/** Writes the field of a duration. */
+static void write_duration(FILE *out, uint64_t ns) {
+    (void)fprintf(out, ",\"DurationNanoseconds\":%" PRIu64, ns);
+}
+
 /** Writes one finished zone as a line. */
 static void write_span(const MpSpan *s) {
     FILE *out = g_writer.files[SPANS_FILE];
@@ -82,10 +87,9 @@ static void write_span(const MpSpan *s) {
     if (s->parent != 0) {
         (void)fprintf(out, "%016" PRIx64, s->parent);
     }
-    (void)fprintf(out,
-                  "\",\"Thread\":%" PRIu32 ",\"StartedNanoseconds\":%" PRIu64
-                  ",\"DurationNanoseconds\":%" PRIu64,
-                  s->thread, s->start_ns - g_writer.started_ns, s->wall_ns);
+    (void)fprintf(out, "\",\"Thread\":%" PRIu32 ",\"StartedNanoseconds\":%" PRIu64, s->thread,
+                  s->start_ns - g_writer.started_ns);
+    write_duration(out, s->wall_ns);
     if (s->has_cpu) {
         (void)fprintf(out, ",\"CpuNanoseconds\":%" PRIu64, s->cpu_ns);
     }
@@ -115,14 +119,14 @@ static uint64_t frame_work(const MpFrame *f) {
 static void write_frame(const MpFrame *f) {
     FILE *out = g_writer.files[SPANS_FILE];
     begin_line(out, "Frame");
+    (void)fprintf(out, ",\"Frame\":%" PRIu64 ",\"StartedNanoseconds\":%" PRIu64, f->frame,
+                  f->start_ns - g_writer.started_ns);
+    write_duration(out, f->wall_ns);
     (void)fprintf(out,
-                  ",\"Frame\":%" PRIu64 ",\"StartedNanoseconds\":%" PRIu64
-                  ",\"DurationNanoseconds\":%" PRIu64 ",\"WorkNanoseconds\":%" PRIu64
-                  ",\"CpuNanoseconds\":%" PRIu64 ",\"WaitNanoseconds\":%" PRIu64
-                  ",\"OverheadNanoseconds\":%" PRIu64 ",\"GpuNanoseconds\":%" PRIu64
-                  ",\"OverBudget\":%s",
-                  f->frame, f->start_ns - g_writer.started_ns, f->wall_ns, frame_work(f), f->cpu_ns,
-                  f->wait_ns, f->overhead_ns, f->gpu_ns,
+                  ",\"WorkNanoseconds\":%" PRIu64 ",\"CpuNanoseconds\":%" PRIu64
+                  ",\"WaitNanoseconds\":%" PRIu64 ",\"OverheadNanoseconds\":%" PRIu64
+                  ",\"GpuNanoseconds\":%" PRIu64 ",\"OverBudget\":%s",
+                  frame_work(f), f->cpu_ns, f->wait_ns, f->overhead_ns, f->gpu_ns,
                   frame_work(f) > g_writer.budget_ns ? "true" : "false");
     (void)fprintf(out,
                   ",\"Allocations\":%" PRIu64 ",\"AllocatedBytes\":%" PRIu64 ",\"Draws\":%" PRIu64
@@ -285,8 +289,8 @@ int mp_writer_start(const MoTechProfilerConfig *config, MpRing *rings) {
         w->held_capacity = (size_t)config->threads * config->spans;
         w->held = (MpSpan *)calloc(w->held_capacity, sizeof(MpSpan));
     }
-    int rc =
-        w->product && (w->held || w->held_capacity == 0) ? open_files(config) : MOTECH_ERR_NOMEM;
+    bool roomy = w->held || w->held_capacity == 0;
+    int rc = w->product && roomy ? open_files(config) : MOTECH_ERR_NOMEM;
     if (rc == MOTECH_OK) {
         write_started(config);
         rc = thrd_create(&w->thread, run, nullptr) == thrd_success ? MOTECH_OK : MOTECH_ERR_NOMEM;
@@ -311,9 +315,9 @@ void mp_writer_stop(void) {
     FILE *out = w->files[SPANS_FILE];
     mp_xray_write(out, w->product);
     begin_line(out, "Completed");
-    (void)fprintf(
-        out, ",\"DurationNanoseconds\":%" PRIu64 ",\"Frames\":%" PRIu64 ",\"Lost\":%" PRIu64 "}\n",
-        mp_now_ns() - w->started_ns, mp_frame_count(), mp_lost());
+    write_duration(out, mp_now_ns() - w->started_ns);
+    (void)fprintf(out, ",\"Frames\":%" PRIu64 ",\"Lost\":%" PRIu64 "}\n", mp_frame_count(),
+                  mp_lost());
     mp_write_metrics(w->files[METRICS_FILE], w->product);
     if (w->files[TRACE_FILE]) {
         (void)fputs("\n]\n", w->files[TRACE_FILE]);

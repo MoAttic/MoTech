@@ -220,7 +220,7 @@ typedef struct MoTechGameStep {
 } MoTechGameStep;
 
 /**
- * One mode.
+ * One mode of a game.
  * @behavior Describes the mode for menus and holds its callbacks. A negative status of any but hud
  * ends the match as a draw. credited is MOTECH_GAME_SEAT_NONE when nobody caused the fall, and the
  * victim itself for a self elimination. decide stays in PLAY, or sets ROUND_OVER and round_result,

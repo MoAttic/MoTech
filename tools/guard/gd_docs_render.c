@@ -279,34 +279,39 @@ static void gd_render_folder_link(const GdModDoc *mod, const char *prefix, GdBuf
     gd_buf_addf(out, "%s[%s](%s)\n", prefix, mod->dir[0] != '\0' ? mod->dir : mod->root, rel);
 }
 
-void gd_render_home_block(const GdVec *mods, GdBuf *out) {
-    gd_buf_addf(out, "%s\n## Source Modules\n\n", GD_BLOCK_BEGIN);
-    gd_buf_puts(
-        out, "- [PointerHazards](PointerHazards.md): every `@hazard` tag in public contracts.\n");
+/** How a generated list writes the name of a root and the link of a folder. */
+typedef struct GdListStyle {
+    const char *before_root;
+    const char *after_root;
+    const char *before_folder;
+} GdListStyle;
+
+/** Writes every root with the links of its folders and closes the generated block. */
+static void gd_render_roots(const GdVec *mods, const GdListStyle *style, GdBuf *out) {
     for (size_t i = 0; i < mods->count; i++) {
         const GdModDoc *mod = gd_mod_at(mods, i);
         if (i == 0 || strcmp(gd_mod_at(mods, i - 1)->root, mod->root) != 0) {
-            gd_buf_addf(out, "\n### %s\n\n", mod->root);
+            gd_buf_addf(out, "%s%s%s", style->before_root, mod->root, style->after_root);
         }
         if (gd_new_folder(mods, i)) {
-            gd_render_folder_link(mod, "- ", out);
+            gd_render_folder_link(mod, style->before_folder, out);
         }
     }
     gd_buf_addf(out, "%s", GD_BLOCK_END);
 }
 
+void gd_render_home_block(const GdVec *mods, GdBuf *out) {
+    static const GdListStyle style = {"\n### ", "\n\n", "- "};
+    gd_buf_addf(out, "%s\n## Source Modules\n\n", GD_BLOCK_BEGIN);
+    gd_buf_puts(
+        out, "- [PointerHazards](PointerHazards.md): every `@hazard` tag in public contracts.\n");
+    gd_render_roots(mods, &style, out);
+}
+
 void gd_render_sidebar_block(const GdVec *mods, GdBuf *out) {
+    static const GdListStyle style = {"* ", "\n", "  * "};
     gd_buf_addf(out, "%s\n* [PointerHazards](PointerHazards.md)\n", GD_BLOCK_BEGIN);
-    for (size_t i = 0; i < mods->count; i++) {
-        const GdModDoc *mod = gd_mod_at(mods, i);
-        if (i == 0 || strcmp(gd_mod_at(mods, i - 1)->root, mod->root) != 0) {
-            gd_buf_addf(out, "* %s\n", mod->root);
-        }
-        if (gd_new_folder(mods, i)) {
-            gd_render_folder_link(mod, "  * ", out);
-        }
-    }
-    gd_buf_addf(out, "%s", GD_BLOCK_END);
+    gd_render_roots(mods, &style, out);
 }
 
 bool gd_replace_block(const char *text, const char *replacement, GdBuf *out) {

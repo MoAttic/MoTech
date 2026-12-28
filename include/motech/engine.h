@@ -24,7 +24,7 @@
  */
 
 /**
- * Log severity.
+ * The severity of a log message.
  * @behavior Orders log messages from debug to error.
  * @invariant MOTECH_LOG_DEBUG is 0 and each level is one higher than the last.
  */

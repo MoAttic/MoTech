@@ -37,7 +37,7 @@ typedef enum MoTechInputEventType {
 } MoTechInputEventType;
 
 /**
- * Motion components.
+ * The two components of a motion.
  * @behavior Motion sources use the device code to pick the x or the y component.
  * @invariant MOTECH_MOTION_X is 0 and MOTECH_MOTION_Y is 1.
  */

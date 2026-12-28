@@ -840,6 +840,11 @@ static bool target_valid(const MoTechNetLoopback *network, const MoTechNetAddres
            to->bytes[0] < network->config.endpoint_count;
 }
 
+/** True for an endpoint that a datagram to the LAN passes by: the sender and every closed one. */
+static bool lan_skips(const LoopEndpoint *from, uint32_t index) {
+    return index == from->index || !from->network->endpoints[index].open;
+}
+
 /** Sends a datagram without a peer to one endpoint, or to all of them for the LAN target. */
 static int loop_send_unconnected(void *self, const MoTechNetAddress *to, const void *data,
                                  size_t size) {
@@ -854,11 +859,7 @@ static int loop_send_unconnected(void *self, const MoTechNetAddress *to, const v
     uint32_t first = lan ? 0 : to->bytes[0];
     uint32_t end = lan ? count : first + 1;
     for (uint32_t i = first; i < end; i++) {
-        bool skipped = lan;
-        if (skipped) {
-            skipped = i == from->index || !from->network->endpoints[i].open;
-        }
-        if (skipped) {
+        if (lan && lan_skips(from, i)) {
             continue;
         }
         LoopPeer passing = {.remote = i, .remote_port = to->port};
@@ -913,18 +914,10 @@ static int loop_poll(void *self, MoTechNetEvent *out) {
 /** Reports the counters of an endpoint. */
 static int loop_stats(void *self, MoTechNetStats *out) {
     const LoopEndpoint *endpoint = self;
-    if (out == nullptr || !endpoint->open) {
+    if (!endpoint->open) {
         return MOTECH_ERR_INVALID;
     }
-    int rc = motech_table_check(&out->table, MOTECH_TABLE_BYTES_THROUGH(MoTechNetStats, reserved));
-    if (rc != MOTECH_OK) {
-        return rc;
-    }
-    MoTechTableHeader table = out->table;
-    *out = endpoint->counters;
-    out->table = table;
-    out->peer_count = peer_count(endpoint, true);
-    return MOTECH_OK;
+    return motech_net_stats_write(&endpoint->counters, peer_count(endpoint, true), out);
 }
 
 /** Reports the link quality of one peer. The loss is what the link dropped of its datagrams. */

@@ -32,6 +32,9 @@ size_t gd_null_mark_end(GdSpan code, size_t at);
 /** Returns a copy of a CMake text with every comment blanked and line numbers kept. */
 char *gd_strip_cmake_comments(const char *text, size_t len);
 
+/** Finds the next run of word bytes at or after pos and moves pos past it. */
+bool gd_next_identifier(GdSpan code, size_t *pos, GdSpan *word);
+
 /** Finds the next CMake argument word at or after pos and moves pos past it. */
 bool gd_next_cmake_word(GdSpan code, size_t *pos, GdSpan *word);
 

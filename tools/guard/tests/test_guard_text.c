@@ -42,6 +42,24 @@ static void test_words_calls_and_numbers(void) {
     CHECK(!gd_next_number(code, &pos, &token));
 }
 
+static void test_next_piece_walks_every_place(void) {
+    GdSpan code = gd_span_of("aaa long_aaa aaa");
+    size_t pos = 0;
+    size_t at = 0;
+    size_t places = 0;
+    while (gd_next_text(code, &pos, "aa", &at)) {
+        places++;
+    }
+    CHECK_EQ(places, 6u);
+    CHECK_EQ(at, code.len - 2);
+    pos = 0;
+    CHECK(gd_next_whole_word(code, &pos, "aaa", &at) && at == 0);
+    CHECK(gd_next_whole_word(code, &pos, "aaa", &at) && at == code.len - 3);
+    CHECK(!gd_next_whole_word(code, &pos, "aaa", &at));
+    pos = code.len;
+    CHECK(!gd_next_text(code, &pos, "a", &at));
+}
+
 static void test_lines_and_directives(void) {
     const char *text = "one\ntwo\nthree";
     GdLines lines = gd_lines_build(text, strlen(text));
@@ -220,6 +238,7 @@ int main(void) {
     test_strip_comments();
     test_blank_literals_and_preprocessor();
     test_words_calls_and_numbers();
+    test_next_piece_walks_every_place();
     test_lines_and_directives();
     test_paths();
     test_config_fails_fast();

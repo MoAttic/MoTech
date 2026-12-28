@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/** The places of the header and frame fields and the size of a pong. */
 enum { RECEIVER_AT = 4, FRAME_RESERVED_AT = 2, FRAME_VALUE_AT = 4, PONG_BYTES = 16 };
 
 static constexpr uint64_t PING_NS = 200 * NETUDP_NS_PER_MS;

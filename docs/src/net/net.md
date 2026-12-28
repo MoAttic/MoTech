@@ -33,6 +33,7 @@ Layer 1 of netplay: the Network plugin contract. It moves bytes between addresse
 - `motech_net_address_format`: Writes a terminated text that motech_net_address_parse reads back to the same record.
 - `motech_net_address_equal`: Returns true when every byte of both records is equal.
 - `motech_net_api_check`: Returns MOTECH_OK when the size prefix, every callback and the capabilities are right.
+- `motech_net_stats_write`: Writes the counters and the number of peers and keeps the table header of the caller.
 - `motech_net_sequence_newer`: Returns true when `a` is newer than `b`.
 - `motech_net_digest_equal`: Returns true when all bytes are equal.
 - `motech_net_cookie_make`: Writes the 128 bit SipHash 2-4 of the address and of the epoch that `now_ns` falls in.

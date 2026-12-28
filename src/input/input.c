@@ -446,16 +446,21 @@ static bool axis_source_repeats(const Axis *a, size_t i) {
     return false;
 }
 
+/** Tells whether a binding of an action has a source and a value that a map accepts, once. */
+static bool action_binding_ok(const Action *a, size_t i) {
+    const ActionBinding *b = &a->bindings[i];
+    bool bound = source_ok(b->source) && b->source.type != MOTECH_INPUT_MOTION;
+    return bound && isfinite(b->value) && !action_source_repeats(a, i);
+}
+
 /** Tells whether an action could have come from a map: flags, sources and values. It is down
  * exactly when a binding is held, and a press that is over has left its release edge. */
 static bool action_state_ok(const Action *a) {
     bool ok = flag_ok(a->down) && flag_ok(a->pressed) && flag_ok(a->released);
     bool held = false;
     for (size_t i = 0; i < a->binding_count; i++) {
-        const ActionBinding *b = &a->bindings[i];
-        bool bound = ok && source_ok(b->source) && b->source.type != MOTECH_INPUT_MOTION;
-        ok = bound && isfinite(b->value) && !action_source_repeats(a, i);
-        held = held || is_active(b->value);
+        ok = ok && action_binding_ok(a, i);
+        held = held || is_active(a->bindings[i].value);
     }
     bool latched = !a->pressed || a->down || a->released;
     return ok && (a->down != 0) == held && latched;

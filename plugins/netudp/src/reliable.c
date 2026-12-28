@@ -9,6 +9,7 @@
  * clearly later has arrived, or when its timer ends.
  */
 
+/** The bytes of a leave code and the most doublings of a resend timer. */
 enum { END_BYTES = 4, BACKOFF_MAX = 5 };
 
 static constexpr uint32_t BYTE_BITS = 8;
@@ -94,8 +95,8 @@ int motech_netudp_outbox_push(NetudpPeer *peer, NetudpSpan message, uint8_t flag
     for (uint32_t i = 0; i < count; i++) {
         size_t at = i * limit;
         size_t left = message.size - at;
-        NetudpSpan part = {message.size == 0 ? nullptr : message.data + at,
-                           left < limit ? left : limit};
+        const uint8_t *data = message.size == 0 ? nullptr : message.data + at;
+        NetudpSpan part = {data, left < limit ? left : limit};
         uint8_t mark = i + 1 == count ? (uint8_t)(flags | NETUDP_FLAG_LAST) : flags;
         NetudpChunk *chunk = chunk_new(part, mark, box->next_sequence + i);
         if (chunk == nullptr) {
@@ -181,7 +182,8 @@ void motech_netudp_outbox_flush(MoTechNetUdp *net, NetudpPeer *peer, uint64_t no
         flying += c->sends > 0 && !c->acked && !c->lost ? 1.0 : 0.0;
     }
     for (NetudpChunk *c = box->head; in_reach(box, c) && flying < box->window; c = c->next) {
-        if (c->acked || (c->sends > 0 && !c->lost)) {
+        bool under_way = c->sends > 0 && !c->lost;
+        if (c->acked || under_way) {
             continue;
         }
         if (!send_chunk(net, peer, c)) {
@@ -236,7 +238,8 @@ bool motech_netudp_outbox_ack(NetudpPeer *peer, uint32_t next, NetudpSpan map, u
     }
     for (NetudpChunk *c = box->head; in_reach(box, c); c = c->next) {
         int32_t at = distance(next, c->sequence);
-        if (c->sends > 0 && (at < 0 || map_has(map, at))) {
+        bool named = at < 0 || map_has(map, at);
+        if (named && c->sends > 0) {
             chunk_arrived(peer, c, now_ns);
         }
     }
@@ -256,7 +259,8 @@ bool motech_netudp_inbox_store(NetudpPeer *peer, const NetudpFrame *frame) {
         return false;
     }
     bool ends = (frame->flags & NETUDP_FLAG_END) != 0;
-    if (ends && (frame->body.size != END_BYTES || (frame->flags & NETUDP_FLAG_LAST) == 0)) {
+    bool whole = frame->body.size == END_BYTES && (frame->flags & NETUDP_FLAG_LAST) != 0;
+    if (ends && !whole) {
         return false;
     }
     box->ack_due = true;

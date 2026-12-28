@@ -162,6 +162,23 @@ static int abandon_write(const char *tmp) {
     return remove(tmp) == 0 ? MOTECH_ERR_IO : MOTECH_ERR_EXISTS;
 }
 
+/** Writes a new temporary file and removes it again when a byte is lost. */
+static int write_new(const char *tmp, const void *data, size_t size) {
+    (void)unlink(tmp); /* a stale temporary file never carries over, and a folder stays */
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, FILE_ACCESS);
+    if (fd < 0) {
+        return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_IO;
+    }
+    FILE *f = fdopen(fd, "wb");
+    if (f == nullptr) {
+        (void)close(fd);
+        return abandon_write(tmp);
+    }
+    bool ok = size == 0 || fwrite(data, 1, size, f) == size;
+    ok = (fclose(f) == 0) && ok;
+    return ok ? MOTECH_OK : abandon_write(tmp);
+}
+
 /** Replaces a file through a temporary file beside it and one rename. */
 static int posix_write([[maybe_unused]] void *self, const char *path, const void *data,
                        size_t size) {
@@ -180,22 +197,11 @@ static int posix_write([[maybe_unused]] void *self, const char *path, const void
         posix_kind(nullptr, tmp) == MOTECH_FS_SYMLINK) {
         return MOTECH_ERR_INVALID;
     }
-    (void)unlink(tmp); /* a stale temporary file never carries over, and a folder stays */
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, FILE_ACCESS);
-    if (fd < 0) {
-        return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_IO;
+    int rc = write_new(tmp, data, size);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
-    FILE *f = fdopen(fd, "wb");
-    if (f == nullptr) {
-        (void)close(fd);
-        return abandon_write(tmp);
-    }
-    bool ok = size == 0 || fwrite(data, 1, size, f) == size;
-    ok = (fclose(f) == 0) && ok;
-    if (!ok || rename(tmp, path) != 0) {
-        return abandon_write(tmp);
-    }
-    return MOTECH_OK;
+    return rename(tmp, path) == 0 ? MOTECH_OK : abandon_write(tmp);
 }
 
 /** Creates one folder and accepts one that exists. */

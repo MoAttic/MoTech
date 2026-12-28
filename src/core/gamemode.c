@@ -531,6 +531,12 @@ int motech_game_match_hud(const MoTechGameMatch *match, uint32_t viewer, MoTechG
 
 /* ---- the calls of the callbacks ---- */
 
+/** True when the mode lets seats carry objects and the seat lives. */
+static bool can_carry(const MoTechGameMatch *match, uint32_t seat) {
+    return (match->mode->traits & MOTECH_GAME_TRAIT_CARRY) != 0 &&
+           seat_has(match, seat, MOTECH_GAME_SEAT_ALIVE);
+}
+
 /** True when an effect names a kind, and a seat and an object that it can use. */
 static bool effect_ok(const MoTechGameMatch *match, MoTechGameEffect effect) {
     bool present = seat_has(match, effect.seat, MOTECH_GAME_SEAT_PRESENT);
@@ -545,8 +551,7 @@ static bool effect_ok(const MoTechGameMatch *match, MoTechGameEffect effect) {
     case MOTECH_GAME_EFFECT_OBJECT_REMOVE:
         return object;
     case MOTECH_GAME_EFFECT_OBJECT_GIVE:
-        return object && (match->mode->traits & MOTECH_GAME_TRAIT_CARRY) != 0 &&
-               seat_has(match, effect.seat, MOTECH_GAME_SEAT_ALIVE);
+        return object && can_carry(match, effect.seat);
     case MOTECH_GAME_EFFECT_OBJECT_DROP:
         return object && present;
     case MOTECH_GAME_EFFECT_CUE:
@@ -702,6 +707,12 @@ static void end_with(MoTechGameMatch *match, MoTechGameResult result) {
     }
 }
 
+/** True when the match has a time limit and the round has reached it. */
+static bool time_over(const MoTechGameMatch *match) {
+    int32_t time = motech_game_rule(match, MOTECH_GAME_RULE_SECONDS);
+    return time > 0 && match->round_ticks >= (uint32_t)time;
+}
+
 int motech_game_decide_limit(MoTechGameStep *step, uint32_t kind) {
     bool refused = !step_ok(step) || !step->match->mode || kind < MOTECH_GAME_RULE_SCORE;
     if (refused || kind >= MOTECH_GAME_RULE_LIVES) {
@@ -719,8 +730,7 @@ int motech_game_decide_limit(MoTechGameStep *step, uint32_t kind) {
         match->result = first;
         return MOTECH_OK;
     }
-    int32_t time = motech_game_rule(match, MOTECH_GAME_RULE_SECONDS);
-    if (time > 0 && match->round_ticks >= (uint32_t)time) {
+    if (time_over(match)) {
         bool counts = kind != MOTECH_GAME_RULE_SECONDS && kind != MOTECH_GAME_RULE_ROUNDS;
         MoTechGameResult result = counts ? first : NOBODY;
         result.rule = MOTECH_GAME_RULE_SECONDS;

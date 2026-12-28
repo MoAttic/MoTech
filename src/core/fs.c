@@ -64,6 +64,14 @@ static bool names_file(const char *rel) {
     return last[0] != 0 && strcmp(last, ".") != 0;
 }
 
+/** True when the byte is the last one of a name, by either separator. */
+static bool ends_name(const char *byte) {
+    if (*byte == '/' || *byte == '\\') {
+        return false;
+    }
+    return byte[1] == 0 || byte[1] == '/' || byte[1] == '\\';
+}
+
 bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) {
     /* an empty root would turn "<root>/<rel>" into a path from the root of the disk */
     char buf[PATH_CAP];
@@ -79,11 +87,7 @@ bool motech_fs_contained(const MoTechFs *fs, const char *root, const char *rel) 
      */
     for (const char *p = rel; *p != 0; p++) {
         buf[used++] = *p;
-        bool ends = *p != '/' && *p != '\\';
-        if (ends) {
-            ends = p[1] == 0 || p[1] == '/' || p[1] == '\\';
-        }
-        if (ends) {
+        if (ends_name(p)) {
             buf[used] = 0;
             if (fs->kind(fs->self, buf) == MOTECH_FS_SYMLINK) {
                 return false;
@@ -145,6 +149,18 @@ static int make_below(const MoTechFs *fs, const char *root, char *dir) {
     return MOTECH_OK;
 }
 
+/** Creates the folders that hold the file at `path`, which lies below `root`. */
+static int make_parents(const MoTechFs *fs, const char *root, const char *path) {
+    char dir[PATH_CAP];
+    memcpy(dir, path, strlen(path) + 1);
+    char *slash = strrchr(dir, '/');
+    if (slash == nullptr || slash == dir) {
+        return MOTECH_OK;
+    }
+    *slash = 0;
+    return make_below(fs, root, dir);
+}
+
 int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, const void *data,
                          size_t size) {
     bool missing_data = data == nullptr && size > 0;
@@ -157,15 +173,6 @@ int motech_fs_write_file(const MoTechFs *fs, const char *root, const char *rel, 
     if (!join(root, rel, path)) {
         return MOTECH_ERR_INVALID;
     }
-    char dir[PATH_CAP];
-    memcpy(dir, path, strlen(path) + 1);
-    char *slash = strrchr(dir, '/');
-    if (slash != nullptr && slash != dir) {
-        *slash = 0;
-        int rc = make_below(fs, root, dir);
-        if (rc != MOTECH_OK) {
-            return rc;
-        }
-    }
-    return fs->write(fs->self, path, data, size);
+    int rc = make_parents(fs, root, path);
+    return rc == MOTECH_OK ? fs->write(fs->self, path, data, size) : rc;
 }
