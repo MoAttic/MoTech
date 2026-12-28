@@ -14,8 +14,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 - `MoTechShape`: Names the shapes a body can take.
 - `MoTechMotion`: `FIXED` never moves, `MOVED` follows body_move and pushes others, and `FREE` obeys forces.
 - `MoTechBodyDesc`: Holds the shape, the motion, the start state, the surface and the collision bits.
-- `MoTechBodyState`: Reports the pose, the velocity, the spin and whether the body sleeps. Setting it puts the body to sleep or wakes it.
-- `MoTechBodyMatter`: Holds the mass and the surface values of a body, with the meaning of MoTechBodyDesc.
+- `MoTechBodyState`: Reports the pose, the velocity, the spin and whether the body sleeps.- `MoTechBodyMatter`: Holds the mass and the surface values of a body, with the meaning of MoTechBodyDesc.
 - `MoTechRay`: Starts at the origin and reaches max_distance along a unit direction.
 - `MoTechRayHit`: Names the body hit, its ragdoll and joint, the level surface, the distance, the point and the outward normal.
 - `MoTechOverlap`: Names the deepest `FIXED` or `MOVED` body, the depth and the unit way out.
