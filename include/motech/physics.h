@@ -76,8 +76,11 @@ typedef struct MoTechBodyDesc {
 } MoTechBodyDesc;
 /**
  * The state of a body.
- * @behavior Reports the pose, the velocity, the spin and whether the body sleeps.
- * @invariant The values are those after the last step. body_set_state ignores `resting`.
+ * @behavior Reports the pose, the velocity, the spin and whether the body sleeps. Setting it puts
+ * the body to sleep or wakes it.
+ * @invariant The values are those after the last step. `resting` is 0 or 1. body_set_state with 1
+ * puts a body that is not `FIXED` to sleep at the pose, without its velocity and spin, and with 0
+ * wakes it.
  */
 typedef struct MoTechBodyState {
     MoTechVec3 position;

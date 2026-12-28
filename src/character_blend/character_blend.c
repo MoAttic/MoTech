@@ -396,6 +396,7 @@ static int let_go(const MoTechCharacterFrame *frame, const MoTechCharacterWorld 
     const MoTechVec3 root = states[0].velocity;
     for (uint32_t i = 0; i < release->count; i++) {
         MoTechBodyState next = states[i];
+        next.resting = 0; /* a corpse that slept falls again */
         const float height = motech_vec3_dot(next.position, release->up) - lowest;
         const float share = highest > lowest ? height / (highest - lowest) : 1.0f;
         next.position = motech_vec3_add(next.position, step);

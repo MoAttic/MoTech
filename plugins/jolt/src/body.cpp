@@ -134,11 +134,13 @@ int body_set_state(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyS
     next.rotation = state->rotation;
     next.velocity = state->velocity;
     next.spin = state->spin;
-    if (motech_body_validate(&next) != MOTECH_OK || !place_fits(state->position)) {
+    if (motech_body_validate(&next) != MOTECH_OK || !place_fits(state->position) ||
+        state->resting > 1) {
         return MOTECH_ERR_INVALID;
     }
     const JPH::BodyID body = engine_id(index_of(id), slot->generation);
     const bool still = slot->desc.motion == MOTECH_MOTION_FIXED;
+    const bool awake = !still && state->resting == 0;
     if (slot->moving) {
         /* a move that waits for its step would carry the body away from the place set here */
         slot->moving = false;
@@ -147,8 +149,10 @@ int body_set_state(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyS
     }
     world->bodies_api().SetPositionAndRotation(
         body, JPH::RVec3(to_jolt(state->position)), to_jolt(state->rotation),
-        still ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
-    if (slot->desc.motion == MOTECH_MOTION_FREE) {
+        awake ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+    if (!still && !awake) {
+        world->bodies_api().DeactivateBody(body); /* the engine drops its velocity and spin */
+    } else if (slot->desc.motion == MOTECH_MOTION_FREE) {
         world->bodies_api().SetLinearAndAngularVelocity(
             body, to_jolt(limited(state->velocity, world->config.max_speed)),
             to_jolt(limited(state->spin, world->config.max_spin)));

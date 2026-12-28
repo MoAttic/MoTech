@@ -20,6 +20,8 @@ typedef struct Body {
     MoTechBodyDesc desc; /* its position, rotation and speeds are the live ones */
     MoTechVec3 goal;     /* where a moved body goes in the next step */
     uint32_t moving;
+    uint32_t resting; /* 1 from a sleeping state until a push or a state wakes it */
+    uint32_t spare;   /* keeps the record free of padding */
     MoTechRagdollId ragdoll;
     int32_t joint;
 } Body;
@@ -148,6 +150,9 @@ static int ref_step(MoTechPhysicsWorld *w) {
             b->moving = 0;
             continue;
         }
+        if (b->resting) {
+            continue;
+        }
         MoTechVec3 fall = motech_vec3_scale(w->config.gravity, w->dt);
         b->desc.velocity = limited(motech_vec3_add(b->desc.velocity, fall), w->config.max_speed);
         b->desc.position =
@@ -212,7 +217,8 @@ static int ref_body_state(MoTechPhysicsWorld *w, MoTechBodyId id, MoTechBodyStat
     *out = (MoTechBodyState){.position = b->desc.position,
                              .rotation = b->desc.rotation,
                              .velocity = b->desc.velocity,
-                             .spin = b->desc.spin};
+                             .spin = b->desc.spin,
+                             .resting = b->resting};
     return MOTECH_OK;
 }
 
@@ -229,10 +235,15 @@ static int ref_body_set_state(MoTechPhysicsWorld *w, MoTechBodyId id, const MoTe
     next.rotation = s->rotation;
     next.velocity = s->velocity;
     next.spin = s->spin;
-    if (motech_body_validate(&next) != MOTECH_OK) {
+    if (motech_body_validate(&next) != MOTECH_OK || s->resting > 1) {
         return MOTECH_ERR_INVALID;
     }
     limit_speeds(w, &next);
+    b->resting = next.motion == MOTECH_MOTION_FIXED ? 0 : s->resting;
+    if (b->resting) {
+        next.velocity = motech_vec3(0.0f, 0.0f, 0.0f);
+        next.spin = motech_vec3(0.0f, 0.0f, 0.0f);
+    }
     b->desc = next;
     b->moving = 0; /* a move that still waits would undo the state that was just set */
     return MOTECH_OK;
@@ -309,6 +320,7 @@ static int ref_body_impulse(MoTechPhysicsWorld *w, MoTechBodyId id, MoTechVec3 i
         return MOTECH_ERR_INVALID;
     }
     MoTechVec3 kick = kick_of(impulse, b->desc.mass, w->config.max_kick);
+    b->resting = 0;
     b->desc.velocity = limited(motech_vec3_add(b->desc.velocity, kick), w->config.max_speed);
     return MOTECH_OK;
 }
@@ -532,7 +544,7 @@ static int ref_state_restore(MoTechPhysicsWorld *w, const void *state, size_t si
     return MOTECH_OK;
 }
 
-static_assert(sizeof(Body) == 5 * sizeof(uint32_t) + sizeof(MoTechBodyDesc) + sizeof(MoTechVec3),
+static_assert(sizeof(Body) == 7 * sizeof(uint32_t) + sizeof(MoTechBodyDesc) + sizeof(MoTechVec3),
               "a body has no padding, so its bytes are its value");
 
 static int ref_state_hash(MoTechPhysicsWorld *w, uint64_t *out) {

@@ -203,6 +203,31 @@ static void check_bad_motion(const Bench *b) {
     EXPECT_PHYSICS(b->report, state.velocity.x == 0.0f && state.velocity.y == 0.0f);
 }
 
+/** A state with resting 1 puts a body to sleep, which gravity leaves alone until it is woken. */
+static void check_sleep(const Bench *b) {
+    const MoTechPhysicsApi *api = b->api;
+    const MoTechBodyDesc desc = ball(MOTECH_MOTION_FREE, motech_vec3(0, FAR_AWAY, 0), RADIUS);
+    MoTechBodyId id = 0;
+    EXPECT_PHYSICS(b->report, api->body_create(b->world, &desc, &id) == MOTECH_OK);
+    bench_run(b, FLIGHT_STEPS);
+    MoTechBodyState state = {0};
+    EXPECT_PHYSICS(b->report, api->body_state(b->world, id, &state) == MOTECH_OK);
+    state.resting = 2;
+    EXPECT_PHYSICS(b->report, api->body_set_state(b->world, id, &state) == MOTECH_ERR_INVALID);
+    state.resting = 1;
+    EXPECT_PHYSICS(b->report, api->body_set_state(b->world, id, &state) == MOTECH_OK);
+    const float height = state.position.y;
+    bench_run(b, FLIGHT_STEPS);
+    EXPECT_PHYSICS(b->report, api->body_state(b->world, id, &state) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, state.resting == 1 && state.velocity.y == 0.0f);
+    EXPECT_PHYSICS(b->report, state.position.y == height);
+    state.resting = 0;
+    EXPECT_PHYSICS(b->report, api->body_set_state(b->world, id, &state) == MOTECH_OK);
+    bench_run(b, FLIGHT_STEPS);
+    EXPECT_PHYSICS(b->report, api->body_state(b->world, id, &state) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, state.resting == 0 && state.position.y < height);
+}
+
 /** A flight covers the way of the rate that its world was made with. */
 static void check_rate(const Bench *b) {
     const MoTechPhysicsApi *api = b->api;
@@ -553,6 +578,7 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     in_world(&b, 0.0f, check_bad_numbers);
     in_world(&b, 0.0f, check_bad_motion);
     in_world(&b, 0.0f, check_flight);
+    in_world(&b, GRAVITY, check_sleep);
     in_world(&b, 0.0f, check_level);
     in_world(&b, 0.0f, check_ragdoll);
     if ((api->capabilities & MOTECH_PHYSICS_CAP_LEVEL_MESH) != 0) {
