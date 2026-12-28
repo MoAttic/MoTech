@@ -1,6 +1,7 @@
 #include "ref_physics.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,10 +21,10 @@ typedef struct Body {
     MoTechBodyDesc desc; /* its position, rotation and speeds are the live ones */
     MoTechVec3 goal;     /* where a moved body goes in the next step */
     uint32_t moving;
-    uint32_t resting; /* 1 from a sleeping state until a push or a state wakes it */
-    uint32_t spare;   /* keeps the record free of padding */
     MoTechRagdollId ragdoll;
     int32_t joint;
+    uint32_t resting; /* 1 from a sleeping state until a push or a state wakes it */
+    uint32_t spare;   /* keeps the record free of padding */
 } Body;
 
 typedef struct Ragdoll {
@@ -555,7 +556,10 @@ static int ref_state_hash(MoTechPhysicsWorld *w, uint64_t *out) {
     for (uint32_t i = 0; i < MAX_BODIES; i++) {
         const Body *b = &w->state.bodies[i];
         h = motech_state_mix(h, b->used ? (const void *)b : (const void *)&b->generation,
-                             b->used ? sizeof(*b) : sizeof(b->generation));
+                             b->used ? offsetof(Body, resting) : sizeof(b->generation));
+        if (b->used && b->resting) { /* an awake body hashes as one that never slept */
+            h = motech_state_mix(h, &b->resting, sizeof(b->resting));
+        }
         if (b->used && b->moving) {
             h = motech_state_mix(h, &w->state.turns[i], sizeof(w->state.turns[i]));
         }
