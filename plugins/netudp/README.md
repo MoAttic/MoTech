@@ -45,6 +45,7 @@ Every packet of a peer is sealed with ChaCha20-Poly1305 from RFC 8439. Each dire
 
 ## Limits
 
+- A close sends the goodbye of each disconnected peer 5 more times and does not wait. A peer that loses every copy ends by its timeout. A close without a disconnect sends no goodbye.
 - A poll loop gets a 0 after 1024 datagrams even when more wait, so a flood cannot hold the caller.
 - Addresses are numeric. There is no name lookup, relay or hole punching.
 - The passphrase guards the join. It does not hide the address or the size of packets.

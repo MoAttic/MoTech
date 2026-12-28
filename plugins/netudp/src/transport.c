@@ -54,13 +54,17 @@ static int config_check(const MoTechNetConfig *config) {
     return valid ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
-/** Closes the sockets, wipes every secret and frees every peer. */
+/** Closes the sockets, wipes every secret and frees every peer. A disconnected peer that has not
+ * confirmed its goodbye gets it several times first, as no call may wait for the answer. */
 static void udp_close(void *self) {
     MoTechNetUdp *net = self;
     if (!net->open) {
         return;
     }
     while (net->peers != nullptr) {
+        if (net->peers->state == NETUDP_CLOSING) {
+            motech_netudp_outbox_last_send(net, net->peers);
+        }
         motech_netudp_peer_remove(net, net->peers);
     }
     motech_netudp_host_reset(net);

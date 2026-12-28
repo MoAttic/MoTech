@@ -276,6 +276,8 @@ void motech_netudp_peers_service(MoTechNetUdp *net, uint64_t now_ns, bool draine
 int motech_netudp_outbox_push(NetudpPeer *peer, NetudpSpan message, uint8_t flags);
 /** Sends new and lost chunks within the window. */
 void motech_netudp_outbox_flush(MoTechNetUdp *net, NetudpPeer *peer, uint64_t now_ns);
+/** Sends every unconfirmed chunk several times, for a peer that no later service can resend to. */
+void motech_netudp_outbox_last_send(MoTechNetUdp *net, NetudpPeer *peer);
 /** Takes the chunks that an ACK names. Returns false on a malformed ACK. */
 bool motech_netudp_outbox_ack(NetudpPeer *peer, uint32_t next, NetudpSpan map, uint64_t now_ns);
 /** Stores a chunk that arrived. Returns false on a malformed chunk or without memory. */

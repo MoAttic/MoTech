@@ -68,7 +68,8 @@ enum {
     NETUDP_MESSAGE_CHUNKS = (MOTECH_NET_MAX_MESSAGE_BYTES - 1) / MOTECH_NET_MAX_PAYLOAD_BYTES + 1,
     /* The receiver may hold one unfinished message below the first missing chunk. */
     NETUDP_WINDOW_MAX = 192,
-    NETUDP_OUTBOX_CHUNKS = 8192
+    NETUDP_OUTBOX_CHUNKS = 8192,
+    NETUDP_CLOSE_COPIES = 5 /* sends of each unconfirmed chunk when a close ends the resends */
 };
 
 /* The flag bits of a sealed frame. */

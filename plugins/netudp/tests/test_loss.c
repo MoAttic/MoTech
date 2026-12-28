@@ -15,6 +15,7 @@ typedef struct Side {
     MoTechNetPeerId peer;
     uint32_t connects;
     uint32_t disconnects;
+    uint32_t packets;
     uint32_t reason;
     uint32_t code;
 } Side;
@@ -47,6 +48,7 @@ static void side_drain(Side *side) {
             side->reason = event.reason;
             side->code = event.code;
         }
+        side->packets += event.kind == MOTECH_NET_EVENT_PACKET ? 1u : 0u;
         event = (MoTechNetEvent){0};
     }
 }
@@ -88,12 +90,46 @@ static void test_lost_refusal(void) {
     motech_netudp_destroy(host.transport);
 }
 
+/**
+ * A client sends a message, disconnects and closes at once, and the first sends are lost. Only the
+ * copies of the close are left to deliver.
+ */
+static void test_lost_goodbye(uint32_t messages, uint32_t lost) {
+    Side host;
+    Side client;
+    start_pair(&host, &client);
+    for (int i = 0; i < STEPS_MAX && (host.connects == 0 || client.connects == 0); i++) {
+        step(&host, &client);
+    }
+    CHECK(host.connects == 1 && client.connects == 1);
+    fake_net_drop(NETUDP_SEALED, lost);
+    for (uint32_t i = 0; i < messages; i++) {
+        CHECK(client.api.send(client.api.self, client.peer, MOTECH_NET_RELIABLE, &i, sizeof(i)) ==
+              MOTECH_OK);
+    }
+    CHECK(client.api.disconnect(client.api.self, client.peer, END_CODE) == MOTECH_OK);
+    motech_netudp_destroy(client.transport);
+    CHECK(fake_net_drops_left() == 0);
+    for (int i = 0; i < STEPS_MAX && host.disconnects == 0; i++) {
+        side_drain(&host);
+        pause_ns(STEP_NS);
+    }
+    CHECK(host.packets == messages);
+    CHECK(host.reason == MOTECH_NET_REASON_REMOTE && host.code == END_CODE);
+    motech_netudp_destroy(host.transport);
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc == 2 ? argv[1] : "";
     if (strcmp(mode, "refusal") == 0) {
         test_lost_refusal();
+    } else if (strcmp(mode, "goodbye") == 0) {
+        /* The first send of the goodbye and all copies but the last are lost. */
+        test_lost_goodbye(0, NETUDP_CLOSE_COPIES);
+        /* A queued message must arrive before the end, so its first sends are lost too. */
+        test_lost_goodbye(1, 4);
     } else {
-        (void)fprintf(stderr, "usage: motech_netudp_test_loss refusal\n");
+        (void)fprintf(stderr, "usage: motech_netudp_test_loss refusal|goodbye\n");
         return 2;
     }
     return finish("test_loss");

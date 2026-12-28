@@ -191,6 +191,19 @@ void motech_netudp_outbox_flush(MoTechNetUdp *net, NetudpPeer *peer, uint64_t no
     }
 }
 
+void motech_netudp_outbox_last_send(MoTechNetUdp *net, NetudpPeer *peer) {
+    NetudpOutbox *box = &peer->outbox;
+    /* Whole rounds, so a full socket still has the first copy of each chunk. The window does not
+     * hold any back, as nothing is sent after this. */
+    for (uint32_t copy = 0; copy < NETUDP_CLOSE_COPIES; copy++) {
+        for (NetudpChunk *c = box->head; in_reach(box, c); c = c->next) {
+            if (!c->acked) {
+                (void)send_chunk(net, peer, c);
+            }
+        }
+    }
+}
+
 /** Takes the proof that one chunk arrived. */
 static void chunk_arrived(NetudpPeer *peer, NetudpChunk *chunk, uint64_t now_ns) {
     if (chunk->acked) {
