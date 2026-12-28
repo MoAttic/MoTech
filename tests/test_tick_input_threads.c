@@ -13,6 +13,8 @@ static constexpr MoTechTickRate RATE = {30, MOTECH_NS_PER_SECOND};
 
 typedef struct Shared {
     MoTechTickAccumulator *acc;
+    int clicks; /* the clicks that each wait for their tick */
+    int flood;  /* the clicks that follow without waiting */
     _Atomic int seen;
     _Atomic bool done;
 } Shared;
@@ -30,14 +32,14 @@ static void record(Shared *shared, uint32_t button, bool down) {
 /* Each click waits until a tick has seen it, then the flood runs without waiting. */
 static void *poll_thread(void *arg) {
     Shared *shared = arg;
-    for (int i = 0; i < CLICKS; i++) {
+    for (int i = 0; i < shared->clicks; i++) {
         record(shared, 0, true);
         record(shared, 0, false);
         while (atomic_load(&shared->seen) <= i) {
             sched_yield();
         }
     }
-    for (int i = 0; i < FLOOD; i++) {
+    for (int i = 0; i < shared->flood; i++) {
         const uint32_t button = 1U + (uint32_t)i % 63U;
         record(shared, button, true);
         record(shared, button, false);
@@ -53,9 +55,9 @@ static bool follows(uint64_t held, const MoTechTickInput *input) {
            (held & ~input->held_now & ~input->released_in_window) == 0;
 }
 
-int main(void) {
-    test_begin();
-    Shared shared = {.acc = motech_tick_input_create()};
+/** Runs the poll thread against ticks and checks that every tick follows from the one before. */
+static void hand_off(int waited, int flood) {
+    Shared shared = {.acc = motech_tick_input_create(), .clicks = waited, .flood = flood};
     CHECK(shared.acc != nullptr);
     pthread_t poll;
     CHECK_EQ(pthread_create(&poll, nullptr, poll_thread, &shared), 0);
@@ -77,9 +79,23 @@ int main(void) {
         sched_yield();
     }
     CHECK_EQ(pthread_join(poll, nullptr), 0);
-    CHECK_EQ(clicks, CLICKS);
+    CHECK_EQ(clicks, waited);
     CHECK_EQ(broken, 0);
     CHECK_EQ(held, 0U);
     motech_tick_input_destroy(shared.acc);
+}
+
+static void clicks_part(void) {
+    hand_off(CLICKS, 0);
+}
+
+static void flood_part(void) {
+    hand_off(0, FLOOD);
+}
+
+int main(int argc, char **argv) {
+    test_begin();
+    static const TestPart parts[] = {{"clicks", clicks_part}, {"flood", flood_part}};
+    test_run_part(argc, argv, parts, sizeof(parts) / sizeof(parts[0]));
     return test_finish();
 }

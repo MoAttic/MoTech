@@ -269,7 +269,7 @@ if(TARGET motech_input)
   if(NOT EMSCRIPTEN AND NOT MSVC)
     find_package(Threads REQUIRED)
     set(MOTECH_TEST_LIBS motech_input Threads::Threads)
-    motech_test(test_tick_input_threads)
+    motech_test_parts(test_tick_input_threads PARTS clicks flood)
   endif()
 endif()
 
