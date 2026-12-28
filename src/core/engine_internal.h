@@ -38,6 +38,7 @@ struct MoTechEngine {
     MoTechStepClock loop;    /* the simulated time of the loop */
     MoTechFrameRing *frames; /* the timing ring of the caller, or nullptr */
     double last_time;
+    double owed; /* measured frame time that the snapping has not yet given to the loop */
     bool have_time;
     bool booted;
     bool paused;

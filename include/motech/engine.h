@@ -253,9 +253,12 @@ int motech_engine_advance(MoTechEngine *engine, double dt);
  */
 void motech_engine_set_frame_ring(MoTechEngine *engine, MoTechFrameRing *ring);
 /**
- * Same as advance with the dt measured from the configured clock.
- * @behavior Measures the elapsed time and advances by it.
- * @invariant The elapsed time always comes from the configured clock.
+ * Same as advance with the dt measured from the configured clock and paced to the tick rate.
+ * @behavior Measures the elapsed time and advances by it. A time near half a tick, one tick or two
+ * ticks counts as exactly that, so wake up jitter never makes a beat.
+ * @invariant The elapsed time always comes from the configured clock. A time counts as a period
+ * within 400 microseconds and a sixteenth of it, any other time is used as measured, and the
+ * difference is held back less than one tick. Every tick still gets exactly the fixed dt.
  */
 int motech_engine_frame(MoTechEngine *engine);
 /**

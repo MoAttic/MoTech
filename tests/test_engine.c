@@ -451,8 +451,112 @@ static void test_frame_ring(void) {
     motech_engine_destroy(e);
 }
 
+/* A booted engine on a fake clock that takes its frame times in seconds. */
+typedef struct Paced {
+    Fake fake;
+    Mod mod;
+    MoTechGameModApi api;
+    MoTechEngine *engine;
+} Paced;
+
+static void paced_boot(Paced *p) {
+    memset(p, 0, sizeof(*p));
+    p->engine = make(&p->fake, 60, 0);
+    p->api = mod_api(&p->mod);
+    CHECK_EQ(reg_mod(p->engine, &p->api), MOTECH_OK);
+    CHECK_EQ(motech_engine_boot(p->engine), MOTECH_OK);
+    p->fake.now = 1000.0;
+    CHECK_EQ(motech_engine_frame(p->engine), 0);
+}
+
+static int paced_frame(Paced *p, double seconds) {
+    p->fake.now += seconds;
+    return motech_engine_frame(p->engine);
+}
+
+/* Wake up jitter around a period, in seconds. It sums to nothing over one round. */
+static const double JITTER[] = {0.3e-3,  -0.3e-3, -0.057e-3, 0.053e-3, -0.3e-3,
+                                -0.3e-3, 0.3e-3,  0.3e-3,    0.004e-3, 0.0};
+
+static double jittered(double period, int frame) {
+    return period + JITTER[(size_t)frame % (sizeof(JITTER) / sizeof(JITTER[0]))];
+}
+
+/* Frames at half a tick, one tick and two ticks keep their cadence from any phase. */
+static void test_cadence(void) {
+    constexpr int FRAMES = 600;
+    const double tick = 1.0 / 60.0;
+    /* a lead that is no cadence leaves the phase at 0, in mid tick or just beside a boundary */
+    static const double leads[] = {0.0, 0.5, 0.999999, 1.000001, 0.996};
+    for (size_t i = 0; i < sizeof(leads) / sizeof(leads[0]); i++) {
+        Paced p;
+        paced_boot(&p);
+        CHECK(motech_engine_advance(p.engine, leads[i] * tick) >= 0);
+        bool equal = true;
+        for (int f = 0; f < FRAMES; f++) {
+            equal = paced_frame(&p, jittered(tick, f)) == 1 && equal;
+        }
+        CHECK(equal);
+        CHECK_NEAR(p.mod.last_dt, tick, 0.0);
+        bool twice = true;
+        for (int f = 0; f < FRAMES; f++) {
+            twice = paced_frame(&p, jittered(2.0 * tick, f)) == 2 && twice;
+        }
+        CHECK(twice);
+        int last = paced_frame(&p, jittered(0.5 * tick, 0));
+        bool alternate = true;
+        for (int f = 1; f < FRAMES; f++) {
+            const int steps = paced_frame(&p, jittered(0.5 * tick, f));
+            alternate = steps + last == 1 && alternate;
+            last = steps;
+        }
+        CHECK(alternate);
+        motech_engine_destroy(p.engine);
+    }
+}
+
+/* A stall runs its catch up ticks at the fixed dt, and the cadence holds again after it. */
+static void test_cadence_stall(void) {
+    const double tick = 1.0 / 60.0;
+    Paced p;
+    paced_boot(&p);
+    CHECK_EQ(paced_frame(&p, 0.0100), 0); /* outside every window, so used as measured */
+    CHECK_EQ(paced_frame(&p, 0.0240), 2);
+    CHECK_EQ(paced_frame(&p, 0.1), 6);
+    CHECK_NEAR(p.mod.last_dt, tick, 0.0);
+    for (int f = 0; f < 100; f++) {
+        CHECK_EQ(paced_frame(&p, jittered(tick, f)), 1);
+    }
+    CHECK_EQ(paced_frame(&p, 5.0), 8);
+    CHECK_EQ(motech_engine_alpha(p.engine), 0.0);
+    CHECK_EQ(paced_frame(&p, jittered(tick, 0)), 1);
+    motech_engine_destroy(p.engine);
+}
+
+/* A picture a little off the tick rate is never more than a tick away from the clock. */
+static void test_cadence_keeps_time(void) {
+    constexpr int FRAMES = 3000;
+    static const double rates[] = {59.94, 60.05};
+    for (size_t i = 0; i < 2; i++) {
+        Paced p;
+        paced_boot(&p);
+        int beats = 0;
+        for (int f = 0; f < FRAMES; f++) {
+            beats += paced_frame(&p, 1.0 / rates[i]) != 1;
+        }
+        const double due = (double)FRAMES * 60.0 / rates[i];
+        const uint64_t ran = motech_engine_tick_count(p.engine);
+        CHECK_NEAR(ran, due, 1.5);
+        CHECK(beats >= 1 && beats <= 4);
+        motech_engine_destroy(p.engine);
+    }
+}
+
 int main(void) {
     test_begin();
+    test_cadence();
+    test_cadence_stall();
+    test_cadence_keeps_time();
     test_frame_ring();
     test_live_reconfigure();
     test_table_refusals();
