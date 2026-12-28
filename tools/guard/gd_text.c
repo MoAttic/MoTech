@@ -1,5 +1,6 @@
 #include "gd_text.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -522,6 +523,27 @@ char *gd_lower(const char *text, size_t len) {
     }
     copy[len] = '\0';
     return copy;
+}
+
+/** Base of the numbers in configs and baselines. */
+enum { GD_DECIMAL_BASE = 10 };
+
+int gd_parse_count(const char *text) {
+    int value = 0;
+    if (text[0] == '\0') {
+        return -1;
+    }
+    for (size_t i = 0; text[i] != '\0'; i++) {
+        if (!gd_is_digit(text[i])) {
+            return -1;
+        }
+        int digit = text[i] - '0';
+        if (value > (INT_MAX - digit) / GD_DECIMAL_BASE) {
+            return -1;
+        }
+        value = value * GD_DECIMAL_BASE + digit;
+    }
+    return value;
 }
 
 void gd_split_words(const char *text, GdVec *words) {

@@ -8,7 +8,6 @@
 enum {
     GD_MAX_FUNCTION_LINES = 60,
     GD_MAX_FUNCTION_STATEMENTS = 40,
-    GD_MAX_COMPLEXITY = 15,
     GD_MAX_COGNITIVE = 15,
     GD_MAX_NESTING = 4,
     GD_MAX_PARAMETERS = 5,
@@ -36,6 +35,7 @@ typedef struct GdFunc {
     bool is_static;
     size_t head_off;
     size_t body_off;
+    size_t end_off;
     size_t doc_begin;
     size_t doc_end;
 } GdFunc;

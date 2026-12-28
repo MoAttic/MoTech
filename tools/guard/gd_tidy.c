@@ -111,7 +111,7 @@ static void gd_tidy_add(GdVec *found, const GdFinding *item) {
 
 /** Reads one line of clang-tidy output. A note, a code excerpt or a count is no finding. */
 static void gd_tidy_line(GdSpan line, GdVec *found) {
-    GdFinding item = {.line = 0};
+    GdFinding item = {.line = 0, .debt = 1};
     GdSpan rest;
     GdSpan message;
     if (!gd_tidy_place(line, &item, &rest)) {

@@ -101,7 +101,7 @@ static int run(const char *flag, size_t out_bytes) {
 
 #define SELECT_CFG                                                                                 \
     "root = .\nprofile = c23\nboundary_marker = m\nbaseline = base.txt\nclean_dirs = src\n"        \
-    "suppress_dirs = src\n"
+    "suppress_dirs = src\nmax_complexity = 15\nduplicate_min_tokens = 40\n"
 
 /* A tree that breaks the timing, c23 and clean checks. */
 static void select_tree(void) {
@@ -196,7 +196,7 @@ static void test_a_nul_byte_is_refused(void) {
 #define RULES_CFG                                                                                  \
     "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\nclean_dirs = src\n"        \
     "source_dirs = src\nsuppress_dirs = src\nsymbol_prefix = p_\ngame_features = zapshadow\n"      \
-    "checks = c23 clean safety boundary\n"
+    "checks = c23 clean safety boundary\nmax_complexity = 15\nduplicate_min_tokens = 40\n"
 
 /* A tree that breaks each C smell rule once. Every finding names its file, line and rule. */
 static void test_every_smell_is_found(void) {

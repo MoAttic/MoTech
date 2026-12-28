@@ -2,6 +2,7 @@
 #define GD_CLEAN_H
 
 #include "gd_base.h"
+#include "gd_clones.h"
 #include "gd_config.h"
 #include "gd_parse.h"
 
@@ -10,6 +11,8 @@ typedef struct GdCleanFile {
     const GdParsed *parsed;
     const GdVec *declared;
     const GdVec *features; /* the features of one game that the config lists */
+    GdClones *clones;      /* the function bodies of the run, compared once all are in */
+    int max_complexity;
     bool env_allowed;
     bool clean;
     bool cmake;
@@ -57,8 +60,14 @@ GdVec gd_registry_default(void);
 /** Judges function size and statements. */
 void gd_judge_function_size(const GdCleanFile *file, GdVec *out);
 
-/** Judges cyclomatic complexity and nesting. */
+/** Judges cyclomatic complexity. The debt of a function is the amount over the limit. */
 void gd_judge_complexity(const GdCleanFile *file, GdVec *out);
+
+/** Judges how deep the blocks of a function nest. */
+void gd_judge_nesting(const GdCleanFile *file, GdVec *out);
+
+/** Hands the functions of a file to the search for copied blocks, which spans every file. */
+void gd_judge_duplicate(const GdCleanFile *file, GdVec *out);
 
 /** Judges cognitive complexity. */
 void gd_judge_cognitive(const GdCleanFile *file, GdVec *out);
@@ -120,7 +129,7 @@ bool gd_baseline_load(const GdTree *tree, const GdConfig *cfg, GdVec *entries, G
 /** Drops every baseline entry that belongs to the other owner. */
 void gd_baseline_keep(GdVec *entries, GdDebt owner);
 
-/** Reports the findings of every rule and file whose count exceeds the baseline. */
+/** Reports the findings of every rule and file whose debt exceeds the baseline. */
 void gd_baseline_excess(const GdVec *found, const GdVec *allowed, GdVec *out);
 
 /** Reports every baseline entry that allows more than was found. */

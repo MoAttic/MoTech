@@ -16,8 +16,13 @@ static int judged(const char *code, const char *declared, bool env_allowed, cons
         gd_list_add(&names, declared);
     }
     GdVec features = gd_list_make();
-    GdCleanFile file = {
-        .parsed = &parsed, .declared = &names, .features = &features, .env_allowed = env_allowed};
+    GdClones clones = gd_clones_make();
+    GdCleanFile file = {.parsed = &parsed,
+                        .declared = &names,
+                        .features = &features,
+                        .clones = &clones,
+                        .max_complexity = 15,
+                        .env_allowed = env_allowed};
     GdVec registry = gd_registry_default();
     GdVec found = gd_vec_make(sizeof(GdFinding));
     for (size_t i = 0; i < registry.count; i++) {
@@ -27,6 +32,7 @@ static int judged(const char *code, const char *declared, bool env_allowed, cons
     int count = rule != nullptr ? fx_count(&found, rule) : (int)found.count;
     gd_vec_free(&found);
     gd_vec_free(&registry);
+    gd_clones_free(&clones);
     gd_list_free(&features);
     gd_list_free(&names);
     gd_parsed_free(&parsed);
@@ -82,7 +88,8 @@ static void test_complexity_nesting_and_cognitive(void) {
     CHECK_EQ(judged(code, nullptr, false, "clean.cognitive-complexity"), 0);
     const char *deep = DOC "void f(int a) {\nif (a) {\nif (a) {\nif (a) {\nif (a) {\nif (a) "
                            "{\na++;\n}\n}\n}\n}\n}\n}\n";
-    CHECK_EQ(judged(deep, nullptr, false, "clean.function-complexity"), 1);
+    CHECK_EQ(judged(deep, nullptr, false, "clean.function-complexity"), 0);
+    CHECK_EQ(judged(deep, nullptr, false, "clean.nesting"), 1);
     CHECK_EQ(judged(deep, nullptr, false, "clean.cognitive-complexity"), 0);
     const char *tangled = DOC "void f(int a) {\nif (a) {\nif (a) {\nif (a) {\nif (a) {\nif (a) "
                               "{\na++;\n}\n}\n}\n}\n}\nif (a) {\na++;\n}\n}\n";
@@ -175,7 +182,7 @@ static void test_doc_signature(void) {
 
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
-    CHECK(registry.count == 18);
+    CHECK(registry.count == 20);
     GdRule rule = {"clean.function-size", gd_judge_function_size, GD_REACH_CLEAN};
     CHECK(!gd_registry_add(&registry, rule));
     rule.id = "clean.custom";
@@ -312,7 +319,7 @@ static void test_discard_passes_checked_and_harmless_code(void) {
 }
 
 static GdFinding make_finding(const char *rule, const char *path) {
-    GdFinding item = {.line = 1};
+    GdFinding item = {.line = 1, .debt = 1};
     gd_copy(item.rule, sizeof item.rule, rule);
     gd_copy(item.path, sizeof item.path, path);
     return item;

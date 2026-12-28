@@ -6,10 +6,10 @@
 
 /* A small project config with generated docs. */
 #define DOC_CFG                                                                                    \
-    FX_CHECKS                                                                                      \
-    "root = .\nprofile = c23\nboundary_marker = m\nbaseline = base.txt\nclean_dirs = src\n"        \
-    "header_dirs = include/motech\nsource_dirs = src\nsymbol_prefix = motech_\n"                   \
-    "guard_prefix = MOTECH_\ndocs_dir = docs\ninclude_root = include\nbanned_calls = strcpy\n"
+    FX_CHECKS FX_LIMITS                                                                            \
+        "root = .\nprofile = c23\nboundary_marker = m\nbaseline = base.txt\nclean_dirs = src\n"    \
+        "header_dirs = include/motech\nsource_dirs = src\nsymbol_prefix = motech_\n"               \
+        "guard_prefix = MOTECH_\ndocs_dir = docs\ninclude_root = include\nbanned_calls = strcpy\n"
 
 static const char *const HEADER =
     "#ifndef MOTECH_A_H\n#define MOTECH_A_H\n\n/**\n * @module A tiny module for tests.\n */\n\n"

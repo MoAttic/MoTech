@@ -41,6 +41,8 @@ typedef enum GdKey {
     GD_KEY_COLOCATED_DIRS,
     GD_KEY_CHECKS,
     GD_KEY_ATTRIBUTE_ALLOW,
+    GD_KEY_MAX_COMPLEXITY,
+    GD_KEY_DUPLICATE_MIN_TOKENS,
     GD_KEY_COUNT
 } GdKey;
 
@@ -61,6 +63,12 @@ const GdVec *gd_cfg_list(const GdConfig *cfg, GdKey key);
 
 /** Returns the single value of a scalar key, or null when the key is absent. */
 const char *gd_cfg_one(const GdConfig *cfg, GdKey key);
+
+/** Returns the whole number that a scalar key holds, or zero when the key is absent. */
+int gd_cfg_count(const GdConfig *cfg, GdKey key);
+
+/** True when the config runs a check or a rule, by its own name or by its family. */
+bool gd_cfg_runs(const GdConfig *cfg, const char *id);
 
 /** Looks a record of a key up by its first word and copies its second word, false when absent. */
 bool gd_cfg_pair(const GdConfig *cfg, GdKey key, const char *first, char *out, size_t cap);

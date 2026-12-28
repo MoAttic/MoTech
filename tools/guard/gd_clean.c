@@ -1,6 +1,5 @@
 #include "gd_clean.h"
 
-#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,7 +13,7 @@ static const char *const RULE_STALE = "clean.baseline-stale";
 static const char *const RULE_BASELINE = "clean.baseline-invalid";
 
 /** Number of words in one baseline line: rule, path and count. */
-enum { GD_BASELINE_WORDS = 3, GD_DECIMAL_BASE = 10 };
+enum { GD_BASELINE_WORDS = 3 };
 
 GdVec gd_registry_make(void) {
     return gd_vec_make(sizeof(GdRule));
@@ -37,6 +36,8 @@ GdVec gd_registry_default(void) {
         {"clean.undocumented", gd_judge_undocumented, GD_REACH_CLEAN},
         {"clean.doc-signature", gd_judge_doc_signature, GD_REACH_CLEAN},
         {"clean.function-complexity", gd_judge_complexity, GD_REACH_CLEAN},
+        {"clean.nesting", gd_judge_nesting, GD_REACH_CLEAN},
+        {"clean.duplicate-code", gd_judge_duplicate, GD_REACH_CLEAN},
         {"clean.cognitive-complexity", gd_judge_cognitive, GD_REACH_CLEAN},
         {"clean.parameters", gd_judge_parameters, GD_REACH_CLEAN},
         {"clean.repeated-literal", gd_judge_repeated_literal, GD_REACH_CLEAN},
@@ -146,6 +147,7 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
     const GdVec *dirs = gd_cfg_list(cfg, GD_KEY_CLEAN_DIRS);
     const GdVec *wide = gd_cfg_list(cfg, GD_KEY_SUPPRESS_DIRS);
     bool cpp = gd_cfg_cpp(cfg);
+    GdClones clones = gd_clones_make();
     size_t judged = 0;
     for (size_t i = 0; i < tree->files.count; i++) {
         const GdFile *file = gd_tree_at(tree, i);
@@ -154,6 +156,8 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
         GdCleanFile shared = {.parsed = nullptr,
                               .declared = &declared,
                               .features = gd_cfg_list(cfg, GD_KEY_GAME_FEATURES),
+                              .clones = &clones,
+                              .max_complexity = gd_cfg_count(cfg, GD_KEY_MAX_COMPLEXITY),
                               .env_allowed =
                                   gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_ENV_ALLOW)),
                               .clean = inside && !gd_is_fixture(file->path),
@@ -166,27 +170,10 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
             gd_judge_text(file, &shared, registry, out);
         }
     }
+    gd_clones_report(&clones, (size_t)gd_cfg_count(cfg, GD_KEY_DUPLICATE_MIN_TOKENS), out);
+    gd_clones_free(&clones);
     gd_list_free(&declared);
     return judged;
-}
-
-/** Parses a count made only of digits that fits an int, or returns minus one. */
-static int gd_parse_count(const char *text) {
-    int value = 0;
-    if (text[0] == '\0') {
-        return -1;
-    }
-    for (size_t i = 0; text[i] != '\0'; i++) {
-        if (!gd_is_digit(text[i])) {
-            return -1;
-        }
-        int digit = text[i] - '0';
-        if (value > (INT_MAX - digit) / GD_DECIMAL_BASE) {
-            return -1;
-        }
-        value = value * GD_DECIMAL_BASE + digit;
-    }
-    return value;
 }
 
 /** Reads one baseline line into an entry, reporting it when it is malformed. */
@@ -255,7 +242,7 @@ static int gd_group_order(const void *left, const void *right) {
     return by_rule != 0 ? by_rule : strcmp(a->path, b->path);
 }
 
-/** Counts the findings per rule and file into sorted groups. */
+/** Adds up the debt of the findings per rule and file into sorted groups. */
 static GdVec gd_group_counts(const GdVec *found) {
     GdVec groups = gd_vec_make(sizeof(GdBaseEntry));
     for (size_t i = 0; i < found->count; i++) {
@@ -266,7 +253,7 @@ static GdVec gd_group_counts(const GdVec *found) {
             gd_copy(group->rule, sizeof group->rule, item->rule);
             gd_copy(group->path, sizeof group->path, item->path);
         }
-        group->count++;
+        group->count += item->debt;
     }
     if (groups.count > 1) {
         qsort(groups.data, groups.count, sizeof(GdBaseEntry), gd_group_order);

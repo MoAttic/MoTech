@@ -28,11 +28,12 @@ typedef struct GdSpan {
     size_t len;
 } GdSpan;
 
-/** One guardrail finding: a stable rule id, a place and a message. */
+/** One guardrail finding: a stable rule id, a place, a message and its share of a baseline. */
 typedef struct GdFinding {
     char rule[GD_RULE_CAP];
     char path[GD_PATH_CAP];
     int line;
+    int debt;
     char message[GD_MSG_CAP];
 } GdFinding;
 
@@ -106,8 +107,11 @@ void gd_buf_puts(GdBuf *buf, const char *text);
 /** Frees a buffer and resets it. */
 void gd_buf_free(GdBuf *buf);
 
-/** Records one finding with a printf style message. */
+/** Records one finding with a printf style message and a debt of 1. */
 [[gnu::format(printf, 3, 4)]] void gd_report(GdVec *out, GdSite site, const char *fmt, ...);
+
+/** Sets the debt of the finding that was recorded last. */
+void gd_weigh(GdVec *out, int debt);
 
 /** Makes an empty file tree. */
 GdTree gd_tree_make(void);

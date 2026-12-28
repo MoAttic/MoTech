@@ -156,11 +156,17 @@ void gd_buf_free(GdBuf *buf) {
     buf->cap = 0;
 }
 
+void gd_weigh(GdVec *out, int debt) {
+    GdFinding *last = gd_vec_at(out, out->count - 1);
+    last->debt = debt;
+}
+
 void gd_report(GdVec *out, GdSite site, const char *fmt, ...) {
     GdFinding *found = gd_vec_push(out);
     gd_copy(found->rule, sizeof found->rule, site.rule);
     gd_copy(found->path, sizeof found->path, site.path);
     found->line = site.line;
+    found->debt = 1;
     va_list args;
     va_start(args, fmt);
     int need = vsnprintf(found->message, sizeof found->message, fmt, args);

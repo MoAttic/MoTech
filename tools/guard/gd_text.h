@@ -120,6 +120,9 @@ bool gd_next_number(GdSpan code, size_t *pos, GdSpan *token);
 /** Returns a lower case copy of the text. */
 char *gd_lower(const char *text, size_t len);
 
+/** Reads a number made only of digits that fits an int, or returns minus one. */
+int gd_parse_count(const char *text);
+
 /** Splits a text on white space and appends each word to the list. */
 void gd_split_words(const char *text, GdVec *words);
 

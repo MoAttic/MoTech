@@ -58,6 +58,8 @@ static const GdKeyInfo GD_KEYS[] = {
     {"colocated_dirs", GD_KEY_COLOCATED_DIRS, GD_MODE_WORDS, false},
     {"checks", GD_KEY_CHECKS, GD_MODE_WORDS, true},
     {"attribute_allow", GD_KEY_ATTRIBUTE_ALLOW, GD_MODE_WORDS, false},
+    {"max_complexity", GD_KEY_MAX_COMPLEXITY, GD_MODE_ONE, false},
+    {"duplicate_min_tokens", GD_KEY_DUPLICATE_MIN_TOKENS, GD_MODE_ONE, false},
 };
 
 /** Number of rows in the key table. */
@@ -228,6 +230,42 @@ static bool gd_check_game_words(const GdConfig *cfg, GdVec *out) {
     return ok;
 }
 
+/** A limit that the config sets: its key, the rule that reads it and the lowest value. */
+typedef struct GdLimit {
+    GdKey key;
+    const char *rule;
+    int least;
+} GdLimit;
+
+/** The lowest limits a config may set. A block of fewer tokens is an idiom and no copy. */
+enum { GD_LEAST_COMPLEXITY = 1, GD_LEAST_TOKENS = 20 };
+
+static const GdLimit GD_LIMITS[] = {
+    {GD_KEY_MAX_COMPLEXITY, "clean.function-complexity", GD_LEAST_COMPLEXITY},
+    {GD_KEY_DUPLICATE_MIN_TOKENS, "clean.duplicate-code", GD_LEAST_TOKENS},
+};
+
+/** Reports every limit that a rule of this config needs but lacks, and every one that is no
+ * number or too low. */
+static bool gd_check_limits(const GdConfig *cfg, GdVec *out) {
+    bool ok = true;
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    for (size_t i = 0; i < sizeof GD_LIMITS / sizeof GD_LIMITS[0]; i++) {
+        const GdLimit *limit = &GD_LIMITS[i];
+        const char *name = GD_KEYS[limit->key].name;
+        const char *text = gd_cfg_one(cfg, limit->key);
+        if (text == nullptr && gd_cfg_runs(cfg, limit->rule)) {
+            gd_report(out, site, "a config that runs %s also needs %s", limit->rule, name);
+            ok = false;
+        } else if (text != nullptr && gd_parse_count(text) < limit->least) {
+            gd_report(out, site, "%s needs a whole number of at least %d, not %s", name,
+                      limit->least, text);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 /** Reports every required key that no line set. */
 static bool gd_check_required(const GdConfig *cfg, GdVec *out) {
     bool ok = gd_check_needs(cfg, out);
@@ -267,6 +305,7 @@ bool gd_config_parse(GdConfig *cfg, const char *path, const char *text, GdVec *o
     }
     ok = gd_check_paths(cfg, out) && ok;
     ok = gd_check_game_words(cfg, out) && ok;
+    ok = gd_check_limits(cfg, out) && ok;
     return gd_check_required(cfg, out) && ok;
 }
 
@@ -283,6 +322,19 @@ const GdVec *gd_cfg_list(const GdConfig *cfg, GdKey key) {
 const char *gd_cfg_one(const GdConfig *cfg, GdKey key) {
     const GdVec *list = &cfg->lists[key];
     return list->count > 0 ? gd_list_get(list, 0) : nullptr;
+}
+
+int gd_cfg_count(const GdConfig *cfg, GdKey key) {
+    const char *text = gd_cfg_one(cfg, key);
+    return text != nullptr ? gd_parse_count(text) : 0;
+}
+
+bool gd_cfg_runs(const GdConfig *cfg, const char *id) {
+    char family[GD_NAME_CAP];
+    gd_copy(family, sizeof family, id);
+    family[strcspn(family, ".")] = '\0';
+    const GdVec *checks = gd_cfg_list(cfg, GD_KEY_CHECKS);
+    return gd_list_has(checks, id) || gd_list_has(checks, family);
 }
 
 bool gd_cfg_pair(const GdConfig *cfg, GdKey key, const char *first, char *out, size_t cap) {

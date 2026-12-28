@@ -12,6 +12,9 @@
     "checks = graph plugins c23 docblocks docs hygiene colocated timing clean safety "             \
     "boundary\n"
 
+/* The limits that the clean family needs. */
+#define FX_LIMITS "max_complexity = 15\nduplicate_min_tokens = 40\n"
+
 /* A config without the checks key, which a test that selects its own checks adds to. */
 #define FX_CFG_CORE                                                                                \
     "root = .\n"                                                                                   \
@@ -26,7 +29,7 @@
     "guard_prefix = MOTECH_\n"                                                                     \
     "os_allow = src/core/fs.c\n"                                                                   \
     "banned_calls = strcpy atoi gets\n"                                                            \
-    "stdio_calls = puts putchar\n"
+    "stdio_calls = puts putchar\n" FX_LIMITS
 
 /* A small config that most tests share. Every list is in memory, no test touches the disk. */
 #define FX_CFG_BASE FX_CFG_CORE FX_CHECKS

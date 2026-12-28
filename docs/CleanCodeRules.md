@@ -7,7 +7,9 @@ One parse of every file under `clean_dirs` feeds a registry of rules. A new rule
 ## Rules of the Clean Folders
 
 - `clean.function-size`: at most 60 lines and 40 statements.
-- `clean.function-complexity`: cyclomatic complexity at most 15 and nesting at most 4.
+- `clean.function-complexity`: cyclomatic complexity at most the `max_complexity` of the config. Each `if`, loop, `case`, `?`, `&&` and `||` adds 1 to a start of 1.
+- `clean.nesting`: blocks nest at most 4 deep.
+- `clean.duplicate-code`: no block of `duplicate_min_tokens` or more tokens stands in two places of the clean folders. See [Duplicate Code](#duplicate-code).
 - `clean.cognitive-complexity`: at most 15.
 - `clean.parameters`: at most 5.
 - `clean.undocumented`: a `/** */` docblock on every function and every `struct`, `union`, or `enum` definition. A header prototype's counts.
@@ -18,6 +20,18 @@ One parse of every file under `clean_dirs` feeds a registry of rules. A new rule
 - `clean.commented-code`: no disabled code in comments.
 - `clean.ternary`: at most 1 ternary in one statement, so none is stacked or nested. A `#define` line is a statement of its own.
 - `clean.boolean-chain`: at most 2 `&&` or 2 `||` in one expression, and never both, parentheses included. Name a `bool` for each part. Each argument of a call is its own expression.
+
+## Duplicate Code
+
+The rule compares the function bodies of every file under `clean_dirs`, tests left out. A block starts and ends at whole statements.
+
+- A copy matches after a rename of its variables and types one for one, and after a change of its numbers and texts.
+- Called functions, members, keywords and upper case constants must be the same.
+- Statements of one form count once toward the limit, so a long list of like calls or assignments is no copy.
+- File scope tables, declarations, comments and preprocessor lines are not read.
+- Both places are findings, and the message of each names the other.
+
+A config that runs either rule must set its limit. There is no default. `max_complexity` is at least 1 and `duplicate_min_tokens` at least 20.
 
 ## Rules that Also Read `suppress_dirs`
 
@@ -35,4 +49,4 @@ These read the clean folders and `suppress_dirs`, tests included.
 
 ## Baseline
 
-Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered. Rules that start with `tidy.` hold findings of clang-tidy in the same file, such as `tidy.bugprone-branch-clone src/a.c 2`.
+Debt that predates a rule sits in `tools/guard_clean.baseline` as `rule path count`. The count is the number of findings. For `clean.function-complexity` it is the sum of the amounts over the limit, and for `clean.duplicate-code` the copied tokens of the file, so debt that is already there cannot grow. The baseline only shrinks: a group that grows fails, and a line above the real count fails until it is lowered. Rules that start with `tidy.` hold findings of clang-tidy in the same file, such as `tidy.bugprone-branch-clone src/a.c 2`.

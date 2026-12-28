@@ -207,6 +207,7 @@ static void gd_add_function(GdScan *scan, GdSpan header, size_t close) {
     func->metrics = gd_measure_body(out->code + scan->body_start, close - scan->body_start + 1);
     func->head_off = scan->header_off;
     func->body_off = scan->body_start;
+    func->end_off = close;
     func->documented =
         gd_find_docblock(out->raw, scan->header_off, &func->doc_begin, &func->doc_end);
     const char *open = memchr(header.ptr, '(', header.len);

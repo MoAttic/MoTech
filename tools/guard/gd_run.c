@@ -39,30 +39,13 @@ static const char *const GD_TIMING = "timing";
 /** The check and rule families. The name of one selects every id that starts with it. */
 static const char *const GD_FAMILIES[] = {"clean", "safety", "boundary", "quality", "cache"};
 
-/** True when the config runs this name. */
-static bool gd_selected(const GdConfig *cfg, const char *name) {
-    return gd_list_has(gd_cfg_list(cfg, GD_KEY_CHECKS), name);
-}
-
-/** True when the config runs a check or a rule, by its own id or by its family. */
-static bool gd_rule_selected(const GdConfig *cfg, const char *id) {
-    for (size_t i = 0; i < sizeof GD_FAMILIES / sizeof GD_FAMILIES[0]; i++) {
-        size_t len = strlen(GD_FAMILIES[i]);
-        if (strncmp(id, GD_FAMILIES[i], len) == 0 && id[len] == '.' &&
-            gd_selected(cfg, GD_FAMILIES[i])) {
-            return true;
-        }
-    }
-    return gd_selected(cfg, id);
-}
-
 /** Makes the registry of the clean, safety and boundary rules the config runs. */
 static GdVec gd_selected_rules(const GdConfig *cfg) {
     GdVec all = gd_registry_default();
     GdVec chosen = gd_registry_make();
     for (size_t i = 0; i < all.count; i++) {
         const GdRule *rule = gd_vec_at(&all, i);
-        if (gd_rule_selected(cfg, rule->id)) {
+        if (gd_cfg_runs(cfg, rule->id)) {
             (void)gd_registry_add(&chosen, *rule);
         }
     }
@@ -104,11 +87,11 @@ static void gd_check_clean(const GdCtx *ctx, const GdVec *registry, GdVec *out, 
 
 void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
     for (size_t i = 0; i < GD_CHECK_ROWS; i++) {
-        if (gd_rule_selected(ctx->cfg, GD_CHECKS[i].name)) {
+        if (gd_cfg_runs(ctx->cfg, GD_CHECKS[i].name)) {
             GD_CHECKS[i].run(ctx, out);
         }
     }
-    if (gd_selected(ctx->cfg, GD_TIMING)) {
+    if (gd_cfg_runs(ctx->cfg, GD_TIMING)) {
         stats->files_linted = gd_check_timing(ctx, out);
     }
     stats->modules = gd_cfg_list(ctx->cfg, GD_KEY_MODULE)->count;
