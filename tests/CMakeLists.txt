@@ -146,6 +146,7 @@ endif()
 if(TARGET motech_character_blend)
   set(MOTECH_TEST_LIBS motech_character_blend)
   motech_test(test_character_blend)
+  motech_test(test_death_handoff)
   # The test compares bits, so its own float math is exact too.
   target_compile_options(test_character_blend PRIVATE ${MOTECH_EXACT_FLOATS})
 endif()

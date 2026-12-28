@@ -29,6 +29,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [audio_options](../../src/audio/audio_options.md)
   - [audio_spatial](../../src/audio/audio_spatial.md)
   - [character_blend](../../src/character_blend/character_blend.md)
+  - [death_handoff](../../src/character_blend/death_handoff.md)
   - [config](../../src/core/config.md)
   - [conformance](../../src/core/conformance.md)
   - [console](../../src/core/console.md)

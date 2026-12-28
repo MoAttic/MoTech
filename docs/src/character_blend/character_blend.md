@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../audio/music.md) | [Up](../../Home.md) | [Next](../core/config.md)
+[Prev](../audio/music.md) | [Up](../../Home.md) | [Next](death_handoff.md)
 
 # character_blend
 

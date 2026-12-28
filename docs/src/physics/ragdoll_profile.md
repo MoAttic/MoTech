@@ -31,3 +31,4 @@ The ragdoll profile of the Physics contract: the feel of a ragdoll in SI units a
   - [physics](physics.md)
 - Used By:
   - [character_blend](../character_blend/character_blend.md)
+  - [death_handoff](../character_blend/death_handoff.md)

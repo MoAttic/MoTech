@@ -31,4 +31,5 @@ The fixed step clock: frame time goes in, whole ticks of an exact rate come out 
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [plugin](plugin.md)
-- Used By: none
+- Used By:
+  - [death_handoff](../character_blend/death_handoff.md)

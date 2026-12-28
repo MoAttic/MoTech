@@ -290,7 +290,8 @@ endif()
 # Death and hit blends of a ragdoll and the IK of living characters, in equal bits everywhere.
 option(MOTECH_BUILD_CHARACTER_BLEND "Build motech_character_blend" ON)
 if(MOTECH_BUILD_CHARACTER_BLEND AND TARGET motech_physics AND TARGET motech_animation)
-  motech_library(motech_character_blend src/character_blend/character_blend.c)
+  motech_library(motech_character_blend src/character_blend/character_blend.c
+                 src/character_blend/death_handoff.c)
   target_link_libraries(motech_character_blend
                         PUBLIC ${MOTECH_LIBM} motech_contracts motech_physics motech_animation)
   target_compile_options(motech_character_blend PRIVATE ${MOTECH_EXACT_FLOATS})

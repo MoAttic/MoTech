@@ -21,6 +21,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [audio_options](../../src/audio/audio_options.md)
   - [audio_spatial](../../src/audio/audio_spatial.md)
   - [character_blend](../../src/character_blend/character_blend.md)
+  - [death_handoff](../../src/character_blend/death_handoff.md)
   - [config](../../src/core/config.md)
   - [console](../../src/core/console.md)
   - [cvar](../../src/core/cvar.md)

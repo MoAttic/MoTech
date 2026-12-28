@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../character_blend/character_blend.md) | [Up](../../Home.md) | [Next](conformance.md)
+[Prev](../character_blend/death_handoff.md) | [Up](../../Home.md) | [Next](conformance.md)
 
 # config
 
