@@ -488,7 +488,8 @@ static bool packable(const MoTechLight *light) {
     }
     bool ranged = light->type != MOTECH_LIGHT_AREA && a->range > 0.0f;
     bool squared = !(a->constant > 0.0f) && !(a->linear > 0.0f) && a->quadratic == 1.0f;
-    return ranged && (squared || constant_falloff(a));
+    bool held = squared || constant_falloff(a);
+    return ranged && held;
 }
 
 /** The radiance of a light with the weights of the level. An effect light takes none. */
