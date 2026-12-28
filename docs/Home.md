@@ -20,6 +20,7 @@
 - [gpu](Index/SrcGpu.md)
 - [input](Index/SrcInput.md)
 - [interp](Index/SrcInterp.md)
+- [light_scene](Index/SrcLightScene.md)
 - [look](Index/SrcLook.md)
 - [mailbox](Index/SrcMailbox.md)
 - [mouse_to_stick](Index/SrcMouseToStick.md)

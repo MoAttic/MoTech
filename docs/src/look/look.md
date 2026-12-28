@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../interp/interp.md) | [Up](../../Home.md) | [Next](look_mailbox.md)
+[Prev](../light_scene/light_scene.md) | [Up](../../Home.md) | [Next](look_mailbox.md)
 
 # look
 

@@ -64,6 +64,7 @@ R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game convert
   - [conformance](../core/conformance.md)
   - [conformance_timing](../core/conformance_timing.md)
   - [decal](../decal/decal.md)
+  - [light_scene](../light_scene/light_scene.md)
   - [light](light.md)
   - [light_style](light_style.md)
   - [shadow](shadow.md)
