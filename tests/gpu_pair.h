@@ -32,6 +32,7 @@ typedef struct PairLook {
     float z, w, fog;
     float color[PAIR_CHANNELS];
     float s0, t0, s1, t1;
+    float u0, v0, u1, v1; /* of the lightmap */
 } PairLook;
 
 static inline void pair_fail(GpuPair *pair, const char *line) {
@@ -58,8 +59,14 @@ static inline float pair_byte(GpuPair *pair) {
 }
 
 static inline PairLook pair_look(float r, float g, float b, float a) {
-    return (PairLook){
-        .z = 0.5f, .w = 1.0f, .fog = 1.0f, .color = {r, g, b, a}, .s1 = 1.0f, .t1 = 1.0f};
+    return (PairLook){.z = 0.5f,
+                      .w = 1.0f,
+                      .fog = 1.0f,
+                      .color = {r, g, b, a},
+                      .s1 = 1.0f,
+                      .t1 = 1.0f,
+                      .u1 = 1.0f,
+                      .v1 = 1.0f};
 }
 
 static inline MoTechGpuPipeline pair_pipeline(void) {
@@ -106,7 +113,9 @@ static inline void pair_quad(GpuPair *pair, const MoTechGpuPipeline *p, MoTechGp
                              .g = look->color[1],
                              .b = look->color[2],
                              .a = look->color[3],
-                             .fog = look->fog};
+                             .fog = look->fog,
+                             .u2 = right[i] ? look->u1 : look->u0,
+                             .v2 = below[i] ? look->v1 : look->v0};
         if (p->space == MOTECH_GPU_SPACE_CLIP) {
             v.x = (x / (float)width * 2.0f - 1.0f) * look->w;
             v.y = (1.0f - y / (float)height * 2.0f) * look->w;

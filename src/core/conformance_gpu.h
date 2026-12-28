@@ -32,6 +32,7 @@ typedef struct MoTechBenchLook {
     float color[MOTECH_BENCH_CHANNELS];
     float s0, t0, s1, t1;
     float fog;
+    float u2, v2; /* of the lightmap, the same at every corner */
 } MoTechBenchLook;
 
 /** One device under test with the list that is being recorded. */

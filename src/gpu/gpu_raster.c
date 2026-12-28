@@ -25,7 +25,19 @@ constexpr float MIN_SPREAD = 1.0e-8f; /* squared texels per pixel */
 constexpr size_t CORNERS = MOTECH_GPU_TRIANGLE_VERTICES;
 
 /** The attributes of a vertex beyond its position, in the order they are interpolated. */
-enum Attribute : size_t { AT_S, AT_T, AT_Q, AT_R, AT_G, AT_B, AT_A, AT_FOG, ATTRIBUTES };
+enum Attribute : size_t {
+    AT_S,
+    AT_T,
+    AT_Q,
+    AT_R,
+    AT_G,
+    AT_B,
+    AT_A,
+    AT_FOG,
+    AT_U2,
+    AT_V2,
+    ATTRIBUTES
+};
 
 /** A corner in target pixels with its attributes divided by w. */
 typedef struct Corner {
@@ -253,7 +265,7 @@ static Corner place(const MoTechGpuRaster *job, const MoTechGpuVertex *v) {
         c.y = (0.5 - c.y * c.inv_w * 0.5) * job->color->height;
         c.depth = 1.0 - c.depth * c.inv_w;
     }
-    const float raw[ATTRIBUTES] = {v->s, v->t, v->q, v->r, v->g, v->b, v->a, v->fog};
+    const float raw[ATTRIBUTES] = {v->s, v->t, v->q, v->r, v->g, v->b, v->a, v->fog, v->u2, v->v2};
     for (size_t i = 0; i < ATTRIBUTES; i++) {
         c.attr[i] = (double)raw[i] * c.inv_w;
     }
@@ -307,20 +319,38 @@ static void attributes_at(const Triangle *t, double x, double y, float out[ATTRI
     }
 }
 
+/** One texture that a pixel reads and where its coordinates lie in the attributes. */
+typedef struct Read {
+    const MoTechGpuSurface *texture; /* nullptr for none */
+    const MoTechGpuSampler *sampler;
+    size_t u, v;
+    bool divided; /* by q, as s and t are */
+} Read;
+
+/** The coordinates of a read at one point. */
+static void coordinates(const Read *r, const float *in, float out[2]) {
+    float q = r->divided ? divisor(in[AT_Q]) : 1.0f;
+    out[0] = in[r->u] / q;
+    out[1] = in[r->v] / q;
+}
+
 /** The squared distance in texels of level 0 between the samples of two points. */
-static float texel_step(const MoTechGpuSurface *texture, const float *a, const float *b) {
-    float qa = divisor(a[AT_Q]);
-    float qb = divisor(b[AT_Q]);
-    float du = (b[AT_S] / qb - a[AT_S] / qa) * (float)texture->width;
-    float dv = (b[AT_T] / qb - a[AT_T] / qa) * (float)texture->height;
+static float texel_step(const Read *r, const float *a, const float *b) {
+    float from[2];
+    float to[2];
+    coordinates(r, a, from);
+    coordinates(r, b, to);
+    float du = (to[0] - from[0]) * (float)r->texture->width;
+    float dv = (to[1] - from[1]) * (float)r->texture->height;
     return du * du + dv * dv;
 }
 
 /** Picks the level of a pixel from the step to its right and lower neighbors. */
-static uint32_t pick_level(const Triangle *t, double x, double y, const float *here) {
-    const MoTechGpuSurface *texture = t->job->texture;
-    const MoTechGpuSampler *s = &t->job->pipeline->sampler;
-    if (!texture || !s->mip_linear || texture->levels < 2) {
+static uint32_t pick_level(const Triangle *t, const Read *r, double x, double y,
+                           const float *here) {
+    const MoTechGpuSurface *texture = r->texture;
+    const MoTechGpuSampler *s = r->sampler;
+    if (!s->mip_linear || texture->levels < 2) {
         return 0;
     }
     float spread = MIN_SPREAD;
@@ -329,8 +359,7 @@ static uint32_t pick_level(const Triangle *t, double x, double y, const float *h
         float below[ATTRIBUTES];
         attributes_at(t, x + 1.0, y, right);
         attributes_at(t, x, y + 1.0, below);
-        spread = fmaxf(spread,
-                       fmaxf(texel_step(texture, here, right), texel_step(texture, here, below)));
+        spread = fmaxf(spread, fmaxf(texel_step(r, here, right), texel_step(r, here, below)));
     }
     float level = floorf(0.5f * log2f(spread) + s->lod_bias + 0.5f);
     float last = (float)(texture->levels - 1);
@@ -340,14 +369,28 @@ static uint32_t pick_level(const Triangle *t, double x, double y, const float *h
     return (uint32_t)(level < last ? level : last);
 }
 
-/** Runs texture, fog, alpha test, forced alpha and the source scale. False drops the fragment. */
-static bool shade(const Triangle *t, const float *in, uint32_t level_number, MoTechGpuColor *out) {
+/** The texel of a read at a pixel, from the level its own step picks. */
+static MoTechGpuColor texel_at(const Triangle *t, const Read *r, double x, double y,
+                               const float *in) {
+    Level level = level_of(r->texture, pick_level(t, r, x, y, in));
+    float at[2];
+    coordinates(r, in, at);
+    return sample(r->sampler, &level, at[0], at[1]);
+}
+
+/** Runs texture, lightmap, fog, alpha test, forced alpha and the source scale at a pixel. False
+ * drops the fragment. */
+static bool shade(const Triangle *t, const float *in, double x, double y, MoTechGpuColor *out) {
     const MoTechGpuPipeline *p = t->job->pipeline;
     MoTechGpuColor c = {in[AT_R] * p->one, in[AT_G] * p->one, in[AT_B] * p->one, in[AT_A]};
     if (t->job->texture) {
-        Level level = level_of(t->job->texture, level_number);
-        float q = divisor(in[AT_Q]);
-        c = combine(p, sample(&p->sampler, &level, in[AT_S] / q, in[AT_T] / q), in);
+        const Read albedo = {t->job->texture, &p->sampler, AT_S, AT_T, true};
+        c = combine(p, texel_at(t, &albedo, x, y, in), in);
+    }
+    if (t->job->lightmap) {
+        const Read lightmap = {t->job->lightmap, &p->lightmap, AT_U2, AT_V2, false};
+        MoTechGpuColor light = texel_at(t, &lightmap, x, y, in);
+        c = (MoTechGpuColor){c.r * light.r, c.g * light.g, c.b * light.b, c.a};
     }
     if (p->fog) {
         MoTechGpuColor fog = {p->fog_color[0], p->fog_color[1], p->fog_color[2], c.a};
@@ -367,8 +410,8 @@ static bool shade(const Triangle *t, const float *in, uint32_t level_number, MoT
 
 /* Pixels. */
 
-/** The weight of a blend term. */
-static float blend_weight(uint32_t factor, float source_alpha, float pixel_alpha, float constant) {
+/** The weight of a blend term that is the same for red, green and blue. */
+static float scalar_weight(uint32_t factor, float source_alpha, float pixel_alpha, float constant) {
     switch (factor) {
     case MOTECH_GPU_FACTOR_ONE:
         return 1.0f;
@@ -389,18 +432,26 @@ static float blend_weight(uint32_t factor, float source_alpha, float pixel_alpha
     }
 }
 
+/** The weight of a blend term for red, green and blue. */
+static MoTechGpuColor blend_weight(uint32_t factor, MoTechGpuColor src, MoTechGpuColor dst,
+                                   float constant) {
+    if (factor == MOTECH_GPU_FACTOR_DESTINATION_COLOR) {
+        return dst;
+    }
+    float weight = scalar_weight(factor, src.a, dst.a, constant);
+    return (MoTechGpuColor){weight, weight, weight, weight};
+}
+
 /** Blends the color of a fragment with a stored pixel and keeps the alpha of the fragment. */
 static MoTechGpuColor blend(const MoTechGpuBlend *b, MoTechGpuColor src, MoTechGpuColor dst) {
     float constant = unit(b->constant);
-    float from = blend_weight(b->source, src.a, dst.a, constant);
-    float onto = blend_weight(b->destination, src.a, dst.a, constant);
-    if (b->equation == MOTECH_GPU_BLEND_SUBTRACT) {
-        onto = -onto;
-    } else if (b->equation == MOTECH_GPU_BLEND_REVERSE_SUBTRACT) {
-        from = -from;
-    }
-    return (MoTechGpuColor){src.r * from + dst.r * onto, src.g * from + dst.g * onto,
-                            src.b * from + dst.b * onto, src.a};
+    MoTechGpuColor from = blend_weight(b->source, src, dst, constant);
+    MoTechGpuColor onto = blend_weight(b->destination, src, dst, constant);
+    float taken = b->equation == MOTECH_GPU_BLEND_REVERSE_SUBTRACT ? -1.0f : 1.0f;
+    float kept = b->equation == MOTECH_GPU_BLEND_SUBTRACT ? -1.0f : 1.0f;
+    return (MoTechGpuColor){src.r * from.r * taken + dst.r * onto.r * kept,
+                            src.g * from.g * taken + dst.g * onto.g * kept,
+                            src.b * from.b * taken + dst.b * onto.b * kept, src.a};
 }
 
 /** Tests the depth of a fragment and stores it when the pipeline writes depth. */
@@ -436,7 +487,7 @@ static void draw_pixel(const Triangle *t, int32_t column, int32_t row, float dep
         double y = row + 0.5;
         float in[ATTRIBUTES];
         attributes_at(t, x, y, in);
-        if (!shade(t, in, pick_level(t, x, y, in), &fragment)) {
+        if (!shade(t, in, x, y, &fragment)) {
             return;
         }
     }
@@ -498,7 +549,7 @@ static void shade_constant(Triangle *t) {
         for (size_t i = 0; i < ATTRIBUTES; i++) {
             in[i] = (float)(c[0].attr[i] / c[0].inv_w);
         }
-        t->visible = shade(t, in, pick_level(t, 0.0, 0.0, in), &t->fragment);
+        t->visible = shade(t, in, 0.0, 0.0, &t->fragment);
     }
 }
 

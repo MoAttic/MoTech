@@ -484,6 +484,79 @@ static void test_hostile_rects(void) {
     CHECK_EQ(pixel, RED);
 }
 
+/* The albedo texel at s and t times the lightmap texel at u2 and v2, in one draw and again as a
+ * multiply blend over the albedo. */
+static void test_lightmap(void) {
+    static const uint32_t albedo[2] = {0x80ff8040u, 0xff000000u};
+    static const uint32_t light[2] = {0xff000000u, 0x4080ff80u};
+    constexpr uint32_t product = 0x00808020u; /* blue, green and red of the two texels */
+    MoTechGpuVertex v[3];
+    red_triangle(v, 2, 1);
+    for (size_t i = 0; i < 3; i++) {
+        v[i].g = v[i].b = 1.0f;
+        v[i].s = v[i].t = 0.25f;
+        v[i].u2 = 0.75f;
+        v[i].v2 = 0.5f;
+    }
+    MoTechGpuSampler nearest = {.texture = 71, .uv_scale = 1.0f};
+    MoTechGpuPipeline one = {.one = 1.0f,
+                             .color_mask = 0xf,
+                             .textured = 1,
+                             .sampler = nearest,
+                             .lightmapped = 1,
+                             .lightmap = nearest};
+    one.sampler.texture = 70;
+    one.sampler.function = MOTECH_GPU_TEX_DECAL;
+    one.sampler.alpha_from_texture = 1;
+    MoTechGpuDraw draws[3] = {{one, 0, 3}, {one, 0, 3}, {one, 0, 3}};
+    draws[1].pipeline.lightmapped = 0;
+    draws[2].pipeline.lightmapped = 0;
+    draws[2].pipeline.sampler = one.lightmap;
+    draws[2].pipeline.sampler.function = MOTECH_GPU_TEX_DECAL;
+    draws[2].pipeline.sampler.alpha_from_texture = 1;
+    draws[2].pipeline.blend = (MoTechGpuBlend){1,
+                                               MOTECH_GPU_BLEND_ADD,
+                                               MOTECH_GPU_FACTOR_DESTINATION_COLOR,
+                                               MOTECH_GPU_FACTOR_ZERO,
+                                               0.0f,
+                                               1.0f};
+    /* the second pass reads its texel at s and t, so those move to the light texel */
+    MoTechGpuVertex all[6];
+    for (size_t i = 0; i < 3; i++) {
+        all[i] = all[3 + i] = v[i];
+        all[3 + i].s = 0.75f;
+    }
+    draws[2].first_vertex = 3;
+    uint32_t pixels[2] = {0};
+    MoTechGpuCommand c[9] = {{.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {70, 2, 1, 0}},
+                             {.kind = MOTECH_GPU_CREATE_TEXTURE, .as.texture = {70, 2, 1, 1}},
+                             {.kind = MOTECH_GPU_CREATE_TEXTURE, .as.texture = {71, 2, 1, 1}},
+                             {.kind = MOTECH_GPU_UPLOAD_TEXTURE},
+                             {.kind = MOTECH_GPU_UPLOAD_TEXTURE},
+                             {.kind = MOTECH_GPU_PASS},
+                             {.kind = MOTECH_GPU_READBACK},
+                             {.kind = MOTECH_GPU_PASS},
+                             {.kind = MOTECH_GPU_READBACK}};
+    c[3].as.upload = (MoTechGpuUploadCommand){
+        .name = 70, .rect = {0, 0, 2, 1}, .pixels = albedo, .pixel_count = 2};
+    c[4].as.upload = (MoTechGpuUploadCommand){
+        .name = 71, .rect = {0, 0, 2, 1}, .pixels = light, .pixel_count = 2};
+    c[5].as.pass = (MoTechGpuPassCommand){.color = 70, .draws = draws, .draw_count = 1};
+    c[6].as.readback = (MoTechGpuReadback){70, {0, 0, 1, 1}, &pixels[0], 1, done, nullptr};
+    c[7].as.pass =
+        (MoTechGpuPassCommand){.color = 70, .clears_color = 1, .draws = draws + 1, .draw_count = 2};
+    c[8].as.readback = (MoTechGpuReadback){70, {0, 0, 1, 1}, &pixels[1], 1, done, nullptr};
+    MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), c, 9, all, 6};
+    CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_OK);
+    /* one draw keeps the alpha of the albedo, the blend pass stores that of its own fragment */
+    CHECK_EQ(pixels[0], 0x80000000u | product);
+    CHECK_EQ(pixels[1], 0x40000000u | product);
+    MoTechGpuCommand drop[3] = {{.kind = MOTECH_GPU_DESTROY_TEXTURE, .as.texture = {.texture = 70}},
+                                {.kind = MOTECH_GPU_DESTROY_TEXTURE, .as.texture = {.texture = 71}},
+                                {.kind = MOTECH_GPU_DESTROY_TARGET, .as.target = {.target = 70}}};
+    CHECK_EQ(replay(drop, 3), MOTECH_OK);
+}
+
 /* Vertices that are not finite are refused and the largest finite ones draw without harm. */
 static void test_hostile_vertices(void) {
     static const float refused[] = {NAN, INFINITY, -INFINITY};
@@ -492,6 +565,12 @@ static void test_hostile_vertices(void) {
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
         red_triangle(v, BLOCK, BLOCK);
         v[1].s = refused[i];
+        CHECK_EQ(draw_red(1, v, whole), MOTECH_ERR_INVALID);
+        red_triangle(v, BLOCK, BLOCK);
+        v[1].u2 = refused[i];
+        CHECK_EQ(draw_red(1, v, whole), MOTECH_ERR_INVALID);
+        red_triangle(v, BLOCK, BLOCK);
+        v[2].v2 = refused[i];
         CHECK_EQ(draw_red(1, v, whole), MOTECH_ERR_INVALID);
     }
     red_triangle(v, BLOCK, BLOCK);
@@ -606,7 +685,11 @@ static void test_hostile_draws(void) {
     CHECK_EQ(draw_with(&good, 0, UINT32_MAX), MOTECH_ERR_INVALID);
 
     static const float broken[] = {NAN, INFINITY, -INFINITY};
-    MoTechGpuPipeline p = good;
+    MoTechGpuPipeline lit = good;
+    lit.lightmapped = 1;
+    lit.lightmap = (MoTechGpuSampler){.texture = 2, .uv_scale = 1.0f};
+    CHECK_EQ(draw_with(&lit, 0, 3), MOTECH_OK);
+    MoTechGpuPipeline p = lit;
     float *const fields[] = {&p.one,
                              &p.alpha_reference,
                              &p.fog_color[0],
@@ -615,10 +698,12 @@ static void test_hostile_draws(void) {
                              &p.blend.constant,
                              &p.blend.source_scale,
                              &p.sampler.lod_bias,
-                             &p.sampler.uv_scale};
+                             &p.sampler.uv_scale,
+                             &p.lightmap.lod_bias,
+                             &p.lightmap.uv_scale};
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
         for (size_t k = 0; k < sizeof broken / sizeof broken[0]; k++) {
-            p = good;
+            p = lit;
             *fields[i] = broken[k];
             CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
         }
@@ -629,6 +714,18 @@ static void test_hostile_draws(void) {
     p = good;
     p.sampler.texture = 9;
     CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_NOT_FOUND);
+    p = lit;
+    p.lightmap.texture = 9;
+    CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_NOT_FOUND);
+    p = lit;
+    p.lightmap.function = MOTECH_GPU_TEX_DECAL;
+    CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
+    p = lit;
+    p.lightmap.alpha_from_texture = 1;
+    CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
+    p = good;
+    p.blend.source = MOTECH_GPU_FACTOR_DESTINATION_COLOR + 1;
+    CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
     p = good;
     p.depth_write = 1;
     CHECK_EQ(draw_with(&p, 0, 3), MOTECH_ERR_INVALID);
@@ -885,6 +982,7 @@ int main(void) {
     test_field();
     test_blend_and_repeat();
     test_mesh_texels();
+    test_lightmap();
     test_hostile_mesh();
     test_mesh_grid();
     test_mesh_capture();

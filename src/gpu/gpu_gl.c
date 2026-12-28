@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "gl_api.h"
+#include "gl_block.h"
 #include "internal.h"
 #include "motech/profiler.h"
 
@@ -25,30 +26,15 @@ enum {
     STRIP_VERTICES = 4,
     LOG_BYTES = 1024,
     TEXT_BYTES = 128,
-    BLOCK_VECTORS = 7, /* the members of the uniform block */
-    ERROR_READS = 8    /* a lost context may report errors without end */
+    ERROR_READS = 8 /* a lost context may report errors without end */
 };
 constexpr uint32_t ALPHA_BITS = 0xff000000u;
 constexpr uint32_t ALPHA_CHANNEL = 3;
 constexpr uint8_t ON = 1;
 
 /** The slots of the vertex attributes, as the shaders number them. */
-enum Slot : uint32_t { SLOT_PLACE, SLOT_TEXTURE, SLOT_COLOR, SLOT_FOG };
+enum Slot : uint32_t { SLOT_PLACE, SLOT_TEXTURE, SLOT_COLOR, SLOT_FOG, SLOT_LIGHTMAP };
 constexpr uint32_t SLOT_RANGE = SLOT_FOG; /* an overlay has no fog */
-
-/** The uniform block of the draw program in std140 layout. */
-typedef struct DrawBlock {
-    float frame[VECTOR];
-    float scale[VECTOR];
-    float fog[VECTOR];
-    int32_t tests[VECTOR];
-    int32_t mode[VECTOR];
-    int32_t wrap[VECTOR];
-    int32_t region[VECTOR];
-} DrawBlock;
-
-static_assert(sizeof(DrawBlock) == (size_t)BLOCK_VECTORS * VECTOR * sizeof(float),
-              "no padding, so equal blocks have equal bytes");
 
 /**
  * What the draws of one pass have set. A pass starts with none of it known, since everything else
@@ -56,8 +42,9 @@ static_assert(sizeof(DrawBlock) == (size_t)BLOCK_VECTORS * VECTOR * sizeof(float
  */
 typedef struct DrawState {
     const MoTechGpuPipeline *pipeline; /* of the last draw, or nullptr before the first */
-    DrawBlock block;                   /* in the uniform buffer */
+    MoTechGlDrawBlock block;           /* in the uniform buffer */
     uint32_t texture;                  /* bound to unit 0 */
+    uint32_t lightmap;                 /* bound to unit 1 */
 } DrawState;
 
 /** One corner of an overlay quad in output pixels. */
@@ -406,7 +393,9 @@ static bool same_pipeline(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b
     bool fog = a->fog == b->fog && a->fog_color[0] == b->fog_color[0];
     fog = fog && a->fog_color[1] == b->fog_color[1] && a->fog_color[2] == b->fog_color[2];
     bool sampled = !a->textured || same_sampler(&a->sampler, &b->sampler);
-    bool texture = a->textured == b->textured && sampled;
+    bool lit = !a->lightmapped || same_sampler(&a->lightmap, &b->lightmap);
+    bool albedo = a->textured == b->textured && sampled;
+    bool texture = albedo && a->lightmapped == b->lightmapped && lit;
     bool shaped = a->space == b->space && a->one == b->one && fog;
     bool drawn = shaped && texture && same_tests(a, b);
     return drawn && same_blend(&a->blend, &b->blend);
@@ -451,7 +440,8 @@ static void set_blend(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
     static const uint32_t factors[] = {GLV_ZERO,           GLV_ONE,
                                        GLV_SRC_ALPHA,      GLV_ONE_MINUS_SRC_ALPHA,
                                        GLV_DST_ALPHA,      GLV_ONE_MINUS_DST_ALPHA,
-                                       GLV_CONSTANT_COLOR, GLV_ONE_MINUS_CONSTANT_COLOR};
+                                       GLV_CONSTANT_COLOR, GLV_ONE_MINUS_CONSTANT_COLOR,
+                                       GLV_DST_COLOR};
     const MoTechGpuBlend *b = &p->blend;
     const MoTechGpuBlend *a = last ? &last->blend : nullptr;
     /* the source scale is a uniform, and a disabled blend reads none of its terms */
@@ -512,26 +502,8 @@ static void set_scissor(const MoTechGlFns *fn, const MoTechGpuSurface *target,
     fn->scissor(x, y, right - x, bottom - y);
 }
 
-/** The uniform block of a draw. */
-static DrawBlock draw_block(const MoTechGpuSurface *target, const MoTechGpuPipeline *p,
-                            const MoTechGpuSurface *texture) {
-    const MoTechGpuSampler *s = &p->sampler;
-    int32_t last = texture && s->mip_linear ? (int32_t)texture->levels - 1 : 0;
-    return (DrawBlock){
-        .frame = {(float)target->width, (float)target->height,
-                  (float)(p->space == MOTECH_GPU_SPACE_CLIP),
-                  p->blend.enabled ? p->blend.source_scale : 1.0f},
-        .scale = {p->one, p->alpha_reference, s->lod_bias, s->uv_scale},
-        .fog = {p->fog_color[0], p->fog_color[1], p->fog_color[2], (float)(p->fog != 0)},
-        .tests = {p->alpha_test != 0, (int32_t)p->alpha_compare, p->force_alpha != 0,
-                  texture != nullptr},
-        .mode = {(int32_t)s->function, s->alpha_from_texture != 0, s->linear != 0, last},
-        .wrap = {(int32_t)s->wrap_u, (int32_t)s->wrap_v, 0, 0},
-        .region = {s->min_u, s->max_u, s->min_v, s->max_v}};
-}
-
 /** Puts a block into the uniform buffer. The first one of a pass also binds the buffer. */
-static void upload_block(const MoTechGpuGl *gl, const DrawBlock *block, bool first) {
+static void upload_block(const MoTechGpuGl *gl, const MoTechGlDrawBlock *block, bool first) {
     if (first) {
         gl->fn.bind_buffer(GLV_UNIFORM_BUFFER, gl->draw_uniforms);
     }
@@ -542,6 +514,19 @@ static void upload_block(const MoTechGpuGl *gl, const DrawBlock *block, bool fir
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_UNIFORM_BYTES, sizeof *block);
 }
 
+/** Binds the lightmap to unit 1 and leaves unit 0 active. The first draw of a pass also unbinds
+ * what a show left there, so no pass draws into a texture that a sampler still holds. */
+static void bind_lightmap(const MoTechGlFns *fn, uint32_t name, DrawState *state) {
+    if (state->pipeline && name == state->lightmap) {
+        return;
+    }
+    fn->active_texture(GLV_TEXTURE0 + 1);
+    fn->bind_texture(GLV_TEXTURE_2D, name);
+    fn->active_texture(GLV_TEXTURE0);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
+    state->lightmap = name;
+}
+
 /** Gives the driver what the next draw needs and the draws before it have not set. */
 static void prepare_draw(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
                          const MoTechGpuPipeline *p, DrawState *state) {
@@ -549,11 +534,13 @@ static void prepare_draw(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
     const MoTechGpuPipeline *last = state->pipeline;
     const MoTechGpuSurface *texture =
         p->textured ? motech_gpu_find(&gl->core.textures, p->sampler.texture) : nullptr;
+    const MoTechGpuSurface *lightmap =
+        p->lightmapped ? motech_gpu_find(&gl->core.textures, p->lightmap.texture) : nullptr;
     set_depth(fn, last, p);
     set_blend(fn, last, p);
     set_color_mask(fn, last, p);
     set_scissor(fn, target, last, p);
-    DrawBlock block = draw_block(target, p, texture);
+    MoTechGlDrawBlock block = motech_gl_draw_block(target, p, texture, lightmap);
     if (!last || memcmp((const unsigned char *)&block, (const unsigned char *)&state->block,
                         sizeof block) != 0) {
         upload_block(gl, &block, !last);
@@ -565,6 +552,7 @@ static void prepare_draw(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
         state->texture = name;
     }
+    bind_lightmap(fn, lightmap ? lightmap->gl_color : 0, state);
     state->pipeline = p;
 }
 
@@ -883,6 +871,7 @@ static void make_buffers(MoTechGpuGl *gl) {
     attribute(fn, SLOT_TEXTURE, VECTOR - 1, vertex, offsetof(MoTechGpuVertex, s));
     attribute(fn, SLOT_COLOR, VECTOR, vertex, offsetof(MoTechGpuVertex, r));
     attribute(fn, SLOT_FOG, 1, vertex, offsetof(MoTechGpuVertex, fog));
+    attribute(fn, SLOT_LIGHTMAP, 2, vertex, offsetof(MoTechGpuVertex, u2));
     fn->bind_vertex_array(gl->overlay_array);
     fn->bind_buffer(GLV_ARRAY_BUFFER, gl->overlay_buffer);
     attribute(fn, SLOT_PLACE, 2, sizeof(OverlayVertex), offsetof(OverlayVertex, x));
@@ -904,6 +893,7 @@ static bool find_uniforms(MoTechGpuGl *gl) {
     fn->uniform_block_binding(draw, block, 0);
     fn->use_program(draw);
     fn->uniform_1i(fn->get_uniform_location(draw, "tex"), 0);
+    fn->uniform_1i(fn->get_uniform_location(draw, "light"), 1);
     fn->use_program(show);
     fn->uniform_1i(fn->get_uniform_location(show, "even"), 0);
     fn->uniform_1i(fn->get_uniform_location(show, "odd"), 1);

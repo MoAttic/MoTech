@@ -3,7 +3,7 @@
 
 # light_scene
 
-The lightmap contract between a level, a baker and a renderer. A light scene holds the static surfaces of a level with a second texture coordinate, uv2, and its lights. A light bake holds irradiance images and says where in them each surface lies. Surfaces are keyed by a room and a surface id that the game picks. A bake holds no position, mesh or texture, so it can be kept apart from the level it was made for. Both have a binary and a JSON form of version 1, and a reader takes no other version. JSON numbers need the "C" numeric locale. A light of group 0 is static and goes into the bake. A light of any other group stays live, so a game can move, dim or recolor it every frame. A live light goes to submit_light and to motech_shadow_plan as it is.
+The lightmap contract between a level, a baker and a renderer. A light scene holds the static surfaces of a level with their albedo coordinate, uv1, their lightmap coordinate, uv2, and its lights. A light bake holds irradiance images and says where in them each surface lies. Surfaces are keyed by a room and a surface id that the game picks. A bake holds no position, mesh or texture, so it can be kept apart from the level it was made for. Both have a binary and a JSON form. A light scene is of version 2 and a light bake of version 1, and a reader takes no other version. JSON numbers need the "C" numeric locale. A light of group 0 is static and goes into the bake. A light of any other group stays live, so a game can move, dim or recolor it every frame. A live light goes to submit_light and to motech_shadow_plan as it is.
 
 - Module: `light_scene`
 - Header: `include/motech/light_scene.h`
@@ -11,7 +11,7 @@ The lightmap contract between a level, a baker and a renderer. A light scene hol
 
 ## Types
 
-- `MoTechLightVertex`: Holds a position, a normal and the coordinate of the surface in its own lightmap.
+- `MoTechLightVertex`: Holds a position, a normal, the coordinate of the albedo texture of the surface and the coordinate of the surface in its own lightmap.
 - `MoTechLightSurface`: Holds the indexed triangles of the surface that the room and surface ids name.
 - `MoTechLightSceneLight`: Holds a scene light and the group that switches it.
 - `MoTechLightScene`: Borrows the surfaces and lights of a level.

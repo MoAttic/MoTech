@@ -137,14 +137,21 @@ static int soft_pass(void *device, const MoTechGpuPass *pass) {
             continue;
         }
         const MoTechGpuPipeline *p = &draw->pipeline;
-        MoTechGpuRaster job = {
-            .color = pass->color,
-            .depth = pass->depth,
-            .texture =
-                p->textured ? motech_gpu_find(&soft->core.textures, p->sampler.texture) : nullptr,
-            .pipeline = p,
-            .vertices = pass->list->vertices + draw->first_vertex,
-            .vertex_count = draw->vertex_count};
+        const MoTechGpuSurface *texture = nullptr;
+        const MoTechGpuSurface *lightmap = nullptr;
+        if (p->textured) {
+            texture = motech_gpu_find(&soft->core.textures, p->sampler.texture);
+        }
+        if (p->lightmapped) {
+            lightmap = motech_gpu_find(&soft->core.textures, p->lightmap.texture);
+        }
+        MoTechGpuRaster job = {.color = pass->color,
+                               .depth = pass->depth,
+                               .texture = texture,
+                               .lightmap = lightmap,
+                               .pipeline = p,
+                               .vertices = pass->list->vertices + draw->first_vertex,
+                               .vertex_count = draw->vertex_count};
         motech_gpu_raster(&job);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PIPELINE_CHANGES, 1);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);

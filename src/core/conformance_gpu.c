@@ -130,7 +130,9 @@ static MoTechGpuVertex corner(const MoTechBenchLook *look, uint32_t space, float
                          .g = look->color[1],
                          .b = look->color[2],
                          .a = look->color[ALPHA],
-                         .fog = look->fog};
+                         .fog = look->fog,
+                         .u2 = look->u2,
+                         .v2 = look->v2};
     if (space == MOTECH_GPU_SPACE_CLIP) {
         v.x = (x / (float)SIDE * 2.0f - 1.0f) * look->w;
         v.y = (1.0f - y / (float)SIDE * 2.0f) * look->w;
@@ -262,15 +264,15 @@ static void render(MoTechBench *b, uint32_t clear_color, int line) {
 /* Blend, tests and fog. */
 
 /** The weight of a blend factor, worked out apart from the device. */
-static float weight_of(uint32_t factor, float source, float pixel, float constant) {
-    const float weights[] = {0.0f,  1.0f,         source,   1.0f - source,
-                             pixel, 1.0f - pixel, constant, 1.0f - constant};
+static float weight_of(uint32_t factor, float source, float pixel, float constant, float color) {
+    const float weights[] = {0.0f,         1.0f,     source,          1.0f - source, pixel,
+                             1.0f - pixel, constant, 1.0f - constant, color};
     return weights[factor];
 }
 
 /** Every equation with every pair of factors, one pixel each. */
 static void check_blend(MoTechBench *b) {
-    constexpr uint32_t factors = MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT + 1;
+    constexpr uint32_t factors = MOTECH_GPU_FACTOR_DESTINATION_COLOR + 1;
     constexpr uint32_t equations = MOTECH_GPU_BLEND_REVERSE_SUBTRACT + 1;
     static const float source[] = {0.8f, 0.4f, 0.2f, 0.6f};
     static const float pixel[] = {0.2f, 0.6f, 1.0f, 0.4f};
@@ -287,17 +289,67 @@ static void check_blend(MoTechBench *b) {
     render(b, motech_bench_pack(pixel[0], pixel[1], pixel[2], pixel[ALPHA]), __LINE__);
     for (uint32_t i = 0; i < equations * factors * factors; i++) {
         const MoTechGpuBlend *blend = &b->draws[i].pipeline.blend;
-        float from = weight_of(blend->source, source[ALPHA], pixel[ALPHA], constant);
-        float onto = weight_of(blend->destination, source[ALPHA], pixel[ALPHA], constant);
-        onto = blend->equation == MOTECH_GPU_BLEND_SUBTRACT ? -onto : onto;
-        from = blend->equation == MOTECH_GPU_BLEND_REVERSE_SUBTRACT ? -from : from;
+        float taken = blend->equation == MOTECH_GPU_BLEND_REVERSE_SUBTRACT ? -1.0f : 1.0f;
+        float kept = blend->equation == MOTECH_GPU_BLEND_SUBTRACT ? -1.0f : 1.0f;
         float want[COLORS];
         for (size_t k = 0; k < COLORS; k++) {
+            float from =
+                weight_of(blend->source, source[ALPHA], pixel[ALPHA], constant, pixel[k]) * taken;
+            float onto =
+                weight_of(blend->destination, source[ALPHA], pixel[ALPHA], constant, pixel[k]) *
+                kept;
             want[k] = fminf(source[k] * scale, 1.0f) * from + pixel[k] * onto;
         }
         motech_bench_expect_pixel(b, i, motech_bench_pack(want[0], want[1], want[2], source[ALPHA]),
                                   __LINE__);
     }
+}
+
+/** A channel of a pixel as a share of 1. */
+static float share(uint32_t pixel, uint32_t index) {
+    uint32_t stored = channel(pixel, index);
+    return (float)stored / (float)CHANNEL_MAX;
+}
+
+/** Albedo times lightmap, in one draw with two samplers and again as a multiply blend. */
+static void check_lightmap(MoTechBench *b) {
+    static const uint32_t texels[] = {0xc0ff8040u, 0xff80ff80u}; /* albedo, then light */
+    MoTechBenchLook albedo = motech_bench_look(1.0f, 1.0f, 1.0f, 1.0f);
+    albedo.s0 = albedo.s1 = QUARTER;
+    albedo.u2 = THREE_QUARTERS;
+    albedo.v2 = HALF;
+    MoTechBenchLook light = albedo;
+    light.s0 = light.s1 = THREE_QUARTERS;
+    motech_bench_begin(b);
+    motech_bench_texture(b, 2, 1, texels);
+    MoTechGpuPipeline one = decal();
+    one.lightmapped = 1;
+    one.lightmap = (MoTechGpuSampler){.texture = MOTECH_BENCH_TEXTURE, .uv_scale = 1.0f};
+    motech_bench_quad(b, &one, cell(0), &albedo);
+    MoTechGpuPipeline first = decal();
+    motech_bench_quad(b, &first, cell(1), &albedo);
+    MoTechGpuPipeline second = decal();
+    second.blend = (MoTechGpuBlend){1,
+                                    MOTECH_GPU_BLEND_ADD,
+                                    MOTECH_GPU_FACTOR_DESTINATION_COLOR,
+                                    MOTECH_GPU_FACTOR_ZERO,
+                                    0.0f,
+                                    1.0f};
+    motech_bench_quad(b, &second, cell(1), &light);
+    render(b, BLACK, __LINE__);
+    float want[COLORS];
+    for (uint32_t k = 0; k < COLORS; k++) {
+        want[k] = share(texels[0], k) * share(texels[1], k);
+    }
+    /* one draw keeps the alpha of the albedo, and the second pass stores that of its own fragment
+     */
+    float kept = share(texels[0], ALPHA);
+    float stored = share(texels[1], ALPHA);
+    motech_bench_expect_pixel(b, 0, motech_bench_pack(want[0], want[1], want[2], kept), __LINE__);
+    motech_bench_expect_pixel(b, 1, motech_bench_pack(want[0], want[1], want[2], stored), __LINE__);
+    motech_bench_begin(b);
+    drop_texture(b);
+    motech_bench_expect_run(b, __LINE__);
 }
 
 /** What a comparison gives for a value below, equal to or above the other side. */
@@ -858,11 +910,21 @@ static void check_draw_refusals(MoTechBench *b) {
     p.one = 0.0f;
     refuse(b, one_quad(b, &p), MOTECH_ERR_INVALID, __LINE__);
     p = motech_bench_pipeline();
-    p.blend.source = MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT + 1;
+    p.blend.source = MOTECH_GPU_FACTOR_DESTINATION_COLOR + 1;
     refuse(b, one_quad(b, &p), MOTECH_ERR_INVALID, __LINE__);
     p = decal();
     p.sampler.texture = MOTECH_BENCH_FREE;
     refuse(b, one_quad(b, &p), MOTECH_ERR_NOT_FOUND, __LINE__);
+}
+
+/** A lightmap needs a texture that exists and can only modulate. */
+static void check_lightmap_refusals(MoTechBench *b) {
+    MoTechGpuPipeline p = motech_bench_pipeline();
+    p.lightmapped = 1;
+    p.lightmap = (MoTechGpuSampler){.texture = MOTECH_BENCH_FREE, .uv_scale = 1.0f};
+    refuse(b, one_quad(b, &p), MOTECH_ERR_NOT_FOUND, __LINE__);
+    p.lightmap.function = MOTECH_GPU_TEX_DECAL;
+    refuse(b, one_quad(b, &p), MOTECH_ERR_INVALID, __LINE__);
 }
 
 /** Every number of a vertex, a pipeline and a depth clear must be finite. */
@@ -870,8 +932,8 @@ static void check_finite_refusals(MoTechBench *b) {
     MoTechGpuPipeline p = motech_bench_pipeline();
     MoTechGpuCommand c = one_quad(b, &p);
     MoTechGpuVertex *v = &b->vertices[0];
-    float *const fields[] = {&v->x, &v->y, &v->z, &v->w, &v->q,
-                             &v->r, &v->g, &v->b, &v->a, &v->fog};
+    float *const fields[] = {&v->x, &v->y, &v->z, &v->w,   &v->q,  &v->r,
+                             &v->g, &v->b, &v->a, &v->fog, &v->u2, &v->v2};
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
         float kept = *fields[i];
         *fields[i] = NAN;
@@ -955,6 +1017,7 @@ int motech_conformance_gpu(MoTechConformance *report, const MoTechConformanceGpu
     motech_bench_expect_run(b, __LINE__);
     EXPECT_GPU(b, b->pixels[0] == 0);
     check_blend(b);
+    check_lightmap(b);
     check_compares(b);
     check_fog_alpha_mask(b);
     check_clip_depth(b);
@@ -967,6 +1030,7 @@ int motech_conformance_gpu(MoTechConformance *report, const MoTechConformanceGpu
     check_name_refusals(b);
     check_pixel_refusals(b);
     check_draw_refusals(b);
+    check_lightmap_refusals(b);
     check_finite_refusals(b);
     check_partial(b);
     check_tables(b);

@@ -31,6 +31,7 @@ static void vertex(MoTechLightCodec *c, MoTechLightVertex *v) {
     motech_light_codec_mark(c, '{');
     vec(c, "position", &v->position);
     vec(c, "normal", &v->normal);
+    motech_light_codec_floats(c, "uv1", v->uv1, PAIR);
     motech_light_codec_floats(c, "uv2", v->uv2, PAIR);
     motech_light_codec_mark(c, '}');
 }
@@ -246,7 +247,7 @@ static void bindings(MoTechLightCodec *c, MoTechLightBake *bake) {
 
 /** Passes a whole light scene file. */
 static void scene_file(MoTechLightCodec *c, void *value) {
-    motech_light_codec_begin(c, kSceneMagic, kSceneFamily);
+    motech_light_codec_begin(c, kSceneMagic, kSceneFamily, MOTECH_LIGHT_SCENE_VERSION);
     surfaces(c, value);
     lights(c, value);
     motech_light_codec_finish(c);
@@ -254,7 +255,7 @@ static void scene_file(MoTechLightCodec *c, void *value) {
 
 /** Passes a whole light bake file. */
 static void bake_file(MoTechLightCodec *c, void *value) {
-    motech_light_codec_begin(c, kBakeMagic, kBakeFamily);
+    motech_light_codec_begin(c, kBakeMagic, kBakeFamily, MOTECH_LIGHT_BAKE_VERSION);
     images(c, value);
     bindings(c, value);
     motech_light_codec_finish(c);

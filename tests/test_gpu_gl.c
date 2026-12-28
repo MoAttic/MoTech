@@ -28,11 +28,11 @@ constexpr uint32_t CAP_DEPTH = 0x0B71;
 constexpr uint32_t CAP_BLEND = 0x0BE2;
 constexpr uint32_t CAP_SCISSOR = 0x0C11;
 constexpr uint32_t UNIFORM_TARGET = 0x8A11;
-enum { BLOCK_BYTES = 112, DRAWS_KEPT = 256 };
+enum { BLOCK_BYTES = 176, DRAWS_KEPT = 256 };
 
 /* The state a draw reads. Every member has 4 byte alignment, so equal states have equal bytes. */
 typedef struct State {
-    uint32_t program, array, texture;
+    uint32_t program, array, texture, lightmap; /* bound to unit 0 and unit 1 */
     uint32_t depth, depth_func, depth_mask;
     uint32_t blend, equation, source, destination, constant;
     uint32_t color_mask, scissor;
@@ -40,7 +40,10 @@ typedef struct State {
     unsigned char uniforms[BLOCK_BYTES];
 } State;
 
+enum { LIGHT_PLACE = 100 }; /* of the sampler named light, which no other uniform gets */
+
 static State g_state;
+static uint32_t g_unit;           /* the active texture unit */
 static State g_drawn[DRAWS_KEPT]; /* what each draw read */
 
 /* What the fake driver counts and how it fails. */
@@ -170,8 +173,18 @@ static void f_bind_array(uint32_t array) {
 }
 static void f_bind_texture(uint32_t target, uint32_t name) {
     (void)target;
-    g_state.texture = name;
+    if (g_unit == 0) {
+        g_state.texture = name;
+    } else {
+        g_state.lightmap = name;
+    }
     make(MADE_TEXTURE);
+}
+static void f_active_texture(uint32_t unit) {
+    constexpr uint32_t first = 0x84C0;
+    g_unit = unit - first;
+    CHECK(g_unit < 2);
+    touch();
 }
 static void f_bind_buffer(uint32_t target, uint32_t name) {
     (void)name;
@@ -314,13 +327,19 @@ static void f_log(uint32_t object, int32_t bytes, int32_t *length, char *out) {
 }
 static int32_t f_location(uint32_t program, const char *name) {
     f_u(program);
-    return (int32_t)strlen(name);
+    size_t length = strlen(name);
+    return strcmp(name, "light") == 0 ? LIGHT_PLACE : (int32_t)length;
 }
 static uint32_t f_block(uint32_t program, const char *name) {
     f_u(program);
     return strcmp(name, "Draw") == 0 ? 0 : UINT32_MAX;
 }
+static int32_t g_light_unit; /* what the sampler named light was last pointed at */
+
 static void f_uniform_1i(int32_t at, int32_t value) {
+    if (at == LIGHT_PLACE) {
+        g_light_unit = value;
+    }
     f_iiii(at, value, 0, 0);
 }
 static void f_uniform_4i(int32_t at, int32_t a, int32_t b, int32_t c, int32_t d) {
@@ -340,9 +359,17 @@ static void f_buffer_data(uint32_t target, ptrdiff_t bytes, const void *data, ui
         g_fake.made[MADE_UNIFORM]++;
     }
 }
+enum { LIGHTMAP_SLOT = 4 };
+static int32_t g_light_floats, g_light_stride;
+static uintptr_t g_light_start;
+
 static void f_attribute(uint32_t slot, int32_t floats, uint32_t type, uint8_t normal,
                         int32_t stride, const void *start) {
-    (void)start;
+    if (slot == LIGHTMAP_SLOT) {
+        g_light_floats = floats;
+        g_light_stride = stride;
+        g_light_start = (uintptr_t)start;
+    }
     f_uuu(slot, type, normal);
     CHECK(floats > 0 && stride > 0);
 }
@@ -404,7 +431,7 @@ static const FakeRow g_rows[] = {FAKE("glEnable", f_enable),
                                  FAKE("glGenTextures", f_gen),
                                  FAKE("glDeleteTextures", f_delete),
                                  FAKE("glBindTexture", f_bind_texture),
-                                 FAKE("glActiveTexture", f_u),
+                                 FAKE("glActiveTexture", f_active_texture),
                                  FAKE("glTexImage2D", f_tex_image),
                                  FAKE("glTexSubImage2D", f_tex_image),
                                  FAKE("glTexParameteri", f_tex_parameter),
@@ -592,7 +619,8 @@ static MoTechGpuPipeline textured_pipeline(void) {
                                .blend = {.source_scale = 1.0f},
                                .color_mask = 15,
                                .textured = 1,
-                               .sampler = {.texture = 2, .uv_scale = 1.0f}};
+                               .sampler = {.texture = 2, .uv_scale = 1.0f},
+                               .lightmap = {.texture = 3, .uv_scale = 1.0f}};
 }
 
 /* Draws one pass and counts its calls alone. */
@@ -621,8 +649,8 @@ static void test_changed_state_only(void) {
     struct {
         MoTechGpuPipeline next;
         uint32_t changed; /* a bit for each kind of call the second draw makes */
-    } rows[10];
-    for (size_t i = 0; i < 10; i++) {
+    } rows[12];
+    for (size_t i = 0; i < 12; i++) {
         rows[i].next = base;
         rows[i].changed = 0;
     }
@@ -643,7 +671,10 @@ static void test_changed_state_only(void) {
     rows[7].changed = (1u << MADE_TEXTURE) | (1u << MADE_UNIFORM);
     rows[8].next.blend.source_scale = 0.5f; /* read by no draw while the blend is off */
     rows[9].next.blend.constant = 0.5f;
-    for (size_t i = 0; i < 10; i++) {
+    rows[10].next.lightmapped = 1;
+    rows[10].changed = (1u << MADE_TEXTURE) | (1u << MADE_UNIFORM);
+    rows[11].next.lightmap.texture = 2; /* read by no draw while the lightmap is off */
+    for (size_t i = 0; i < 12; i++) {
         draws[1].pipeline = rows[i].next;
         draw_pass(api, draws, 2);
         CHECK_EQ(g_fake.draws, 2u);
@@ -680,7 +711,7 @@ static void test_changed_state_only(void) {
 /* Changes one thing of a pipeline, or nothing, as n picks. */
 static void mutate(MoTechGpuPipeline *p, uint64_t n) {
     uint32_t v = (uint32_t)(n >> 8);
-    switch (n % 16) {
+    switch (n % 18) {
     case 0:
         p->depth_test ^= 1u;
         break;
@@ -694,10 +725,10 @@ static void mutate(MoTechGpuPipeline *p, uint64_t n) {
         p->blend.enabled ^= 1u;
         break;
     case 4:
-        p->blend.source = v % 8;
+        p->blend.source = v % 9;
         break;
     case 5:
-        p->blend.destination = v % 8;
+        p->blend.destination = v % 9;
         break;
     case 6:
         p->blend.equation = v % 3;
@@ -725,6 +756,12 @@ static void mutate(MoTechGpuPipeline *p, uint64_t n) {
         break;
     case 14:
         p->sampler.mip_linear ^= 1u;
+        break;
+    case 15:
+        p->lightmapped ^= 1u;
+        break;
+    case 16:
+        p->lightmap.texture = 2 + v % 2;
         break;
     default:
         break;
@@ -783,6 +820,55 @@ static void test_scissor_inside_target(void) {
         CHECK(memcmp(g_drawn[0].box, rows[i].box, sizeof rows[i].box) == 0);
     }
     motech_gpu_gl_destroy(gl);
+}
+
+/* The lightmap is the second sampler: unit 1, its own attribute, its own part of the block and
+ * no bind while neighbors keep it. */
+static void test_lightmap_sampler(void) {
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    CHECK_EQ(g_light_unit, 1);
+    CHECK_EQ(g_light_floats, 2);
+    CHECK_EQ(g_light_stride, (int32_t)sizeof(MoTechGpuVertex));
+    CHECK_EQ(g_light_start, offsetof(MoTechGpuVertex, u2));
+    make_surfaces(api, 8, 8);
+    MoTechGpuDraw draws[2] = {{textured_pipeline(), 0, 3}, {textured_pipeline(), 0, 3}};
+    draws[1].pipeline.lightmapped = 1;
+    draws[1].pipeline.lightmap.linear = 1;
+    draws[1].pipeline.lightmap.mip_linear = 1;
+    draws[1].pipeline.lightmap.lod_bias = 1.25f;
+    draw_pass(api, draws, 2);
+    CHECK_EQ(g_fake.draws, 2u);
+    CHECK_EQ(g_drawn[0].lightmap, 0u);
+    CHECK(g_drawn[1].lightmap != 0 && g_drawn[1].lightmap != g_drawn[1].texture);
+    /* the block: lod bias and uv scale, then on, unused, linear and the last of three levels */
+    constexpr size_t numbers_at = 112;
+    constexpr size_t modes_at = 128;
+    float numbers[2] = {0};
+    int32_t modes[4] = {0};
+    memcpy(numbers, g_drawn[1].uniforms + numbers_at, sizeof numbers);
+    memcpy(modes, g_drawn[1].uniforms + modes_at, sizeof modes);
+    CHECK_EQ(numbers[0], 1.25f);
+    CHECK_EQ(numbers[1], 1.0f);
+    static const int32_t wanted[4] = {1, 0, 1, 2};
+    CHECK(memcmp(modes, wanted, sizeof modes) == 0);
+    static const unsigned char off[BLOCK_BYTES - numbers_at] = {0};
+    CHECK(memcmp(g_drawn[0].uniforms + numbers_at, off, sizeof off) == 0);
+
+    /* albedo times lightmap as a second pass of blend */
+    MoTechGpuDraw over = {textured_pipeline(), 0, 3};
+    over.pipeline.blend = (MoTechGpuBlend){1,
+                                           MOTECH_GPU_BLEND_ADD,
+                                           MOTECH_GPU_FACTOR_DESTINATION_COLOR,
+                                           MOTECH_GPU_FACTOR_ZERO,
+                                           0.0f,
+                                           1.0f};
+    draw_pass(api, &over, 1);
+    constexpr uint32_t destination_color = 0x0306;
+    CHECK_EQ(g_drawn[0].source, destination_color);
+    CHECK_EQ(g_drawn[0].destination, 0u);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
 }
 
 /* A clear stores the depth that a fragment of the same depth arrives with. */
@@ -1071,6 +1157,7 @@ int main(void) {
     test_refused_creation();
     test_merged_draws();
     test_changed_state_only();
+    test_lightmap_sampler();
     test_state_follows();
     test_scissor_inside_target();
     test_cleared_depth();

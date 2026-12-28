@@ -177,8 +177,8 @@ static uint32_t full_levels(int32_t width, int32_t height) {
 /** True when a blend names known terms and finite numbers. */
 static bool blend_valid(const MoTechGpuBlend *b) {
     bool terms = b->equation <= MOTECH_GPU_BLEND_REVERSE_SUBTRACT &&
-                 b->source <= MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT &&
-                 b->destination <= MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT;
+                 b->source <= MOTECH_GPU_FACTOR_DESTINATION_COLOR &&
+                 b->destination <= MOTECH_GPU_FACTOR_DESTINATION_COLOR;
     return terms && isfinite(b->constant) && isfinite(b->source_scale);
 }
 
@@ -194,6 +194,19 @@ static bool sampler_valid(const MoTechGpuSampler *s) {
     return modes && limits && numbers;
 }
 
+/** True when a sampler only modulates, which is all a lightmap does. */
+static bool lightmap_valid(const MoTechGpuSampler *s) {
+    bool modulates = s->function == MOTECH_GPU_TEX_MODULATE && !s->alpha_from_texture;
+    return modulates && sampler_valid(s);
+}
+
+/** True when the samplers that a draw reads are in range. */
+static bool samplers_valid(const MoTechGpuPipeline *p) {
+    bool sampled = !p->textured || sampler_valid(&p->sampler);
+    bool lit = !p->lightmapped || lightmap_valid(&p->lightmap);
+    return sampled && lit;
+}
+
 /** True when every field of a pipeline that a draw reads is in range. */
 static bool pipeline_valid(const MoTechGpuPipeline *p) {
     bool compares = p->alpha_compare <= MOTECH_GPU_COMPARE_NOT_EQUAL &&
@@ -202,10 +215,9 @@ static bool pipeline_valid(const MoTechGpuPipeline *p) {
     bool fog = isfinite(p->fog_color[0]) && isfinite(p->fog_color[1]) && isfinite(p->fog_color[2]);
     bool scaled = p->one > 0.0f && p->one <= 1.0f && isfinite(p->alpha_reference);
     bool scissor = p->scissor.width >= 0 && p->scissor.height >= 0;
-    bool sampled = !p->textured || sampler_valid(&p->sampler);
     bool fields = modes && scaled && fog;
     bool bounded = fields && scissor;
-    return bounded && blend_valid(&p->blend) && sampled;
+    return bounded && blend_valid(&p->blend) && samplers_valid(p);
 }
 
 /** Checks one draw against the list and the surfaces it needs. */
@@ -224,7 +236,9 @@ static int check_draw(MoTechGpuCore *core, const MoTechGpuPass *pass, const MoTe
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "a draw needs depth and the pass has none");
     }
-    if (p->textured && !motech_gpu_find(&core->textures, p->sampler.texture)) {
+    bool lost = p->textured && !motech_gpu_find(&core->textures, p->sampler.texture);
+    bool unlit = p->lightmapped && !motech_gpu_find(&core->textures, p->lightmap.texture);
+    if (lost || unlit) {
         return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TEXTURE);
     }
     return MOTECH_OK;
@@ -484,8 +498,9 @@ static void fail_readbacks(const MoTechGpuList *list, size_t first, int status) 
 static bool vertex_valid(const MoTechGpuVertex *v) {
     float place = v->x * 0.0f + v->y * 0.0f + v->z * 0.0f + v->w * 0.0f;
     float texture = v->s * 0.0f + v->t * 0.0f + v->q * 0.0f + v->fog * 0.0f;
+    float light = v->u2 * 0.0f + v->v2 * 0.0f;
     float color = v->r * 0.0f + v->g * 0.0f + v->b * 0.0f + v->a * 0.0f;
-    return place + texture + color == 0.0f && v->w > 0.0f;
+    return place + texture + light + color == 0.0f && v->w > 0.0f;
 }
 
 /** Checks the vertices of a list and hands them to the backend. */

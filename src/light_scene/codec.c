@@ -9,7 +9,6 @@
 
 /** The version, widths and bases of both forms. */
 enum : uint32_t {
-    VERSION = 1,
     MAGIC_BYTES = 4,
     BYTE_BITS = 8,
     WORD_BYTES = 4,
@@ -441,10 +440,10 @@ void *motech_light_codec_alloc(MoTechLightCodec *c, uint32_t count, size_t size)
 }
 
 /** Passes the "format" member of JSON, which is the family, a slash and the version. */
-static void json_format(MoTechLightCodec *c, const char *family) {
+static void json_format(MoTechLightCodec *c, const char *family, uint32_t version) {
     char wanted[TOKEN_CAP];
     char found[TOKEN_CAP];
-    if (motech_text_format(wanted, sizeof wanted, "%s/%u", family, (unsigned)VERSION) !=
+    if (motech_text_format(wanted, sizeof wanted, "%s/%u", family, (unsigned)version) !=
         MOTECH_OK) {
         fail(c, MOTECH_ERR_FORMAT);
         return;
@@ -464,23 +463,24 @@ static void json_format(MoTechLightCodec *c, const char *family) {
     fail(c, same_family ? MOTECH_ERR_VERSION : MOTECH_ERR_FORMAT);
 }
 
-void motech_light_codec_begin(MoTechLightCodec *c, const char magic[4], const char *family) {
+void motech_light_codec_begin(MoTechLightCodec *c, const char magic[4], const char *family,
+                              uint32_t version) {
     if (c->json) {
-        json_format(c, family);
+        json_format(c, family, version);
         return;
     }
-    uint32_t version = VERSION;
+    uint32_t stored = version;
     if (c->in == nullptr) {
         put(c, magic, MAGIC_BYTES);
-        motech_light_codec_element(c, &version);
+        motech_light_codec_element(c, &stored);
         return;
     }
     const uint8_t *found = take(c, MAGIC_BYTES);
     if (found != nullptr && memcmp(found, magic, MAGIC_BYTES) != 0) {
         fail(c, MOTECH_ERR_FORMAT);
     }
-    motech_light_codec_element(c, &version);
-    if (ok(c) && version != VERSION) {
+    motech_light_codec_element(c, &stored);
+    if (ok(c) && stored != version) {
         fail(c, MOTECH_ERR_VERSION);
     }
 }

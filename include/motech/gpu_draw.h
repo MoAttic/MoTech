@@ -36,6 +36,8 @@ typedef enum MoTechGpuBlendEquation : uint32_t {
 /**
  * The weight of one blend term.
  * @behavior Takes the weight from the fragment, the stored pixel or the constant of the blend.
+ * DESTINATION_COLOR weights each channel by the same channel of the stored pixel. As the source
+ * factor over a ZERO destination it multiplies the fragment into the pixel.
  */
 typedef enum MoTechGpuBlendFactor : uint32_t {
     MOTECH_GPU_FACTOR_ZERO = 0,
@@ -45,7 +47,8 @@ typedef enum MoTechGpuBlendFactor : uint32_t {
     MOTECH_GPU_FACTOR_DESTINATION_ALPHA,
     MOTECH_GPU_FACTOR_ONE_MINUS_DESTINATION_ALPHA,
     MOTECH_GPU_FACTOR_CONSTANT,
-    MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT
+    MOTECH_GPU_FACTOR_ONE_MINUS_CONSTANT,
+    MOTECH_GPU_FACTOR_DESTINATION_COLOR
 } MoTechGpuBlendFactor;
 
 /**
@@ -141,10 +144,14 @@ typedef struct MoTechGpuSampler {
  * the stored value that counts as 1 in vertex colors and texel alpha. It is 1 for a usual title and
  * 128 / 255 for a PS2 title. Without a texture rgb is V * one and alpha is V. With one, texel rgb
  * is the stored value and texel alpha is the stored value / one. The V.a term of the highlights is
- * then V.a * one. Fog mixes from fog_color at 0 to the fragment at 1.
+ * then V.a * one. A lightmap multiplies the rgb of the result by its texel rgb, before the fog, and
+ * keeps the alpha. It reads u2 and v2 of the vertex, which q does not divide. Fog mixes from
+ * fog_color at 0 to the fragment at 1.
  * @invariant A depth write with the test off stores every fragment that passes the alpha test. A
  * scissor with a side of 0 is the whole target, and one that reaches past the target is clipped. No
- * color space conversion happens anywhere. The sampler is read only when textured is set.
+ * color space conversion happens anywhere. The sampler is read only when textured is set and the
+ * lightmap only when lightmapped is set. The function of a lightmap is MODULATE and its
+ * alpha_from_texture is 0, or the list returns MOTECH_ERR_INVALID.
  */
 typedef struct MoTechGpuPipeline {
     uint32_t space; /* MoTechGpuSpace */
@@ -159,6 +166,8 @@ typedef struct MoTechGpuPipeline {
     uint32_t color_mask; /* bit 0 red, 1 green, 2 blue, 3 alpha */
     uint32_t textured;
     MoTechGpuSampler sampler;
+    uint32_t lightmapped;
+    MoTechGpuSampler lightmap;
     uint32_t fog;
     float fog_color[3];
     uint32_t force_alpha; /* stores alpha 1, after the alpha test */
@@ -175,10 +184,11 @@ typedef struct MoTechGpuVertex {
     float x, y, z, w;
     float s, t, q;
     float r, g, b, a;
-    float fog; /* 0 to 1 */
+    float fog;    /* 0 to 1 */
+    float u2, v2; /* of the lightmap, as fractions of its size */
 } MoTechGpuVertex;
 
-static_assert(sizeof(MoTechGpuVertex) == 48, "a GPU vertex is 12 floats without padding");
+static_assert(sizeof(MoTechGpuVertex) == 56, "a GPU vertex is 14 floats without padding");
 
 /**
  * Triangles with one pipeline.

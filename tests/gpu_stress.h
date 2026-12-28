@@ -13,7 +13,7 @@ enum {
     STRESS_OTHER = 5001,
     STRESS_TEXTURE = 5100,
     STRESS_TEXTURES = 4,
-    STRESS_BLENDS = 3 * 8 * 8,
+    STRESS_BLENDS = 3 * 9 * 9,
     STRESS_MASKS = 16,
     STRESS_DEPTHS = 8 * 2 * 2 * 3,
     STRESS_ALPHA_WIDE = 256,
@@ -24,7 +24,7 @@ enum {
 };
 
 static inline MoTechGpuBlend stress_blend(uint32_t n) {
-    return (MoTechGpuBlend){1, n / 64, n / 8 % 8, n % 8, 0.25f, 1.5f};
+    return (MoTechGpuBlend){1, n / 81, n / 9 % 9, n % 9, 0.25f, 1.5f};
 }
 
 /* A third of the blends, with every equation, factor and mask among them. The conformance checks
@@ -33,15 +33,15 @@ static inline MoTechGpuBlend stress_blend(uint32_t n) {
  * builds a program for each such state, which is slow in software, so the full product is left
  * out. */
 static inline void stress_blend_depth(GpuPair *pair) {
-    constexpr int32_t width = 64;
+    constexpr int32_t width = STRESS_BLENDS / 3;
     static const float depths[] = {0.25f, 0.5f, 0.75f};
-    static const uint32_t blends[] = {19, 147};
+    static const uint32_t blends[] = {21, 183};
     constexpr int32_t height = 1;
     pair_target(pair, STRESS_TARGET, width, height);
     PairLook look = pair_look(0.8f, 0.4f, 0.2f, 0.6f);
     for (uint32_t i = 0; i < STRESS_BLENDS / 3; i++) {
         MoTechGpuPipeline p = pair_pipeline();
-        p.blend = stress_blend(i * 3 + i % 3);
+        p.blend = stress_blend(i * 3 + i / 3 % 3);
         p.color_mask = (i * 7 + 1) % STRESS_MASKS;
         pair_quad(pair, &p, (MoTechGpuRect){(int32_t)i, 0, 1, 1}, &look, width, height);
     }
@@ -228,14 +228,22 @@ static inline MoTechGpuSampler stress_sampler(GpuPair *pair) {
                               .uv_scale = scales[pair_random(pair, 6)]};
 }
 
+/* A random lightmap over one of the noise textures. */
+static inline MoTechGpuSampler stress_lightmap(GpuPair *pair) {
+    MoTechGpuSampler s = stress_sampler(pair);
+    s.function = MOTECH_GPU_TEX_MODULATE;
+    s.alpha_from_texture = 0;
+    return s;
+}
+
 /* Gives a pipeline one of a fixed set of blends, masks and depth states. */
 static inline void stress_state(GpuPair *pair, MoTechGpuPipeline *p) {
     uint32_t n = pair_random(pair, 16);
     uint32_t blend = n * 37 % STRESS_BLENDS;
     p->blend.enabled = n % 3 != 0;
-    p->blend.equation = blend / 64;
-    p->blend.source = blend / 8 % 8;
-    p->blend.destination = blend % 8;
+    p->blend.equation = blend / 81;
+    p->blend.source = blend / 9 % 9;
+    p->blend.destination = blend % 9;
     p->color_mask = n % 4 == 0 ? n / 4 * 2 : PAIR_ALL;
     p->depth_test = n / 2 % 2;
     p->depth_compare = n * 3 % 8;
@@ -246,7 +254,7 @@ static inline void stress_state(GpuPair *pair, MoTechGpuPipeline *p) {
 static inline void stress_mutate(GpuPair *pair, MoTechGpuPipeline *p, int32_t width,
                                  int32_t height) {
     for (uint32_t n = pair_random(pair, 4); n > 0; n--) {
-        switch (pair_random(pair, 11)) {
+        switch (pair_random(pair, 13)) {
         case 0:
         case 1:
             stress_state(pair, p);
@@ -275,6 +283,12 @@ static inline void stress_mutate(GpuPair *pair, MoTechGpuPipeline *p, int32_t wi
             p->fog = pair_random(pair, 2);
             p->fog_color[0] = pair_byte(pair);
             p->fog_color[1] = pair_byte(pair);
+            break;
+        case 11:
+            p->lightmapped = pair_random(pair, 2);
+            break;
+        case 12:
+            p->lightmap = stress_lightmap(pair);
             break;
         case 9:
             p->one = pair_random(pair, 2) == 0 ? 1.0f : 128.0f / 255.0f;
@@ -305,6 +319,11 @@ static inline void stress_quad(GpuPair *pair, const MoTechGpuPipeline *p, int32_
     look.t0 = (pair_number(pair, 31) - 15.0f + 0.293f) / 16.0f;
     look.s1 = look.s0 + step * (float)r.width / 16.0f;
     look.t1 = look.t0 + step * (float)r.height / 16.0f;
+    float light = steps[pair_random(pair, 4)];
+    look.u0 = (pair_number(pair, 31) - 15.0f + 0.211f) / 16.0f;
+    look.v0 = (pair_number(pair, 31) - 15.0f + 0.371f) / 16.0f;
+    look.u1 = look.u0 + light * (float)r.width / 16.0f;
+    look.v1 = look.v0 + light * (float)r.height / 16.0f;
     pair_quad(pair, p, r, &look, width, height);
 }
 
@@ -325,6 +344,7 @@ static inline void stress_state_walk(GpuPair *pair) {
     pair_pass(pair, pair_clear(STRESS_OTHER, 0, 0.25f));
     MoTechGpuPipeline p = pair_pipeline();
     p.sampler = stress_sampler(pair);
+    p.lightmap = stress_lightmap(pair);
     for (uint32_t pass = 0; pass < STRESS_PASSES; pass++) {
         for (uint32_t i = 0; i < STRESS_DRAWS; i++) {
             stress_mutate(pair, &p, width, height);

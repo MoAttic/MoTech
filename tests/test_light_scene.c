@@ -7,10 +7,10 @@
 enum : uint32_t { BUFFER = 8192, LIGHTS = 4, SURFACES = 2, IMAGES = 3, BINDINGS = 2 };
 
 static const MoTechLightVertex kQuad[] = {
-    {{0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
-    {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}},
-    {{1.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.7f}},
-    {{0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, {0.1f, 1.0f}},
+    {{0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}},
+    {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {4.0f, -2.5f}, {1.0f, 0.0f}},
+    {{1.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, {0.3f, 0.6f}, {1.0f, 0.7f}},
+    {{0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, {-1.0f, 8.0f}, {0.1f, 1.0f}},
 };
 static const uint32_t kIndices[] = {0, 1, 2, 0, 2, 3};
 
@@ -161,6 +161,21 @@ static void uv2_bounds(void) {
     CHECK(!motech_light_bake_valid(&f.bake));
 }
 
+/* uv1 may pass 0 to 1, must be finite and is no part of the layout that a bake was made for. */
+static void uv1_albedo(void) {
+    static Fixture f;
+    const float bad[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        build(&f);
+        f.vertices[1].uv1[i % 2] = bad[i];
+        CHECK(!motech_light_scene_valid(&f.scene));
+    }
+    build(&f);
+    f.vertices[2].uv1[0] = 1000.0f;
+    CHECK(motech_light_scene_valid(&f.scene));
+    CHECK_EQ(motech_light_bake_binds(&f.bake, &f.scene), MOTECH_OK);
+}
+
 static void binding_to_a_scene(void) {
     static Fixture f;
     build(&f);
@@ -217,6 +232,29 @@ static void refuses_scene(const uint8_t *data, size_t size, MoTechLightFileForma
     CHECK(read == nullptr);
 }
 
+/* A scene is of version 2 and a bake of version 1. No reader takes another. */
+static void one_version(void) {
+    static Fixture f;
+    static uint8_t file[BUFFER];
+    CHECK_EQ(MOTECH_LIGHT_SCENE_VERSION, 2);
+    CHECK_EQ(MOTECH_LIGHT_BAKE_VERSION, 1);
+    build(&f);
+    size_t size = write_scene(&f, MOTECH_LIGHT_FILE_BINARY, file);
+    CHECK_EQ(file[4], 2);
+    static const uint8_t others[] = {0, 1, 3};
+    for (size_t i = 0; i < sizeof others; i++) {
+        file[4] = others[i];
+        refuses_scene(file, size, MOTECH_LIGHT_FILE_BINARY, MOTECH_ERR_VERSION);
+    }
+    size = write_bake(&f, MOTECH_LIGHT_FILE_BINARY, file);
+    CHECK_EQ(file[4], 1);
+    file[4] = 2;
+    MoTechLightBake *read = nullptr;
+    CHECK_EQ(motech_light_bake_read(file, size, MOTECH_LIGHT_FILE_BINARY, &read),
+             MOTECH_ERR_VERSION);
+    CHECK(read == nullptr);
+}
+
 /* Every cut and every single changed byte. A change may stay valid, but none may break a read. */
 static void damaged(const uint8_t *file, size_t size, MoTechLightFileFormat format, size_t stride) {
     static uint8_t copy[BUFFER];
@@ -242,9 +280,6 @@ static void corrupt_binary(void) {
     build(&f);
     size_t size = write_scene(&f, MOTECH_LIGHT_FILE_BINARY, file);
     damaged(file, size, MOTECH_LIGHT_FILE_BINARY, 7);
-    file[4] = 2; /* the version */
-    refuses_scene(file, size, MOTECH_LIGHT_FILE_BINARY, MOTECH_ERR_VERSION);
-    file[4] = 1;
     file[11] = 0xff; /* a surface count past the limit */
     refuses_scene(file, size, MOTECH_LIGHT_FILE_BINARY, MOTECH_ERR_FORMAT);
     size = write_bake(&f, MOTECH_LIGHT_FILE_BINARY, file);
@@ -272,8 +307,9 @@ static void corrupt_json(void) {
     build(&f);
     size_t size = write_scene(&f, MOTECH_LIGHT_FILE_JSON, (uint8_t *)file);
     damaged((const uint8_t *)file, size, MOTECH_LIGHT_FILE_JSON, 13);
-    refuses_edit(file, size, "light-scene/1", "light-scene/2", MOTECH_ERR_VERSION);
-    refuses_edit(file, size, "light-scene/1", "light-stage/1", MOTECH_ERR_FORMAT);
+    refuses_edit(file, size, "light-scene/2", "light-scene/1", MOTECH_ERR_VERSION);
+    refuses_edit(file, size, "light-scene/2", "light-stage/2", MOTECH_ERR_FORMAT);
+    refuses_edit(file, size, "\"uv1\"", "\"uv3\"", MOTECH_ERR_FORMAT);
     refuses_edit(file, size, "\"room\"", "\"boom\"", MOTECH_ERR_FORMAT);
     refuses_edit(file, size, "[0,1,2,", "[0,1,9,", MOTECH_ERR_FORMAT);
     refuses_edit(file, size, "\"uv2\":[0,0]", "\"uv2\":[0,2]", MOTECH_ERR_FORMAT);
@@ -332,6 +368,8 @@ int main(void) {
     round_trip_bake(MOTECH_LIGHT_FILE_BINARY);
     round_trip_bake(MOTECH_LIGHT_FILE_JSON);
     uv2_bounds();
+    uv1_albedo();
+    one_version();
     binding_to_a_scene();
     group_filtering();
     corrupt_binary();

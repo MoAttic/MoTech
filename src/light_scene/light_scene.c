@@ -68,12 +68,15 @@ static bool unit_range(float value) {
     return value >= 0.0f && value <= 1.0f;
 }
 
-/** Checks the place, the unit normal and the uv2 of a vertex. */
+/** Checks the place, the unit normal, the uv1 and the uv2 of a vertex. */
 static bool vertex_valid(const MoTechLightVertex *v) {
     bool placed = vec_finite(v->position) && vec_finite(v->normal);
     bool mapped = unit_range(v->uv2[0]) && unit_range(v->uv2[1]);
+    bool textured = isfinite(v->uv1[0]) && isfinite(v->uv1[1]);
     bool unit = fabsf(motech_vec3_dot(v->normal, v->normal) - 1.0f) <= kNormalSlack;
-    return placed && mapped && unit;
+    bool shaped = placed && unit;
+    bool charted = textured && mapped;
+    return shaped && charted;
 }
 
 /** Checks the counts and arrays of a surface before anything indexes them. */

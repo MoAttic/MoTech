@@ -124,8 +124,9 @@ void motech_gpu_stretch(const MoTechGpuUploadCommand *up, uint32_t *to, size_t s
 /** One draw for the software rasterizer. */
 typedef struct MoTechGpuRaster {
     const MoTechGpuSurface *color;
-    const MoTechGpuSurface *depth;   /* nullptr for none */
-    const MoTechGpuSurface *texture; /* nullptr for none */
+    const MoTechGpuSurface *depth;    /* nullptr for none */
+    const MoTechGpuSurface *texture;  /* nullptr for none */
+    const MoTechGpuSurface *lightmap; /* nullptr for none */
     const MoTechGpuPipeline *pipeline;
     const MoTechGpuVertex *vertices;
     uint32_t vertex_count;

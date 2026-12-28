@@ -23,8 +23,9 @@ typedef struct MoTechLightCodec {
     bool comma; /* JSON: the next member follows another */
 } MoTechLightCodec;
 
-/** Passes the header of a file: the binary magic or the JSON family, then version 1. */
-void motech_light_codec_begin(MoTechLightCodec *c, const char magic[4], const char *family);
+/** Passes the header of a file: the binary magic or the JSON family, then the one version. */
+void motech_light_codec_begin(MoTechLightCodec *c, const char magic[4], const char *family,
+                              uint32_t version);
 /** Ends a file. A read refuses bytes that are left over. */
 void motech_light_codec_finish(MoTechLightCodec *c);
 /** Passes one structure mark of JSON and writes nothing in the binary form. */
