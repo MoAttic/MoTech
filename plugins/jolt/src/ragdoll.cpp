@@ -144,6 +144,7 @@ int ragdoll_create(MoTechPhysicsWorld *world, const MoTechRagdollDesc *desc, MoT
         slot.bodies.push_back(make_id(place, body.generation));
         slot.joints.push_back(record_of(desc->joints[i]));
         slot.strengths.push_back(0.0f);
+        slot.touches.push_back(0);
     }
     slot.used = true;
     if (!build_ragdoll(*world, index, true)) {
@@ -275,17 +276,73 @@ int ragdoll_drive(MoTechPhysicsWorld *world, MoTechRagdollId id, const MoTechRag
     return MOTECH_OK;
 }
 
+/** The filter that lets the bones of a ragdoll meet where their slot says so. */
+JPH::Ref<JPH::GroupFilterTable> filter_of(const RagdollSlot &slot) {
+    const auto count = static_cast<JPH::CollisionGroup::SubGroupID>(slot.touches.size());
+    JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(count);
+    for (JPH::CollisionGroup::SubGroupID a = 1; a < count; a++) {
+        for (JPH::CollisionGroup::SubGroupID b = 0; b < a; b++) {
+            if ((slot.touches[a] >> b & 1u) == 0) {
+                filter->DisableCollision(a, b);
+            }
+        }
+    }
+    return filter;
+}
+
+int ragdoll_contacts(MoTechPhysicsWorld *world, MoTechRagdollId id, const uint64_t *touches,
+                     size_t joint_count) {
+    if (world == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    RagdollSlot *slot = find_slot(world->ragdolls, id);
+    if (slot == nullptr) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (touches == nullptr || joint_count != slot->joints.size() ||
+        !touches_fit(slot->joints, touches)) {
+        return MOTECH_ERR_INVALID;
+    }
+    slot->touches.assign(touches, touches + joint_count);
+    apply_touches(*world, index_of(id));
+    return MOTECH_OK;
+}
+
 } // namespace
+
+bool touches_fit(const std::vector<JointRecord> &joints, const uint64_t *touches) {
+    for (size_t i = 0; i < joints.size(); i++) {
+        const uint64_t lower = (uint64_t{1} << i) - 1u;
+        const uint64_t tied = joints[i].parent >= 0 ? uint64_t{1} << joints[i].parent : 0;
+        if ((touches[i] & ~(lower & ~tied)) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void apply_touches(MoTechPhysicsWorld &world, uint32_t index) {
+    const RagdollSlot &slot = world.ragdolls[index];
+    const JPH::Ref<JPH::GroupFilterTable> filter = filter_of(slot);
+    for (size_t i = 0; i < slot.bodies.size(); i++) {
+        const uint32_t place = index_of(slot.bodies[i]);
+        const JPH::BodyID body = engine_id(place, world.bodies[place].generation);
+        world.bodies_api().SetCollisionGroup(
+            body, JPH::CollisionGroup(filter, make_id(index, slot.generation),
+                                      static_cast<JPH::CollisionGroup::SubGroupID>(i)));
+    }
+}
 
 bool build_ragdoll(MoTechPhysicsWorld &world, uint32_t index, bool awake) {
     RagdollSlot &slot = world.ragdolls[index];
     JPH::Ref<JPH::RagdollSettings> parts = balanced_parts(world, slot);
     std::vector<JPH::Body *> made(slot.bodies.size());
     slot.constraints.assign(slot.bodies.size(), nullptr);
+    const JPH::Ref<JPH::GroupFilterTable> filter = filter_of(slot);
     for (size_t i = 0; i < made.size(); i++) {
         JPH::BodyCreationSettings &settings = parts->mParts[i];
         settings.mCollisionGroup =
-            JPH::CollisionGroup(world.own_bones, make_id(index, slot.generation),
+            JPH::CollisionGroup(filter, make_id(index, slot.generation),
                                 static_cast<JPH::CollisionGroup::SubGroupID>(i));
         made[i] = add_body(world, index_of(slot.bodies[i]), settings, awake);
         if (made[i] == nullptr) {
@@ -375,6 +432,7 @@ void fill_ragdoll_calls(MoTechPhysicsApi &api) {
     api.ragdoll_bone = ragdoll_bone;
     api.ragdoll_pose = ragdoll_pose;
     api.ragdoll_drive = ragdoll_drive;
+    api.ragdoll_contacts = ragdoll_contacts;
 }
 
 } // namespace motech_jolt

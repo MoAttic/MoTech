@@ -43,6 +43,12 @@ constexpr float BONE_RADIUS = 0.1f;
 constexpr float BONE_GAP = 0.5f;
 constexpr size_t BONES = 3;
 constexpr float LIMIT = 1.5f;
+constexpr float FOLD_LIMIT = 2.5f; /* the ends of the chain meet before their joints stop them */
+constexpr float FOLD_SIN = 0.90929743f; /* each end begins turned by two radians */
+constexpr float FOLD_COS = -0.41614684f;
+constexpr float FOLD_HALF_SIN = 0.84147098f;
+constexpr float FOLD_HALF_COS = 0.54030231f;
+constexpr int FOLD_STEPS = 32;
 constexpr float DRIVE_HERTZ = 8.0f;
 constexpr float DRIVE_TORQUE = 100.0f;
 constexpr float DRIVE_SIN = 0.24740396f; /* the target turns by half a radian */
@@ -551,6 +557,82 @@ static void check_drive(const Bench *b) {
     }
 }
 
+/** The chain bent into a hook, its two ends on their way to each other. */
+static void hook(MoTechRagdollJoint joints[BONES], MoTechVec3 at) {
+    chain(joints, at);
+    const float arm = BONE_GAP / 2;
+    for (size_t i = 0; i < BONES; i += 2) {
+        const float side = i == 0 ? -1.0f : 1.0f; /* the hips hang under the spine */
+        joints[i].body.position = motech_vec3(
+            at.x + arm * FOLD_SIN, at.y + BONE_GAP + side * arm * (1.0f + FOLD_COS), at.z);
+        joints[i].body.rotation = (MoTechQuat){0, 0, -side * FOLD_HALF_SIN, FOLD_HALF_COS};
+        joints[i].body.velocity = motech_vec3(0, -side, 0);
+    }
+    for (size_t i = 1; i < BONES; i++) {
+        joints[i].swing = FOLD_LIMIT;
+        joints[i].twist_min = -FOLD_LIMIT;
+        joints[i].twist_max = FOLD_LIMIT;
+    }
+}
+
+/** Lets a hook close and tells how near the middles of its ends came. */
+static float nearest_ends(const Bench *b, MoTechVec3 at, const uint64_t *touches) {
+    const MoTechPhysicsApi *api = b->api;
+    MoTechRagdollJoint joints[BONES];
+    hook(joints, at);
+    MoTechRagdollDesc desc = {joints, BONES};
+    MoTechRagdollId rag = 0;
+    EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &rag) == MOTECH_OK);
+    if (touches != nullptr) {
+        EXPECT_PHYSICS(b->report,
+                       api->ragdoll_contacts(b->world, rag, touches, BONES) == MOTECH_OK);
+    }
+    float nearest = INFINITY;
+    for (int i = 0; i < FOLD_STEPS; i++) {
+        bench_run(b, 1);
+        MoTechPose pose[BONES] = {0};
+        EXPECT_PHYSICS(b->report, api->ragdoll_pose(b->world, rag, pose, BONES) == MOTECH_OK);
+        const MoTechVec3 way = motech_vec3_sub(pose[2].position, pose[0].position);
+        nearest = fminf(nearest, motech_vec3_length(way));
+    }
+    EXPECT_PHYSICS(b->report, api->ragdoll_destroy(b->world, rag) == MOTECH_OK);
+    return nearest;
+}
+
+/** The ends of a chain pass through each other until they are named, and then they stop. */
+static void check_own_contacts(const Bench *b) {
+    const MoTechPhysicsApi *api = b->api;
+    static const uint64_t ends[BONES] = {0, 0, 1};
+    static const uint64_t none[BONES] = {0};
+    constexpr float touching = 2.0f * BONE_RADIUS;
+    const MoTechVec3 at = motech_vec3(0, 0, 0);
+    EXPECT_PHYSICS(b->report, nearest_ends(b, at, nullptr) < touching - SOFT);
+    EXPECT_PHYSICS(b->report, nearest_ends(b, at, none) < touching - SOFT);
+    EXPECT_PHYSICS(b->report, nearest_ends(b, at, ends) > touching - SOFT);
+
+    MoTechRagdollJoint joints[BONES];
+    chain(joints, at);
+    MoTechRagdollDesc desc = {joints, BONES};
+    MoTechRagdollId rag = 0;
+    EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &rag) == MOTECH_OK);
+    static const uint64_t parent[BONES] = {0, 1, 0};
+    static const uint64_t itself[BONES] = {0, 0, 4};
+    static const uint64_t higher[BONES] = {2, 0, 0};
+    EXPECT_PHYSICS(b->report,
+                   api->ragdoll_contacts(b->world, rag, parent, BONES) == MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report,
+                   api->ragdoll_contacts(b->world, rag, itself, BONES) == MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report,
+                   api->ragdoll_contacts(b->world, rag, higher, BONES) == MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report,
+                   api->ragdoll_contacts(b->world, rag, ends, BONES - 1) == MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report,
+                   api->ragdoll_contacts(b->world, rag, nullptr, BONES) == MOTECH_ERR_INVALID);
+    EXPECT_PHYSICS(b->report,
+                   api->ragdoll_contacts(b->world, 0, ends, BONES) == MOTECH_ERR_NOT_FOUND);
+    EXPECT_PHYSICS(b->report, api->ragdoll_destroy(b->world, rag) == MOTECH_OK);
+}
+
 /** Runs one part of the check in a world of its own. */
 static void in_world(Bench *b, float gravity, void (*part)(const Bench *b)) {
     if (bench_open(b, gravity)) {
@@ -586,6 +668,9 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     }
     if ((api->capabilities & MOTECH_PHYSICS_CAP_POSE_DRIVE) != 0) {
         in_world(&b, 0.0f, check_drive);
+    }
+    if ((api->capabilities & MOTECH_PHYSICS_CAP_OWN_CONTACTS) != 0) {
+        in_world(&b, 0.0f, check_own_contacts);
     }
     if ((api->capabilities & MOTECH_PHYSICS_CAP_SAVE_STATE) != 0) {
         uint8_t *states = malloc(2 * STATE_BYTES);

@@ -10,7 +10,8 @@ constexpr uint32_t THREADS_MAX = 64;
 constexpr uint32_t STEPS_MAX = 64;
 constexpr uint32_t INDICES_PER_TRIANGLE = 3;
 constexpr uint32_t KNOWN_CAPS = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
-                                MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH;
+                                MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH |
+                                MOTECH_PHYSICS_CAP_OWN_CONTACTS;
 
 /** True when every component is finite. */
 static bool finite3(MoTechVec3 v) {
@@ -49,6 +50,9 @@ static bool slots_set(const MoTechPhysicsApi *api) {
 
 /** True when each slot of a capability is set with its bit and empty without it. */
 static bool caps_match(const MoTechPhysicsApi *api) {
+    /* a table of 8.0 ends before this slot */
+    const bool contacts =
+        MOTECH_TABLE_HAS(api, MoTechPhysicsApi, ragdoll_contacts) && api->ragdoll_contacts;
     const struct {
         uint32_t bit;
         bool set;
@@ -57,7 +61,8 @@ static bool caps_match(const MoTechPhysicsApi *api) {
                  {MOTECH_PHYSICS_CAP_LEVEL_MESH, api->mesh_destroy},
                  {MOTECH_PHYSICS_CAP_SAVE_STATE, api->state_save},
                  {MOTECH_PHYSICS_CAP_SAVE_STATE, api->state_restore},
-                 {MOTECH_PHYSICS_CAP_SAVE_STATE, api->state_hash}};
+                 {MOTECH_PHYSICS_CAP_SAVE_STATE, api->state_hash},
+                 {MOTECH_PHYSICS_CAP_OWN_CONTACTS, contacts}};
     bool match = (api->capabilities & ~KNOWN_CAPS) == 0;
     for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); i++) {
         match = match && slots[i].set == ((api->capabilities & slots[i].bit) != 0);

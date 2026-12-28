@@ -79,6 +79,7 @@ struct RagdollSlot {
     std::vector<MoTechBodyId> bodies;
     std::vector<JointRecord> joints;
     std::vector<float> strengths;
+    std::vector<uint64_t> touches; /* for each bone the lower bones it touches */
     std::vector<JPH::Ref<JPH::TwoBodyConstraint>> constraints; /* the root has none */
 };
 
@@ -183,7 +184,6 @@ struct MoTechPhysicsWorld {
     std::unique_ptr<JPH::JobSystem> jobs;
     JPH::JobSystemSingleThreaded alone{JPH::cMaxPhysicsJobs}; /* the steps of few awake bodies */
     JPH::PhysicsSystem system;
-    JPH::Ref<JPH::GroupFilterTable> own_bones; /* bones of one ragdoll never touch */
     std::vector<motech_jolt::BodySlot> bodies;
     std::vector<motech_jolt::RagdollSlot> ragdolls;
     std::vector<motech_jolt::MeshSlot> meshes;
@@ -271,6 +271,10 @@ void fill_body_calls(MoTechPhysicsApi &api);
 
 /** Creates the bodies and joints of a ragdoll from its slot. */
 bool build_ragdoll(MoTechPhysicsWorld &world, uint32_t index, bool awake);
+/** True when each bone names lower bones alone, and never the parent it is tied to. */
+bool touches_fit(const std::vector<JointRecord> &joints, const uint64_t *touches);
+/** Gives the engine the pairs of bones that touch, from the slot. */
+void apply_touches(MoTechPhysicsWorld &world, uint32_t index);
 /** Takes the bodies and joints of a ragdoll out of the engine and leaves the slots alone. */
 void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index);
 /** Before a step, leaves every motor of a driven ragdoll with a torn joint limp. */

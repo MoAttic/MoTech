@@ -178,8 +178,8 @@ typedef struct MoTechRagdollJoint {
 /**
  * Describes a ragdoll to create.
  * @behavior Holds the joints of the skeleton and their count.
- * @invariant The joint count stays within MOTECH_RAGDOLL_MAX_JOINTS. Bones of one ragdoll never
- * collide with each other.
+ * @invariant The joint count stays within MOTECH_RAGDOLL_MAX_JOINTS. Bones of one ragdoll pass
+ * through each other until ragdoll_contacts names the pairs that touch.
  */
 typedef struct MoTechRagdollDesc {
     const MoTechRagdollJoint *joints MOTECH_COUNTED_BY(joint_count);
@@ -221,21 +221,21 @@ typedef struct MoTechPhysicsConfig {
     float rest_speed;
     float rest_seconds;
     size_t state_bytes; /* the largest state_save, 0 without SAVE_STATE */
-    /* 1 to 64, the equal collision steps of one tick. A game derives it from its tick rate, since
-     * a long step lets a body pass a thin surface */
+    /* 1 to 64 equal collision steps of a tick. A long step lets a body pass a thin surface */
     uint32_t collision_steps;
 } MoTechPhysicsConfig;
 /**
  * What a plugin offers.
  * @behavior SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor.
- * POSE_DRIVE pulls ragdolls towards a pose. LEVEL_MESH simulates level meshes.
+ * POSE_DRIVE poses ragdolls. LEVEL_MESH simulates level meshes. OWN_CONTACTS stops own bones.
  * @invariant The slots of a missing bit are nullptr. EQUAL_BITS needs SAVE_STATE.
  */
 typedef enum MoTechPhysicsCaps : uint32_t {
     MOTECH_PHYSICS_CAP_SAVE_STATE = 1,
     MOTECH_PHYSICS_CAP_EQUAL_BITS = 2,
     MOTECH_PHYSICS_CAP_POSE_DRIVE = 4,
-    MOTECH_PHYSICS_CAP_LEVEL_MESH = 8
+    MOTECH_PHYSICS_CAP_LEVEL_MESH = 8,
+    MOTECH_PHYSICS_CAP_OWN_CONTACTS = 16
 } MoTechPhysicsCaps;
 /**
  * One world of a plugin.
@@ -282,14 +282,12 @@ typedef struct MoTechPhysicsApi {
     int (*ragdoll_create)(MoTechPhysicsWorld *world, const MoTechRagdollDesc *desc,
                           MoTechRagdollId *out);
     int (*ragdoll_destroy)(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll);
-    /* Looks up the body of a bone by name. */
     int (*ragdoll_bone)(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll, const char *bone,
                         MoTechBodyId *out);
     int (*ragdoll_pose)(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll, MoTechPose *out,
                         size_t joint_count);
-    /* POSE_DRIVE */
     int (*ragdoll_drive)(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll,
-                         const MoTechRagdollDrive *drive);
+                         const MoTechRagdollDrive *drive); /* POSE_DRIVE */
     /* LEVEL_MESH */
     int (*mesh_create)(MoTechPhysicsWorld *world, const MoTechLevelMesh *mesh, MoTechMeshId *out);
     int (*mesh_destroy)(MoTechPhysicsWorld *world, MoTechMeshId mesh);
@@ -297,6 +295,9 @@ typedef struct MoTechPhysicsApi {
     int (*state_save)(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *size);
     int (*state_restore)(MoTechPhysicsWorld *world, const void *state, size_t size);
     int (*state_hash)(MoTechPhysicsWorld *world, uint64_t *out);
+    /* OWN_CONTACTS, since 8.1. Bit j of touches[i]: bone i touches the lower bone j, no parent */
+    int (*ragdoll_contacts)(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll,
+                            const uint64_t *touches, size_t joint_count);
 } MoTechPhysicsApi;
 
 /**

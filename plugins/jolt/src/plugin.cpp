@@ -137,12 +137,6 @@ MoTechPhysicsWorld::MoTechPhysicsWorld(const MoTechPhysicsConfig &settings)
     physics.mTimeBeforeSleep = settings.rest_seconds;
     physics.mPenetrationSlop = PENETRATION_SLOP;
     system.SetPhysicsSettings(physics);
-    own_bones = new JPH::GroupFilterTable(MOTECH_RAGDOLL_MAX_JOINTS);
-    for (JPH::CollisionGroup::SubGroupID a = 1; a < MOTECH_RAGDOLL_MAX_JOINTS; a++) {
-        for (JPH::CollisionGroup::SubGroupID b = 0; b < a; b++) {
-            own_bones->DisableCollision(a, b);
-        }
-    }
 }
 
 int motech_jolt_create(MoTechJolt **out) {
@@ -158,7 +152,8 @@ int motech_jolt_create(MoTechJolt **out) {
     api.table = MOTECH_TABLE_HEADER(MoTechPhysicsApi);
     api.self = plugin;
     api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
-                       MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH;
+                       MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH |
+                       MOTECH_PHYSICS_CAP_OWN_CONTACTS;
     api.world_create = world_create;
     api.world_destroy = world_destroy;
     api.step = step;

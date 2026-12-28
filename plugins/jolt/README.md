@@ -30,6 +30,8 @@ It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. 
 
 A resting contact may stay 3 mm deep, so a thin limb does not sink into a floor and a game pads no collider. A tick splits into the `collision_steps` of the config, which the game derives from its tick rate. The plugin has no bound of its own. Long steps let bones pass a floor: test ragdolls at 30 ticks per second with 2. A body with `fast` 1 is swept, ragdoll bones included. Set it on every bone that can be thrown.
 
+The bones of a new ragdoll pass through each other. `ragdoll_contacts` names the pairs that stop at each other, and never a bone and its parent, which meet at their joint. Name no pair that is in each other at that moment, or the step drives it apart. The pairs are part of a saved state and of its hash.
+
 ## Scratch memory
 
 A step works in one block that the world takes at its creation: 16 MiB, or more when `max_bodies` can ask for more, so a step within the limits never goes to the heap. `motech_jolt_scratch` reads the block size, the peak use and the count of heap fallbacks.

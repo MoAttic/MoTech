@@ -16,8 +16,8 @@
  * processor, so an x86 run and an arm64 run compare against one number.
  */
 
-constexpr uint64_t PILE_HASH = 0xb59a5f0137e5c017;
-constexpr uint64_t PROOF_HASH = 0x0377a561483c4e15;
+constexpr uint64_t PILE_HASH = 0x25abdf074d6d1df7;
+constexpr uint64_t PROOF_HASH = 0x619316520fdc4455;
 constexpr uint32_t THREADS = 4;
 constexpr uint32_t PROOF_BACK = 8;
 constexpr int RATE = 60;
@@ -449,6 +449,15 @@ static uint64_t play_blast(uint32_t threads) {
     return hash;
 }
 
+/* Lets every two bones of a person meet that no joint ties, or none. */
+static void set_contacts(MoTechPhysicsWorld *world, MoTechRagdollId doll, bool on) {
+    uint64_t touches[BONES] = {0};
+    for (size_t i = 1; on && i < BONES; i++) {
+        touches[i] = ((UINT64_C(1) << i) - 1u) & ~(UINT64_C(1) << (unsigned)PERSON[i].parent);
+    }
+    CHECK(g_api->ragdoll_contacts(world, doll, touches, BONES) == MOTECH_OK);
+}
+
 /* The deaths and shots of one tick, the same on every pass. */
 static void play_tick(MoTechPhysicsWorld *world, int tick) {
     static MoTechRagdollJoint joints[BONES];
@@ -468,6 +477,9 @@ static void play_tick(MoTechPhysicsWorld *world, int tick) {
         }
         MoTechRagdollDrive drive = {targets, strengths, BONES, 8.0f, 1.0f, 60.0f + (float)tick};
         CHECK(g_api->ragdoll_drive(world, 2u, &drive) == MOTECH_OK);
+    }
+    if (tick == 28 || tick == 100) { /* its bones meet each other for a while */
+        set_contacts(world, 2u, tick == 28);
     }
     if (tick == 70) {
         CHECK(g_api->ragdoll_destroy(world, (2u << 16) | 1u) == MOTECH_ERR_NOT_FOUND);
@@ -507,6 +519,9 @@ static void test_rollback(uint32_t threads) {
                                 .mask = 1};
         MoTechBodyId id = 0;
         CHECK(g_api->body_create(jumpy, &crate, &id) == MOTECH_OK);
+        if (start >= 2 * BACK) { /* and the bones of the second person meet when they should not */
+            set_contacts(jumpy, 2u, start <= 28 || start > 100);
+        }
         for (int i = 0; i < BACK; i++) {
             CHECK(g_api->step(jumpy) == MOTECH_OK);
         }
@@ -772,6 +787,8 @@ static void test_refusals(void) {
     CHECK(g_api->body_impulse(nullptr, 1, motech_vec3(0, 0, 0), nullptr) == MOTECH_ERR_INVALID);
     CHECK(g_api->raycast(nullptr, nullptr, nullptr) == MOTECH_ERR_INVALID);
     CHECK(g_api->ragdoll_destroy(nullptr, 1) == MOTECH_ERR_INVALID);
+    const uint64_t touch = 0;
+    CHECK(g_api->ragdoll_contacts(nullptr, 1, &touch, 1) == MOTECH_ERR_INVALID);
     CHECK(g_api->mesh_destroy(nullptr, 1) == MOTECH_ERR_INVALID);
     CHECK(g_api->state_hash(nullptr, &hash) == MOTECH_ERR_INVALID);
     CHECK(g_api->state_save(nullptr, &byte, 1, &size) == MOTECH_ERR_INVALID);
@@ -972,7 +989,8 @@ enum {
     JOINTS_AT = IDS_AT + 8,
     JOINT_BYTES = 112,
     STRENGTHS_AT = JOINTS_AT + 2 * JOINT_BYTES,
-    ORDER_AT = STRENGTHS_AT + 8,
+    TOUCHES_AT = STRENGTHS_AT + 8,
+    ORDER_AT = TOUCHES_AT + 16,
     SPOILED_BYTES = 4096
 };
 
@@ -1007,7 +1025,7 @@ enum {
     HOSTILE_BODIES = HOSTILE_BONES + 2,
     HOSTILE_BYTES = 16384,
     ENGINE_AT = BODY_AT + HOSTILE_BODIES * BODY_BYTES + DOLL_BYTES +
-        HOSTILE_BONES * (4 + JOINT_BYTES + 4) + (HOSTILE_BONES - 1) * 4,
+        HOSTILE_BONES * (4 + JOINT_BYTES + 4 + 8) + (HOSTILE_BONES - 1) * 4,
     DELTA_AT = ENGINE_AT + 1,
     GRAVITY_AT = DELTA_AT + 4,
     COUNT_AT = GRAVITY_AT + 12,
@@ -1233,6 +1251,9 @@ static void test_spoiled_state(uint64_t rate) {
     refuse_spoiled(world, state, size, ORDER_AT, &stray, sizeof(stray));
     const float nothing = NAN;
     refuse_spoiled(world, state, size, STRENGTHS_AT + 4, &nothing, sizeof(nothing));
+    const uint64_t tied = 1; /* the second bone hangs on the first */
+    refuse_spoiled(world, state, size, TOUCHES_AT + 8, &tied, sizeof(tied));
+    refuse_spoiled(world, state, size, TOUCHES_AT, &tied, sizeof(tied));
     refuse_spoiled(world, state, size, DOLL_AT + 16, &nothing, sizeof(nothing)); /* hertz */
     const float faint = 1.0e-30f;
     refuse_spoiled(world, state, size, DOLL_AT + 16, &faint, sizeof(faint));

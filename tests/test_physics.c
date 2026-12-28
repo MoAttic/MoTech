@@ -254,7 +254,11 @@ static void test_table(void) {
     api.table.abi_version = 2u << 16; /* the old major is refused */
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_VERSION);
     api = *ref_physics_api();
-    api.table.struct_size -= 8;
+    api.table.struct_size = offsetof(MoTechPhysicsApi, state_hash);
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+    api.table.struct_size = offsetof(MoTechPhysicsApi, ragdoll_contacts); /* the table of 8.0 */
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_OK);
+    api.capabilities |= MOTECH_PHYSICS_CAP_OWN_CONTACTS; /* its slot is past the end */
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
 
     MoTechPhysicsConfig c = config();

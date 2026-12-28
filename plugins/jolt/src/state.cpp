@@ -9,7 +9,7 @@ namespace motech_jolt {
 
 namespace {
 
-constexpr uint32_t MAGIC = 0x354a544du; /* "MTJ5" */
+constexpr uint32_t MAGIC = 0x364a544du; /* "MTJ6" */
 constexpr uint32_t JOINT_BITS = 8;
 constexpr uint32_t JOINT_MASK = (1u << JOINT_BITS) - 1u;
 
@@ -146,6 +146,7 @@ struct SavedRagdoll {
     std::vector<MoTechBodyId> bodies;
     std::vector<JointRecord> joints;
     std::vector<float> strengths;
+    std::vector<uint64_t> touches;
 };
 
 /** Everything of a state but the part of the engine. */
@@ -204,13 +205,15 @@ template <class T> void read_all(Reader &r, std::vector<T> &values, size_t count
     }
 }
 
-/** Writes a ragdoll slot with its bodies, its joints and the strength of each drive. */
+/** Writes a ragdoll slot with its bodies, its joints, the strength of each drive and the bones
+ * that touch. */
 void write_ragdoll(JPH::StateRecorder &w, const RagdollSlot &slot) {
     w.Write(RagdollRecord{slot.used ? 1u : 0u, slot.generation,
                           static_cast<uint32_t>(slot.joints.size()), slot.drive});
     write_all(w, slot.bodies);
     write_all(w, slot.joints);
     write_all(w, slot.strengths);
+    write_all(w, slot.touches);
 }
 
 int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *size) {
@@ -308,7 +311,8 @@ bool ragdoll_fits(const Saved &saved, uint32_t index) {
             joint.twist_max,    joint.friction_torque};
     }
     const MoTechRagdollDesc desc = {joints.data(), joints.size()};
-    return motech_ragdoll_validate(&desc) == MOTECH_OK;
+    return motech_ragdoll_validate(&desc) == MOTECH_OK &&
+           touches_fit(doll.joints, doll.touches.data());
 }
 
 /** True when the order names every joint of every ragdoll of the state exactly once. */
@@ -367,6 +371,7 @@ int read_saved(MoTechPhysicsWorld &world, Reader &r, Saved &out) {
         read_all(r, doll.bodies, doll.record.joint_count);
         read_all(r, doll.joints, doll.record.joint_count);
         read_all(r, doll.strengths, doll.record.joint_count);
+        read_all(r, doll.touches, doll.record.joint_count);
     }
     read_all(r, out.order, header.joint_count);
     bool fits = !r.failed;
@@ -504,7 +509,12 @@ bool bring_ragdolls(MoTechPhysicsWorld &world, const Saved &saved) {
         slot.bodies = doll.bodies;
         slot.joints = doll.joints;
         slot.strengths = doll.strengths;
+        const bool regrouped = !missing && slot.touches != doll.touches;
+        slot.touches = doll.touches;
         ok = (!missing || build_ragdoll(world, i, false)) && ok;
+        if (regrouped) {
+            apply_touches(world, i); /* the engine saves no collision group */
+        }
         apply_drive(slot);
     }
     return ok;

@@ -25,7 +25,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
 - `MoTechRagdollDesc`: Holds the joints of the skeleton and their count.
 - `MoTechRagdollDrive`: Gives each bone its wanted rotation in the space of its parent and a strength from 0 to 1 that scales the torque. A strength of 0 leaves the joint limp.
 - `MoTechPhysicsConfig`: Sets the gravity, the exact rate, the limits of bodies, speeds and state size, and when a body falls asleep.
-- `MoTechPhysicsCaps`: SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor. POSE_DRIVE pulls ragdolls towards a pose. LEVEL_MESH simulates level meshes.
+- `MoTechPhysicsCaps`: SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor. POSE_DRIVE poses ragdolls. LEVEL_MESH simulates level meshes. OWN_CONTACTS stops own bones.
 - `MoTechPhysicsWorld`: Holds bodies, ragdolls and meshes that never touch those of another world.
 - `MoTechPhysicsApi`: step runs one tick of the configured rate. body_move brings a `MOVED` body to a pose during the next step. body_impulse pushes at a world point, or at the center for a null point. raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of every bone. state_save writes the bodies with their mask and matter, the joints, the drives, the contacts and what it takes to build them again. state_restore removes what did not exist then and brings back what did, under the same ids. state_hash digests all of it but the contacts.
 - `MoTechRagdollEntry`: Gives the world pose of every bone one tick apart, and the exact rate.
