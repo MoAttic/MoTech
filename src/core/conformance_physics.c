@@ -78,7 +78,8 @@ static MoTechPhysicsConfig bench_config(const MoTechPhysicsApi *api, float gravi
                                  .max_kick = MAX_KICK,
                                  .rest_speed = REST_SPEED,
                                  .rest_seconds = 0.5f,
-                                 .state_bytes = saves ? STATE_BYTES : 0};
+                                 .state_bytes = saves ? STATE_BYTES : 0,
+                                 .collision_steps = 1};
 }
 
 /** Opens a world, or reports the failure and returns false. */

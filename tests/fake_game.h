@@ -92,7 +92,8 @@ static inline int game_make_ragdoll(Game *g, MoTechTickRate rate) {
                                   .max_kick = 15,
                                   .rest_speed = 0.05f,
                                   .rest_seconds = 0.5f,
-                                  .state_bytes = GAME_STATE_BYTES};
+                                  .state_bytes = GAME_STATE_BYTES,
+                                  .collision_steps = 1};
     int rc = g->physics->world_create(g->physics->self, &config, &g->world);
     if (rc != MOTECH_OK) {
         return rc;

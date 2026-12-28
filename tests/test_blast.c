@@ -26,7 +26,8 @@ static MoTechPhysicsWorld *open_world(void) {
                                         .max_kick = 1e6f,
                                         .rest_speed = 0.05f,
                                         .rest_seconds = 0.5f,
-                                        .state_bytes = 1 << 20};
+                                        .state_bytes = 1 << 20,
+                                        .collision_steps = 1};
     MoTechPhysicsWorld *world = nullptr;
     CHECK_EQ(g_api->world_create(g_api->self, &config, &world), MOTECH_OK);
     return world;

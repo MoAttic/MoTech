@@ -29,7 +29,8 @@ static MoTechPhysicsWorld *open_world(const MoTechPhysicsApi *api, uint64_t rate
                                   .max_kick = 15,
                                   .rest_speed = 0.05f,
                                   .rest_seconds = 0.5f,
-                                  .state_bytes = 1 << 20};
+                                  .state_bytes = 1 << 20,
+                                  .collision_steps = 1};
     MoTechPhysicsWorld *world = nullptr;
     CHECK_EQ(api->world_create(api->self, &config, &world), MOTECH_OK);
     return world;

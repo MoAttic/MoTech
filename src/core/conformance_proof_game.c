@@ -150,7 +150,8 @@ static int open_world(Game *g) {
                                         .max_kick = KICK_MOST,
                                         .rest_speed = REST_SPEED,
                                         .rest_seconds = HALF,
-                                        .state_bytes = PROOF_STATE_BYTES};
+                                        .state_bytes = PROOF_STATE_BYTES,
+                                        .collision_steps = 1};
     int rc = api->world_create(api->self, &config, &g->world);
     if (rc != MOTECH_OK) {
         return rc;

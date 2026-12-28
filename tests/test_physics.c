@@ -3,6 +3,7 @@
 #include "motech/ragdoll_profile.h"
 #include "motech/physics_state.h"
 #include "ref_physics.h"
+#include <stddef.h>
 
 static MoTechBodyDesc sphere(float x, float y, float z, float radius, float mass) {
     return (MoTechBodyDesc){.shape = MOTECH_SHAPE_SPHERE,
@@ -27,7 +28,8 @@ static MoTechPhysicsConfig config(void) {
                                  .max_kick = 15,
                                  .rest_speed = 0.05f,
                                  .rest_seconds = 0.5f,
-                                 .state_bytes = 1 << 20};
+                                 .state_bytes = 1 << 20,
+                                 .collision_steps = 1};
 }
 
 static MoTechRagdollJoint bone(const char *name, int32_t parent, MoTechBodyDesc body) {
@@ -270,6 +272,14 @@ static void test_table(void) {
     CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
     c.threads = 65;
     CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
+    c = config();
+    c.collision_steps = 0; /* unset */
+    CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
+    c.collision_steps = 65;
+    CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
+    c = config();
+    c.table.struct_size = offsetof(MoTechPhysicsConfig, collision_steps); /* the old table */
+    CHECK(motech_physics_config_check(&c) != MOTECH_OK);
 }
 
 static void test_state_part(void) {
@@ -522,7 +532,7 @@ static void test_seconds_to_ticks(void) {
     }
     CHECK_EQ(ticks_at(60000, 1001 * MOTECH_NS_PER_SECOND, 0.8), 48);
     CHECK_EQ(ticks_at(60, MOTECH_NS_PER_SECOND, (double)0.8f), 48); /* a float override */
-    CHECK_EQ(ticks_at(10, MOTECH_NS_PER_SECOND, 0.25), 3);  /* a tie goes up */
+    CHECK_EQ(ticks_at(10, MOTECH_NS_PER_SECOND, 0.25), 3);          /* a tie goes up */
     CHECK_EQ(ticks_at(10, MOTECH_NS_PER_SECOND, 0.24), 2);
     CHECK_EQ(ticks_at(1, MOTECH_NS_PER_SECOND, 0.2), 1);
     CHECK_EQ(ticks_at(1000, MOTECH_NS_PER_SECOND, MOTECH_PHYSICS_SECONDS_MOST), 1000000000);
@@ -565,8 +575,7 @@ static void test_profile_overrides(void) {
     CHECK_NEAR(gravity.x, 0.0, 0.0);
     CHECK_EQ(motech_ragdoll_profile_gravity(&p, motech_vec3(0, 2, 0), &gravity),
              MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_ragdoll_profile_gravity(&p, motech_vec3(0, 1, 0), nullptr),
-             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_ragdoll_profile_gravity(&p, motech_vec3(0, 1, 0), nullptr), MOTECH_ERR_INVALID);
 
     CHECK_EQ(motech_ragdoll_profile_apply(&p, joints, 0), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_ragdoll_profile_apply(&p, joints, MOTECH_RAGDOLL_MAX_JOINTS + 1),

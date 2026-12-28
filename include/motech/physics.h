@@ -220,6 +220,9 @@ typedef struct MoTechPhysicsConfig {
     float rest_speed;
     float rest_seconds;
     size_t state_bytes; /* the largest state_save, 0 without SAVE_STATE */
+    /* 1 to 64, the equal collision steps of one tick. A game derives it from its tick rate, since
+     * a long step lets a body pass a thin surface */
+    uint32_t collision_steps;
 } MoTechPhysicsConfig;
 /**
  * What a plugin offers.

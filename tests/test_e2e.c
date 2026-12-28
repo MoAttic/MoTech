@@ -236,7 +236,8 @@ static void test_moved_body(void) {
                                         .max_kick = 15,
                                         .rest_speed = 0.05f,
                                         .rest_seconds = 0.5f,
-                                        .state_bytes = GAME_STATE_BYTES};
+                                        .state_bytes = GAME_STATE_BYTES,
+                                        .collision_steps = 1};
     MoTechPhysicsWorld *world = nullptr;
     CHECK_EQ(api->world_create(api->self, &config, &world), MOTECH_OK);
     const MoTechBodyDesc desc = {.shape = MOTECH_SHAPE_SPHERE,

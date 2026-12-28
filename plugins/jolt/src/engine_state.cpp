@@ -116,7 +116,7 @@ class Cursor {
 void check_globals(Cursor &c, const MoTechPhysicsWorld &world) {
     c.require(c.take<uint8_t>() == static_cast<uint8_t>(JPH::EStateRecorderState::All));
     /* the engine keeps the length of its last collision step, or 0 before the first */
-    const float step = world.dt / static_cast<float>(world.collision_steps);
+    const float step = world.dt / static_cast<float>(world.config.collision_steps);
     const float dt = c.take<float>();
     c.require(std::bit_cast<uint32_t>(dt) == 0 ||
               std::bit_cast<uint32_t>(dt) == std::bit_cast<uint32_t>(step));

@@ -28,7 +28,7 @@ It needs a C23 and a C++20 compiler. The build fetches Jolt at a pinned commit. 
 
 ## Contacts and steps
 
-A resting contact may stay 3 mm deep, so a thin limb does not sink into a floor and a game pads no collider. A tick splits into the fewest equal collision steps of at most 1/60 s: 2 at 30 ticks per second, 1 at 60 and above. A body with `fast` 1 is swept, ragdoll bones included. Set it on every bone that can be thrown.
+A resting contact may stay 3 mm deep, so a thin limb does not sink into a floor and a game pads no collider. A tick splits into the `collision_steps` of the config, which the game derives from its tick rate. The plugin has no bound of its own. Long steps let bones pass a floor: test ragdolls at 30 ticks per second with 2. A body with `fast` 1 is swept, ragdoll bones included. Set it on every bone that can be thrown.
 
 ## Scratch memory
 

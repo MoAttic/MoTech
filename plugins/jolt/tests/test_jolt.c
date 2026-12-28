@@ -41,6 +41,11 @@ static int g_checks;
 
 static const MoTechPhysicsApi *g_api;
 
+/* The collision steps this test game asks for, so no step is longer than a tick of RATE. */
+static uint32_t steps_of(uint64_t rate) {
+    return (uint32_t)((RATE + rate - 1) / rate);
+}
+
 /* A rotation whose x axis is `x` and whose y axis is `y`. Both are unit and perpendicular. */
 static MoTechQuat basis(MoTechVec3 x, MoTechVec3 y) {
     MoTechVec3 z = motech_vec3_cross(x, y);
@@ -281,7 +286,8 @@ static MoTechPhysicsWorld *open_world_at(uint32_t threads, uint64_t rate) {
                                   .max_kick = 15,
                                   .rest_speed = 0.05f,
                                   .rest_seconds = 0.5f,
-                                  .state_bytes = STATE_BYTES};
+                                  .state_bytes = STATE_BYTES,
+                                  .collision_steps = steps_of(rate)};
     MoTechPhysicsWorld *world = nullptr;
     CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_OK);
     if (!world) {
@@ -662,7 +668,8 @@ static uint64_t play_heavy(uint32_t threads, uint64_t rate, MoTechJoltScratch *u
                                   .max_kick = 15,
                                   .rest_speed = 0.05f,
                                   .rest_seconds = 0.5f,
-                                  .state_bytes = STATE_BYTES};
+                                  .state_bytes = STATE_BYTES,
+                                  .collision_steps = steps_of(rate)};
     MoTechPhysicsWorld *world = nullptr;
     CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_OK);
     if (!world) {
@@ -735,7 +742,8 @@ static void test_refusals(void) {
                                   .max_kick = 15,
                                   .rest_speed = 0.05f,
                                   .rest_seconds = 0.5f,
-                                  .state_bytes = STATE_BYTES};
+                                  .state_bytes = STATE_BYTES,
+                                  .collision_steps = 1};
     MoTechPhysicsWorld *world = nullptr;
     MoTechPhysicsConfig bad = config;
     bad.table.abi_version = MOTECH_ABI_VERSION + 1u;
@@ -853,7 +861,8 @@ static void test_far(uint64_t rate) {
                                   .max_kick = 15,
                                   .rest_speed = 0.05f,
                                   .rest_seconds = 0.5f,
-                                  .state_bytes = STATE_BYTES};
+                                  .state_bytes = STATE_BYTES,
+                                  .collision_steps = steps_of(rate)};
     MoTechPhysicsWorld *world = nullptr;
     float *limits[] = {&config.max_speed, &config.max_spin, &config.max_kick};
     for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
@@ -1257,7 +1266,8 @@ static MoTechPhysicsWorld *open_sized(uint64_t rate, uint32_t bodies, uint32_t d
                                   .max_kick = kick,
                                   .rest_speed = 0.05f,
                                   .rest_seconds = 0.5f,
-                                  .state_bytes = STATE_BYTES};
+                                  .state_bytes = STATE_BYTES,
+                                  .collision_steps = steps_of(rate)};
     MoTechPhysicsWorld *world = nullptr;
     CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_OK);
     if (!world) {
@@ -1658,6 +1668,45 @@ static void test_churn(uint64_t rate) {
     g_api->world_destroy(world);
 }
 
+/* A tick runs the collision steps of the config: a body let go falls g h h (1 + ... + n) in n
+ * steps of h, so one step and two tell apart. A config without steps makes no world. */
+static void test_collision_steps(MoTechTickRate rate, uint32_t steps) {
+    constexpr float GRAVITY = -9.81f;
+    constexpr float SHARE = 0.02f;
+    MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
+                                  .tick_rate = rate,
+                                  .gravity = {0, GRAVITY, 0},
+                                  .max_bodies = 1,
+                                  .threads = 1,
+                                  .max_speed = MAX_SPEED,
+                                  .max_spin = 25,
+                                  .max_kick = 15,
+                                  .rest_speed = 0.05f,
+                                  .rest_seconds = 0.5f,
+                                  .state_bytes = STATE_BYTES};
+    MoTechPhysicsWorld *world = nullptr;
+    CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_ERR_INVALID);
+    CHECK(world == nullptr);
+    config.collision_steps = steps;
+    CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_OK);
+    const MoTechBodyDesc ball = {.shape = MOTECH_SHAPE_SPHERE,
+                                 .motion = MOTECH_MOTION_FREE,
+                                 .size = {0.1f, 0, 0},
+                                 .rotation = {0, 0, 0, 1},
+                                 .mass = 1,
+                                 .group = 1,
+                                 .mask = 1};
+    MoTechBodyId id = 0;
+    CHECK(g_api->body_create(world, &ball, &id) == MOTECH_OK);
+    CHECK(g_api->step(world) == MOTECH_OK);
+    MoTechBodyState now = {0};
+    CHECK(g_api->body_state(world, id, &now) == MOTECH_OK);
+    const float h = (float)(1.0 / motech_tick_rate_hz(rate)) / (float)steps;
+    const float fall = GRAVITY * h * h * (float)(steps * (steps + 1) / 2);
+    CHECK(fabsf(now.position.y - fall) <= fabsf(fall) * SHARE);
+    g_api->world_destroy(world);
+}
+
 /* A step of no length, of an endless length or out of the range of the contract makes no world. */
 static void test_rates(void) {
     static const MoTechTickRate broken[] = {
@@ -1673,7 +1722,8 @@ static void test_rates(void) {
                                       .max_kick = 15,
                                       .rest_speed = 0.05f,
                                       .rest_seconds = 0.5f,
-                                      .state_bytes = STATE_BYTES};
+                                      .state_bytes = STATE_BYTES,
+                                      .collision_steps = 1};
         MoTechPhysicsWorld *world = nullptr;
         CHECK(g_api->world_create(g_api->self, &config, &world) == MOTECH_ERR_INVALID);
         CHECK(world == nullptr);
@@ -1940,9 +1990,13 @@ int main(void) {
     test_engine_section(37);
     test_engine_section(984);
     test_rates();
+    test_collision_steps((MoTechTickRate){30, MOTECH_NS_PER_SECOND}, 2);
+    test_collision_steps((MoTechTickRate){60000, 1001 * MOTECH_NS_PER_SECOND}, 1);
     test_grounded_profile(60);
     test_grounded_profile(240);
-    for (uint64_t rate = 30; rate <= 60; rate += 30) {
+    static const uint64_t floors[] = {30, 50, 60};
+    for (size_t r = 0; r < sizeof(floors) / sizeof(floors[0]); r++) {
+        const uint64_t rate = floors[r];
         const float rises[] = {0, SLOPE};
         for (size_t i = 0; i < 2; i++) {
             const clock_t before = clock();

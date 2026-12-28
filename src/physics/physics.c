@@ -7,6 +7,7 @@ constexpr float PI = 3.14159265358979323846f;
 constexpr float UNIT_TOLERANCE = 1.0e-3f;
 constexpr uint32_t BODIES_MAX = 32768;
 constexpr uint32_t THREADS_MAX = 64;
+constexpr uint32_t STEPS_MAX = 64;
 constexpr uint32_t INDICES_PER_TRIANGLE = 3;
 constexpr uint32_t KNOWN_CAPS = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
                                 MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH;
@@ -77,11 +78,12 @@ int motech_physics_api_check(const MoTechPhysicsApi *api) {
     return slots_set(api) && caps_match(api) && !equal_only ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
-/** True when the bodies, the ragdolls and the threads of a world are in range. */
+/** True when the bodies, ragdolls, threads and collision steps of a world are in range. */
 static bool counts_ok(const MoTechPhysicsConfig *config) {
     bool bodies = config->max_bodies >= 1 && config->max_bodies <= BODIES_MAX;
     bool ragdolls = bodies && config->max_ragdolls <= config->max_bodies;
-    return ragdolls && config->threads >= 1 && config->threads <= THREADS_MAX;
+    bool steps = config->collision_steps >= 1 && config->collision_steps <= STEPS_MAX;
+    return ragdolls && steps && config->threads >= 1 && config->threads <= THREADS_MAX;
 }
 
 int motech_physics_config_check(const MoTechPhysicsConfig *config) {
@@ -89,7 +91,7 @@ int motech_physics_config_check(const MoTechPhysicsConfig *config) {
         return MOTECH_ERR_INVALID;
     }
     int rc = motech_table_check(&config->table,
-                                MOTECH_TABLE_BYTES_THROUGH(MoTechPhysicsConfig, state_bytes));
+                                MOTECH_TABLE_BYTES_THROUGH(MoTechPhysicsConfig, collision_steps));
     if (rc != MOTECH_OK) {
         return rc;
     }

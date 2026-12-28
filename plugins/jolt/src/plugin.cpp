@@ -22,17 +22,6 @@ constexpr float LIMIT_MOST = 1.0e6f;
 /** How deep a resting contact may stay. The engine default of 2 cm suits bodies of a meter and lets
  * a thin limb sink into a floor. It stays above 0, so a resting body still falls asleep. */
 constexpr float PENETRATION_SLOP = 0.003f;
-/** A collision step lasts at most one over this many seconds, so a falling body does not pass a one
- * sided triangle in one long tick. */
-constexpr uint64_t COLLISION_HZ = 60;
-
-/** The collision steps of one tick, the fewest that are short enough. It counts in integers, since
- * a float step times the rate can round above a whole number. */
-int collision_steps_of(MoTechTickRate rate) {
-    const uint64_t length = COLLISION_HZ * rate.period_ns;
-    const uint64_t unit = rate.ticks * MOTECH_NS_PER_SECOND;
-    return static_cast<int>((length + unit - 1) / unit);
-}
 
 /** The plugins that share the engine setup of the process. */
 int g_plugins = 0;
@@ -116,7 +105,8 @@ int step(MoTechPhysicsWorld *world) {
     }
     slacken_torn(*world);
     JPH::EPhysicsUpdateError error =
-        world->system.Update(world->dt, world->collision_steps, &world->scratch, world->jobs.get());
+        world->system.Update(world->dt, static_cast<int>(world->config.collision_steps),
+                             &world->scratch, world->jobs.get());
     /* a moved body stands still again until the next body_move */
     for (uint32_t i = 0; i < world->bodies.size(); i++) {
         BodySlot &slot = world->bodies[i];
@@ -133,7 +123,6 @@ int step(MoTechPhysicsWorld *world) {
 
 MoTechPhysicsWorld::MoTechPhysicsWorld(const MoTechPhysicsConfig &settings)
     : config(settings), dt(static_cast<float>(1.0 / motech_tick_rate_hz(settings.tick_rate))),
-      collision_steps(collision_steps_of(settings.tick_rate)),
       scratch(scratch_limit(settings.max_bodies)), jobs(make_jobs(settings.threads)),
       bodies(settings.max_bodies), ragdolls(settings.max_ragdolls) {
     const JPH::uint count = settings.max_bodies;

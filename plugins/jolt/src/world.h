@@ -175,8 +175,7 @@ struct MoTechPhysicsWorld {
 
     MoTechPhysicsConfig config;
     float dt;
-    int collision_steps; /* of one tick */
-    uint32_t added = 0;  /* bodies given to the broad phase since it was last rebuilt */
+    uint32_t added = 0; /* bodies given to the broad phase since it was last rebuilt */
     motech_jolt::OneLayer layers;
     JPH::ObjectVsBroadPhaseLayerFilter broad;
     JPH::ObjectLayerPairFilterMask pairs;
