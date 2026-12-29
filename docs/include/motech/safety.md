@@ -61,4 +61,5 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [seat](../../src/seat/seat.md)
   - [session](../../src/session/session.md)
   - [touch](../../src/touch/touch.md)
+  - [rom_screen](../../src/ui/rom_screen.md)
   - [ui_screen](../../src/ui/ui_screen.md)

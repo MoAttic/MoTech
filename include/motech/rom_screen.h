@@ -3,14 +3,16 @@
 
 #include <stddef.h>
 
+#include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/ui.h"
 
 /**
- * @module The terminal style ROM loader screen: the MoTech wordmark, brief copy and the official
- * platform, game, region, revision and format codes. It lays out text for the built in font and
- * draws nothing, reads no file and holds no ROM bytes. A caller MUST check the status of a call
- * before it reads an output.
+ * @module The terminal style ROM loader screen: the MoTech wordmark, brief copy and the platform,
+ * game, region, revision and format codes that the caller accepts. The codes are content of the
+ * game, so the engine has none of its own. It lays out text for the built in font and draws
+ * nothing, reads no file and holds no ROM bytes. A caller MUST check the status of a call before it
+ * reads an output.
  */
 
 /** Bytes of the longest code including the NUL. */
@@ -35,9 +37,10 @@ typedef enum MoTechRomKind {
 } MoTechRomKind;
 
 /**
- * One official code.
+ * One accepted code.
  * @behavior Holds the code as a header or a file name spells it and a label that explains it.
- * @invariant Both strings are read only, static and not empty.
+ * @invariant Both strings are read only and not empty. The code is printable ASCII and shorter than
+ * MOTECH_ROM_CODE_CAP bytes.
  */
 typedef struct MoTechRomCode {
     const char *code;
@@ -45,28 +48,43 @@ typedef struct MoTechRomCode {
 } MoTechRomCode;
 
 /**
- * Counts the codes of a kind.
- * @behavior Writes the number of codes in the table of the kind.
- * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for an unknown kind or a null out.
+ * The accepted codes of one kind.
+ * @behavior Lists the codes in the order the screen shows them.
+ * @invariant count is above 0, no code stands twice and the screen line of the codes is shorter
+ * than MOTECH_ROM_LINE_CAP bytes. The array belongs to the caller and outlives the calls.
  */
-[[nodiscard]] int motech_rom_code_count(MoTechRomKind kind, size_t *out);
+typedef struct MoTechRomCodeTable {
+    const MoTechRomCode *codes MOTECH_COUNTED_BY(count);
+    size_t count;
+} MoTechRomCodeTable;
 
 /**
- * Reads a code by its place in the table.
- * @behavior Copies the code at the index of the kind into out.
- * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for an unknown kind or a null out
- * and MOTECH_ERR_NOT_FOUND for an index past the table.
+ * The accepted codes of one game.
+ * @behavior Holds one table per kind, indexed by MoTechRomKind.
+ * @invariant Every kind has a table. A zeroed value is not a catalog.
  */
-[[nodiscard]] int motech_rom_code_at(MoTechRomKind kind, size_t index, MoTechRomCode *out);
+typedef struct MoTechRomCatalog {
+    MoTechRomCodeTable tables[MOTECH_ROM_KIND_COUNT];
+} MoTechRomCatalog;
+
+/**
+ * Checks the codes of a game.
+ * @behavior Returns MOTECH_OK for a catalog that holds to the invariants of its types.
+ * @invariant Returns MOTECH_ERR_FULL for a code line that does not fit and MOTECH_ERR_INVALID for
+ * any other fault, a null catalog included.
+ */
+[[nodiscard]] int motech_rom_catalog_check(const MoTechRomCatalog *catalog);
 
 /**
  * Looks up a code by its spelling.
  * @behavior Copies the entry of the kind whose code equals the text into out, matching case.
- * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for an unknown kind, a null
- * argument, an empty text or one of MOTECH_ROM_CODE_CAP bytes or more, and MOTECH_ERR_NOT_FOUND
- * for a text that is not in the table. At most MOTECH_ROM_CODE_CAP bytes of the text are read.
+ * @invariant Leaves out unchanged on failure: the status of motech_rom_catalog_check for a bad
+ * catalog, MOTECH_ERR_INVALID for an unknown kind, a null argument, an empty text or one of
+ * MOTECH_ROM_CODE_CAP bytes or more, and MOTECH_ERR_NOT_FOUND for a text that is not in the table.
+ * At most MOTECH_ROM_CODE_CAP bytes of the text are read.
  */
-[[nodiscard]] int motech_rom_code_find(MoTechRomKind kind, const char *code, MoTechRomCode *out);
+[[nodiscard]] int motech_rom_code_find(const MoTechRomCatalog *catalog, MoTechRomKind kind,
+                                       const char *code, MoTechRomCode *out);
 
 /**
  * What a screen line is for.
@@ -107,11 +125,12 @@ typedef struct MoTechRomScreen {
  * Lays out the screen for a surface.
  * @behavior Fills out with the lines at the largest font size that keeps all of them inside the
  * safe rectangle of the surface, aligned to its top left corner.
- * @invariant Returns MOTECH_ERR_INVALID and leaves out unchanged for a width or a height that is
- * not finite and positive, a surface so small that the font units lose float precision, or a null
- * out.
+ * @invariant Leaves out unchanged on failure: the status of motech_rom_catalog_check for a bad
+ * catalog, and MOTECH_ERR_INVALID for a width or a height that is not finite and positive, a
+ * surface so small that the font units lose float precision, or a null out.
  */
-[[nodiscard]] int motech_rom_screen_layout(float width, float height, MoTechRomScreen *out);
+[[nodiscard]] int motech_rom_screen_layout(const MoTechRomCatalog *catalog, float width,
+                                           float height, MoTechRomScreen *out);
 
 /**
  * The blink of the prompt cursor.

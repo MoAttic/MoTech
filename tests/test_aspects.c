@@ -1,9 +1,9 @@
 #include <stdint.h>
 
 #include "check.h"
+#include "rom_catalog.h"
 #include "motech/font.h"
 #include "motech/gpu.h"
-#include "motech/rom_screen.h"
 #include "motech/scene.h"
 #include "motech/touch.h"
 #include "motech/ui_region.h"
@@ -75,7 +75,7 @@ static void check_menus(float w, float h) {
         CHECK(on_screen(slot, w, h));
     }
     MoTechRomScreen rom;
-    CHECK_EQ(motech_rom_screen_layout(w, h, &rom), MOTECH_OK);
+    CHECK_EQ(motech_rom_screen_layout(&TEST_CATALOG, w, h, &rom), MOTECH_OK);
     CHECK(on_screen(rom.cursor, w, h));
     for (size_t i = 0; i < MOTECH_ROM_SCREEN_LINES; i++) {
         float width = 0.0f;

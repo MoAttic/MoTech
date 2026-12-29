@@ -16,54 +16,11 @@ constexpr float LINE_SPACING = 1.4f;
 constexpr double BLINK_PERIOD_SECONDS = 1.0;
 constexpr double BLINK_SHOWN_SECONDS = BLINK_PERIOD_SECONDS / 2.0;
 
-static const MoTechRomCode k_platforms[] = {
-    {"NUS", "Nintendo 64"},
-    {"DOL", "GameCube"},
-    {"SCPH", "PlayStation"},
-};
-
-/* The media character of a cartridge header. */
-static const MoTechRomCode k_games[] = {
-    {"N", "Cartridge"},      {"D", "Disk drive title"}, {"C", "Expandable cartridge"},
-    {"E", "Disk expansion"}, {"Z", "Arcade board"},
-};
-
-/* The country character of a cartridge header. */
-static const MoTechRomCode k_regions[] = {
-    {"E", "North America"}, {"J", "Japan"}, {"P", "Europe"}, {"U", "Australia"}, {"D", "Germany"},
-    {"F", "France"},        {"I", "Italy"}, {"S", "Spain"},  {"K", "Korea"},     {"B", "Brazil"},
-};
-
-/* The version byte of a cartridge header. */
-static const MoTechRomCode k_revisions[] = {
-    {"00", "Revision 1.0"},
-    {"01", "Revision 1.1"},
-    {"02", "Revision 1.2"},
-    {"03", "Revision 1.3"},
-};
-
-static const MoTechRomCode k_formats[] = {
-    {"z64", "Big endian cartridge image"},
-    {"v64", "Byte swapped cartridge image"},
-    {"n64", "Little endian cartridge image"},
-    {"iso", "Disc image"},
-};
-
-/** The table of one code kind with the heading its screen line starts with. */
-typedef struct CodeTable {
-    const char *heading;
-    const MoTechRomCode *codes;
-    size_t count;
-} CodeTable;
-
-#define CODE_TABLE(heading, codes) {heading, codes, sizeof(codes) / sizeof((codes)[0])}
-
-static const CodeTable k_tables[MOTECH_ROM_KIND_COUNT] = {
-    [MOTECH_ROM_PLATFORM] = CODE_TABLE("PLATFORM", k_platforms),
-    [MOTECH_ROM_GAME] = CODE_TABLE("GAME", k_games),
-    [MOTECH_ROM_REGION] = CODE_TABLE("REGION", k_regions),
-    [MOTECH_ROM_REVISION] = CODE_TABLE("REVISION", k_revisions),
-    [MOTECH_ROM_FORMAT] = CODE_TABLE("FORMAT", k_formats),
+/* The heading each code line starts with. */
+static const char *const k_headings[MOTECH_ROM_KIND_COUNT] = {
+    [MOTECH_ROM_PLATFORM] = "PLATFORM", [MOTECH_ROM_GAME] = "GAME",
+    [MOTECH_ROM_REGION] = "REGION",     [MOTECH_ROM_REVISION] = "REVISION",
+    [MOTECH_ROM_FORMAT] = "FORMAT",
 };
 
 /** The text and the role of a line that does not come from a code table. */
@@ -86,33 +43,6 @@ constexpr size_t HEAD_LINES = sizeof k_head / sizeof k_head[0];
 static_assert(HEAD_LINES + MOTECH_ROM_KIND_COUNT + 1 == MOTECH_ROM_SCREEN_LINES,
               "the screen holds the head, one line per kind and the prompt");
 
-/** Finds the table of a kind, or null for an unknown one. */
-static const CodeTable *table_of(MoTechRomKind kind) {
-    int index = (int)kind;
-    return index >= 0 && index < (int)MOTECH_ROM_KIND_COUNT ? &k_tables[index] : nullptr;
-}
-
-int motech_rom_code_count(MoTechRomKind kind, size_t *out) {
-    const CodeTable *table = table_of(kind);
-    if (table == nullptr || out == nullptr) {
-        return MOTECH_ERR_INVALID;
-    }
-    *out = table->count;
-    return MOTECH_OK;
-}
-
-int motech_rom_code_at(MoTechRomKind kind, size_t index, MoTechRomCode *out) {
-    const CodeTable *table = table_of(kind);
-    if (table == nullptr || out == nullptr) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (index >= table->count) {
-        return MOTECH_ERR_NOT_FOUND;
-    }
-    *out = table->codes[index];
-    return MOTECH_OK;
-}
-
 /** Tells whether a text ends within the code capacity and is not empty, reading no further. */
 static bool code_sized(const char *code) {
     for (size_t i = 0; i < MOTECH_ROM_CODE_CAP; i++) {
@@ -123,19 +53,18 @@ static bool code_sized(const char *code) {
     return false;
 }
 
-int motech_rom_code_find(MoTechRomKind kind, const char *code, MoTechRomCode *out) {
-    const CodeTable *table = table_of(kind);
-    bool unset = table == nullptr || code == nullptr || out == nullptr;
-    if (unset || !code_sized(code)) {
-        return MOTECH_ERR_INVALID;
+/** Tells whether an entry has a short printable code and a label. */
+static bool entry_ok(const MoTechRomCode *entry) {
+    bool labelled = entry->label != nullptr && entry->label[0] != '\0';
+    if (!labelled || entry->code == nullptr || !code_sized(entry->code)) {
+        return false;
     }
-    for (size_t i = 0; i < table->count; i++) {
-        if (strcmp(table->codes[i].code, code) == 0) {
-            *out = table->codes[i];
-            return MOTECH_OK;
+    for (const char *c = entry->code; *c != '\0'; c++) {
+        if (*c < ' ' || *c > '~') {
+            return false;
         }
     }
-    return MOTECH_ERR_NOT_FOUND;
+    return true;
 }
 
 /** Appends a piece to the text of a line, or fails when it does not fit with its NUL. */
@@ -149,14 +78,30 @@ static int append(MoTechRomLine *line, const char *piece) {
     return MOTECH_OK;
 }
 
-/** Writes the heading of a code kind and every one of its codes into a line. */
-static int write_codes(const CodeTable *table, MoTechRomLine *line) {
+/** Finds the place of a code among the first count entries of a table, or count when absent. */
+static size_t place_of(const MoTechRomCodeTable *table, size_t count, const char *code) {
+    size_t at = 0;
+    while (at < count && strcmp(table->codes[at].code, code) != 0) {
+        at++;
+    }
+    return at;
+}
+
+/** Writes the heading of a code kind and every one of its codes into a line, checking each. */
+static int write_codes(const char *heading, const MoTechRomCodeTable *table, MoTechRomLine *line) {
+    if (table->codes == nullptr || table->count == 0) {
+        return MOTECH_ERR_INVALID;
+    }
     line->role = MOTECH_ROM_LINE_CODES;
-    int rc = append(line, table->heading);
+    int rc = append(line, heading);
     for (size_t i = 0; rc == MOTECH_OK && i < table->count; i++) {
+        const MoTechRomCode *entry = &table->codes[i];
+        if (!entry_ok(entry) || place_of(table, i, entry->code) != i) {
+            return MOTECH_ERR_INVALID;
+        }
         rc = append(line, CODE_GAP);
         if (rc == MOTECH_OK) {
-            rc = append(line, table->codes[i].code);
+            rc = append(line, entry->code);
         }
     }
     return rc;
@@ -169,14 +114,14 @@ static int write_fixed(const FixedLine *fixed, MoTechRomLine *line) {
 }
 
 /** Writes the role and the text of every line of a zeroed screen. */
-static int write_lines(MoTechRomScreen *screen) {
+static int write_lines(const MoTechRomCatalog *catalog, MoTechRomScreen *screen) {
     int rc = MOTECH_OK;
     size_t at = 0;
     for (size_t i = 0; rc == MOTECH_OK && i < HEAD_LINES; i++) {
         rc = write_fixed(&k_head[i], &screen->lines[at++]);
     }
     for (size_t i = 0; rc == MOTECH_OK && i < MOTECH_ROM_KIND_COUNT; i++) {
-        rc = write_codes(&k_tables[i], &screen->lines[at++]);
+        rc = write_codes(k_headings[i], &catalog->tables[i], &screen->lines[at++]);
     }
     return rc == MOTECH_OK ? write_fixed(&k_prompt, &screen->lines[at]) : rc;
 }
@@ -245,13 +190,48 @@ static bool side_ok(float side) {
     return isfinite(side) && side > 0.0f;
 }
 
-int motech_rom_screen_layout(float width, float height, MoTechRomScreen *out) {
-    if (out == nullptr || !side_ok(width) || !side_ok(height)) {
+int motech_rom_catalog_check(const MoTechRomCatalog *catalog) {
+    if (catalog == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    int rc = MOTECH_OK;
+    for (size_t i = 0; rc == MOTECH_OK && i < MOTECH_ROM_KIND_COUNT; i++) {
+        MoTechRomLine line = {0};
+        rc = write_codes(k_headings[i], &catalog->tables[i], &line);
+    }
+    return rc;
+}
+
+int motech_rom_code_find(const MoTechRomCatalog *catalog, MoTechRomKind kind, const char *code,
+                         MoTechRomCode *out) {
+    int rc = motech_rom_catalog_check(catalog);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    int index = (int)kind;
+    bool known = index >= 0 && index < (int)MOTECH_ROM_KIND_COUNT;
+    bool missing = code == nullptr || out == nullptr;
+    if (!known || missing || !code_sized(code)) {
+        return MOTECH_ERR_INVALID;
+    }
+    const MoTechRomCodeTable *table = &catalog->tables[index];
+    size_t at = place_of(table, table->count, code);
+    if (at == table->count) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    *out = table->codes[at];
+    return MOTECH_OK;
+}
+
+int motech_rom_screen_layout(const MoTechRomCatalog *catalog, float width, float height,
+                             MoTechRomScreen *out) {
+    bool sized = side_ok(width) && side_ok(height);
+    if (catalog == nullptr || out == nullptr || !sized) {
         return MOTECH_ERR_INVALID;
     }
     MoTechRomScreen screen = {.safe = motech_ui_safe_rect(width, height, SAFE_PERCENT)};
     Extent extent = {0};
-    int rc = write_lines(&screen);
+    int rc = write_lines(catalog, &screen);
     if (rc == MOTECH_OK) {
         rc = measure_block(&screen, &extent);
     }
