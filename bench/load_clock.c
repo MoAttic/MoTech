@@ -58,6 +58,7 @@ static bool finish_show(void *state, BenchFacts *facts) {
 static const BenchLoad LOADS[] = {{.name = "clock.picture",
                                    .threads = 1,
                                    .steps = 200,
+                                   .rounds = 40,
                                    .smoke_steps = 4,
                                    .open = open_show,
                                    .step = show_pictures,

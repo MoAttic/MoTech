@@ -36,7 +36,7 @@ The GL loads run on a driver that does nothing and counts its calls. Their time 
 
 ## Report
 
-- `mean_us`, `p50_us`, `p95_us` and `worst_us` are wall time. A step counts with its least time over seven rounds, which leaves out most of the noise of other programs.
+- `mean_us`, `p50_us`, `p95_us` and `worst_us` are wall time. A step counts with its least time over all `rounds`, which leaves out most of the noise of other programs.
 - `cpu_us` is the processor time of a step over all threads.
 - `rss_before_kib` and `rss_peak_kib` are the memory of the process before the load and at its peak.
 - `counters` holds the size of the work of one step, such as the GL calls.

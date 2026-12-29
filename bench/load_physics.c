@@ -127,6 +127,7 @@ static bool finish_pile(void *state, BenchFacts *facts) {
     {.name = "physics.jolt",                                                                       \
      .threads = (count),                                                                           \
      .steps = 2 * TICKS,                                                                           \
+     .rounds = 60,                                                                                 \
      .smoke_steps = 2,                                                                             \
      .open = open_pile,                                                                            \
      .step = step_pile,                                                                            \

@@ -11,9 +11,6 @@
  *   motech_bench smoke <group>    a few steps of one group, as a unit test
  */
 
-constexpr BenchPlan BENCH = {.rounds = 7};
-constexpr BenchPlan SMOKE = {.rounds = 2, .smoke = true};
-
 static const BenchGroup *const GROUPS[] = {
     &BENCH_TINY_SCENE, &BENCH_TINY_RASTER, &BENCH_GPU,        &BENCH_AUDIO,     &BENCH_CLOCK,
 #if MOTECH_BENCH_PLUGINS
@@ -24,15 +21,15 @@ constexpr size_t GROUP_COUNT = sizeof GROUPS / sizeof GROUPS[0];
 
 /** Runs the loads of a group. Neighbors of one name differ in their threads alone, so their results
  * must be the same. */
-static bool run_group(const BenchGroup *group, const BenchPlan *plan, bool first) {
+static bool run_group(const BenchGroup *group, bool smoke, bool first) {
     BenchResult last = {0};
     for (size_t i = 0; i < group->count; i++) {
         const BenchLoad *load = &group->loads[i];
-        if (plan->smoke && load->smoke_steps == 0) {
+        if (smoke && load->smoke_steps == 0) {
             continue;
         }
         BenchResult result;
-        if (!bench_measure(load, plan, &result)) {
+        if (!bench_measure(load, smoke, &result)) {
             return false;
         }
         const bool same_work = last.load && strcmp(last.load->name, load->name) == 0;
@@ -49,9 +46,9 @@ static bool run_group(const BenchGroup *group, const BenchPlan *plan, bool first
 
 static bool run_all(const char *commit) {
     bool good = true;
-    bench_report_begin(&BENCH, commit);
+    bench_report_begin(false, commit);
     for (size_t i = 0; good && i < GROUP_COUNT; i++) {
-        good = run_group(GROUPS[i], &BENCH, i == 0);
+        good = run_group(GROUPS[i], false, i == 0);
     }
     bench_report_end();
     return good;
@@ -64,8 +61,8 @@ static bool run_smoke(const char *name) {
 #endif
     for (size_t i = 0; i < GROUP_COUNT; i++) {
         if (strcmp(GROUPS[i]->name, name) == 0) {
-            bench_report_begin(&SMOKE, "");
-            const bool good = run_group(GROUPS[i], &SMOKE, true);
+            bench_report_begin(true, "");
+            const bool good = run_group(GROUPS[i], true, true);
             bench_report_end();
             return good;
         }

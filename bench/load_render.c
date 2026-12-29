@@ -166,7 +166,8 @@ static bool finish_stage(void *state, BenchFacts *facts) {
 
 static const BenchLoad LOADS[] = {{.name = "tiny.scene",
                                    .threads = 1,
-                                   .steps = 30,
+                                   .steps = 10,
+                                   .rounds = 7,
                                    .smoke_steps = 1,
                                    .open = open_stage,
                                    .step = draw_stage,

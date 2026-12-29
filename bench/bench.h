@@ -31,9 +31,10 @@ typedef struct BenchLoad BenchLoad;
 struct BenchLoad {
     const char *name;
     uint32_t threads;
-    uint32_t steps;                       /* of a round, at most BENCH_STEPS_MOST */
-    uint32_t smoke_steps;                 /* 0 leaves the load out of a smoke run */
-    uint32_t variant;                     /* tells the loads of one open function apart */
+    uint32_t steps;       /* of a round, at most BENCH_STEPS_MOST */
+    uint32_t rounds;      /* more of them find more steps that no other program disturbed */
+    uint32_t smoke_steps; /* 0 leaves the load out of a smoke run */
+    uint32_t variant;     /* tells the loads of one open function apart */
     void *(*open)(const BenchLoad *load); /* nullptr on failure */
     bool (*step)(void *state, uint32_t step);
     bool (*finish)(void *state, BenchFacts *facts);
@@ -63,7 +64,7 @@ extern const BenchGroup BENCH_GPU_FRAME;
 /** What one load took. A time of a step is its least one over the rounds. */
 typedef struct BenchResult {
     const BenchLoad *load;
-    uint32_t steps;
+    uint32_t steps, rounds;
     double mean_us, p50_us, p95_us, worst_us;
     double cpu_us; /* the processor time of a step, over all threads */
     uint64_t rss_before_kib;
@@ -71,17 +72,11 @@ typedef struct BenchResult {
     BenchFacts facts;
 } BenchResult;
 
-/** How a run is made. */
-typedef struct BenchPlan {
-    uint32_t rounds;
-    bool smoke;
-} BenchPlan;
-
 /** Runs a load. False with a line on stderr when a call fails or two rounds differ. */
-bool bench_measure(const BenchLoad *load, const BenchPlan *plan, BenchResult *out);
+bool bench_measure(const BenchLoad *load, bool smoke, BenchResult *out);
 
 /** Writes the JSON report to stdout: first the start, then each result, then the end. */
-void bench_report_begin(const BenchPlan *plan, const char *commit);
+void bench_report_begin(bool smoke, const char *commit);
 void bench_report_result(const BenchResult *result, bool first);
 void bench_report_end(void);
 

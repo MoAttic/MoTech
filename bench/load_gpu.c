@@ -215,10 +215,11 @@ static bool finish_device(void *state, BenchFacts *facts) {
 }
 
 /** A row for one profile with a kind of list. */
-#define GPU_LOAD(title, kind, count)                                                               \
+#define GPU_LOAD(title, kind, count, times)                                                        \
     {.name = (title),                                                                              \
      .threads = 1,                                                                                 \
      .steps = (count),                                                                             \
+     .rounds = (times),                                                                            \
      .smoke_steps = 1,                                                                             \
      .variant = (kind),                                                                            \
      .open = open_device,                                                                          \
@@ -227,13 +228,13 @@ static bool finish_device(void *state, BenchFacts *facts) {
      .close = close_device}
 
 static const BenchLoad GL_LOADS[] = {
-    GPU_LOAD("gpu.es30_one_state", MOTECH_GL_ES_30, 200),
-    GPU_LOAD("gpu.es30_mixed_state", (uint32_t)MOTECH_GL_ES_30 | MIXED, 200),
+    GPU_LOAD("gpu.es30_one_state", MOTECH_GL_ES_30, 200, 40),
+    GPU_LOAD("gpu.es30_mixed_state", (uint32_t)MOTECH_GL_ES_30 | MIXED, 200, 40),
 };
 
 const BenchGroup BENCH_GPU = {"gpu", GL_LOADS, sizeof GL_LOADS / sizeof GL_LOADS[0]};
 
-static const BenchLoad TINY_LOADS[] = {GPU_LOAD("tiny.raster", (uint32_t)SOFTWARE | MIXED, 30)};
+static const BenchLoad TINY_LOADS[] = {GPU_LOAD("tiny.raster", (uint32_t)SOFTWARE | MIXED, 30, 10)};
 
 const BenchGroup BENCH_TINY_RASTER = {"tiny_raster", TINY_LOADS,
                                       sizeof TINY_LOADS / sizeof TINY_LOADS[0]};

@@ -120,11 +120,12 @@ static bool failed(const BenchLoad *load, const char *what) {
     return false;
 }
 
-bool bench_measure(const BenchLoad *load, const BenchPlan *plan, BenchResult *out) {
+bool bench_measure(const BenchLoad *load, bool smoke, BenchResult *out) {
     static Times times;
-    const uint32_t steps = plan->smoke ? load->smoke_steps : load->steps;
-    *out = (BenchResult){.load = load, .steps = steps};
-    if (steps == 0 || steps > BENCH_STEPS_MOST) {
+    const uint32_t steps = smoke ? load->smoke_steps : load->steps;
+    const uint32_t rounds = smoke ? 2 : load->rounds; /* two are enough to compare */
+    *out = (BenchResult){.load = load, .steps = steps, .rounds = rounds};
+    if (rounds == 0 || steps == 0 || steps > BENCH_STEPS_MOST) {
         return failed(load, "the steps fit the table");
     }
     times.cpu_us = 1.0e300;
@@ -134,7 +135,7 @@ bool bench_measure(const BenchLoad *load, const BenchPlan *plan, BenchResult *ou
     if (!restart_peak() || !read_kib("VmRSS", &out->rss_before_kib)) {
         return failed(load, "the memory of the process is read");
     }
-    for (uint32_t round = 0; round < plan->rounds; round++) {
+    for (uint32_t round = 0; round < rounds; round++) {
         BenchFacts facts = {0};
         if (!play_round(load, steps, &times, &facts)) {
             return failed(load, "every call succeeds");

@@ -79,10 +79,11 @@ static bool finish_frame(void *state, BenchFacts *facts) {
 }
 
 /** The same frame on a number of physics threads. A smoke run has no time for each. */
-#define FRAME_LOAD(title, kind, count, smoke)                                                      \
+#define FRAME_LOAD(title, kind, count, smoke, times)                                               \
     {.name = (title),                                                                              \
      .threads = (count),                                                                           \
-     .steps = 120,                                                                                 \
+     .steps = 60,                                                                                  \
+     .rounds = (times),                                                                            \
      .smoke_steps = (smoke),                                                                       \
      .variant = (kind),                                                                            \
      .open = open_frame,                                                                           \
@@ -90,12 +91,12 @@ static bool finish_frame(void *state, BenchFacts *facts) {
      .finish = finish_frame,                                                                       \
      .close = close_frame}
 
-static const BenchLoad TINY_LOADS[] = {FRAME_LOAD("tiny.frame", TINY, 1, 1),
-                                       FRAME_LOAD("tiny.frame", TINY, 2, 0),
-                                       FRAME_LOAD("tiny.frame", TINY, 4, 1)};
-static const BenchLoad GL_LOADS[] = {FRAME_LOAD("gpu.frame", GL, 1, 1),
-                                     FRAME_LOAD("gpu.frame", GL, 2, 0),
-                                     FRAME_LOAD("gpu.frame", GL, 4, 1)};
+static const BenchLoad TINY_LOADS[] = {FRAME_LOAD("tiny.frame", TINY, 1, 1, 7),
+                                       FRAME_LOAD("tiny.frame", TINY, 2, 0, 7),
+                                       FRAME_LOAD("tiny.frame", TINY, 4, 1, 7)};
+static const BenchLoad GL_LOADS[] = {FRAME_LOAD("gpu.frame", GL, 1, 1, 20),
+                                     FRAME_LOAD("gpu.frame", GL, 2, 0, 20),
+                                     FRAME_LOAD("gpu.frame", GL, 4, 1, 20)};
 
 const BenchGroup BENCH_TINY_FRAME = {"tiny_frame", TINY_LOADS,
                                      sizeof TINY_LOADS / sizeof TINY_LOADS[0]};

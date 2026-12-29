@@ -34,9 +34,9 @@ static void print_proc(const char *path, const char *key) {
     }
 }
 
-void bench_report_begin(const BenchPlan *plan, const char *commit) {
+void bench_report_begin(bool smoke, const char *commit) {
     (void)printf("{\n  \"schema\": %d,\n  \"mode\": \"%s\",\n  \"commit\": ", SCHEMA,
-                 plan->smoke ? "smoke" : "bench");
+                 smoke ? "smoke" : "bench");
     print_text(commit);
     (void)printf(",\n  \"compiler\": ");
     print_text(__VERSION__);
@@ -46,13 +46,14 @@ void bench_report_begin(const BenchPlan *plan, const char *commit) {
     print_proc("/proc/cpuinfo", "model name");
     (void)printf(",\n  \"cpus\": %ld,\n  \"load_average\": ", sysconf(_SC_NPROCESSORS_ONLN));
     print_proc("/proc/loadavg", "");
-    (void)printf(",\n  \"rounds\": %" PRIu32 ",\n  \"loads\": [", plan->rounds);
+    (void)printf(",\n  \"loads\": [");
 }
 
 void bench_report_result(const BenchResult *result, bool first) {
     const BenchLoad *load = result->load;
-    (void)printf("%s\n    {\"name\": \"%s\", \"threads\": %" PRIu32 ", \"steps\": %" PRIu32 ",\n",
-                 first ? "" : ",", load->name, load->threads, result->steps);
+    (void)printf("%s\n    {\"name\": \"%s\", \"threads\": %" PRIu32 ", \"steps\": %" PRIu32
+                 ", \"rounds\": %" PRIu32 ",\n",
+                 first ? "" : ",", load->name, load->threads, result->steps, result->rounds);
     (void)printf("     \"mean_us\": %.3f, \"p50_us\": %.3f, \"p95_us\": %.3f, \"worst_us\": %.3f, "
                  "\"cpu_us\": %.3f,\n",
                  result->mean_us, result->p50_us, result->p95_us, result->worst_us, result->cpu_us);

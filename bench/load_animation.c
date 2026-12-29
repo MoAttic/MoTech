@@ -115,6 +115,7 @@ static bool finish_crowd(void *state, BenchFacts *facts) {
 static const BenchLoad LOADS[] = {{.name = "animation.ozz",
                                    .threads = 1,
                                    .steps = 2 * PLACES,
+                                   .rounds = 40,
                                    .smoke_steps = 4,
                                    .open = open_crowd,
                                    .step = pose_crowd,
