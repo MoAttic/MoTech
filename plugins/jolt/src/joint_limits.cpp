@@ -3,6 +3,9 @@
 #include <Jolt/Math/Trigonometry.h>
 #include <Jolt/Physics/Constraints/ConstraintPart/SwingTwistConstraintPart.h>
 
+#include <algorithm>
+#include <atomic>
+
 namespace motech_jolt {
 
 /*
@@ -354,6 +357,30 @@ bool past_range(const MoTechPhysicsWorld &world, const RagdollSlot &slot, size_t
     return true;
 }
 
+/** True when no bone of a ragdoll sleeps. */
+bool all_awake(const MoTechPhysicsWorld &world, const RagdollSlot &slot) {
+    for (size_t i = 0; i < slot.bodies.size(); i++) {
+        if (!slot_body(world, slot, i).IsActive()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Turns back every bone of one ragdoll that left its range. */
+void hold_ragdoll(MoTechPhysicsWorld &world, const RagdollSlot &slot) {
+    if (is_torn(slot)) {
+        return;
+    }
+    /* parents first, since a bone carries all that hangs on it */
+    for (size_t i = 1; i < slot.bodies.size(); i++) {
+        Turn turn;
+        if (past_range(world, slot, i, turn)) {
+            turn_back(world, slot, turn);
+        }
+    }
+}
+
 } // namespace
 
 JPH::Quat lean_of(const JointRecord &joint) {
@@ -367,20 +394,41 @@ JPH::Vec3 axis_in_world(JPH::QuatArg frame, JPH::Vec3Arg axis) {
     return (frame * axis).Normalized();
 }
 
-void hold_joints(MoTechPhysicsWorld &world) {
+void hold_joints(MoTechPhysicsWorld &world, JPH::JobSystem &jobs) {
     find_level(world);
+    std::vector<const RagdollSlot *> dolls;
     for (const RagdollSlot &slot : world.ragdolls) {
-        if (!slot.used || !slot_body(world, slot, 0).IsActive() || is_torn(slot)) {
+        if (!slot.used || !slot_body(world, slot, 0).IsActive()) {
             continue;
         }
-        /* parents first, since a bone carries all that hangs on it */
-        for (size_t i = 1; i < slot.bodies.size(); i++) {
-            Turn turn;
-            if (past_range(world, slot, i, turn)) {
-                turn_back(world, slot, turn);
-            }
+        if (all_awake(world, slot)) {
+            dolls.push_back(&slot);
+        } else {
+            hold_ragdoll(world, slot); /* it may wake a bone, and the engine keeps that order */
         }
     }
+    /* a ragdoll moves its own bones alone and reads the level, so any order gives the same bits */
+    std::atomic<size_t> next = 0;
+    const auto hold = [&world, &dolls, &next] {
+        for (size_t i = next++; i < dolls.size(); i = next++) {
+            hold_ragdoll(world, *dolls[i]);
+        }
+    };
+    const size_t shares = std::min(dolls.size(), static_cast<size_t>(jobs.GetMaxConcurrency()));
+    if (shares <= 1) {
+        hold();
+        return;
+    }
+    JPH::JobSystem::Barrier *barrier = jobs.CreateBarrier();
+    if (barrier == nullptr) {
+        hold();
+        return;
+    }
+    for (size_t i = 0; i < shares; i++) {
+        barrier->AddJob(jobs.CreateJob("HoldJoints", JPH::Color::sGreen, hold));
+    }
+    jobs.WaitForJobs(barrier);
+    jobs.DestroyBarrier(barrier);
 }
 
 } // namespace motech_jolt

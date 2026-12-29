@@ -320,8 +320,9 @@ JPH::Quat lean_of(const JointRecord &joint);
 /** The axis of a turn that a frame sees, as the world sees it. The engine makes a turn only around
  * an axis of unit length, and the plain product drifts from that. */
 JPH::Vec3 axis_in_world(JPH::QuatArg frame, JPH::Vec3Arg axis);
-/** After a step, turns every bone back that left the range of its joint. */
-void hold_joints(MoTechPhysicsWorld &world);
+/** After a step, turns every bone back that left the range of its joint, on the threads of the
+ * step. */
+void hold_joints(MoTechPhysicsWorld &world, JPH::JobSystem &jobs);
 /** The engine body of a used slot. The engine always holds one, so without it the program stops, as
  * it does at a bad index. */
 inline const JPH::Body &body_at(const MoTechPhysicsWorld &world, uint32_t index) {

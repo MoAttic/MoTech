@@ -131,7 +131,7 @@ int step(MoTechPhysicsWorld *world) {
     JPH::JobSystem *jobs = few ? &world->alone : world->jobs.get();
     JPH::EPhysicsUpdateError error = world->system.Update(
         world->dt, static_cast<int>(world->config.collision_steps), &world->scratch, jobs);
-    hold_joints(*world);
+    hold_joints(*world, *jobs);
     keep_moving_awake(*world);
     /* a moved body stands still again until the next body_move */
     for (uint32_t i = 0; i < world->bodies.size(); i++) {
