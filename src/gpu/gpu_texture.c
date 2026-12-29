@@ -252,6 +252,34 @@ static void measure_spread(const Texture *r, Coordinates here, Coordinates below
 
 /* Texels. */
 
+/** Turns a coordinate of 0 to 1 into texels, limited so it fits an integer. */
+static float to_texels(float coordinate, float side) {
+    float at = coordinate * side;
+    float above = at > -COORD_LIMIT ? at : -COORD_LIMIT;
+    return above < COORD_LIMIT ? above : COORD_LIMIT;
+}
+
+/** Rounds a limited value down to an index. */
+static int32_t floor_index(float at) {
+    int32_t whole = (int32_t)at;
+    return (float)whole > at ? whole - 1 : whole;
+}
+
+/** Maps an index into an axis that needs no division. */
+static int32_t wrap_index(int32_t i, const Axis *axis) {
+    int32_t at = (int32_t)(((uint32_t)i & axis->keeps) | axis->gains);
+    int32_t left = at < axis->high ? at : axis->high;
+    return at < axis->low ? axis->low : left;
+}
+
+/** Repeats the indexes of the lanes on a side that is no power of two. */
+static void repeat_indexes(int32_t side, size_t count, int32_t *restrict index) {
+    for (size_t i = 0; i < count; i++) {
+        int32_t rest = index[i] % side;
+        index[i] = rest < 0 ? rest + side : rest;
+    }
+}
+
 /** Finds the texels of the lanes along an axis. */
 static void place_texels(const Axis *axis, const float *restrict at, bool linear, size_t count,
                          Pairs *restrict out) {
@@ -262,30 +290,20 @@ static void place_texels(const Axis *axis, const float *restrict at, bool linear
     int32_t *restrict second = out->second;
     float *restrict share = out->share;
     for (size_t i = 0; i < count; i++) {
-        float texel = at[i] * side;
-        texel = texel > -COORD_LIMIT ? texel : -COORD_LIMIT;
-        texel = (texel < COORD_LIMIT ? texel : COORD_LIMIT) - half;
-        int32_t whole = (int32_t)texel;
-        whole -= (float)whole > texel ? 1 : 0;
+        float texel = to_texels(at[i], side) - half;
+        int32_t whole = floor_index(texel);
         share[i] = texel - (float)whole;
-        int32_t one = (int32_t)(((uint32_t)whole & a.keeps) | a.gains);
-        int32_t two = (int32_t)(((uint32_t)(whole + 1) & a.keeps) | a.gains);
-        int32_t one_left = one < a.high ? one : a.high;
-        int32_t two_left = two < a.high ? two : a.high;
-        first[i] = one < a.low ? a.low : one_left;
-        second[i] = two < a.low ? a.low : two_left;
+        first[i] = wrap_index(whole, &a);
+        second[i] = wrap_index(whole + 1, &a);
     }
-    for (size_t i = 0; a.divides && i < count; i++) {
-        int32_t one = first[i] % a.side;
-        int32_t two = second[i] % a.side;
-        first[i] = one < 0 ? one + a.side : one;
-        second[i] = two < 0 ? two + a.side : two;
+    if (a.divides) {
+        repeat_indexes(a.side, count, first);
+        repeat_indexes(a.side, count, second);
     }
 }
 
 /** Reads the texels of the lanes that take them from one level, or of all lanes when they are not
- * mixed. A nearest sample reads the top left
- * one alone. */
+ * mixed. A nearest sample reads the top left one alone. */
 static void fetch(const Texture *r, uint32_t from, bool mixed, Coordinates at, Lanes *lanes) {
     const size_t count = lanes->count;
     Sampling *s = &lanes->sampling;

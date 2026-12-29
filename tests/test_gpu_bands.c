@@ -59,6 +59,24 @@ static void most_threads(void) {
     same_pixels(MOTECH_WORKERS_MOST, 20);
 }
 
+/* The pictures of the device as it was before its loops became vector code. A change of the
+ * software renderer that is only about speed keeps them. */
+static void known_pictures(void) {
+    static const uint64_t known[] = {0x6c86a9a18da7883au, 0x33991482d1b638e5u, 0x1d09c17267aee3e9u,
+                                     0x0709ec8e6d68a007u};
+    MoTechGpuSoft *soft = motech_gpu_soft_create();
+    CHECK(soft);
+    for (uint32_t seed = 0; seed < sizeof known / sizeof known[0]; seed++) {
+        uint64_t hash = 14695981039346656037u;
+        CHECK(scene_draw(&g_whole, soft, seed));
+        for (size_t i = 0; i < SCENE_SHOW_PIXELS; i++) {
+            hash = (hash ^ g_whole.shown[i]) * 1099511628211u;
+        }
+        CHECK(hash == known[seed]);
+    }
+    motech_gpu_soft_destroy(soft);
+}
+
 static void test_refusals(void) {
     MoTechGpuSoft *soft = motech_gpu_soft_create();
     MoTechWorkers workers = workers_of(4);
@@ -166,11 +184,9 @@ static void test_stretch(void) {
 }
 
 int main(int argc, char **argv) {
-    static const TestPart parts[] = {{"two", two_threads},
-                                     {"three", three_threads},
-                                     {"most", most_threads},
-                                     {"refusals", test_refusals},
-                                     {"stretch", test_stretch}};
+    static const TestPart parts[] = {{"two", two_threads},        {"three", three_threads},
+                                     {"most", most_threads},      {"known", known_pictures},
+                                     {"refusals", test_refusals}, {"stretch", test_stretch}};
     test_begin();
     test_run_part(argc, argv, parts, sizeof parts / sizeof parts[0]);
     return test_finish();

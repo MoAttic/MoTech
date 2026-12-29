@@ -66,12 +66,17 @@ static bool passes(uint32_t compare, float value, float reference) {
     }
 }
 
+/** All bits when a pair of values passes a comparison, or none. */
+static uint32_t pass_bits(uint32_t compare, float value, float reference) {
+    return passes(compare, value, reference) ? ALL_BITS : 0;
+}
+
 /** The results of a comparison that pass, found by comparing one pair of each kind. */
 static Order order_of(uint32_t compare) {
-    return (Order){.less = passes(compare, 0.0f, 1.0f) ? ALL_BITS : 0,
-                   .equal = passes(compare, 0.0f, 0.0f) ? ALL_BITS : 0,
-                   .more = passes(compare, 1.0f, 0.0f) ? ALL_BITS : 0,
-                   .unordered = passes(compare, NAN, 0.0f) ? ALL_BITS : 0};
+    return (Order){.less = pass_bits(compare, 0.0f, 1.0f),
+                   .equal = pass_bits(compare, 0.0f, 0.0f),
+                   .more = pass_bits(compare, 1.0f, 0.0f),
+                   .unordered = pass_bits(compare, NAN, 0.0f)};
 }
 
 void motech_gpu_shade_begin(Draw *d) {
@@ -296,9 +301,11 @@ static void blend(const MoTechGpuBlend *b, const uint32_t *pixels, Lanes *lanes)
     const float *alpha = lanes->colors.channel[OPACITY];
     Weight source = weight_of(b->source, constant);
     Weight pixel = weight_of(b->destination, constant);
+    float taken = b->equation == MOTECH_GPU_BLEND_REVERSE_SUBTRACT ? -1.0f : 1.0f;
+    float kept = b->equation == MOTECH_GPU_BLEND_SUBTRACT ? -1.0f : 1.0f;
     Blending blending = {.scale = b->source_scale,
-                         .taken = b->equation == MOTECH_GPU_BLEND_REVERSE_SUBTRACT ? -1.0f : 1.0f,
-                         .kept = b->equation == MOTECH_GPU_BLEND_SUBTRACT ? -1.0f : 1.0f,
+                         .taken = taken,
+                         .kept = kept,
                          .source_color = source.color,
                          .pixel_color = pixel.color};
     weigh_lanes(source, alpha, pixels, lanes->count, lanes->amount[0]);

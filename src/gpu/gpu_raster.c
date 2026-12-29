@@ -108,12 +108,15 @@ static Edge edge_between(const Corner *a, const Corner *b) {
     double sign = forward ? 1.0 : -1.0;
     double run = to->x - from->x;
     double rise = to->y - from->y;
+    bool owns = dy < 0.0 || top;
+    double slant = rise != 0.0 ? run / rise : 0.0;
+    double past = owns ? -DBL_TRUE_MIN : 0.0;
     return (Edge){.x = from->x,
                   .y = from->y,
                   .dx = sign * run,
                   .dy = sign * rise,
-                  .slant = rise != 0.0 ? run / rise : 0.0,
-                  .past = dy < 0.0 || top ? -DBL_TRUE_MIN : 0.0};
+                  .slant = slant,
+                  .past = past};
 }
 
 /** The value of an edge at a point, positive on the inner side. */
@@ -466,8 +469,8 @@ static void settle_levels(Triangle *t, Lanes *lanes) {
     double high = fmax(fabs(t->edge[0].dy), fmax(fabs(t->edge[1].dy), fabs(t->edge[2].dy)));
     Plane w = plane_of(t, c[0].inv_w, c[1].inv_w, c[2].inv_w);
     bool exact = (wide + 1.0) * (high + 1.0) * t->inv_area < THINNEST;
-    bool sure = t->constant || (exact && motech_gpu_steady(&w));
-    if (!sure) {
+    bool steady = exact && motech_gpu_steady(&w);
+    if (!steady && !t->constant) {
         return;
     }
     lanes->albedo_level = level_of(t, &d->albedo, &w, lanes->plain_q);

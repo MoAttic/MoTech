@@ -224,7 +224,7 @@ endif()
 if(TARGET motech_gpu)
   set(MOTECH_TEST_LIBS motech_gpu)
   motech_test(test_gpu)
-  motech_test_parts(test_gpu_bands PARTS two three most refusals stretch)
+  motech_test_parts(test_gpu_bands PARTS two three most known refusals stretch)
   # WebAssembly without threads and MSVC have no pthread.
   if(NOT EMSCRIPTEN AND NOT MSVC)
     find_package(Threads REQUIRED)

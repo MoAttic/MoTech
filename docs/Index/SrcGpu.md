@@ -12,3 +12,4 @@
 - [gpu_scale](../src/gpu/gpu_scale.md): gpu
 - [gpu_shade](../src/gpu/gpu_shade.md): gpu
 - [gpu_soft](../src/gpu/gpu_soft.md): gpu
+- [gpu_texture](../src/gpu/gpu_texture.md): gpu

@@ -3,7 +3,7 @@
 
 # gpu_shade
 
-The colors of the software GPU device: texture, fog, alpha test and blend of neighbor pixels at once. A lane MUST NOT depend on the other lanes that are computed with it.
+The colors of the software GPU device: texture function, fog, alpha test and blend of neighbor pixels at once. A lane MUST NOT depend on the other lanes that are computed with it.
 
 - Module: `gpu`
 - Source: `src/gpu/gpu_shade.c`

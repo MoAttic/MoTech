@@ -14,7 +14,7 @@
  */
 
 constexpr size_t STEP = 8;
-constexpr size_t MOST_LANES = 16;
+constexpr size_t MOST_LANES = 32;
 constexpr size_t PLACES = MOST_LANES + 1;      /* with the right neighbor of the last lane */
 constexpr size_t MOST_LEVELS = 31;             /* from the largest int32_t side down to 1 */
 constexpr uint32_t MIXED_LEVELS = 0xffffffffu; /* the pixels of a triangle pick their own */
