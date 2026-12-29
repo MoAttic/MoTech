@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](ui_region.md) | [Up](../../Home.md) | [Next](../viewport/viewport.md)
+[Prev](ui_region.md) | [Up](../../Home.md) | [Next](wordmark.md)
 
 # ui_screen
 

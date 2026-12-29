@@ -102,7 +102,9 @@ static bool counted(const MoTechExtractProgress *p) {
 
 /** Tells whether a report has a rate and no count. */
 static bool rated(const MoTechExtractProgress *p) {
-    return p->total == 0 && p->done == 0 && p->rate >= 0.0 && p->rate <= DBL_MAX;
+    bool uncounted = p->total == 0 && p->done == 0;
+    bool measured = p->rate >= 0.0 && p->rate <= DBL_MAX;
+    return uncounted && measured;
 }
 
 /** Tells whether a report holds the fields of its activity and no other. */
@@ -164,13 +166,19 @@ int motech_extract_screen_progress(MoTechExtractScreen *screen,
     return MOTECH_OK;
 }
 
+/** Tells whether every channel of a color is in 0 to 1. */
+static bool color_ok(const MoTechExtractColor *c) {
+    bool hue = unit_range(c->r) && unit_range(c->g);
+    bool rest = unit_range(c->b) && unit_range(c->a);
+    return hue && rest;
+}
+
 int motech_extract_screen_fonts_ready(MoTechExtractScreen *screen,
                                       const MoTechExtractTheme *theme) {
     if (!live(screen) || screen->phase != MOTECH_EXTRACT_FONTS || theme == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    const MoTechExtractColor *c = &theme->accent;
-    if (!unit_range(c->r) || !unit_range(c->g) || !unit_range(c->b) || !unit_range(c->a)) {
+    if (!color_ok(&theme->accent)) {
         return MOTECH_ERR_INVALID;
     }
     screen->next = *theme;
@@ -196,7 +204,11 @@ int motech_extract_screen_complete(MoTechExtractScreen *screen,
     if (!live(screen) || screen->phase != MOTECH_EXTRACT_ROMS || screen->rom_count == 0) {
         return MOTECH_ERR_INVALID;
     }
-    if (summary == nullptr || !(summary->seconds >= 0.0 && summary->seconds <= DBL_MAX)) {
+    if (summary == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool timed = summary->seconds >= 0.0 && summary->seconds <= DBL_MAX;
+    if (!timed) {
         return MOTECH_ERR_INVALID;
     }
     motech_text_message(screen->status, MOTECH_EXTRACT_TEXT_CAP,
@@ -315,8 +327,12 @@ static void add_rows(const MoTechExtractScreen *screen, const Place *place,
     for (size_t i = 0; i < rows; i++) {
         float baseline = ROW_FIRST_BASELINE + pitch * (float)i;
         bool done = row_done(screen, i);
+        const char *text = k_font_step;
+        if (i > 0) {
+            text = screen->roms[i - 1];
+        }
         LineSpec spec = {
-            .text = i == 0 ? k_font_step : screen->roms[i - 1],
+            .text = text,
             .x = ROW_X,
             .baseline_y = baseline,
             .size = size,
@@ -401,7 +417,8 @@ static bool side_ok(float side) {
 
 int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, float height,
                                 MoTechExtractFrame *out) {
-    if (!live(screen) || out == nullptr || !side_ok(width) || !side_ok(height)) {
+    bool sized = side_ok(width) && side_ok(height);
+    if (!live(screen) || out == nullptr || !sized) {
         return MOTECH_ERR_INVALID;
     }
     float gone = screen->phase >= MOTECH_EXTRACT_DISMISSING

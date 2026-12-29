@@ -76,6 +76,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [seat](../../src/seat/seat.md)
   - [session](../../src/session/session.md)
   - [touch](../../src/touch/touch.md)
+  - [extract_screen](../../src/ui/extract_screen.md)
   - [font](../../src/ui/font.md)
   - [rom_screen](../../src/ui/rom_screen.md)
   - [ui](../../src/ui/ui.md)

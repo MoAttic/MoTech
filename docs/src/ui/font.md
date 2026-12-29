@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../touch/touch.md) | [Up](../../Home.md) | [Next](font_data.md)
+[Prev](extract_screen.md) | [Up](../../Home.md) | [Next](font_data.md)
 
 # font
 

@@ -32,11 +32,11 @@
 
 /** Seconds between the fonts being ready and the swap. */
 constexpr double MOTECH_EXTRACT_PAUSE_SECONDS = 0.5;
-/** Seconds of the dismiss whoosh: 13 frames at 30 a second. */
-constexpr double MOTECH_EXTRACT_DISMISS_SECONDS = 13.0 / 30.0;
+/** Seconds of the dismiss whoosh: thirteen pictures of a thirty a second menu. */
+constexpr double MOTECH_EXTRACT_DISMISS_SECONDS = 0.4333;
 
 /**
- * A color.
+ * A color of a part of the screen with its own alpha.
  * @behavior Holds red, green, blue and alpha from 0 to 1.
  * @invariant The color is not premultiplied.
  */

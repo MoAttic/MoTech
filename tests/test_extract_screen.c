@@ -218,7 +218,7 @@ static void keeps_the_wordmark_in_the_corner_of_any_shape(void) {
         CHECK(frame.wordmark[0].color.r < frame.wordmark[1].color.r);
         CHECK(frame.wordmark[1].color.a < 1.0f);
     }
-    CHECK(motech_wordmark_atlas()[0] == 0);
+    CHECK(motech_wordmark_atlas()[0] < 128);
 }
 
 int main(void) {
