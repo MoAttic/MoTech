@@ -1,6 +1,6 @@
 # {Game} {Version} Audit
 
-[Changelog of this release]({Version}.md)
+[Changelog of this release](CHANGELOG.template.md)
 
 ## Decomp Backport Ledger
 

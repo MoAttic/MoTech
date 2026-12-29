@@ -28,4 +28,4 @@
 
 ---
 
-[Technical audit of this release]({Version}-audit.md)
+[Technical audit of this release](CHANGELOG-AUDIT.template.md)

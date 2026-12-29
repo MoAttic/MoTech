@@ -13,7 +13,7 @@ Every game on MoTech writes two files for each release. The changelog is for pla
 
 - The file name starts with the release number.
 - `docs/changelogs/README.md` lists the releases, newest first, and links to this standard.
-- To start a release, copy both templates and replace every text in braces.
+- To start a release, copy both templates and replace every text in braces. Then point the link of each file at the other file of the release, such as `1.0-audit.md` and `1.0.md`.
 
 ## The Changelog
 
