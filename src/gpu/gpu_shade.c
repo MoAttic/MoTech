@@ -192,12 +192,12 @@ static bool test_alpha(const Draw *d, Lanes *lanes) {
                               lanes->count, lanes->hit);
 }
 
-bool motech_gpu_shade(const Draw *d, Lanes *lanes, bool flat) {
+bool motech_gpu_shade(const Draw *d, Lanes *lanes) {
     const MoTechGpuPipeline *p = d->job->pipeline;
     const size_t count = lanes->count;
     Colors *c = &lanes->colors;
     if (d->albedo.sampler) {
-        motech_gpu_sample(&d->albedo, lanes, flat, c);
+        motech_gpu_sample(&d->albedo, lanes, lanes->albedo_level, c);
         combine_colors(p, lanes);
         combine_alpha(p, lanes);
     } else {
@@ -207,7 +207,7 @@ bool motech_gpu_shade(const Draw *d, Lanes *lanes, bool flat) {
         scale(lanes->value[AT_A], 1.0f, count, c->channel[OPACITY]);
     }
     if (d->lightmap.sampler) {
-        motech_gpu_sample(&d->lightmap, lanes, flat, &lanes->light);
+        motech_gpu_sample(&d->lightmap, lanes, lanes->light_level, &lanes->light);
         for (size_t k = 0; k < COLORS; k++) {
             tint(lanes->light.channel[k], count, c->channel[k]);
         }
@@ -329,7 +329,9 @@ static void write_pixels(const Colors *restrict colors, const uint32_t *restrict
 static void write_depths(const float *restrict fresh, const uint32_t *restrict hit, size_t count,
                          float *restrict depth) {
     for (size_t i = 0; i < count; i++) {
-        depth[i] = hit[i] != 0 ? fresh[i] : depth[i];
+        float kept = depth[i];
+        float drawn = fresh[i];
+        depth[i] = hit[i] != 0 ? drawn : kept;
     }
 }
 

@@ -15,14 +15,17 @@
  *
  * A row of a triangle is one span, since each edge changes its sign once along the row. The pixels
  * of a span are placed and interpolated in blocks of lanes. A triangle that is no wider than a step
- * needs no span: the weights of its corners tell which lanes it covers, and the row below that
- * picks the level of a texture is the next row to draw. The depth test runs before the shading,
- * because a pixel that fails it leaves no trace whatever its color is. Every pixel is computed from
- * its own center alone, so a draw may be split into rows that different threads draw.
+ * needs no span: the weights of its corners tell which lanes it covers. A pixel picks the level of
+ * a texture by the step to its right and its lower neighbor, but most triangles show one level,
+ * which their corners tell. The depth test runs before the shading, because a pixel that fails it
+ * leaves no trace whatever its color is. Every pixel is computed from its own center alone, so a
+ * draw may be split into rows that different threads draw.
  */
 
 constexpr size_t CORNERS = MOTECH_GPU_TRIANGLE_VERTICES;
 constexpr double ROW_MARGIN = 1.0 / 1024.0; /* pixels, far above the rounding of a placed vertex */
+constexpr double THINNEST = 0x1p20;         /* the box of a triangle over its area */
+constexpr double LEAST_Q = 0x1p-20;         /* far above the q that counts as 0 */
 
 /** A corner in target pixels with its attributes divided by w. */
 typedef struct Corner {
@@ -54,7 +57,6 @@ typedef struct Triangle {
 typedef struct Block {
     int32_t column, row;
     int32_t covered; /* the lanes up to the end of the span or of the box */
-    bool ready;      /* the row above left the scale and the stepped attributes of this one */
 } Block;
 
 /* Triangle setup. */
@@ -236,25 +238,14 @@ static void interpolate_right(const Triangle *t, const Block *b, Lanes *lanes) {
  * down. */
 static void interpolate_block(const Triangle *t, const Block *b, Lanes *lanes) {
     const size_t count = lanes->count;
-    Places *here = &lanes->place[b->row & 1];
-    Places *next = &lanes->place[(b->row + 1) & 1];
-    uint32_t varied = t->varied;
-    if (b->ready) {
-        varied &= ~t->stepped;
-        for (size_t a = 0; a < ATTRIBUTES; a++) {
-            if ((t->stepped & bit_of(a)) != 0) {
-                memcpy(lanes->value[a], lanes->below[a], STEP * sizeof(float));
-            }
-        }
-    } else {
-        scale_lanes(t, count, here);
-    }
-    interpolate_all(t, varied, here, count, lanes->value);
+    Places *place = &lanes->place;
+    scale_lanes(t, count, place);
+    interpolate_all(t, t->varied, place, count, lanes->value);
     if (t->stepped != 0) {
         interpolate_right(t, b, lanes);
-        weigh(t, b->column, b->row + 1, count, next);
-        scale_lanes(t, count, next);
-        interpolate_all(t, t->stepped, next, count, lanes->below);
+        weigh(t, b->column, b->row + 1, count, place);
+        scale_lanes(t, count, place);
+        interpolate_all(t, t->stepped, place, count, lanes->below);
     }
 }
 
@@ -277,48 +268,45 @@ static void place_depths(const Triangle *t, const Places *at, size_t count, floa
     }
 }
 
-/** Draws the lanes of a block that are marked over a spot. True when it left the lower row for the
- * next one. */
-static bool draw_lanes(const Triangle *t, const Block *b, Lanes *lanes, Spot spot) {
+/** Draws the marked lanes of a block over a spot. */
+static void draw_lanes(const Triangle *t, const Block *b, Lanes *lanes, Spot spot) {
     const Draw *d = t->draw;
     const float *stored = d->job->pipeline->depth_test ? spot.depth : lanes->depth;
-    place_depths(t, &lanes->place[b->row & 1], lanes->count, lanes->depth, lanes->hit);
+    place_depths(t, &lanes->place, lanes->count, lanes->depth, lanes->hit);
     if (!motech_gpu_compare(&d->depth_order, lanes->depth, stored, lanes->count, lanes->hit)) {
-        return false;
+        return;
     }
-    if (t->constant) {
-        motech_gpu_store(d, lanes, spot);
-        return false;
+    if (!t->constant) {
+        interpolate_block(t, b, lanes);
+        if (!motech_gpu_shade(d, lanes)) {
+            return;
+        }
     }
-    interpolate_block(t, b, lanes);
-    if (motech_gpu_shade(d, lanes, false)) {
-        motech_gpu_store(d, lanes, spot);
-    }
-    return t->stepped != 0;
+    motech_gpu_store(d, lanes, spot);
 }
 
 /** Draws the marked lanes of a block. At the end of a row the lanes past it get pixels of their
  * own, since the next row may belong to another thread. */
-static bool draw_block(const Triangle *t, const Block *b, Lanes *lanes) {
+static void draw_block(const Triangle *t, const Block *b, Lanes *lanes) {
     const MoTechGpuRaster *job = t->draw->job;
     size_t width = (size_t)job->color->width;
     size_t at = (size_t)b->row * width + (size_t)b->column;
     size_t rest = width - (size_t)b->column;
     Spot spot = {job->color->color + at, job->depth ? job->depth->depth + at : nullptr};
     if (rest >= lanes->count) {
-        return draw_lanes(t, b, lanes, spot);
+        draw_lanes(t, b, lanes, spot);
+        return;
     }
     Spot end = {lanes->end_color, lanes->end_depth};
     memcpy(end.color, spot.color, rest * sizeof *end.color);
     if (spot.depth) {
         memcpy(end.depth, spot.depth, rest * sizeof *end.depth);
     }
-    bool ready = draw_lanes(t, b, lanes, end);
+    draw_lanes(t, b, lanes, end);
     memcpy(spot.color, end.color, rest * sizeof *end.color);
     if (spot.depth) {
         memcpy(spot.depth, end.depth, rest * sizeof *end.depth);
     }
-    return ready;
 }
 
 /** Draws the pixels of a span. */
@@ -328,7 +316,7 @@ static void draw_span(const Triangle *t, Lanes *lanes, int32_t row, int32_t firs
         block.covered = last - block.column;
         size_t steps = ((size_t)block.covered + STEP - 1) / STEP * STEP;
         lanes->count = steps < MOST_LANES ? steps : MOST_LANES;
-        weigh(t, block.column, row, lanes->count, &lanes->place[row & 1]);
+        weigh(t, block.column, row, lanes->count, &lanes->place);
         mark_lanes(block.covered, lanes->count, lanes->hit);
         draw_block(t, &block, lanes);
         block.column += (int32_t)lanes->count;
@@ -340,12 +328,11 @@ static void draw_narrow(const Triangle *t, Lanes *lanes, MoTechGpuRect box) {
     Block block = {.column = box.x, .covered = box.width - box.x};
     lanes->count = STEP;
     for (block.row = box.y; block.row < box.height; block.row++) {
-        Places *here = &lanes->place[block.row & 1];
-        if (!block.ready) {
-            weigh(t, block.column, block.row, STEP, here);
-        }
+        weigh(t, block.column, block.row, STEP, &lanes->place);
         mark_lanes(block.covered, STEP, lanes->hit);
-        block.ready = keep_covered(t, here, STEP, lanes->hit) && draw_block(t, &block, lanes);
+        if (keep_covered(t, &lanes->place, STEP, lanes->hit)) {
+            draw_block(t, &block, lanes);
+        }
     }
 }
 
@@ -431,6 +418,68 @@ static uint32_t flat_attributes(const Corner c[CORNERS], const float raw[ATTRIBU
     return flat;
 }
 
+/** The plane of an attribute or of 1 / w over a triangle. */
+static Plane plane_of(const Triangle *t, double a, double b, double c) {
+    const Edge *e = t->edge;
+    return (Plane){.at = {a, b, c},
+                   .right = -(e[0].dy * a + e[1].dy * b + e[2].dy * c) * t->inv_area,
+                   .down = (e[0].dx * a + e[1].dx * b + e[2].dx * c) * t->inv_area};
+}
+
+/** The plane of an attribute divided by w. */
+static Plane attribute_plane(const Triangle *t, size_t attribute) {
+    const Corner *c = t->corner;
+    return plane_of(t, c[0].attr[attribute], c[1].attr[attribute], c[2].attr[attribute]);
+}
+
+/** Finds the one level that a triangle shows of a texture, or MIXED_LEVELS. */
+static uint32_t level_of(const Triangle *t, const Texture *r, const Plane *w, bool plain_q) {
+    if (r->level_count <= 1) {
+        return 0;
+    }
+    if (t->constant) {
+        return motech_gpu_flat_level(r);
+    }
+    Plane u = attribute_plane(t, r->u);
+    Plane v = attribute_plane(t, r->v);
+    if (!r->divided || plain_q) {
+        return motech_gpu_one_level(r, &u, &v, w);
+    }
+    Plane q = attribute_plane(t, AT_Q);
+    double least = fmin(q.at[0], fmin(q.at[1], q.at[2]));
+    double most = fmax(w->at[0], fmax(w->at[1], w->at[2]));
+    bool whole = motech_gpu_steady(&q) && least > most * LEAST_Q;
+    return whole ? motech_gpu_one_level(r, &u, &v, &q) : MIXED_LEVELS;
+}
+
+/** Finds the levels of a triangle and drops the attributes that pick no level then. A thin triangle
+ * rounds its weights too much to tell. */
+static void settle_levels(Triangle *t, Lanes *lanes) {
+    const Draw *d = t->draw;
+    const Corner *c = t->corner;
+    lanes->albedo_level = d->albedo.level_count > 1 ? MIXED_LEVELS : 0;
+    lanes->light_level = d->lightmap.level_count > 1 ? MIXED_LEVELS : 0;
+    if (d->stepped == 0) {
+        return;
+    }
+    double wide = fmax(fabs(t->edge[0].dx), fmax(fabs(t->edge[1].dx), fabs(t->edge[2].dx)));
+    double high = fmax(fabs(t->edge[0].dy), fmax(fabs(t->edge[1].dy), fabs(t->edge[2].dy)));
+    Plane w = plane_of(t, c[0].inv_w, c[1].inv_w, c[2].inv_w);
+    bool exact = (wide + 1.0) * (high + 1.0) * t->inv_area < THINNEST;
+    bool sure = t->constant || (exact && motech_gpu_steady(&w));
+    if (!sure) {
+        return;
+    }
+    lanes->albedo_level = level_of(t, &d->albedo, &w, lanes->plain_q);
+    lanes->light_level = level_of(t, &d->lightmap, &w, lanes->plain_q);
+    if (lanes->albedo_level != MIXED_LEVELS) {
+        t->stepped &= ~(bit_of(AT_S) | bit_of(AT_T) | bit_of(AT_Q));
+    }
+    if (lanes->light_level != MIXED_LEVELS) {
+        t->stepped &= ~(bit_of(AT_U2) | bit_of(AT_V2));
+    }
+}
+
 /** Fills in the attributes that are equal at all corners, and shades a triangle of one value once.
  * False when that leaves nothing to draw. */
 static bool share_values(Triangle *t, const MoTechGpuVertex *v, Lanes *lanes) {
@@ -453,12 +502,13 @@ static bool share_values(Triangle *t, const MoTechGpuVertex *v, Lanes *lanes) {
             lanes->value[a][i] = value;
         }
     }
+    settle_levels(t, lanes);
     if (!t->constant) {
         return true;
     }
     lanes->count = MOST_LANES;
     mark_lanes((int32_t)MOST_LANES, MOST_LANES, lanes->hit);
-    return motech_gpu_shade(d, lanes, true);
+    return motech_gpu_shade(d, lanes);
 }
 
 /** Draws one triangle. */

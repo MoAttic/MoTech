@@ -12,6 +12,9 @@ constexpr float COORD_LIMIT = 16777216.0f; /* texels, which keeps float to int s
 constexpr float MIN_Q = 1.0e-12f;
 constexpr float MIN_SPREAD = 1.0e-8f; /* squared texels per pixel */
 constexpr uint32_t NEAR_FLOATS = 8;   /* beside a guess, more than its rounding */
+constexpr double STEADY = 16.0;       /* the most by which a steady plane varies */
+constexpr double ROUNDING = 0x1p-20;  /* of a step, for each unit of a coordinate */
+constexpr double SLACK = 0x1p-8;      /* of a squared step */
 
 /* The levels of a texture. */
 
@@ -116,6 +119,84 @@ Texture motech_gpu_texture(const MoTechGpuSurface *s, const MoTechGpuSampler *sa
     return texture;
 }
 
+uint32_t motech_gpu_flat_level(const Texture *r) {
+    uint32_t level = 0;
+    while (level + 1 < r->level_count && MIN_SPREAD >= r->starts[level + 1]) {
+        level++;
+    }
+    return level;
+}
+
+/* The level of a whole triangle. */
+
+/*
+ * A coordinate is u / w, where u and w are planes. Its step to a neighbor is the cross product of
+ * both planes with their gains, over w here times w at the neighbor. The cross product is a plane
+ * too, so its least and its largest value lie at corners. That bounds the steps of all pixels. The
+ * pixels compute theirs from floats, so the bounds are moved apart by more than that can round.
+ * When no level starts between the bounds, all pixels pick the same one.
+ */
+
+/** The least and the largest value of something. */
+typedef struct Bounds {
+    double least, most;
+} Bounds;
+
+/** The bounds of a plane over the pixels of a triangle and their neighbors. */
+static Bounds bounds_of(const Plane *p) {
+    double beside = fabs(p->right) + fabs(p->down);
+    return (Bounds){fmin(p->at[0], fmin(p->at[1], p->at[2])) - beside,
+                    fmax(p->at[0], fmax(p->at[1], p->at[2])) + beside};
+}
+
+bool motech_gpu_steady(const Plane *plane) {
+    Bounds b = bounds_of(plane);
+    return b.least > 0.0 && b.most <= b.least * STEADY;
+}
+
+/** The bounds of the squared cross product of two planes with their gains, in texels. */
+static Bounds cross_bounds(const Plane *u, const Plane *by, bool down, double side) {
+    double gain = down ? u->down : u->right;
+    double by_gain = down ? by->down : by->right;
+    double a = gain * by->at[0] - by_gain * u->at[0];
+    double b = gain * by->at[1] - by_gain * u->at[1];
+    double c = gain * by->at[2] - by_gain * u->at[2];
+    double low = fmin(a, fmin(b, c)) * side;
+    double high = fmax(a, fmax(b, c)) * side;
+    bool turns = low < 0.0 && high > 0.0;
+    double least = turns ? 0.0 : fmin(low * low, high * high);
+    return (Bounds){least, fmax(low * low, high * high)};
+}
+
+/** The largest size of a coordinate at the pixels of a triangle and their neighbors, in texels. */
+static double size_of(const Plane *u, double least_by, double side) {
+    Bounds b = bounds_of(u);
+    return fmax(fabs(b.least), fabs(b.most)) / least_by * side;
+}
+
+uint32_t motech_gpu_one_level(const Texture *r, const Plane *u, const Plane *v, const Plane *by) {
+    double width = r->levels[0].across.side;
+    double height = r->levels[0].down.side;
+    Bounds w = bounds_of(by);
+    Bounds u_right = cross_bounds(u, by, false, width);
+    Bounds v_right = cross_bounds(v, by, false, height);
+    Bounds u_down = cross_bounds(u, by, true, width);
+    Bounds v_down = cross_bounds(v, by, true, height);
+    double least = fmax(u_right.least + v_right.least, u_down.least + v_down.least);
+    double most = fmax(u_right.most + v_right.most, u_down.most + v_down.most);
+    double wide = w.most * w.most;
+    double narrow = w.least * w.least;
+    double error = ROUNDING * (size_of(u, w.least, width) + size_of(v, w.least, height));
+    least = least / (wide * wide) * (1.0 - SLACK) - error * error / SLACK;
+    most = most / (narrow * narrow) * (1.0 + SLACK) + error * error * (1.0 + 1.0 / SLACK);
+    uint32_t level = 0;
+    while (level + 1 < r->level_count && least >= (double)r->starts[level + 1]) {
+        level++;
+    }
+    bool last = level + 1 == r->level_count;
+    return last || most < (double)r->starts[level + 1] ? level : MIXED_LEVELS;
+}
+
 /* Coordinates. */
 
 /** The two coordinates of the lanes on a texture. */
@@ -202,10 +283,12 @@ static void place_texels(const Axis *axis, const float *restrict at, bool linear
     }
 }
 
-/** Reads the texels of the lanes that take them from one level. A nearest sample reads the top left
+/** Reads the texels of the lanes that take them from one level, or of all lanes when they are not
+ * mixed. A nearest sample reads the top left
  * one alone. */
-static void fetch(const Texture *r, uint32_t from, Coordinates at, size_t count,
-                  Sampling *restrict s) {
+static void fetch(const Texture *r, uint32_t from, bool mixed, Coordinates at, Lanes *lanes) {
+    const size_t count = lanes->count;
+    Sampling *s = &lanes->sampling;
     const Level *level = &r->levels[from];
     const uint32_t *pixels = level->pixels;
     const size_t width = (size_t)level->across.side;
@@ -213,7 +296,7 @@ static void fetch(const Texture *r, uint32_t from, Coordinates at, size_t count,
     place_texels(&level->across, at.u, linear, count, &s->across);
     place_texels(&level->down, at.v, linear, count, &s->down);
     for (size_t i = 0; i < count; i++) {
-        if (s->level[i] != from) {
+        if (mixed && s->level[i] != from) {
             continue;
         }
         const uint32_t *top = pixels + (size_t)s->down.first[i] * width;
@@ -290,21 +373,19 @@ static void linear_channel(const Sampling *restrict s, uint32_t shift, size_t co
     }
 }
 
-void motech_gpu_sample(const Texture *r, Lanes *lanes, bool flat, Colors *out) {
+void motech_gpu_sample(const Texture *r, Lanes *lanes, uint32_t level, Colors *out) {
     Sampling *s = &lanes->sampling;
     const size_t count = lanes->count;
+    const bool mixed = level == MIXED_LEVELS;
+    Range range = {level, level};
     Coordinates here = coordinates(r, lanes, lanes->value, s->here);
-    if (r->level_count > 1 && !flat) {
+    if (mixed) {
         Coordinates below = coordinates(r, lanes, lanes->below, s->below);
         measure_spread(r, here, below, count, s->spread);
-    } else {
-        for (size_t i = 0; i < count; i++) {
-            s->spread[i] = MIN_SPREAD;
-        }
+        range = pick_levels(r, lanes, s->level);
     }
-    Range range = pick_levels(r, lanes, s->level);
-    for (uint32_t level = range.least; level <= range.most; level++) {
-        fetch(r, level, here, count, s);
+    for (uint32_t next = range.least; next <= range.most; next++) {
+        fetch(r, next, mixed, here, lanes);
     }
     for (size_t k = 0; k < CHANNELS; k++) {
         uint32_t shift = (uint32_t)k * CHANNEL_BITS;
