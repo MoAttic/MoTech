@@ -7,10 +7,10 @@
 /*
  * One picture: a pass of 512 draws of two triangles and a show with an overlay. The draws have one
  * state or a new state each. The software device draws every pixel, for the Tiny target, which has
- * no GPU, and shares them over the threads of a load. A scaled load draws its pass once and shows
- * it again at each step on an output of full size, so it measures the show alone. The GL device
- * runs over a driver that does nothing. It joins draws of one state into one call, and a new state
- * each is its worst case. A new GL profile is a new pair of rows.
+ * no GPU, and shares them over the threads of a load. A scaled load fills its target with noise
+ * once and shows it at each step on an output of full size, so it measures the show alone. The GL
+ * device runs over a driver that does nothing. It joins draws of one state into one call, and a new
+ * state each is its worst case. A new GL profile is a new pair of rows.
  */
 
 enum : uint32_t {
@@ -197,6 +197,20 @@ static bool draw_pass(const Device *d) {
     return replay(d, &pass, 1);
 }
 
+/** Stretches the noise of the textures over the target. */
+static bool fill_target(const Device *d) {
+    constexpr int32_t SIDE = TEXTURE_SIDE;
+    const MoTechGpuCommand upload = {
+        .kind = MOTECH_GPU_UPLOAD_TARGET,
+        .as.upload = {.name = TARGET,
+                      .rect = {0, 0, d->width, d->height},
+                      .grid_width = SIDE,
+                      .grid_height = SIDE,
+                      .pixels = d->texels,
+                      .pixel_count = sizeof d->texels / sizeof d->texels[0]}};
+    return replay(d, &upload, 1);
+}
+
 static void *open_device(const BenchLoad *load) {
     const uint32_t profile = load->variant & ~((uint32_t)MIXED | (uint32_t)SCALED);
     Device *d = calloc(1, sizeof *d);
@@ -208,7 +222,7 @@ static void *open_device(const BenchLoad *load) {
     size_device(d, profile);
     fill_list(d, (load->variant & MIXED) != 0);
     if (!make_device(d, profile, load->threads) || !make_surfaces(d) ||
-        (d->scaled && !draw_pass(d))) {
+        (d->scaled && !fill_target(d))) {
         close_device(d);
         return nullptr;
     }
