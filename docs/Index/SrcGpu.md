@@ -10,4 +10,5 @@
 - [gpu_gl](../src/gpu/gpu_gl.md): gpu
 - [gpu_raster](../src/gpu/gpu_raster.md): gpu
 - [gpu_scale](../src/gpu/gpu_scale.md): gpu
+- [gpu_shade](../src/gpu/gpu_shade.md): gpu
 - [gpu_soft](../src/gpu/gpu_soft.md): gpu
