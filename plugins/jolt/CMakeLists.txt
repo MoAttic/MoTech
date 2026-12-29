@@ -83,6 +83,7 @@ if(MOTECH_JOLT_BUILD_TESTS)
                                                    -Wsign-conversion -Wshadow -ffp-contract=off)
   # This one looks behind the table of the plugin, at the engine types themselves.
   add_executable(test_turn_axis tests/test_turn_axis.cpp)
+  target_include_directories(test_turn_axis PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_link_libraries(test_turn_axis PRIVATE motech_jolt Jolt)
   target_compile_options(test_turn_axis PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
                                                 -Wsign-conversion -Wshadow -ffp-contract=off

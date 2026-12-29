@@ -1,6 +1,6 @@
 #include <cstdio>
 
-#include "../src/world.h"
+#include "world.h"
 
 /*
  * The engine makes a turn only around an axis of unit length, and says so in a debug build alone.
