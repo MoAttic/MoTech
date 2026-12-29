@@ -230,8 +230,8 @@ static void test_rate(const MoTechAnimationApi *api, uint64_t ticks) {
     float last = -1.0f;
     int bad = 0;
     for (uint64_t tick = 0; tick <= ticks; tick++) {
-        float at =
-            (float)((double)motech_tick_rate_time_ns(rate, tick) / (double)MOTECH_NS_PER_SECOND);
+        const uint64_t ns = motech_tick_rate_time_ns(rate, tick);
+        const float at = (float)((double)ns / (double)MOTECH_NS_PER_SECOND);
         bad += api->sample(api->self, clip, at, pose, CHAIN) == MOTECH_OK &&
                        motech_transforms_valid(pose, CHAIN) && pose[0].position.x >= last
                    ? 0
@@ -262,8 +262,8 @@ static void test_key_range(const MoTechAnimationApi *api, uint64_t ticks) {
     MoTechTransform pose[CHAIN];
     int bad = 0;
     for (uint64_t tick = 0; tick <= ticks; tick++) {
-        float at =
-            (float)((double)motech_tick_rate_time_ns(rate, tick) / (double)MOTECH_NS_PER_SECOND);
+        const uint64_t ns = motech_tick_rate_time_ns(rate, tick);
+        const float at = (float)((double)ns / (double)MOTECH_NS_PER_SECOND);
         bad += api->sample(api->self, clip, at, pose, CHAIN) == MOTECH_OK &&
                        motech_transforms_valid(pose, CHAIN)
                    ? 0

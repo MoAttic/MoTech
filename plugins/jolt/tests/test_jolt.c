@@ -476,7 +476,8 @@ static void test_rollback(uint32_t threads) {
             CHECK(g_api->step(jumpy) == MOTECH_OK);
         }
         CHECK(g_api->state_restore(jumpy, state, size) == MOTECH_OK);
-        for (int tick = start; tick < start + BACK; tick++) {
+        for (int again = 0; again < BACK; again++) {
+            const int tick = start + again;
             play_tick(jumpy, tick);
             if (hash_of(jumpy) != want[tick] && first_wrong < 0) {
                 first_wrong = tick;
@@ -1593,7 +1594,8 @@ static void draw_joint(uint64_t *seed, MoTechRagdollJoint joints[BONES], size_t 
         const MoTechVec3 anchors[2] = {draw_place(seed, 0.2f), draw_place(seed, 0.2f)};
         MoTechVec3 along = motech_quat_rotate(draw_turn(seed), motech_vec3(0, 1, 0));
         MoTechVec3 bend = draw_beside(seed, along);
-        uint32_t anatomy = balls[(size_t)draw(seed, 0, 3.99f)];
+        const float ball = draw(seed, 0, 3.99f);
+        uint32_t anatomy = balls[(size_t)ball];
         if (hinge) {
             const MoTechQuat frame = upper->child_frame.rotation;
             along = motech_quat_rotate(frame, motech_vec3(1, 0, 0));
@@ -1619,12 +1621,17 @@ static void test_torn_drive(uint64_t rate) {
         for (size_t i = 0; i < BONES; i++) {
             const float radius = draw(&seed, 0.05f, 0.3f);
             const float half = draw(&seed, 0.05f, 0.3f);
-            joints[i].body.shape = 1u + (uint32_t)draw(&seed, 0, 2.99f);
+            const float shape = draw(&seed, 0, 2.99f);
+            joints[i].body.shape = 1u + (uint32_t)shape;
             joints[i].body.size = motech_vec3(radius, half, radius);
             joints[i].body.mass = draw(&seed, 1, 30);
             joints[i].body.position = draw_place(&seed, spread);
             joints[i].body.rotation = draw_turn(&seed);
-            joints[i].parent = i == 0 ? -1 : (int32_t)draw(&seed, 0, (float)i - 0.01f);
+            joints[i].parent = -1;
+            if (i > 0) {
+                const float parent = draw(&seed, 0, (float)i - 0.01f);
+                joints[i].parent = (int32_t)parent;
+            }
             joints[i].friction_torque = 0;
             if (i > 0) {
                 draw_joint(&seed, joints, i);
@@ -1643,7 +1650,8 @@ static void test_torn_drive(uint64_t rate) {
         CHECK(g_api->ragdoll_drive(world, doll, &drive) == MOTECH_OK);
         MoTechBodyId bone = 0;
         MoTechBodyState thrown = {0};
-        const size_t who = (size_t)draw(&seed, 0, (float)BONES - 0.01f);
+        const float drawn = draw(&seed, 0, (float)BONES - 0.01f);
+        const size_t who = (size_t)drawn;
         CHECK(g_api->ragdoll_bone(world, doll, PERSON[who].name, &bone) == MOTECH_OK);
         CHECK(g_api->body_state(world, bone, &thrown) == MOTECH_OK);
         thrown.position.x = c % 4 < 2 ? 10.0f : 9.0e6f;

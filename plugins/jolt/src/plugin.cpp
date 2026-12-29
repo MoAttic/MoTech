@@ -109,8 +109,7 @@ void keep_moving_awake(MoTechPhysicsWorld &world) {
         if (!slot.used || slot.ragdoll != 0) {
             continue;
         }
-        const JPH::BodyID id = engine_id(i, slot.generation);
-        const JPH::Body &body = *world.system.GetBodyLockInterfaceNoLock().TryGetBody(id);
+        const JPH::Body &body = body_at(world, i);
         if (!body.IsDynamic() || !body.IsActive()) {
             continue;
         }
@@ -118,7 +117,7 @@ void keep_moving_awake(MoTechPhysicsWorld &world) {
         const float speed =
             body.GetLinearVelocity().Length() + reach * body.GetAngularVelocity().Length();
         if (speed > world.config.rest_speed) {
-            world.bodies_api().ResetSleepTimer(id);
+            world.bodies_api().ResetSleepTimer(body.GetID());
         }
     }
 }

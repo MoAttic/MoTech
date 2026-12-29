@@ -14,6 +14,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -320,12 +321,20 @@ JPH::Quat lean_of(const JointRecord &joint);
 JPH::Vec3 axis_in_world(JPH::QuatArg frame, JPH::Vec3Arg axis);
 /** After a step, turns every bone back that left the range of its joint. */
 void hold_joints(MoTechPhysicsWorld &world);
+/** The engine body of a used slot. The engine always holds one, so without it the program stops, as
+ * it does at a bad index. */
+inline const JPH::Body &body_at(const MoTechPhysicsWorld &world, uint32_t index) {
+    const JPH::Body *body = world.system.GetBodyLockInterfaceNoLock().TryGetBody(
+        engine_id(index, world.bodies[index].generation));
+    if (body == nullptr) {
+        std::abort();
+    }
+    return *body;
+}
 /** The engine body of a bone. */
 inline const JPH::Body &slot_body(const MoTechPhysicsWorld &world, const RagdollSlot &slot,
                                   size_t bone) {
-    const uint32_t index = index_of(slot.bodies[bone]);
-    return *world.system.GetBodyLockInterfaceNoLock().TryGetBody(
-        engine_id(index, world.bodies[index].generation));
+    return body_at(world, index_of(slot.bodies[bone]));
 }
 
 /* ---- query.cpp ---- */

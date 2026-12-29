@@ -298,10 +298,12 @@ int clip_create(void *self, const MoTechClipDesc *desc, MoTechClipId *out) {
 int clip_destroy(void *self, MoTechClipId id) {
     auto *plugin = static_cast<MoTechOzz *>(self);
     const Clip *clip = find(plugin->clips, id);
-    if (clip == nullptr) {
+    /* a skeleton outlives its clips, so a clip has one */
+    Skeleton *skeleton = clip != nullptr ? find(plugin->skeletons, clip->skeleton) : nullptr;
+    if (skeleton == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
     }
-    find(plugin->skeletons, clip->skeleton)->clips--;
+    skeleton->clips--;
     plugin->clips[id - 1].reset();
     return MOTECH_OK;
 }
