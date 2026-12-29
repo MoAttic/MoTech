@@ -1,4 +1,5 @@
 # ClangRelease: clang-23 on forky builds as for a player, with the bounds traps on, and runs every test.
+# Then it does the same for each plugin.
 # requires: base clang-release
   clang-release:
     name: Clang 23 C23 player build with bounds traps
@@ -25,3 +26,11 @@
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
       - name: Every unit test stays within 100 ms of CPU time
         run: sh ci/unit-duration-gate.sh build
+      - name: Build and test each plugin as for a player
+        run: |
+          for plugin in plugins/*/; do
+            name=$(basename "$plugin")
+            cmake -S "$plugin" -B "build-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR="$PWD" -DCMAKE_C_COMPILER=clang-23 -DCMAKE_CXX_COMPILER=clang++-23
+            cmake --build "build-$name"
+            ctest --test-dir "build-$name" --output-on-failure --no-tests=error
+          done

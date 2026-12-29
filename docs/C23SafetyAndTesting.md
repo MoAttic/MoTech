@@ -24,6 +24,8 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 - `motech/safety.h` holds the marks and is the one file with compiler attributes. The profile turns them on. Without it they are empty, so no mark changes an ABI.
 - `MOTECH_COUNTED_BY` and `MOTECH_SIZED_BY` name the field that counts what is behind a pointer. `MOTECH_NULLABLE` and `MOTECH_NONNULL` wrap a pointer type. `MOTECH_BORROWED` ties a result to an argument. The lock marks name the lock of a field.
 - A bad index stops the program, in player builds too. Clang traps arrays, marked pointers and memory of a known size. GCC traps arrays of a fixed size. A sanitizer build reports instead.
+- C++ containers such as `std::vector` check their index and stop the program too, by `_GLIBCXX_ASSERTIONS` or the fast hardening mode of libc++. The engines that the `jolt` and `ozz` plugins fetch build without the profile.
+- `motech_lint_trap_proof(<target>)` adds a test that compiles `tests/trap_proof.cpp` with the flags of a C++ target and shows that a bad index stops it. MoTech runs it on the profile and on both C++ plugins.
 - `test_safety_trap` reads past the end of real arrays and catches the trap. Sanitizer, Android and WebAssembly builds do not run it. `tests/safety_proof.c` plants one bug for each compile check, and a person compiles it by hand, see [Hand proofs](HandProofs.md).
 
 ## Float Determinism

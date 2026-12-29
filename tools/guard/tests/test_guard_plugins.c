@@ -10,7 +10,9 @@ static const char *const CFG = FX_CFG_BASE "include_root = include\n"
                                            "header = motech/net.h net\n"
                                            "source = src/net.c net\n";
 
-static const char *const BUILD = "project(P)\nadd_subdirectory(\"${MOTECH_SOURCE_DIR}\" motech)\n";
+#define PROFILE "motech_lint_profile(TARGET p TIER 0)\n"
+static const char *const BUILD =
+    "project(P)\nadd_subdirectory(\"${MOTECH_SOURCE_DIR}\" motech)\n" PROFILE;
 
 /* A repository with one good plugin. The arguments replace one file each, or stay null. */
 typedef struct Change {
@@ -89,12 +91,23 @@ static void test_builds_alone(void) {
     const char *const rule = "plugin.builds-alone";
     const char *const build = "plugins/udp/CMakeLists.txt";
     CHECK_EQ(count((Change){build, nullptr}, rule), 1);
-    CHECK_EQ(count((Change){build, "project(P)\n"}, rule), 1);
-    CHECK_EQ(count((Change){build, "add_subdirectory(${MOTECH_SOURCE_DIR}/../x)\n"}, rule), 1);
+    CHECK_EQ(count((Change){build, "project(P)\n" PROFILE}, rule), 1);
+    CHECK_EQ(count((Change){build, "add_subdirectory(${MOTECH_SOURCE_DIR}/../x)\n" PROFILE}, rule),
+             1);
     CHECK_EQ(count((Change){"plugins/new/CMakeLists.txt", BUILD}, rule), 1); /* no header */
-    CHECK_EQ(count((Change){build, "add_subdirectory(${MOTECH_SOURCE_DIR} m)\n"
-                                   "include_directories(${CMAKE_CURRENT_SOURCE_DIR}/..)\n"},
+    CHECK_EQ(count((Change){build, PROFILE "add_subdirectory(${MOTECH_SOURCE_DIR} m)\n"
+                                           "include_directories(${CMAKE_CURRENT_SOURCE_DIR}/..)\n"},
                    rule),
+             1);
+}
+
+static void test_lint_profile(void) {
+    const char *const rule = "plugin.lint-profile";
+    const char *const build = "plugins/udp/CMakeLists.txt";
+    CHECK_EQ(count((Change){build, "add_subdirectory(${MOTECH_SOURCE_DIR} m)\n"}, rule), 1);
+    CHECK_EQ(count((Change){build, "add_subdirectory(${MOTECH_SOURCE_DIR} m)\n# " PROFILE}, rule),
+             1);
+    CHECK_EQ(count((Change){build, "add_subdirectory(${MOTECH_SOURCE_DIR} m)\nmy_" PROFILE}, rule),
              1);
 }
 
@@ -109,10 +122,13 @@ static void test_comments_hide_nothing(void) {
                    "plugin.engine-names-plugin"),
              1);
     const char *const build = "plugins/udp/CMakeLists.txt";
-    CHECK_EQ(count((Change){build, "project(P) # MOTECH_SOURCE_DIR\n"}, "plugin.builds-alone"), 1);
-    CHECK_EQ(count((Change){build, "# not ../x\nadd_subdirectory(${MOTECH_SOURCE_DIR} motech)\n"},
-                   "plugin.builds-alone"),
-             0);
+    CHECK_EQ(
+        count((Change){build, PROFILE "project(P) # MOTECH_SOURCE_DIR\n"}, "plugin.builds-alone"),
+        1);
+    CHECK_EQ(
+        count((Change){build, "# not ../x\nadd_subdirectory(${MOTECH_SOURCE_DIR} m)\n" PROFILE},
+              "plugin.builds-alone"),
+        0);
 }
 
 int main(void) {
@@ -123,5 +139,6 @@ int main(void) {
     test_own_folder();
     test_engine_names_no_plugin();
     test_builds_alone();
+    test_lint_profile();
     return test_finish();
 }

@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@10bf3be1d8b0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@a04efa8a2b3e ClangSanitize@bd8cda6cffd9 ClangRelease@a584e9409239 ClangTidy@8878709bc036 GccBuild@1e41472328eb GccX86@b457ed5e2574 GccArm64@a6d8cd299092 WindowsBuild@70893de63667 Wasm@f32d0ee08b22 Plugins@f971b46778e7 ClangFormat@3de3dbac489d
-# ci-blocks: body sha256 82f870c7fc6d  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@a04efa8a2b3e ClangSanitize@bd8cda6cffd9 ClangRelease@81d8bc113fdc ClangTidy@8878709bc036 GccBuild@1e41472328eb GccX86@b457ed5e2574 GccArm64@a6d8cd299092 WindowsBuild@70893de63667 Wasm@f32d0ee08b22 Plugins@f971b46778e7 ClangFormat@3de3dbac489d
+# ci-blocks: body sha256 3a94bb250bad  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -120,6 +120,14 @@ jobs:
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
       - name: Every unit test stays within 100 ms of CPU time
         run: sh ci/unit-duration-gate.sh build
+      - name: Build and test each plugin as for a player
+        run: |
+          for plugin in plugins/*/; do
+            name=$(basename "$plugin")
+            cmake -S "$plugin" -B "build-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR="$PWD" -DCMAKE_C_COMPILER=clang-23 -DCMAKE_CXX_COMPILER=clang++-23
+            cmake --build "build-$name"
+            ctest --test-dir "build-$name" --output-on-failure --no-tests=error
+          done
   clang-tidy:
     name: clang-tidy bugprone analyzer cert portability
     runs-on: ubuntu-latest

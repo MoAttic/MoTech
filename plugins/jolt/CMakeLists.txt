@@ -60,35 +60,37 @@ add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/ragdoll.cpp src/j
                                src/engine_state.cpp)
 target_include_directories(motech_jolt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(motech_jolt PUBLIC motech_physics PRIVATE Jolt)
+motech_lint_profile(TARGET motech_jolt TIER 0)
+# The engine builds without exceptions and type information, so its base classes have none. No
+# multiply and add are fused, so every processor rounds alike.
 if(MSVC)
-  target_compile_options(motech_jolt PRIVATE /W4 /fp:precise /GR-)
+  set(MOTECH_JOLT_MATH /fp:precise)
+  set(MOTECH_JOLT_CXX /GR-)
 else()
-  # The engine builds without exceptions and type information, so its base classes have none.
-  target_compile_options(motech_jolt PRIVATE
-    -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
-    -Wnon-virtual-dtor -Woverloaded-virtual -Wcast-qual -Wformat=2 -Wundef
-    -ffp-contract=off -fno-exceptions -fno-rtti)
+  set(MOTECH_JOLT_MATH -ffp-contract=off)
+  set(MOTECH_JOLT_CXX -fno-exceptions -fno-rtti)
 endif()
+target_compile_options(motech_jolt PRIVATE ${MOTECH_JOLT_MATH} ${MOTECH_JOLT_CXX})
 
 if(MOTECH_JOLT_BUILD_TESTS)
   enable_testing()
   add_executable(test_jolt tests/test_jolt.c)
   target_link_libraries(test_jolt PRIVATE motech_jolt motech_conformance)
-  target_compile_options(test_jolt PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
-                                           -Wsign-conversion -Wshadow -ffp-contract=off)
+  motech_lint_profile(TARGET test_jolt TIER 0)
+  target_compile_options(test_jolt PRIVATE ${MOTECH_JOLT_MATH})
   add_test(NAME test_jolt COMMAND test_jolt)
   add_executable(test_joint_limits tests/test_joint_limits.c)
   target_link_libraries(test_joint_limits PRIVATE motech_jolt)
-  target_compile_options(test_joint_limits PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
-                                                   -Wsign-conversion -Wshadow -ffp-contract=off)
+  motech_lint_profile(TARGET test_joint_limits TIER 0)
+  target_compile_options(test_joint_limits PRIVATE ${MOTECH_JOLT_MATH})
   # This one looks behind the table of the plugin, at the engine types themselves.
   add_executable(test_turn_axis tests/test_turn_axis.cpp)
   target_include_directories(test_turn_axis PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_link_libraries(test_turn_axis PRIVATE motech_jolt Jolt)
-  target_compile_options(test_turn_axis PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
-                                                -Wsign-conversion -Wshadow -ffp-contract=off
-                                                -fno-exceptions -fno-rtti)
+  motech_lint_profile(TARGET test_turn_axis TIER 0)
+  target_compile_options(test_turn_axis PRIVATE ${MOTECH_JOLT_MATH} ${MOTECH_JOLT_CXX})
   add_test(NAME test_turn_axis COMMAND test_turn_axis)
+  motech_lint_trap_proof(motech_jolt)
   # An emulator and the sanitizers run many times slower, so only a native build holds the budget.
   if(NOT CMAKE_CROSSCOMPILING AND NOT MOTECH_JOLT_SANITIZE)
     target_compile_definitions(test_joint_limits PRIVATE MOTECH_JOLT_TIMED)

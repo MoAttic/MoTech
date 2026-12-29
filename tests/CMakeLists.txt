@@ -297,6 +297,10 @@ if(TARGET motech_prompt)
   target_link_libraries(test_headers PRIVATE motech_test_host motech_prompt motech_participant)
   add_test(NAME test_headers COMMAND test_headers)
   set_tests_properties(test_headers PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
+  # The profile itself, in C++.
+  if(CMAKE_CXX_COMPILER_ID STREQUAL CMAKE_C_COMPILER_ID)
+    motech_lint_trap_proof(motech_flags)
+  endif()
 endif()
 
 if(TARGET motech_conformance)

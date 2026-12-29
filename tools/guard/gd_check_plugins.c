@@ -17,11 +17,17 @@ static const char *const RULE_NAMED = "plugin.engine-names-plugin";
 /** Rule id of a plugin folder that cannot build alone. */
 static const char *const RULE_ALONE = "plugin.builds-alone";
 
+/** Rule id of a plugin whose build does not take the lint profile. */
+static const char *const RULE_PROFILE = "plugin.lint-profile";
+
 /** The build file every plugin folder holds. */
 static const char *const GD_BUILD_FILE = "CMakeLists.txt";
 
 /** The only input a plugin build takes. */
 static const char *const GD_BUILD_INPUT = "MOTECH_SOURCE_DIR";
+
+/** The command that puts the warnings and the bounds traps into a target. */
+static const char *const GD_BUILD_PROFILE = "motech_lint_profile";
 
 /** The plugin folder of the config with its name length, and the list of public headers. */
 typedef struct GdPlugins {
@@ -158,15 +164,17 @@ static bool gd_climbs(GdSpan code) {
     return false;
 }
 
-/** Checks that the build file of a plugin takes the engine as input and stays in its folder. */
+/** Checks that a plugin build takes the engine and the lint profile and stays in its folder. */
 static void gd_plugin_build(const GdFile *build, GdSite site, GdVec *out) {
     bool takes_input = false;
+    bool takes_profile = false;
     bool reaches_out = false;
     size_t pos = 0;
     GdSpan line;
     while (gd_next_line(build->text, build->len, &pos, &line)) {
         GdSpan code = gd_build_code(line);
         takes_input = takes_input || gd_find_word(code, GD_BUILD_INPUT) < code.len;
+        takes_profile = takes_profile || gd_find_word(code, GD_BUILD_PROFILE) < code.len;
         reaches_out = reaches_out || gd_climbs(code);
     }
     if (!takes_input) {
@@ -174,6 +182,12 @@ static void gd_plugin_build(const GdFile *build, GdSite site, GdVec *out) {
     }
     if (reaches_out) {
         gd_report(out, site, "the build file must not reach outside its folder");
+    }
+    if (!takes_profile) {
+        site.rule = RULE_PROFILE;
+        gd_report(out, site,
+                  "the build file must call %s, or a bad index in the plugin stops no player build",
+                  GD_BUILD_PROFILE);
     }
 }
 

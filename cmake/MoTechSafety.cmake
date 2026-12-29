@@ -5,6 +5,12 @@
 # puts the warnings, the lifetime, thread safety and nullable checks and the bounds traps into every
 # compile of the target. An INTERFACE target passes them on. A bad array index stops the program, in
 # player builds too. A build with MOTECH_SANITIZE_FLAGS reports the index instead of trapping.
+# In C++ the containers of the standard library check their index too.
+#
+#   motech_lint_trap_proof(<target>)
+#
+# adds the test <target>_trap_proof, which shows that a bad index stops the C++ code of the target.
+# The test compiles with the flags of the target, so it fails when the target lacks the profile.
 #
 #   motech_lint_profile(TIER 2 CONFIG <guard config file> DIRS <folder>...)
 #
@@ -34,12 +40,14 @@ define_property(GLOBAL PROPERTY MOTECH_LINT_OPTIONS)
 define_property(GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS)
 define_property(GLOBAL PROPERTY MOTECH_LINT_CXX_OPTIONS)
 define_property(GLOBAL PROPERTY MOTECH_LINT_DEFINITIONS)
+define_property(GLOBAL PROPERTY MOTECH_LINT_CXX_DEFINITIONS)
 define_property(GLOBAL PROPERTY MOTECH_LINT_SCRIPT)
 
 # Fills the global properties that motech_lint_profile reads, from the compiler of this build.
 function(motech_lint_load)
   set(definitions)
   set(cxx_options)
+  set(cxx_definitions)
   if(MSVC)
     set(options /W4 /WX /utf-8)
     set(c_options)
@@ -54,6 +62,11 @@ function(motech_lint_load)
     # of the standard library, where no game can correct it, so only C has it.
     set(c_options -Wstrict-prototypes -Wmissing-prototypes -Wold-style-definition
                   -Wbad-function-cast -Wstrict-overflow=5)
+    set(cxx_options -Wnon-virtual-dtor -Woverloaded-virtual)
+    # The array traps do not see the index of a container. Each standard library reads its own one of
+    # these, and neither changes the layout of a type, so a library without them still links.
+    set(cxx_definitions _GLIBCXX_ASSERTIONS
+                        _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST)
   endif()
   if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     list(APPEND options -Wformat-truncation=2 -Wlogical-op)
@@ -100,6 +113,7 @@ function(motech_lint_load)
   set_property(GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS "${c_options}")
   set_property(GLOBAL PROPERTY MOTECH_LINT_CXX_OPTIONS "${cxx_options}")
   set_property(GLOBAL PROPERTY MOTECH_LINT_DEFINITIONS "${definitions}")
+  set_property(GLOBAL PROPERTY MOTECH_LINT_CXX_DEFINITIONS "${cxx_definitions}")
   set_property(GLOBAL PROPERTY MOTECH_LINT_SCRIPT "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/motech_tidy.sh")
 endfunction()
 motech_lint_load()
@@ -119,6 +133,7 @@ function(motech_lint_compile target)
   get_property(c_options GLOBAL PROPERTY MOTECH_LINT_C_OPTIONS)
   get_property(cxx_options GLOBAL PROPERTY MOTECH_LINT_CXX_OPTIONS)
   get_property(definitions GLOBAL PROPERTY MOTECH_LINT_DEFINITIONS)
+  get_property(cxx_definitions GLOBAL PROPERTY MOTECH_LINT_CXX_DEFINITIONS)
   target_compile_options(${target} ${scope} ${options})
   foreach(option IN LISTS c_options)
     target_compile_options(${target} ${scope} "$<$<COMPILE_LANGUAGE:C>:${option}>")
@@ -127,6 +142,37 @@ function(motech_lint_compile target)
     target_compile_options(${target} ${scope} "$<$<COMPILE_LANGUAGE:CXX>:${option}>")
   endforeach()
   target_compile_definitions(${target} ${scope} ${definitions})
+  foreach(definition IN LISTS cxx_definitions)
+    target_compile_definitions(${target} ${scope} "$<$<COMPILE_LANGUAGE:CXX>:${definition}>")
+  endforeach()
+endfunction()
+
+# The proof starts and watches processes, and a trap is no signal on Android or WebAssembly. A
+# sanitizer build reports the index of a plain array instead of trapping, so there the containers
+# alone are proven.
+function(motech_lint_trap_proof target)
+  if(NOT TARGET ${target})
+    message(FATAL_ERROR "motech_lint_trap_proof: ${target} is no target")
+  endif()
+  if(NOT UNIX OR ANDROID OR EMSCRIPTEN)
+    return()
+  endif()
+  set(kinds std_array vector)
+  if(NOT MOTECH_SANITIZE_FLAGS)
+    list(APPEND kinds array)
+  endif()
+  set(proof ${target}_trap_proof)
+  add_executable(${proof} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/trap_proof.cpp")
+  set_target_properties(${proof} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  get_target_property(kind ${target} TYPE)
+  if(kind STREQUAL "INTERFACE_LIBRARY")
+    target_link_libraries(${proof} PRIVATE ${target})
+  else()
+    target_compile_options(${proof} PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_OPTIONS>")
+    target_compile_definitions(${proof} PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>")
+  endif()
+  add_test(NAME ${proof} COMMAND ${proof} ${kinds})
+  set_tests_properties(${proof} PROPERTIES TIMEOUT 10 LABELS unit)
 endfunction()
 
 # Adds the clang-tidy targets of tier 2.

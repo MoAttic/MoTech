@@ -49,6 +49,7 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 - `plugin.own-folder`: a quoted include names a file of the same plugin and never climbs out. Others use angle brackets.
 - `plugin.engine-names-plugin`: no file in `include` or `src` includes a plugin header, and the engine build never names the folder.
 - `plugin.builds-alone`: each folder has a build file that takes `MOTECH_SOURCE_DIR` and never reaches `../`, and a public header `include/motech_<name>.h`.
+- `plugin.lint-profile`: the build file of each plugin calls `motech_lint_profile`, so the plugin has the bounds traps in a player build.
 
 ## Bans and Bounds
 
