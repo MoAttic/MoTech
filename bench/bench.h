@@ -94,6 +94,15 @@ static inline uint64_t bench_mix(uint64_t digest, const void *data, size_t size)
     return digest;
 }
 
+/** Adds whole pixels to a digest, which is much faster than their bytes. */
+static inline uint64_t bench_mix_pixels(uint64_t digest, const uint32_t *pixels, size_t count) {
+    constexpr uint64_t PRIME = 1099511628211ull;
+    for (size_t i = 0; i < count; i++) {
+        digest = (digest ^ pixels[i]) * PRIME;
+    }
+    return digest;
+}
+
 /** The next number of a fixed row that is the same on every machine. */
 static inline uint32_t bench_next(uint32_t *seed) {
     *seed = *seed * 1664525u + 1013904223u;

@@ -265,7 +265,7 @@ static bool finish_device(void *state, BenchFacts *facts) {
     if (d->shown) {
         const uint64_t pixels = shown_pixels(d);
         *facts = (BenchFacts){
-            .digest = bench_mix(d->digest, d->shown, pixels * sizeof d->shown[0]),
+            .digest = bench_mix_pixels(d->digest, d->shown, pixels),
             .counters = {{"draws_recorded", d->scaled ? 0 : DRAWS}, {"pixels", pixels}}};
         return true;
     }
