@@ -21,12 +21,9 @@
           wiki="${RUNNER_TEMP}/wiki"
           docs="${GITHUB_WORKSPACE}/docs"
           rm -rf "$wiki"
-          if ! git clone --depth 1 "$wiki_url" "$wiki" 2> "${RUNNER_TEMP}/clone.log"; then
-            cat "${RUNNER_TEMP}/clone.log" >&2
-            # Only a missing wiki repository is a wiki without a page. Any other failure fails the job.
-            grep -q 'not found' "${RUNNER_TEMP}/clone.log" || exit 1
-            echo "::notice::The GitHub Wiki has no first page yet. Create one page in the Wiki tab of ${GITHUB_REPOSITORY}, then run this workflow again."
-            exit 0
+          if ! git clone --depth 1 "$wiki_url" "$wiki"; then
+            echo "::error::Cannot clone the GitHub Wiki. A wiki with no first page does not exist: create one page in the Wiki tab of ${GITHUB_REPOSITORY}, then run this workflow again."
+            exit 1
           fi
           find "$wiki" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
 

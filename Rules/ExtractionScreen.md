@@ -1,6 +1,6 @@
 # Opening Extraction Screen
 
-The design page is `MoTech/OpeningExtractionScreen`. The contract is `include/motech/extract_screen.h`.
+The contract is `include/motech/extract_screen.h`.
 
 - The screen is pure black with one slim loading bar. It has no boxes, panels or input badges.
 - The bottom right corner shows the chamfer `motech` wordmark of the README. The stylized `m` is grey and the other letters are translucent white. No `powered by` text.

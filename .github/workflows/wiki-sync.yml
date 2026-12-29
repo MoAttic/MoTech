@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@10bf3be1d8b0
-# ci-blocks: blocks WikiHead@8629ecdde286 WikiSync@ac738e2f340d
-# ci-blocks: body sha256 514e73fdcd02  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks WikiHead@8629ecdde286 WikiSync@bb6be521f0f1
+# ci-blocks: body sha256 7441cd2844a3  edit ci/Assembly or the block, never this file
 name: Wiki Sync
 
 # Mirrors the tracked docs/ folder to the GitHub Wiki. Nested code docs keep
@@ -44,12 +44,9 @@ jobs:
           wiki="${RUNNER_TEMP}/wiki"
           docs="${GITHUB_WORKSPACE}/docs"
           rm -rf "$wiki"
-          if ! git clone --depth 1 "$wiki_url" "$wiki" 2> "${RUNNER_TEMP}/clone.log"; then
-            cat "${RUNNER_TEMP}/clone.log" >&2
-            # Only a missing wiki repository is a wiki without a page. Any other failure fails the job.
-            grep -q 'not found' "${RUNNER_TEMP}/clone.log" || exit 1
-            echo "::notice::The GitHub Wiki has no first page yet. Create one page in the Wiki tab of ${GITHUB_REPOSITORY}, then run this workflow again."
-            exit 0
+          if ! git clone --depth 1 "$wiki_url" "$wiki"; then
+            echo "::error::Cannot clone the GitHub Wiki. A wiki with no first page does not exist: create one page in the Wiki tab of ${GITHUB_REPOSITORY}, then run this workflow again."
+            exit 1
           fi
           find "$wiki" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
 
