@@ -20,12 +20,14 @@
  * state and only the functions of this header change it.
  */
 typedef struct MoTechPictureClock {
-    uint64_t last_ns;  /* the wake up before this one */
-    uint64_t loose_ns; /* steps are as measured until this time */
-    double ahead_ns;   /* the measured time less the time given out */
-    double nominal_ns; /* the period the caller named last */
-    double period_ns;  /* the period as the wake ups show it */
-    uint32_t strikes;  /* rises while the wake ups do not fit the period */
+    uint64_t last_ns;        /* the wake up before this one */
+    uint64_t loose_ns;       /* steps are as measured until this time, 0 while locked */
+    double ahead_ns;         /* the measured time less the time given out */
+    double nominal_ns;       /* the period the caller named last */
+    double locked_ns;        /* the named period, or the measured one of a faster display */
+    double period_ns;        /* the period as the wake ups show it */
+    uint32_t strikes;        /* rises while the wake ups do not fit the period */
+    uint32_t loose_pictures; /* the pictures since the clock let go of the period */
     bool started;
 } MoTechPictureClock;
 
@@ -36,7 +38,8 @@ typedef struct MoTechPictureClock {
  * measured.
  * @invariant The first picture passes 0 seconds and no step is negative. The time given out stays
  * within a few periods of the clock. Wake ups that keep missing the period are followed as measured
- * for a second. The clock must not be null.
+ * for a second. A display that proves faster than its name in that second is then locked at its
+ * measured period, until the wake ups miss that one too. The clock must not be null.
  */
 [[nodiscard]] double motech_picture_clock_step(MOTECH_NONNULL(MoTechPictureClock *) clock,
                                                uint64_t now_ns, double period_ns);

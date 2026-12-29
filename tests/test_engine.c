@@ -543,6 +543,33 @@ static void test_picture_stall(void) {
     motech_engine_destroy(p.engine);
 }
 
+/* A minute of wake ups up to 0.84 ms off at the tick rate has no picture with no tick or two. */
+static void test_one_tick_a_picture(void) {
+    const double tick = 1.0 / 60.0;
+    Paced p;
+    paced_boot(&p);
+    CHECK_EQ(motech_engine_set_picture_period(p.engine, tick * 1e9), MOTECH_OK);
+    p.fake.now = 1000.0 + tick;
+    CHECK(motech_engine_frame(p.engine) >= 0); /* it leaves the edge of the tick */
+    int odd = 0;
+    for (int f = 2; f <= 3600; f++) {
+        const double shown = f * tick;
+        p.fake.now = 1000.0 + shown + 0.42 * (woken(shown, f) - 1000.0 - shown);
+        odd += motech_engine_frame(p.engine) != 1;
+    }
+    CHECK_EQ(odd, 0);
+    motech_engine_destroy(p.engine);
+}
+
+/* A display at 120 Hz that names 60 still moves the world alike with every picture. */
+static void test_faster_display(void) {
+    Paced p;
+    paced_boot(&p);
+    CHECK_EQ(motech_engine_set_picture_period(p.engine, 1e9 / 60.0), MOTECH_OK);
+    CHECK(worst_step(&p, 120.0, 120 * 8) < 0.02);
+    motech_engine_destroy(p.engine);
+}
+
 static void test_picture_period_refusals(void) {
     Paced p;
     paced_boot(&p);
@@ -558,6 +585,8 @@ int main(void) {
     test_begin();
     test_even_pictures();
     test_picture_stall();
+    test_one_tick_a_picture();
+    test_faster_display();
     test_picture_period_refusals();
     test_frame_ring();
     test_live_reconfigure();

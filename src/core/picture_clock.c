@@ -23,10 +23,30 @@ constexpr double NS_PER_SECOND = (double)MOTECH_NS_PER_SECOND;
 
 /** Starts to count in the period with nothing held. */
 static void lock_period(MoTechPictureClock *clock, double period_ns) {
-    clock->nominal_ns = period_ns;
+    clock->locked_ns = period_ns;
     clock->period_ns = period_ns;
     clock->ahead_ns = 0.0;
     clock->strikes = 0;
+    clock->loose_ns = 0;
+}
+
+/** Takes the period that the caller names. */
+static void name_period(MoTechPictureClock *clock, double period_ns) {
+    clock->nominal_ns = period_ns;
+    lock_period(clock, period_ns);
+}
+
+/** Counts a picture of the loose second. Its end locks to the named period, or to the mean of the
+ * second on a display that is faster than its name. A slower mean only shows missed pictures. */
+static void learn_period(MoTechPictureClock *clock, uint64_t now_ns) {
+    clock->loose_pictures++;
+    if (now_ns < clock->loose_ns) {
+        return;
+    }
+    const uint64_t start_ns = clock->loose_ns - MOTECH_NS_PER_SECOND;
+    const double mean = (double)(now_ns - start_ns) / clock->loose_pictures;
+    const bool faster = mean < clock->nominal_ns * (1.0 - PERIOD_RANGE);
+    lock_period(clock, faster ? mean : clock->nominal_ns);
 }
 
 /** Counts how badly the wake ups fit the period, and lets go of it when they keep missing. */
@@ -39,8 +59,8 @@ static bool misfits(MoTechPictureClock *clock, double error, uint64_t now_ns) {
     if (clock->strikes < STRIKES_MAX) {
         return false;
     }
-    lock_period(clock, clock->nominal_ns);
     clock->loose_ns = now_ns + MOTECH_NS_PER_SECOND;
+    clock->loose_pictures = 0;
     return true;
 }
 
@@ -55,8 +75,8 @@ static double locked_step(MoTechPictureClock *clock, double measured, uint64_t n
     }
     const double bounded = fmax(-clock->period_ns, fmin(clock->period_ns, error));
     const double step = pictures * clock->period_ns + bounded * PHASE_SHARE;
-    const double low = clock->nominal_ns * (1.0 - PERIOD_RANGE);
-    const double high = clock->nominal_ns * (1.0 + PERIOD_RANGE);
+    const double low = clock->locked_ns * (1.0 - PERIOD_RANGE);
+    const double high = clock->locked_ns * (1.0 + PERIOD_RANGE);
     clock->ahead_ns -= step;
     clock->period_ns = fmax(low, fmin(high, clock->period_ns + bounded * PERIOD_SHARE));
     return step;
@@ -68,13 +88,17 @@ double motech_picture_clock_step(MoTechPictureClock *clock, uint64_t now_ns, dou
     clock->last_ns = now_ns;
     if (!clock->started) {
         clock->started = true;
-        lock_period(clock, period_ns);
+        name_period(clock, period_ns);
         return 0.0;
     }
     if (clock->nominal_ns != period_ns) {
-        lock_period(clock, period_ns);
+        name_period(clock, period_ns);
     }
-    if (!(period_ns > 0.0) || now_ns < clock->loose_ns) {
+    if (!(period_ns > 0.0)) {
+        return measured / NS_PER_SECOND;
+    }
+    if (clock->loose_ns > 0) {
+        learn_period(clock, now_ns);
         return measured / NS_PER_SECOND;
     }
     return locked_step(clock, measured, now_ns) / NS_PER_SECOND;
