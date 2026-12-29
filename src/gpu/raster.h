@@ -4,20 +4,25 @@
 #include "internal.h"
 
 /*
- * What the two halves of the software rasterizer share: gpu_raster.c finds the pixels of a triangle
- * and gpu_shade.c gives them their colors. Pixels go from one to the other in lanes, neighbors of a
- * row in a fixed count. Every loop over them has a constant length, so a compiler turns it into
- * vector code. A mask has one bit for each lane that is a pixel of the triangle. The others are
- * computed too and their values are not used.
+ * What the parts of the software rasterizer share: gpu_raster.c finds the pixels of a triangle,
+ * gpu_texture.c samples its textures and gpu_shade.c gives the pixels their colors. Pixels go from
+ * one to the other in blocks of lanes, neighbors of a row. Every hot loop runs over the lanes of a
+ * block, reads and writes plain arrays through restrict pointers and has no early way out. The
+ * count of lanes is a multiple of STEP that only the run knows. Both together let a compiler turn
+ * the loop into vector code, while it would take a short loop of a fixed length apart into single
+ * steps. The lanes beside the triangle are computed too and their values are not used.
  */
 
-constexpr size_t LANES = 8;
-constexpr uint32_t ALL_LANES = (1u << LANES) - 1u;
-constexpr size_t PLACES = LANES + 1; /* with the right neighbor of the last lane */
-constexpr size_t MOST_LEVELS = 31;   /* from the largest int32_t side down to 1 */
-constexpr size_t COLORS = 3;         /* red, green and blue */
-constexpr size_t CHANNELS = 4;       /* and alpha, the last one */
+constexpr size_t STEP = 8;
+constexpr size_t MOST_LANES = 16;
+constexpr size_t PLACES = MOST_LANES + 1; /* with the right neighbor of the last lane */
+constexpr size_t MOST_LEVELS = 31;        /* from the largest int32_t side down to 1 */
+constexpr size_t COLORS = 3;              /* red, green and blue */
+constexpr size_t CHANNELS = 4;            /* and alpha, the last one */
 constexpr size_t OPACITY = 3;
+constexpr uint32_t ALL_BITS = 0xffffffffu;
+constexpr uint32_t CHANNEL_MAX = 0xffu;
+constexpr uint32_t CHANNEL_BITS = 8;
 
 /** The attributes of a vertex beyond its position, in the order they are interpolated. */
 enum Attribute : size_t {
@@ -34,26 +39,35 @@ enum Attribute : size_t {
     ATTRIBUTES
 };
 
-/** The limits of one axis of a region wrap. */
-typedef struct Region {
+/** One axis of a texture level and what maps the index of a texel into it: the bits that an index
+ * keeps, those it gains and the limits after that. */
+typedef struct Axis {
+    uint32_t keeps, gains;
     int32_t low, high;
-} Region;
+    int32_t side;
+    bool divides; /* repeats a side that is no power of two, which only a division does */
+} Axis;
 
-/** One level of a texture: its first pixel, its size and the region wraps at its scale. */
+/** One level of a texture. */
 typedef struct Level {
     const uint32_t *pixels;
-    int32_t width, height;
-    Region across, down;
+    Axis across, down;
 } Level;
 
 /** One texture that a draw reads and where its coordinates lie in the attributes. */
 typedef struct Texture {
     const MoTechGpuSampler *sampler; /* nullptr for no texture */
     size_t u, v;
-    bool divided;         /* by q, as s and t are */
-    uint32_t level_count; /* 1 when the sampler reads level 0 alone */
+    bool divided;              /* by q, as s and t are */
+    uint32_t level_count;      /* 1 when the sampler reads level 0 alone */
+    float starts[MOST_LEVELS]; /* the least spread that reads a level */
     Level levels[MOST_LEVELS];
 } Texture;
+
+/** Which results of a comparison pass, as all bits or none. */
+typedef struct Order {
+    uint32_t less, equal, more, unordered;
+} Order;
 
 /** What all triangles of a draw share. */
 typedef struct Draw {
@@ -63,27 +77,64 @@ typedef struct Draw {
     uint32_t write;      /* the bits of a pixel the mask lets through */
     uint32_t used;       /* one bit for each attribute that the shading reads */
     uint32_t stepped;    /* those that pick a level, read beside the pixel too */
+    Order depth_order;
+    Order alpha_order;
     Texture albedo;
     Texture lightmap;
 } Draw;
 
-/** Neighbors in a row with the weights of the corners and their attributes. */
+/** Neighbors in a row with the weights of the corners and what undoes the division by w. */
 typedef struct Places {
-    double weight[MOTECH_GPU_TRIANGLE_VERTICES][PLACES];
-    float value[ATTRIBUTES][PLACES];
+    double weight[MOTECH_GPU_TRIANGLE_VERTICES][MOST_LANES];
+    double scale[MOST_LANES];
 } Places;
-
-/** The room that the pixels of a draw are computed in. */
-typedef struct Lanes {
-    Places here;
-    Places below; /* one row down, with the stepped attributes alone */
-    float depth[LANES];
-} Lanes;
 
 /** The colors of the lanes, one channel after the other. */
 typedef struct Colors {
-    float channel[CHANNELS][LANES];
+    float channel[CHANNELS][MOST_LANES];
 } Colors;
+
+/** The two texels of each lane along an axis and the share of the second one. */
+typedef struct Pairs {
+    int32_t first[MOST_LANES], second[MOST_LANES];
+    float share[MOST_LANES];
+} Pairs;
+
+/** The room that a texture is sampled in. */
+typedef struct Sampling {
+    float here[2][PLACES], below[2][PLACES]; /* coordinates divided by q */
+    float spread[MOST_LANES];                /* squared texels of level 0 to the next pixel */
+    uint32_t level[MOST_LANES];
+    Pairs across, down;
+    uint32_t top_left[MOST_LANES], top_right[MOST_LANES];
+    uint32_t low_left[MOST_LANES], low_right[MOST_LANES];
+    float right[MOST_LANES], lower[MOST_LANES]; /* the shares of those texels */
+} Sampling;
+
+/** The room that the pixels of a draw are computed in. It is one for the whole draw, since a
+ * compiler clears every variable of a function that it cannot prove to be written first. */
+typedef struct Lanes {
+    size_t count;             /* the lanes of this block, a multiple of STEP */
+    uint32_t hit[MOST_LANES]; /* all bits for a lane that is still drawn, or none */
+    float depth[MOST_LANES];
+    bool plain_q;                    /* q is 1 at every pixel, so no coordinate is divided */
+    Places place[2];                 /* of the even and of the odd rows */
+    float value[ATTRIBUTES][PLACES]; /* the right neighbor holds the stepped attributes alone */
+    float below[ATTRIBUTES][PLACES]; /* one row down, the stepped attributes alone */
+    Sampling sampling;
+    Colors colors;
+    Colors light; /* of the lightmap */
+    Colors mixed; /* over the pixels of the target */
+    float amount[2][MOST_LANES];
+    uint32_t end_color[MOST_LANES]; /* stands in for the target at the end of a row */
+    float end_depth[MOST_LANES];
+} Lanes;
+
+/** The pixels and the depths below the lanes of a block. */
+typedef struct Spot {
+    uint32_t *color;
+    float *depth; /* nullptr for none */
+} Spot;
 
 /** Limits a value to 0 to 1. */
 static inline float motech_gpu_unit(float v) {
@@ -91,37 +142,49 @@ static inline float motech_gpu_unit(float v) {
     return above < 1.0f ? above : 1.0f;
 }
 
-/** Compares a value with a reference or a stored depth. */
-static inline bool motech_gpu_passes(uint32_t compare, float value, float reference) {
-    switch (compare) {
-    case MOTECH_GPU_COMPARE_ALWAYS:
-        return true;
-    case MOTECH_GPU_COMPARE_LESS:
-        return value < reference;
-    case MOTECH_GPU_COMPARE_LESS_EQUAL:
-        return value <= reference;
-    case MOTECH_GPU_COMPARE_EQUAL:
-        return value == reference;
-    case MOTECH_GPU_COMPARE_GREATER_EQUAL:
-        return value >= reference;
-    case MOTECH_GPU_COMPARE_GREATER:
-        return value > reference;
-    case MOTECH_GPU_COMPARE_NOT_EQUAL:
-        return value != reference;
-    default:
-        return false;
+/** One channel of a pixel from 0 to 1. A byte times the first factor is exact, since that one has 9
+ * bits, so the sum of both products is rounded once and equals the byte divided by 255. */
+static inline float motech_gpu_channel(uint32_t pixel, uint32_t shift) {
+    constexpr float SHARE = 0x1.01p-8f;
+    constexpr float REST = 0x1.010102p-24f; /* 1 / 255 - SHARE */
+    float byte = (float)(int32_t)((pixel >> shift) & CHANNEL_MAX);
+    return byte * SHARE + byte * REST;
+}
+
+/** Mixes one channel from a at 0 to b at 1. */
+static inline float motech_gpu_blend(float a, float b, float amount) {
+    return a + (b - a) * amount;
+}
+
+/** Drops the lanes whose value does not pass against its reference. True when one is left. */
+static inline bool motech_gpu_compare(const Order *order, const float *restrict value,
+                                      const float *restrict reference, size_t count,
+                                      uint32_t *restrict hit) {
+    const Order o = *order;
+    uint32_t left = 0;
+    for (size_t i = 0; i < count; i++) {
+        uint32_t less = value[i] < reference[i] ? ALL_BITS : 0;
+        uint32_t equal = value[i] == reference[i] ? ALL_BITS : 0;
+        uint32_t more = value[i] > reference[i] ? ALL_BITS : 0;
+        uint32_t ordered = (less & o.less) | (equal & o.equal) | (more & o.more);
+        hit[i] &= ordered | (~(less | equal | more) & o.unordered);
+        left |= hit[i];
     }
+    return left != 0;
 }
 
 /** Finds the textures of a draw and lists the attributes that its shading reads. */
 void motech_gpu_shade_begin(Draw *draw);
-/** Runs texture, lightmap, fog, alpha test, forced alpha and the source scale for the lanes of a
- *  mask. Returns the lanes that are left. `flat` tells that all places hold the same values. */
-uint32_t motech_gpu_shade(const Draw *draw, const Lanes *lanes, bool flat, uint32_t mask,
-                          Colors *out);
-/** Stores the depth of the lanes of a mask, blends their colors over the pixels from `at` on and
- *  stores the channels that the draw writes. */
-void motech_gpu_store(const Draw *draw, const float depth[LANES], const Colors *colors, size_t at,
-                      uint32_t mask);
+/** Lists the levels of a texture that a sampler reads. */
+Texture motech_gpu_texture(const MoTechGpuSurface *surface, const MoTechGpuSampler *sampler);
+/** Samples a texture for the lanes that are still drawn. `flat` tells that all places hold the same
+ * values. */
+void motech_gpu_sample(const Texture *texture, Lanes *lanes, bool flat, Colors *out);
+/** Runs texture, lightmap, fog, alpha test and forced alpha. True when a lane is left. `flat` tells
+ * that all places hold the same values. */
+bool motech_gpu_shade(const Draw *draw, Lanes *lanes, bool flat);
+/** Stores the depth of the lanes that are still drawn, blends their colors over the pixels and
+ * stores the channels that the draw writes. The other lanes keep their pixels. */
+void motech_gpu_store(const Draw *draw, Lanes *lanes, Spot spot);
 
 #endif

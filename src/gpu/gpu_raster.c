@@ -1,4 +1,6 @@
+#include <float.h>
 #include <math.h>
+#include <string.h>
 
 #include "raster.h"
 
@@ -12,14 +14,13 @@
  * from the origin keep their place. Colors and texture math are floats, as in the shaders.
  *
  * A row of a triangle is one span, since each edge changes its sign once along the row. The pixels
- * of a span are placed and interpolated in lanes of a fixed count, which a compiler turns into
- * vector code. The depth test runs before the shading, because a pixel that fails it leaves no
- * trace whatever its color is. Every pixel is computed from its own center alone, so a draw may be
- * split into rows that different threads draw.
+ * of a span are placed and interpolated in blocks of lanes. A triangle that is no wider than a step
+ * needs no span: the weights of its corners tell which lanes it covers, and the row below that
+ * picks the level of a texture is the next row to draw. The depth test runs before the shading,
+ * because a pixel that fails it leaves no trace whatever its color is. Every pixel is computed from
+ * its own center alone, so a draw may be split into rows that different threads draw.
  */
 
-constexpr uint32_t CHANNEL_MAX = 0xffu;
-constexpr uint32_t CHANNEL_BITS = 8;
 constexpr size_t CORNERS = MOTECH_GPU_TRIANGLE_VERTICES;
 constexpr double ROW_MARGIN = 1.0 / 1024.0; /* pixels, far above the rounding of a placed vertex */
 
@@ -29,10 +30,13 @@ typedef struct Corner {
     double attr[ATTRIBUTES];
 } Corner;
 
-/** An edge walked from its lower end, so two triangles that share it read opposite values. */
+/** An edge walked from its lower end, so two triangles that share it read opposite values. Its
+ * direction is turned so the inner side is positive. */
 typedef struct Edge {
-    double x, y, dx, dy, sign;
-    bool owns; /* a top or a left edge covers the centers on it */
+    double x, y, dx, dy;
+    double slant; /* columns a row, or 0 for a flat edge */
+    double
+        past; /* a center inside lies above it: 0, or just less for an edge that owns its centers */
 } Edge;
 
 /** One triangle with what its pixels share. */
@@ -41,10 +45,17 @@ typedef struct Triangle {
     Corner corner[CORNERS];
     Edge edge[CORNERS]; /* edge i lies opposite corner i */
     double inv_area;
-    uint32_t varied; /* the used attributes that differ between the corners */
-    bool constant;   /* the corners carry one value, shaded once into `fragment` */
-    Colors fragment;
+    uint32_t varied;  /* the used attributes that differ between the corners */
+    uint32_t stepped; /* those of them that pick a level */
+    bool constant;    /* the corners carry one value, shaded once into the colors of the lanes */
 } Triangle;
+
+/** Lanes of a row from a column on. */
+typedef struct Block {
+    int32_t column, row;
+    int32_t covered; /* the lanes up to the end of the span or of the box */
+    bool ready;      /* the row above left the scale and the stepped attributes of this one */
+} Block;
 
 /* Triangle setup. */
 
@@ -92,17 +103,20 @@ static Edge edge_between(const Corner *a, const Corner *b) {
     double dx = b->x - a->x;
     double dy = b->y - a->y;
     bool top = dy == 0.0 && dx > 0.0;
+    double sign = forward ? 1.0 : -1.0;
+    double run = to->x - from->x;
+    double rise = to->y - from->y;
     return (Edge){.x = from->x,
                   .y = from->y,
-                  .dx = to->x - from->x,
-                  .dy = to->y - from->y,
-                  .sign = forward ? 1.0 : -1.0,
-                  .owns = dy < 0.0 || top};
+                  .dx = sign * run,
+                  .dy = sign * rise,
+                  .slant = rise != 0.0 ? run / rise : 0.0,
+                  .past = dy < 0.0 || top ? -DBL_TRUE_MIN : 0.0};
 }
 
 /** The value of an edge at a point, positive on the inner side. */
 static double edge_at(const Edge *e, double x, double y) {
-    return e->sign * (e->dx * (y - e->y) - e->dy * (x - e->x));
+    return e->dx * (y - e->y) - e->dy * (x - e->x);
 }
 
 /** True when two corners carry the same attributes at the same w. */
@@ -119,108 +133,229 @@ static uint32_t bit_of(size_t attribute) {
     return (uint32_t)1 << attribute;
 }
 
-/** Computes the weights of the corners at neighbors from a column on. */
-static void weigh(const Triangle *t, int32_t column, int32_t row, Places *out) {
-    double y = row + 0.5;
+/** Computes the weights of the corners at the lanes from a column on. */
+static void weigh(const Triangle *t, int32_t column, int32_t row, size_t count, Places *out) {
+    const double y = row + 0.5;
+    const double inv_area = t->inv_area;
     for (size_t k = 0; k < CORNERS; k++) {
         const Edge e = t->edge[k];
-        double *weight = out->weight[k];
-        for (size_t i = 0; i < PLACES; i++) {
-            double x = (double)column + (double)(int32_t)i + 0.5;
-            weight[i] = e.sign * (e.dx * (y - e.y) - e.dy * (x - e.x)) * t->inv_area;
+        double *restrict weight = out->weight[k];
+        for (size_t i = 0; i < count; i++) {
+            weight[i] = edge_at(&e, (double)column + (double)(int32_t)i + 0.5, y) * inv_area;
         }
     }
 }
 
-/** Interpolates the attributes of a mask at weighed places, inside the triangle or beside it. */
-static void interpolate(const Triangle *t, uint32_t mask, Places *at) {
-    const Corner *c = t->corner;
-    double scale[PLACES];
-    for (size_t i = 0; i < PLACES; i++) {
-        double sum = 0.0;
-        for (size_t k = 0; k < CORNERS; k++) {
-            sum += at->weight[k][i] * c[k].inv_w;
-        }
-        scale[i] = sum != 0.0 ? 1.0 / sum : 0.0;
+/** Marks the lanes up to the end of a block. */
+static void mark_lanes(int32_t covered, size_t count, uint32_t *restrict hit) {
+    for (size_t i = 0; i < count; i++) {
+        hit[i] = (int32_t)i < covered ? ALL_BITS : 0;
     }
+}
+
+/** Drops the marked lanes whose weights do not lie inside every edge. True when one is left. */
+static bool keep_covered(const Triangle *t, const Places *at, size_t count,
+                         uint32_t *restrict hit) {
+    const double past[CORNERS] = {t->edge[0].past, t->edge[1].past, t->edge[2].past};
+    const double *restrict first = at->weight[0];
+    const double *restrict second = at->weight[1];
+    const double *restrict third = at->weight[2];
+    uint32_t left = 0;
+    for (size_t i = 0; i < count; i++) {
+        uint32_t one = first[i] > past[0] ? ALL_BITS : 0;
+        uint32_t two = second[i] > past[1] ? ALL_BITS : 0;
+        uint32_t three = third[i] > past[2] ? ALL_BITS : 0;
+        hit[i] &= one & two & three;
+        left |= hit[i];
+    }
+    return left != 0;
+}
+
+/** Computes what undoes the division by w at weighed lanes, inside the triangle or beside it. */
+static void scale_lanes(const Triangle *t, size_t count, Places *at) {
+    const double inv_w[CORNERS] = {t->corner[0].inv_w, t->corner[1].inv_w, t->corner[2].inv_w};
+    const double *restrict first = at->weight[0];
+    const double *restrict second = at->weight[1];
+    const double *restrict third = at->weight[2];
+    double *restrict scale = at->scale;
+    for (size_t i = 0; i < count; i++) {
+        double sum = 0.0 + first[i] * inv_w[0] + second[i] * inv_w[1] + third[i] * inv_w[2];
+        double inverse = 1.0 / sum;
+        scale[i] = sum != 0.0 ? inverse : 0.0;
+    }
+}
+
+/** Interpolates one attribute at scaled lanes. */
+static void interpolate(const double from[CORNERS], const Places *at, size_t count,
+                        float *restrict out) {
+    const double a = from[0];
+    const double b = from[1];
+    const double c = from[2];
+    const double *restrict first = at->weight[0];
+    const double *restrict second = at->weight[1];
+    const double *restrict third = at->weight[2];
+    const double *restrict scale = at->scale;
+    for (size_t i = 0; i < count; i++) {
+        out[i] = (float)((first[i] * a + second[i] * b + third[i] * c) * scale[i]);
+    }
+}
+
+/** Interpolates the attributes of a mask at scaled lanes. */
+static void interpolate_all(const Triangle *t, uint32_t mask, const Places *at, size_t count,
+                            float out[ATTRIBUTES][PLACES]) {
+    const Corner *c = t->corner;
     for (size_t a = 0; a < ATTRIBUTES; a++) {
-        if ((mask & bit_of(a)) == 0) {
-            continue;
+        if ((mask & bit_of(a)) != 0) {
+            const double from[CORNERS] = {c[0].attr[a], c[1].attr[a], c[2].attr[a]};
+            interpolate(from, at, count, out[a]);
         }
-        double from[CORNERS] = {c[0].attr[a], c[1].attr[a], c[2].attr[a]};
-        float *value = at->value[a];
-        for (size_t i = 0; i < PLACES; i++) {
-            double sum = at->weight[0][i] * from[0] + at->weight[1][i] * from[1] +
-                         at->weight[2][i] * from[2];
-            value[i] = (float)(sum * scale[i]);
+    }
+}
+
+/** Interpolates the stepped attributes at the right neighbor of the last lane. */
+static void interpolate_right(const Triangle *t, const Block *b, Lanes *lanes) {
+    const Corner *c = t->corner;
+    double x = (double)b->column + (double)(int32_t)lanes->count + 0.5;
+    double weight[CORNERS];
+    double sum = 0.0;
+    for (size_t k = 0; k < CORNERS; k++) {
+        weight[k] = edge_at(&t->edge[k], x, b->row + 0.5) * t->inv_area;
+        sum += weight[k] * c[k].inv_w;
+    }
+    double scale = sum != 0.0 ? 1.0 / sum : 0.0;
+    for (size_t a = 0; a < ATTRIBUTES; a++) {
+        if ((t->stepped & bit_of(a)) != 0) {
+            double part =
+                weight[0] * c[0].attr[a] + weight[1] * c[1].attr[a] + weight[2] * c[2].attr[a];
+            lanes->value[a][lanes->count] = (float)(part * scale);
         }
+    }
+}
+
+/** Interpolates all that varies at the weighed lanes of a block, and the stepped attributes one row
+ * down. */
+static void interpolate_block(const Triangle *t, const Block *b, Lanes *lanes) {
+    const size_t count = lanes->count;
+    Places *here = &lanes->place[b->row & 1];
+    Places *next = &lanes->place[(b->row + 1) & 1];
+    uint32_t varied = t->varied;
+    if (b->ready) {
+        varied &= ~t->stepped;
+        for (size_t a = 0; a < ATTRIBUTES; a++) {
+            if ((t->stepped & bit_of(a)) != 0) {
+                memcpy(lanes->value[a], lanes->below[a], STEP * sizeof(float));
+            }
+        }
+    } else {
+        scale_lanes(t, count, here);
+    }
+    interpolate_all(t, varied, here, count, lanes->value);
+    if (t->stepped != 0) {
+        interpolate_right(t, b, lanes);
+        weigh(t, b->column, b->row + 1, count, next);
+        scale_lanes(t, count, next);
+        interpolate_all(t, t->stepped, next, count, lanes->below);
     }
 }
 
 /* Pixels. */
 
-/** Tests the depth of a fragment against the range and the stored depth. */
-static bool depth_test(const MoTechGpuRaster *job, size_t at, float depth) {
-    const MoTechGpuPipeline *p = job->pipeline;
-    if (!(depth >= 0.0f && depth <= 1.0f)) {
-        return false;
+/** Interpolates the depths of the lanes and drops those out of range. */
+static void place_depths(const Triangle *t, const Places *at, size_t count, float *restrict depth,
+                         uint32_t *restrict hit) {
+    const double from[CORNERS] = {t->corner[0].depth, t->corner[1].depth, t->corner[2].depth};
+    const double *restrict first = at->weight[0];
+    const double *restrict second = at->weight[1];
+    const double *restrict third = at->weight[2];
+    for (size_t i = 0; i < count; i++) {
+        depth[i] = (float)(0.0 + first[i] * from[0] + second[i] * from[1] + third[i] * from[2]);
     }
-    return !p->depth_test || motech_gpu_passes(p->depth_compare, depth, job->depth->depth[at]);
+    for (size_t i = 0; i < count; i++) {
+        uint32_t above = depth[i] >= 0.0f ? ALL_BITS : 0;
+        uint32_t below = depth[i] <= 1.0f ? ALL_BITS : 0;
+        hit[i] &= above & below;
+    }
 }
 
-/** Interpolates the depths of the lanes and gives one bit for each that passes the test. */
-static uint32_t test_depths(const Triangle *t, Lanes *lanes, size_t at, size_t count) {
-    const Corner *c = t->corner;
-    for (size_t i = 0; i < LANES; i++) {
-        double depth = 0.0;
-        for (size_t k = 0; k < CORNERS; k++) {
-            depth += lanes->here.weight[k][i] * c[k].depth;
-        }
-        lanes->depth[i] = (float)depth;
+/** Draws the lanes of a block that are marked over a spot. True when it left the lower row for the
+ * next one. */
+static bool draw_lanes(const Triangle *t, const Block *b, Lanes *lanes, Spot spot) {
+    const Draw *d = t->draw;
+    const float *stored = d->job->pipeline->depth_test ? spot.depth : lanes->depth;
+    place_depths(t, &lanes->place[b->row & 1], lanes->count, lanes->depth, lanes->hit);
+    if (!motech_gpu_compare(&d->depth_order, lanes->depth, stored, lanes->count, lanes->hit)) {
+        return false;
     }
-    uint32_t passed = 0;
-    for (size_t i = 0; i < count; i++) {
-        bool good = depth_test(t->draw->job, at + i, lanes->depth[i]);
-        passed |= (uint32_t)good << i;
+    if (t->constant) {
+        motech_gpu_store(d, lanes, spot);
+        return false;
     }
-    return passed;
+    interpolate_block(t, b, lanes);
+    if (motech_gpu_shade(d, lanes, false)) {
+        motech_gpu_store(d, lanes, spot);
+    }
+    return t->stepped != 0;
+}
+
+/** Draws the marked lanes of a block. At the end of a row the lanes past it get pixels of their
+ * own, since the next row may belong to another thread. */
+static bool draw_block(const Triangle *t, const Block *b, Lanes *lanes) {
+    const MoTechGpuRaster *job = t->draw->job;
+    size_t width = (size_t)job->color->width;
+    size_t at = (size_t)b->row * width + (size_t)b->column;
+    size_t rest = width - (size_t)b->column;
+    Spot spot = {job->color->color + at, job->depth ? job->depth->depth + at : nullptr};
+    if (rest >= lanes->count) {
+        return draw_lanes(t, b, lanes, spot);
+    }
+    Spot end = {lanes->end_color, lanes->end_depth};
+    memcpy(end.color, spot.color, rest * sizeof *end.color);
+    if (spot.depth) {
+        memcpy(end.depth, spot.depth, rest * sizeof *end.depth);
+    }
+    bool ready = draw_lanes(t, b, lanes, end);
+    memcpy(spot.color, end.color, rest * sizeof *end.color);
+    if (spot.depth) {
+        memcpy(spot.depth, end.depth, rest * sizeof *end.depth);
+    }
+    return ready;
 }
 
 /** Draws the pixels of a span. */
 static void draw_span(const Triangle *t, Lanes *lanes, int32_t row, int32_t first, int32_t last) {
-    const Draw *d = t->draw;
-    size_t line = (size_t)row * (size_t)d->job->color->width;
-    int32_t count = 0;
-    for (int32_t column = first; column < last; column += count) {
-        count = last - column < (int32_t)LANES ? last - column : (int32_t)LANES;
-        size_t at = line + (size_t)column;
-        weigh(t, column, row, &lanes->here);
-        uint32_t passed = test_depths(t, lanes, at, (size_t)count);
-        if (passed == 0) {
-            continue;
-        }
-        if (t->constant) {
-            motech_gpu_store(d, lanes->depth, &t->fragment, at, passed);
-            continue;
-        }
-        interpolate(t, t->varied, &lanes->here);
-        if (d->stepped != 0) {
-            weigh(t, column, row + 1, &lanes->below);
-            interpolate(t, d->stepped, &lanes->below);
-        }
-        Colors colors;
-        passed = motech_gpu_shade(d, lanes, false, passed, &colors);
-        motech_gpu_store(d, lanes->depth, &colors, at, passed);
+    Block block = {.column = first, .row = row};
+    while (block.column < last) {
+        block.covered = last - block.column;
+        size_t steps = ((size_t)block.covered + STEP - 1) / STEP * STEP;
+        lanes->count = steps < MOST_LANES ? steps : MOST_LANES;
+        weigh(t, block.column, row, lanes->count, &lanes->place[row & 1]);
+        mark_lanes(block.covered, lanes->count, lanes->hit);
+        draw_block(t, &block, lanes);
+        block.column += (int32_t)lanes->count;
     }
 }
 
-/** Limits a position in pixels to the range from low to high and rounds it down. */
+/** Draws the rows of a triangle that is no wider than a step, so each row is one block. */
+static void draw_narrow(const Triangle *t, Lanes *lanes, MoTechGpuRect box) {
+    Block block = {.column = box.x, .covered = box.width - box.x};
+    lanes->count = STEP;
+    for (block.row = box.y; block.row < box.height; block.row++) {
+        Places *here = &lanes->place[block.row & 1];
+        if (!block.ready) {
+            weigh(t, block.column, block.row, STEP, here);
+        }
+        mark_lanes(block.covered, STEP, lanes->hit);
+        block.ready = keep_covered(t, here, STEP, lanes->hit) && draw_block(t, &block, lanes);
+    }
+}
+
+/** Limits a position in pixels to the range from low to high, which is not negative, and rounds it
+ * down. */
 static int32_t to_pixel(double at, int32_t low, int32_t high) {
-    double whole = floor(at);
-    if (!(whole > low)) {
+    if (!(at > low)) {
         return low;
     }
-    return whole < high ? (int32_t)whole : high;
+    return at < high ? (int32_t)at : high;
 }
 
 /** The pixels of a target that a scissor leaves, as the first one and one past the last. */
@@ -240,9 +375,7 @@ static MoTechGpuRect scissored(const MoTechGpuSurface *target, MoTechGpuRect s) 
 
 /** True when an edge has the center of a pixel on its inner side or owns it. */
 static bool covers(const Edge *e, int32_t column, double y) {
-    double at = edge_at(e, column + 0.5, y);
-    bool on_edge = at == 0.0 && e->owns;
-    return at > 0.0 || on_edge;
+    return edge_at(e, column + 0.5, y) > e->past;
 }
 
 /** The columns from first to one before last. */
@@ -253,12 +386,11 @@ typedef struct Span {
 /** Cuts a span to the columns that an edge covers. The value of an edge never turns back along a
  * row, rounded or not, so the crossing only needs a guess that is then moved to the exact pixel. */
 static Span cut_span(Span s, const Edge *e, double y) {
-    double slope = e->sign * e->dy;
-    if (slope == 0.0) {
+    if (e->dy == 0.0) {
         return covers(e, s.first, y) ? s : (Span){s.first, s.first};
     }
-    int32_t guess = to_pixel(e->x + e->dx * (y - e->y) / e->dy + 0.5, s.first, s.last);
-    if (slope < 0.0) {
+    int32_t guess = to_pixel(e->x + e->slant * (y - e->y) + 0.5, s.first, s.last);
+    if (e->dy < 0.0) {
         while (guess > s.first && covers(e, guess - 1, y)) {
             guess--;
         }
@@ -287,29 +419,46 @@ static void draw_rows(const Triangle *t, Lanes *lanes, MoTechGpuRect box) {
     }
 }
 
+/** Lists the attributes that have one value at all corners. */
+static uint32_t flat_attributes(const Corner c[CORNERS], const float raw[ATTRIBUTES]) {
+    uint32_t flat = 0;
+    for (size_t a = 0; a < ATTRIBUTES; a++) {
+        double one = (double)raw[a];
+        bool same = c[0].attr[a] == one * c[0].inv_w && c[1].attr[a] == one * c[1].inv_w &&
+                    c[2].attr[a] == one * c[2].inv_w;
+        flat |= same ? bit_of(a) : 0;
+    }
+    return flat;
+}
+
 /** Fills in the attributes that are equal at all corners, and shades a triangle of one value once.
  * False when that leaves nothing to draw. */
 static bool share_values(Triangle *t, const MoTechGpuVertex *v, Lanes *lanes) {
     const Corner *c = t->corner;
-    const uint32_t used = t->draw->used;
+    const Draw *d = t->draw;
     const float raw[ATTRIBUTES] = {v->s, v->t, v->q, v->r, v->g, v->b, v->a, v->fog, v->u2, v->v2};
+    uint32_t flat = flat_attributes(c, raw);
+    lanes->plain_q = (flat & bit_of(AT_Q)) != 0 && raw[AT_Q] == 1.0f;
+    uint32_t moving = lanes->plain_q ? d->stepped & ~bit_of(AT_Q) : d->stepped;
     t->constant = same_attributes(&c[0], &c[1]) && same_attributes(&c[0], &c[2]);
-    t->varied = t->constant ? 0 : used;
+    uint32_t settled = t->constant ? ALL_BITS : flat & ~moving;
+    t->varied = d->used & ~settled;
+    t->stepped = d->stepped & ~settled;
     for (size_t a = 0; a < ATTRIBUTES; a++) {
-        double one = (double)raw[a];
-        bool flat = c[0].attr[a] == one * c[0].inv_w && c[1].attr[a] == one * c[1].inv_w &&
-                    c[2].attr[a] == one * c[2].inv_w;
-        bool stepped = (t->draw->stepped & bit_of(a)) != 0;
-        bool settled = flat && !stepped;
-        if (t->constant || settled) {
-            t->varied &= ~bit_of(a);
-            float value = t->constant ? (float)(c[0].attr[a] / c[0].inv_w) : raw[a];
-            for (size_t i = 0; i < PLACES; i++) {
-                lanes->here.value[a][i] = value;
-            }
+        if ((settled & bit_of(a)) == 0) {
+            continue;
+        }
+        float value = t->constant ? (float)(c[0].attr[a] / c[0].inv_w) : raw[a];
+        for (size_t i = 0; i < PLACES; i++) {
+            lanes->value[a][i] = value;
         }
     }
-    return !t->constant || motech_gpu_shade(t->draw, lanes, true, ALL_LANES, &t->fragment) != 0;
+    if (!t->constant) {
+        return true;
+    }
+    lanes->count = MOST_LANES;
+    mark_lanes((int32_t)MOST_LANES, MOST_LANES, lanes->hit);
+    return motech_gpu_shade(d, lanes, true);
 }
 
 /** Draws one triangle. */
@@ -338,7 +487,13 @@ static void draw_triangle(const Draw *d, const MoTechGpuVertex *v, Lanes *lanes)
     box.width = to_pixel(fmax(c[0].x, fmax(c[1].x, c[2].x)) + 1.0, d->box.x, d->box.width);
     box.y = to_pixel(fmin(c[0].y, fmin(c[1].y, c[2].y)), d->box.y, d->box.height);
     box.height = to_pixel(fmax(c[0].y, fmax(c[1].y, c[2].y)) + 1.0, d->box.y, d->box.height);
-    if (box.x < box.width && box.y < box.height && share_values(&t, v, lanes)) {
+    bool empty = box.x >= box.width || box.y >= box.height;
+    if (empty || !share_values(&t, v, lanes)) {
+        return;
+    }
+    if (box.width - box.x <= (int32_t)STEP) {
+        draw_narrow(&t, lanes, box);
+    } else {
         draw_rows(&t, lanes, box);
     }
 }
@@ -369,7 +524,7 @@ void motech_gpu_raster(const MoTechGpuRaster *job) {
         return;
     }
     motech_gpu_shade_begin(&d);
-    Lanes lanes = {.depth = {0.0f}};
+    Lanes lanes = {.count = 0};
     for (uint32_t i = first; i < job->vertex_count; i += MOTECH_GPU_TRIANGLE_VERTICES) {
         if (!misses_rows(&d, &job->vertices[i])) {
             draw_triangle(&d, &job->vertices[i], &lanes);
