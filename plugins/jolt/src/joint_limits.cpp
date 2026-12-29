@@ -344,11 +344,15 @@ bool past_range(const MoTechPhysicsWorld &world, const RagdollSlot &slot, size_t
     const JPH::Quat back = (in_range(joint, turn) * turn.Conjugated()).EnsureWPositive();
     JPH::Vec3 axis;
     back.Normalized().GetAxisAngle(axis, out.angle);
+    if (out.angle <= LEFT_TO_ENGINE) {
+        return false;
+    }
     out.bone = bone;
-    out.axis = frame * axis;
+    /* the product drifts from the unit length that the engine asks of an axis */
+    out.axis = (frame * axis).Normalized();
     out.pivot = JPH::Vec3(lower.GetCenterOfMassPosition()) +
                 lower.GetRotation() * to_jolt(joint.child_frame.position);
-    return out.angle > LEFT_TO_ENGINE;
+    return true;
 }
 
 } // namespace
