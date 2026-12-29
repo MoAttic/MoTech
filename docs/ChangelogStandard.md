@@ -8,8 +8,8 @@ Every game on MoTech writes two files for each release. The changelog is for pla
 
 | File | Reader | Template |
 | --- | --- | --- |
-| `docs/changelogs/1.0.md` | Players | [CHANGELOG.template](templates/CHANGELOG.template.md) |
-| `docs/changelogs/1.0-audit.md` | Developers | [CHANGELOG-AUDIT.template](templates/CHANGELOG-AUDIT.template.md) |
+| `docs/changelogs/1.0.md` | Players | [ChangelogTemplate](templates/ChangelogTemplate.md) |
+| `docs/changelogs/1.0-audit.md` | Developers | [ChangelogAuditTemplate](templates/ChangelogAuditTemplate.md) |
 
 - The file name starts with the release number.
 - `docs/changelogs/README.md` lists the releases, newest first, and links to this standard.
