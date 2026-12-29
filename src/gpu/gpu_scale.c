@@ -93,6 +93,15 @@ static float color_of(uint32_t pixel, uint32_t shift) {
     return (float)(int32_t)((pixel >> shift) & COLOR_MASK) / COLOR_MOST;
 }
 
+/** Mixes one color of the pixels of a strip across. */
+static void mix_color(float *out, const uint32_t *from, const uint32_t *to, const float *across,
+                      uint32_t shift) {
+    for (size_t i = 0; i < COLUMNS; i++) {
+        float a = color_of(from[i], shift);
+        out[i] = a + (color_of(to[i], shift) - a) * across[i];
+    }
+}
+
 /** Mixes one row of a surface across. */
 static void mix_across(Line *line, const Strip *strip, const uint32_t *pixels) {
     uint32_t from[COLUMNS];
@@ -102,11 +111,7 @@ static void mix_across(Line *line, const Strip *strip, const uint32_t *pixels) {
         to[i] = pixels[strip->to[i]];
     }
     for (size_t c = 0; c < COLORS; c++) {
-        uint32_t shift = (uint32_t)c * COLOR_BITS;
-        for (size_t i = 0; i < COLUMNS; i++) {
-            float a = color_of(from[i], shift);
-            line->color[c][i] = a + (color_of(to[i], shift) - a) * strip->across[i];
-        }
+        mix_color(line->color[c], from, to, strip->across, (uint32_t)c * COLOR_BITS);
     }
 }
 
@@ -132,15 +137,16 @@ static uint32_t to_byte(float v) {
 
 /** Mixes two rows down and writes the pixels of a strip. */
 static void mix_down(const Line *top, const Line *low, float down, float brightness,
-                     uint32_t out[COLUMNS]) {
+                     uint32_t *out) {
     for (size_t i = 0; i < COLUMNS; i++) {
         out[i] = OPAQUE;
     }
     for (size_t c = 0; c < COLORS; c++) {
         uint32_t shift = (uint32_t)c * COLOR_BITS;
+        const float *from = top->color[c]; /* a pointer has no check that keeps GCC from vectors */
+        const float *to = low->color[c];
         for (size_t i = 0; i < COLUMNS; i++) {
-            float a = top->color[c][i];
-            float mixed = a + (low->color[c][i] - a) * down;
+            float mixed = from[i] + (to[i] - from[i]) * down;
             out[i] |= to_byte(mixed * brightness) << shift;
         }
     }
