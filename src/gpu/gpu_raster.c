@@ -24,11 +24,13 @@
 
 constexpr size_t CORNERS = MOTECH_GPU_TRIANGLE_VERTICES;
 constexpr double ROW_MARGIN = 1.0 / 1024.0; /* pixels, far above the rounding of a placed vertex */
+constexpr double SMALL_SIDE = 64.0;         /* pixels */
 constexpr double THINNEST = 0x1p20;         /* the box of a triangle over its area */
 constexpr double LEAST_Q = 0x1p-20;         /* far above the q that counts as 0 */
 
 /** A corner in target pixels with its attributes divided by w. */
 typedef struct Corner {
+    const MoTechGpuVertex *vertex;
     double x, y, depth, inv_w;
     double attr[ATTRIBUTES];
 } Corner;
@@ -37,7 +39,7 @@ typedef struct Corner {
  * direction is turned so the inner side is positive. */
 typedef struct Edge {
     double x, y, dx, dy;
-    double slant; /* columns a row, or 0 for a flat edge */
+    double slant; /* columns a row, set for a triangle that is cut into spans */
     double
         past; /* a center inside lies above it: 0, or just less for an edge that owns its centers */
 } Edge;
@@ -61,20 +63,32 @@ typedef struct Block {
 
 /* Triangle setup. */
 
-/** Places a vertex in target pixels and divides its attributes by w. */
-static Corner place(const MoTechGpuRaster *job, const MoTechGpuVertex *v) {
-    Corner c = {.x = (double)v->x, .y = (double)v->y, .depth = (double)v->z, .inv_w = 1.0};
+/** Places a vertex in target pixels. */
+static void place(const MoTechGpuRaster *job, const MoTechGpuVertex *v, Corner *out) {
+    double x = (double)v->x;
+    double y = (double)v->y;
+    double depth = (double)v->z;
+    double inv_w = 1.0;
     if (job->pipeline->space == MOTECH_GPU_SPACE_CLIP) {
-        c.inv_w = 1.0 / (double)v->w;
-        c.x = (c.x * c.inv_w * 0.5 + 0.5) * job->color->width;
-        c.y = (0.5 - c.y * c.inv_w * 0.5) * job->color->height;
-        c.depth = 1.0 - c.depth * c.inv_w;
+        inv_w = 1.0 / (double)v->w;
+        x = (x * inv_w * 0.5 + 0.5) * job->color->width;
+        y = (0.5 - y * inv_w * 0.5) * job->color->height;
+        depth = 1.0 - depth * inv_w;
     }
+    out->vertex = v;
+    out->x = x;
+    out->y = y;
+    out->depth = depth;
+    out->inv_w = inv_w;
+}
+
+/** Divides the attributes of a placed corner by w. */
+static void place_attributes(Corner *c) {
+    const MoTechGpuVertex *v = c->vertex;
     const float raw[ATTRIBUTES] = {v->s, v->t, v->q, v->r, v->g, v->b, v->a, v->fog, v->u2, v->v2};
     for (size_t i = 0; i < ATTRIBUTES; i++) {
-        c.attr[i] = (double)raw[i] * c.inv_w;
+        c->attr[i] = (double)raw[i] * c->inv_w;
     }
-    return c;
 }
 
 /** True when all corners lie above or all lie below the rows of the box. It places no vertex, so
@@ -109,14 +123,8 @@ static Edge edge_between(const Corner *a, const Corner *b) {
     double run = to->x - from->x;
     double rise = to->y - from->y;
     bool owns = dy < 0.0 || top;
-    double slant = rise != 0.0 ? run / rise : 0.0;
     double past = owns ? -DBL_TRUE_MIN : 0.0;
-    return (Edge){.x = from->x,
-                  .y = from->y,
-                  .dx = sign * run,
-                  .dy = sign * rise,
-                  .slant = slant,
-                  .past = past};
+    return (Edge){.x = from->x, .y = from->y, .dx = sign * run, .dy = sign * rise, .past = past};
 }
 
 /** The value of an edge at a point, positive on the inner side. */
@@ -326,19 +334,6 @@ static void draw_span(const Triangle *t, Lanes *lanes, int32_t row, int32_t firs
     }
 }
 
-/** Draws the rows of a triangle that is no wider than a step, so each row is one block. */
-static void draw_narrow(const Triangle *t, Lanes *lanes, MoTechGpuRect box) {
-    Block block = {.column = box.x, .covered = box.width - box.x};
-    lanes->count = STEP;
-    for (block.row = box.y; block.row < box.height; block.row++) {
-        weigh(t, block.column, block.row, STEP, &lanes->place);
-        mark_lanes(block.covered, STEP, lanes->hit);
-        if (keep_covered(t, &lanes->place, STEP, lanes->hit)) {
-            draw_block(t, &block, lanes);
-        }
-    }
-}
-
 /** Limits a position in pixels to the range from low to high, which is not negative, and rounds it
  * down. */
 static int32_t to_pixel(double at, int32_t low, int32_t high) {
@@ -485,8 +480,12 @@ static void settle_levels(Triangle *t, Lanes *lanes) {
 
 /** Fills in the attributes that are equal at all corners, and shades a triangle of one value once.
  * False when that leaves nothing to draw. */
-static bool share_values(Triangle *t, const MoTechGpuVertex *v, Lanes *lanes) {
+static bool share_values(Triangle *t, Lanes *lanes) {
     const Corner *c = t->corner;
+    const MoTechGpuVertex *v = c[0].vertex;
+    for (size_t k = 0; k < CORNERS; k++) {
+        place_attributes(&t->corner[k]);
+    }
     const Draw *d = t->draw;
     const float raw[ATTRIBUTES] = {v->s, v->t, v->q, v->r, v->g, v->b, v->a, v->fog, v->u2, v->v2};
     uint32_t flat = flat_attributes(c, raw);
@@ -514,12 +513,58 @@ static bool share_values(Triangle *t, const MoTechGpuVertex *v, Lanes *lanes) {
     return motech_gpu_shade(d, lanes);
 }
 
-/** Draws one triangle. */
-static void draw_triangle(const Draw *d, const MoTechGpuVertex *v, Lanes *lanes) {
-    Triangle t = {.draw = d};
-    Corner *c = t.corner;
+/** Draws the rows of a triangle that is no wider than a step, so each row is one block. Many such
+ * triangles cover no center, so the values wait for the first lane. */
+static void draw_narrow(Triangle *t, Lanes *lanes, MoTechGpuRect box) {
+    Block block = {.column = box.x, .covered = box.width - box.x};
+    bool shared = false;
+    for (block.row = box.y; block.row < box.height; block.row++) {
+        lanes->count = STEP;
+        weigh(t, block.column, block.row, STEP, &lanes->place);
+        mark_lanes(block.covered, STEP, lanes->hit);
+        if (!keep_covered(t, &lanes->place, STEP, lanes->hit)) {
+            continue;
+        }
+        if (!shared) {
+            shared = true;
+            if (!share_values(t, lanes)) {
+                return;
+            }
+            lanes->count = STEP;
+            mark_lanes(block.covered, STEP, lanes->hit);
+            (void)keep_covered(t, &lanes->place, STEP, lanes->hit);
+        }
+        draw_block(t, &block, lanes);
+    }
+}
+
+/** The pixels of a box whose centers may lie inside a triangle. A small triangle leaves out those
+ * whose centers are outside its corners. A large one keeps every pixel it touches, since the edges
+ * of a corner far away round more. */
+static MoTechGpuRect box_of(const Corner c[CORNERS], MoTechGpuRect within) {
+    double left = fmin(c[0].x, fmin(c[1].x, c[2].x));
+    double right = fmax(c[0].x, fmax(c[1].x, c[2].x));
+    double top = fmin(c[0].y, fmin(c[1].y, c[2].y));
+    double bottom = fmax(c[0].y, fmax(c[1].y, c[2].y));
+    bool small = right - left < SMALL_SIDE && bottom - top < SMALL_SIDE;
+    double before = small ? 0.5 - ROW_MARGIN : 0.0;
+    double after = small ? 0.5 + ROW_MARGIN : 1.0;
+    return (MoTechGpuRect){.x = to_pixel(left + before, within.x, within.width),
+                           .y = to_pixel(top + before, within.y, within.height),
+                           .width = to_pixel(right + after, within.x, within.width),
+                           .height = to_pixel(bottom + after, within.y, within.height)};
+}
+
+/** Draws one triangle. `t` is room that keeps nothing from one to the next but its draw. */
+static void draw_triangle(Triangle *t, const MoTechGpuVertex *v, Lanes *lanes) {
+    const Draw *d = t->draw;
+    Corner *c = t->corner;
     for (size_t k = 0; k < CORNERS; k++) {
-        c[k] = place(d->job, &v[k]);
+        place(d->job, &v[k], &c[k]);
+    }
+    MoTechGpuRect box = box_of(c, d->box);
+    if (box.x >= box.width || box.y >= box.height) {
+        return;
     }
     Edge base = edge_between(&c[0], &c[1]);
     double area = edge_at(&base, c[2].x, c[2].y);
@@ -527,27 +572,23 @@ static void draw_triangle(const Draw *d, const MoTechGpuVertex *v, Lanes *lanes)
         return;
     }
     if (area < 0.0) {
-        Corner other = c[1];
-        c[1] = c[2];
-        c[2] = other;
+        place(d->job, &v[2], &c[1]);
+        place(d->job, &v[1], &c[2]);
     }
-    t.inv_area = 1.0 / fabs(area);
+    t->inv_area = 1.0 / fabs(area);
     for (size_t k = 0; k < CORNERS; k++) {
-        t.edge[k] = edge_between(&c[(k + 1) % CORNERS], &c[(k + 2) % CORNERS]);
-    }
-    MoTechGpuRect box = d->box;
-    box.x = to_pixel(fmin(c[0].x, fmin(c[1].x, c[2].x)), d->box.x, d->box.width);
-    box.width = to_pixel(fmax(c[0].x, fmax(c[1].x, c[2].x)) + 1.0, d->box.x, d->box.width);
-    box.y = to_pixel(fmin(c[0].y, fmin(c[1].y, c[2].y)), d->box.y, d->box.height);
-    box.height = to_pixel(fmax(c[0].y, fmax(c[1].y, c[2].y)) + 1.0, d->box.y, d->box.height);
-    bool empty = box.x >= box.width || box.y >= box.height;
-    if (empty || !share_values(&t, v, lanes)) {
-        return;
+        t->edge[k] = edge_between(&c[(k + 1) % CORNERS], &c[(k + 2) % CORNERS]);
     }
     if (box.width - box.x <= (int32_t)STEP) {
-        draw_narrow(&t, lanes, box);
-    } else {
-        draw_rows(&t, lanes, box);
+        draw_narrow(t, lanes, box);
+        return;
+    }
+    for (size_t k = 0; k < CORNERS; k++) {
+        Edge *e = &t->edge[k];
+        e->slant = e->dy != 0.0 ? e->dx / e->dy : 0.0;
+    }
+    if (share_values(t, lanes)) {
+        draw_rows(t, lanes, box);
     }
 }
 
@@ -578,9 +619,10 @@ void motech_gpu_raster(const MoTechGpuRaster *job) {
     }
     motech_gpu_shade_begin(&d);
     Lanes lanes = {.count = 0};
+    Triangle triangle = {.draw = &d};
     for (uint32_t i = first; i < job->vertex_count; i += MOTECH_GPU_TRIANGLE_VERTICES) {
         if (!misses_rows(&d, &job->vertices[i])) {
-            draw_triangle(&d, &job->vertices[i], &lanes);
+            draw_triangle(&triangle, &job->vertices[i], &lanes);
         }
     }
 }
