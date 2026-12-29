@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # motech_shared_source(<out> <name> [FetchContent_Declare options...]): a source pinned by commit, taken from the folder
-# the environment variable SHARED_SOURCES names. It lies there once as <name>-<commit>, for every build tree of the
+# the environment variable FETCHCONTENT_BASE_DIR names. It lies there once as <name>-<commit>, for every build tree of the
 # machine, and is only read. The first configure that needs it fetches that one commit without its history. <out> is
 # the folder of the source, or empty when the variable is not set, the pin is no full commit or the repository is not
 # on https. FetchContent then fetches into the build tree as usual.
@@ -10,11 +10,11 @@ function(motech_shared_source out name)
   cmake_parse_arguments(PARSE_ARGV 2 pin "" "GIT_REPOSITORY;GIT_TAG" "")
   set(${out} "" PARENT_SCOPE)
   string(LENGTH "${pin_GIT_TAG}" length)
-  if("$ENV{SHARED_SOURCES}" STREQUAL "" OR NOT pin_GIT_REPOSITORY MATCHES "^https://"
+  if("$ENV{FETCHCONTENT_BASE_DIR}" STREQUAL "" OR NOT pin_GIT_REPOSITORY MATCHES "^https://"
      OR NOT length EQUAL 40 OR NOT pin_GIT_TAG MATCHES "^[0-9a-f]+$")
     return()
   endif()
-  file(TO_CMAKE_PATH "$ENV{SHARED_SOURCES}" shared)
+  file(TO_CMAKE_PATH "$ENV{FETCHCONTENT_BASE_DIR}" shared)
   set(source "${shared}/${name}-${pin_GIT_TAG}")
   if(NOT IS_DIRECTORY "${source}")
     if(FETCHCONTENT_FULLY_DISCONNECTED)
