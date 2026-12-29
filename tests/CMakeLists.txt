@@ -71,7 +71,7 @@ motech_test(test_state)
 motech_test(test_text)
 set(MOTECH_TEST_LIBS motech_contracts ${MOTECH_LIBM})
 motech_test(test_frame_ring)
-motech_test(test_picture_clock)
+motech_test_parts(test_picture_clock PARTS even true_rates slower faster ramp variable edges)
 # This test measures the heap with a call that only the C library of GNU has.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   motech_test(test_frame_ring_heap)

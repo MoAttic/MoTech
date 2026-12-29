@@ -506,7 +506,7 @@ static void test_even_pictures(void) {
         const int frames = (int)rates[i] * 8;
         Paced p;
         paced_boot(&p);
-        CHECK(worst_step(&p, rates[i], frames) > 0.05); /* no period: as measured */
+        CHECK(worst_step(&p, rates[i], frames) > 0.05); /* no period: 2 ms off is no even run */
         motech_engine_destroy(p.engine);
         paced_boot(&p);
         CHECK_EQ(motech_engine_set_picture_period(p.engine, 1e9 / rates[i]), MOTECH_OK);
@@ -561,12 +561,37 @@ static void test_one_tick_a_picture(void) {
     motech_engine_destroy(p.engine);
 }
 
-/* A display at 120 Hz that names 60 still moves the world alike with every picture. */
-static void test_faster_display(void) {
+/* A display at 120 or 50 Hz that names 60 still moves the world alike with every picture, and the
+ * game keeps up with it. */
+static void test_other_display(void) {
+    static const double rates[] = {120.0, 50.0};
+    for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        const int frames = (int)rates[i] * 8;
+        Paced p;
+        paced_boot(&p);
+        CHECK_EQ(motech_engine_set_picture_period(p.engine, 1e9 / 60.0), MOTECH_OK);
+        CHECK(worst_step(&p, rates[i], frames) < 0.02);
+        CHECK_NEAR(drawn_at(&p), (double)frames / rates[i], 0.03);
+        motech_engine_destroy(p.engine);
+    }
+}
+
+/* With no named period wake ups up to 0.84 ms off move no picture by more than a fiftieth. */
+static void test_variable_display(void) {
+    const double hz = 90.0;
     Paced p;
     paced_boot(&p);
-    CHECK_EQ(motech_engine_set_picture_period(p.engine, 1e9 / 60.0), MOTECH_OK);
-    CHECK(worst_step(&p, 120.0, 120 * 8) < 0.02);
+    double worst = 0.0;
+    double before = 0.0;
+    for (int f = 1; f <= 720; f++) {
+        const double shown = f / hz;
+        p.fake.now = 1000.0 + shown + 0.42 * (woken(shown, f) - 1000.0 - shown);
+        CHECK(motech_engine_frame(p.engine) >= 0);
+        const double now = drawn_at(&p);
+        worst = f > 60 ? fmax(worst, fabs((now - before) * hz - 1.0)) : 0.0;
+        before = now;
+    }
+    CHECK(worst < 0.02);
     motech_engine_destroy(p.engine);
 }
 
@@ -586,7 +611,8 @@ int main(void) {
     test_even_pictures();
     test_picture_stall();
     test_one_tick_a_picture();
-    test_faster_display();
+    test_other_display();
+    test_variable_display();
     test_picture_period_refusals();
     test_frame_ring();
     test_live_reconfigure();

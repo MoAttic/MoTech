@@ -264,8 +264,9 @@ int motech_engine_set_picture_period(MoTechEngine *engine, double period_ns);
 /**
  * Same as advance with the dt of one picture, taken from the configured clock.
  * @behavior Advances by the whole picture periods that passed (motech/picture_clock.h), so an early
- * or late wake up moves nothing on the screen. Without a period it advances by the measured time. A
- * picture that a start or a dropped stall left on the edge of a tick moves off it once.
+ * or late wake up moves nothing on the screen. Without a period it advances by what the last even
+ * wake ups show, and as measured where they are not even. A picture that a start or a dropped stall
+ * left on the edge of a tick moves off it once.
  * @invariant The time given out stays with the configured clock. The timing ring gets the measured
  * time. Every tick still gets exactly the fixed dt. A clock that reads no time from 0 up returns
  * MOTECH_ERR_INVALID and the next good reading starts over.
