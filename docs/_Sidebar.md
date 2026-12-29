@@ -2,7 +2,7 @@
 
 * [Home](Home)
 * Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [GameModes](GameModes), [Weapons](Weapons), [UI](UI)
-* Rules: [Tenets](Tenets), [Guardrails](Guardrails), [CleanCodeRules](CleanCodeRules), [BuildRules](BuildRules), [C23SafetyAndTesting](C23SafetyAndTesting), [HandProofs](HandProofs)
+* Rules: [Tenets](Tenets), [Guardrails](Guardrails), [CleanCodeRules](CleanCodeRules), [BuildRules](BuildRules), [C23SafetyAndTesting](C23SafetyAndTesting), [HandProofs](HandProofs), [ChangelogStandard](ChangelogStandard)
 * Games: [GameModConformance](GameModConformance), [Meta](Meta), [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
 
 <!-- motech:modules:begin -->
