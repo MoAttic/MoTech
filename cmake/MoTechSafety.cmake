@@ -147,7 +147,7 @@ function(motech_lint_compile target)
   endforeach()
 endfunction()
 
-# The proof starts and watches processes, and a trap is no signal on Android or WebAssembly. A
+# The proof catches the signal of a trap, and a trap is no signal on Android or WebAssembly. A
 # sanitizer build reports the index of a plain array instead of trapping, so there the containers
 # alone are proven.
 function(motech_lint_trap_proof target)
