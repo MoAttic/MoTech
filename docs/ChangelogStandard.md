@@ -49,7 +49,7 @@ Every heading of the audit template stays. A section or subsection with no entry
 Ask these questions in order. The first yes names the subsection.
 
 1. Did the native port introduce the fault? The original code is correct. The entry goes under Port-Only Fixes.
-2. Did the console hide the fault? The original code is wrong, and the memory layout, the cache or the timing of the console kept it from showing. The entry goes under N64 Hardware Masking Tricks.
+2. Did the console hide the fault? The original code is wrong, and the memory layout, the cache or the timing of the console kept it from showing. The entry goes under Console Hardware Masking Tricks.
 3. Does the original code misbehave on the console too? The entry goes under True Game Bugs.
 
 Each finding stands in one subsection. It states the function or table in bold, the fault, the effect, the fix and the evidence. Evidence is a test, a sanitizer report or a capture of the original game. A finding with no evidence stays out until it has some.

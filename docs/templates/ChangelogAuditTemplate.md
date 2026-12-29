@@ -8,7 +8,7 @@
 
 - **{Function or table}**: {The fault in the original code.} {What it causes on the console and on a native build.} {The fix.} {The evidence.}
 
-### N64 Hardware Masking Tricks
+### Console Hardware Masking Tricks
 
 - **{Function or table}**: {The fault in the original code.} {How the console hid it.} {What it causes on a native build.} {The fix.} {The evidence.}
 

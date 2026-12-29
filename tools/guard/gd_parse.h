@@ -4,7 +4,7 @@
 #include "gd_base.h"
 #include "gd_text.h"
 
-/** Hard limits of the clean code rules, the Quake 3 bar and slightly stricter. */
+/** Hard limits of the clean code rules. */
 enum {
     GD_MAX_FUNCTION_LINES = 60,
     GD_MAX_FUNCTION_STATEMENTS = 40,

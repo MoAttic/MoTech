@@ -195,7 +195,7 @@ void motech_console_print(MoTechConsole *c, const char *text) {
     free(copy);
 }
 
-/** Accepts a cvar name, optionally led by '+' or '-' for Quake style held input actions. */
+/** Accepts a cvar name, optionally led by '+' or '-' for held input actions. */
 static bool command_name_valid(const char *name) {
     if (!name || !*name) {
         return false;

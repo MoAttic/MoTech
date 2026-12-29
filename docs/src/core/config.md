@@ -3,7 +3,7 @@
 
 # config
 
-Quake 3 style config persistence: archived cvars and key binds as a console script. The console and the registry MUST outlive the config.
+Config persistence: archived cvars and key binds as a console script. The console and the registry MUST outlive the config.
 
 - Module: `core`
 - Header: `include/motech/config.h`

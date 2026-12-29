@@ -12,12 +12,12 @@
 #include "motech/status.h"
 
 /**
- * @module Quake 3 style config persistence: archived cvars and key binds as a console script. The
- * console and the registry MUST outlive the config.
+ * @module Config persistence: archived cvars and key binds as a console script. The console and
+ * the registry MUST outlive the config.
  */
 
 /**
- * Quake 3 style config persistence. A config file is a plain console script:
+ * Config persistence. A config file is a plain console script:
  *
  *   unbindall
  *   seta s_volume "0.8"

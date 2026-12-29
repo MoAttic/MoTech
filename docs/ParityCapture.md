@@ -32,12 +32,12 @@ A release binary holds zero capture code: no screenshot or video writer, no tick
 
 ## Seeded save fixtures
 
-The seed fixes chance. A save fixture fixes progress, so badges, statistics, unlocked characters and records match on every menu.
+The seed fixes chance. A save fixture fixes progress, so statistics, unlocks and records match on every menu.
 
 | Original console | Fixture | Holds |
 | --- | --- | --- |
-| N64 | Controller Pak image | Profiles, badges, trial progress |
-| PS2 | Memory Card image | Unlocks, challenges, arcade records |
+| N64 | Controller Pak image | Profiles, progress, records |
+| PS2 | Memory Card image | Profiles, progress, records |
 
 - Both builds start from the same fixture bytes. Record the SHA-256 of the fixture with the evidence.
 - Each run gets a fresh copy, so a save made in one run never reaches the next one.
