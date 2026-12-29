@@ -199,6 +199,7 @@ struct MoTechPhysicsWorld {
     JPH::JobSystemSingleThreaded alone{JPH::cMaxPhysicsJobs}; /* the steps of few awake bodies */
     JPH::PhysicsSystem system;
     std::vector<motech_jolt::BodySlot> bodies;
+    std::vector<uint32_t> level; /* the slots that find_level found */
     std::vector<motech_jolt::RagdollSlot> ragdolls;
     std::vector<motech_jolt::MeshSlot> meshes;
 };
@@ -339,6 +340,10 @@ inline const JPH::Body &slot_body(const MoTechPhysicsWorld &world, const Ragdoll
 
 /* ---- query.cpp ---- */
 
+/** Lists the level, which is every body that obeys no force, for the two calls below. They ask
+ * these bodies alone, since a search of the broad phase passes every bone of a heap to find one
+ * floor. */
+void find_level(MoTechPhysicsWorld &world);
 /** The shortest way out of the level for a body at a pose, 0 when it touches none of it. */
 JPH::Vec3 way_out(const MoTechPhysicsWorld &world, const JPH::Body &body,
                   const MoTechBodyDesc &desc, JPH::Vec3Arg place, JPH::QuatArg turn);

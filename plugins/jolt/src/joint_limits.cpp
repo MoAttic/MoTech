@@ -368,6 +368,7 @@ JPH::Vec3 axis_in_world(JPH::QuatArg frame, JPH::Vec3Arg axis) {
 }
 
 void hold_joints(MoTechPhysicsWorld &world) {
+    find_level(world);
     for (const RagdollSlot &slot : world.ragdolls) {
         if (!slot.used || !slot_body(world, slot, 0).IsActive() || is_torn(slot)) {
             continue;

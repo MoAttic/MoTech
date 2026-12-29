@@ -132,13 +132,30 @@ int overlap(MoTechPhysicsWorld *world, const MoTechBodyDesc *shape, MoTechOverla
 
 } // namespace
 
+void find_level(MoTechPhysicsWorld &world) {
+    world.level.clear();
+    for (uint32_t i = 0; i < world.bodies.size(); i++) {
+        if (world.bodies[i].used && world.bodies[i].desc.motion != MOTECH_MOTION_FREE) {
+            world.level.push_back(i);
+        }
+    }
+}
+
 JPH::Vec3 way_out(const MoTechPhysicsWorld &world, const JPH::Body &body,
                   const MoTechBodyDesc &desc, JPH::Vec3Arg place, JPH::QuatArg turn) {
     const JPH::RMat44 pose = JPH::RMat44::sRotationTranslation(turn, JPH::RVec3(place));
+    const JPH::AABox bounds = body.GetShape()->GetWorldSpaceBounds(pose, JPH::Vec3::sOne());
+    const ProbeLayers layers(layer_of(desc));
     JPH::ClosestHitCollisionCollector<JPH::CollideShapeCollector> deepest;
-    world.system.GetNarrowPhaseQueryNoLock().CollideShape(
-        body.GetShape(), JPH::Vec3::sOne(), pose, JPH::CollideShapeSettings(),
-        pose.GetTranslation(), deepest, {}, ProbeLayers(layer_of(desc)), LevelOnly());
+    for (const uint32_t index : world.level) {
+        const JPH::Body &part = body_at(world, index);
+        if (layers.ShouldCollide(part.GetObjectLayer()) &&
+            part.GetWorldSpaceBounds().Overlaps(bounds)) {
+            part.GetTransformedShape().CollideShape(body.GetShape(), JPH::Vec3::sOne(), pose,
+                                                    JPH::CollideShapeSettings(),
+                                                    pose.GetTranslation(), deepest);
+        }
+    }
     if (!deepest.HadHit() || !(deepest.mHit.mPenetrationDepth > 0.0f)) {
         return JPH::Vec3::sZero();
     }
@@ -148,10 +165,19 @@ JPH::Vec3 way_out(const MoTechPhysicsWorld &world, const JPH::Body &body,
 
 bool level_between(const MoTechPhysicsWorld &world, const MoTechBodyDesc &desc, JPH::Vec3Arg from,
                    JPH::Vec3Arg to) {
-    JPH::RayCastResult hit;
-    return world.system.GetNarrowPhaseQueryNoLock().CastRay(
-        JPH::RRayCast(JPH::RVec3(from), to - from), hit, {}, ProbeLayers(layer_of(desc)),
-        LevelOnly());
+    const ProbeLayers layers(layer_of(desc));
+    const JPH::AABox way = JPH::AABox::sFromTwoPoints(from, to);
+    const JPH::RRayCast ray(JPH::RVec3(from), to - from);
+    for (const uint32_t index : world.level) {
+        const JPH::Body &part = body_at(world, index);
+        JPH::RayCastResult hit;
+        if (layers.ShouldCollide(part.GetObjectLayer()) &&
+            part.GetWorldSpaceBounds().Overlaps(way) &&
+            part.GetTransformedShape().CastRay(ray, hit)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void fill_query_calls(MoTechPhysicsApi &api) {
