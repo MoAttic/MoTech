@@ -44,7 +44,7 @@ constexpr double SETTLED_ALPHA = 0.875;
 
 constexpr double NS_PER_SECOND = (double)MOTECH_NS_PER_SECOND;
 
-/* A line or a curve through a run of wake ups by least squares. Both axes count from the newest
+/** A line or a curve through a run of wake ups by least squares. Both axes count from the newest
  * wake up: x in pictures and y in nanoseconds. */
 typedef struct RunFit {
     double middle_x;
@@ -82,10 +82,12 @@ static uint32_t run_slot(const MoTechPictureClock *clock, uint32_t before) {
     return (clock->run_newest + MOTECH_PICTURE_RUN - before) % MOTECH_PICTURE_RUN;
 }
 
+/** The pictures from the newest wake up back to the one in a slot, 0 or less. */
 static double run_x(const MoTechPictureClock *clock, uint32_t slot) {
     return -(double)(clock->run_at[clock->run_newest] - clock->run_at[slot]);
 }
 
+/** The nanoseconds from the newest wake up back to the one in a slot, 0 or less. */
 static double run_y(const MoTechPictureClock *clock, uint32_t slot) {
     return -(double)(clock->run_ns[clock->run_newest] - clock->run_ns[slot]);
 }
@@ -245,7 +247,8 @@ static bool misfits(MoTechPictureClock *clock, double error) {
         clock->strikes--;
     }
     const bool even = clock->run_count >= (proven ? SHORT_RUN : FIRST_RUN);
-    return (even && clock->high_ns - clock->low_ns > 2.0 * late) || clock->strikes >= STRIKES_MAX;
+    const bool other_rate = even && clock->high_ns - clock->low_ns > 2.0 * late;
+    return other_rate || clock->strikes >= STRIKES_MAX;
 }
 
 /** Lets go of the period. A wake up that was counted as more than one picture was counted in the
