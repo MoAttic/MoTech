@@ -1,5 +1,5 @@
 # ClangRelease: clang-23 on forky builds as for a player, with the bounds traps on, and runs every test.
-# Then it does the same for each plugin.
+# Then it does the same for each plugin and for the bench.
 # requires: base clang-release
   clang-release:
     name: Clang 23 C23 player build with bounds traps
@@ -34,3 +34,5 @@
             cmake --build "build-$name"
             ctest --test-dir "build-$name" --output-on-failure --no-tests=error
           done
+      - name: Every load of the bench runs with the plugins as for a player
+        run: sh ci/bench smoke

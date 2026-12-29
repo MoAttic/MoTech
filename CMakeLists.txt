@@ -343,6 +343,11 @@ if(MOTECH_BUILD_GUARD)
 endif()
 if(MOTECH_BUILD_TESTS)
   add_subdirectory(tests)
+  # The bench reads the memory of its process from /proc.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET motech_render AND TARGET motech_gpu
+     AND TARGET motech_audio)
+    add_subdirectory(bench)
+  endif()
   if(TARGET motech_guard)
     motech_enable_guardrails(CONFIG ${PROJECT_SOURCE_DIR}/tools/motech_guard.cfg)
   endif()
@@ -350,5 +355,5 @@ endif()
 # A game adds the clang-tidy targets for its own folders, so MoTech adds them only for itself.
 if(PROJECT_IS_TOP_LEVEL AND TARGET motech_guard)
   motech_lint_profile(TIER 2 CONFIG ${PROJECT_SOURCE_DIR}/tools/motech_guard.cfg
-                      DIRS src tests tools)
+                      DIRS src tests tools bench)
 endif()

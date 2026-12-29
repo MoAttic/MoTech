@@ -1,0 +1,48 @@
+#!/bin/sh
+# The bench of the engine with the Jolt and ozz plugins, built with Clang 23.
+#
+#   sh ci/bench smoke           a player build with the bounds traps, a few steps of every load
+#   sh ci/bench race            every load and the tests with threads under ThreadSanitizer
+#   sh ci/bench report <file>   a player build, every load, and the JSON report in the file
+#
+# It writes to build/ alone, apart from the report. JOBS sets how many compilers run at once.
+
+set -eu
+report=${2-}
+case $#:${1-} in
+  1:smoke | 1:race) ;;
+  2:report)
+    case $report in /*) ;; *) report=$PWD/$report ;; esac
+    ;;
+  *)
+    echo "usage: sh ci/bench smoke | race | report <file>" >&2
+    exit 2
+    ;;
+esac
+mode=$1
+cd "$(dirname -- "$0")/.."
+jobs=${JOBS:-2}
+export CC=clang-23 CXX=clang++-23
+
+if [ "$mode" = race ]; then
+  flags='-fsanitize=thread;-fno-omit-frame-pointer'
+  export TSAN_OPTIONS='halt_on_error=1 second_deadlock_stack=1'
+  cmake -S bench -B build/bench-race -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DMOTECH_SANITIZE_FLAGS=$flags"
+  cmake --build build/bench-race -j "$jobs"
+  ctest --test-dir build/bench-race --output-on-failure --no-tests=error
+  cmake -S . -B build/race -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_BUILD_GUARD=OFF "-DMOTECH_SANITIZE_FLAGS=$flags"
+  cmake --build build/race -j "$jobs" --target test_look_mailbox test_tick_input_threads
+  ctest --test-dir build/race --output-on-failure --no-tests=error -R '^test_(look_mailbox|tick_input_threads_.*)$'
+  echo "ci/bench: ThreadSanitizer found no race"
+  exit 0
+fi
+
+cmake -S bench -B build/bench -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/bench -j "$jobs"
+if [ "$mode" = smoke ]; then
+  ctest --test-dir build/bench --output-on-failure --no-tests=error
+  sh ci/unit-duration-gate.sh build/bench
+  exit 0
+fi
+build/bench/motech_bench bench "$(git rev-parse HEAD)" > "$report"
+echo "ci/bench: wrote $report"

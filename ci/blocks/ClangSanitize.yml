@@ -1,4 +1,4 @@
-# ClangSanitize: clang-23 on forky with ASan, UBSan and LSan. The sanitizers slow a test, so no time is judged here.
+# ClangSanitize: clang-23 on forky with ASan, UBSan and LSan, then the threads with TSan. The sanitizers slow a test, so no time is judged here.
 # requires: base clang-sanitize
   clang-sanitize:
     name: Clang 23 C23 with ASan UBSan LSan
@@ -23,3 +23,5 @@
         run: cmake --build build
       - name: Unit tests, guardrails and E2E conformance under ASan UBSan LSan
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
+      - name: Threads of the mailboxes, the inputs and the Jolt plugin under TSan
+        run: sh ci/bench race

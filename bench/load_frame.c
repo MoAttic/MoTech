@@ -1,0 +1,102 @@
+#include <stdlib.h>
+
+#include "bench.h"
+
+/*
+ * The processor time of one whole frame: a physics tick, the poses of a crowd, the sound of a
+ * picture and 512 draws with a new state each. The Tiny frame draws every pixel itself, since that
+ * target has no GPU. The GL frame ends at the driver, so the work of a driver and a GPU is missing.
+ */
+
+enum : uint32_t { PARTS = 5, TINY = 1, GL = 2 /* of a variant */ };
+
+typedef struct Frame {
+    const BenchLoad *loads[PARTS];
+    void *states[PARTS];
+} Frame;
+
+/** The physics load on a number of threads, or nullptr. */
+static const BenchLoad *physics_on(uint32_t threads) {
+    for (size_t i = 0; i < BENCH_PHYSICS.count; i++) {
+        if (BENCH_PHYSICS.loads[i].threads == threads) {
+            return &BENCH_PHYSICS.loads[i];
+        }
+    }
+    return nullptr;
+}
+
+static void close_frame(void *state) {
+    Frame *f = state;
+    for (size_t i = 0; i < PARTS; i++) {
+        if (f->states[i]) {
+            f->loads[i]->close(f->states[i]);
+        }
+    }
+    free(f);
+}
+
+static void *open_frame(const BenchLoad *load) {
+    const BenchLoad *physics = physics_on(load->threads);
+    Frame *f = physics ? calloc(1, sizeof *f) : nullptr;
+    if (!f) {
+        return nullptr;
+    }
+    f->loads[0] = physics;
+    f->loads[1] = &BENCH_ANIMATION.loads[0];
+    f->loads[2] = &BENCH_AUDIO.loads[0];
+    f->loads[3] = &BENCH_AUDIO.loads[1];
+    f->loads[4] = load->variant == TINY ? &BENCH_TINY_RASTER.loads[0] : &BENCH_GPU.loads[1];
+    for (size_t i = 0; i < PARTS; i++) {
+        f->states[i] = f->loads[i]->open(f->loads[i]);
+        if (!f->states[i]) {
+            close_frame(f);
+            return nullptr;
+        }
+    }
+    return f;
+}
+
+static bool step_frame(void *state, uint32_t step) {
+    const Frame *f = state;
+    bool good = true;
+    for (size_t i = 0; good && i < PARTS; i++) {
+        good = f->loads[i]->step(f->states[i], step);
+    }
+    return good;
+}
+
+static bool finish_frame(void *state, BenchFacts *facts) {
+    const Frame *f = state;
+    *facts = (BenchFacts){.digest = BENCH_DIGEST, .counters = {{"parts", PARTS}}};
+    for (size_t i = 0; i < PARTS; i++) {
+        BenchFacts part;
+        if (!f->loads[i]->finish(f->states[i], &part)) {
+            return false;
+        }
+        facts->digest = bench_mix(facts->digest, &part.digest, sizeof part.digest);
+    }
+    return true;
+}
+
+/** The same frame on a number of physics threads. A smoke run has no time for each. */
+#define FRAME_LOAD(title, kind, count, smoke)                                                      \
+    {.name = (title),                                                                              \
+     .threads = (count),                                                                           \
+     .steps = 120,                                                                                 \
+     .smoke_steps = (smoke),                                                                       \
+     .variant = (kind),                                                                            \
+     .open = open_frame,                                                                           \
+     .step = step_frame,                                                                           \
+     .finish = finish_frame,                                                                       \
+     .close = close_frame}
+
+static const BenchLoad TINY_LOADS[] = {FRAME_LOAD("tiny.frame", TINY, 1, 1),
+                                       FRAME_LOAD("tiny.frame", TINY, 2, 0),
+                                       FRAME_LOAD("tiny.frame", TINY, 4, 1)};
+static const BenchLoad GL_LOADS[] = {FRAME_LOAD("gpu.frame", GL, 1, 1),
+                                     FRAME_LOAD("gpu.frame", GL, 2, 0),
+                                     FRAME_LOAD("gpu.frame", GL, 4, 1)};
+
+const BenchGroup BENCH_TINY_FRAME = {"tiny_frame", TINY_LOADS,
+                                     sizeof TINY_LOADS / sizeof TINY_LOADS[0]};
+const BenchGroup BENCH_GPU_FRAME = {"gpu_frame", GL_LOADS, sizeof GL_LOADS / sizeof GL_LOADS[0]};

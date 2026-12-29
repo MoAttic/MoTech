@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@10bf3be1d8b0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@a04efa8a2b3e ClangSanitize@bd8cda6cffd9 ClangRelease@81d8bc113fdc ClangTidy@8878709bc036 GccBuild@1e41472328eb GccX86@b457ed5e2574 GccArm64@a6d8cd299092 WindowsBuild@70893de63667 Wasm@f32d0ee08b22 Plugins@f971b46778e7 ClangFormat@3de3dbac489d
-# ci-blocks: body sha256 3a94bb250bad  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@a04efa8a2b3e ClangSanitize@33f13d0ea2f7 ClangRelease@20b3ffe5fb35 ClangTidy@8878709bc036 GccBuild@1e41472328eb GccX86@b457ed5e2574 GccArm64@a6d8cd299092 WindowsBuild@70893de63667 Wasm@f32d0ee08b22 Plugins@f971b46778e7 ClangFormat@3de3dbac489d
+# ci-blocks: body sha256 84e38a8aeaa2  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -95,6 +95,8 @@ jobs:
         run: cmake --build build
       - name: Unit tests, guardrails and E2E conformance under ASan UBSan LSan
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
+      - name: Threads of the mailboxes, the inputs and the Jolt plugin under TSan
+        run: sh ci/bench race
   clang-release:
     name: Clang 23 C23 player build with bounds traps
     runs-on: ubuntu-latest
@@ -128,6 +130,8 @@ jobs:
             cmake --build "build-$name"
             ctest --test-dir "build-$name" --output-on-failure --no-tests=error
           done
+      - name: Every load of the bench runs with the plugins as for a player
+        run: sh ci/bench smoke
   clang-tidy:
     name: clang-tidy bugprone analyzer cert portability
     runs-on: ubuntu-latest
