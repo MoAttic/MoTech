@@ -8,13 +8,11 @@
 
 #include "check.h"
 
-/* A cartridge title: ten clips in use. Two wait for a look and four have no cause, so none of the
- * six has a mark. */
-static const MoTechDeathMark CARTRIDGE_MARKS[] = {
-    {7000, 0.4}, {7004, 0.0}, {7005, 0.2}, {7010, 0.0},
-    {7020, 0.0}, {7200, 0.4}, {7500, 0.4}, {7505, 0.4},
+/* A made up title with marks at the shared time, at 0 and between them. */
+static const MoTechDeathMark FIRST_MARKS[] = {
+    {100, 0.4}, {101, 0.0}, {102, 0.2}, {110, 0.0}, {120, 0.0}, {200, 0.4}, {300, 0.4}, {305, 0.4},
 };
-static const MoTechDeathProfile CARTRIDGE = {CARTRIDGE_MARKS, 8};
+static const MoTechDeathProfile FIRST = {FIRST_MARKS, 8};
 
 /* A second title with its own clip numbers and one mark past the shared time. */
 static const MoTechDeathMark SECOND_MARKS[] = {{0, 1.0}, {1, 0.0}, {3, 0.2}};
@@ -38,33 +36,33 @@ static uint32_t ticks_of(const MoTechDeathProfile *profile, uint32_t clip, MoTec
 }
 
 static void test_mark_hit(void) {
-    static const uint32_t shared[] = {7000, 7200, 7500, 7505};
+    static const uint32_t shared[] = {100, 200, 300, 305};
     for (size_t i = 0; i < sizeof shared / sizeof shared[0]; i++) {
-        CHECK(seconds_of(&CARTRIDGE, shared[i]) == 0.4);
+        CHECK(seconds_of(&FIRST, shared[i]) == 0.4);
     }
-    CHECK(seconds_of(&CARTRIDGE, 7005) == 0.2);
+    CHECK(seconds_of(&FIRST, 102) == 0.2);
     CHECK(seconds_of(&SECOND, 0) == 1.0);
     CHECK(seconds_of(&SECOND, 3) == 0.2);
-    CHECK_EQ(ticks_of(&CARTRIDGE, 7005, RATE_60), 12u);
+    CHECK_EQ(ticks_of(&FIRST, 102, RATE_60), 12u);
     CHECK_EQ(ticks_of(&SECOND, 0, RATE_60), 60u);
 }
 
 static void test_instant_release(void) {
-    static const uint32_t instant[] = {7004, 7010, 7020};
+    static const uint32_t instant[] = {101, 110, 120};
     for (size_t i = 0; i < sizeof instant / sizeof instant[0]; i++) {
-        CHECK(seconds_of(&CARTRIDGE, instant[i]) == 0.0);
-        CHECK_EQ(ticks_of(&CARTRIDGE, instant[i], RATE_60), 0u);
+        CHECK(seconds_of(&FIRST, instant[i]) == 0.0);
+        CHECK_EQ(ticks_of(&FIRST, instant[i], RATE_60), 0u);
     }
     CHECK_EQ(ticks_of(&SECOND, 1, RATE_60), 0u);
 }
 
 static void test_fallback(void) {
-    static const uint32_t unmarked[] = {0, 7043, 7044, 7100, 7101, 7201, 7400, UINT32_MAX};
+    static const uint32_t unmarked[] = {0, 99, 103, 111, 121, 201, 301, UINT32_MAX};
     for (size_t i = 0; i < sizeof unmarked / sizeof unmarked[0]; i++) {
-        CHECK(seconds_of(&CARTRIDGE, unmarked[i]) == 0.4);
+        CHECK(seconds_of(&FIRST, unmarked[i]) == 0.4);
     }
     CHECK(seconds_of(&SECOND, 2) == 0.4);
-    CHECK(seconds_of(&BARE, 7000) == 0.4);
+    CHECK(seconds_of(&BARE, 100) == 0.4);
     CHECK_EQ(ticks_of(&BARE, 0, RATE_60), 24u);
     CHECK_EQ(ticks_of(&BARE, 0, (MoTechTickRate){30, MOTECH_NS_PER_SECOND}), 12u);
 }
@@ -87,7 +85,7 @@ static void check_refused(const MoTechDeathProfile *profile) {
 }
 
 static void test_refusals(void) {
-    CHECK_EQ(motech_death_profile_check(&CARTRIDGE), MOTECH_OK);
+    CHECK_EQ(motech_death_profile_check(&FIRST), MOTECH_OK);
     CHECK_EQ(motech_death_profile_check(&SECOND), MOTECH_OK);
     CHECK_EQ(motech_death_profile_check(&BARE), MOTECH_OK);
     check_refused(nullptr);
@@ -106,7 +104,7 @@ static void test_refusals(void) {
     CHECK_EQ(motech_death_release_seconds(&BARE, 1, nullptr), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_death_release_ticks(&BARE, 1, RATE_60, nullptr), MOTECH_ERR_INVALID);
     /* a bad rate is refused for an instant release too */
-    CHECK_EQ(motech_death_release_ticks(&CARTRIDGE, 7004, (MoTechTickRate){0, 1}, &ticks),
+    CHECK_EQ(motech_death_release_ticks(&FIRST, 101, (MoTechTickRate){0, 1}, &ticks),
              MOTECH_ERR_INVALID);
     CHECK_EQ(ticks, 7u);
 }
@@ -161,7 +159,7 @@ static void test_airborne_follows_to_mark(void) {
     CHECK_EQ(die_leaping(&BARE, 7, &joint), 24u); /* no mark: 0.4 s */
     CHECK_NEAR(joint.body.position.y, leap(24).position.y, 1e-5);
     CHECK(joint.body.velocity.y > 0.0f);
-    CHECK_EQ(die_leaping(&CARTRIDGE, 7004, &joint), 0u); /* a mark of 0 */
+    CHECK_EQ(die_leaping(&FIRST, 101, &joint), 0u); /* a mark of 0 */
 }
 
 static void test_stage_refusals(void) {
