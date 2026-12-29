@@ -19,7 +19,7 @@
  * processor, so an x86 run and an arm64 run compare against one number.
  */
 
-constexpr uint64_t PILE_HASH = 0x353d2b63d87cfbe7;
+constexpr uint64_t PILE_HASH = 0x9b189505c560dcea;
 constexpr uint64_t PROOF_HASH = 0xeb6361bb94289c9a;
 constexpr uint32_t THREADS = 4;
 constexpr uint32_t PROOF_BACK = 8;

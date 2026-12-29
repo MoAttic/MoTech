@@ -348,8 +348,7 @@ bool past_range(const MoTechPhysicsWorld &world, const RagdollSlot &slot, size_t
         return false;
     }
     out.bone = bone;
-    /* the product drifts from the unit length that the engine asks of an axis */
-    out.axis = (frame * axis).Normalized();
+    out.axis = axis_in_world(frame, axis);
     out.pivot = JPH::Vec3(lower.GetCenterOfMassPosition()) +
                 lower.GetRotation() * to_jolt(joint.child_frame.position);
     return true;
@@ -362,6 +361,10 @@ JPH::Quat lean_of(const JointRecord &joint) {
                          0.5f * (joint.bend_min + joint.bend_max));
     const float angle = lean.Length();
     return angle > 0.0f ? JPH::Quat::sRotation(lean / angle, angle) : JPH::Quat::sIdentity();
+}
+
+JPH::Vec3 axis_in_world(JPH::QuatArg frame, JPH::Vec3Arg axis) {
+    return (frame * axis).Normalized();
 }
 
 void hold_joints(MoTechPhysicsWorld &world) {

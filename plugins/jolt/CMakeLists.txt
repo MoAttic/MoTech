@@ -81,6 +81,13 @@ if(MOTECH_JOLT_BUILD_TESTS)
   target_link_libraries(test_joint_limits PRIVATE motech_jolt)
   target_compile_options(test_joint_limits PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
                                                    -Wsign-conversion -Wshadow -ffp-contract=off)
+  # This one looks behind the table of the plugin, at the engine types themselves.
+  add_executable(test_turn_axis tests/test_turn_axis.cpp)
+  target_link_libraries(test_turn_axis PRIVATE motech_jolt Jolt)
+  target_compile_options(test_turn_axis PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion
+                                                -Wsign-conversion -Wshadow -ffp-contract=off
+                                                -fno-exceptions -fno-rtti)
+  add_test(NAME test_turn_axis COMMAND test_turn_axis)
   # An emulator and the sanitizers run many times slower, so only a native build holds the budget.
   if(NOT CMAKE_CROSSCOMPILING AND NOT MOTECH_JOLT_SANITIZE)
     target_compile_definitions(test_joint_limits PRIVATE MOTECH_JOLT_TIMED)

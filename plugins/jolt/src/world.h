@@ -315,6 +315,9 @@ void fill_ragdoll_calls(MoTechPhysicsApi &api);
 /** The middle of the range of a ball, as the frame of its parent sees it. The cone of the engine is
  * even, so it stands around this turn and not around the straight limb. */
 JPH::Quat lean_of(const JointRecord &joint);
+/** The axis of a turn that a frame sees, as the world sees it. The engine makes a turn only around
+ * an axis of unit length, and the plain product drifts from that. */
+JPH::Vec3 axis_in_world(JPH::QuatArg frame, JPH::Vec3Arg axis);
 /** After a step, turns every bone back that left the range of its joint. */
 void hold_joints(MoTechPhysicsWorld &world);
 /** The engine body of a bone. */
