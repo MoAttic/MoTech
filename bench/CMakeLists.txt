@@ -31,11 +31,13 @@ if(PROJECT_IS_TOP_LEVEL)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../plugins/ozz" ozz EXCLUDE_FROM_ALL)
 endif()
 
-set(groups tiny_scene tiny_raster gpu audio clock)
+set(groups tiny_scene tiny_raster tiny_scale gpu audio clock)
+find_package(Threads REQUIRED)
 add_executable(motech_bench main.c measure.c report.c null_gl.c load_render.c load_gpu.c load_audio.c
-                            load_clock.c ../tests/host_posix.c)
+                            load_clock.c ../tests/host_posix.c ../tests/worker_pool.c)
 target_include_directories(motech_bench PRIVATE ../tests)
-target_link_libraries(motech_bench PRIVATE motech_flags motech_render motech_gpu motech_audio)
+target_link_libraries(motech_bench PRIVATE motech_flags motech_render motech_gpu motech_audio
+                                           Threads::Threads)
 if(TARGET motech_jolt AND TARGET motech_ozz)
   list(APPEND groups physics animation tiny_frame gpu_frame)
   target_sources(motech_bench PRIVATE load_physics.c load_animation.c load_frame.c)

@@ -8,12 +8,14 @@
 #include "motech/plugin.h"
 #include "motech/safety.h"
 #include "motech/status.h"
+#include "motech/workers.h"
 
 /**
  * @module The GPU device contract: recorded lists of textured, blended and depth tested triangles,
  * render targets and shows. A show places one target on the output with an overlay. A software and
  * an OpenGL backend implement it. Every call MUST come from one thread, and the module starts no
  * thread and holds no lock. A title that records on another thread owns the queue between the two.
+ * The software device draws on the threads of a MoTechWorkers when its owner lends one.
  */
 
 /* The name no target and no texture has. */
@@ -315,6 +317,14 @@ void motech_gpu_soft_destroy(MoTechGpuSoft *soft);
  * @invariant A show before the first size returns MOTECH_ERR_INVALID.
  */
 [[nodiscard]] int motech_gpu_soft_set_output(MoTechGpuSoft *soft, int32_t width, int32_t height);
+/**
+ * Lends threads to the next replays and shows.
+ * @behavior Copies the table, or takes the threads back for nullptr. A new device has none.
+ * @invariant The pixels are the same bits with any threads and with none. Returns the refusals of
+ * motech_table_check, or MOTECH_ERR_INVALID without a run or for a number of threads out of range.
+ */
+[[nodiscard]] int motech_gpu_soft_set_workers(MoTechGpuSoft *soft,
+                                              MOTECH_NULLABLE(const MoTechWorkers *) workers);
 
 /**
  * The OpenGL profile of the context.

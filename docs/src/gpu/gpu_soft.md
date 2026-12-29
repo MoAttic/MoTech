@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gpu_raster.md) | [Up](../../Home.md) | [Next](../input/input.md)
+[Prev](gpu_scale.md) | [Up](../../Home.md) | [Next](../input/input.md)
 
 # gpu_soft
 

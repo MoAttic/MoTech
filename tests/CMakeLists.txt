@@ -224,6 +224,13 @@ endif()
 if(TARGET motech_gpu)
   set(MOTECH_TEST_LIBS motech_gpu)
   motech_test(test_gpu)
+  motech_test_parts(test_gpu_bands PARTS two three most refusals stretch)
+  # WebAssembly without threads and MSVC have no pthread.
+  if(NOT EMSCRIPTEN AND NOT MSVC)
+    find_package(Threads REQUIRED)
+    set(MOTECH_TEST_LIBS motech_gpu Threads::Threads)
+    motech_test(test_gpu_threads worker_pool.c)
+  endif()
   # Proves the attribution of the profiler seam, or that a build without it holds nothing of it.
   set(MOTECH_TEST_LIBS motech_gpu motech_core)
   motech_test(test_profiler)

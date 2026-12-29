@@ -51,6 +51,7 @@ typedef struct BenchGroup {
 /* The Tiny target has no GPU, so its loads draw on the processor alone. */
 extern const BenchGroup BENCH_TINY_SCENE;
 extern const BenchGroup BENCH_TINY_RASTER;
+extern const BenchGroup BENCH_TINY_SCALE;
 /* The GL device, for machines with a GPU. */
 extern const BenchGroup BENCH_GPU;
 extern const BenchGroup BENCH_AUDIO;

@@ -130,10 +130,15 @@ typedef struct MoTechGpuRaster {
     const MoTechGpuPipeline *pipeline;
     const MoTechGpuVertex *vertices;
     uint32_t vertex_count;
+    int32_t first_row, last_row; /* draws from first_row to one before last_row */
 } MoTechGpuRaster;
 
-/** Draws the triangles of one draw into the pixels of its surfaces. */
+/** Draws the triangles of one draw into the rows of its surfaces. */
 void motech_gpu_raster(const MoTechGpuRaster *job);
+
+/** Stretches the shown target over a part of the captured pixels, which lies inside dest and the
+ *  capture and may be empty. */
+void motech_gpu_scale(const MoTechGpuFrame *frame, MoTechGpuRect part);
 
 /** A color of four channels, 0 to 1 when stored. */
 typedef struct MoTechGpuColor {

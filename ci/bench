@@ -31,8 +31,8 @@ if [ "$mode" = race ]; then
   cmake --build build/bench-race -j "$jobs"
   ctest --test-dir build/bench-race --output-on-failure --no-tests=error
   cmake -S . -B build/race -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_BUILD_GUARD=OFF "-DMOTECH_SANITIZE_FLAGS=$flags"
-  cmake --build build/race -j "$jobs" --target test_look_mailbox test_tick_input_threads
-  ctest --test-dir build/race --output-on-failure --no-tests=error -R '^test_(look_mailbox|tick_input_threads_.*)$'
+  cmake --build build/race -j "$jobs" --target test_look_mailbox test_tick_input_threads test_gpu_threads
+  ctest --test-dir build/race --output-on-failure --no-tests=error -R '^test_(look_mailbox|tick_input_threads_.*|gpu_threads)$'
   echo "ci/bench: ThreadSanitizer found no race"
   exit 0
 fi

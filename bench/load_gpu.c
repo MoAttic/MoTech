@@ -2,12 +2,15 @@
 
 #include "bench.h"
 #include "null_gl.h"
+#include "worker_pool.h"
 
 /*
  * One picture: a pass of 512 draws of two triangles and a show with an overlay. The draws have one
  * state or a new state each. The software device draws every pixel, for the Tiny target, which has
- * no GPU. The GL device runs over a driver that does nothing. It joins draws of one state into one
- * call, and a new state each is its worst case. A new GL profile is a new pair of rows.
+ * no GPU, and shares them over the threads of a load. A scaled load draws its pass once and shows
+ * it again at each step on an output of full size, so it measures the show alone. The GL device
+ * runs over a driver that does nothing. It joins draws of one state into one call, and a new state
+ * each is its worst case. A new GL profile is a new pair of rows.
  */
 
 enum : uint32_t {
@@ -18,18 +21,27 @@ enum : uint32_t {
     FIRST_TEXTURE = 2,
     TEXTURE_SIDE = 64,
     QUADS = 64,
-    SOFTWARE = 0,     /* of a variant: no GL profile */
-    MIXED = 1u << 16u /* of a variant: every draw has a new state */
+    SOFTWARE = 0,      /* of a variant: no GL profile */
+    MIXED = 1u << 16u, /* of a variant: every draw has a new state */
+    SCALED = 1u << 17u /* of a variant: the show alone, on an output of full size */
 };
 
 constexpr int32_t TINY_WIDTH = 256;
 constexpr int32_t TINY_HEIGHT = 144;
+/* A scaled load stretches half the width of the GL output to one and a half times that output. */
+constexpr int32_t SCALED_WIDTH = NULL_GL_WIDTH / 2;
+constexpr int32_t SCALED_HEIGHT = 448;
+constexpr int32_t FULL_WIDTH = NULL_GL_WIDTH * 3 / 2;
+constexpr int32_t FULL_HEIGHT = NULL_GL_HEIGHT * 3 / 2;
 
 typedef struct Device {
     MoTechGpuGl *gl; /* one of the two is set */
     MoTechGpuSoft *soft;
+    WorkerPool *pool; /* of the software device */
     const MoTechGpuApi *api;
-    int32_t width, height;
+    int32_t width, height; /* of the target */
+    int32_t shown_width, shown_height;
+    bool scaled;
     uint32_t *shown; /* the finished picture of the software device */
     MoTechGpuVertex vertices[(size_t)DRAWS * CORNERS];
     MoTechGpuDraw draws[DRAWS];
@@ -80,6 +92,10 @@ static void fill_list(Device *d, bool mixed) {
         }
         d->draws[i] = (MoTechGpuDraw){pipeline_of(i, mixed), i * CORNERS, CORNERS};
     }
+    uint32_t seed = 1; /* noise, so that a wrong pixel changes the digest */
+    for (size_t i = 0; i < sizeof d->texels / sizeof d->texels[0]; i++) {
+        d->texels[i] = bench_next(&seed) << 16u ^ bench_next(&seed);
+    }
     for (uint32_t i = 0; i < QUADS; i++) {
         d->quads[i] = (MoTechGpuOverlayQuad){.x = (float)i * 16.0f,
                                              .y = 8.0f,
@@ -119,18 +135,33 @@ static void close_device(void *state) {
     Device *d = state;
     motech_gpu_gl_destroy(d->gl);
     motech_gpu_soft_destroy(d->soft);
+    worker_pool_destroy(d->pool);
     free(d->shown);
     free(d);
 }
 
-/** Makes the device of a variant and its table. */
-static bool make_device(Device *d, uint32_t profile) {
+static size_t shown_pixels(const Device *d) {
+    return (size_t)d->shown_width * (size_t)d->shown_height;
+}
+
+/** Makes the software device with its threads. */
+static bool make_software(Device *d, uint32_t threads) {
+    d->shown = calloc(shown_pixels(d), sizeof d->shown[0]);
+    d->soft = motech_gpu_soft_create();
+    d->pool = worker_pool_create(threads);
+    if (!d->shown || !d->soft || !d->pool) {
+        return false;
+    }
+    const MoTechWorkers workers = worker_pool_table(d->pool);
+    d->api = motech_gpu_soft_api(d->soft);
+    return motech_gpu_soft_set_workers(d->soft, &workers) == MOTECH_OK &&
+           motech_gpu_soft_set_output(d->soft, d->shown_width, d->shown_height) == MOTECH_OK;
+}
+
+/** Makes the device of a load and its table. */
+static bool make_device(Device *d, uint32_t profile, uint32_t threads) {
     if (profile == SOFTWARE) {
-        d->shown = calloc((size_t)d->width * (size_t)d->height, sizeof d->shown[0]);
-        d->soft = motech_gpu_soft_create();
-        d->api = d->soft ? motech_gpu_soft_api(d->soft) : nullptr;
-        return d->shown && d->soft &&
-               motech_gpu_soft_set_output(d->soft, d->width, d->height) == MOTECH_OK;
+        return make_software(d, threads);
     }
     char error[256] = {0};
     const MoTechGlHost host = null_gl_host(profile);
@@ -141,17 +172,43 @@ static bool make_device(Device *d, uint32_t profile) {
     return true;
 }
 
+/** Sets the sizes of the target and of the output. */
+static void size_device(Device *d, uint32_t profile) {
+    d->width = profile == SOFTWARE ? TINY_WIDTH : NULL_GL_WIDTH;
+    d->height = profile == SOFTWARE ? TINY_HEIGHT : NULL_GL_HEIGHT;
+    d->shown_width = d->width;
+    d->shown_height = d->height;
+    if (d->scaled) {
+        d->width = SCALED_WIDTH;
+        d->height = SCALED_HEIGHT;
+        d->shown_width = FULL_WIDTH;
+        d->shown_height = FULL_HEIGHT;
+    }
+}
+
+static bool draw_pass(const Device *d) {
+    const MoTechGpuCommand pass = {.kind = MOTECH_GPU_PASS,
+                                   .as.pass = {.color = TARGET,
+                                               .depth = TARGET,
+                                               .clears_color = 1,
+                                               .clears_depth = 1,
+                                               .draws = d->draws,
+                                               .draw_count = DRAWS}};
+    return replay(d, &pass, 1);
+}
+
 static void *open_device(const BenchLoad *load) {
-    const uint32_t profile = load->variant & ~(uint32_t)MIXED;
+    const uint32_t profile = load->variant & ~((uint32_t)MIXED | (uint32_t)SCALED);
     Device *d = calloc(1, sizeof *d);
     if (!d) {
         return nullptr;
     }
     d->digest = BENCH_DIGEST;
-    d->width = profile == SOFTWARE ? TINY_WIDTH : NULL_GL_WIDTH;
-    d->height = profile == SOFTWARE ? TINY_HEIGHT : NULL_GL_HEIGHT;
+    d->scaled = (load->variant & SCALED) != 0;
+    size_device(d, profile);
     fill_list(d, (load->variant & MIXED) != 0);
-    if (!make_device(d, profile) || !make_surfaces(d)) {
+    if (!make_device(d, profile, load->threads) || !make_surfaces(d) ||
+        (d->scaled && !draw_pass(d))) {
         close_device(d);
         return nullptr;
     }
@@ -163,23 +220,17 @@ static void take_picture(void *, int) {
 
 static bool draw_picture(void *state, uint32_t) {
     Device *d = state;
-    const MoTechGpuCommand pass = {.kind = MOTECH_GPU_PASS,
-                                   .as.pass = {.color = TARGET,
-                                               .depth = TARGET,
-                                               .clears_color = 1,
-                                               .clears_depth = 1,
-                                               .draws = d->draws,
-                                               .draw_count = DRAWS}};
     const MoTechGpuOverlayRun overlay = {.quads = d->quads, .quad_count = QUADS};
-    const MoTechGpuRect whole = {0, 0, d->width, d->height};
+    const MoTechGpuRect source = {0, 0, d->width, d->height};
+    const MoTechGpuRect whole = {0, 0, d->shown_width, d->shown_height};
     const MoTechGpuReadback picture = {.target = TARGET,
                                        .rect = whole,
                                        .pixels = d->shown,
-                                       .pixel_count = (size_t)d->width * (size_t)d->height,
+                                       .pixel_count = shown_pixels(d),
                                        .done = take_picture};
     const MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
                                 .target = TARGET,
-                                .source = whole,
+                                .source = source,
                                 .dest = whole,
                                 .linear = 1,
                                 .brightness = 1.0f,
@@ -189,7 +240,7 @@ static bool draw_picture(void *state, uint32_t) {
                                 .overlay_count = 1,
                                 .capture = d->shown ? &picture : nullptr};
     null_gl_reset();
-    const bool good = replay(d, &pass, 1) && d->api->show(d->api->self, &show) == MOTECH_OK;
+    const bool good = (d->scaled || draw_pass(d)) && d->api->show(d->api->self, &show) == MOTECH_OK;
     d->counts = null_gl_counts();
     d->digest = bench_mix(d->digest, &d->counts, sizeof d->counts);
     return good;
@@ -198,9 +249,10 @@ static bool draw_picture(void *state, uint32_t) {
 static bool finish_device(void *state, BenchFacts *facts) {
     const Device *d = state;
     if (d->shown) {
-        const uint64_t pixels = (uint64_t)d->width * (uint64_t)d->height;
-        *facts = (BenchFacts){.digest = bench_mix(d->digest, d->shown, pixels * sizeof d->shown[0]),
-                              .counters = {{"draws_recorded", DRAWS}, {"pixels", pixels}}};
+        const uint64_t pixels = shown_pixels(d);
+        *facts = (BenchFacts){
+            .digest = bench_mix(d->digest, d->shown, pixels * sizeof d->shown[0]),
+            .counters = {{"draws_recorded", d->scaled ? 0 : DRAWS}, {"pixels", pixels}}};
         return true;
     }
     *facts = (BenchFacts){.digest = d->digest,
@@ -214,13 +266,13 @@ static bool finish_device(void *state, BenchFacts *facts) {
     return true;
 }
 
-/** A row for one profile with a kind of list. */
-#define GPU_LOAD(title, kind, count, times)                                                        \
+/** A row for one profile with a kind of list. A smoke run has no time for each. */
+#define GPU_LOAD(title, kind, on, count, smoke, times)                                             \
     {.name = (title),                                                                              \
-     .threads = 1,                                                                                 \
+     .threads = (on),                                                                              \
      .steps = (count),                                                                             \
      .rounds = (times),                                                                            \
-     .smoke_steps = 1,                                                                             \
+     .smoke_steps = (smoke),                                                                       \
      .variant = (kind),                                                                            \
      .open = open_device,                                                                          \
      .step = draw_picture,                                                                         \
@@ -228,13 +280,25 @@ static bool finish_device(void *state, BenchFacts *facts) {
      .close = close_device}
 
 static const BenchLoad GL_LOADS[] = {
-    GPU_LOAD("gpu.es30_one_state", MOTECH_GL_ES_30, 200, 40),
-    GPU_LOAD("gpu.es30_mixed_state", (uint32_t)MOTECH_GL_ES_30 | MIXED, 200, 40),
+    GPU_LOAD("gpu.es30_one_state", MOTECH_GL_ES_30, 1, 200, 1, 40),
+    GPU_LOAD("gpu.es30_mixed_state", (uint32_t)MOTECH_GL_ES_30 | MIXED, 1, 200, 1, 40),
 };
 
 const BenchGroup BENCH_GPU = {"gpu", GL_LOADS, sizeof GL_LOADS / sizeof GL_LOADS[0]};
 
-static const BenchLoad TINY_LOADS[] = {GPU_LOAD("tiny.raster", (uint32_t)SOFTWARE | MIXED, 30, 10)};
+constexpr uint32_t RASTER = (uint32_t)SOFTWARE | MIXED;
+constexpr uint32_t SCALE = (uint32_t)SOFTWARE | SCALED;
+
+static const BenchLoad TINY_LOADS[] = {
+    GPU_LOAD("tiny.raster", RASTER, 1, 30, 1, 20), GPU_LOAD("tiny.raster", RASTER, 2, 30, 0, 20),
+    GPU_LOAD("tiny.raster", RASTER, 4, 30, 1, 20), GPU_LOAD("tiny.raster", RASTER, 8, 30, 0, 20)};
 
 const BenchGroup BENCH_TINY_RASTER = {"tiny_raster", TINY_LOADS,
                                       sizeof TINY_LOADS / sizeof TINY_LOADS[0]};
+
+static const BenchLoad SCALE_LOADS[] = {
+    GPU_LOAD("tiny.scale", SCALE, 1, 20, 0, 10), GPU_LOAD("tiny.scale", SCALE, 2, 20, 0, 10),
+    GPU_LOAD("tiny.scale", SCALE, 4, 20, 1, 10), GPU_LOAD("tiny.scale", SCALE, 8, 20, 0, 10)};
+
+const BenchGroup BENCH_TINY_SCALE = {"tiny_scale", SCALE_LOADS,
+                                     sizeof SCALE_LOADS / sizeof SCALE_LOADS[0]};

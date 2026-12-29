@@ -15,11 +15,11 @@ typedef struct Frame {
     void *states[PARTS];
 } Frame;
 
-/** The physics load on a number of threads, or nullptr. */
-static const BenchLoad *physics_on(uint32_t threads) {
-    for (size_t i = 0; i < BENCH_PHYSICS.count; i++) {
-        if (BENCH_PHYSICS.loads[i].threads == threads) {
-            return &BENCH_PHYSICS.loads[i];
+/** The first load of a group on a number of threads, or nullptr. */
+static const BenchLoad *load_on(const BenchGroup *group, uint32_t threads) {
+    for (size_t i = 0; i < group->count; i++) {
+        if (group->loads[i].threads == threads) {
+            return &group->loads[i];
         }
     }
     return nullptr;
@@ -36,8 +36,10 @@ static void close_frame(void *state) {
 }
 
 static void *open_frame(const BenchLoad *load) {
-    const BenchLoad *physics = physics_on(load->threads);
-    Frame *f = physics ? calloc(1, sizeof *f) : nullptr;
+    const BenchLoad *physics = load_on(&BENCH_PHYSICS, load->threads);
+    const BenchLoad *draws =
+        load->variant == TINY ? load_on(&BENCH_TINY_RASTER, load->threads) : &BENCH_GPU.loads[1];
+    Frame *f = physics && draws ? calloc(1, sizeof *f) : nullptr;
     if (!f) {
         return nullptr;
     }
@@ -45,7 +47,7 @@ static void *open_frame(const BenchLoad *load) {
     f->loads[1] = &BENCH_ANIMATION.loads[0];
     f->loads[2] = &BENCH_AUDIO.loads[0];
     f->loads[3] = &BENCH_AUDIO.loads[1];
-    f->loads[4] = load->variant == TINY ? &BENCH_TINY_RASTER.loads[0] : &BENCH_GPU.loads[1];
+    f->loads[4] = draws;
     for (size_t i = 0; i < PARTS; i++) {
         f->states[i] = f->loads[i]->open(f->loads[i]);
         if (!f->states[i]) {
@@ -78,7 +80,8 @@ static bool finish_frame(void *state, BenchFacts *facts) {
     return true;
 }
 
-/** The same frame on a number of physics threads. A smoke run has no time for each. */
+/** The same frame on a number of threads for the physics and for the pixels of the Tiny target. A
+ * smoke run has no time for each. */
 #define FRAME_LOAD(title, kind, count, smoke, times)                                               \
     {.name = (title),                                                                              \
      .threads = (count),                                                                           \

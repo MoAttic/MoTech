@@ -15,8 +15,9 @@ The report and the smoke run measure a player build: Clang 23, Release and the b
 The Tiny target has no GPU. Its loads draw on the processor alone:
 
 - `tiny.scene`: a picture of 96 by 54 pixels of the shared scene renderer with a sun, two lamps and shadows.
-- `tiny.raster`: 512 draws with a new state each and an overlay on the software device, at 256 by 144 pixels.
-- `tiny.frame`: physics, animation, sound and `tiny.raster` one after the other, on 1, 2 and 4 physics threads.
+- `tiny.raster`: 512 draws with a new state each and an overlay on the software device, at 256 by 144 pixels, on 1, 2, 4 and 8 threads.
+- `tiny.scale`: a finished picture of 640 by 448 pixels that the software device stretches over an output of 1920 by 1080, on 1, 2, 4 and 8 threads.
+- `tiny.frame`: physics, animation, sound and `tiny.raster` one after the other, on 1, 2 and 4 threads for the physics and the pixels.
 
 The loads for machines with a GPU stand apart:
 

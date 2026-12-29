@@ -9,18 +9,56 @@
  * @module The software backend of the GPU device. One machine MUST give the same pixels every run.
  */
 
-/* The software device. Its core holds the surfaces, so the device adds only the output size. */
+/*
+ * The software device. Its core holds the surfaces, so the device adds only the output size and the
+ * threads that its owner lends it. A pass and a show split their rows into bands, one for each part
+ * of the work. A band runs the whole pass or show for its own rows, so the draws keep their order
+ * at each pixel, no two threads write one pixel and no pixel depends on the number of bands.
+ */
 
 constexpr uint32_t BLACK = 0xff000000u;
 constexpr size_t ALPHA = 3;        /* the last channel of a color */
 constexpr uint32_t COLOR_ONLY = 7; /* the mask of red, green and blue */
 constexpr size_t MAX_BYTES = (size_t)PTRDIFF_MAX;
+constexpr uint32_t BANDS_PER_THREAD = 4; /* a thread that is done early takes another one */
+constexpr int64_t BAND_PIXELS = 4096;    /* a smaller band costs more to hand over than to draw */
 
 /** The software device. */
 struct MoTechGpuSoft {
     MoTechGpuCore core;
     int32_t output_width, output_height;
+    MoTechWorkers workers; /* threads is 0 without any */
 };
+
+/** Rows from first to one before last. */
+typedef struct Rows {
+    int32_t first, last;
+} Rows;
+
+/** The rows of one part when a height is split evenly. */
+static Rows band_of(int32_t height, uint32_t part, uint32_t parts) {
+    return (Rows){(int32_t)((int64_t)height * part / parts),
+                  (int32_t)((int64_t)height * ((int64_t)part + 1) / parts)};
+}
+
+/** How many bands a block of pixels is split into. */
+static uint32_t band_count(const MoTechGpuSoft *soft, int32_t width, int32_t height) {
+    uint32_t threads = soft->workers.threads;
+    int64_t most = threads > 1 ? (int64_t)threads * BANDS_PER_THREAD : 1;
+    int64_t bands = (int64_t)width * height / BAND_PIXELS;
+    bands = bands < most ? bands : most;
+    bands = bands < height ? bands : height;
+    return bands > 1 ? (uint32_t)bands : 1;
+}
+
+/** Does every part of a piece of work, on the lent threads when there is more than one part. */
+static void share(const MoTechGpuSoft *soft, MoTechWork work, void *context, uint32_t parts) {
+    if (parts > 1) {
+        soft->workers.run(soft->workers.self, work, context, parts);
+    } else {
+        work(context, 0);
+    }
+}
 
 /** Accepts every list, since the rasterizer reads the vertices in place. */
 static int soft_begin([[maybe_unused]] void *device, [[maybe_unused]] const MoTechGpuList *list) {
@@ -118,44 +156,67 @@ static int soft_read([[maybe_unused]] void *device, const MoTechGpuSurface *targ
     return MOTECH_OK;
 }
 
-/** Runs the clears of a pass and then its draws. */
-static int soft_pass(void *device, const MoTechGpuPass *pass) {
-    const MoTechGpuSoft *soft = (const MoTechGpuSoft *)device;
+/** A pass and the number of bands it is split into. */
+typedef struct PassWork {
+    const MoTechGpuSoft *soft;
+    const MoTechGpuPass *pass;
+    uint32_t bands;
+} PassWork;
+
+/** Clears the rows of a band. */
+static void clear_band(const MoTechGpuPass *pass, Rows band) {
     const MoTechGpuPassCommand *c = pass->command;
-    size_t count = (size_t)pass->color->width * (size_t)pass->color->height;
-    for (size_t i = 0; c->clears_color && i < count; i++) {
+    size_t width = (size_t)pass->color->width;
+    size_t end = (size_t)band.last * width;
+    for (size_t i = (size_t)band.first * width; c->clears_color && i < end; i++) {
         pass->color->color[i] = c->clear_color;
     }
-    for (size_t i = 0; c->clears_depth && i < count; i++) {
+    for (size_t i = (size_t)band.first * width; c->clears_depth && i < end; i++) {
         pass->depth->depth[i] = c->clear_depth;
     }
+}
+
+/** Runs the clears of a pass and then its draws in the rows of one band. */
+static void pass_band(void *context, uint32_t part) {
+    const PassWork *work = (const PassWork *)context;
+    const MoTechGpuPass *pass = work->pass;
+    const MoTechGpuSurfaces *textures = &work->soft->core.textures;
+    Rows band = band_of(pass->color->height, part, work->bands);
+    clear_band(pass, band);
+    for (size_t i = 0; i < pass->command->draw_count; i++) {
+        const MoTechGpuDraw *draw = &pass->command->draws[i];
+        const MoTechGpuPipeline *p = &draw->pipeline;
+        MoTechGpuRaster job = {.color = pass->color,
+                               .depth = pass->depth,
+                               .pipeline = p,
+                               .vertices = pass->list->vertices + draw->first_vertex,
+                               .vertex_count = draw->vertex_count,
+                               .first_row = band.first,
+                               .last_row = band.last};
+        if (p->textured) {
+            job.texture = motech_gpu_find(textures, p->sampler.texture);
+        }
+        if (p->lightmapped) {
+            job.lightmap = motech_gpu_find(textures, p->lightmap.texture);
+        }
+        motech_gpu_raster(&job);
+    }
+}
+
+/** Runs a pass on the lent threads and counts it. */
+static int soft_pass(void *device, const MoTechGpuPass *pass) {
+    const MoTechGpuSoft *soft = (const MoTechGpuSoft *)device;
+    [[maybe_unused]] const MoTechGpuPassCommand *c = pass->command;
+    PassWork work = {soft, pass, band_count(soft, pass->color->width, pass->color->height)};
+    share(soft, pass_band, &work, work.bands);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PASSES, 1);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_CLEARS, (c->clears_color != 0) + (c->clears_depth != 0));
     for (size_t i = 0; i < c->draw_count; i++) {
-        const MoTechGpuDraw *draw = &c->draws[i];
-        if (draw->vertex_count == 0) {
-            continue;
+        if (c->draws[i].vertex_count > 0) {
+            MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PIPELINE_CHANGES, 1);
+            MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
+            MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, c->draws[i].vertex_count);
         }
-        const MoTechGpuPipeline *p = &draw->pipeline;
-        const MoTechGpuSurface *texture = nullptr;
-        const MoTechGpuSurface *lightmap = nullptr;
-        if (p->textured) {
-            texture = motech_gpu_find(&soft->core.textures, p->sampler.texture);
-        }
-        if (p->lightmapped) {
-            lightmap = motech_gpu_find(&soft->core.textures, p->lightmap.texture);
-        }
-        MoTechGpuRaster job = {.color = pass->color,
-                               .depth = pass->depth,
-                               .texture = texture,
-                               .lightmap = lightmap,
-                               .pipeline = p,
-                               .vertices = pass->list->vertices + draw->first_vertex,
-                               .vertex_count = draw->vertex_count};
-        motech_gpu_raster(&job);
-        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PIPELINE_CHANGES, 1);
-        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
-        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, draw->vertex_count);
     }
     return MOTECH_OK;
 }
@@ -169,36 +230,32 @@ static void soft_output_size(void *device, int32_t *width, int32_t *height) {
 
 /* Show. */
 
-/** Pixels that a show samples: one surface, or two woven by row, and the block it may read. */
+/** The texture of an overlay run and how it is sampled. */
 typedef struct Picture {
-    const MoTechGpuSurface *even; /* the rows of parity 0 */
-    const MoTechGpuSurface *odd;
-    MoTechGpuRect box;
+    const MoTechGpuSurface *surface;
     bool linear;
-    bool repeat; /* a place outside the block wraps around */
+    bool repeat; /* a place outside the texture wraps around */
 } Picture;
 
-/** Limits an index to a range of `count` from `first` on. */
-static int32_t limited(int32_t i, int32_t first, int32_t count) {
-    int32_t last = first + count - 1;
-    if (i < first) {
-        return first;
+/** Limits an index to the pixels of a side. */
+static int32_t limited(int32_t i, int32_t side) {
+    if (i < 0) {
+        return 0;
     }
-    return i > last ? last : i;
+    return i < side ? i : side - 1;
 }
 
-/** Wraps an index into a range of `count` from `first` on. */
-static int32_t wrapped(int32_t i, int32_t first, int32_t count) {
-    int64_t rest = ((int64_t)i - first) % count;
-    return first + (int32_t)(rest < 0 ? rest + count : rest);
+/** Wraps an index into the pixels of a side. */
+static int32_t wrapped(int32_t i, int32_t side) {
+    int32_t rest = i % side;
+    return rest < 0 ? rest + side : rest;
 }
 
-/** Reads one pixel of a picture, limited to its block or wrapped into it. */
+/** Reads one pixel of a picture, limited to its sides or wrapped into them. */
 static MoTechGpuColor picture_pixel(const Picture *p, int32_t x, int32_t y) {
-    const MoTechGpuRect *box = &p->box;
-    int32_t column = p->repeat ? wrapped(x, box->x, box->width) : limited(x, box->x, box->width);
-    int32_t row = p->repeat ? wrapped(y, box->y, box->height) : limited(y, box->y, box->height);
-    const MoTechGpuSurface *s = row % 2 == 0 ? p->even : p->odd;
+    const MoTechGpuSurface *s = p->surface;
+    int32_t column = p->repeat ? wrapped(x, s->width) : limited(x, s->width);
+    int32_t row = p->repeat ? wrapped(y, s->height) : limited(y, s->height);
     return motech_gpu_unpack(s->color[(size_t)row * (size_t)s->width + (size_t)column]);
 }
 
@@ -225,17 +282,9 @@ static MoTechGpuColor picture_sample(const Picture *p, float x, float y) {
     return motech_gpu_mix(top, low, y - (float)y0);
 }
 
-/** The place in a source range that the center of an output pixel shows. */
-static float source_at(int32_t pixel, int32_t dest, int32_t dest_size, int32_t source,
-                       int32_t source_size) {
-    float step = (float)((int64_t)pixel - dest) + 0.5f;
-    return (float)source + step * (float)source_size / (float)dest_size;
-}
-
-/** The part of the clip that lies inside the capture. */
-static MoTechGpuRect captured_part(const MoTechGpuFrame *f) {
+/** The part of the clip that lies inside a block of the output. */
+static MoTechGpuRect clipped_part(const MoTechGpuFrame *f, MoTechGpuRect b) {
     MoTechGpuRect a = f->clip;
-    MoTechGpuRect b = f->show->capture->rect;
     int32_t x0 = a.x > b.x ? a.x : b.x;
     int32_t y0 = a.y > b.y ? a.y : b.y;
     int32_t x1 = a.x + a.width < b.x + b.width ? a.x + a.width : b.x + b.width;
@@ -248,28 +297,6 @@ static MoTechGpuRect captured_part(const MoTechGpuFrame *f) {
 static uint32_t *captured(const MoTechGpuFrame *f, int32_t x, int32_t y) {
     const MoTechGpuReadback *c = f->show->capture;
     return &c->pixels[(size_t)(y - c->rect.y) * (size_t)c->rect.width + (size_t)(x - c->rect.x)];
-}
-
-/** Draws the shown target into the captured pixels. */
-static void draw_shown(const MoTechGpuFrame *f, MoTechGpuRect part) {
-    const MoTechGpuShow *show = f->show;
-    Picture picture = {
-        .even = f->shown, .odd = f->other, .box = show->source, .linear = show->linear != 0};
-    if (show->parity != 0) {
-        picture.even = f->other;
-        picture.odd = f->shown;
-    }
-    for (int32_t y = part.y; y < part.y + part.height; y++) {
-        float v =
-            source_at(y, show->dest.y, show->dest.height, show->source.y, show->source.height);
-        for (int32_t x = part.x; x < part.x + part.width; x++) {
-            float u =
-                source_at(x, show->dest.x, show->dest.width, show->source.x, show->source.width);
-            MoTechGpuColor c = picture_sample(&picture, u, v);
-            *captured(f, x, y) = motech_gpu_pack((MoTechGpuColor){
-                c.r * show->brightness, c.g * show->brightness, c.b * show->brightness, 1.0f});
-        }
-    }
 }
 
 /** Rounds a place on the output up to the first pixel whose center lies at or past it. */
@@ -316,8 +343,9 @@ static MoTechGpuColor quad_color(const PlacedQuad *p, int32_t x, int32_t y) {
     if (p->texture) {
         float u = q->u0 + (float)((x + 0.5 - p->left) / p->width) * (q->u1 - q->u0);
         float v = q->v0 + (float)((y + 0.5 - p->top) / p->height) * (q->v1 - q->v0);
-        c = picture_sample(p->texture, texture_place(p->texture, u) * (float)p->texture->box.width,
-                           texture_place(p->texture, v) * (float)p->texture->box.height);
+        c = picture_sample(p->texture,
+                           texture_place(p->texture, u) * (float)p->texture->surface->width,
+                           texture_place(p->texture, v) * (float)p->texture->surface->height);
     }
     if (p->range > 0.0f) {
         float cover = unit((c.a - MOTECH_GPU_FIELD_EDGE) * p->range + 0.5f);
@@ -424,7 +452,8 @@ static void draw_mesh(const RunLook *look) {
                                              .texture = look->surface,
                                              .pipeline = &pipeline,
                                              .vertices = corners,
-                                             .vertex_count = MOTECH_GPU_TRIANGLE_VERTICES});
+                                             .vertex_count = MOTECH_GPU_TRIANGLE_VERTICES,
+                                             .last_row = pixels.height});
     }
 }
 
@@ -434,13 +463,9 @@ static void draw_overlay(const MoTechGpuSoft *soft, const MoTechGpuFrame *f, MoT
         const MoTechGpuOverlayRun *run = &f->show->overlay[i];
         const MoTechGpuSurface *s =
             run->key != 0 ? motech_gpu_find(&soft->core.overlays, run->key) : nullptr;
-        Picture texture = {.even = s,
-                           .odd = s,
+        Picture texture = {.surface = s,
                            .linear = run->linear != 0 || run->field_spread > 0.0f,
                            .repeat = run->repeat != 0};
-        if (s) {
-            texture.box = (MoTechGpuRect){0, 0, s->width, s->height};
-        }
         RunLook look = {
             .frame = f, .run = run, .surface = s, .texture = s ? &texture : nullptr, .part = part};
         for (size_t k = 0; k < run->quad_count; k++) {
@@ -450,20 +475,42 @@ static void draw_overlay(const MoTechGpuSoft *soft, const MoTechGpuFrame *f, MoT
     }
 }
 
-/** Computes the pixels of the capture. A show without one has nothing to compute. */
-static int soft_show(void *device, const MoTechGpuFrame *f) {
+/** A show with a capture and the number of bands it is split into. */
+typedef struct ShowWork {
+    const MoTechGpuSoft *soft;
+    const MoTechGpuFrame *frame;
+    uint32_t bands;
+} ShowWork;
+
+/** Computes the captured pixels of one band. */
+static void show_band(void *context, uint32_t part) {
+    const ShowWork *work = (const ShowWork *)context;
+    const MoTechGpuFrame *f = work->frame;
     const MoTechGpuReadback *capture = f->show->capture;
-    if (!capture) {
-        return MOTECH_OK;
-    }
-    for (size_t i = 0; i < capture->pixel_count; i++) {
+    size_t width = (size_t)capture->rect.width;
+    Rows band = band_of(capture->rect.height, part, work->bands);
+    MoTechGpuRect block = {capture->rect.x, capture->rect.y + band.first, capture->rect.width,
+                           band.last - band.first};
+    MoTechGpuRect clipped = clipped_part(f, block);
+    bool whole = clipped.width == block.width && clipped.height == block.height;
+    size_t end = (size_t)band.last * width;
+    for (size_t i = (size_t)band.first * width; !(f->shown && whole) && i < end; i++) {
         capture->pixels[i] = BLACK;
     }
-    MoTechGpuRect part = captured_part(f);
     if (f->shown) {
-        draw_shown(f, part);
+        motech_gpu_scale(f, clipped);
     }
-    draw_overlay((const MoTechGpuSoft *)device, f, part);
+    draw_overlay(work->soft, f, clipped);
+}
+
+/** Computes the pixels of the capture. A show without one has nothing to compute. */
+static int soft_show(void *device, const MoTechGpuFrame *f) {
+    const MoTechGpuSoft *soft = (const MoTechGpuSoft *)device;
+    const MoTechGpuReadback *capture = f->show->capture;
+    if (capture) {
+        ShowWork work = {soft, f, band_count(soft, capture->rect.width, capture->rect.height)};
+        share(soft, show_band, &work, work.bands);
+    }
     return MOTECH_OK;
 }
 
@@ -517,5 +564,24 @@ int motech_gpu_soft_set_output(MoTechGpuSoft *soft, int32_t width, int32_t heigh
     }
     soft->output_width = width;
     soft->output_height = height;
+    return MOTECH_OK;
+}
+
+int motech_gpu_soft_set_workers(MoTechGpuSoft *soft, const MoTechWorkers *workers) {
+    if (!soft) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!workers) {
+        soft->workers = (MoTechWorkers){.threads = 0};
+        return MOTECH_OK;
+    }
+    int rc = motech_table_check(&workers->table, MOTECH_TABLE_BYTES_THROUGH(MoTechWorkers, run));
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (!workers->run || workers->threads < 1 || workers->threads > MOTECH_WORKERS_MOST) {
+        return MOTECH_ERR_INVALID;
+    }
+    soft->workers = *workers;
     return MOTECH_OK;
 }

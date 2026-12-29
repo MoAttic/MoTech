@@ -3,7 +3,7 @@
 
 # gpu
 
-The GPU device contract: recorded lists of textured, blended and depth tested triangles, render targets and shows. A show places one target on the output with an overlay. A software and an OpenGL backend implement it. Every call MUST come from one thread, and the module starts no thread and holds no lock. A title that records on another thread owns the queue between the two.
+The GPU device contract: recorded lists of textured, blended and depth tested triangles, render targets and shows. A show places one target on the output with an overlay. A software and an OpenGL backend implement it. Every call MUST come from one thread, and the module starts no thread and holds no lock. A title that records on another thread owns the queue between the two. The software device draws on the threads of a MoTechWorkers when its owner lends one.
 
 - Module: `gpu`
 - Header: `include/motech/gpu.h`
@@ -39,6 +39,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 - `motech_gpu_soft_destroy`: Frees the device, its surfaces and its table. A null device is ignored.
 - `motech_gpu_soft_api`: Returns the table that drives the device, valid until the device is destroyed.
 - `motech_gpu_soft_set_output`: Stores the size, or returns MOTECH_ERR_INVALID for a side below 1.
+- `motech_gpu_soft_set_workers`: Copies the table, or takes the threads back for nullptr. A new device has none.
 - `motech_gpu_gl_create`: Loads the functions, builds the shaders and writes the device.
 - `motech_gpu_gl_destroy`: Deletes every GL object, unless forget ran, and frees the device.
 - `motech_gpu_gl_api`: Returns the table that drives the device, valid until the device is destroyed.
@@ -52,6 +53,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
   - [gpu_draw](../../include/motech/gpu_draw.md)
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
+  - [workers](../../include/motech/workers.md)
   - [plugin](../core/plugin.md)
   - [profiler](../core/profiler.md)
 - Used By:
