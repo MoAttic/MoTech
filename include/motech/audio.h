@@ -111,7 +111,8 @@ constexpr size_t MOTECH_AUDIO_MAX_VOICES = 32;
  * not loop is freed once its last frame is mixed. stop_voice returns
  * MOTECH_ERR_NOT_FOUND for an id that is not playing. set_gain does the same,
  * after MOTECH_ERR_INVALID for a gain that is not finite. mix_frames returns
- * MOTECH_ERR_INVALID for a null out with frames or frames above INT_MAX.
+ * MOTECH_ERR_INVALID for a null out with frames or frames above INT_MAX. When a live
+ * song of motech/music.h fails, it writes every frame and returns that status.
  * @behavior Mixes up to MOTECH_AUDIO_MAX_VOICES voices into 16 bit stereo.
  * @invariant The same calls produce the same bytes on every machine.
  */

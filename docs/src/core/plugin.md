@@ -47,6 +47,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
   - [sim](../../include/motech/sim.md)
   - [animation](../animation/animation.md)
   - [audio_spatial](../audio/audio_spatial.md)
+  - [music](../audio/music.md)
   - [engine](engine.md)
   - [gamemode](gamemode.md)
   - [picture_clock](picture_clock.md)

@@ -241,6 +241,14 @@ static bool mixes(const MoTechSoftMixer *m, const Voice *v) {
     return v->id != 0 && !(m->gameplay_held && gameplay_class(v->audio_class));
 }
 
+/** Adds the next frames of the music and keeps the first failure of a live song in status. */
+static void add_music(MoTechSoftMixer *m, int32_t *acc, size_t frames, int64_t gain, int *status) {
+    int mixed = motech_music_mix(&m->music, acc, frames, (float)gain / (float)UNITY);
+    if (mixed < 0 && *status == MOTECH_OK) {
+        *status = mixed;
+    }
+}
+
 /** Writes the next stereo frames of every playing voice. */
 static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     MoTechSoftMixer *m = (MoTechSoftMixer *)self;
@@ -254,6 +262,7 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
         bus[c] = volume_gain(m->buses[c]);
     }
     bus[MOTECH_AUDIO_UI] = bus[MOTECH_AUDIO_SFX];
+    int status = MOTECH_OK;
     int32_t acc[MIX_BLOCK_FRAMES * 2u];
     MOTECH_PROFILE_BEGIN(mix_zone, "Audio Mix", MOTECH_PROFILE_TAG_AUDIO, MOTECH_PROFILE_CPU);
     for (size_t done = 0; done < frames;) {
@@ -264,15 +273,14 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
                 mix_voice(&m->voices[vi], acc, block, master, bus);
             }
         }
-        int64_t music = master * bus[MOTECH_AUDIO_MUSIC] / UNITY;
-        (void)motech_music_mix(&m->music, acc, block, (float)music / (float)UNITY);
+        add_music(m, acc, block, master * bus[MOTECH_AUDIO_MUSIC] / UNITY, &status);
         for (size_t i = 0; i < block * 2u; i++) {
             out[done * 2u + i] = clip16(acc[i]);
         }
         done += block;
     }
     MOTECH_PROFILE_END(mix_zone);
-    return (int)frames;
+    return status != MOTECH_OK ? status : (int)frames;
 }
 
 /** Registers the archived volume cvars of the mixer, or returns false without memory. */
