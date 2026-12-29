@@ -51,15 +51,23 @@ static double worst_step(double hz, double named_hz, double wake_error) {
     return worst;
 }
 
+static void check_even_steps(double hz) {
+    const double error = fmin(0.002, 0.25 / hz);
+    CHECK(worst_step(hz, hz, 0.0) < 1e-6);
+    CHECK(worst_step(hz, hz, error) < 0.06 * error * hz + 1e-4);
+    CHECK(worst_step(hz, hz * 1.001, 0.0) < 1e-3); /* a display slower than its name */
+}
+
 static void test_even_steps(void) {
-    static const double rates[] = {24.0, 37.0, 59.94, 60.0, 120.0, 144.0, 240.0, 984.0};
+    static const double rates[] = {24.0, 37.0, 59.94, 60.0, 120.0, 144.0, 240.0};
     for (size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
-        const double hz = rates[i];
-        const double error = fmin(0.002, 0.25 / hz);
-        CHECK(worst_step(hz, hz, 0.0) < 1e-6);
-        CHECK(worst_step(hz, hz, error) < 0.06 * error * hz + 1e-4);
-        CHECK(worst_step(hz, hz * 1.001, 0.0) < 1e-3); /* a display slower than its name */
+        check_even_steps(rates[i]);
     }
+}
+
+/* The most pictures of all rates, in a budget of its own. */
+static void test_even_steps_at_984(void) {
+    check_even_steps(984.0);
 }
 
 /* A display that goes from 48 to 144 Hz and back in ten seconds, and one that changes between the
@@ -288,13 +296,10 @@ static void test_edges(void) {
 
 int main(int argc, char **argv) {
     static const TestPart parts[] = {
-        {"even", test_even_steps},
-        {"true_rates", test_true_rates},
-        {"slower", test_slower_than_named},
-        {"faster", test_faster_than_named},
-        {"ramp", test_ramp},
-        {"variable", test_variable_refresh},
-        {"edges", test_edges},
+        {"even", test_even_steps},           {"even_984", test_even_steps_at_984},
+        {"true_rates", test_true_rates},     {"slower", test_slower_than_named},
+        {"faster", test_faster_than_named},  {"ramp", test_ramp},
+        {"variable", test_variable_refresh}, {"edges", test_edges},
     };
     test_begin();
     test_run_part(argc, argv, parts, sizeof(parts) / sizeof(parts[0]));
