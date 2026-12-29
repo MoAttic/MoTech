@@ -1,57 +1,31 @@
-# {Game} {Version} Changelog
+# {Game} {Version}
 
-{One or two sentences that name the release and the release it follows.}
+{One or two sentences for players that say what this release brings.}
 
 ## Highlights
 
-- {The change a player sees first, in one sentence.}
+- {The change a player will notice first, in one sentence.}
 
-## Engine and Rendering
+## Features
 
-### Engine
+- **{Feature name}**: {What the player can do now.} {Where to find it in the game.}
 
-- {Change of the clock, input, audio, physics, netplay or build, with its effect.}
+## Performance
 
-### Rendering
+- {What runs faster or smoother, and on which kind of machine.}
 
-- {Change of the picture, with the resolution or frame rate that was measured.}
+## Balance
 
-## Gameplay and Modding
-
-### Gameplay
-
-- {Change of a rule, a weapon, a mode or a menu.}
-
-### Modding
-
-- {Change of a pack format, a script call or a mod tool.}
+- {Which weapon, character or mode changed, and how it plays now.}
 
 ## Bug Fixes
 
-- {What the player saw. What the game does now.}
-
-## Decomp Backport Findings
-
-### True Game Bugs
-
-- **{Function or table}**: {The fault in the original code.} {What it causes on the console and on a native build.} {The fix.} {The evidence.}
-
-### N64 Hardware Masking Tricks
-
-- **{Function or table}**: {The fault in the original code.} {How the console hid it.} {What it causes on a native build.} {The fix.} {The evidence.}
-
-### Port-Only Fixes
-
-- **{Function or table}**: {The fault that the port introduced.} {What it caused.} {The fix.} {The evidence.}
-
-## Clean-Code Audit
-
-- {What was removed, split or renamed.} {The count before and after.}
+- {What went wrong before.} {How the game behaves now.}
 
 ## Breaking Changes
 
-- {What no longer works.} {What to do instead.}
+- {What no longer works.} {What the player does instead.}
 
-## Verification
+---
 
-- `{command or test name}`: {the result and the measured number}.
+[Technical audit of this release]({Version}-audit.md)
