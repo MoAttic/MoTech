@@ -71,7 +71,8 @@ static void test_plays_on_the_mixer(void) {
     int16_t tone[] = {10000};
     MoTechPcm pcm = {tone, 1, 1, 984};
     MoTechSpatialPlacement p = place_at(1, 0, -2);
-    MoTechPlayDesc desc = {&pcm, MOTECH_AUDIO_SFX, p.gain, p.pan, true};
+    MoTechPlayDesc desc = {
+        .pcm = &pcm, .audio_class = MOTECH_AUDIO_SFX, .gain = p.gain, .pan = p.pan, .loop = true};
     CHECK(api->play_pcm(api->self, &desc) > 0);
     int16_t out[2] = {0};
     CHECK_EQ(api->mix_frames(api->self, out, 1), 1);
@@ -103,6 +104,85 @@ static float fade(uint32_t curve, float distance, float power, float at) {
     MoTechSpatialPlacement p = {0};
     CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
     return p.attenuation;
+}
+
+/* The fade of a game that never lets a sound under 1024 of 8191, at its source and on the way. */
+static void test_linear_fade(void) {
+    MoTechSpatialScene scene = {&AT_ORIGIN, 1, nullptr};
+    MoTechSpatialEmitter e = {.gain = 0.5f,
+                              .curve = MOTECH_SPATIAL_CURVE_LINEAR,
+                              .distance = 40.0f,
+                              .floor = 1024.0f / 8191.0f};
+    const double low = 1024.0 / 8191.0;
+    const float at[] = {0.0f, 10.0f, 20.0f, 30.0f, 40.0f, 1e30f};
+    const double way[] = {1.0, 0.75, 0.5, 0.25, 0.0, 0.0};
+    MoTechSpatialPlacement p = {0};
+    for (size_t i = 0; i < 6; i++) {
+        e.position.z = -at[i];
+        CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
+        CHECK_NEAR(p.attenuation, 0.5 * (low + (1.0 - low) * way[i]), 1e-6);
+    }
+    e.floor = 0.0f;
+    CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
+    CHECK(p.attenuation == 0.0f);
+    e.floor = 1.0f;
+    CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
+    CHECK(p.attenuation == 0.5f);
+}
+
+/* Four seats play, then a match with one: the places of the other three are gone. */
+static void test_seats(void) {
+    MoTechSpatialSeats seats = {0};
+    const uint32_t order[] = {2, 0, 3, 1};
+    for (size_t i = 0; i < 4; i++) {
+        MoTechSpatialListener ear = AT_ORIGIN;
+        ear.position.x = (float)order[i] * 100.0f;
+        CHECK_EQ(motech_spatial_seat_set(&seats, order[i], &ear), MOTECH_OK);
+    }
+    CHECK_EQ(seats.count, 4u);
+    for (uint32_t i = 0; i < 4; i++) {
+        CHECK_EQ(seats.seats[i], i);
+        CHECK(seats.listeners[i].position.x == (float)i * 100.0f);
+    }
+    MoTechSpatialEmitter e = {.position = {301, 0, 0},
+                              .gain = 1.0f,
+                              .curve = MOTECH_SPATIAL_CURVE_RANGE,
+                              .distance = 50.0f,
+                              .power = 1.0f};
+    MoTechSpatialPlacement p = {0};
+    MoTechSpatialScene scene = {seats.listeners, seats.count, nullptr};
+    CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
+    CHECK_EQ(seats.seats[p.listener], 3u);
+    CHECK(p.gain > 0.9f);
+
+    motech_spatial_seats_clear(&seats);
+    CHECK_EQ(seats.count, 0u);
+    scene.count = seats.count;
+    CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seat_set(&seats, 1, &AT_ORIGIN), MOTECH_OK);
+    scene.count = seats.count;
+    CHECK_EQ(scene.count, 1u);
+    CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
+    CHECK_EQ(seats.seats[p.listener], 1u);
+    CHECK(p.gain == 0.0f);
+
+    /* a seat moves in place, and a refused listener leaves the old one */
+    MoTechSpatialListener moved = AT_ORIGIN;
+    moved.position.y = 7.0f;
+    CHECK_EQ(motech_spatial_seat_set(&seats, 1, &moved), MOTECH_OK);
+    moved.forward = moved.up;
+    CHECK_EQ(motech_spatial_seat_set(&seats, 1, &moved), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seat_set(&seats, MOTECH_SPATIAL_MAX_SEATS, &AT_ORIGIN),
+             MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seat_set(&seats, 0, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seat_set(nullptr, 0, &AT_ORIGIN), MOTECH_ERR_INVALID);
+    CHECK_EQ(seats.count, 1u);
+    CHECK(seats.listeners[0].position.y == 7.0f);
+    for (uint32_t i = 0; i < MOTECH_SPATIAL_MAX_SEATS; i++) {
+        CHECK_EQ(motech_spatial_seat_set(&seats, i, &AT_ORIGIN), MOTECH_OK);
+    }
+    CHECK_EQ(seats.count, MOTECH_SPATIAL_MAX_SEATS);
+    motech_spatial_seats_clear(nullptr);
 }
 
 static void test_fades(void) {
@@ -156,8 +236,8 @@ static void test_place_refusals(void) {
     refuse(&scene, nullptr, MOTECH_ERR_INVALID);
     refuse(&(MoTechSpatialScene){nullptr, 1, nullptr}, &good, MOTECH_ERR_INVALID);
     refuse(&(MoTechSpatialScene){&AT_ORIGIN, 0, nullptr}, &good, MOTECH_ERR_INVALID);
-    MoTechSpatialEmitter bad[8];
-    for (size_t i = 0; i < 8; i++) {
+    MoTechSpatialEmitter bad[11];
+    for (size_t i = 0; i < 11; i++) {
         bad[i] = good;
     }
     bad[0].position.y = NAN;
@@ -171,7 +251,14 @@ static void test_place_refusals(void) {
     bad[7].curve = MOTECH_SPATIAL_CURVE_RANGE;
     bad[7].distance = NAN;
     bad[7].power = 1.0f;
-    for (size_t i = 0; i < 8; i++) {
+    for (size_t i = 8; i < 11; i++) {
+        bad[i].curve = MOTECH_SPATIAL_CURVE_LINEAR;
+        bad[i].distance = 4.0f;
+    }
+    bad[8].floor = 1.5f;
+    bad[9].floor = NAN;
+    bad[10].distance = 0.0f;
+    for (size_t i = 0; i < 11; i++) {
         refuse(&scene, &bad[i], MOTECH_ERR_INVALID);
     }
     const MoTechSpatialListener lost[] = {{{0, 0, 0}, {0, 0, 0}, {0, 1, 0}},
@@ -244,15 +331,14 @@ static void test_occlusion(void) {
     hooks.table = (MoTechTableHeader){sizeof(MoTechTableHeader), MOTECH_ABI_VERSION};
     refuse(&scene, &e, MOTECH_ERR_CONTRACT);
     MoTechSpatialVoice voice = {0};
-    CHECK_EQ(
-        motech_spatial_voice_render(&voice, &p, &(MoTechSpatialBlock){.sample_rate = 37}, &hooks),
-        MOTECH_ERR_CONTRACT);
+    const MoTechSpatialBlock empty = {.sample_rate = 37, .layout = MOTECH_SPEAKERS_STEREO};
+    CHECK_EQ(motech_spatial_voice_render(&voice, &p, &empty, &hooks), MOTECH_ERR_CONTRACT);
     CHECK(!voice.started);
 }
 
 static int render(MoTechSpatialVoice *voice, const MoTechSpatialPlacement *p, const float *mono,
                   float *bus, size_t frames, uint32_t rate) {
-    MoTechSpatialBlock block = {mono, bus, frames, rate};
+    MoTechSpatialBlock block = {mono, bus, frames, rate, MOTECH_SPEAKERS_STEREO};
     return motech_spatial_voice_render(voice, p, &block, nullptr);
 }
 
@@ -340,6 +426,14 @@ static void test_voice_refusals(void) {
     CHECK_EQ(render(&voice, &p, mono, bus, 2, 37), MOTECH_ERR_INVALID);
     CHECK_EQ(render(&voice, &p, mono, bus, (size_t)INT_MAX + 1, 37), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_spatial_voice_render(&voice, &p, nullptr, nullptr), MOTECH_ERR_INVALID);
+    const uint32_t layouts[] = {MOTECH_SPEAKERS_AUTO, MOTECH_SPEAKERS_COUNT, UINT32_MAX};
+    for (size_t i = 0; i < 3; i++) {
+        const MoTechSpatialBlock block = {mono, bus, 1, 37, layouts[i]};
+        CHECK_EQ(motech_spatial_voice_render(&voice, &p, &block, nullptr), MOTECH_ERR_INVALID);
+    }
+    p.focus = 1.5f;
+    CHECK_EQ(render(&voice, &p, mono, bus, 1, 37), MOTECH_ERR_INVALID);
+    p.focus = 1.0f;
     p.cutoff_hz = 0.0f;
     CHECK_EQ(render(&voice, &p, mono, bus, 1, 37), MOTECH_ERR_INVALID);
     CHECK(!voice.started && bus[0] == 0.0f);
@@ -362,7 +456,7 @@ static int fake_hrtf(void *self, MoTechSpatialVoice *voice, const MoTechSpatialP
     CHECK_EQ(block->sample_rate, 984u);
     CHECK_NEAR(p->azimuth, TURN / 4, 1e-6);
     for (size_t f = 0; f < block->frames; f++) {
-        block->stereo[f * 2] += block->mono[f] * 2.0f;
+        block->bus[f * 2] += block->mono[f] * 2.0f;
     }
     *heard += block->frames;
     return *(const int *)self;
@@ -381,12 +475,95 @@ static void test_hrtf(void) {
         mono[i] = 1.0f;
     }
     MoTechSpatialVoice voice = {.user = &heard};
-    MoTechSpatialBlock block = {mono, bus, 600, 984};
+    MoTechSpatialBlock block = {mono, bus, 600, 984, MOTECH_SPEAKERS_HEADPHONES};
     CHECK_EQ(motech_spatial_voice_render(&voice, &p, &block, &hooks), 600);
     CHECK_EQ(heard, 600u);
     CHECK(bus[0] == 0.5f && bus[1] == 0.0f && bus[1198] == 0.5f);
     status = MOTECH_ERR_IO;
     CHECK_EQ(motech_spatial_voice_render(&voice, &p, &block, &hooks), MOTECH_ERR_IO);
+
+    /* speakers around the listener need no HRTF */
+    float around[6] = {0};
+    MoTechSpatialVoice fresh = {.user = &heard};
+    block = (MoTechSpatialBlock){mono, around, 1, 984, MOTECH_SPEAKERS_SURROUND51};
+    CHECK_EQ(motech_spatial_voice_render(&fresh, &p, &block, &hooks), 1);
+    CHECK_EQ(heard, 600u + 256u);
+}
+
+/* Renders one frame of a fresh voice from an angle in degrees, positive to the right. */
+static void ring_at(uint32_t layout, double degrees, float radius, float *bus) {
+    double angle = degrees / 360.0 * TURN;
+    MoTechSpatialScene scene = {&AT_ORIGIN, 1, nullptr};
+    MoTechSpatialEmitter e = {
+        .position = {(float)sin(angle), 0, (float)-cos(angle)}, .radius = radius, .gain = 1.0f};
+    MoTechSpatialPlacement p = {0};
+    CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
+    const float mono[] = {1.0f};
+    MoTechSpatialVoice voice = {0};
+    memset(bus, 0, sizeof(float) * MOTECH_SPATIAL_MAX_CHANNELS);
+    const MoTechSpatialBlock block = {mono, bus, 1, 984, layout};
+    CHECK_EQ(motech_spatial_voice_render(&voice, &p, &block, nullptr), 1);
+}
+
+/* Compares every channel of a sound from an angle. */
+static void check_ring(uint32_t layout, double degrees, const float *expected) {
+    float bus[MOTECH_SPATIAL_MAX_CHANNELS];
+    ring_at(layout, degrees, 0.0f, bus);
+    for (size_t ch = 0; ch < MOTECH_SPATIAL_MAX_CHANNELS; ch++) {
+        CHECK_NEAR(bus[ch], expected[ch], 1e-4);
+    }
+}
+
+/* Channels: front left and right, centre, bass, rear left and right, side left and right. */
+static void test_surround_directions(void) {
+    const float half = sqrtf(0.5f);
+    const float near = cosf((float)TURN * 3.0f / 16.0f); /* three quarters of the way over */
+    const float far = sinf((float)TURN * 3.0f / 16.0f);
+    check_ring(MOTECH_SPEAKERS_SURROUND51, 0, (const float[8]){0, 0, 1});
+    check_ring(MOTECH_SPEAKERS_SURROUND51, 30, (const float[8]){0, 1});
+    check_ring(MOTECH_SPEAKERS_SURROUND51, -30, (const float[8]){1});
+    check_ring(MOTECH_SPEAKERS_SURROUND51, 90, (const float[8]){0, near, 0, 0, 0, far});
+    check_ring(MOTECH_SPEAKERS_SURROUND51, -90, (const float[8]){near, 0, 0, 0, far});
+    check_ring(MOTECH_SPEAKERS_SURROUND51, 180, (const float[8]){0, 0, 0, 0, half, half});
+    check_ring(MOTECH_SPEAKERS_SURROUND71, 90, (const float[8]){0, 0, 0, 0, 0, 0, 0, 1});
+    check_ring(MOTECH_SPEAKERS_SURROUND71, -120, (const float[8]){0, 0, 0, 0, half, 0, half});
+    check_ring(MOTECH_SPEAKERS_SURROUND71, 180, (const float[8]){0, 0, 0, 0, half, half});
+
+    /* the power stays 1 all the way round, near the head too, and the bass stays silent */
+    const uint32_t layouts[] = {MOTECH_SPEAKERS_SURROUND51, MOTECH_SPEAKERS_SURROUND71};
+    const float radii[] = {0.0f, 3.0f, 1e6f};
+    float bus[MOTECH_SPATIAL_MAX_CHANNELS];
+    for (int i = 0; i < 6 * 72; i++) {
+        ring_at(layouts[i % 2], 5.0 * i, radii[i % 3], bus);
+        double power = 0.0;
+        for (size_t ch = 0; ch < MOTECH_SPATIAL_MAX_CHANNELS; ch++) {
+            power += (double)bus[ch] * (double)bus[ch];
+        }
+        CHECK_NEAR(power, 1.0, 1e-5);
+        CHECK(bus[3] == 0.0f);
+    }
+    /* no angle falls between two speakers, right on one of them or a rounding step beside it */
+    const float stands[] = {-2.61799388f, -1.91986218f, -1.57079633f, -0.52359878f, 0.0f,
+                            0.52359878f,  1.57079633f,  1.91986218f,  2.61799388f,  3.14159274f};
+    const float mono[] = {1.0f};
+    for (size_t i = 0; i < 6 * sizeof(stands) / sizeof(stands[0]); i++) {
+        const float side[] = {-4.0f, stands[i / 6], 4.0f};
+        MoTechSpatialPlacement p = place_at(0, 0, -1);
+        p.azimuth = nextafterf(stands[i / 6], side[i % 3]);
+        MoTechSpatialVoice voice = {0};
+        memset(bus, 0, sizeof bus);
+        const MoTechSpatialBlock block = {mono, bus, 1, 984, layouts[i % 2]};
+        CHECK_EQ(motech_spatial_voice_render(&voice, &p, &block, nullptr), 1);
+        double power = 0.0;
+        for (size_t ch = 0; ch < MOTECH_SPATIAL_MAX_CHANNELS; ch++) {
+            power += (double)bus[ch] * (double)bus[ch];
+        }
+        CHECK_NEAR(power, 1.0, 1e-5);
+    }
+    /* a sound on top of the listener comes from everywhere */
+    ring_at(MOTECH_SPEAKERS_SURROUND51, 77, 1e6f, bus);
+    CHECK_NEAR(bus[0], sqrt(0.2), 1e-3);
+    CHECK_NEAR(bus[4], sqrt(0.2), 1e-3);
 }
 
 /*
@@ -465,11 +642,16 @@ static void test_output_refusals(void) {
     CHECK(out[0] == 7.0f);
     CHECK_EQ(motech_spatial_output_apply(stage, nullptr, nullptr, 0), 0);
 
-    /* Sound far beyond full scale stays within it, for as long as it lasts. */
+    /* Sound beyond full scale is not cut here, and the largest one stays finite. */
     for (int i = 0; i < 50; i++) {
-        const float loud[2] = {FLT_MAX, FLT_MAX};
+        const float loud[2] = {2.0f, 2.0f};
         CHECK_EQ(motech_spatial_output_apply(stage, loud, out, 1), 1);
-        CHECK(out[0] <= 1.0f && out[1] <= 1.0f && out[0] > 0.7f);
+    }
+    CHECK_NEAR(out[0], 2.0 * 1.08, 1e-5);
+    for (int i = 0; i < 50; i++) {
+        const float huge[2] = {FLT_MAX, FLT_MAX};
+        CHECK_EQ(motech_spatial_output_apply(stage, huge, out, 1), 1);
+        CHECK(isfinite(out[0]) && isfinite(out[1]) && out[0] > 1.0f);
     }
     motech_spatial_output_destroy(stage);
 }
@@ -480,6 +662,8 @@ int main(void) {
     test_plays_on_the_mixer();
     test_radius_narrows();
     test_fades();
+    test_linear_fade();
+    test_seats();
     test_nearest_listener();
     test_place_refusals();
     test_occlusion();
@@ -488,6 +672,7 @@ int main(void) {
     test_voice_blocks();
     test_voice_refusals();
     test_hrtf();
+    test_surround_directions();
     test_crossfeed_rates();
     test_speakers();
     test_output_refusals();

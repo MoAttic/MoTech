@@ -38,8 +38,9 @@ constexpr size_t MOTECH_MUSIC_DRAIN_SONGS = 8;
 /**
  * The frames that a source renders next.
  * @behavior Names where the frames go, their count, the output rate and the place in the song.
- * frame is 0 when the song starts, also when it plays again, so a source starts over there. It then
- * grows by frames with each call, without a gap.
+ * starts is set in the first call of a song, also when it plays again. frame is the start_frame of
+ * the track there, and a source goes to that place. It then grows by frames with each call, without
+ * a gap.
  * @invariant Samples are in 16 bit units, may pass full scale and stay within plus and minus
  * MOTECH_MUSIC_SAMPLE_MAX. Both buffers are given and come zeroed, so a source may add to them.
  */
@@ -49,6 +50,7 @@ typedef struct MoTechMusicBlock {
     size_t frames;        /* MOTECH_MUSIC_RENDER_FRAMES */
     uint32_t sample_rate; /* output rate */
     uint64_t frame;       /* of the first frame here, counted from the start of the song */
+    bool starts;          /* the song starts here, at frame */
 } MoTechMusicBlock;
 
 /**
@@ -69,11 +71,12 @@ typedef struct MoTechMusicSource {
 /**
  * One song to play.
  * @behavior Names the samples and, for a looping song, the frames of its loop. A looping song
- * plays from frame 0, then repeats the frames from loop_start up to and without loop_end. A live
- * song names its source instead.
+ * plays from start_frame, then repeats the frames from loop_start up to and without loop_end. A
+ * live song names its source instead. start_frame is the place of a restored song, or 0.
  * @invariant Exactly one of pcm and source is set. With loop set, loop_start is below loop_end and
  * loop_end is at most the frame count. Without it both are 0. A source keeps its own loops, so loop
- * is false with one.
+ * is false with one. start_frame counts source frames, below loop_end or without a loop below the
+ * frame count. For a source it counts output frames and may be any.
  */
 typedef struct MoTechMusicTrack {
     const MoTechPcm *pcm;
@@ -81,6 +84,7 @@ typedef struct MoTechMusicTrack {
     size_t loop_end;
     bool loop;
     const MoTechMusicSource *source;
+    size_t start_frame;
 } MoTechMusicTrack;
 
 /**
@@ -96,12 +100,24 @@ typedef struct MoTechMusicDeck {
     uint32_t aim;                        /* where the level goes, 0 to end the track there */
     uint32_t step;                       /* the change of level for each output frame */
     int32_t last[MOTECH_MUSIC_CHANNELS]; /* the last frame that it added */
-    uint64_t rendered;                   /* frames that the source gave so far */
+    uint64_t rendered;                   /* the frame that the source renders next */
     uint32_t ready;                      /* frames of the rendered block */
     uint32_t read;                       /* frames of it that were played */
     int32_t stereo[MOTECH_MUSIC_RENDER_FRAMES * 2];
     int32_t send[MOTECH_MUSIC_RENDER_FRAMES];
+    bool stopped; /* fades out because of a stop, so a hold ends it */
 } MoTechMusicDeck;
+
+/**
+ * The gain of one side of a transport.
+ * @behavior Holds the level, where it goes and how fast.
+ * @invariant Only the transport changes it.
+ */
+typedef struct MoTechMusicSide {
+    uint32_t level;
+    uint32_t aim;
+    uint32_t step; /* the change of level for each output frame */
+} MoTechMusicSide;
 
 /**
  * The way back of live songs from the thread that mixes to the thread that frees them.
@@ -113,7 +129,8 @@ typedef struct MoTechMusicDrain MoTechMusicDrain;
 /**
  * The transport of the music.
  * @behavior Holds the current track, the one that fades out under it, what is left of a track that
- * was cut while it faded, the hold and whether the current track waits for silence.
+ * was cut while it faded, the hold, the gain of each side and whether the current track waits for
+ * silence.
  * @invariant motech_music_init comes first and only the music calls change it.
  */
 typedef struct MoTechMusic {
@@ -127,11 +144,12 @@ typedef struct MoTechMusic {
     bool held;
     bool waits; /* the current track starts once the old one is silent */
     MoTechMusicDrain *drain;
+    MoTechMusicSide sides[2]; /* left and right */
 } MoTechMusic;
 
 /**
  * Starts a silent transport.
- * @behavior Sets the output rate.
+ * @behavior Sets the output rate and a gain of 1 on both sides.
  * @invariant Returns MOTECH_ERR_INVALID and leaves the transport unchanged on a null pointer or a
  * rate outside MOTECH_MUSIC_MIN_RATE_HZ through MOTECH_MUSIC_MAX_RATE_HZ.
  */
@@ -142,24 +160,25 @@ typedef struct MoTechMusic {
  * the old one fades out as long. A call for the current track changes nothing, so a game may make
  * it every frame. A call for the track that still fades out turns it back from where it is, so no
  * second copy starts. A third track cuts the one that fades out with the shortest ramp. A track
- * that ended starts again at its first frame.
+ * that ended starts again at its start_frame.
  * @invariant Changes nothing when it refuses. Returns MOTECH_ERR_INVALID on a null argument,
  * samples that the soft mixer would refuse or a track that breaks the rule of MoTechMusicTrack.
  * Returns MOTECH_ERR_CONTRACT on a source without render and the status of motech_table_check on
  * one with a wrong prefix. With a drain it returns MOTECH_ERR_EXISTS on a source that still waits
  * in the drain and MOTECH_ERR_FULL when the drain has no room for one more song. Two tracks are the
- * same one when pcm, source and both loop frames are equal.
+ * same one when pcm, source and both loop frames are equal. start_frame does not count, so no call
+ * moves a song that plays.
  */
 [[nodiscard]] int motech_music_play(MoTechMusic *music, const MoTechMusicTrack *track,
                                     uint32_t fade_frames);
 /**
  * Makes a track the current one that starts once the old one is silent.
  * @behavior Fades the old track out over fade_frames or the shortest ramp, whichever is longer, and
- * only then starts the new one at its first frame with the shortest ramp. The new one is current at
- * once and waits at frame 0. A track that already fades out keeps its fade. Another play or a stop
- * drops a track that still waits. With nothing to fade it starts at once. A call for the current
- * track changes nothing, and one for the track that still fades out turns it back, both as in
- * motech_music_play.
+ * only then starts the new one at its start_frame with the shortest ramp. The new one is current at
+ * once and waits at that frame. A track that already fades out keeps its fade. Another play or a
+ * stop drops a track that still waits. With nothing to fade it starts at once. A call for the
+ * current track changes nothing, and one for the track that still fades out turns it back, both as
+ * in motech_music_play.
  * @invariant Refuses what motech_music_play refuses, with the same status. No source of a track
  * that waits is asked to render.
  */
@@ -167,9 +186,12 @@ typedef struct MoTechMusic {
                                           uint32_t fade_frames);
 /**
  * Ends the current track.
- * @behavior Fades it out over fade_frames or the shortest ramp, whichever is longer.
- * @invariant Returns MOTECH_ERR_INVALID on a null transport. Without a current track nothing
- * changes and a track that fades out goes on fading.
+ * @behavior Fades it out over fade_frames or the shortest ramp, whichever is longer. A held
+ * transport is silent, so every song ends at once there and nothing of it is borrowed any more. A
+ * hold that comes during the fade, or whose ramp still runs, ends the song when it is silent. The
+ * hold itself stays.
+ * @invariant Returns MOTECH_ERR_INVALID on a null transport. Without a current track a track that
+ * fades out goes on fading, unless the transport is held.
  */
 [[nodiscard]] int motech_music_stop(MoTechMusic *music, uint32_t fade_frames);
 /**
@@ -185,11 +207,22 @@ typedef struct MoTechMusic {
 /**
  * Holds or releases the music.
  * @behavior A held transport ramps down over the shortest ramp and then keeps every place and
- * fade. A release ramps it up again. A gameplay pause leaves music playing, so this is for a stop
- * that silences music too, such as a window that loses focus.
+ * fade, but for a song that was stopped. A release ramps it up again. A gameplay pause leaves music
+ * playing, so this is for a stop that silences music too, such as a window that loses focus.
  * @invariant Returns MOTECH_ERR_INVALID on a null transport.
  */
 [[nodiscard]] int motech_music_hold(MoTechMusic *music, bool held);
+/**
+ * Sets the gain of each side.
+ * @behavior Moves the left and the right side to their gains, from 0 to 1, over ramp_frames or the
+ * shortest ramp, whichever is longer. They stay for every later song and come on top of the fades
+ * and of the gain of a mix. While nothing can be heard they are set at once. The effect send gets
+ * the mean of both.
+ * @invariant Returns MOTECH_ERR_INVALID and changes nothing on a null or unstarted transport or a
+ * gain that is not from 0 to 1.
+ */
+[[nodiscard]] int motech_music_set_gain(MoTechMusic *music, float left, float right,
+                                        uint32_t ramp_frames);
 /**
  * Adds the next frames to a mix.
  * @behavior Adds frames interleaved stereo frames, at gain from 0 to 1, to the sums and moves the
@@ -251,7 +284,7 @@ int motech_music_mix_send(MoTechMusic *music, int32_t *sum, int32_t *send, size_
 /**
  * The source frame that plays next.
  * @behavior Returns the place of the current track, or 0 without one. The place of a live song is
- * the count of frames that it played.
+ * its start_frame and the count of frames that it played.
  * @invariant Looping samples are below their loop_end.
  */
 [[nodiscard]] size_t motech_music_position(const MoTechMusic *music);

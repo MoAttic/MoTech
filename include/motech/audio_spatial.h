@@ -12,9 +12,15 @@
 
 /**
  * @module The spatial sound contract in three parts: where a sound sits for its listener, the
- * render of one voice into a stereo bus and the output stage for headphones or surround speakers.
- * Every time constant is in seconds or hertz, so any sample rate above 0 works. A device that
- * changes its rate MUST get a new output stage.
+ * render of one voice into the bus of a speaker layout and the output stage that shapes a finished
+ * stereo bus. Every time constant is in seconds or hertz, so any sample rate above 0 works. A
+ * device that changes its rate MUST get a new output stage.
+ *
+ * Nothing here clamps to full scale. The order of a mix is: positioned voices into a bus of their
+ * own, music and menus into another one, the output stage on a stereo bus that needs it, then
+ * motech_audio_limit over all of them and 16 bit last. On headphones the positioned bus alone gets
+ * the crossfeed. On surround speakers the positioned voices go to the speakers around them and need
+ * no output stage, which then only spreads the music.
  */
 
 /**
@@ -30,17 +36,51 @@ typedef struct MoTechSpatialListener {
     MoTechVec3 up;
 } MoTechSpatialListener;
 
+/* The most seats that listen at once. */
+constexpr size_t MOTECH_SPATIAL_MAX_SEATS = 16;
+
+/**
+ * The listeners of the seats that play now.
+ * @behavior Holds them without gaps in the order of their seats, ready for a MoTechSpatialScene.
+ * seats[i] is the seat of listeners[i].
+ * @invariant A zeroed value has no listener. Only the seat calls change it.
+ */
+typedef struct MoTechSpatialSeats {
+    MoTechSpatialListener listeners[MOTECH_SPATIAL_MAX_SEATS];
+    uint32_t seats[MOTECH_SPATIAL_MAX_SEATS];
+    size_t count;
+} MoTechSpatialSeats;
+
+/**
+ * Moves the listener of a seat.
+ * @behavior Adds the seat when it has no listener yet, else replaces its listener.
+ * @invariant Returns MOTECH_ERR_INVALID and changes nothing on a null argument, a seat at or above
+ * MOTECH_SPATIAL_MAX_SEATS or a listener that breaks the rule of MoTechSpatialListener.
+ */
+[[nodiscard]] int motech_spatial_seat_set(MoTechSpatialSeats *seats, uint32_t seat,
+                                          const MoTechSpatialListener *listener);
+/**
+ * Forgets every listener.
+ * @behavior Leaves no seat, so a match with fewer seats has none of the one before. Call it when a
+ * match resets, before the seats of the next one are set.
+ * @invariant A null argument is ignored. A scene without a listener is refused by
+ * motech_spatial_place, so a game plays no positioned sound while count is 0.
+ */
+void motech_spatial_seats_clear(MoTechSpatialSeats *seats);
+
 /**
  * How a sound fades with distance d.
  * @behavior NONE keeps the gain at 1. RANGE is (1 - (d / distance)^2)^power and silent from
  * `distance` on. INVERSE is 1 up to `distance` and then distance / (distance + power * (d -
- * distance)), so power 1 halves the gain with each doubling.
+ * distance)), so power 1 halves the gain with each doubling. LINEAR is a straight line from 1 at
+ * the source to `floor` at `distance` and stays there, so with a floor above 0 it is never silent.
  * @invariant The values are dense from 0.
  */
 typedef enum MoTechSpatialCurve {
     MOTECH_SPATIAL_CURVE_NONE = 0,
     MOTECH_SPATIAL_CURVE_RANGE,
     MOTECH_SPATIAL_CURVE_INVERSE,
+    MOTECH_SPATIAL_CURVE_LINEAR,
     MOTECH_SPATIAL_CURVE_COUNT
 } MoTechSpatialCurve;
 
@@ -50,7 +90,8 @@ typedef enum MoTechSpatialCurve {
  * axis through the head of the listener the sound narrows to the middle, so a sound on top of its
  * listener does not jump between the sides.
  * @invariant radius and gain are finite and not negative, and radius 0 is a point. distance and
- * power are finite and above 0 and are not read under MOTECH_SPATIAL_CURVE_NONE.
+ * power are finite and above 0 and are not read under MOTECH_SPATIAL_CURVE_NONE. LINEAR reads
+ * floor, from 0 to 1, in the place of power. No other curve reads floor.
  */
 typedef struct MoTechSpatialEmitter {
     MoTechVec3 position;
@@ -59,6 +100,7 @@ typedef struct MoTechSpatialEmitter {
     uint32_t curve; /* MoTechSpatialCurve */
     float distance; /* in units of the world */
     float power;
+    float floor; /* the share of the gain that distance leaves */
 } MoTechSpatialEmitter;
 
 /**
@@ -83,6 +125,7 @@ typedef struct MoTechSpatialPlacement {
     float distance;    /* never above FLT_MAX */
     float azimuth;     /* 0 ahead, positive to the right, pi behind */
     float elevation;   /* positive above */
+    float focus;       /* 1 for a clear direction, down to 0 on the axis of the head */
     float attenuation; /* source gain times fade times occlusion */
     float cutoff_hz;   /* INFINITY for an open path */
     float left;
@@ -90,6 +133,9 @@ typedef struct MoTechSpatialPlacement {
     float gain; /* for MoTechPlayDesc.gain and MoTechAudioApi.set_gain */
     float pan;  /* for MoTechPlayDesc.pan */
 } MoTechSpatialPlacement;
+
+/* The most channels of a speaker layout. */
+constexpr size_t MOTECH_SPATIAL_MAX_CHANNELS = 8;
 
 /**
  * The render state of one voice.
@@ -100,22 +146,24 @@ typedef struct MoTechSpatialPlacement {
 typedef struct MoTechSpatialVoice {
     void *user; /* the game's, such as the filter state of the HRTF of this voice */
     float level;
-    float left;
-    float right;
+    float gains[MOTECH_SPATIAL_MAX_CHANNELS];
     float low;
     bool started;
 } MoTechSpatialVoice;
 
 /**
  * One run of samples of a voice. 1.0 is full scale.
- * @behavior Names the mono source, the interleaved stereo bus that it is added to and the rate.
- * @invariant mono holds `frames` samples, stereo holds 2 * frames and they do not overlap.
+ * @behavior Names the mono source, the interleaved bus that it is added to, the rate and the
+ * speakers that the bus is for.
+ * @invariant mono holds `frames` samples, bus holds as many for each channel of the layout and they
+ * do not overlap. layout is one that motech_spatial_output_create takes.
  */
 typedef struct MoTechSpatialBlock {
     const float *mono;
-    float *stereo;
+    float *bus;
     size_t frames;
     uint32_t sample_rate; /* any rate above 0, which may change from block to block */
+    uint32_t layout;      /* MoTechSpeakerLayout, never MOTECH_SPEAKERS_AUTO */
 } MoTechSpatialBlock;
 
 /* The most frames that one call of the hrtf hook gets. */
@@ -124,9 +172,9 @@ constexpr size_t MOTECH_SPATIAL_HOOK_FRAMES = 256;
 /**
  * The seams of a game or a plugin. Each callback may be nullptr.
  * @behavior occlude answers what stands between two points, such as with a ray cast. It is asked
- * once for each placement that can be heard. hrtf replaces the stereo split: it adds the block to
- * the bus for the direction of the placement. Distance, occlusion and the glide are applied to the
- * block already.
+ * once for each placement that can be heard. hrtf replaces the split of a layout with two channels:
+ * it adds the block to the bus for the direction of the placement. Distance, occlusion and the
+ * glide are applied to the block already. Surround speakers never ask it.
  * @invariant occlude writes both members of `out`. Both return MOTECH_OK or a negative status,
  * which ends the call. hrtf runs on the thread that mixes, so it must not block.
  */
@@ -162,25 +210,26 @@ typedef struct MoTechSpatialScene {
                                        MoTechSpatialPlacement *out);
 
 /**
- * Adds one voice to a stereo bus.
+ * Adds one voice to the bus of a speaker layout.
  * @behavior Filters the block at the cutoff, glides to the gains of the placement and adds the
- * result through hrtf when the hooks have it, else through left and right. Returns the frame count.
- * @invariant The sound does not depend on how it is cut into blocks. It allocates nothing. Returns
- * MOTECH_ERR_INVALID and changes nothing for a missing argument, a rate of 0, frames above INT_MAX,
- * a sample that is not finite or a placement out of range, and the status of motech_table_check
- * for the hooks. A failed hrtf ends the call with its status and leaves the bus partly mixed.
+ * result. Two channels get it through hrtf when the hooks have it, else through left and right.
+ * Surround speakers get it from the two of them that stand around its azimuth, so a sound behind
+ * the listener comes from behind, and from all of them alike as its focus goes to 0. The bass
+ * channel is silent. Returns the frame count.
+ * @invariant The squares of the gains add up to 1 on every layout. The sound does not depend on how
+ * it is cut into blocks. It allocates nothing. Returns MOTECH_ERR_INVALID and changes nothing for a
+ * missing argument, a rate of 0, a layout without channels, frames above INT_MAX, a sample that is
+ * not finite or a placement out of range, and the status of motech_table_check for the hooks. A
+ * failed hrtf ends the call with its status and leaves the bus partly mixed.
  */
 [[nodiscard]] int motech_spatial_voice_render(MoTechSpatialVoice *voice,
                                               const MoTechSpatialPlacement *placement,
                                               const MoTechSpatialBlock *block,
                                               MOTECH_NULLABLE(const MoTechSpatialHooks *) hooks);
 
-/* The most channels of a speaker layout. */
-constexpr size_t MOTECH_SPATIAL_MAX_CHANNELS = 8;
-
 /**
- * The last stage before the device.
- * @behavior Turns the finished stereo mix into the channels of a speaker layout.
+ * The stage that shapes a stereo bus for the speakers.
+ * @behavior Turns a finished stereo bus into the channels of a speaker layout.
  * @invariant It holds the state of one stream at one rate.
  */
 typedef struct MoTechSpatialOutput MoTechSpatialOutput;
@@ -188,7 +237,7 @@ typedef struct MoTechSpatialOutput MoTechSpatialOutput;
 /**
  * Creates an output stage for a MoTechSpeakerLayout.
  * @behavior HEADPHONES feeds each ear the far channel too, later and duller, as the head does.
- * STEREO passes the mix on. SURROUND51 and SURROUND71 spread it over the speakers in the order
+ * STEREO passes the bus on. SURROUND51 and SURROUND71 spread it over the speakers in the order
  * front left, front right, centre, bass, rear left, rear right, side left, side right. The bass
  * channel is silent.
  * @invariant Returns MOTECH_ERR_INVALID for a missing out, a rate of 0 or a layout that is none of
@@ -210,10 +259,11 @@ void motech_spatial_output_destroy(MoTechSpatialOutput *output);
  */
 size_t motech_spatial_output_channels(const MoTechSpatialOutput *output);
 /**
- * Shapes one block of the mix.
+ * Shapes one block of a stereo bus.
  * @behavior Writes `frames` frames of motech_spatial_output_channels samples and returns the frame
- * count.
- * @invariant Every sample written is within -1.0 to 1.0. out may be the mix itself for two
+ * count. The two paths of the crossfeed add up to 1.08, so a sample can pass full scale. It stays
+ * whole for motech_audio_limit, which comes after this stage.
+ * @invariant Finite samples of any size give a finite output. out may be the mix itself for two
  * channels and must not overlap it for more. It allocates nothing. Returns MOTECH_ERR_INVALID and
  * changes nothing for a missing argument, frames above INT_MAX or a sample that is not finite.
  */

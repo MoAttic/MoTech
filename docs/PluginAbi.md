@@ -6,10 +6,18 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 10.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 11.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
+
+## From 10.0 to 11.0
+
+- `MoTechPlayDesc` gained `release_us` and `priority`. Write its members by name.
+- `motech_audio_limit` takes a `MoTechAudioLimiter` and a `MoTechAudioMix` and no longer cuts the wave. `MoTechAudioChannels` counts by channel.
+- `MoTechSpatialBlock` names its `bus` and the `layout` of it. The placement gained `focus` and the emitter `floor`.
+- `motech_spatial_output_apply` no longer clamps. A game MUST limit after it.
+- `MoTechMusicTrack` gained `start_frame`. A source starts over when `starts` of its block is set, no longer when `frame` is 0. A stop ends a held song.
 
 ## From 9.1 to 10.0
 
@@ -17,7 +25,6 @@ The music transport plays a song that is rendered live, fades to any level, can 
 
 - `MoTechMusicTrack` gained `source`, a `MoTechMusicSource` with the prefix. `MoTechMusicDeck` and `MoTechMusic` grew. A host holds them by value, so this is no minor change.
 - The new calls are in [music](src/audio/music.md). No older call changed.
-- A track by position no longer compiles. Write its members by name.
 
 ## From 9.0 to 9.1
 
@@ -35,19 +42,6 @@ A ragdoll joint names the joint of the body it stands for, so no knee or elbow b
 
 A game moves its engine pin, gives each bone its anatomy and builds the engine, the game and every plugin together.
 
-## From 7.0 to 8.0
-
-A GPU draw can multiply a lightmap over its texture in one pass.
-
-- `MoTechGpuVertex` gained `u2` and `v2` and is 56 bytes. The stride of every vertex array changed, so this is no minor change.
-- `MoTechGpuPipeline` gained `lightmapped` and `lightmap`. A zeroed pair keeps what 7.0 drew.
-- `MoTechGpuBlendFactor` gained `MOTECH_GPU_FACTOR_DESTINATION_COLOR`.
-- A plugin or a table built for 7.0 returns `MOTECH_ERR_VERSION`.
-
-A game moves its engine pin and builds the engine, the game and every plugin together.
-
-The light scene file moved to version 2 in the same change, since `MoTechLightVertex` gained `uv1`. A reader refuses a version 1 scene, so a game writes its scenes again. The light bake stays at version 1.
-
 ## Table prefix
 
 Every table and config record that can grow starts with `MoTechTableHeader table`.
@@ -55,7 +49,7 @@ Every table and config record that can grow starts with `MoTechTableHeader table
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.
 - Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
-- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 10.0 member)`, never `sizeof`.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 11.0 member)`, never `sizeof`.
 - A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
 - A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
 
@@ -113,8 +107,9 @@ A GameMod MUST supply each of those eight. Boot refuses a missing one with `MOTE
 `motech/audio_spatial.h` is the one spatializer. It is no kind of the registry. A game passes `MoTechSpatialHooks` to it, a table with the prefix, and each callback is optional. It is new in 6.0 and changes no older table.
 
 - `motech_spatial_place` turns listeners and an emitter into gain, pan and direction. `occlude` answers what stands between them.
-- `motech_spatial_voice_render` adds a voice to a stereo bus. `hrtf` replaces the split by left and right.
-- `motech_spatial_output_apply` ends the chain: a crossfeed for headphones or a spread for 5.1 and 7.1. A game MUST NOT keep one of its own.
+- `motech_spatial_voice_render` adds a voice to the bus of a speaker layout, on surround from the speakers around its direction. `hrtf` replaces the split by left and right.
+- `motech_spatial_output_apply` shapes a stereo bus: a crossfeed for headphones or a spread for 5.1 and 7.1. A game MUST NOT keep one of its own.
+- `motech_audio_limit` ends the chain over every bus. Music and menus have a bus of their own, so the crossfeed leaves them alone.
 - No call assumes a sample rate. Times are seconds and hertz.
 
 ## External plugins

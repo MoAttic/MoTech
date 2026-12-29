@@ -229,7 +229,7 @@ static inline void game_input(void *self, const MoTechInputEvent *ev) {
 static inline void game_event(void *self, const MoTechTickEvent *event) {
     Game *g = (Game *)self;
     if (event->kind == EVENT_SHOT) {
-        MoTechPlayDesc shot = {&g_shot_pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
+        MoTechPlayDesc shot = {.pcm = &g_shot_pcm, .audio_class = MOTECH_AUDIO_SFX, .gain = 1.0f};
         (void)g->audio->play_pcm(g->audio->self, &shot);
     }
 }

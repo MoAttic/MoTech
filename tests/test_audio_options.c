@@ -219,11 +219,13 @@ static int16_t mixed(uint32_t audio_class) {
     static int16_t one[] = {1000};
     static const MoTechPcm pcm = {one, 1, 1, 8000};
     const MoTechAudioApi *api = motech_soft_mixer_api(g_mixer);
-    MoTechPlayDesc d = {&pcm, audio_class, 1.0f, 0.0f, true};
+    MoTechPlayDesc d = {.pcm = &pcm, .audio_class = audio_class, .gain = 1.0f, .loop = true};
     int voice = api->play_pcm(api->self, &d);
     int16_t out[2] = {0};
     CHECK_EQ(api->mix_frames(api->self, out, 1), 1);
     CHECK_EQ(api->stop_voice(api->self, voice), MOTECH_OK);
+    int16_t release[2 * 40]; /* 5 ms at 8000 Hz */
+    CHECK_EQ(api->mix_frames(api->self, release, 40), 40);
     return out[0];
 }
 

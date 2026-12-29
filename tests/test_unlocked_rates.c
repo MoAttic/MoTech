@@ -176,7 +176,8 @@ static void check_mixer_blocks(unsigned hz) {
         tone[i] = (int16_t)((int)i * 131 - 6000);
     }
     const MoTechPcm pcm = {tone, 97, 1, 44100};
-    const MoTechPlayDesc loop = {&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true};
+    const MoTechPlayDesc loop = {
+        .pcm = &pcm, .audio_class = MOTECH_AUDIO_SFX, .gain = 1.0f, .loop = true};
     MoTechSoftMixer *a = motech_soft_mixer_create((uint32_t)AUDIO_HZ, nullptr);
     MoTechSoftMixer *b = motech_soft_mixer_create((uint32_t)AUDIO_HZ, nullptr);
     CHECK(a != nullptr && b != nullptr);

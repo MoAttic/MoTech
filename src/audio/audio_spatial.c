@@ -8,6 +8,7 @@
 #include "internal.h"
 
 constexpr float TURN_RAD = 6.28318530718f;
+constexpr float QUARTER_TURN_RAD = 1.57079632679f;
 constexpr float EIGHTH_TURN_RAD = 0.78539816340f;
 /* One over the time constant of a glide. A jump of a gain is all but done after 5 of them. */
 constexpr float GLIDE_PER_SECOND = 750.0f;
@@ -19,31 +20,63 @@ constexpr uint32_t FAR_EAR_PER_SECOND = 3000;
 constexpr float FAR_EAR_CUTOFF_HZ = 3291.0f;
 constexpr float NEAR_EAR_GAIN = 0.78f;
 constexpr float FAR_EAR_GAIN = 0.3f;
-constexpr float FULL_SCALE = 1.0f;
+/* The bound of a sample on its way into the output stage: twice as much is still a float. */
+constexpr float SAMPLE_BOUND = FLT_MAX / 2.0f;
+constexpr size_t MAX_RING_SPEAKERS = 7;
+
+static_assert(MOTECH_SPATIAL_MAX_CHANNELS == MOTECH_AUDIO_MAX_CHANNELS,
+              "the limiter takes the bus of every layout");
 
 constexpr size_t HOOKS_BYTES = MOTECH_TABLE_BYTES_THROUGH(MoTechSpatialHooks, hrtf);
 
-/** The speakers of a layout and how much of the left and the right channel each one plays. */
+/** One speaker of a ring and the azimuth where it stands. */
+typedef struct Speaker {
+    size_t channel;
+    float azimuth;
+} Speaker;
+
+/**
+ * The speakers of a layout: how much of the left and the right channel each one plays of a stereo
+ * bus, and the ring that a positioned voice goes round. Two channels have no ring.
+ */
 typedef struct SpeakerFeeds {
     size_t channels;
     float feeds[MOTECH_SPATIAL_MAX_CHANNELS][2];
+    size_t ring_count;
+    Speaker ring[MAX_RING_SPEAKERS]; /* from the left behind over the front to the right behind */
 } SpeakerFeeds;
 
-/* By MoTechSpeakerLayout. A layout without channels is one that the output stage refuses. */
+/*
+ * By MoTechSpeakerLayout. A layout without channels is one that the output stage refuses. The
+ * speakers stand at 30 and 110 degrees for 5.1 and at 30, 90 and 150 degrees for 7.1.
+ */
 static const SpeakerFeeds LAYOUTS[MOTECH_SPEAKERS_COUNT] = {
-    [MOTECH_SPEAKERS_HEADPHONES] = {2, {{1.0f, 0.0f}, {0.0f, 1.0f}}},
-    [MOTECH_SPEAKERS_STEREO] = {2, {{1.0f, 0.0f}, {0.0f, 1.0f}}},
+    [MOTECH_SPEAKERS_HEADPHONES] = {.channels = 2, .feeds = {{1.0f, 0.0f}, {0.0f, 1.0f}}},
+    [MOTECH_SPEAKERS_STEREO] = {.channels = 2, .feeds = {{1.0f, 0.0f}, {0.0f, 1.0f}}},
     [MOTECH_SPEAKERS_SURROUND51] =
-        {6, {{1.0f, 0.0f}, {0.0f, 1.0f}, {0.35f, 0.35f}, {0.0f, 0.0f}, {0.5f, 0.0f}, {0.0f, 0.5f}}},
-    [MOTECH_SPEAKERS_SURROUND71] = {8,
-                                    {{1.0f, 0.0f},
-                                     {0.0f, 1.0f},
-                                     {0.35f, 0.35f},
-                                     {0.0f, 0.0f},
-                                     {0.35f, 0.0f},
-                                     {0.0f, 0.35f},
-                                     {0.5f, 0.0f},
-                                     {0.0f, 0.5f}}},
+        {.channels = 6,
+         .feeds =
+             {{1.0f, 0.0f}, {0.0f, 1.0f}, {0.35f, 0.35f}, {0.0f, 0.0f}, {0.5f, 0.0f}, {0.0f, 0.5f}},
+         .ring_count = 5,
+         .ring =
+             {{4, -1.91986218f}, {0, -0.52359878f}, {2, 0.0f}, {1, 0.52359878f}, {5, 1.91986218f}}},
+    [MOTECH_SPEAKERS_SURROUND71] = {.channels = 8,
+                                    .feeds = {{1.0f, 0.0f},
+                                              {0.0f, 1.0f},
+                                              {0.35f, 0.35f},
+                                              {0.0f, 0.0f},
+                                              {0.35f, 0.0f},
+                                              {0.0f, 0.35f},
+                                              {0.5f, 0.0f},
+                                              {0.0f, 0.5f}},
+                                    .ring_count = 7,
+                                    .ring = {{4, -2.61799388f},
+                                             {6, -1.57079633f},
+                                             {0, -0.52359878f},
+                                             {2, 0.0f},
+                                             {1, 0.52359878f},
+                                             {7, 1.57079633f},
+                                             {5, 2.61799388f}}},
 };
 
 /** The output stage. The delay is a ring of stereo frames and only headphones have one. */
@@ -112,15 +145,59 @@ static bool head_frame(const MoTechSpatialListener *listener, HeadFrame *out) {
     return motech_vec3_dot(out->right, out->right) > 0.0f;
 }
 
+/** True when a listener has a place and a direction. */
+static bool listener_valid(const MoTechSpatialListener *listener) {
+    HeadFrame frame;
+    return is_place(listener->position) && head_frame(listener, &frame);
+}
+
+int motech_spatial_seat_set(MoTechSpatialSeats *seats, uint32_t seat,
+                            const MoTechSpatialListener *listener) {
+    bool given = seats && listener && seat < MOTECH_SPATIAL_MAX_SEATS;
+    if (!given || !listener_valid(listener)) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t at = 0;
+    while (at < seats->count && seats->seats[at] < seat) {
+        at++;
+    }
+    if (at == seats->count || seats->seats[at] != seat) {
+        for (size_t i = seats->count; i > at; i--) {
+            seats->listeners[i] = seats->listeners[i - 1u];
+            seats->seats[i] = seats->seats[i - 1u];
+        }
+        seats->count++;
+    }
+    seats->listeners[at] = *listener;
+    seats->seats[at] = seat;
+    return MOTECH_OK;
+}
+
+void motech_spatial_seats_clear(MoTechSpatialSeats *seats) {
+    if (seats) {
+        *seats = (MoTechSpatialSeats){0};
+    }
+}
+
+/** True when the members that shape the fade of an emitter are in range. */
+static bool curve_valid(const MoTechSpatialEmitter *e) {
+    if (e->curve == MOTECH_SPATIAL_CURVE_NONE) {
+        return true;
+    }
+    bool distanced = is_amount(e->distance) && e->distance > 0.0f;
+    if (!distanced) {
+        return false;
+    }
+    if (e->curve == MOTECH_SPATIAL_CURVE_LINEAR) {
+        return is_amount(e->floor) && e->floor <= 1.0f;
+    }
+    return is_amount(e->power) && e->power > 0.0f;
+}
+
 /** True when every member of an emitter is in range. */
 static bool emitter_valid(const MoTechSpatialEmitter *e) {
     bool placed = is_place(e->position) && is_amount(e->radius) && is_amount(e->gain);
-    if (!placed || e->curve >= MOTECH_SPATIAL_CURVE_COUNT) {
-        return false;
-    }
-    bool distanced = is_amount(e->distance) && e->distance > 0.0f && is_amount(e->power);
-    bool curved = distanced && e->power > 0.0f;
-    return e->curve == MOTECH_SPATIAL_CURVE_NONE || curved;
+    return placed && e->curve < MOTECH_SPATIAL_CURVE_COUNT && curve_valid(e);
 }
 
 /** The fade of an emitter at a distance, from 0 to 1. */
@@ -131,6 +208,9 @@ static float fade_at(const MoTechSpatialEmitter *e, float distance) {
     float ratio = distance / e->distance;
     if (e->curve == MOTECH_SPATIAL_CURVE_RANGE) {
         return ratio < 1.0f ? powf(1.0f - ratio * ratio, e->power) : 0.0f;
+    }
+    if (e->curve == MOTECH_SPATIAL_CURVE_LINEAR) {
+        return ratio < 1.0f ? e->floor + (1.0f - e->floor) * (1.0f - ratio) : e->floor;
     }
     return ratio > 1.0f ? 1.0f / (1.0f + e->power * (ratio - 1.0f)) : 1.0f;
 }
@@ -166,8 +246,10 @@ static void aim(MoTechVec3 offset, const HeadFrame *head, float radius,
     out->elevation = atan2f(motech_vec3_dot(way, head->top), level);
     float side = level > 0.0f ? fminf(fabsf(lateral) / level, 1.0f) : 0.0f;
     float beside = level * out->distance; /* how far the sound is from the axis of the head */
+    out->focus = level > 0.0f ? 1.0f : 0.0f;
     if (beside < radius) {
-        side *= beside / radius;
+        out->focus = beside / radius;
+        side *= out->focus;
     }
     /* The middle and the far side are exact: rounding tips neither ear nor leaks into the other. */
     float loud = sinf((1.0f + side) * EIGHTH_TURN_RAD);
@@ -224,40 +306,104 @@ int motech_spatial_place(const MoTechSpatialScene *scene, const MoTechSpatialEmi
     return MOTECH_OK;
 }
 
-/** True when a block and its placement can be rendered. */
-static bool render_valid(const MoTechSpatialPlacement *p, const MoTechSpatialBlock *b) {
-    bool unset = !p || !b || b->sample_rate == 0;
-    if (unset || b->frames > (size_t)INT_MAX) {
-        return false;
-    }
+/** True when every member of a placement that a render reads is in range. */
+static bool placement_valid(const MoTechSpatialPlacement *p) {
     bool amounts = is_amount(p->attenuation) && is_amount(p->left) && is_amount(p->right);
-    if (!amounts || !is_cutoff(p->cutoff_hz)) {
+    bool aimed = isfinite(p->azimuth) && is_amount(p->focus) && p->focus <= 1.0f;
+    return amounts && aimed && is_cutoff(p->cutoff_hz);
+}
+
+/** True when a block names speakers, a rate and samples that can be rendered. */
+static bool block_valid(const MoTechSpatialBlock *b) {
+    bool sized = b->sample_rate > 0 && b->frames <= (size_t)INT_MAX;
+    bool speakers = b->layout < MOTECH_SPEAKERS_COUNT && LAYOUTS[b->layout].channels > 0;
+    if (!sized || !speakers) {
         return false;
     }
-    if (b->frames == 0) {
-        return true;
+    bool stored = b->mono && b->bus;
+    bool readable = stored && motech_audio_all_finite(b->mono, b->frames);
+    return b->frames == 0 || readable;
+}
+
+/** True when a block can be rendered at a placement. */
+static bool render_valid(const MoTechSpatialPlacement *p, const MoTechSpatialBlock *b) {
+    bool given = p && b;
+    return given && placement_valid(p) && block_valid(b);
+}
+
+/** Splits an azimuth over the two speakers of a ring around it, along a quarter circle. */
+static void aim_ring(const SpeakerFeeds *speakers, float azimuth, float *gains) {
+    /* The last speaker at or before the azimuth. Before the first one it is the last of the ring.
+     */
+    size_t before = speakers->ring_count - 1u;
+    for (size_t i = 0; i < speakers->ring_count; i++) {
+        before = azimuth >= speakers->ring[i].azimuth ? i : before;
     }
-    return b->mono && b->stereo && motech_audio_all_finite(b->mono, b->frames);
+    const Speaker *from = &speakers->ring[before];
+    const Speaker *to = &speakers->ring[(before + 1u) % speakers->ring_count];
+    float width = to->azimuth - from->azimuth;
+    width += width < 0.0f ? TURN_RAD : 0.0f;
+    float way = azimuth - from->azimuth;
+    way += way < 0.0f ? TURN_RAD : 0.0f;
+    float turn = fminf(way / width, 1.0f) * QUARTER_TURN_RAD;
+    gains[from->channel] = fmaxf(cosf(turn), 0.0f);
+    gains[to->channel] = sinf(turn);
+}
+
+/** Writes the gain of each channel of a layout for a placement. */
+static void aim_channels(const SpeakerFeeds *speakers, const MoTechSpatialPlacement *p,
+                         float *gains) {
+    if (speakers->ring_count == 0) {
+        gains[0] = p->left;
+        gains[1] = p->right;
+        return;
+    }
+    aim_ring(speakers, p->azimuth, gains);
+    /* What has no direction is shared by the whole ring. Powers add up, so they are blended. */
+    float shared = (1.0f - p->focus) / (float)speakers->ring_count;
+    for (size_t i = 0; i < speakers->ring_count; i++) {
+        float *gain = &gains[speakers->ring[i].channel];
+        *gain = sqrtf(p->focus * *gain * *gain + shared);
+    }
 }
 
 /** Starts a fresh voice at its placement, with no glide. */
-static void start_voice(MoTechSpatialVoice *voice, const MoTechSpatialPlacement *placement) {
+static void start_voice(MoTechSpatialVoice *voice, float level, const float *gains) {
     if (!voice->started) {
-        voice->level = placement->attenuation;
-        voice->left = placement->left;
-        voice->right = placement->right;
+        voice->level = level;
+        for (size_t ch = 0; ch < MOTECH_SPATIAL_MAX_CHANNELS; ch++) {
+            voice->gains[ch] = gains[ch];
+        }
         voice->started = true;
     }
 }
 
-/** Adds a block to the bus by the left and right gains of the voice. */
-static void split_block(MoTechSpatialVoice *voice, const MoTechSpatialPlacement *placement,
-                        const MoTechSpatialBlock *block, float glide) {
+/** What a glide keeps of its way each frame. */
+static float glide_keep(uint32_t sample_rate) {
+    return expf(-GLIDE_PER_SECOND / (float)sample_rate);
+}
+
+/** Writes a block behind the low pass and at the gliding level of its placement. */
+static void dull_block(MoTechSpatialVoice *voice, const MoTechSpatialPlacement *placement,
+                       const MoTechSpatialBlock *block, float *out) {
+    float glide = glide_keep(block->sample_rate);
+    float keep = pole_keep(placement->cutoff_hz, block->sample_rate);
     for (size_t f = 0; f < block->frames; f++) {
-        voice->left = glide_step(voice->left, placement->left, glide);
-        voice->right = glide_step(voice->right, placement->right, glide);
-        block->stereo[f * 2u] += block->mono[f] * voice->left;
-        block->stereo[f * 2u + 1u] += block->mono[f] * voice->right;
+        voice->low = pole_step(voice->low, block->mono[f], keep);
+        voice->level = glide_step(voice->level, placement->attenuation, glide);
+        out[f] = voice->low * voice->level;
+    }
+}
+
+/** Adds a block to the bus while the gains of the voice glide to those of its placement. */
+static void split_block(MoTechSpatialVoice *voice, const float *gains,
+                        const MoTechSpatialBlock *block, float glide) {
+    size_t channels = LAYOUTS[block->layout].channels;
+    for (size_t f = 0; f < block->frames; f++) {
+        for (size_t ch = 0; ch < channels; ch++) {
+            voice->gains[ch] = glide_step(voice->gains[ch], gains[ch], glide);
+            block->bus[f * channels + ch] += block->mono[f] * voice->gains[ch];
+        }
     }
 }
 
@@ -270,26 +416,29 @@ int motech_spatial_voice_render(MoTechSpatialVoice *voice, const MoTechSpatialPl
     if (rc != MOTECH_OK) {
         return rc;
     }
-    start_voice(voice, placement);
-    float glide = expf(-GLIDE_PER_SECOND / (float)block->sample_rate);
-    float keep = pole_keep(placement->cutoff_hz, block->sample_rate);
+    const SpeakerFeeds *speakers = &LAYOUTS[block->layout];
+    float gains[MOTECH_SPATIAL_MAX_CHANNELS] = {0};
+    aim_channels(speakers, placement, gains);
+    start_voice(voice, placement->attenuation, gains);
+    bool hooked = hooks && hooks->hrtf && speakers->ring_count == 0;
+    float glide = glide_keep(block->sample_rate);
     float dry[MOTECH_SPATIAL_HOOK_FRAMES];
     for (size_t done = 0; done < block->frames;) {
         size_t rest = block->frames - done;
         size_t count = rest < MOTECH_SPATIAL_HOOK_FRAMES ? rest : MOTECH_SPATIAL_HOOK_FRAMES;
-        for (size_t f = 0; f < count; f++) {
-            voice->low = pole_step(voice->low, block->mono[done + f], keep);
-            voice->level = glide_step(voice->level, placement->attenuation, glide);
-            dry[f] = voice->low * voice->level;
-        }
-        MoTechSpatialBlock part = {dry, block->stereo + done * 2u, count, block->sample_rate};
-        if (hooks && hooks->hrtf) {
+        MoTechSpatialBlock part = *block;
+        part.mono = block->mono + done;
+        part.bus = block->bus + done * speakers->channels;
+        part.frames = count;
+        dull_block(voice, placement, &part, dry);
+        part.mono = dry;
+        if (hooked) {
             rc = hooks->hrtf(hooks->self, voice, placement, &part);
             if (rc != MOTECH_OK) {
                 return rc;
             }
         } else {
-            split_block(voice, placement, &part, glide);
+            split_block(voice, gains, &part, glide);
         }
         done += count;
     }
@@ -329,9 +478,9 @@ size_t motech_spatial_output_channels(const MoTechSpatialOutput *output) {
     return output ? output->speakers->channels : 0;
 }
 
-/** Holds a sample within full scale. */
-static float clamp_sample(float sample) {
-    return fmaxf(-FULL_SCALE, fminf(sample, FULL_SCALE));
+/** Holds a sample where the sums of the stage stay floats, far above any full scale. */
+static float bound_sample(float sample) {
+    return fmaxf(-SAMPLE_BOUND, fminf(sample, SAMPLE_BOUND));
 }
 
 /** Gives each ear its own channel and the late, dull sound of the other one. */
@@ -362,15 +511,13 @@ int motech_spatial_output_apply(MoTechSpatialOutput *output, const float *mix, f
     }
     const SpeakerFeeds *speakers = output->speakers;
     for (size_t f = 0; f < frames; f++) {
-        /* Clamped on the way in too, so no huge sample leaves the float range in the filters. */
-        float frame[2] = {clamp_sample(mix[f * 2u]), clamp_sample(mix[f * 2u + 1u])};
+        float frame[2] = {bound_sample(mix[f * 2u]), bound_sample(mix[f * 2u + 1u])};
         if (output->length > 0) {
             crossfeed_frame(output, frame);
         }
         for (size_t ch = 0; ch < speakers->channels; ch++) {
             const float *feed = speakers->feeds[ch];
-            out[f * speakers->channels + ch] =
-                clamp_sample(frame[0] * feed[0] + frame[1] * feed[1]);
+            out[f * speakers->channels + ch] = frame[0] * feed[0] + frame[1] * feed[1];
         }
     }
     return (int)frames;

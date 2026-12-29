@@ -37,25 +37,29 @@ int motech_music_init(MoTechMusic *music, uint32_t sample_rate) {
     }
     uint32_t declick =
         (sample_rate * MOTECH_MUSIC_DECLICK_MS + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND;
-    *music = (MoTechMusic){.rate = sample_rate, .declick = declick, .hold_level = FULL_LEVEL};
+    const MoTechMusicSide full = {.level = FULL_LEVEL, .aim = FULL_LEVEL, .step = 1};
+    *music = (MoTechMusic){
+        .rate = sample_rate, .declick = declick, .hold_level = FULL_LEVEL, .sides = {full, full}};
     return MOTECH_OK;
 }
 
-/** True when the loop frames of a track fit its samples. */
-static bool loop_valid(const MoTechMusicTrack *t) {
+/** True when the loop frames and the start of a track fit its samples. */
+static bool frames_valid(const MoTechMusicTrack *t) {
     if (!t->loop) {
-        return t->loop_start == 0 && t->loop_end == 0;
+        return t->loop_start == 0 && t->loop_end == 0 && t->start_frame < t->pcm->frames;
     }
-    return t->loop_start < t->loop_end && t->loop_end <= t->pcm->frames;
+    bool looped = t->loop_start < t->loop_end && t->loop_end <= t->pcm->frames;
+    return looped && t->start_frame < t->loop_end;
 }
 
 /** Checks that a track is whole samples or a whole source, and not both. */
 static int track_check(const MoTechMusicTrack *t) {
     if (!t->source) {
-        bool whole = motech_audio_pcm_playable(t->pcm) && loop_valid(t);
+        bool whole = motech_audio_pcm_playable(t->pcm) && frames_valid(t);
         return whole ? MOTECH_OK : MOTECH_ERR_INVALID;
     }
-    if (t->pcm || t->loop || !loop_valid(t)) {
+    bool looped = t->loop || t->loop_start != 0 || t->loop_end != 0;
+    if (t->pcm || looped) {
         return MOTECH_ERR_INVALID;
     }
     int rc = motech_table_check(&t->source->table, SOURCE_BYTES);
@@ -125,6 +129,12 @@ static void cut_deck(MoTechMusic *m, MoTechMusicDeck *deck) {
     release_deck(m, deck);
 }
 
+/** Lets go of what fades out and of the ramp of a cut, which nobody hears. */
+static void drop_fading(MoTechMusic *m) {
+    release_deck(m, &m->fading);
+    m->cut_left = 0;
+}
+
 /** Hands the current track over to the fade out. One that was never heard is just dropped. */
 static void retire_current(MoTechMusic *m, uint32_t fade) {
     if (!loaded(&m->current)) {
@@ -154,9 +164,11 @@ static int change_track(MoTechMusic *m, const MoTechMusicTrack *track, uint32_t 
         return rc;
     }
     uint32_t fade = fade_frames > m->declick ? fade_frames : m->declick;
-    MoTechMusicDeck next = {.track = *track};
+    MoTechMusicDeck next = {
+        .track = *track, .frame = track->start_frame, .rendered = track->start_frame};
     if (back) {
         next = m->fading;
+        next.stopped = false;
         m->fading = (MoTechMusicDeck){0};
     }
     m->waits = after && !back;
@@ -180,6 +192,10 @@ int motech_music_stop(MoTechMusic *m, uint32_t fade_frames) {
         return MOTECH_ERR_INVALID;
     }
     retire_current(m, fade_frames > m->declick ? fade_frames : m->declick);
+    m->fading.stopped = loaded(&m->fading);
+    if (m->hold_level == 0) {
+        drop_fading(m);
+    }
     return MOTECH_OK;
 }
 
@@ -212,6 +228,32 @@ int motech_music_hold(MoTechMusic *m, bool held) {
     return MOTECH_OK;
 }
 
+/** Sends one side to a gain. Without a ramp it is there at once. */
+static void aim_side(MoTechMusicSide *side, float gain, uint32_t ramp) {
+    side->aim = (uint32_t)(gain * (float)FULL_LEVEL);
+    if (ramp == 0) {
+        side->level = side->aim;
+        return;
+    }
+    bool up = side->aim > side->level;
+    side->step = ramp_step(up ? side->aim - side->level : side->level - side->aim, ramp);
+}
+
+int motech_music_set_gain(MoTechMusic *m, float left, float right, uint32_t ramp_frames) {
+    bool started = m && m->rate != 0;
+    bool ranged = left >= 0.0f && left <= 1.0f && right >= 0.0f;
+    if (!started || !ranged || !(right <= 1.0f)) {
+        return MOTECH_ERR_INVALID;
+    }
+    uint32_t ramp = ramp_frames > m->declick ? ramp_frames : m->declick;
+    if (m->hold_level == 0 || !motech_music_active(m)) {
+        ramp = 0;
+    }
+    aim_side(&m->sides[0], left, ramp);
+    aim_side(&m->sides[1], right, ramp);
+    return MOTECH_OK;
+}
+
 /** True when no sample of a rendered run is larger than a source may give. */
 static bool samples_bounded(const int32_t *samples, size_t count) {
     for (size_t i = 0; i < count; i++) {
@@ -234,7 +276,8 @@ static int render_block(MoTechMusic *m, MoTechMusicDeck *deck) {
                               .send = deck->send,
                               .frames = MOTECH_MUSIC_RENDER_FRAMES,
                               .sample_rate = m->rate,
-                              .frame = deck->rendered};
+                              .frame = deck->rendered,
+                              .starts = deck->ready == 0};
     int count = source->render(source->self, &block);
     if (count < 0) {
         return count;
@@ -292,15 +335,17 @@ static void read_deck(const MoTechMusicDeck *deck, int64_t *sample) {
     sample[SEND] = 0;
 }
 
+/** Returns a level one step nearer to its aim. */
+static uint32_t step_level(uint32_t level, uint32_t aim, uint32_t step) {
+    if (level < aim) {
+        return level + (step < aim - level ? step : aim - level);
+    }
+    return level - (step < level - aim ? step : level - aim);
+}
+
 /** Moves the level of a deck one step toward its aim and tells whether the deck ends there. */
 static bool level_ends(MoTechMusicDeck *deck) {
-    if (deck->level < deck->aim) {
-        uint32_t room = deck->aim - deck->level;
-        deck->level += deck->step < room ? deck->step : room;
-    } else {
-        uint32_t room = deck->level - deck->aim;
-        deck->level -= deck->step < room ? deck->step : room;
-    }
+    deck->level = step_level(deck->level, deck->aim, deck->step);
     return deck->aim == 0 && deck->level == 0;
 }
 
@@ -338,15 +383,28 @@ static int play_deck(MoTechMusic *m, MoTechMusicDeck *deck, int64_t *frame) {
 
 /** Ramps the hold toward its side and tells whether the transport moves in this frame. */
 static bool hold_moves(MoTechMusic *m) {
-    uint32_t step = ramp_step(FULL_LEVEL, m->declick);
-    if (m->held) {
-        bool sounding = m->hold_level > 0;
-        m->hold_level -= step < m->hold_level ? step : m->hold_level;
-        return sounding;
+    bool sounding = m->hold_level > 0;
+    uint32_t aim = m->held ? 0 : FULL_LEVEL;
+    m->hold_level = step_level(m->hold_level, aim, ramp_step(FULL_LEVEL, m->declick));
+    if (sounding && m->hold_level == 0 && m->fading.stopped) {
+        drop_fading(m);
     }
-    uint32_t room = FULL_LEVEL - m->hold_level;
-    m->hold_level += step < room ? step : room;
-    return true;
+    return sounding || !m->held;
+}
+
+/** Moves the gain of both sides on and applies the hold, the sides and the gain of the mix. */
+static void apply_gains(MoTechMusic *m, int64_t *frame, int64_t gain) {
+    for (size_t side = 0; side < 2; side++) {
+        MoTechMusicSide *s = &m->sides[side];
+        s->level = step_level(s->level, s->aim, s->step);
+    }
+    const int64_t left = m->sides[0].level;
+    const int64_t right = m->sides[1].level;
+    const int64_t levels[MOTECH_MUSIC_CHANNELS] = {left, right, (left + right) / 2};
+    for (size_t ch = 0; ch < MOTECH_MUSIC_CHANNELS; ch++) {
+        frame[ch] = frame[ch] * m->hold_level / FULL_LEVEL * levels[ch] / FULL_LEVEL;
+        frame[ch] = frame[ch] * gain / GAIN_UNITY;
+    }
 }
 
 /** Adds one output frame of the whole transport to the sums and to an effect bus, if any. */
@@ -365,9 +423,7 @@ static int mix_frame(MoTechMusic *m, int32_t *sum, int32_t *send, int64_t gain) 
             frame[ch] += (int64_t)m->cut[ch] * m->cut_left / m->declick;
         }
     }
-    for (size_t ch = 0; ch < MOTECH_MUSIC_CHANNELS; ch++) {
-        frame[ch] = frame[ch] * m->hold_level / FULL_LEVEL * gain / GAIN_UNITY;
-    }
+    apply_gains(m, frame, gain);
     sum[0] += (int32_t)frame[0];
     sum[1] += (int32_t)frame[1];
     if (send) {

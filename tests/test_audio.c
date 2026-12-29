@@ -21,7 +21,7 @@ static void fresh(uint32_t rate, const char *volume, const char *music) {
 }
 
 static int play(const MoTechPcm *pcm, uint32_t cls, float gain, float pan, bool loop) {
-    MoTechPlayDesc d = {pcm, cls, gain, pan, loop};
+    MoTechPlayDesc d = {.pcm = pcm, .audio_class = cls, .gain = gain, .pan = pan, .loop = loop};
     return g_api->play_pcm(g_api->self, &d);
 }
 
@@ -55,7 +55,7 @@ static void test_cvars(void) {
     MoTechSoftMixer *bare = motech_soft_mixer_create(8000, nullptr);
     int16_t one[] = {1000};
     MoTechPcm pcm = {one, 1, 1, 8000};
-    MoTechPlayDesc d = {&pcm, MOTECH_AUDIO_MUSIC, 1.0f, 0.0f, false};
+    MoTechPlayDesc d = {.pcm = &pcm, .audio_class = MOTECH_AUDIO_MUSIC, .gain = 1.0f};
     const MoTechAudioApi *bare_api = motech_soft_mixer_api(bare);
     int16_t out[2];
     CHECK(bare_api->play_pcm(bare_api->self, &d) > 0);
@@ -202,7 +202,7 @@ static void test_voices(void) {
         ids[i] = play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true);
         CHECK(ids[i] > 0);
     }
-    CHECK_EQ(play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true), MOTECH_ERR_FULL);
+    CHECK_EQ(play(&pcm, MOTECH_AUDIO_SFX, 0.5f, 0.0f, true), MOTECH_ERR_FULL);
     CHECK_EQ(motech_soft_mixer_active_voices(g_mixer), MOTECH_AUDIO_MAX_VOICES);
     CHECK_EQ(g_api->stop_voice(g_api->self, ids[3]), MOTECH_OK);
     int again = play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true);
@@ -451,7 +451,7 @@ static void test_hostile_mixer(void) {
     CHECK_EQ(g_api->set_gain(g_api->self, id, INFINITY), MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->set_gain(g_api->self, id, -INFINITY), MOTECH_ERR_INVALID);
 
-    MoTechPlayDesc d = {&good, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
+    MoTechPlayDesc d = {.pcm = &good, .audio_class = MOTECH_AUDIO_SFX, .gain = 1.0f};
     int16_t out[2] = {7, 7};
     CHECK_EQ(g_api->play_pcm(nullptr, &d), MOTECH_ERR_INVALID);
     CHECK_EQ(g_api->stop_voice(nullptr, id), MOTECH_ERR_NOT_FOUND);
@@ -529,31 +529,19 @@ static void test_hostile_wav(void) {
     CHECK_EQ(motech_audio_wav_load(wav, n, &pcm), MOTECH_ERR_FORMAT);
 }
 
-/* Counts beyond any buffer, and finite samples whose sum leaves the float range. */
+/* Counts beyond any buffer. */
 static void test_hostile_stream(void) {
-    float loud[] = {FLT_MAX, -FLT_MAX};
     float out[] = {7.0f, 7.0f};
-    const float *buses[MOTECH_AUDIO_MAX_BUSES];
-    for (size_t b = 0; b < MOTECH_AUDIO_MAX_BUSES; b++) {
-        buses[b] = loud;
-    }
     MoTechAudioStats stats = {0};
     const size_t counts[] = {(size_t)INT_MAX + 1, SIZE_MAX};
     MoTechAudioDryFade fade;
     CHECK_EQ(motech_audio_dry_fade_init(&fade, 48000), MOTECH_OK);
     for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
-        CHECK_EQ(motech_audio_limit(buses, 1, out, counts[i], &stats), MOTECH_ERR_INVALID);
         CHECK_EQ(motech_audio_stats_pull(&stats, out, counts[i], 1, false), MOTECH_ERR_INVALID);
         CHECK_EQ(motech_audio_dry_fade_apply(&fade, out, counts[i], 0), MOTECH_ERR_INVALID);
     }
     CHECK_EQ(out[0], 7.0f);
     CHECK_EQ(stats.pulls, 0u);
-
-    CHECK_EQ(motech_audio_limit(buses, MOTECH_AUDIO_MAX_BUSES, out, 1, &stats), 1);
-    CHECK_EQ(out[0], 1.0f);
-    CHECK_EQ(out[1], -1.0f);
-    CHECK_EQ(stats.limiter_touches, 2u);
-    CHECK_EQ(stats.bus_clipped[MOTECH_AUDIO_MAX_BUSES - 1].left, 1u);
 
     CHECK_EQ(motech_audio_stats_pull(&stats, nullptr, 0, SIZE_MAX, false), 0);
     CHECK_EQ(stats.lowest_ring_fill, SIZE_MAX);
@@ -592,91 +580,7 @@ static void test_conformance(void) {
     motech_cvar_registry_destroy(other);
 }
 
-/* Final limiter, exit stats and dry fade. */
-
-static float peak_of(const float *samples, size_t count) {
-    float peak = 0.0f;
-    for (size_t i = 0; i < count; i++) {
-        peak = fmaxf(peak, fabsf(samples[i]));
-    }
-    return peak;
-}
-
-static void test_limiter_loud_mix(void) {
-    static float loud[2 * 512], out[2 * 512];
-    for (size_t i = 0; i < (size_t)2 * 512; i++) {
-        loud[i] = i % 2 == 0 ? 1.0f : -1.0f;
-    }
-    const float *buses[] = {loud, loud, loud, loud};
-    MoTechAudioStats stats = {0};
-    CHECK_EQ(motech_audio_limit(buses, 4, out, 512, &stats), 512);
-    CHECK_EQ(stats.limiter_touches, 1024u);
-    CHECK_EQ(peak_of(out, (size_t)2 * 512), 1.0f);
-    CHECK_EQ(out[0], 1.0f);
-    CHECK_EQ(out[1], -1.0f);
-    CHECK_EQ(stats.mix_clipped.left + stats.mix_clipped.right, 0u);
-    for (size_t b = 0; b < MOTECH_AUDIO_MAX_BUSES; b++) {
-        CHECK_EQ(stats.bus_clipped[b].left + stats.bus_clipped[b].right, 0u);
-    }
-
-    /* two full buses reach full scale exactly, which is no touch, and counts add up */
-    CHECK_EQ(motech_audio_limit(buses, 2, out, 512, &stats), 512);
-    CHECK_EQ(stats.limiter_touches, 1024u);
-    CHECK_EQ(peak_of(out, (size_t)2 * 512), 1.0f);
-}
-
-static void test_limiter_counts(void) {
-    float first[] = {0.5f, 1.5f, 1.0f, -0.25f};
-    float second[] = {0.25f, 1.0f, 1.0f, -2.0f};
-    float third[] = {0.0f, 0.0f, 0.5f, 0.0f};
-    const float *buses[] = {first, second, third};
-    float out[4];
-    MoTechAudioStats stats = {0};
-    CHECK_EQ(motech_audio_limit(buses, 3, out, 2, &stats), 2);
-    CHECK_EQ(out[0], 0.375f);
-    CHECK_EQ(out[1], 1.0f);  /* 1.25 is clamped */
-    CHECK_EQ(out[2], 1.0f);  /* 1.25 is clamped */
-    CHECK_EQ(out[3], -1.0f); /* -1.125 is clamped */
-    CHECK_EQ(stats.limiter_touches, 3u);
-    CHECK_EQ(stats.bus_clipped[0].left, 0u);
-    CHECK_EQ(stats.bus_clipped[0].right, 1u);
-    CHECK_EQ(stats.bus_clipped[1].left, 0u);
-    CHECK_EQ(stats.bus_clipped[1].right, 1u);
-    CHECK_EQ(stats.mix_clipped.left, 0u);
-    CHECK_EQ(stats.mix_clipped.right, 0u);
-
-    /* the output may be one of the buses */
-    CHECK_EQ(motech_audio_limit(buses, 3, first, 2, &stats), 2);
-    for (size_t i = 0; i < 4; i++) {
-        CHECK_EQ(first[i], out[i]);
-    }
-}
-
-static void test_limiter_refusals(void) {
-    float good[] = {0.5f, 0.5f};
-    float bad[] = {0.5f, NAN};
-    float out[] = {7.0f, 7.0f};
-    const float *one[] = {good};
-    const float *hole[] = {good, nullptr};
-    const float *broken[] = {good, bad};
-    const float *many[MOTECH_AUDIO_MAX_BUSES + 1];
-    for (size_t i = 0; i <= MOTECH_AUDIO_MAX_BUSES; i++) {
-        many[i] = good;
-    }
-    MoTechAudioStats stats = {0};
-    CHECK_EQ(motech_audio_limit(nullptr, 1, out, 1, &stats), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limit(one, 0, out, 1, &stats), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limit(many, MOTECH_AUDIO_MAX_BUSES + 1, out, 1, &stats),
-             MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limit(hole, 2, out, 1, &stats), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limit(broken, 2, out, 1, &stats), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limit(one, 1, nullptr, 1, &stats), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limit(one, 1, out, 1, nullptr), MOTECH_ERR_INVALID);
-    CHECK_EQ(out[0], 7.0f);
-    CHECK_EQ(stats.limiter_touches, 0u);
-    CHECK_EQ(stats.bus_clipped[0].left, 0u);
-    CHECK_EQ(motech_audio_limit(one, 1, nullptr, 0, &stats), 0);
-}
+/* Exit stats and dry fade. */
 
 static void test_stats_pull(void) {
     const float sound[] = {0.5f, 0.0f, 0.0f, -0.5f};
@@ -794,26 +698,6 @@ static void test_dry_fade_refusals(void) {
     CHECK_EQ(motech_audio_dry_fade_apply(&fade, nullptr, 0, 0), 0);
 }
 
-/* The sum of finite buses keeps its sign even where a float running sum would leave the range. */
-static void test_limiter_huge_sum(void) {
-    float up[] = {FLT_MAX, -FLT_MAX};
-    float down[] = {-FLT_MAX, FLT_MAX};
-    const float *buses[] = {up, up, up, down, down, down, down, down};
-    float out[2];
-    MoTechAudioStats stats = {0};
-    CHECK_EQ(motech_audio_limit(buses, 8, out, 1, &stats), 1);
-    CHECK_EQ(out[0], -1.0f);
-    CHECK_EQ(out[1], 1.0f);
-    CHECK_EQ(stats.limiter_touches, 2u);
-
-    /* subnormal and huge samples that cancel give a finite in range mix */
-    float tiny[] = {FLT_TRUE_MIN, -FLT_TRUE_MIN};
-    const float *small[] = {up, down, tiny};
-    CHECK_EQ(motech_audio_limit(small, 3, out, 1, &stats), 1);
-    CHECK(isfinite(out[0]) && fabsf(out[0]) <= 1.0f);
-    CHECK(isfinite(out[1]) && fabsf(out[1]) <= 1.0f);
-}
-
 /* Finite samples of any size never turn into Inf or NaN inside a fade. */
 static void test_dry_fade_huge(float amplitude) {
     MoTechAudioDryFade fade;
@@ -859,7 +743,6 @@ static void test_odd_pulls(size_t pull) {
 
 int main(void) {
     test_begin();
-    test_limiter_huge_sum();
     test_dry_fade_huge(1e30f);
     test_dry_fade_huge(FLT_MAX);
     test_odd_pulls(1);
@@ -877,9 +760,6 @@ int main(void) {
     test_hostile_wav();
     test_hostile_stream();
     test_conformance();
-    test_limiter_loud_mix();
-    test_limiter_counts();
-    test_limiter_refusals();
     test_stats_pull();
     test_dry_fade();
     test_dry_fade_refusals();

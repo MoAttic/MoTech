@@ -335,12 +335,20 @@ static void voice_frame(size_t a, size_t b, int32_t out[3]) {
     out[2] = 600 + 2 * (int32_t)(a + b);
 }
 
+/* The place of a voice at frame n of the song. */
+static size_t voice_place(size_t voice, size_t n) {
+    size_t span = VOICE_END[voice] - VOICE_START[voice];
+    return n < VOICE_END[voice] ? n : VOICE_START[voice] + (n - VOICE_END[voice]) % span;
+}
+
 static int synth_render(void *self, const MoTechMusicBlock *block) {
     Synth *s = (Synth *)self;
-    if (block->frame == 0) {
+    if (block->starts) {
         s->starts++;
-        s->next = 0;
-        memset(s->at, 0, sizeof s->at);
+        s->next = block->frame;
+        for (size_t v = 0; v < VOICES; v++) {
+            s->at[v] = voice_place(v, (size_t)block->frame);
+        }
     }
     bool asked = block->frame == s->next && block->frames == MOTECH_MUSIC_RENDER_FRAMES;
     s->wrong += asked && block->sample_rate == RATE ? 0u : 1u;
@@ -393,8 +401,7 @@ static const Mixed *pull_send(MoTechMusic *music, size_t frames, float gain, int
 static bool is_song_frame(const Mixed *mixed, size_t i, size_t n, int32_t divisor) {
     size_t at[VOICES];
     for (size_t v = 0; v < VOICES; v++) {
-        size_t span = VOICE_END[v] - VOICE_START[v];
-        at[v] = n < VOICE_END[v] ? n : VOICE_START[v] + (n - VOICE_END[v]) % span;
+        at[v] = voice_place(v, n);
     }
     int32_t want[3];
     voice_frame(at[0], at[1], want);
@@ -756,6 +763,171 @@ static void live_refusals(void) {
     CHECK(motech_music_current_source(nullptr) == nullptr);
 }
 
+/* A restored song goes on from its frame, wraps as always and starts there again. */
+static void start_frame_restores(void) {
+    MoTechMusic music = started();
+    MoTechMusicTrack track = {.pcm = &g_ramp_pcm,
+                              .loop_start = LOOP_START,
+                              .loop_end = SONG,
+                              .loop = true,
+                              .start_frame = 90};
+    CHECK_EQ(motech_music_play(&music, &track, 0), MOTECH_OK);
+    CHECK_EQ(motech_music_position(&music), 90);
+    const int32_t *out = pull(&music, 300);
+    size_t wrong = 0;
+    for (size_t i = DECLICK; i < 300; i++) {
+        wrong += out[i] != g_ramp[expected_frame(90 + i, 1, 1, LOOP_START)] ? 1u : 0u;
+    }
+    CHECK_EQ(wrong, 0);
+    size_t place = motech_music_position(&music);
+    track.start_frame = 5; /* the same song, so it plays on */
+    CHECK_EQ(motech_music_play(&music, &track, 0), MOTECH_OK);
+    CHECK_EQ(motech_music_position(&music), place);
+
+    MoTechMusicTrack once = {.pcm = &g_high_pcm, .start_frame = 40};
+    CHECK_EQ(motech_music_play_after(&music, &once, 0), MOTECH_OK);
+    CHECK_EQ(motech_music_position(&music), 40);
+    (void)pull(&music, DECLICK - 1);
+    out = pull(&music, 61);
+    CHECK_EQ(out[59], 8000);
+    CHECK_EQ(out[60], 0);
+    CHECK_EQ(motech_music_play(&music, &once, 0), MOTECH_OK);
+    CHECK_EQ(motech_music_position(&music), 40);
+
+    MoTechMusic fresh = started();
+    once.start_frame = SONG;
+    CHECK_EQ(motech_music_play(&fresh, &once, 0), MOTECH_ERR_INVALID);
+    track.loop_end = 80;
+    track.start_frame = 80;
+    CHECK_EQ(motech_music_play(&fresh, &track, 0), MOTECH_ERR_INVALID);
+    CHECK(!motech_music_active(&fresh));
+}
+
+/* A live song is told where it starts, in its first call alone. */
+static void live_start_frame(void) {
+    Synth synth;
+    synth_open(&synth, 0);
+    MoTechMusic music = started();
+    MoTechMusicTrack track = live(&synth);
+    track.start_frame = 1000;
+    CHECK_EQ(motech_music_play(&music, &track, 0), MOTECH_OK);
+    const Mixed *mixed = pull_send(&music, 300, 1.0f, 300);
+    size_t wrong = 0;
+    for (size_t i = DECLICK; i < 300; i++) {
+        wrong += is_song_frame(mixed, i, 1000 + i, 1) ? 0u : 1u;
+    }
+    CHECK_EQ(wrong, 0);
+    CHECK_EQ(synth.starts, 1);
+    CHECK_EQ(synth.wrong, 0);
+    CHECK_EQ(motech_music_position(&music), 1300);
+}
+
+/* A stop of a held transport ends every song at once, and the next song plays on the release. */
+static void stop_ends_a_held_song(void) {
+    Synth synth;
+    synth_open(&synth, 0);
+    MoTechMusicDrain *drain = motech_music_drain_create();
+    MoTechMusic music = started();
+    CHECK_EQ(motech_music_set_drain(&music, drain), MOTECH_OK);
+    MoTechMusicTrack song = live(&synth);
+    MoTechMusicTrack high = looped(&g_high_pcm);
+    CHECK_EQ(motech_music_play(&music, &high, 0), MOTECH_OK);
+    (void)pull(&music, DECLICK);
+    CHECK_EQ(motech_music_play(&music, &song, 400), MOTECH_OK);
+    (void)pull_send(&music, 100, 1.0f, 100);
+    CHECK_EQ(motech_music_hold(&music, true), MOTECH_OK);
+    (void)pull_send(&music, DECLICK, 1.0f, DECLICK);
+    CHECK(motech_music_uses(&music, &g_high_pcm)); /* a hold alone keeps the fade */
+    CHECK(motech_music_drain_next(drain) == nullptr);
+    CHECK_EQ(motech_music_stop(&music, 4000), MOTECH_OK);
+    CHECK(!motech_music_active(&music));
+    CHECK(!motech_music_uses(&music, &g_high_pcm));
+    CHECK(motech_music_drain_next(drain) == &synth.source);
+
+    MoTechMusicTrack third = looped(&g_third_pcm);
+    CHECK_EQ(motech_music_play(&music, &third, 0), MOTECH_OK);
+    CHECK_EQ(pull(&music, 100)[99], 0); /* the hold stays */
+    CHECK_EQ(motech_music_hold(&music, false), MOTECH_OK);
+    const int32_t *out = pull(&music, DECLICK + 1);
+    CHECK(largest_jump(out, DECLICK + 1, 0) <= 2 * 4000 / (int)DECLICK + 1);
+    CHECK_EQ(out[DECLICK], 4000);
+    motech_music_drain_destroy(drain);
+}
+
+/* A stop and a hold in either order end the song once the hold is silent, without a jump. */
+static void stop_ends_during_the_ramp(bool hold_first) {
+    MoTechMusic music = started();
+    MoTechMusicTrack high = looped(&g_high_pcm);
+    CHECK_EQ(motech_music_play(&music, &high, 0), MOTECH_OK);
+    (void)pull(&music, DECLICK);
+    if (hold_first) {
+        CHECK_EQ(motech_music_hold(&music, true), MOTECH_OK);
+        (void)pull(&music, 1);
+        CHECK_EQ(motech_music_stop(&music, 4000), MOTECH_OK);
+    } else {
+        CHECK_EQ(motech_music_stop(&music, 4000), MOTECH_OK);
+        (void)pull(&music, 1);
+        CHECK_EQ(motech_music_hold(&music, true), MOTECH_OK);
+    }
+    CHECK(motech_music_uses(&music, &g_high_pcm));
+    const int32_t *out = pull(&music, DECLICK);
+    CHECK(largest_jump(out, DECLICK, 8000) <= 2 * 8000 / (int)DECLICK + 5);
+    CHECK_EQ(out[DECLICK - 1], 0);
+    CHECK(!motech_music_uses(&music, &g_high_pcm));
+    CHECK(!motech_music_active(&music));
+}
+
+/* Mixes and checks both sides at two frames. */
+static void check_sides(MoTechMusic *music, size_t frames, size_t at, int32_t left, int32_t right) {
+    const Mixed *mixed = pull_send(music, frames, 1.0f, (int)frames);
+    CHECK_NEAR(mixed->sum[at * 2], left, 2);
+    CHECK_NEAR(mixed->sum[at * 2 + 1], right, 2);
+}
+
+/* Each side ramps to its own gain, keeps it for the next song and never jumps. */
+static void stereo_gain_ramps(void) {
+    MoTechMusic music = started();
+    MoTechMusicTrack high = looped(&g_high_pcm);
+    CHECK_EQ(motech_music_play(&music, &high, 0), MOTECH_OK);
+    (void)pull(&music, DECLICK);
+    CHECK_EQ(motech_music_set_gain(&music, 0.5f, 0.25f, 100), MOTECH_OK);
+    check_sides(&music, 50, 49, 6000, 5000);
+    check_sides(&music, 51, 50, 4000, 2000);
+    CHECK_EQ(motech_music_set_gain(&music, 0.0f, 1.0f, 0), MOTECH_OK); /* the shortest ramp */
+    check_sides(&music, DECLICK / 2, DECLICK / 2 - 1, 2000, 5000);
+    check_sides(&music, DECLICK, DECLICK - 1, 0, 8000);
+
+    CHECK_EQ(motech_music_stop(&music, 0), MOTECH_OK);
+    (void)pull_send(&music, 80, 1.0f, 80);
+    CHECK_EQ(motech_music_set_gain(&music, 1.0f, 0.5f, 100000), MOTECH_OK); /* silent: at once */
+    MoTechMusicTrack third = looped(&g_third_pcm);
+    CHECK_EQ(motech_music_play(&music, &third, 0), MOTECH_OK);
+    check_sides(&music, DECLICK + 1, DECLICK, 4000, 2000);
+
+    /* the effect send gets the mean of both sides */
+    Synth synth;
+    synth_open(&synth, 0);
+    MoTechMusic other = started();
+    MoTechMusicTrack track = live(&synth);
+    CHECK_EQ(motech_music_set_gain(&other, 1.0f, 0.0f, 0), MOTECH_OK);
+    CHECK_EQ(motech_music_play(&other, &track, 0), MOTECH_OK);
+    const Mixed *mixed = pull_send(&other, DECLICK + 1, 1.0f, DECLICK + 1);
+    int32_t want[3];
+    voice_frame(voice_place(0, DECLICK), voice_place(1, DECLICK), want);
+    CHECK_EQ(mixed->sum[(size_t)DECLICK * 2], want[0]);
+    CHECK_EQ(mixed->sum[(size_t)DECLICK * 2 + 1], 0);
+    CHECK_EQ(mixed->send[DECLICK], want[2] / 2);
+
+    CHECK_EQ(motech_music_set_gain(nullptr, 1.0f, 1.0f, 0), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_music_set_gain(&(MoTechMusic){0}, 1.0f, 1.0f, 0), MOTECH_ERR_INVALID);
+    const float bad[] = {NAN, -0.1f, 1.1f, INFINITY};
+    for (size_t i = 0; i < 4; i++) {
+        CHECK_EQ(motech_music_set_gain(&music, bad[i], 1.0f, 0), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_music_set_gain(&music, 1.0f, bad[i], 0), MOTECH_ERR_INVALID);
+    }
+    check_sides(&music, 50, 49, 4000, 2000);
+}
+
 int main(void) {
     test_begin();
     fill();
@@ -791,5 +963,11 @@ int main(void) {
     drain_refuses_when_full();
     mixer_plays_live();
     live_refusals();
+    start_frame_restores();
+    live_start_frame();
+    stop_ends_a_held_song();
+    stop_ends_during_the_ramp(true);
+    stop_ends_during_the_ramp(false);
+    stereo_gain_ramps();
     return test_finish();
 }

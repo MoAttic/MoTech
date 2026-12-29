@@ -554,7 +554,8 @@ enum {
     PAN_FRAMES = 32,
     ONE_SHOT_FRAMES = 8,
     ONE_SHOT_DRAIN_BLOCKS = 40,
-    LOOP_WRAP_BLOCKS = 64
+    LOOP_WRAP_BLOCKS = 64,
+    RELEASE_BLOCKS = 4 /* 5 ms at 192000 Hz are 960 frames */
 };
 static constexpr float SOME_GAIN = 0.5f;
 
@@ -586,6 +587,13 @@ static void mix_away(const MoTechAudioApi *api, int blocks) {
     }
 }
 
+/** Stops a voice that names no release and mixes until its default one is over. */
+static int stop_and_settle(const MoTechAudioApi *api, int voice) {
+    int rc = api->stop_voice(api->self, voice);
+    mix_away(api, RELEASE_BLOCKS);
+    return rc;
+}
+
 /** Checks a looping voice, its gain, stop and stale ids. Returns the stopped voice id. */
 static int audio_loop_voice(MoTechConformance *r, const MoTechAudioApi *api,
                             const MoTechPlayDesc *loop_sfx) {
@@ -602,7 +610,7 @@ static int audio_loop_voice(MoTechConformance *r, const MoTechAudioApi *api,
     EXPECT(r, !audible(api, PROBE_FRAMES));
     EXPECT(r, api->set_gain(api->self, voice, 1.0f) == MOTECH_OK);
     EXPECT(r, audible(api, PROBE_FRAMES));
-    EXPECT(r, api->stop_voice(api->self, voice) == MOTECH_OK);
+    EXPECT(r, stop_and_settle(api, voice) == MOTECH_OK);
     EXPECT(r, !audible(api, PROBE_FRAMES));
     EXPECT(r, api->stop_voice(api->self, voice) == MOTECH_ERR_NOT_FOUND);
     EXPECT(r, api->set_gain(api->self, voice, SOME_GAIN) == MOTECH_ERR_NOT_FOUND);
@@ -613,7 +621,7 @@ static int audio_loop_voice(MoTechConformance *r, const MoTechAudioApi *api,
 /** Checks that a one shot ends by itself and its id is not reused. */
 static void audio_one_shot(MoTechConformance *r, const MoTechAudioApi *api, const MoTechPcm *blip,
                            int earlier_voice) {
-    MoTechPlayDesc once = {blip, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
+    MoTechPlayDesc once = {.pcm = blip, .audio_class = MOTECH_AUDIO_SFX, .gain = 1.0f};
     int shot = api->play_pcm(api->self, &once);
     EXPECT(r, shot > 0 && shot != earlier_voice);
     EXPECT(r, audible(api, ONE_SHOT_FRAMES));
@@ -626,14 +634,15 @@ static void audio_one_shot(MoTechConformance *r, const MoTechAudioApi *api, cons
 static void audio_pan_and_input(MoTechConformance *r, const MoTechAudioApi *api,
                                 const MoTechPcm *tone) {
     int16_t buf[MIX_FRAMES_MAX * 2];
-    MoTechPlayDesc left = {tone, MOTECH_AUDIO_SFX, 1.0f, -1.0f, true};
+    MoTechPlayDesc left = {
+        .pcm = tone, .audio_class = MOTECH_AUDIO_SFX, .gain = 1.0f, .pan = -1.0f, .loop = true};
     int pan = api->play_pcm(api->self, &left);
     EXPECT(r, pan > 0);
     EXPECT(r, api->mix_frames(api->self, buf, PAN_FRAMES) == PAN_FRAMES);
     EXPECT(r, buf[0] != 0 && buf[1] == 0);
-    EXPECT(r, api->stop_voice(api->self, pan) == MOTECH_OK);
+    EXPECT(r, stop_and_settle(api, pan) == MOTECH_OK);
 
-    MoTechPlayDesc none = {nullptr, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false};
+    MoTechPlayDesc none = {.pcm = nullptr, .audio_class = MOTECH_AUDIO_SFX, .gain = 1.0f};
     EXPECT(r, api->play_pcm(api->self, &none) < 0);
     EXPECT(r, api->play_pcm(api->self, nullptr) < 0);
     EXPECT(r, api->mix_frames(api->self, nullptr, BLIP_FRAMES) < 0);
@@ -654,7 +663,7 @@ static void audio_class_volume(MoTechConformance *r, const MoTechAudioApi *api,
     EXPECT(r, !audible(api, PROBE_FRAMES));
     set_cvar_value(cvars, name, "1");
     EXPECT(r, audible(api, PROBE_FRAMES));
-    api->stop_voice(api->self, id);
+    (void)stop_and_settle(api, id);
 }
 
 /** Checks that the volume cvars scale the voices of their classes. */
@@ -672,14 +681,14 @@ static void audio_volume_mix(MoTechConformance *r, const MoTechAudioApi *api,
     set_cvar_value(cvars, MOTECH_CVAR_S_VOLUME, "1");
     set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, "1");
     EXPECT(r, audible(api, PROBE_FRAMES));
-    api->stop_voice(api->self, sfx_id);
+    (void)stop_and_settle(api, sfx_id);
     set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, "0");
     EXPECT(r, !audible(api, PROBE_FRAMES)); /* music only, music volume 0 */
     set_cvar_value(cvars, MOTECH_CVAR_S_MUSICVOLUME, "1");
     EXPECT(r, audible(api, PROBE_FRAMES));
     set_cvar_value(cvars, MOTECH_CVAR_S_VOLUME, "0");
     EXPECT(r, !audible(api, PROBE_FRAMES)); /* master 0 silences music too */
-    api->stop_voice(api->self, song_id);
+    (void)stop_and_settle(api, song_id);
 }
 
 /** Copies a whole string to the heap, or returns nullptr. */
@@ -728,10 +737,10 @@ static void audio_hold(MoTechConformance *r, const MoTechAudioApi *api,
     EXPECT(r, !audible(api, PROBE_FRAMES));
     int menu = api->play_pcm(api->self, &cue);
     EXPECT(r, audible(api, PROBE_FRAMES));
-    EXPECT(r, api->stop_voice(api->self, menu) == MOTECH_OK);
+    EXPECT(r, stop_and_settle(api, menu) == MOTECH_OK);
     EXPECT(r, api->set_gameplay_hold(api->self, false) == MOTECH_OK);
     EXPECT(r, audible(api, PROBE_FRAMES));
-    EXPECT(r, api->stop_voice(api->self, effect) == MOTECH_OK);
+    EXPECT(r, stop_and_settle(api, effect) == MOTECH_OK);
 }
 
 int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
@@ -754,7 +763,8 @@ int motech_conformance_audio(MoTechConformance *r, const MoTechAudioApi *api,
     }
     MoTechPcm loop_pcm = {tone, TONE_FRAMES, 1, SOUND_RATE_HZ};
     MoTechPcm blip_pcm = {blip, BLIP_FRAMES, 1, SOUND_RATE_HZ};
-    MoTechPlayDesc loop_sfx = {&loop_pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true};
+    MoTechPlayDesc loop_sfx = {
+        .pcm = &loop_pcm, .audio_class = MOTECH_AUDIO_SFX, .gain = 1.0f, .loop = true};
     int16_t buf[MIX_FRAMES_MAX * 2];
 
     /* silence without voices, and the frame count comes back */

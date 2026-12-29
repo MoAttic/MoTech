@@ -43,10 +43,14 @@ typedef enum MoTechAudioClass {
     MOTECH_AUDIO_UI       /* a menu cue, scaled by s_volume and s_sfxvolume, never held */
 } MoTechAudioClass;
 
+/* The release of a voice that names none. */
+constexpr uint32_t MOTECH_AUDIO_RELEASE_US = 5000;
+
 /**
  * Describes one voice to play.
- * @behavior Names the pcm, the class, the gain, the pan and whether the voice loops.
- * @invariant The pcm is borrowed and must outlive the voice.
+ * @behavior Names the pcm, the class, the gain, the pan, whether the voice loops, how long it fades
+ * once it is stopped or stolen and how much it matters when every voice is taken.
+ * @invariant The pcm is borrowed and must outlive the voice and its release.
  */
 typedef struct MoTechPlayDesc {
     const MoTechPcm *pcm; /* borrowed: it must outlive the voice */
@@ -54,6 +58,8 @@ typedef struct MoTechPlayDesc {
     float gain;           /* 0 to 1 */
     float pan;            /* -1 left, 0 center, 1 right */
     bool loop;
+    uint32_t release_us; /* 0 for MOTECH_AUDIO_RELEASE_US */
+    uint32_t priority;   /* a voice of a higher one is stolen later, 0 is the lowest */
 } MoTechPlayDesc;
 
 /**
@@ -64,8 +70,12 @@ typedef struct MoTechPlayDesc {
  */
 typedef struct MoTechAudioApi {
     void *self;
-    /* Returns a voice id, or a negative status (MOTECH_ERR_FULL when no voice is free). */
+    /*
+     * Returns a voice id, or a negative status. When no voice is free it steals the one that
+     * motech_audio_steal names, or returns MOTECH_ERR_FULL.
+     */
     int (*play_pcm)(void *self, const MoTechPlayDesc *desc);
+    /* Fades the voice out over its release. The id is stale at once. */
     int (*stop_voice)(void *self, int voice);
     int (*set_gain)(void *self, int voice, float gain);
     /*
@@ -91,6 +101,37 @@ typedef struct MoTechAudioApi {
  */
 bool motech_audio_api_complete(const MoTechAudioApi *api);
 
+/**
+ * Counts the frames of a release.
+ * @behavior Returns the frames that release_us lasts at the rate, rounded up, and those of
+ * MOTECH_AUDIO_RELEASE_US for 0. A release is a straight line: with n frames in all and k of them
+ * left the voice plays at k / n.
+ * @invariant The count is above 0. A rate outside 8000 through 192000 gives 0.
+ */
+[[nodiscard]] uint32_t motech_audio_release_frames(uint32_t release_us, uint32_t sample_rate);
+
+/**
+ * What decides which voice gives way.
+ * @behavior Holds the priority, the loudness and the start of one voice.
+ * @invariant level is finite. It is the gain that is heard, so with the volume of its class.
+ */
+typedef struct MoTechAudioRank {
+    uint32_t priority;
+    float level;
+    uint64_t started; /* a lower one started earlier, such as the voice id */
+} MoTechAudioRank;
+
+/**
+ * Picks the voice that gives way to a new one.
+ * @behavior Returns the index of the quietest voice of the lowest priority, the oldest of equal
+ * ones. A new voice of a lower priority than that one, or of the same and quieter, does not play:
+ * the call returns MOTECH_ERR_FULL.
+ * @invariant `started` of the new voice is not read. Returns MOTECH_ERR_INVALID on a null argument,
+ * a count of 0 or above INT_MAX or a level that is not finite.
+ */
+[[nodiscard]] int motech_audio_steal(const MoTechAudioRank *voices, size_t count,
+                                     const MoTechAudioRank *next);
+
 constexpr size_t MOTECH_AUDIO_MAX_VOICES = 32;
 
 /**
@@ -106,9 +147,13 @@ constexpr size_t MOTECH_AUDIO_MAX_VOICES = 32;
  * play_pcm returns MOTECH_ERR_INVALID for a missing desc, pcm or samples, a
  * frame count of 0 or of 2^30 and more, channels other than 1 or 2, a source
  * rate of 0 or above 768000, an unknown class or a gain or pan that is not
- * finite. It clamps gain to 0 through 1 and pan to -1 through 1, and returns
- * MOTECH_ERR_FULL when all voices play or the ids are spent. A voice that does
- * not loop is freed once its last frame is mixed. stop_voice returns
+ * finite. It clamps gain to 0 through 1 and pan to -1 through 1. When all voices
+ * play it steals one by motech_audio_steal, and it returns MOTECH_ERR_FULL when
+ * that names none or the ids are spent. A voice that does not loop is freed once
+ * its last frame is mixed. A stopped or stolen voice frees its place at once and
+ * fades out beside the others, up to MOTECH_AUDIO_MAX_VOICES of them. One more
+ * cuts the quietest of them with a ramp of MOTECH_AUDIO_RELEASE_US. A voice that
+ * is stopped or stolen while it is held ends at once. stop_voice returns
  * MOTECH_ERR_NOT_FOUND for an id that is not playing. set_gain does the same,
  * after MOTECH_ERR_INVALID for a gain that is not finite. mix_frames returns
  * MOTECH_ERR_INVALID for a null out with frames or frames above INT_MAX. When a live
@@ -140,38 +185,51 @@ void motech_soft_mixer_destroy(MoTechSoftMixer *mixer);
 const MoTechAudioApi *motech_soft_mixer_api(const MoTechSoftMixer *mixer MOTECH_BORROWED);
 /**
  * Counts live voices.
- * @behavior Returns the number of voices that still play.
+ * @behavior Returns the number of voices with a live id. A voice in its release has none.
  * @invariant The count never exceeds MOTECH_AUDIO_MAX_VOICES.
  */
 size_t motech_soft_mixer_active_voices(const MoTechSoftMixer *mixer);
 
 /*
- * The final stage of a game mix and its exit stats. Samples here are interleaved stereo floats
- * where 1.0 is full scale. No call of this part allocates.
+ * The final stage of a game mix and its exit stats. Samples here are interleaved floats where 1.0
+ * is full scale, stereo where a call names no channel count. No call of this part allocates.
+ *
+ * Every bus stays in float and unclamped up to the limiter, also behind the crossfeed of
+ * motech/audio_spatial.h. The limiter is the last stage that changes a level, and only its output
+ * becomes 16 bit.
  */
 
-/* The most buses that the final limiter sums. */
+/* The most buses that the final limiter sums and the most channels of one. */
 constexpr size_t MOTECH_AUDIO_MAX_BUSES = 8;
+constexpr size_t MOTECH_AUDIO_MAX_CHANNELS = 8;
 /* The linear gain of every bus before the sum, which is 6 dB of headroom. */
 constexpr float MOTECH_AUDIO_BUS_HEADROOM = 0.5f;
+/* The level that the limiter holds the mix under, -0.3 dB, so a later encode has room. */
+constexpr float MOTECH_AUDIO_CEILING = 31655.0f / 32768.0f;
+/*
+ * How long a lowered gain stays after the last peak that needed it. A steady wave from 25 Hz up
+ * meets its next peak inside it, so its shape does not move.
+ */
+constexpr uint32_t MOTECH_AUDIO_LIMIT_HOLD_MS = 20;
+/* The time constant of the way back after the hold. */
+constexpr uint32_t MOTECH_AUDIO_LIMIT_RECOVER_MS = 100;
 /* The length of the fade out and of the fade in around a dry ring. */
 constexpr uint32_t MOTECH_AUDIO_DRY_FADE_MS = 5;
 
 /**
- * A count of samples for each side.
- * @behavior Holds one counter for the left and one for the right channel.
- * @invariant A value is a plain copy.
+ * A count of samples for each channel.
+ * @behavior Holds one counter for each channel, in the order of the bus: left first, then right.
+ * @invariant A value is a plain copy. The counters past the channels of the limiter stay 0.
  */
 typedef struct MoTechAudioChannels {
-    uint64_t left;
-    uint64_t right;
+    uint64_t channel[MOTECH_AUDIO_MAX_CHANNELS];
 } MoTechAudioChannels;
 
 /**
  * The audio stats that a game reads at exit. They are always on.
  * @behavior Counts clipped samples of every bus and of the final mix, limiter touches, reported
- * pulls, underruns and silent frames, and holds the open and the longest silent hole in frames and
- * the lowest ring fill in frames.
+ * pulls, underruns and silent frames, and holds the loudest sample of the sum, the open and the
+ * longest silent hole in frames and the lowest ring fill in frames.
  * @invariant A zeroed value is a fresh one. lowest_ring_fill means nothing while pulls is 0.
  * motech_audio_limit and motech_audio_stats_pull write different members, so a mix thread and a
  * device thread may share one value. Read it once both have stopped.
@@ -179,8 +237,9 @@ typedef struct MoTechAudioChannels {
 typedef struct MoTechAudioStats {
     /* written by motech_audio_limit */
     MoTechAudioChannels bus_clipped[MOTECH_AUDIO_MAX_BUSES]; /* bus samples beyond full scale */
-    MoTechAudioChannels mix_clipped;                         /* output samples beyond full scale */
-    uint64_t limiter_touches;                                /* samples that the limiter clamped */
+    MoTechAudioChannels mix_clipped; /* output samples beyond full scale, which stays 0 */
+    uint64_t limiter_touches;        /* samples of the sum beyond MOTECH_AUDIO_CEILING */
+    float sum_peak;                  /* the loudest sample of the sum before the limiter */
     /* written by motech_audio_stats_pull */
     uint64_t pulls;
     uint64_t underruns;
@@ -191,16 +250,63 @@ typedef struct MoTechAudioStats {
 } MoTechAudioStats;
 
 /**
- * Sums the buses into the final mix through the one limiter.
- * @behavior Scales every bus by MOTECH_AUDIO_BUS_HEADROOM, sums them, clamps each sample of the
- * sum to -1.0 through 1.0, counts each clamp as a limiter touch and returns the frame count.
- * @invariant Each bus holds 2 * frames samples and out may be one of them. Finite samples of any
- * size give a finite output with the sign of their sum. Returns MOTECH_ERR_INVALID and changes
- * neither out nor stats on a null argument (out may be null without frames), a bus count of 0 or
- * above MOTECH_AUDIO_MAX_BUSES, frames above INT_MAX or a sample that is not finite.
+ * The state of the final limiter of one stream.
+ * @behavior Remembers the gain and how long it stays, so the result does not depend on how the
+ * stream is cut into blocks.
+ * @invariant motech_audio_limiter_init comes first and only motech_audio_limit changes it.
  */
-int motech_audio_limit(const float *const *buses, size_t bus_count, float *out, size_t frames,
+typedef struct MoTechAudioLimiter {
+    uint32_t channels;
+    uint32_t hold;      /* frames that a lowered gain stays */
+    uint32_t hold_left; /* frames of it that are left */
+    float recover;      /* the share of the lost gain that comes back in a frame */
+    float gain;
+} MoTechAudioLimiter;
+
+/**
+ * Starts a limiter for one stream.
+ * @behavior Sets the channel count and the times for the rate, at a gain of 1.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves the limiter unchanged on a null limiter, a
+ * channel count of 0 or above MOTECH_AUDIO_MAX_CHANNELS or a rate outside 8000 through 192000.
+ */
+[[nodiscard]] int motech_audio_limiter_init(MoTechAudioLimiter *limiter, uint32_t channels,
+                                            uint32_t sample_rate);
+
+/**
+ * One run of frames of every bus and where their sum goes.
+ * @behavior Names the buses, their count, the output and the frame count.
+ * @invariant Each bus and out hold frames times the channels of the limiter in samples. out may be
+ * one of the buses, or null without frames.
+ */
+typedef struct MoTechAudioMix {
+    const float *const *buses;
+    size_t bus_count;
+    float *out;
+    size_t frames;
+} MoTechAudioMix;
+
+/**
+ * Sums the buses into the final mix through the one limiter.
+ * @behavior Scales every bus by MOTECH_AUDIO_BUS_HEADROOM and sums them. A sum beyond
+ * MOTECH_AUDIO_CEILING turns the gain of all channels down in that very frame, so the wave keeps
+ * its shape and the sound its place. The gain stays for MOTECH_AUDIO_LIMIT_HOLD_MS and then comes
+ * back over MOTECH_AUDIO_LIMIT_RECOVER_MS. A mix that needs no limit passes bit for bit. Returns
+ * the frame count.
+ * @invariant No output sample is beyond MOTECH_AUDIO_CEILING. Finite samples of any size give a
+ * finite output with the sign of their sum. Returns MOTECH_ERR_INVALID and changes nothing on a
+ * null argument, an unstarted limiter, a bus count of 0 or above MOTECH_AUDIO_MAX_BUSES, frames
+ * above INT_MAX or a sample that is not finite.
+ */
+int motech_audio_limit(MoTechAudioLimiter *limiter, const MoTechAudioMix *mix,
                        MoTechAudioStats *stats);
+/**
+ * Turns the final mix into 16 bit samples.
+ * @behavior Rounds each sample to the nearest step, holds it within 16 bit and returns the sample
+ * count. The output of motech_audio_limit is never cut here.
+ * @invariant samples counts single samples and not frames. Returns MOTECH_ERR_INVALID and writes
+ * nothing on a null buffer with samples, samples above INT_MAX or a sample that is not finite.
+ */
+int motech_audio_to_pcm16(const float *mix, int16_t *out, size_t samples);
 /**
  * Records one block that went to the device.
  * @behavior Counts the pull, an underrun when the ring ran dry, the silent frames and the longest

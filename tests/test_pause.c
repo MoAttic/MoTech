@@ -176,7 +176,8 @@ static void test_rumble_cut(void) {
 }
 
 static int play(const MoTechAudioApi *api, const MoTechPcm *pcm, uint32_t audio_class, bool loop) {
-    const MoTechPlayDesc desc = {pcm, audio_class, 1.0f, 0.0f, loop};
+    const MoTechPlayDesc desc = {
+        .pcm = pcm, .audio_class = audio_class, .gain = 1.0f, .loop = loop};
     return api->play_pcm(api->self, &desc);
 }
 
