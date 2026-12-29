@@ -45,7 +45,7 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Deterministic random: `motech_rng` (`rng.h`, `shared_random.h`).
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
-- GPU: `motech_gpu` holds the device contract with a software and an OpenGL backend. It includes no GL header and links no GL library.
+- GPU: `motech_gpu` holds the device contract with software and OpenGL backends. It includes and links nothing of GL.
 - Navigation: `motech_nav` finds paths.
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
 - Screen and input leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_mouse_to_stick`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_seat`, `motech_prompt`, `motech_pause`, `motech_mailbox`.
