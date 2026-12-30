@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](catalog_boot.md) | [Up](../../Home.md) | [Next](character_pack.md)
+[Prev](character_doll.md) | [Up](../../Home.md) | [Next](character_pack.md)
 
 # character_model
 

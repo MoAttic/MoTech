@@ -34,4 +34,5 @@ The anatomy of ragdoll joints: how far each joint of a body can go, the binding 
 - Used By:
   - [conformance_physics](../core/conformance_physics.md)
   - [conformance_proof_game](../core/conformance_proof_game.md)
+  - [character_doll](../pack/character_doll.md)
   - [physics](physics.md)

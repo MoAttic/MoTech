@@ -38,4 +38,5 @@ The bones and the moves of a pack character, read from motech.rig/1 and motech.c
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
-- Used By: none
+- Used By:
+  - [character_doll](character_doll.md)

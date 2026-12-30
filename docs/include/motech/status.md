@@ -60,6 +60,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [nav](../../src/nav/nav.md)
   - [net](../../src/net/net.md)
   - [catalog](../../src/pack/catalog.md)
+  - [character_doll](../../src/pack/character_doll.md)
   - [character_model](../../src/pack/character_model.md)
   - [character_pack](../../src/pack/character_pack.md)
   - [character_rig](../../src/pack/character_rig.md)
