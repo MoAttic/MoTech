@@ -8,11 +8,10 @@
 #include "motech/ui.h"
 
 /**
- * @module The opening extraction screen: a pure black surface, one slim loading bar, one plain
- * line under it, an append only list of steps and the MoTech wordmark in the bottom right corner.
- * The fonts of the game are extracted first, then the screen pauses and swaps the font and the bar
- * color in one step. It holds no game data, reads no file and draws nothing: a host draws the
- * frame it returns. A caller MUST check the status of a call before it reads an output.
+ * @module The opening extraction screen: white and grey on pure black, one large loading bar, one
+ * plain line under it, an append only list of steps and the MoTech wordmark in the top right
+ * corner. The fonts of the game are extracted first, then the screen pauses and swaps the font. It
+ * holds no game data, reads no file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a call before it reads an output.
  */
 
 /** Most ROMs in the list of one screen. */
@@ -32,8 +31,6 @@
 
 /** Seconds between the fonts being ready and the swap. */
 constexpr double MOTECH_EXTRACT_PAUSE_SECONDS = 0.5;
-/** Seconds of the dismiss whoosh: thirteen pictures of a thirty a second menu. */
-constexpr double MOTECH_EXTRACT_DISMISS_SECONDS = 0.4333;
 
 /**
  * A color of a part of the screen with its own alpha.
@@ -46,19 +43,17 @@ typedef struct MoTechExtractColor {
 
 /**
  * The look of a game on this screen.
- * @behavior Holds the id the host gave a font, the color of the bar and of the prompt and whether
- * the font has capitals only.
- * @invariant The id means nothing to the screen. Every channel of the accent is in 0 to 1.
+ * @behavior Holds the id the host gave a font and whether the font has capitals only.
+ * @invariant The id means nothing to the screen. A game gives no color.
  */
 typedef struct MoTechExtractTheme {
     uint32_t font;
-    MoTechExtractColor accent;
     bool capitals_only;
 } MoTechExtractTheme;
 
 /**
  * The sound of a game.
- * @behavior Holds the call that starts the dismiss whoosh and what it is called with.
+ * @behavior Holds the call that starts the dismiss sweep sound and what it is called with.
  * @invariant whoosh is not null. A silent game passes a call that does nothing.
  */
 typedef struct MoTechExtractSounds {
@@ -68,7 +63,7 @@ typedef struct MoTechExtractSounds {
 
 /**
  * Where a screen stands.
- * @behavior Names the step: finding fonts, the pause, the ROMs, the wait for a press, the whoosh
+ * @behavior Names the step: finding fonts, the pause, the ROMs, the wait for a press
  * and gone.
  * @invariant A zeroed screen is MOTECH_EXTRACT_UNSET, which every call refuses.
  */
@@ -78,7 +73,6 @@ typedef enum MoTechExtractPhase {
     MOTECH_EXTRACT_PAUSE,
     MOTECH_EXTRACT_ROMS,
     MOTECH_EXTRACT_COMPLETE,
-    MOTECH_EXTRACT_DISMISSING,
     MOTECH_EXTRACT_DISMISSED
 } MoTechExtractPhase;
 
@@ -126,7 +120,7 @@ typedef struct MoTechExtractSummary {
 /**
  * The state of one screen.
  * @behavior Holds the phase, the theme on screen, the theme that waits for the swap, the sound of
- * the game, the rows of the ROMs, the line under the bar, the bar and the two clocks.
+ * the game, the rows of the ROMs, the line under the bar, the bar and the clock of the pause.
  * @invariant Only the calls of this header change it. A row is never replaced or removed.
  */
 typedef struct MoTechExtractScreen {
@@ -138,7 +132,6 @@ typedef struct MoTechExtractScreen {
     char status[MOTECH_EXTRACT_TEXT_CAP];
     float fraction;
     double paused;
-    MoTechUiTransition dismiss;
 } MoTechExtractScreen;
 
 /**
@@ -180,8 +173,8 @@ typedef struct MoTechExtractQuad {
  * Everything a host draws for one picture.
  * @behavior Holds the clear color, the font of all lines, the lines, the check marks, the bar and
  * the wordmark.
- * @invariant The clear color is black. The bar is two flat rectangles: the track and on it the
- * fill. Nothing else is on the screen.
+ * @invariant The clear color is black and every other color is white or grey. The bar is two flat
+ * rectangles: the track and on it the fill. Nothing else is on the screen.
  */
 typedef struct MoTechExtractFrame {
     MoTechExtractColor background;
@@ -196,7 +189,7 @@ typedef struct MoTechExtractFrame {
 } MoTechExtractFrame;
 
 /**
- * Starts a screen at the font step in the built in font with a white bar.
+ * Starts a screen at the font step in the built in font.
  * @behavior Sets every field of the screen.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID for a null screen and
  * MOTECH_ERR_CONTRACT for a null whoosh.
@@ -217,9 +210,9 @@ typedef struct MoTechExtractFrame {
 /**
  * Hands over the theme of the game once its fonts are extracted.
  * @behavior Ends the font step and starts the pause. motech_extract_screen_advance swaps the font
- * and the accent together when the pause is over.
- * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID outside FONTS, for a null
- * argument or an accent channel outside 0 to 1.
+ * when the pause is over.
+ * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID outside FONTS or for a
+ * null argument.
  */
 [[nodiscard]] int motech_extract_screen_fonts_ready(MoTechExtractScreen *screen,
                                                     const MoTechExtractTheme *theme);
@@ -244,16 +237,15 @@ typedef struct MoTechExtractFrame {
 
 /**
  * Takes a press of any button.
- * @behavior On a complete screen it starts the dismiss whoosh, calls the sound of the game once
- * and returns true.
+ * @behavior On a complete screen it ends the screen at once in MOTECH_EXTRACT_DISMISSED, calls the
+ * sound of the game once and returns true.
  * @invariant Returns false and changes nothing in every other phase and for a null screen.
  */
 bool motech_extract_screen_press(MoTechExtractScreen *screen);
 
 /**
- * Advances the pause and the whoosh by elapsed seconds.
- * @behavior Swaps the theme after MOTECH_EXTRACT_PAUSE_SECONDS and ends the whoosh after
- * MOTECH_EXTRACT_DISMISS_SECONDS in MOTECH_EXTRACT_DISMISSED, when the game boots.
+ * Advances the pause by elapsed seconds.
+ * @behavior Swaps the theme after MOTECH_EXTRACT_PAUSE_SECONDS.
  * @invariant Returns MOTECH_ERR_INVALID and changes nothing for a null or unset screen and a dt
  * that is negative or NaN.
  */
@@ -262,8 +254,7 @@ bool motech_extract_screen_press(MoTechExtractScreen *screen);
 /**
  * Lays out the picture of a screen on a surface.
  * @behavior Fills out with what the host draws now. The layout scales evenly and is centered, the
- * wordmark hangs on the bottom right corner and the whoosh sweeps all of it off to the left while
- * it fades.
+ * wordmark hangs on the top right corner. A dismissed screen is the clear color alone.
  * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for a null or unset screen, a
  * null out, or a width or a height that is not finite and positive. No row leaves the list: many
  * rows stand closer and smaller.

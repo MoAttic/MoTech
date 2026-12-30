@@ -12,35 +12,35 @@
 constexpr float DESIGN_W = 1280.0f;
 constexpr float DESIGN_H = 720.0f;
 
-constexpr float ROW_X = 319.0f;
+constexpr float ROW_X = 200.0f;
 constexpr float ROW_FIRST_BASELINE = 190.0f;
-constexpr float ROW_PITCH = 50.0f;
-constexpr float ROW_BAND = 250.0f; /* from the first to the last baseline of a full list */
-constexpr float ROW_SIZE = 28.0f;
+constexpr float ROW_PITCH = 60.0f;
+constexpr float ROW_BAND = 270.0f; /* from the first to the last baseline of a full list */
+constexpr float ROW_SIZE = 40.0f;
 constexpr float ROW_SIZE_PER_PITCH = 0.75f;
 
-constexpr float MARK_X = 282.0f;
-constexpr float MARK_ELBOW_X = 6.0f;
-constexpr float MARK_END_X = 18.0f;
-constexpr float MARK_LIFT = 9.0f; /* of the start above the baseline, at the row size */
-constexpr float MARK_DROP = 6.0f;
-constexpr float MARK_RISE = 12.0f;
-constexpr float MARK_WIDTH = 3.0f;
+constexpr float MARK_X = 150.0f;
+constexpr float MARK_ELBOW_X = 9.0f;
+constexpr float MARK_END_X = 26.0f;
+constexpr float MARK_LIFT = 13.0f; /* of the start above the baseline, at the row size */
+constexpr float MARK_DROP = 9.0f;
+constexpr float MARK_RISE = 17.0f;
+constexpr float MARK_WIDTH = 4.0f;
 
-constexpr float BAR_X = 320.0f;
-constexpr float BAR_Y = 468.0f;
-constexpr float BAR_W = 641.0f;
-constexpr float BAR_H = 9.0f;
-constexpr float STATUS_BASELINE = 513.0f;
-constexpr float STATUS_SIZE = 24.0f;
+constexpr float BAR_X = 200.0f;
+constexpr float BAR_Y = 500.0f;
+constexpr float BAR_W = 880.0f;
+constexpr float BAR_H = 18.0f;
+constexpr float STATUS_BASELINE = 567.0f;
+constexpr float STATUS_SIZE = 36.0f;
 constexpr float PROMPT_X = 640.0f;
-constexpr float PROMPT_BASELINE = 589.0f;
-constexpr float PROMPT_SIZE = 32.0f;
+constexpr float PROMPT_BASELINE = 652.0f;
+constexpr float PROMPT_SIZE = 48.0f;
 
-/* The letters of the wordmark and how far they stand from the bottom right corner. */
+/* The letters of the wordmark and how far they stand from the top right corner. */
 constexpr float MARK_INK_W = 231.0f;
 constexpr float MARK_MARGIN_RIGHT = 64.0f;
-constexpr float MARK_MARGIN_BOTTOM = 49.0f;
+constexpr float MARK_MARGIN_TOP = 49.0f;
 
 constexpr double BYTES_PER_MB = 1000000.0;
 /* Split steps of the pause may sum to a little under it. */
@@ -64,12 +64,10 @@ static const char *const k_verbs[MOTECH_EXTRACT_ACTIVITY_COUNT] = {
     [MOTECH_EXTRACT_INDEXING] = "Building index",
 };
 
-/** Where the design surface lies on a real one and how far the whoosh has gone. */
+/** Where the design surface lies on a real one. */
 typedef struct Place {
     float scale;
     float left, top;
-    float slide; /* to the left, in surface units */
-    float alpha;
 } Place;
 
 /** Tells whether a screen was set up. */
@@ -147,7 +145,7 @@ int motech_extract_screen_init(MoTechExtractScreen *screen, MoTechExtractSounds 
     }
     *screen = (MoTechExtractScreen){
         .phase = MOTECH_EXTRACT_FONTS,
-        .theme = {.font = MOTECH_EXTRACT_BUILTIN_FONT, .accent = k_white},
+        .theme = {.font = MOTECH_EXTRACT_BUILTIN_FONT},
         .sounds = sounds,
     };
     return MOTECH_OK;
@@ -166,19 +164,9 @@ int motech_extract_screen_progress(MoTechExtractScreen *screen,
     return MOTECH_OK;
 }
 
-/** Tells whether every channel of a color is in 0 to 1. */
-static bool color_ok(const MoTechExtractColor *c) {
-    bool hue = unit_range(c->r) && unit_range(c->g);
-    bool rest = unit_range(c->b) && unit_range(c->a);
-    return hue && rest;
-}
-
 int motech_extract_screen_fonts_ready(MoTechExtractScreen *screen,
                                       const MoTechExtractTheme *theme) {
     if (!live(screen) || screen->phase != MOTECH_EXTRACT_FONTS || theme == nullptr) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (!color_ok(&theme->accent)) {
         return MOTECH_ERR_INVALID;
     }
     screen->next = *theme;
@@ -223,8 +211,7 @@ bool motech_extract_screen_press(MoTechExtractScreen *screen) {
     if (screen == nullptr || screen->phase != MOTECH_EXTRACT_COMPLETE) {
         return false;
     }
-    screen->phase = MOTECH_EXTRACT_DISMISSING;
-    motech_ui_transition_start(&screen->dismiss, 0.0f, 1.0f, (float)MOTECH_EXTRACT_DISMISS_SECONDS);
+    screen->phase = MOTECH_EXTRACT_DISMISSED;
     screen->sounds.whoosh(screen->sounds.user);
     return true;
 }
@@ -239,29 +226,18 @@ int motech_extract_screen_advance(MoTechExtractScreen *screen, double dt) {
             screen->theme = screen->next;
             screen->phase = MOTECH_EXTRACT_ROMS;
         }
-    } else if (screen->phase == MOTECH_EXTRACT_DISMISSING) {
-        motech_ui_transition_advance(&screen->dismiss, dt);
-        if (motech_ui_transition_done(&screen->dismiss)) {
-            screen->phase = MOTECH_EXTRACT_DISMISSED;
-        }
     }
     return MOTECH_OK;
 }
 
 /** Maps a design x to the surface. */
 static float at_x(const Place *place, float x) {
-    return place->left + x * place->scale - place->slide;
+    return place->left + x * place->scale;
 }
 
 /** Maps a design y to the surface. */
 static float at_y(const Place *place, float y) {
     return place->top + y * place->scale;
-}
-
-/** Fades a color by the whoosh. */
-static MoTechExtractColor faded(MoTechExtractColor color, const Place *place) {
-    color.a *= place->alpha;
-    return color;
 }
 
 /** Turns the letters of a line to capitals. */
@@ -289,7 +265,7 @@ static void add_line(MoTechExtractFrame *frame, const Place *place, const LineSp
     line->baseline_y = at_y(place, spec->baseline_y);
     line->size = spec->size * place->scale;
     line->centered = spec->centered;
-    line->color = faded(spec->color, place);
+    line->color = spec->color;
     motech_text_message(line->text, sizeof line->text, "%s", spec->text);
     if (capitals) {
         capitalize(line->text);
@@ -307,7 +283,7 @@ static void add_mark(MoTechExtractFrame *frame, const Place *place, float baseli
     mark->x[2] = at_x(place, MARK_X + MARK_END_X * shrink);
     mark->y[2] = at_y(place, y + (MARK_DROP - MARK_RISE) * shrink);
     mark->width = MARK_WIDTH * shrink * place->scale;
-    mark->color = faded(k_done, place);
+    mark->color = k_done;
 }
 
 /** Tells whether a row of the list is finished. Row 0 is the font step. */
@@ -367,7 +343,7 @@ static void add_footer(const MoTechExtractScreen *screen, const Place *place,
             .baseline_y = PROMPT_BASELINE,
             .size = PROMPT_SIZE,
             .centered = true,
-            .color = screen->theme.accent,
+            .color = k_white,
         };
         add_line(frame, place, &prompt, capitals);
     }
@@ -380,33 +356,33 @@ static void add_bar(const MoTechExtractScreen *screen, const Place *place,
                                 BAR_H * place->scale};
     frame->fill = frame->track;
     frame->fill.w *= screen->fraction;
-    frame->track_color = faded(k_track, place);
-    frame->fill_color = faded(screen->theme.accent, place);
+    frame->track_color = k_track;
+    frame->fill_color = k_white;
 }
 
-/** Writes the two parts of the wordmark against the bottom right corner of the surface. */
-static void add_wordmark(const Place *place, float width, float height, MoTechExtractFrame *frame) {
+/** Writes the two parts of the wordmark against the top right corner of the surface. */
+static void add_wordmark(const Place *place, float width, MoTechExtractFrame *frame) {
     float ink = (float)(MOTECH_WORDMARK_ATLAS_W - 2 * MOTECH_WORDMARK_SPREAD);
     float pixel = MARK_INK_W * place->scale / ink; /* surface units per atlas pixel */
     float pad = (float)MOTECH_WORDMARK_SPREAD * pixel;
-    float right = width - MARK_MARGIN_RIGHT * place->scale + pad - place->slide;
-    float bottom = height - MARK_MARGIN_BOTTOM * place->scale + pad;
+    float right = width - MARK_MARGIN_RIGHT * place->scale + pad;
+    float top = MARK_MARGIN_TOP * place->scale - pad;
     float left = right - (float)MOTECH_WORDMARK_ATLAS_W * pixel;
-    float top = bottom - (float)MOTECH_WORDMARK_ATLAS_H * pixel;
+    float bottom = top + (float)MOTECH_WORDMARK_ATLAS_H * pixel;
     float split = (float)MOTECH_WORDMARK_SPLIT * pixel;
     float u = (float)MOTECH_WORDMARK_SPLIT / (float)MOTECH_WORDMARK_ATLAS_W;
     frame->wordmark[0] = (MoTechExtractQuad){
         .dst = {left, top, split, bottom - top},
         .u1 = u,
         .v1 = 1.0f,
-        .color = faded(k_wordmark_m, place),
+        .color = k_wordmark_m,
     };
     frame->wordmark[1] = (MoTechExtractQuad){
         .dst = {left + split, top, right - left - split, bottom - top},
         .u0 = u,
         .u1 = 1.0f,
         .v1 = 1.0f,
-        .color = faded(k_wordmark_rest, place),
+        .color = k_wordmark_rest,
     };
 }
 
@@ -421,21 +397,19 @@ int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, 
     if (!live(screen) || out == nullptr || !sized) {
         return MOTECH_ERR_INVALID;
     }
-    float gone = screen->phase >= MOTECH_EXTRACT_DISMISSING
-                     ? motech_ui_transition_value(&screen->dismiss)
-                     : 0.0f;
+    *out = (MoTechExtractFrame){.background = k_black, .font = screen->theme.font};
+    if (screen->phase == MOTECH_EXTRACT_DISMISSED) {
+        return MOTECH_OK;
+    }
     float scale = fminf(width / DESIGN_W, height / DESIGN_H);
     Place place = {
         .scale = scale,
         .left = (width - DESIGN_W * scale) / 2.0f,
         .top = (height - DESIGN_H * scale) / 2.0f,
-        .slide = gone * width,
-        .alpha = 1.0f - gone,
     };
-    *out = (MoTechExtractFrame){.background = k_black, .font = screen->theme.font};
     add_rows(screen, &place, out);
     add_footer(screen, &place, out);
     add_bar(screen, &place, out);
-    add_wordmark(&place, width, height, out);
+    add_wordmark(&place, width, out);
     return MOTECH_OK;
 }
