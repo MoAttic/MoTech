@@ -171,6 +171,17 @@ static bool light_shades(const MoTechLight *light) {
     return (light->flags & off) == 0 && light->type != MOTECH_LIGHT_AREA;
 }
 
+/** True for a lamp in or so near to a caster that no view from it holds the whole caster. */
+static bool too_near(const MoTechLight *light, const MoTechShadowCaster *caster, float distance,
+                     float gap) {
+    if (boxed(caster)) {
+        BoxFit fit;
+        return !(gap > light->source_radius) || !box_fit(light, caster, &fit);
+    }
+    return !isfinite(distance) || !(caster->radius < distance * MAX_CASTER_SINE) ||
+           gap < light->source_radius;
+}
+
 /** The light that arrives at a caster, 0 when the pair takes no tile. */
 static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster) {
     if (!light_shades(light)) {
@@ -183,22 +194,12 @@ static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster)
     MoTechVec3 along = motech_vec3_sub(caster->center, light->position);
     float distance = motech_vec3_length(along);
     float range = light->attenuation.range;
-    float gap = distance - caster->radius;
-    bool box = boxed(caster);
-    if (box) {
-        gap = box_gap(caster, light->position);
-    }
+    float gap = boxed(caster) ? box_gap(caster, light->position) : distance - caster->radius;
     /* most lamps of a level are too far, so this comes before the costly fit of the box */
     if (range > 0.0f && gap >= range) {
         return 0.0f;
     }
-    bool enclosing = !isfinite(distance) || !(caster->radius < distance * MAX_CASTER_SINE) ||
-                     gap < light->source_radius;
-    if (box) {
-        BoxFit fit;
-        enclosing = !(gap > light->source_radius) || !box_fit(light, caster, &fit);
-    }
-    if (enclosing) {
+    if (too_near(light, caster, distance, gap)) {
         return 0.0f;
     }
     if (light->type == MOTECH_LIGHT_SPOT && !cone_reaches(light, motech_vec3_normalize(along),

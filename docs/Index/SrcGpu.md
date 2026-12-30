@@ -6,6 +6,7 @@
 - [gl_api](../src/gpu/gl_api.md): gpu
 - [gl_block](../src/gpu/gl_block.md): gpu
 - [gl_shader](../src/gpu/gl_shader.md): gpu
+- [gl_state](../src/gpu/gl_state.md): gpu
 - [gpu](../src/gpu/gpu.md): gpu, 9 functions, 20 types
 - [gpu_gl](../src/gpu/gpu_gl.md): gpu
 - [gpu_raster](../src/gpu/gpu_raster.md): gpu

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gl_shader.md) | [Up](../../Home.md) | [Next](gpu_gl.md)
+[Prev](gl_state.md) | [Up](../../Home.md) | [Next](gpu_gl.md)
 
 # gpu
 
