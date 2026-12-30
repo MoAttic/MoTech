@@ -235,13 +235,14 @@ static bool finish_fallen(void *state, BenchFacts *facts) {
      .finish = finish_pile,                                                                        \
      .close = close_pile}
 
-/** The fallen in one way to lie, on a number of threads. */
-#define FALLEN_LOAD(title, lie, count)                                                             \
+/** The fallen in one way to lie, on a number of threads. A smoke run has time for the heap alone.
+ */
+#define FALLEN_LOAD(title, lie, smoke, count)                                                      \
     {.name = (title),                                                                              \
      .threads = (count),                                                                           \
      .steps = FALLEN_TICKS,                                                                        \
      .rounds = 5,                                                                                  \
-     .smoke_steps = 2,                                                                             \
+     .smoke_steps = (smoke),                                                                       \
      .variant = (lie),                                                                             \
      .open = open_fallen,                                                                          \
      .step = step_fallen,                                                                          \
@@ -251,9 +252,9 @@ static bool finish_fallen(void *state, BenchFacts *facts) {
 static const BenchLoad LOADS[] = {JOLT_LOAD(1),
                                   JOLT_LOAD(2),
                                   JOLT_LOAD(4),
-                                  FALLEN_LOAD("physics.fallen_heaped", FALLEN_HEAPED, 1),
-                                  FALLEN_LOAD("physics.fallen_heaped", FALLEN_HEAPED, 4),
-                                  FALLEN_LOAD("physics.fallen_spread", FALLEN_SPREAD, 1),
-                                  FALLEN_LOAD("physics.fallen_spread", FALLEN_SPREAD, 4)};
+                                  FALLEN_LOAD("physics.fallen_heaped", FALLEN_HEAPED, 1, 1),
+                                  FALLEN_LOAD("physics.fallen_heaped", FALLEN_HEAPED, 1, 4),
+                                  FALLEN_LOAD("physics.fallen_spread", FALLEN_SPREAD, 0, 1),
+                                  FALLEN_LOAD("physics.fallen_spread", FALLEN_SPREAD, 0, 4)};
 
 const BenchGroup BENCH_PHYSICS = {"physics", LOADS, sizeof LOADS / sizeof LOADS[0]};
