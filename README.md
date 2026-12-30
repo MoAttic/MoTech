@@ -1,4 +1,4 @@
-<p align="center">decomp and port series: <a href="https://github.com/MoAttic/CakeUnbake">unbake</a> | <a href="https://github.com/MoAttic/MoTech"><b>motech</b></a> | <a href="https://github.com/MoAttic/Shimmy">shimmy</a></p>
+<p align="center"><a href="https://github.com/MoAttic/CakeUnbake">unbake</a> | <a href="https://github.com/MoAttic/MoTech"><b>motech</b></a> | <a href="https://github.com/MoAttic/Shimmy">shimmy</a></p>
 
 <p align="center">
   <picture>
