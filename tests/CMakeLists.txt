@@ -130,6 +130,8 @@ if(TARGET motech_pack)
   set(MOTECH_TEST_LIBS motech_pack)
   motech_test(test_pack)
   motech_test(test_catalog)
+  motech_test(test_json)
+  motech_test(test_select_exit)
   motech_test(test_fs)
   # The test needs the real disk and its links, which node gives a program only with this.
   if(EMSCRIPTEN)

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](catalog_boot.md) | [Up](../../Home.md) | [Next](validate.md)
+[Prev](json.md) | [Up](../../Home.md) | [Next](select_exit.md)
 
 # manifest
 

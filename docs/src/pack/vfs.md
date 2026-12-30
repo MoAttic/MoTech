@@ -66,6 +66,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
   - [nav](../nav/nav.md)
   - [catalog](catalog.md)
   - [manifest](manifest.md)
+  - [select_exit](select_exit.md)
   - [validate](validate.md)
   - [handshake](../session/handshake.md)
   - [replication](../sim/replication.md)

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](catalog.md) | [Up](../../Home.md) | [Next](manifest.md)
+[Prev](catalog.md) | [Up](../../Home.md) | [Next](json.md)
 
 # catalog_boot
 
