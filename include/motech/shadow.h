@@ -32,7 +32,7 @@ enum : uint32_t {
 };
 
 /**
- * A body that casts a shadow, such as a character, a weapon or a projectile.
+ * A body that casts a shadow, such as a character, a vehicle or a projectile.
  * @behavior Bounds the triangles that the game draws into the tiles of this body.
  * @invariant The bounds only fit the tile around the body. They never shade anything. Radius is
  * greater than 0, every half extent is 0 or more and id is at most MOTECH_SHADOW_MAX_ID. With a box

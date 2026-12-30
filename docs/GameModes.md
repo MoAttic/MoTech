@@ -2,7 +2,7 @@
 
 # Game Modes
 
-`motech/gamemode.h` splits a game mode from the title that plays it. A mode is one constant table of data and callbacks. The title tells the match facts, such as "seat 3 eliminated seat 5". The mode changes the match record and asks for effects, such as "respawn seat 5". The title carries them out, so no mode names a weapon, a body or a sound.
+`motech/gamemode.h` splits a game mode from the title that plays it. A mode is one constant table of data and callbacks. The title tells the match facts, such as "seat 3 eliminated seat 5". The mode changes the match record and asks for effects, such as "respawn seat 5". The title carries them out, so no mode names a weapon, a body or a sound. The module is optional, and a title without matches leaves it out. See [Genres](Genres).
 
 `motech_gamemode` needs only the contracts and the random numbers. It allocates nothing and has no global state, so two matches can run side by side.
 

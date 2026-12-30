@@ -6,9 +6,9 @@
 
 /*
  * The two seams between libFuzzer and a project. A parser takes the bytes as they are. A driver
- * plays a match or a menu, and the harness turns the bytes into its steps. A fuzz program defines
- * the constant motech_fuzz_target with one of the two and nothing else. The harness holds the entry
- * point of libFuzzer. A project that fetches MoTech adds its programs through
+ * plays a world of any genre or a menu, and the harness turns the bytes into its steps. A fuzz
+ * program defines the constant motech_fuzz_target with one of the two and nothing else. The harness
+ * holds the entry point of libFuzzer. A project that fetches MoTech adds its programs through
  * cmake/MoTechFuzz.cmake.
  */
 
@@ -43,8 +43,9 @@ typedef struct MoTechFuzzParser {
 } MoTechFuzzParser;
 
 /*
- * What a player does in one step. A menu reads the action and the pointer, a match reads the
- * buttons and the axes. A button keeps its level until a later step turns it.
+ * What a player does in one step. A driver reads the members that its world has and gives them
+ * their meaning. A menu may read the action and the pointer, a vehicle the axes and the buttons,
+ * and an order to a squad may be an action. A button keeps its level until a later step turns it.
  */
 typedef struct MoTechFuzzStep {
     uint64_t index;               /* counts from 0 */
@@ -58,7 +59,7 @@ typedef struct MoTechFuzzStep {
 } MoTechFuzzStep;
 
 /*
- * A match or a menu that plays steps. The same bytes give the same steps, so `open` MUST start from
+ * A world or a menu that plays steps. The same bytes give the same steps, so `open` MUST start from
  * the same state every time and no function may read a clock. Every function is required.
  */
 typedef struct MoTechFuzzDriver {

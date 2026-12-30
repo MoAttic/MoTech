@@ -58,8 +58,8 @@ Capture the baseline once, check it, then freeze it. Every later cycle records t
 
 A model or texture can be right in one detail mode and wrong in another. Sweep both high and low detail, and any other mode the baseline exposes, such as the original models.
 
-- Weapons: capture every weapon in every detail mode, held in view and at the same tick of its idle and firing animation.
-- Assets: capture every character, prop, pickup and arena surface that has more than one detail level or texture variation.
+- Actors: capture every playable body, vehicle and held item in every detail mode, at the same tick of each of its animations.
+- Assets: capture every character, prop, pickup and level surface that has more than one detail level or texture variation.
 - Select the mode explicitly on both sides. Distance or load MUST NOT choose it during a sweep.
 - Name each still by asset, mode and tick offset. The harness counts the stills against assets times modes and fails on a gap.
 

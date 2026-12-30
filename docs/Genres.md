@@ -1,0 +1,51 @@
+[Up](Home)
+
+# Genres
+
+MoTech names no genre. A title brings the rules of its genre and passes plain values to the contracts. This page says which modules every title can use, which ones assume a body with limbs, and how a vehicle fits.
+
+## Where code belongs
+
+| Place | Holds | Test |
+| --- | --- | --- |
+| Engine contract | Values that a racer, a tank game, a puzzle and a shooter read in the same way | The names and the limits still fit when the title has no person, no weapon and no first person view |
+| Optional module | Rules of one kind of body or match, linked by the titles that want them | A title that leaves it out links, runs and passes its conformance checks |
+| Title | Tuning numbers, damage, ammunition, power ups, orders, radar art and camera feel | It only makes sense with the rules of that title |
+
+- A public name of an engine contract MUST NOT need a weapon, a hand, a head or a player on foot.
+- A file format of the engine MUST NOT require a list or a place that some genre does not have.
+- An optional module is never a dependency of an engine contract.
+
+## Modules that assume a body with limbs
+
+A title without such bodies leaves these out.
+
+| Header | Assumes |
+| --- | --- |
+| `character_blend.h`, `death_handoff.h` | A skeleton that dies into a ragdoll, with feet and hands |
+| `character_rig.h` | Five tags, one for a held weapon and one for its muzzle, and an upper and a lower half |
+| `character_pack.h`, `character_doll.h`, `select_exit.h` | A roster of characters |
+| `ragdoll_anatomy.h`, `ragdoll_profile.h` | Human joints |
+
+`motech.pack/1` requires the lists `weapons` and `ammo_pools`. A title without them writes empty lists.
+
+## A vehicle with a turret
+
+The hull and the turret turn apart, so they are two facts.
+
+- Command: `yaw` and `pitch` of `MoTechMoveCmd` are where the participant aims, which is the wish for the turret. Two of the `axes` drive and turn the hull. `impulse` and `title` have room for an order to a squad.
+- State: the pose of the hull and the angles of the turret are state of the title. A command never holds the heading of the hull.
+- Limits: a turret that turns slower than the aim is a rule of the title. `MoTechLook` keeps the aim of the picture and `motech_look_reset` sets it.
+- Picture: blend the hull with `motech_interp_pose`, since a hull also pitches and rolls on a slope. `MoTechInterpTransform` holds a yaw alone. Blend the turret with `motech_interp_angle`.
+- Physics: a `MOVED` box with `overlap` gives an arcade drive. A `FREE` box with `raycast` for each wheel and `body_impulse` gives a sprung one.
+- Netplay: `MoTechEntityClass` sends a turret angle as `MOTECH_FIELD_TURN`. A broken building is one entry of the world log, which a late peer gets in the baseline.
+
+## Not in the contracts yet
+
+A title works around these today.
+
+- Physics joins two bodies inside a ragdoll only, reports no contact, and has no compound or hull shape.
+- Every Physics plugin must offer ragdolls.
+- A navigation mesh has no agent size, no area besides floor and water, and does not change after it is loaded.
+- `MoTechGameModeDef` refuses a trait or a marker that `gamemode.h` does not name.
+- The touch layout has one stick, one look zone and four buttons.

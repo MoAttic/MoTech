@@ -9,7 +9,7 @@ MoTech holds one fuzz contract on Clang libFuzzer, ASan, UBSan and llvm-cov. A g
 `tests/harness/fuzz.h` holds both seams. A fuzz program defines the constant `motech_fuzz_target` with one of them. The harness holds the entry point of libFuzzer.
 
 - `MoTechFuzzParser` takes the bytes as they are. It serves files, packets and saves.
-- `MoTechFuzzDriver` plays a match or a menu. `open` starts a world and may take setup bytes, `step` plays one step and `close` ends the world.
+- `MoTechFuzzDriver` plays anything that takes steps, such as a match, a race, a puzzle or a menu. `open` starts a world and may take setup bytes, `step` plays one step and `close` ends the world.
 - A step holds an action, the held, pressed and released buttons, four axes, a pointer and the elapsed seconds. A button keeps its level until a later step turns it.
 - `parse` and `broken` return null while every promise holds, and else the name of the broken one. A broken promise stops the program as a crash does, so libFuzzer keeps the input.
 - A driver MUST start from the same state every time and MUST NOT read a clock, so a kept input plays the same way again.

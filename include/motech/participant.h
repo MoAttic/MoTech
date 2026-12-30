@@ -52,10 +52,11 @@ typedef enum MoTechMoveFlags : uint32_t { MOTECH_MOVE_TIMED = 1 } MoTechMoveFlag
  * interval of this tick that had passed when the input arrived. yaw and pitch then hold the view of
  * that same instant.
  * @invariant The record is 32 bytes with no padding. tick is the low 32 bits of the tick the
- * command drives. yaw and pitch count 1/2^32 turns. action_fraction serves the view and the rewind
- * only: it never moves a participant, never orders two commands and is 0 without MOTECH_MOVE_TIMED.
- * seat is the seat index within the sending peer and reads 0 in every command handed to a
- * simulation.
+ * command drives. yaw and pitch count 1/2^32 turns. They are the aim. A title whose hull turns
+ * apart from its turret keeps the heading of the hull in its state. action_fraction serves the view
+ * and the rewind only: it never moves a participant, never orders two commands and is 0 without
+ * MOTECH_MOVE_TIMED. seat is the seat index within the sending peer and reads 0 in every command
+ * handed to a simulation.
  */
 typedef struct MoTechMoveCmd {
     uint32_t tick;

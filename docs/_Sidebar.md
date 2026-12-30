@@ -1,7 +1,7 @@
 **MoTech**
 
 * [Home](Home)
-* Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [GameModes](GameModes), [UI](UI)
+* Engine: [Architecture](Architecture), [PluginAbi](PluginAbi), [Netplay](Netplay), [GameModes](GameModes), [Genres](Genres), [UI](UI)
 * Rules: [Tenets](Tenets), [Guardrails](Guardrails), [CleanCodeRules](CleanCodeRules), [BuildRules](BuildRules), [C23SafetyAndTesting](C23SafetyAndTesting), [Fuzzing](Fuzzing), [HandProofs](HandProofs), [ChangelogStandard](ChangelogStandard)
 * Games: [GameModConformance](GameModConformance), [Meta](Meta), [ParityAndPhases](ParityAndPhases), [ParityCapture](ParityCapture)
 
