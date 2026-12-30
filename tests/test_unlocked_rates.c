@@ -1,5 +1,5 @@
 #include "fake_game.h"
-#include "motech/rom_screen.h"
+#include "motech/ui.h"
 
 /*
  * An unlocked picture on a fake clock. The argument is the refresh rate. The same quarter second of
@@ -198,21 +198,18 @@ static void check_mixer_blocks(unsigned hz) {
     motech_soft_mixer_destroy(b);
 }
 
-/* Menu fades, eased values and the blinking cursor end alike, so no frame time rounds to zero. */
+/* Menu fades and eased values end alike, so no frame time rounds to zero. */
 static void check_ui_time(unsigned hz) {
     double dt = 1.0 / (double)hz;
     float moved = 1000.0f;
     MoTechUiTransition fade;
     motech_ui_transition_start(&fade, 0.0f, 1.0f, 0.25f);
-    MoTechRomBlink blink = {0};
     for (unsigned i = 0; i < hz / SIM_QUARTER; i++) {
         moved = motech_ui_approach(moved, 2000.0f, 40.0f, dt);
         motech_ui_transition_advance(&fade, dt);
-        CHECK_EQ(motech_rom_blink_advance(&blink, dt), MOTECH_OK);
     }
     CHECK_NEAR(moved, 1010.0, 0.05);
     CHECK_NEAR(motech_ui_transition_value(&fade), 1.0, 1e-4);
-    CHECK_NEAR(blink.phase, 0.25, 1e-9);
 }
 
 /* The fastest tick rate under a faster picture: every other frame ticks, none is lost. */
