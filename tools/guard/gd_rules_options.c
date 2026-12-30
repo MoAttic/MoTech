@@ -10,11 +10,17 @@ static const char *const RULE_OPTIONS = "boundary.canonical-options";
 static const char *const GD_INPUT_STARTS[] = {"SDL_SCANCODE_", "SDLK_", "SDL_GAMEPAD_BUTTON_",
                                               "SDL_EVENT_KEY_", "SDL_EVENT_GAMEPAD_BUTTON_"};
 
+/** The member or verb that opens a menu. */
+static const char GD_OPEN[] = "open";
+
+/** The member or verb that opens a closed menu and closes an open one. */
+static const char GD_TOGGLE[] = "toggle";
+
 /** Parts of a name that say it stands for the options of a game. */
 static const char *const GD_MENU_PARTS[] = {"menu", "option"};
 
 /** Parts of a name that say it brings something up. */
-static const char *const GD_OPEN_PARTS[] = {"open", "toggle", "show"};
+static const char *const GD_OPEN_PARTS[] = {GD_OPEN, GD_TOGGLE, "show"};
 
 /** True when a part of the word, in any spelling, is one of the parts. */
 static bool gd_has_part(GdSpan word, const char *const *parts, size_t count) {
@@ -61,7 +67,7 @@ static GdSpan gd_receiver(GdSpan code, GdSpan word) {
 
 /** True when a free call of this name brings the menu up, such as open_options. */
 static bool gd_is_free_opener(GdSpan word) {
-    bool leads = gd_find_part(word, "open") == 0 || gd_find_part(word, "toggle") == 0;
+    bool leads = gd_find_part(word, GD_OPEN) == 0 || gd_find_part(word, GD_TOGGLE) == 0;
     return leads && !gd_asks_opens(word) && gd_names_menu(word);
 }
 
@@ -79,8 +85,9 @@ static bool gd_opens_menu(GdSpan code, GdSpan word) {
         return gd_is_free_opener(word);
     }
     bool target = gd_names_menu(receiver) || gd_find_part(receiver, "overlay") < receiver.len;
-    bool opens = gd_span_is(word, "open") && !gd_code_take(code, &at, ")");
-    return target && (opens || gd_span_is(word, "toggle"));
+    bool opens = gd_span_is(word, GD_OPEN) && !gd_code_take(code, &at, ")");
+    bool calls = opens || gd_span_is(word, GD_TOGGLE);
+    return target && calls;
 }
 
 /** Judges one function, which may neither ask a host input for the menu nor open it on one. */
@@ -93,7 +100,8 @@ static void gd_judge_opener(const GdParsed *parsed, GdSpan code, const GdFunc *f
     while (gd_next_identifier(range, &pos, &word)) {
         host = host || gd_reads_host(word);
         bool inside = (size_t)(word.ptr - code.ptr) > func->body_off;
-        opens = opens || (inside && gd_opens_menu(range, word));
+        bool called = inside && gd_opens_menu(range, word);
+        opens = opens || called;
     }
     if (host && opens) {
         GdSite site = {.rule = RULE_OPTIONS, .path = parsed->path, .line = func->line};
