@@ -257,6 +257,8 @@ static void scene_file(MoTechLightCodec *c, void *value) {
 /** Passes a whole light bake file. */
 static void bake_file(MoTechLightCodec *c, void *value) {
     motech_light_codec_begin(c, kBakeMagic, kBakeFamily, MOTECH_LIGHT_BAKE_VERSION);
+    MoTechLightBake *bake = value;
+    motech_light_codec_u64(c, "light_signature", &bake->light_signature);
     images(c, value);
     bindings(c, value);
     motech_light_codec_finish(c);

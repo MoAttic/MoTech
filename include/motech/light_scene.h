@@ -10,10 +10,11 @@
  * @module The lightmap contract between a level, a baker and a renderer. A light scene holds the
  * static surfaces of a level with their albedo coordinate, uv1, their lightmap coordinate, uv2, and
  * its lights. A light bake
- * holds irradiance images and says where in them each surface lies. Surfaces are keyed by a room
+ * holds irradiance images, says where in them each surface lies and names the baked lights they
+ * were made from by their signature. Surfaces are keyed by a room
  * and a surface id that the game picks. A bake holds no position, mesh or texture, so it can be
  * kept apart from the level it was made for. Both have a binary and a JSON form. A light scene is
- * of version 2 and a light bake of version 1, and a reader takes no other version. JSON numbers
+ * of version 2 and a light bake of version 2, and a reader takes no other version. JSON numbers
  * need the "C" numeric locale.
  *
  * A light of group 0 is static and goes into the bake. A light of any other group stays live, so
@@ -28,7 +29,7 @@
  */
 enum : uint32_t {
     MOTECH_LIGHT_SCENE_VERSION = 2,
-    MOTECH_LIGHT_BAKE_VERSION = 1,
+    MOTECH_LIGHT_BAKE_VERSION = 2,
     MOTECH_LIGHT_SCENE_MAX_SURFACES = 1u << 16,
     MOTECH_LIGHT_SCENE_MAX_VERTICES = 1u << 16, /* of one surface */
     MOTECH_LIGHT_SCENE_MAX_INDICES = 3u << 16,  /* of one surface */
@@ -140,7 +141,8 @@ typedef struct MoTechLightBinding {
 
 /**
  * The baked light of a level.
- * @behavior Borrows the images and the bindings.
+ * @behavior Borrows the images and the bindings. light_signature is
+ * motech_light_scene_light_signature of the scene that was baked.
  * @invariant The bindings are in strictly rising order of room, then surface.
  */
 typedef struct MoTechLightBake {
@@ -148,6 +150,7 @@ typedef struct MoTechLightBake {
     const MoTechLightBinding *bindings MOTECH_COUNTED_BY(binding_count);
     uint32_t image_count;
     uint32_t binding_count;
+    uint64_t light_signature;
 } MoTechLightBake;
 
 /**
@@ -188,11 +191,20 @@ typedef enum MoTechLightFileFormat : uint32_t {
  */
 [[nodiscard]] uint64_t motech_light_surface_layout(const MoTechLightSurface *surface);
 /**
+ * The signature of the baked lights of a scene.
+ * @behavior Returns the 64 bit FNV-1a of the count and of every member of the lights that
+ * motech_light_scene_baked_lights lists, in the order of the scene. Live lights are left out, since
+ * no bake holds them.
+ * @invariant The scene must be valid. Equal baked lights give equal signatures on every machine.
+ */
+[[nodiscard]] uint64_t motech_light_scene_light_signature(const MoTechLightScene *scene);
+/**
  * Checks that a bake belongs to a scene.
- * @behavior Returns MOTECH_OK when every binding names a surface of the scene with the same layout
- * and every surface without MOTECH_SURFACE_UNLIT has a binding. Returns MOTECH_ERR_NOT_FOUND for
- * a binding without a surface or a lit surface without a binding, MOTECH_ERR_FORMAT for another
- * layout and MOTECH_ERR_INVALID for a scene or bake that is not valid.
+ * @behavior Returns MOTECH_OK when the bake has the light signature of the scene, every binding
+ * names a surface of the scene with the same layout and every surface without MOTECH_SURFACE_UNLIT
+ * has a binding. Returns MOTECH_ERR_NOT_FOUND for a binding without a surface or a lit surface
+ * without a binding, MOTECH_ERR_FORMAT for another light signature or layout and
+ * MOTECH_ERR_INVALID for a scene or bake that is not valid.
  * @invariant Neither is changed.
  */
 [[nodiscard]] int motech_light_bake_binds(const MoTechLightBake *bake,

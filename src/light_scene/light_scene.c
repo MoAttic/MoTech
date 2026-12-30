@@ -290,6 +290,9 @@ int motech_light_bake_binds(const MoTechLightBake *bake, const MoTechLightScene 
     if (!motech_light_bake_valid(bake) || !motech_light_scene_valid(scene)) {
         return MOTECH_ERR_INVALID;
     }
+    if (bake->light_signature != motech_light_scene_light_signature(scene)) {
+        return MOTECH_ERR_FORMAT;
+    }
     uint32_t found = 0;
     for (uint32_t i = 0; i < scene->surface_count; i++) {
         const MoTechLightSurface *s = &scene->surfaces[i];
@@ -349,6 +352,36 @@ static bool picks(LightPick pick, uint32_t group, const MoTechLightSceneLight *l
         break;
     }
     return false;
+}
+
+/** Adds every member of a light to the digest, the floats by their bits. */
+static uint64_t fnv_light(uint64_t digest, const MoTechLight *l) {
+    const MoTechAttenuation *a = &l->attenuation;
+    const float members[] = {l->position.x,  l->position.y,   l->position.z, l->direction.x,
+                             l->direction.y, l->direction.z,  l->color.x,    l->color.y,
+                             l->color.z,     l->intensity,    a->constant,   a->linear,
+                             a->quadratic,   a->range,        l->inner_cone, l->outer_cone,
+                             l->right.x,     l->right.y,      l->right.z,    l->half_width,
+                             l->half_height, l->source_radius};
+    digest = fnv_word(fnv_word(digest, (uint32_t)l->type), l->flags);
+    for (size_t i = 0; i < sizeof members / sizeof members[0]; i++) {
+        digest = fnv_word(digest, float_bits(members[i]));
+    }
+    return digest;
+}
+
+uint64_t motech_light_scene_light_signature(const MoTechLightScene *scene) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < scene->light_count; i++) {
+        count += picks(PICK_BAKED, 0, &scene->lights[i]) ? 1u : 0u;
+    }
+    uint64_t digest = fnv_word(kFnvOffset, count);
+    for (uint32_t i = 0; i < scene->light_count; i++) {
+        if (picks(PICK_BAKED, 0, &scene->lights[i])) {
+            digest = fnv_light(digest, &scene->lights[i].light);
+        }
+    }
+    return digest;
 }
 
 /** Counts first, so a list that is too small is not touched. */

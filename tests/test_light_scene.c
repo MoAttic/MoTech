@@ -69,7 +69,8 @@ static void build(Fixture *f) {
         f->bindings[i] = (MoTechLightBinding){
             1, i * 5, i, 0, 0, 2, 2, motech_light_surface_layout(&f->surfaces[i])};
     }
-    f->bake = (MoTechLightBake){f->images, f->bindings, IMAGES, BINDINGS};
+    f->bake = (MoTechLightBake){f->images, f->bindings, IMAGES, BINDINGS,
+                                motech_light_scene_light_signature(&f->scene)};
 }
 
 static size_t write_scene(const Fixture *f, MoTechLightFileFormat format, uint8_t *out) {
@@ -127,6 +128,7 @@ static void round_trip_bake(MoTechLightFileFormat format) {
         return;
     }
     CHECK_EQ(read->image_count, IMAGES);
+    CHECK_EQ(read->light_signature, f.bake.light_signature);
     for (uint32_t i = 0; i < IMAGES; i++) {
         CHECK_EQ(read->images[i].encoding, f.images[i].encoding);
         CHECK_EQ(memcmp(read->images[i].bytes, f.images[i].bytes, f.images[i].byte_count), 0);
@@ -196,6 +198,42 @@ static void binding_to_a_scene(void) {
     CHECK_EQ(motech_light_bake_binds(&f.bake, &f.scene), MOTECH_ERR_NOT_FOUND);
 }
 
+/* The surfaces match throughout, so only the lights can refuse the bake. */
+static void binding_to_the_lights(void) {
+    static Fixture f;
+    build(&f);
+    uint64_t baked = f.bake.light_signature;
+    f.bake.light_signature = baked + 1;
+    CHECK_EQ(motech_light_bake_binds(&f.bake, &f.scene), MOTECH_ERR_FORMAT);
+    f.bake.light_signature = baked;
+    float *members[] = {
+        &f.lights[0].light.position.x,    &f.lights[0].light.color.y,
+        &f.lights[0].light.intensity,     &f.lights[0].light.attenuation.range,
+        &f.lights[0].light.source_radius,
+    };
+    for (size_t i = 0; i < sizeof members / sizeof members[0]; i++) {
+        float kept = *members[i];
+        *members[i] = kept + 0.25f;
+        CHECK_EQ(motech_light_bake_binds(&f.bake, &f.scene), MOTECH_ERR_FORMAT);
+        *members[i] = kept;
+    }
+    f.lights[0].light.flags = MOTECH_LIGHT_NO_SHADOW;
+    CHECK_EQ(motech_light_bake_binds(&f.bake, &f.scene), MOTECH_ERR_FORMAT);
+    build(&f);
+    f.lights[1].group = 0; /* one more baked light */
+    CHECK_EQ(motech_light_bake_binds(&f.bake, &f.scene), MOTECH_ERR_FORMAT);
+    build(&f);
+    f.scene.light_count = 0;
+    CHECK_EQ(motech_light_bake_binds(&f.bake, &f.scene), MOTECH_ERR_FORMAT);
+    /* A live, an effect and a disabled light are in no bake. */
+    build(&f);
+    for (uint32_t i = 1; i < LIGHTS; i++) {
+        f.lights[i].light.intensity = 9.0f;
+    }
+    CHECK_EQ(motech_light_scene_light_signature(&f.scene), baked);
+    CHECK_EQ(motech_light_bake_binds(&f.bake, &f.scene), MOTECH_OK);
+}
+
 static void group_filtering(void) {
     static Fixture f;
     build(&f);
@@ -235,12 +273,12 @@ static void refuses_scene(const uint8_t *data, size_t size, MoTechLightFileForma
     CHECK(read == nullptr);
 }
 
-/* A scene is of version 2 and a bake of version 1. No reader takes another. */
+/* A scene and a bake are of version 2. No reader takes another. */
 static void one_version(void) {
     static Fixture f;
     static uint8_t file[BUFFER];
     CHECK_EQ(MOTECH_LIGHT_SCENE_VERSION, 2);
-    CHECK_EQ(MOTECH_LIGHT_BAKE_VERSION, 1);
+    CHECK_EQ(MOTECH_LIGHT_BAKE_VERSION, 2);
     build(&f);
     size_t size = write_scene(&f, MOTECH_LIGHT_FILE_BINARY, file);
     CHECK_EQ(file[4], 2);
@@ -250,12 +288,14 @@ static void one_version(void) {
         refuses_scene(file, size, MOTECH_LIGHT_FILE_BINARY, MOTECH_ERR_VERSION);
     }
     size = write_bake(&f, MOTECH_LIGHT_FILE_BINARY, file);
-    CHECK_EQ(file[4], 1);
-    file[4] = 2;
+    CHECK_EQ(file[4], 2);
     MoTechLightBake *read = nullptr;
-    CHECK_EQ(motech_light_bake_read(file, size, MOTECH_LIGHT_FILE_BINARY, &read),
-             MOTECH_ERR_VERSION);
-    CHECK(read == nullptr);
+    for (size_t i = 0; i < sizeof others; i++) {
+        file[4] = others[i]; /* 1 is the bake without a light signature */
+        CHECK_EQ(motech_light_bake_read(file, size, MOTECH_LIGHT_FILE_BINARY, &read),
+                 MOTECH_ERR_VERSION);
+        CHECK(read == nullptr);
+    }
 }
 
 /* Every cut and every single changed byte. A change may stay valid, but none may break a read. */
@@ -374,6 +414,7 @@ int main(void) {
     uv1_albedo();
     one_version();
     binding_to_a_scene();
+    binding_to_the_lights();
     group_filtering();
     corrupt_binary();
     corrupt_json();
