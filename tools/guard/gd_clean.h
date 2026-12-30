@@ -10,9 +10,13 @@
 typedef struct GdCleanFile {
     const GdParsed *parsed;
     const GdVec *declared;
-    const GdVec *features; /* the features of one game that the config lists */
-    GdClones *clones;      /* the function bodies of the run, compared once all are in */
+    const GdVec *features;        /* the features of one game that the config lists */
+    const GdVec *port_prefixes;   /* the prefixes of ports and original code */
+    const GdVec *engine_prefixes; /* the prefixes that belong to the engine */
+    GdClones *clones;             /* the function bodies of the run, compared once all are in */
+    GdSpan code;                  /* the code with its macros, set by the rule that reads it */
     int max_complexity;
+    bool engine; /* the config holds the engine, and a port otherwise */
     bool env_allowed;
     bool clean;
     bool cmake;
@@ -122,6 +126,15 @@ void gd_judge_unchecked_allocation(const GdCleanFile *file, GdVec *out);
 
 /** Judges files and identifiers that are named after a feature of one game. */
 void gd_judge_game_feature(const GdCleanFile *file, GdVec *out);
+
+/** Judges identifiers of the engine that carry a prefix of a port or an original address. */
+void gd_judge_port_identifier(const GdCleanFile *file, GdVec *out);
+
+/** Judges macros, types and functions of a port that only rename a part of the engine. */
+void gd_judge_engine_alias(const GdCleanFile *file, GdVec *out);
+
+/** Judges functions, types and macros of a port that are defined under an engine prefix. */
+void gd_judge_engine_definition(const GdCleanFile *file, GdVec *out);
 
 /** Collects the names of functions whose prototype in a header carries a docblock. */
 void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names);

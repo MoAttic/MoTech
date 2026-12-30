@@ -46,6 +46,11 @@ These read the clean folders and `suppress_dirs`, tests included.
 ## Boundary to the Games
 
 - `boundary.game-feature`: no file and no identifier is named after a feature of one game. `game_features` in the config lists them. Any spelling counts: `deckshadow` finds `deck_shadow.c`, `MoTechDeckShadow` and `r_deckShadows`. The rule reads code, text literals, includes, shaders, C++ and CMake files, and leaves comments alone. Each different identifier of a file counts once. The code belongs in that game, behind a generic call of the engine. See [Tenets](Tenets).
+- `boundary.port-identifier`: no identifier of the engine starts with one of `port_prefixes`, or ends in an address of original code. It reads the same files.
+- `boundary.engine-alias`: no macro, `typedef`, `using` or function of a port only renames a part of the engine. A function is one when its whole body hands its own parameters, in order, to one engine call. A callback that takes a `void *` passes. The rule reads the clean folders without tests.
+- `boundary.engine-definition`: no port defines a function, a type or a macro under one of `engine_prefixes`. It reads the same folders, so a test may fake an engine call.
+
+A config that runs any of these states `layer = engine` or `layer = port`. The engine also needs `game_names`, `console_names` and `port_prefixes`, and a port needs `engine_prefixes`. The guard reads the tree and no history: it finds what a mechanical rename leaves behind, and a review refuses the commit.
 
 ## Baseline
 

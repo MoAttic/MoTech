@@ -46,6 +46,11 @@ static const GdKeyInfo GD_KEYS[] = {
     {"game_names", GD_KEY_GAME_NAMES, GD_MODE_WORDS, false},
     {"game_exempt", GD_KEY_GAME_EXEMPT, GD_MODE_WORDS, false},
     {"game_features", GD_KEY_GAME_FEATURES, GD_MODE_WORDS, false},
+    {"layer", GD_KEY_LAYER, GD_MODE_ONE, false},
+    {"console_names", GD_KEY_CONSOLE_NAMES, GD_MODE_WORDS, false},
+    {"console_exempt", GD_KEY_CONSOLE_EXEMPT, GD_MODE_WORDS, false},
+    {"port_prefixes", GD_KEY_PORT_PREFIXES, GD_MODE_WORDS, false},
+    {"engine_prefixes", GD_KEY_ENGINE_PREFIXES, GD_MODE_WORDS, false},
     {"banned_calls", GD_KEY_BANNED_CALLS, GD_MODE_WORDS, false},
     {"banned_includes", GD_KEY_BANNED_INCLUDES, GD_MODE_WORDS, false},
     {"stdio_calls", GD_KEY_STDIO_CALLS, GD_MODE_WORDS, false},
@@ -75,10 +80,25 @@ static const GdKeyInfo *gd_key_lookup(GdSpan name) {
     return nullptr;
 }
 
+/** Keys whose words are names that stand as parts of an identifier in any spelling. */
+static const GdKey GD_NAME_KEYS[] = {GD_KEY_GAME_NAMES, GD_KEY_GAME_FEATURES, GD_KEY_CONSOLE_NAMES};
+
+/** Number of keys that hold names. */
+static const size_t GD_NAME_KEY_ROWS = sizeof GD_NAME_KEYS / sizeof GD_NAME_KEYS[0];
+
+/** True when the words of the key are names. */
+static bool gd_is_name_key(GdKey key) {
+    for (size_t i = 0; i < GD_NAME_KEY_ROWS; i++) {
+        if (GD_NAME_KEYS[i] == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Stores one value according to the storage mode of its key. */
 static bool gd_store(GdConfig *cfg, const GdKeyInfo *info, GdSpan value) {
-    /* the words of games are matched in lower case */
-    bool lowered = info->key == GD_KEY_GAME_NAMES || info->key == GD_KEY_GAME_FEATURES;
+    bool lowered = gd_is_name_key(info->key); /* names are matched in lower case */
     char *text = lowered ? gd_lower(value.ptr, value.len) : gd_xalloc(value.len + 1);
     if (!lowered) {
         memcpy(text, value.ptr, value.len);
@@ -183,7 +203,7 @@ static const GdKey GD_PATH_KEYS[] = {
     GD_KEY_HEADER_DIRS,     GD_KEY_SOURCE_DIRS,    GD_KEY_SUPPRESS_DIRS, GD_KEY_CLEAN_DIRS,
     GD_KEY_HYGIENE_DIRS,    GD_KEY_COLOCATED_DIRS, GD_KEY_DOCS_DIR,      GD_KEY_INCLUDE_ROOT,
     GD_KEY_PLUGIN_DIR,      GD_KEY_ENV_ALLOW,      GD_KEY_HYGIENE_FILES, GD_KEY_CMAKE_FILE,
-    GD_KEY_ATTRIBUTE_ALLOW,
+    GD_KEY_ATTRIBUTE_ALLOW, GD_KEY_CONSOLE_EXEMPT,
 };
 
 /** True when a value is written the way tree paths are, so it can match one. */
@@ -211,20 +231,73 @@ static bool gd_check_paths(const GdConfig *cfg, GdVec *out) {
     return ok;
 }
 
-/** Reports every word of a game that has more than letters and digits, which matches nothing. */
-static bool gd_check_game_words(const GdConfig *cfg, GdVec *out) {
-    static const GdKey keys[] = {GD_KEY_GAME_NAMES, GD_KEY_GAME_FEATURES};
+/** Reports every name that has more than letters and digits, which matches nothing. */
+static bool gd_check_names_plain(const GdConfig *cfg, GdVec *out) {
     bool ok = true;
     GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
-    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
-        const GdVec *words = &cfg->lists[keys[i]];
+    for (size_t i = 0; i < GD_NAME_KEY_ROWS; i++) {
+        const GdVec *words = &cfg->lists[GD_NAME_KEYS[i]];
         for (size_t w = 0; w < words->count; w++) {
             const char *word = gd_list_get(words, w);
             if (word[strspn(word, "abcdefghijklmnopqrstuvwxyz0123456789")] != '\0') {
                 gd_report(out, site, "%s needs letters and digits alone, not %s",
-                          GD_KEYS[keys[i]].name, word);
+                          GD_KEYS[GD_NAME_KEYS[i]].name, word);
                 ok = false;
             }
+        }
+    }
+    return ok;
+}
+
+/** The layer that holds the engine. */
+static const char *const GD_ENGINE = "engine";
+
+/** The layer that holds a port of a game. */
+static const char *const GD_PORT = "port";
+
+/** The family of the rules between the layers. */
+static const char *const GD_BOUNDARY = "boundary";
+
+/** True when the value names one of the two layers that a config can hold. */
+static bool gd_is_layer(const char *value) {
+    return strcmp(value, GD_ENGINE) == 0 || strcmp(value, GD_PORT) == 0;
+}
+
+/** True when the config runs a rule between the layers. */
+static bool gd_runs_boundary(const GdConfig *cfg) {
+    const GdVec *checks = &cfg->lists[GD_KEY_CHECKS];
+    for (size_t i = 0; i < checks->count; i++) {
+        if (gd_starts_with(gd_list_get(checks, i), GD_BOUNDARY)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Reports a config that runs a rule between the layers and does not say which layer it holds, or
+ * holds one and lacks the words that its rules read. An empty list would switch a rule off.
+ */
+static bool gd_check_layer(const GdConfig *cfg, GdVec *out) {
+    static const GdKey engine[] = {GD_KEY_GAME_NAMES, GD_KEY_CONSOLE_NAMES, GD_KEY_PORT_PREFIXES};
+    static const GdKey port[] = {GD_KEY_ENGINE_PREFIXES};
+    if (!gd_runs_boundary(cfg)) {
+        return true;
+    }
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    const char *layer = gd_cfg_one(cfg, GD_KEY_LAYER);
+    if (layer == nullptr || !gd_is_layer(layer)) {
+        gd_report(out, site, "a config that runs %s also needs layer = %s or layer = %s",
+                  GD_BOUNDARY, GD_ENGINE, GD_PORT);
+        return false;
+    }
+    bool ok = true;
+    const GdKey *needs = gd_cfg_engine(cfg) ? engine : port;
+    size_t count = gd_cfg_engine(cfg) ? sizeof engine / sizeof engine[0] : 1;
+    for (size_t i = 0; i < count; i++) {
+        if (cfg->lists[needs[i]].count == 0) {
+            gd_report(out, site, "layer = %s also needs %s", layer, GD_KEYS[needs[i]].name);
+            ok = false;
         }
     }
     return ok;
@@ -304,7 +377,8 @@ bool gd_config_parse(GdConfig *cfg, const char *path, const char *text, GdVec *o
         ok = gd_parse_line(cfg, body, number, out) && ok;
     }
     ok = gd_check_paths(cfg, out) && ok;
-    ok = gd_check_game_words(cfg, out) && ok;
+    ok = gd_check_names_plain(cfg, out) && ok;
+    ok = gd_check_layer(cfg, out) && ok;
     ok = gd_check_limits(cfg, out) && ok;
     return gd_check_required(cfg, out) && ok;
 }
@@ -355,4 +429,9 @@ bool gd_cfg_pair(const GdConfig *cfg, GdKey key, const char *first, char *out, s
 bool gd_cfg_cpp(const GdConfig *cfg) {
     const char *profile = gd_cfg_one(cfg, GD_KEY_PROFILE);
     return profile != nullptr && strcmp(profile, "cpp") == 0;
+}
+
+bool gd_cfg_engine(const GdConfig *cfg) {
+    const char *layer = gd_cfg_one(cfg, GD_KEY_LAYER);
+    return layer != nullptr && strcmp(layer, GD_ENGINE) == 0;
 }

@@ -5,6 +5,8 @@
 Rules that shape the public UI calls and game files. [Guardrails](Guardrails) lists what CI enforces.
 
 - The engine takes no shape from one game. MoTech offers thin, generic contracts: scene geometry, shadows that all geometry casts and takes, physics, IK, decals, input and audio. The heuristics, the tuning numbers and the features of a game stay in that game and reach the engine as plain values. A module that only makes sense in one game lives there.
+- Three layers, one way. Original code comes first, the port of a game adapts it, and the engine stands below both. Each layer names only the ones below it. The engine names no game, no console and no part of a port.
+- A new ability lands in the engine first, as a contract that no game shapes. Then each port adapts onto it with its own code. No commit renames or wraps code of one layer to pass it off as code of another.
 - No assumed screen. Layout follows the surface size it is given, in landscape and portrait, with no built in resolution or aspect.
 - Symmetry. Extra room goes evenly to both sides of a centered layout.
 - Nothing is cut off. Content that does not fit shrinks.

@@ -8,8 +8,19 @@
 /** Rule id for an internal token in a public file. */
 static const char *const RULE_LEAK = "hygiene.clean-public";
 
-/** Rule id for a game name outside the files that may name games. */
-static const char *const RULE_GAME = "hygiene.game-agnostic";
+/** One kind of name that public files may not hold, and the files that may. */
+typedef struct GdNameBan {
+    const char *rule;
+    const char *kind;
+    GdKey names;
+    GdKey exempt;
+} GdNameBan;
+
+/** The names of games and of consoles, which belong to the ports. */
+static const GdNameBan GD_NAME_BANS[] = {
+    {"hygiene.game-agnostic", "game", GD_KEY_GAME_NAMES, GD_KEY_GAME_EXEMPT},
+    {"hygiene.console-agnostic", "console", GD_KEY_CONSOLE_NAMES, GD_KEY_CONSOLE_EXEMPT},
+};
 
 /** Words that name private infrastructure, written in two halves so this file stays clean. */
 static const char *const GD_PRIVATE_WORDS[] = {"abu"
@@ -114,8 +125,8 @@ static const char *gd_private_token(GdSpan low) {
     return gd_find_citation(low) ? "ruling number" : nullptr;
 }
 
-/** Names the first game name of the config that a text holds, or returns null. */
-static const char *gd_game_name(GdSpan text, const GdVec *names) {
+/** Names the first listed name that a text holds, or returns null. */
+static const char *gd_banned_name(GdSpan text, const GdVec *names) {
     for (size_t i = 0; i < names->count; i++) {
         if (gd_find_part(text, gd_list_get(names, i)) < text.len) {
             return gd_list_get(names, i);
@@ -146,26 +157,29 @@ static bool gd_may_leak(GdSpan low) {
            gd_find_text(low, GD_CITATION) < low.len;
 }
 
-/** Reports the path and every line of one public file that hold a game name. */
-static void gd_games_of_file(const GdFile *file, const GdConfig *cfg, GdVec *out) {
-    const GdVec *names = gd_cfg_list(cfg, GD_KEY_GAME_NAMES);
-    if (gd_list_has(gd_cfg_list(cfg, GD_KEY_GAME_EXEMPT), file->path)) {
+/** Reports the path and every line of one public file that hold a name of one ban. */
+static void gd_names_of_file(const GdFile *file, const GdConfig *cfg, const GdNameBan *ban,
+                             GdVec *out) {
+    const GdVec *names = gd_cfg_list(cfg, ban->names);
+    const GdVec *exempt = gd_cfg_list(cfg, ban->exempt);
+    if (gd_list_has(exempt, file->path) || gd_path_under(file->path, exempt)) {
         return;
     }
-    const char *game = gd_game_name(gd_span_of(file->path), names);
-    if (game != nullptr) {
-        gd_report(out, (GdSite){.rule = RULE_GAME, .path = file->path, .line = 0},
-                  "The file is named after the game \"%s\"", game);
+    const char *name = gd_banned_name(gd_span_of(file->path), names);
+    if (name != nullptr) {
+        gd_report(out, (GdSite){.rule = ban->rule, .path = file->path, .line = 0},
+                  "The file is named after the %s \"%s\"", ban->kind, name);
     }
     size_t pos = 0;
     GdSpan line;
     int number = 0;
     while (gd_next_line(file->text, file->len, &pos, &line)) {
         number++;
-        game = gd_game_name(line, names);
-        if (game != nullptr) {
-            gd_report(out, (GdSite){.rule = RULE_GAME, .path = file->path, .line = number},
-                      "Game specific name \"%s\" is forbidden outside the exempt files", game);
+        name = gd_banned_name(line, names);
+        if (name != nullptr) {
+            gd_report(out, (GdSite){.rule = ban->rule, .path = file->path, .line = number},
+                      "The name \"%s\" of a %s is forbidden outside the exempt files", name,
+                      ban->kind);
         }
     }
 }
@@ -197,7 +211,9 @@ void gd_check_hygiene(const GdCtx *ctx, GdVec *out) {
         const GdFile *file = gd_tree_at(ctx->tree, i);
         if (gd_is_public(file, ctx->cfg)) {
             gd_leaks_of_file(file, out);
-            gd_games_of_file(file, ctx->cfg, out);
+            for (size_t b = 0; b < sizeof GD_NAME_BANS / sizeof GD_NAME_BANS[0]; b++) {
+                gd_names_of_file(file, ctx->cfg, &GD_NAME_BANS[b], out);
+            }
         }
     }
 }

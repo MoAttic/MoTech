@@ -64,6 +64,9 @@ GdVec gd_registry_default(void) {
         {"clean.no-pointer-punning", gd_judge_pointer_punning, GD_REACH_BUILD},
         {"safety.unchecked-allocation", gd_judge_unchecked_allocation, GD_REACH_WIDE},
         {"boundary.game-feature", gd_judge_game_feature, GD_REACH_ALL},
+        {"boundary.port-identifier", gd_judge_port_identifier, GD_REACH_ALL},
+        {"boundary.engine-alias", gd_judge_engine_alias, GD_REACH_CLEAN},
+        {"boundary.engine-definition", gd_judge_engine_definition, GD_REACH_CLEAN},
     };
     GdVec registry = gd_registry_make();
     for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++) {
@@ -168,6 +171,9 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
         GdCleanFile shared = {.parsed = nullptr,
                               .declared = &declared,
                               .features = gd_cfg_list(cfg, GD_KEY_GAME_FEATURES),
+                              .port_prefixes = gd_cfg_list(cfg, GD_KEY_PORT_PREFIXES),
+                              .engine_prefixes = gd_cfg_list(cfg, GD_KEY_ENGINE_PREFIXES),
+                              .engine = gd_cfg_engine(cfg),
                               .clones = &clones,
                               .max_complexity = gd_cfg_count(cfg, GD_KEY_MAX_COMPLEXITY),
                               .env_allowed =

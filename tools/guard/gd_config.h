@@ -29,6 +29,11 @@ typedef enum GdKey {
     GD_KEY_GAME_NAMES,
     GD_KEY_GAME_EXEMPT,
     GD_KEY_GAME_FEATURES,
+    GD_KEY_LAYER,
+    GD_KEY_CONSOLE_NAMES,
+    GD_KEY_CONSOLE_EXEMPT,
+    GD_KEY_PORT_PREFIXES,
+    GD_KEY_ENGINE_PREFIXES,
     GD_KEY_BANNED_CALLS,
     GD_KEY_BANNED_INCLUDES,
     GD_KEY_STDIO_CALLS,
@@ -75,5 +80,8 @@ bool gd_cfg_pair(const GdConfig *cfg, GdKey key, const char *first, char *out, s
 
 /** True when the config selects the C++ profile. */
 bool gd_cfg_cpp(const GdConfig *cfg);
+
+/** True when the config holds the engine, so the rules of a port do not apply. */
+bool gd_cfg_engine(const GdConfig *cfg);
 
 #endif

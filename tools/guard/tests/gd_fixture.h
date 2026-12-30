@@ -7,10 +7,17 @@
 #include "gd_checks.h"
 #include "gd_clean.h"
 
+/* The words that the engine side of the boundary family needs. */
+#define FX_ENGINE                                                                                  \
+    "layer = engine\n"                                                                             \
+    "game_names = zqgame\n"                                                                        \
+    "console_names = zqbox\n"                                                                      \
+    "port_prefixes = zq_ zqx\n"
+
 /* Every check and every rule family of the guard. */
 #define FX_CHECKS                                                                                  \
     "checks = graph plugins c23 docblocks docs hygiene colocated timing clean safety "             \
-    "boundary\n"
+    "boundary\n" FX_ENGINE
 
 /* The limits that the clean family needs. */
 #define FX_LIMITS "max_complexity = 15\nduplicate_min_tokens = 40\n"

@@ -25,7 +25,7 @@ constexpr size_t QUAD_VERTICES = 6;
 constexpr uint32_t ALL_CHANNELS = 0xfu;
 constexpr uint32_t BLACK = 0xff000000u;
 constexpr uint32_t WHITE = 0xffffffffu;
-constexpr float PS2_ONE = 128.0f / 255.0f;
+constexpr float ONE_AT_128 = 128.0f / 255.0f;
 constexpr float QUARTER = 0.25f;
 constexpr float HALF = 0.5f;
 constexpr float THREE_QUARTERS = 0.75f;
@@ -604,7 +604,7 @@ static uint32_t function_gives(uint32_t function, float one, const float t[], co
 
 /** The four texture functions and the untextured color, with one at 1 and at 128 / 255. */
 static void check_functions(MoTechBench *b) {
-    static const float ones[] = {1.0f, PS2_ONE};
+    static const float ones[] = {1.0f, ONE_AT_128};
     static const float vertex[] = {1.2f, 0.6f, 0.4f, 0.3f};
     static const float texture[] = {0.4f, 0.2f, 0.8f, 0.2f};
     constexpr uint32_t functions = MOTECH_GPU_TEX_HIGHLIGHT2 + 1;

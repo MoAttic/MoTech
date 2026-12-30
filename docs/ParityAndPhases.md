@@ -2,7 +2,7 @@
 
 # Parity And Phases
 
-A native build refactored on MoTech MUST behave like the build it replaces. This page describes how that is proven. It applies to any original console baseline, such as N64 or PS2. The capture rules in full are in [ParityCapture](ParityCapture).
+A native build refactored on MoTech MUST behave like the build it replaces. This page describes how that is proven. It applies to the baseline of any original console. The capture rules in full are in [ParityCapture](ParityCapture).
 
 ## Deterministic seeding
 
