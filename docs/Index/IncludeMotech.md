@@ -6,6 +6,7 @@
 - [gamemode_hud](../include/motech/gamemode_hud.md): gamemode, 0 functions, 2 types
 - [gpu_draw](../include/motech/gpu_draw.md): gpu, 0 functions, 12 types
 - [oled_care](../include/motech/oled_care.md): gpu, 0 functions, 2 types
+- [pack_fault](../include/motech/pack_fault.md): pack, 0 functions, 1 types
 - [safety](../include/motech/safety.md): contracts
 - [sim](../include/motech/sim.md): sim, 4 functions, 10 types
 - [status](../include/motech/status.md): contracts, 1 functions, 1 types

@@ -1,0 +1,23 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](oled_care.md) | [Up](../../Home.md) | [Next](safety.md)
+
+# pack_fault
+
+The reason why a reader refuses a document of a pack, in words for the person who made the pack. A game puts the name of the file before it.
+
+- Module: `pack`
+- Header: `include/motech/pack_fault.h`
+
+## Types
+
+- `MoTechPackFault`: Holds what the reader found first.
+
+---
+
+## Related
+
+- Module: `pack`
+- Uses: none
+- Used By:
+  - [character_doll](../../src/pack/character_doll.md)
+  - [character_rig](../../src/pack/character_rig.md)

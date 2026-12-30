@@ -2,6 +2,8 @@
 #include "json_place.h"
 
 #include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,16 +21,40 @@ static size_t nodes_of(const char *text, size_t size) {
     return count;
 }
 
+bool motech_pack_refuse(MoTechPackFault *fault, const char *format, ...) {
+    if (fault == nullptr || fault->text[0] != 0) {
+        return false;
+    }
+    va_list values;
+    va_start(values, format);
+    const int length = vsnprintf(fault->text, sizeof fault->text, format, values);
+    va_end(values);
+    if (length < 0) {
+        fault->text[0] = 0;
+    }
+    return false;
+}
+
 /** Checks the member schema of a document. */
-static int check_schema(const MoTechJson *json, const char *schema) {
+static int check_schema(const MoTechJson *json, const char *schema, MoTechPackFault *fault) {
     char held[SCHEMA_CAP];
     if (!motech_json_text(json, motech_json_member(json, 0, "schema"), held, sizeof held)) {
         return MOTECH_ERR_FORMAT;
     }
-    return strcmp(held, schema) == 0 ? MOTECH_OK : MOTECH_ERR_VERSION;
+    if (strcmp(held, schema) == 0) {
+        return MOTECH_OK;
+    }
+    (void)motech_pack_refuse(fault, "is %s and the game reads %s, install the pack again", held,
+                             schema);
+    return MOTECH_ERR_VERSION;
 }
 
 int motech_json_open(const void *bytes, size_t size, const char *schema, MoTechJsonFile *out) {
+    return motech_json_open_told(bytes, size, schema, nullptr, out);
+}
+
+int motech_json_open_told(const void *bytes, size_t size, const char *schema,
+                          MoTechPackFault *fault, MoTechJsonFile *out) {
     const size_t room = nodes_of(bytes, size);
     MoTechJsonNode *nodes = calloc(room, sizeof *nodes);
     if (nodes == nullptr) {
@@ -37,10 +63,14 @@ int motech_json_open(const void *bytes, size_t size, const char *schema, MoTechJ
     MoTechJson json = {0};
     int status = motech_json_read(bytes, size, (MoTechJsonRoom){nodes, room}, &json);
     if (status == MOTECH_OK && schema != nullptr) {
-        status = check_schema(&json, schema);
+        status = check_schema(&json, schema, fault);
     }
     if (status != MOTECH_OK) {
         free(nodes);
+        if (schema != nullptr) {
+            (void)motech_pack_refuse(fault, "not a %s document with its members and no other",
+                                     schema);
+        }
         return status;
     }
     *out = (MoTechJsonFile){.json = json, .nodes = nodes};

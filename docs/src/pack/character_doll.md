@@ -24,7 +24,9 @@ The bones that fall of a pack character, read from motech.ragdoll/1. The file sa
 
 - Module: `pack`
 - Uses:
+  - [pack_fault](../../include/motech/pack_fault.md)
   - [status](../../include/motech/status.md)
   - [character_rig](character_rig.md)
+  - [physics](../physics/physics.md)
   - [ragdoll_anatomy](../physics/ragdoll_anatomy.md)
 - Used By: none

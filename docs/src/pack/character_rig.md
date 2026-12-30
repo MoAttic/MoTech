@@ -35,6 +35,7 @@ The bones and the moves of a pack character, read from motech.rig/1 and motech.c
 
 - Module: `pack`
 - Uses:
+  - [pack_fault](../../include/motech/pack_fault.md)
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)

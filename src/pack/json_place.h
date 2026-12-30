@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 #include "motech/json.h"
+#include "motech/pack_fault.h"
+#include "motech/safety.h"
 #include "motech/vec3.h"
 
 /* What the readers of the pack documents share: a document with its nodes, and numbers, places and
@@ -21,6 +23,13 @@ typedef struct MoTechJsonFile {
     MoTechJsonNode *nodes;
 } MoTechJsonFile;
 
+/** Writes a reason unless there is one already or nobody asks. Answers false, so that a check can
+ * return it. */
+[[gnu::format(MOTECH_PRINTF_RULES, 2, 3)]] bool motech_pack_refuse(MoTechPackFault *fault,
+                                                                   const char *format, ...);
+/** Opens a document as motech_json_open does and tells why it cannot be read. */
+[[nodiscard]] int motech_json_open_told(const void *bytes, size_t size, const char *schema,
+                                        MoTechPackFault *fault, MoTechJsonFile *out);
 /** Reads a document and checks the text of its member schema, which nullptr leaves out. A refusal
  * leaves nothing to close. */
 [[nodiscard]] int motech_json_open(const void *bytes, size_t size, const char *schema,

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](oled_care.md) | [Up](../../Home.md) | [Next](sim.md)
+[Prev](pack_fault.md) | [Up](../../Home.md) | [Next](sim.md)
 
 # safety
 

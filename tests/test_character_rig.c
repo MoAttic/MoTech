@@ -40,14 +40,19 @@ static Tracks made_tracks(void) {
     return tracks;
 }
 
+/* What the last read said, emptied before each one. */
+static MoTechPackFault told;
+
 static int read_rig(const char *text, MoTechRig *out) {
-    return motech_rig_read(text, strlen(text), out);
+    told = (MoTechPackFault){0};
+    return motech_rig_read(text, strlen(text), out, &told);
 }
 
 static int read_clips(const char *text, const Tracks *tracks, size_t size, const MoTechRig *rig,
                       MoTechClips *out) {
     const MoTechClipFiles files = {text, strlen(text), tracks, size};
-    return motech_clips_read(&files, rig, out);
+    told = (MoTechPackFault){0};
+    return motech_clips_read(&files, rig, out, &told);
 }
 
 static void test_rig(void) {
@@ -85,14 +90,32 @@ static void test_rig_refusals(void) {
             TAGS, "\"upper\":[],\"lower\":[]"),
         "{\"schema\":\"motech.rig/1\"}",
     };
+    static const char *const why[] = {
+        "needs 1 to 256 joints",
+        "joint top comes before its parent",
+        "top stands twice",
+        "tag_weapon is missing",
+        "tag_head stands twice",
+        "a tag is malformed or none of the five",
+        "upper names no joint at 0",
+        "not a motech.rig/1 document with its members and no other",
+        "joint top has no place or no turn of unit length",
+        "not a motech.rig/1 document with its members and no other",
+    };
+    static_assert(sizeof why == sizeof bad);
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         MoTechRig rig = {.joint_count = 0};
         CHECK_EQ(read_rig(bad[i], &rig), MOTECH_ERR_FORMAT);
+        CHECK_STR(told.text, why[i]);
         CHECK(rig.joints == nullptr);
     }
     MoTechRig rig = {0};
     CHECK_EQ(read_rig("{\"schema\":\"motech.rig/2\"}", &rig), MOTECH_ERR_VERSION);
-    CHECK_EQ(motech_rig_read(nullptr, 0, &rig), MOTECH_ERR_INVALID);
+    CHECK_STR(told.text, "is motech.rig/2 and the game reads motech.rig/1, install the pack again");
+    CHECK_EQ(read_rig("{", &rig), MOTECH_ERR_FORMAT);
+    CHECK_STR(told.text, why[7]);
+    CHECK_EQ(motech_rig_read(bad[1], strlen(bad[1]), &rig, nullptr), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_rig_read(nullptr, 0, &rig, nullptr), MOTECH_ERR_INVALID);
 }
 
 static void test_clips(void) {
@@ -132,24 +155,37 @@ static void test_clip_refusals(void) {
         CLIPS_OF("2", ROW("run", "1", "16") "," ROW("walk", "1.5", "16")),
         CLIPS_OF("2", ROW("run", "1", "16") "," ROW("walk", "1", "99999")),
     };
+    static const char *const why[] = {
+        "3 joints where the rig has 2",
+        "its track file is no MTCL version 1 file of these joints and clips",
+        "clip run stands twice",
+        "clip walk has keys past the file",
+        "clip walk starts outside the file",
+        "clip walk is malformed",
+        "clip walk is malformed",
+        "clip walk starts outside the file",
+    };
+    static_assert(sizeof why == sizeof bad);
     MoTechRig rig = {0};
     MoTechClips clips = {0};
     Tracks tracks = made_tracks();
     CHECK_EQ(read_rig(RIG, &rig), MOTECH_OK);
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         CHECK_EQ(read_clips(bad[i], &tracks, sizeof tracks, &rig, &clips), MOTECH_ERR_FORMAT);
+        CHECK_STR(told.text, why[i]);
         CHECK(clips.clips == nullptr);
     }
     CHECK_EQ(read_clips(CLIPS, &tracks, 8, &rig, &clips), MOTECH_ERR_FORMAT);
     tracks.keys[6] = 0.5f;
     CHECK_EQ(read_clips(CLIPS, &tracks, sizeof tracks, &rig, &clips), MOTECH_ERR_FORMAT);
+    CHECK_STR(told.text, "a key of run has a turn off unit length");
     tracks = made_tracks();
     tracks.keys[0] = NAN;
     CHECK_EQ(read_clips(CLIPS, &tracks, sizeof tracks, &rig, &clips), MOTECH_ERR_FORMAT);
     tracks = made_tracks();
     tracks.head[1] = 2;
     CHECK_EQ(read_clips(CLIPS, &tracks, sizeof tracks, &rig, &clips), MOTECH_ERR_FORMAT);
-    CHECK_EQ(motech_clips_read(nullptr, &rig, &clips), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_clips_read(nullptr, &rig, &clips, nullptr), MOTECH_ERR_INVALID);
     motech_rig_free(&rig);
 }
 

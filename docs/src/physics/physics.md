@@ -59,6 +59,7 @@ The Physics plugin contract: worlds of rigid bodies, level meshes, raycasts, dri
   - [conformance](../core/conformance.md)
   - [conformance_proof](../core/conformance_proof.md)
   - [decal](../decal/decal.md)
+  - [character_doll](../pack/character_doll.md)
   - [debris](debris.md)
   - [physics_state](physics_state.md)
   - [ragdoll_anatomy](ragdoll_anatomy.md)

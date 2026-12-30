@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/pack_fault.h"
 #include "motech/safety.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
@@ -80,7 +81,8 @@ typedef struct MoTechRig {
  * MOTECH_ERR_VERSION for one of another schema, MOTECH_ERR_NOMEM without memory and
  * MOTECH_ERR_INVALID for a null argument. A refused call leaves the rig as it was.
  */
-[[nodiscard]] int motech_rig_read(const void *bytes, size_t size, MoTechRig *out);
+[[nodiscard]] int motech_rig_read(const void *bytes, size_t size, MoTechRig *out,
+                                  MoTechPackFault *fault);
 
 /**
  * Releases a rig.
@@ -150,7 +152,7 @@ typedef struct MoTechClipFiles {
  * joints than the rig has. A refused call leaves the clips as they were.
  */
 [[nodiscard]] int motech_clips_read(const MoTechClipFiles *files, const MoTechRig *rig,
-                                    MoTechClips *out);
+                                    MoTechClips *out, MoTechPackFault *fault);
 
 /**
  * Releases the moves.

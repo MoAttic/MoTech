@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/character_rig.h"
+#include "motech/pack_fault.h"
 #include "motech/ragdoll_anatomy.h"
 #include "motech/status.h"
 
@@ -46,6 +47,6 @@ typedef struct MoTechDoll {
  * and MOTECH_ERR_INVALID for a null argument. A refused call leaves the doll as it was.
  */
 [[nodiscard]] int motech_doll_read(const void *bytes, size_t size, const MoTechRig *rig,
-                                   MoTechDoll *out);
+                                   MoTechDoll *out, MoTechPackFault *fault);
 
 #endif
