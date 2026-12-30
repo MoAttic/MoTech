@@ -3,4 +3,4 @@
 
 # src/touch
 
-- [touch](../src/touch/touch.md): touch, 3 functions, 7 types
+- [touch](../src/touch/touch.md): touch, 3 functions, 8 types

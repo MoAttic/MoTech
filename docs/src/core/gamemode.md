@@ -12,7 +12,7 @@ The game modes of a title: a registry of mode tables, the record of one match an
 ## Types
 
 - `MoTechGameTraits`: Each bit states one property that a title may read without a callback.
-- `MoTechGameMarkers`: Each bit names one group of markers. A mode fits an arena that has all of its groups.
+- `MoTechGameMarkers`: Each bit names one group of markers. A mode fits a level that has all of its groups.
 - `MoTechGameRuleKind`: Names the unit of a rule. A mode has at most one rule of each kind. 0 is no kind.
 - `MoTechGameRule`: Gives a menu its label and range, and the match its value.
 - `MoTechGameSeatFlags`: The title reads the bits each tick instead of asking which mode runs.
