@@ -9,7 +9,15 @@
 
 static constexpr int CLICKS = 400;
 static constexpr int FLOOD = 20000;
+static constexpr uint32_t YIELDS = 64;
 static constexpr MoTechTickRate RATE = {30, MOTECH_NS_PER_SECOND};
+
+/** The calls that one thread has left for the other to wake up on. */
+typedef struct Bell {
+    pthread_mutex_t lock;
+    pthread_cond_t rung;
+    int calls;
+} Bell;
 
 typedef struct Shared {
     MoTechTickAccumulator *acc;
@@ -17,13 +25,44 @@ typedef struct Shared {
     int flood;  /* the clicks that follow without waiting */
     _Atomic int seen;
     _Atomic bool done;
+    Bell recorded;  /* rung by the poll thread once the simulation has something to take */
+    Bell committed; /* rung by the simulation once it took something */
 } Shared;
+
+/** Wakes the thread that waits for the bell, or lets its next wait pass. */
+static void ring(Bell *bell) {
+    CHECK_EQ(pthread_mutex_lock(&bell->lock), 0);
+    bell->calls++;
+    CHECK_EQ(pthread_cond_signal(&bell->rung), 0);
+    CHECK_EQ(pthread_mutex_unlock(&bell->lock), 0);
+}
+
+/**
+ * Lets the other thread run, and blocks until its bell in a long wait. A busy wait would spend the
+ * CPU budget of the test while the system holds the other thread back. The first tries take no
+ * lock, which would put the threads in an order and hide from the sanitizer that the handoff lacks
+ * one.
+ */
+static void stand_by(Bell *bell, uint32_t *waits) {
+    if ((*waits)++ < YIELDS) {
+        sched_yield();
+        return;
+    }
+    CHECK_EQ(pthread_mutex_lock(&bell->lock), 0);
+    while (bell->calls == 0) {
+        CHECK_EQ(pthread_cond_wait(&bell->rung, &bell->lock), 0);
+    }
+    bell->calls = 0;
+    CHECK_EQ(pthread_mutex_unlock(&bell->lock), 0);
+}
 
 /** Records a level, again while the ring is full. */
 static void record(Shared *shared, uint32_t button, bool down) {
+    uint32_t waits = 0;
     int status = motech_tick_input_record(shared->acc, button, down);
     while (status == MOTECH_ERR_FULL) {
-        sched_yield();
+        ring(&shared->recorded);
+        stand_by(&shared->committed, &waits);
         status = motech_tick_input_record(shared->acc, button, down);
     }
     CHECK_EQ(status, MOTECH_OK);
@@ -35,8 +74,10 @@ static void *poll_thread(void *arg) {
     for (int i = 0; i < shared->clicks; i++) {
         record(shared, 0, true);
         record(shared, 0, false);
+        ring(&shared->recorded);
+        uint32_t waits = 0;
         while (atomic_load(&shared->seen) <= i) {
-            sched_yield();
+            stand_by(&shared->committed, &waits);
         }
     }
     for (int i = 0; i < shared->flood; i++) {
@@ -45,6 +86,7 @@ static void *poll_thread(void *arg) {
         record(shared, button, false);
     }
     atomic_store(&shared->done, true);
+    ring(&shared->recorded);
     return nullptr;
 }
 
@@ -57,7 +99,11 @@ static bool follows(uint64_t held, const MoTechTickInput *input) {
 
 /** Runs the poll thread against ticks and checks that every tick follows from the one before. */
 static void hand_off(int waited, int flood) {
-    Shared shared = {.acc = motech_tick_input_create(), .clicks = waited, .flood = flood};
+    Shared shared = {.acc = motech_tick_input_create(),
+                     .clicks = waited,
+                     .flood = flood,
+                     .recorded = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0},
+                     .committed = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0}};
     CHECK(shared.acc != nullptr);
     pthread_t poll;
     CHECK_EQ(pthread_create(&poll, nullptr, poll_thread, &shared), 0);
@@ -65,6 +111,7 @@ static void hand_off(int waited, int flood) {
     uint64_t tick = 0;
     int clicks = 0;
     int broken = 0;
+    uint32_t waits = 0;
     bool last = false;
     while (!last) {
         /* read before the commit, so the last commit drains what the poll thread left */
@@ -76,7 +123,13 @@ static void hand_off(int waited, int flood) {
         if ((input.pressed_in_window & 1U) != 0) {
             atomic_store(&shared.seen, ++clicks);
         }
-        sched_yield();
+        if ((input.pressed_in_window | input.released_in_window) != 0) {
+            ring(&shared.committed);
+            waits = 0;
+        }
+        if (!last) {
+            stand_by(&shared.recorded, &waits);
+        }
     }
     CHECK_EQ(pthread_join(poll, nullptr), 0);
     CHECK_EQ(clicks, waited);
