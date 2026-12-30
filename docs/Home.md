@@ -1,4 +1,7 @@
 # MoTech Specs
+
+- [AuthenticityTaxonomy](AuthenticityTaxonomy.md): the four classes of bugs and quirks, their default states, toggles and Reset to Platform Experience.
+
 <!-- motech:modules:begin -->
 ## Source Modules
 
