@@ -128,6 +128,7 @@ endif()
 
 if(TARGET motech_pack)
   set(MOTECH_TEST_LIBS motech_pack)
+  motech_test(test_achievement)
   motech_test(test_pack)
   motech_test(test_catalog)
   motech_test(test_json)

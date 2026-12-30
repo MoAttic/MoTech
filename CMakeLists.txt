@@ -125,7 +125,8 @@ target_link_libraries(motech_participant PUBLIC motech_contracts)
 list(APPEND MOTECH_MODULES motech_participant)
 
 if(MOTECH_BUILD_PACK)
-  motech_library(motech_pack src/pack/validate.c src/pack/vfs.c src/pack/manifest.c
+  motech_library(motech_pack src/pack/achievement.c src/pack/achievement_profile.c
+                 src/pack/validate.c src/pack/vfs.c src/pack/manifest.c
                  src/pack/catalog.c src/pack/catalog_boot.c src/pack/json.c
                  src/pack/select_exit.c src/pack/json_place.c src/pack/character_rig.c
                  src/pack/pack_archive.c src/pack/character_pack.c src/pack/pack_cues.c

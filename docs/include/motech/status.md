@@ -59,6 +59,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [mouse_to_stick](../../src/mouse_to_stick/mouse_to_stick.md)
   - [nav](../../src/nav/nav.md)
   - [net](../../src/net/net.md)
+  - [achievement](../../src/pack/achievement.md)
   - [catalog](../../src/pack/catalog.md)
   - [character_doll](../../src/pack/character_doll.md)
   - [character_model](../../src/pack/character_model.md)

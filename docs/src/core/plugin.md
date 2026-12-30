@@ -58,6 +58,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
   - [tick_input](../input/tick_input.md)
   - [mouse_to_stick](../mouse_to_stick/mouse_to_stick.md)
   - [net](../net/net.md)
+  - [achievement](../pack/achievement.md)
   - [participant](../participant/participant.md)
   - [physics](../physics/physics.md)
   - [controller_types](../prompt/controller_types.md)

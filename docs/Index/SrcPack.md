@@ -3,6 +3,8 @@
 
 # src/pack
 
+- [achievement](../src/pack/achievement.md): pack, 13 functions, 4 types
+- [achievement_profile](../src/pack/achievement_profile.md): pack
 - [catalog](../src/pack/catalog.md): pack, 16 functions, 18 types
 - [catalog_boot](../src/pack/catalog_boot.md): pack
 - [character_doll](../src/pack/character_doll.md): pack, 1 functions, 2 types

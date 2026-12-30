@@ -36,5 +36,6 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
   - [tick](tick.md)
   - [frame_limit](../frame_limit/frame_limit.md)
   - [codec](../light_scene/codec.md)
+  - [achievement_profile](../pack/achievement_profile.md)
   - [catalog_boot](../pack/catalog_boot.md)
   - [extract_screen](../ui/extract_screen.md)

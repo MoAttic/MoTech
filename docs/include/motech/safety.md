@@ -43,6 +43,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [mailbox](../../src/mailbox/mailbox.md)
   - [nav](../../src/nav/nav.md)
   - [net](../../src/net/net.md)
+  - [achievement](../../src/pack/achievement.md)
   - [catalog](../../src/pack/catalog.md)
   - [character_model](../../src/pack/character_model.md)
   - [character_pack](../../src/pack/character_pack.md)
