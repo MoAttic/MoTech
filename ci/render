@@ -199,7 +199,7 @@ function carrier(tool) {
   if (tool == "clang-tidy" || tool == "clang-format") return tool "-@"
   if (tool == "ld.lld") return "lld-@"
   if (tool == "llvm-ar" || tool == "llvm-ranlib" || tool == "llvm-strip") return "llvm-@"
-  if (tool == "llvm-cov" || tool == "llvm-profdata" || tool == "llvm-symbolizer") return "llvm-@"
+  if (tool == "llvm-cov" || tool == "llvm-profdata" || tool == "llvm-symbolizer" || tool == "llvm-xray") return "llvm-@"
   if (tool == "libclang-rt") return "libclang-rt-@-dev"
   return ""
 }

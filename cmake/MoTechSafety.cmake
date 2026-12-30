@@ -150,12 +150,13 @@ endfunction()
 
 # The proof catches the signal of a trap, and a trap is no signal on Android or WebAssembly. A
 # sanitizer build reports the index of a plain array instead of trapping, so there the containers
-# alone are proven.
+# alone are proven. ThreadSanitizer cannot follow the jump out of the signal, and the proof has one
+# thread, so its build has no proof.
 function(motech_lint_trap_proof target)
   if(NOT TARGET ${target})
     message(FATAL_ERROR "motech_lint_trap_proof: ${target} is no target")
   endif()
-  if(NOT UNIX OR ANDROID OR EMSCRIPTEN)
+  if(NOT UNIX OR ANDROID OR EMSCRIPTEN OR MOTECH_SANITIZE_FLAGS MATCHES "thread")
     return()
   endif()
   set(kinds std_array vector)

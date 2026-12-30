@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@ab61daf79132  assembly ci/Assembly@10bf3be1d8b0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@3772875b2fca Guardrails@05a4530905b7 ClangSanitize@829c2d2156bc ClangRelease@0db5c57ca746 ClangTidy@e6faead0fd9e GccBuild@6c2f3df30930 GccX86@cacf8c7c1c16 GccArm64@b02966644d42 WindowsBuild@d18c10635bc1 Wasm@73f29a2d66c2 Plugins@66d8165b10c2 ClangFormat@8bfde84ea6f5
-# ci-blocks: body sha256 8d5e9b8839e6  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@e81460b386ce  assembly ci/Assembly@10bf3be1d8b0
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@3772875b2fca Guardrails@05a4530905b7 ClangSanitize@829c2d2156bc ClangRelease@6ca05cb6d384 ClangTidy@e6faead0fd9e GccBuild@6c2f3df30930 GccX86@cacf8c7c1c16 GccArm64@b02966644d42 WindowsBuild@d18c10635bc1 Wasm@73f29a2d66c2 Plugins@66d8165b10c2 ClangFormat@8bfde84ea6f5
+# ci-blocks: body sha256 c2ad04346a80  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -114,7 +114,7 @@ jobs:
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 g++
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 libclang-rt-23-dev llvm-23 g++
       - name: Configure ISO C23 as a player build
         env:
           CC: clang-23

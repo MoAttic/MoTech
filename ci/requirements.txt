@@ -23,11 +23,13 @@ clang-sanitize apt g++
 clang-sanitize llvm clang
 clang-sanitize llvm libclang-rt
 
-# Every test in a player build of Clang, with the bounds traps on.
+# Every test in a player build of Clang, with the bounds traps on. The profiler plugin times with XRay.
 clang-release apt cmake
 clang-release apt ninja-build
 clang-release apt g++
 clang-release llvm clang
+clang-release llvm libclang-rt
+clang-release llvm llvm-xray
 
 # clang-tidy over the compile database of a Clang configure.
 clang-tidy apt cmake
