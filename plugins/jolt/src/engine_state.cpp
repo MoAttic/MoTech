@@ -38,10 +38,11 @@ constexpr size_t SLEEP_SPHERES = 3;
 constexpr size_t PAIR_FLOATS = 2 * VECTOR_FLOATS;     /* the way from one body to the other */
 constexpr size_t MANIFOLD_FLOATS = VECTOR_FLOATS + 3; /* the normal and the friction impulses */
 constexpr size_t POINT_FLOATS = 2 * VECTOR_FLOATS + 1;
-constexpr size_t HINGE_IMPULSES = 7;
+constexpr size_t HINGE_IMPULSES = 7; /* a slider has as many */
 constexpr size_t HINGE_TARGETS = 2;
 constexpr size_t BALL_IMPULSES = 9;
 constexpr size_t BALL_MOTORS = 2;
+constexpr size_t WELD_IMPULSES = 6;
 
 /** The names of a contact between two parts of two bodies, in the order the engine sorts them. */
 using ContactKey = std::array<uint32_t, 4>;
@@ -227,27 +228,32 @@ void check_contacts(Cursor &c, const MoTechPhysicsWorld &world,
     c.require(sum.manifolds <= contact_room && sum.bytes <= store);
 }
 
-void check_motor_state(Cursor &c) {
+void check_motor_state(Cursor &c, bool speeds) {
     const uint32_t state = c.take<uint32_t>();
     c.require(state == static_cast<uint32_t>(JPH::EMotorState::Off) ||
-              state == static_cast<uint32_t>(JPH::EMotorState::Position));
+              state == static_cast<uint32_t>(JPH::EMotorState::Position) ||
+              (speeds && state == static_cast<uint32_t>(JPH::EMotorState::Velocity)));
 }
 
 /** The joints of the state, in the order of the solver. */
-void check_joints(Cursor &c, const std::vector<uint32_t> &kinds) {
+void check_joints(Cursor &c, const std::vector<EngineJoint> &kinds) {
     c.require(c.take<uint32_t>() == kinds.size());
     for (size_t i = 0; c.ok() && i < kinds.size(); i++) {
         c.require(c.take<uint32_t>() == i);
         c.require(c.flag()); /* every joint holds */
-        if (kinds[i] == MOTECH_JOINT_HINGE) {
+        if (kinds[i] == EngineJoint::Welded) {
+            c.numbers(WELD_IMPULSES);
+            continue;
+        }
+        if (kinds[i] != EngineJoint::Ball) {
             c.numbers(HINGE_IMPULSES);
-            check_motor_state(c);
+            check_motor_state(c, kinds[i] == EngineJoint::Driven);
             c.numbers(HINGE_TARGETS);
             continue;
         }
         c.numbers(BALL_IMPULSES);
         for (size_t motor = 0; motor < BALL_MOTORS; motor++) {
-            check_motor_state(c);
+            check_motor_state(c, false);
         }
         c.numbers(VECTOR_FLOATS);
         c.rotation();

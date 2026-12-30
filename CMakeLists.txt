@@ -193,8 +193,8 @@ if(MOTECH_BUILD_INPUT)
   list(APPEND MOTECH_MODULES motech_input)
 endif()
 if(MOTECH_BUILD_PHYSICS)
-  motech_library(motech_physics src/physics/physics.c src/physics/physics_state.c
-                 src/physics/debris.c src/physics/ragdoll_profile.c
+  motech_library(motech_physics src/physics/physics.c src/physics/physics_parts.c
+                 src/physics/physics_state.c src/physics/debris.c src/physics/ragdoll_profile.c
                  src/physics/ragdoll_anatomy.c)
   target_link_libraries(motech_physics PUBLIC motech_core)
   target_compile_options(motech_physics PRIVATE ${MOTECH_EXACT_FLOATS})
@@ -277,7 +277,8 @@ if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET mo
    AND TARGET motech_animation AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio
    AND TARGET motech_gpu)
   motech_library(motech_conformance src/core/conformance.c src/core/conformance_net.c
-                 src/core/conformance_physics.c src/core/conformance_animation.c
+                 src/core/conformance_physics.c src/core/conformance_bodies.c
+                 src/core/conformance_animation.c
                  src/core/conformance_timing.c src/core/conformance_rng.c
                  src/core/conformance_toy.c src/core/conformance_tick_rate.c
                  src/core/conformance_participant.c src/core/conformance_sim.c

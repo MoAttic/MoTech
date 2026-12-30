@@ -706,6 +706,7 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     if ((api->capabilities & MOTECH_PHYSICS_CAP_OWN_CONTACTS) != 0) {
         in_world(&b, 0.0f, check_own_contacts);
     }
+    motech_conformance_bodies(r, api);
     if ((api->capabilities & MOTECH_PHYSICS_CAP_SAVE_STATE) != 0) {
         uint8_t *states = malloc(2 * STATE_BYTES);
         EXPECT_PHYSICS(r, states != nullptr);

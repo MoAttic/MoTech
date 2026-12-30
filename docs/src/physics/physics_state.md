@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](physics.md) | [Up](../../Home.md) | [Next](ragdoll_anatomy.md)
+[Prev](physics_parts.md) | [Up](../../Home.md) | [Next](ragdoll_anatomy.md)
 
 # physics_state
 

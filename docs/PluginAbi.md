@@ -6,10 +6,18 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 11.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 11.1.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
+
+## From 11.0 to 11.1
+
+Physics gained three capabilities. A plugin and a game of 11.0 run unchanged.
+
+- `BODY_JOINTS` ties two bodies with a weld, a hinge or a slider. `CONTACTS` lists who touched in a step. `COMPOUND` makes one body of boxes and hulls.
+- `MoTechPhysicsConfig` gained `max_contacts`. 0 lists none and costs nothing.
+- The types are in `motech/physics_parts.h`, which `motech/physics.h` includes.
 
 ## From 10.0 to 11.0
 
@@ -21,7 +29,7 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## From 9.1 to 10.0
 
-The music transport plays a song that is rendered live, fades to any level, can fade the old song out before the new one and gives released sources back to another thread.
+The music transport plays a song that is rendered live and fades to any level.
 
 - `MoTechMusicTrack` gained `source`, a `MoTechMusicSource` with the prefix. `MoTechMusicDeck` and `MoTechMusic` grew. A host holds them by value, so this is no minor change.
 - The new calls are in [music](src/audio/music.md). No older call changed.
@@ -36,11 +44,8 @@ A ragdoll joint names the joint of the body it stands for, so no knee or elbow b
 
 - `MoTechRagdollJoint` gained `anatomy`, `bend`, `bend_min`, `bend_max`, `side_min`, `side_max` and `twist`. It lost `swing`, `twist_min` and `twist_max`.
 - The limits count from the straight limb, never from the pose at creation. The zero of a hinge is a straight limb.
-- `motech_joint_stance`, `motech_joint_bind` and `motech_joint_settle` of `motech/ragdoll_anatomy.h` write a joint. Call them in this order.
-- `motech_ragdoll_validate` refuses a hinge that goes past straight, a reversed axis, an elbow off a shoulder, a knee off a hip and a limit past `motech_joint_range`.
-- A saved physics state of 8.1 and a plugin or a table built for it return `MOTECH_ERR_VERSION`.
-
-A game moves its engine pin, gives each bone its anatomy and builds the engine, the game and every plugin together.
+- `motech_joint_stance`, `motech_joint_bind` and `motech_joint_settle` of `motech/ragdoll_anatomy.h` write a joint, in this order.
+- A saved physics state, a plugin and a table of 8.1 return `MOTECH_ERR_VERSION`.
 
 ## Table prefix
 

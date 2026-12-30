@@ -4,6 +4,8 @@
 #include <Jolt/Core/Memory.h>
 #include <Jolt/RegisterTypes.h>
 
+#include <algorithm>
+#include <cstring>
 #include <new>
 
 /** The plugin: its table. */
@@ -65,6 +67,14 @@ bool limits_fit(const MoTechPhysicsConfig &config) {
            config.max_kick <= LIMIT_MOST;
 }
 
+/** Copies a checked config. One of an older minor version ends early, and the rest of it is 0. */
+MoTechPhysicsConfig read_config(const MoTechPhysicsConfig &config) {
+    MoTechPhysicsConfig out = {};
+    std::memcpy(&out, &config,
+                std::min(static_cast<size_t>(config.table.struct_size), sizeof(out)));
+    return out;
+}
+
 int world_create(void *, const MoTechPhysicsConfig *config, MoTechPhysicsWorld **out) {
     int rc = motech_physics_config_check(config);
     if (rc != MOTECH_OK || out == nullptr || !gravity_fits(config->gravity) ||
@@ -74,7 +84,7 @@ int world_create(void *, const MoTechPhysicsConfig *config, MoTechPhysicsWorld *
     if (config->state_bytes == 0) {
         return MOTECH_ERR_INVALID; /* the plugin saves states, so the limit is mandatory */
     }
-    auto *world = new (std::nothrow) MoTechPhysicsWorld(*config);
+    auto *world = new (std::nothrow) MoTechPhysicsWorld(read_config(*config));
     if (world == nullptr) {
         return MOTECH_ERR_NOMEM;
     }
@@ -85,6 +95,11 @@ int world_create(void *, const MoTechPhysicsConfig *config, MoTechPhysicsWorld *
 void world_destroy(MoTechPhysicsWorld *world) {
     if (world == nullptr) {
         return;
+    }
+    for (uint32_t i = 0; i < world->ties.size(); i++) {
+        if (world->ties[i].used) {
+            drop_tie(*world, i);
+        }
     }
     for (uint32_t i = 0; i < world->ragdolls.size(); i++) {
         if (world->ragdolls[i].used) {
@@ -122,15 +137,35 @@ void keep_moving_awake(MoTechPhysicsWorld &world) {
     }
 }
 
+/** Runs the collision steps of a tick one by one, since the engine forgets the push of each at the
+ * next. */
+JPH::EPhysicsUpdateError update_listing(MoTechPhysicsWorld &world, JPH::JobSystem *jobs) {
+    const float dt = world.dt / static_cast<float>(world.config.collision_steps);
+    JPH::EPhysicsUpdateError error = JPH::EPhysicsUpdateError::None;
+    world.contacts.clear();
+    for (uint32_t i = 0; i < world.config.collision_steps; i++) {
+        error |= world.system.Update(dt, 1, &world.scratch, jobs);
+        world.log.end_collision_step();
+    }
+    if (!world.log.end_step()) {
+        error |= JPH::EPhysicsUpdateError::ContactConstraintsFull;
+    }
+    return error;
+}
+
 int step(MoTechPhysicsWorld *world) {
     if (world == nullptr) {
         return MOTECH_ERR_INVALID;
     }
     slacken_torn(*world);
+    slacken_torn_ties(*world);
     const bool few = world->system.GetNumActiveBodies(JPH::EBodyType::RigidBody) < SHARED_LEAST;
     JPH::JobSystem *jobs = few ? &world->alone : world->jobs.get();
-    JPH::EPhysicsUpdateError error = world->system.Update(
-        world->dt, static_cast<int>(world->config.collision_steps), &world->scratch, jobs);
+    const JPH::EPhysicsUpdateError error =
+        world->config.max_contacts > 0
+            ? update_listing(*world, jobs)
+            : world->system.Update(world->dt, static_cast<int>(world->config.collision_steps),
+                                   &world->scratch, jobs);
     hold_joints(*world, *jobs);
     keep_moving_awake(*world);
     /* a moved body stands still again until the next body_move */
@@ -159,6 +194,9 @@ MoTechPhysicsWorld::MoTechPhysicsWorld(const MoTechPhysicsConfig &settings)
     physics.mTimeBeforeSleep = settings.rest_seconds;
     physics.mPenetrationSlop = PENETRATION_SLOP;
     system.SetPhysicsSettings(physics);
+    if (settings.max_contacts > 0) {
+        system.SetContactListener(&log);
+    }
 }
 
 int motech_jolt_create(MoTechJolt **out) {
@@ -175,11 +213,15 @@ int motech_jolt_create(MoTechJolt **out) {
     api.self = plugin;
     api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
                        MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH |
-                       MOTECH_PHYSICS_CAP_OWN_CONTACTS;
+                       MOTECH_PHYSICS_CAP_OWN_CONTACTS | MOTECH_PHYSICS_CAP_BODY_JOINTS |
+                       MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_COMPOUND;
     api.world_create = world_create;
     api.world_destroy = world_destroy;
     api.step = step;
     fill_body_calls(api);
+    fill_mesh_calls(api);
+    fill_tie_calls(api);
+    fill_contact_calls(api);
     fill_ragdoll_calls(api);
     fill_query_calls(api);
     fill_state_calls(api);

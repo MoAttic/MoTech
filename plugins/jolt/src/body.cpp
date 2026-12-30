@@ -2,7 +2,6 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
-#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
 #include <algorithm>
@@ -17,8 +16,6 @@ constexpr float BOX_EDGE_SHARE = 0.25f; /* and its largest share of the thinnest
 
 constexpr float MASS_LEAST = 1.0e-6f;
 constexpr float MASS_MOST = 1.0e12f;
-constexpr float EXTENT_LEAST = 1.0e-4f;
-constexpr float EXTENT_MOST = 1.0e6f;
 /** Far past any real surface, and the product of two stays finite. */
 constexpr float FRICTION_MOST = 1.0e6f;
 /** A power of two, so it scales without rounding and no finite vector squares past the range. */
@@ -38,10 +35,6 @@ bool finite3(MoTechVec3 v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-bool extent_fits(float v) {
-    return v >= EXTENT_LEAST && v <= EXTENT_MOST;
-}
-
 JPH::EMotionType motion_of(const MoTechBodyDesc &desc) {
     switch (desc.motion) {
     case MOTECH_MOTION_FREE:
@@ -55,7 +48,7 @@ JPH::EMotionType motion_of(const MoTechBodyDesc &desc) {
 
 /** The use count of the mesh of a body goes up and down with the body. */
 void count_mesh(MoTechPhysicsWorld &world, const MoTechBodyDesc &desc, bool added) {
-    if (MeshSlot *mesh = find_mesh(world, desc.mesh)) {
+    if (MeshSlot *mesh = mesh_of(world, desc)) {
         mesh->users = added ? mesh->users + 1 : mesh->users - 1;
     }
 }
@@ -65,7 +58,7 @@ int body_create(MoTechPhysicsWorld *world, const MoTechBodyDesc *desc, MoTechBod
     if (world == nullptr || rc != MOTECH_OK || out == nullptr || !engine_can_hold(*desc)) {
         return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
     }
-    if (desc->mesh != 0 && find_mesh(*world, desc->mesh) == nullptr) {
+    if (desc->mesh != 0 && mesh_of(*world, *desc) == nullptr) {
         return MOTECH_ERR_NOT_FOUND;
     }
     uint32_t index = free_body_index(*world);
@@ -93,6 +86,7 @@ int body_destroy(MoTechPhysicsWorld *world, MoTechBodyId id) {
     if (slot->ragdoll != 0) {
         return MOTECH_ERR_READONLY; /* a bone leaves with its ragdoll */
     }
+    untie_body(*world, id);
     drop_body(*world, index_of(id));
     free_slot(*slot);
     return MOTECH_OK;
@@ -191,7 +185,8 @@ int body_set_matter(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBody
     next.bounce = matter->bounce;
     next.damping = matter->damping;
     next.spin_damping = matter->spin_damping;
-    if (motech_body_validate(&next) != MOTECH_OK || !engine_can_hold(next)) {
+    if (motech_body_validate(&next) != MOTECH_OK || !engine_can_hold(next) ||
+        !tied_body_holds(*world, id, next)) {
         return MOTECH_ERR_INVALID;
     }
     if (slot->ragdoll != 0 && next.mass != slot->desc.mass) {
@@ -262,63 +257,6 @@ int body_impulse(MoTechPhysicsWorld *world, MoTechBodyId id, MoTechVec3 impulse,
     return MOTECH_OK;
 }
 
-int mesh_create(MoTechPhysicsWorld *world, const MoTechLevelMesh *mesh, MoTechMeshId *out) {
-    int rc = motech_level_mesh_validate(mesh);
-    if (world == nullptr || rc != MOTECH_OK || out == nullptr) {
-        return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
-    }
-    JPH::VertexList corners;
-    corners.reserve(mesh->vertex_count);
-    for (uint32_t i = 0; i < mesh->vertex_count; i++) {
-        const MoTechVec3 &v = mesh->vertices[i];
-        if (!place_fits(v)) {
-            return MOTECH_ERR_INVALID;
-        }
-        corners.push_back(JPH::Float3(v.x, v.y, v.z));
-    }
-    JPH::IndexedTriangleList triangles;
-    triangles.reserve(mesh->triangle_count);
-    for (uint32_t i = 0; i < mesh->triangle_count; i++) {
-        const uint32_t *k = &mesh->indices[static_cast<size_t>(i) * 3];
-        triangles.push_back(JPH::IndexedTriangle(k[0], k[1], k[2], 0, mesh->surfaces[i]));
-    }
-    JPH::MeshShapeSettings settings(std::move(corners), std::move(triangles));
-    settings.mPerTriangleUserData = true;
-    JPH::Shape::ShapeResult result = settings.Create();
-    if (result.HasError()) {
-        return MOTECH_ERR_INVALID;
-    }
-    size_t index = 0;
-    while (index < world->meshes.size() && world->meshes[index].shape != nullptr) {
-        index++;
-    }
-    if (index >= ID_INDEX_MASK) {
-        return MOTECH_ERR_FULL;
-    }
-    if (index == world->meshes.size()) {
-        world->meshes.emplace_back();
-    }
-    world->meshes[index].shape = result.Get();
-    *out = make_id(static_cast<uint32_t>(index), world->meshes[index].generation);
-    return MOTECH_OK;
-}
-
-int mesh_destroy(MoTechPhysicsWorld *world, MoTechMeshId id) {
-    if (world == nullptr) {
-        return MOTECH_ERR_INVALID;
-    }
-    MeshSlot *mesh = find_mesh(*world, id);
-    if (mesh == nullptr) {
-        return MOTECH_ERR_NOT_FOUND;
-    }
-    if (mesh->users > 0) {
-        return MOTECH_ERR_READONLY;
-    }
-    mesh->shape = nullptr;
-    mesh->generation++;
-    return MOTECH_OK;
-}
-
 } // namespace
 
 bool engine_can_hold(const MoTechBodyDesc &desc) {
@@ -348,13 +286,9 @@ JPH::ObjectLayer layer_of(const MoTechBodyDesc &desc) {
     return JPH::ObjectLayerPairFilterMask::sGetObjectLayer(desc.group, desc.mask);
 }
 
-MeshSlot *find_mesh(MoTechPhysicsWorld &world, MoTechMeshId id) {
-    uint32_t index = index_of(id);
-    if (id == 0 || index >= world.meshes.size() || world.meshes[index].shape == nullptr ||
-        make_id(index, world.meshes[index].generation) != id) {
-        return nullptr;
-    }
-    return &world.meshes[index];
+JPH::Ref<JPH::Shape> make_box(MoTechVec3 size) {
+    const float edge = BOX_EDGE_SHARE * std::min(size.x, std::min(size.y, size.z));
+    return new JPH::BoxShape(to_jolt(size), std::min(BOX_EDGE, edge));
 }
 
 JPH::ShapeRefC make_shape(const MoTechPhysicsWorld &world, const MoTechBodyDesc &desc) {
@@ -362,14 +296,12 @@ JPH::ShapeRefC make_shape(const MoTechPhysicsWorld &world, const MoTechBodyDesc 
     switch (desc.shape) {
     case MOTECH_SHAPE_SPHERE:
         return new JPH::SphereShape(size.x);
-    case MOTECH_SHAPE_BOX: {
-        const float edge = BOX_EDGE_SHARE * std::min(size.x, std::min(size.y, size.z));
-        return new JPH::BoxShape(to_jolt(size), std::min(BOX_EDGE, edge));
-    }
+    case MOTECH_SHAPE_BOX:
+        return make_box(size);
     case MOTECH_SHAPE_CAPSULE:
         return new JPH::CapsuleShape(size.y, size.x);
     default: {
-        const MeshSlot *mesh = find_mesh(const_cast<MoTechPhysicsWorld &>(world), desc.mesh);
+        const MeshSlot *mesh = mesh_of(const_cast<MoTechPhysicsWorld &>(world), desc);
         return mesh != nullptr ? mesh->shape : nullptr;
     }
     }
@@ -381,6 +313,8 @@ JPH::BodyCreationSettings body_settings(const MoTechPhysicsWorld &world, const M
                                 motion_of(desc), layer_of(desc));
     s.mFriction = desc.friction;
     s.mRestitution = desc.bounce;
+    /* a world that lists contacts also tells of a moved body that meets the level */
+    s.mCollideKinematicVsNonDynamic = world.config.max_contacts > 0;
     if (desc.motion == MOTECH_MOTION_FREE) {
         s.mLinearVelocity = to_jolt(limited(desc.velocity, world.config.max_speed));
         s.mAngularVelocity = to_jolt(limited(desc.spin, world.config.max_spin));
@@ -476,8 +410,6 @@ void fill_body_calls(MoTechPhysicsApi &api) {
     api.body_set_matter = body_set_matter;
     api.body_move = body_move;
     api.body_impulse = body_impulse;
-    api.mesh_create = mesh_create;
-    api.mesh_destroy = mesh_destroy;
 }
 
 } // namespace motech_jolt

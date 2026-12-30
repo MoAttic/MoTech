@@ -84,6 +84,9 @@ void motech_toy_expect(MoTechConformance *report, bool ok, const char *expr, int
 /** MOTECH_OK for a report without a failure, else MOTECH_ERR_CONTRACT. */
 int motech_toy_verdict(const MoTechConformance *report);
 
+/** The part of motech_conformance_physics for joints between bodies, contacts and compounds. */
+void motech_conformance_bodies(MoTechConformance *report, const MoTechPhysicsApi *api);
+
 /** Runs one tick, so the changes that wait for it apply. The pause stays as it was. */
 void motech_toy_settle(MoTechConformance *report, MoTechEngine *engine);
 

@@ -37,14 +37,15 @@ The hull and the turret turn apart, so they are two facts.
 - State: the pose of the hull and the angles of the turret are state of the title. A command never holds the heading of the hull.
 - Limits: a turret that turns slower than the aim is a rule of the title. `MoTechLook` keeps the aim of the picture and `motech_look_reset` sets it.
 - Picture: blend the hull with `motech_interp_pose`, since a hull also pitches and rolls on a slope. `MoTechInterpTransform` holds a yaw alone. Blend the turret with `motech_interp_angle`.
-- Physics: a `MOVED` box with `overlap` gives an arcade drive. A `FREE` box with `raycast` for each wheel and `body_impulse` gives a sprung one.
+- Drive: a `MOVED` body with `overlap` gives an arcade drive. A `FREE` one with a wheel on each `SLIDER`, driven to a place as a spring, gives a sprung one. The title writes the handling.
+- Body: a `COMPOUND` of boxes and hulls is the hull, and each part names its surface, such as its armour. A turret is a second body on a `HINGE` that a drive turns to the aim. The two never touch each other.
+- Ramming and crushing: `contacts` lists every pair that touched in a step, always in the same order. `speed` tells how hard they met and `impulse` how much weight pushes. The title turns both into damage.
 - Netplay: `MoTechEntityClass` sends a turret angle as `MOTECH_FIELD_TURN`. A broken building is one entry of the world log, which a late peer gets in the baseline.
 
 ## Not in the contracts yet
 
 A title works around these today.
 
-- Physics joins two bodies inside a ragdoll only, reports no contact, and has no compound or hull shape.
 - Every Physics plugin must offer ragdolls.
 - A navigation mesh has no agent size, no area besides floor and water, and does not change after it is loaded.
 - `MoTechGameModeDef` refuses a trait or a marker that `gamemode.h` does not name.

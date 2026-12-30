@@ -5,7 +5,8 @@
 
 /*
  * Minimal deterministic reference Physics plugin. Spheres only, uniform gravity, semi implicit
- * Euler, no collisions and loose joints. It saves its whole world, so it proves the plugin seam
+ * Euler and loose ragdolls. Bodies pass through each other, but it lists who overlaps. A joint
+ * between two bodies carries the second one, and compounds are not offered. It saves its whole world, so it proves the plugin seam
  * and the rollback checks without an engine.
  */
 

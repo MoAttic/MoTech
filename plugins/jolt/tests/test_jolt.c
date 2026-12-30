@@ -738,9 +738,9 @@ static void test_set_after_move(uint64_t rate) {
 
 /* The places of a saved world of one ragdoll of two bones, after the header of 40 bytes. */
 enum {
-    TOTAL_AT = 24,
-    DIGEST_AT = 32,
-    BODY_AT = 40,
+    TOTAL_AT = 32,
+    DIGEST_AT = 40,
+    BODY_AT = 48,
     BODY_BYTES = 124,
     DOLL_AT = BODY_AT + 2 * BODY_BYTES,
     DOLL_BYTES = 28,

@@ -16,6 +16,10 @@ Register the table under `MOTECH_PLUGIN_PHYSICS`. A game never includes this hea
 
 Both go through the contract, so a game needs no Jolt call. `motech/debris.h` throws pieces and culls what left the level or fell asleep. The `ragdoll_*` slots of `motech/physics.h` create, pose, drive and destroy an articulated body. A game with no physics plugin has no table, and every debris call refuses it.
 
+## Joints, contacts and compounds
+
+`joint_create` ties two bodies with a weld, a hinge or a slider. `max_contacts` of the config makes a world list who touched in each step. `compound_create` makes a shape of boxes and hulls. [Contacts.md](Contacts.md) says what a contact holds.
+
 ## Build
 
 ```sh
@@ -58,3 +62,7 @@ The plugin refuses inputs that would overflow or hang the float math:
 - A joint anchor more than 1e6 from the center of its body.
 - A motor frequency outside 0.001 Hz to 1e6 Hz, or a damping ratio above 1e6.
 - An impulse point more than 1e6 from the center of mass.
+- A hull whose points enclose almost no volume, and a part or a point more than 1e6 from its body.
+- A joint on a bone of a ragdoll or between two bodies that are not `FREE`.
+- A joint on a `FREE` body with a mass outside 0.1 to 1e6 or half extents outside 0.02 to 200, with an anchor or a limit of a slider past 1000, or with a friction or drive force above 1e12.
+- A joint drive with a target beyond 1e4. While the anchors of a joint are more than 1 apart, its drive is limp.

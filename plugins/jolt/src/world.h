@@ -8,6 +8,7 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterMask.h>
 #include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 extern "C" {
@@ -171,11 +173,83 @@ class Scratch final : public JPH::TempAllocator {
     uint64_t fallbacks = 0;
 };
 
-/** One place for a level mesh. */
+/** One place for a level mesh or a compound. */
 struct MeshSlot {
     uint32_t generation = 0;
+    bool compound = false;
     uint32_t users = 0;
     JPH::ShapeRefC shape;
+};
+
+/** One place for a joint between two bodies. */
+struct TieSlot {
+    bool used = false;
+    uint32_t generation = 0;
+    MoTechBodyJointDesc desc = {};
+    MoTechBodyJointDrive drive = {};
+    JPH::Ref<JPH::TwoBodyConstraint> constraint;
+};
+
+/** Lets the two bodies of a tie pass through each other. */
+class TiedPairs final : public JPH::GroupFilter {
+  public:
+    bool CanCollide(const JPH::CollisionGroup &a, const JPH::CollisionGroup &b) const override;
+    /** Adds a tie between two body slots. */
+    void add(uint32_t a, uint32_t b);
+    /** Takes one tie between two body slots away. */
+    void remove(uint32_t a, uint32_t b);
+
+  private:
+    std::vector<uint64_t> names; /* sorted, one for each tie */
+};
+
+/** What the engine told of two bodies that touch, before it solved them. */
+struct Touch {
+    uint32_t first; /* the engine ids, the lower one first */
+    uint32_t second;
+    uint32_t surface_a;
+    uint32_t surface_b;
+    MoTechVec3 point;
+    MoTechVec3 normal; /* from the first to the second */
+    float speed;
+    float depth;
+    float estimate; /* of the push, for a swept body alone */
+};
+
+/** Gathers the contacts of a step, on any thread, and lists them in the order of the contract. */
+class ContactLog final : public JPH::ContactListener {
+  public:
+    explicit ContactLog(MoTechPhysicsWorld &owner) : world(owner) {
+    }
+    void OnContactAdded(const JPH::Body &a, const JPH::Body &b,
+                        const JPH::ContactManifold &manifold,
+                        JPH::ContactSettings &settings) override;
+    void OnContactPersisted(const JPH::Body &a, const JPH::Body &b,
+                            const JPH::ContactManifold &manifold,
+                            JPH::ContactSettings &settings) override;
+    /** Adds what touched in one collision step, with the push that the engine applied. */
+    void end_collision_step();
+    /** Sorts the list of the whole step. Returns false when it was cut to the limit. */
+    bool end_step();
+
+  private:
+    /** The push between two bodies in one collision step. */
+    struct Push {
+        uint64_t pair;
+        float impulse;
+        bool swept;
+    };
+
+    void note(const JPH::Body &a, const JPH::Body &b, const JPH::ContactManifold &manifold,
+              const JPH::ContactSettings &settings);
+    void read_pushes();
+    void list_pair(const Touch *begin, const Touch *end);
+
+    MoTechPhysicsWorld &world;
+    std::mutex lock;
+    std::vector<Touch> touches;
+    std::vector<Push> pushes;
+    std::vector<uint8_t> bytes;
 };
 
 } // namespace motech_jolt
@@ -202,6 +276,10 @@ struct MoTechPhysicsWorld {
     std::vector<uint32_t> level; /* the slots that find_level found */
     std::vector<motech_jolt::RagdollSlot> ragdolls;
     std::vector<motech_jolt::MeshSlot> meshes;
+    std::vector<motech_jolt::TieSlot> ties;
+    JPH::Ref<motech_jolt::TiedPairs> tied = new motech_jolt::TiedPairs;
+    motech_jolt::ContactLog log{*this};
+    std::vector<MoTechContact> contacts; /* of the last step */
 };
 
 namespace motech_jolt {
@@ -255,6 +333,15 @@ inline bool place_fits(MoTechVec3 p) {
            std::fabs(p.z) <= PLACE_MOST;
 }
 
+/** The least and the largest extent of a shape. */
+constexpr float EXTENT_LEAST = 1.0e-4f;
+constexpr float EXTENT_MOST = 1.0e6f;
+
+/** True when the engine can hold a shape of this extent. */
+inline bool extent_fits(float v) {
+    return v >= EXTENT_LEAST && v <= EXTENT_MOST;
+}
+
 /* ---- body.cpp ---- */
 
 /** True when the place, the mass, the friction and the extents of a valid body stay finite in the
@@ -265,7 +352,9 @@ bool engine_can_hold(const MoTechBodyDesc &desc);
 JPH::BodyID engine_id(uint32_t index, uint32_t generation);
 /** The collision layer of a body. */
 JPH::ObjectLayer layer_of(const MoTechBodyDesc &desc);
-/** Builds the shape of a body, or returns null when its mesh is gone. */
+/** Builds a box with slightly round edges. */
+JPH::Ref<JPH::Shape> make_box(MoTechVec3 size);
+/** Builds the shape of a body, or returns null when its mesh or compound is gone. */
 JPH::ShapeRefC make_shape(const MoTechPhysicsWorld &world, const MoTechBodyDesc &desc);
 /** The engine settings of a body. */
 JPH::BodyCreationSettings body_settings(const MoTechPhysicsWorld &world, const MoTechBodyDesc &desc,
@@ -284,9 +373,47 @@ void drop_body(MoTechPhysicsWorld &world, uint32_t index);
 void free_slot(BodySlot &slot);
 /** The first free body slot, or the slot count when all are taken. */
 uint32_t free_body_index(const MoTechPhysicsWorld &world);
-/** Finds the shape of a mesh, or returns null. */
-MeshSlot *find_mesh(MoTechPhysicsWorld &world, MoTechMeshId id);
 void fill_body_calls(MoTechPhysicsApi &api);
+
+/* ---- mesh.cpp ---- */
+
+/** Finds a level mesh, or a compound, or returns null. */
+MeshSlot *find_mesh(MoTechPhysicsWorld &world, MoTechMeshId id, bool compound);
+/** Finds the mesh or the compound that a body names, or returns null. */
+MeshSlot *mesh_of(MoTechPhysicsWorld &world, const MoTechBodyDesc &desc);
+/** The surface number of a part of a body, 0 for a body without parts. */
+uint32_t surface_of(const BodySlot &slot, const JPH::Body &body, const JPH::SubShapeID &part);
+void fill_mesh_calls(MoTechPhysicsApi &api);
+
+/* ---- tie.cpp ---- */
+
+/** The bit that tells the name of a tie from the name of a joint of a ragdoll. */
+constexpr uint32_t TIE_NAME = 1u << 31;
+
+/** True when the solver can hold two such bodies with this tie. */
+bool tie_fits(const MoTechPhysicsWorld &world, const MoTechBodyJointDesc &tie,
+              const MoTechBodyDesc &a, const MoTechBodyDesc &b);
+/** True when the solver can hold a drive that the contract allows. */
+bool tie_drive_fits(const MoTechBodyJointDrive &drive);
+/** True when the ties of a body can also hold it with this description. */
+bool tied_body_holds(const MoTechPhysicsWorld &world, MoTechBodyId id, const MoTechBodyDesc &desc);
+/** Creates the joint of the engine from the slot of a tie. Both bodies live. */
+void build_tie(MoTechPhysicsWorld &world, uint32_t index);
+/** Gives the motor of a tie the drive in its slot. */
+void apply_tie_drive(TieSlot &tie);
+/** Before a step, leaves the drive of every torn tie limp. */
+void slacken_torn_ties(MoTechPhysicsWorld &world);
+/** Takes the joint of a tie out of the engine and leaves its slot alone. */
+void drop_tie(MoTechPhysicsWorld &world, uint32_t index);
+/** Destroys every tie of a body. */
+void untie_body(MoTechPhysicsWorld &world, MoTechBodyId id);
+void fill_tie_calls(MoTechPhysicsApi &api);
+
+/* ---- contacts.cpp ---- */
+
+/** True when a list of contacts of a saved state is one that a step could have made. */
+bool contacts_fit(const std::vector<MoTechContact> &list);
+void fill_contact_calls(MoTechPhysicsApi &api);
 
 /* ---- ragdoll.cpp ---- */
 
@@ -365,10 +492,13 @@ struct EngineBody {
     bool fixed;
 };
 
+/** The layouts of a joint in the engine section of a state. */
+enum class EngineJoint : uint8_t { Ball, Hinge, Driven, Welded };
+
 /** What the records of a state say its engine section holds. */
 struct EngineContent {
-    std::vector<EngineBody> bodies;    /* in the order of their slots */
-    std::vector<uint32_t> joint_kinds; /* in the order of the solver */
+    std::vector<EngineBody> bodies;       /* in the order of their slots */
+    std::vector<EngineJoint> joint_kinds; /* in the order of the solver */
 };
 
 /** True when the engine can read the whole section into this world and succeed. */

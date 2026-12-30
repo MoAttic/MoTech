@@ -4,7 +4,6 @@
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/RayCast.h>
-#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
 namespace motech_jolt {
 
@@ -93,14 +92,10 @@ int raycast(MoTechPhysicsWorld *world, const MoTechRay *ray, MoTechRayHit *hit) 
     *hit = {make_id(index, slot.generation),
             slot.ragdoll,
             slot.joint,
-            0,
+            surface_of(slot, *body, best.mSubShapeID2),
             best.mFraction * ray->max_distance,
             from_jolt(JPH::Vec3(point)),
             from_jolt(body->GetWorldSpaceSurfaceNormal(best.mSubShapeID2, point))};
-    if (slot.desc.shape == MOTECH_SHAPE_MESH) {
-        const auto *mesh = static_cast<const JPH::MeshShape *>(body->GetShape());
-        hit->surface = mesh->GetTriangleUserData(best.mSubShapeID2);
-    }
     return 1;
 }
 
@@ -110,8 +105,12 @@ int overlap(MoTechPhysicsWorld *world, const MoTechBodyDesc *shape, MoTechOverla
         return MOTECH_ERR_INVALID;
     }
     const JPH::ShapeRefC probe = make_shape(*world, *shape);
+    if (probe == nullptr) {
+        return MOTECH_ERR_NOT_FOUND; /* the compound of the shape is gone */
+    }
     const JPH::RMat44 place = JPH::RMat44::sRotationTranslation(
-        to_jolt(shape->rotation), JPH::RVec3(to_jolt(shape->position)));
+                                  to_jolt(shape->rotation), JPH::RVec3(to_jolt(shape->position)))
+                                  .PreTranslated(probe->GetCenterOfMass());
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
     world->system.GetNarrowPhaseQueryNoLock().CollideShape(
         probe, JPH::Vec3::sOne(), place, JPH::CollideShapeSettings(), place.GetTranslation(), hits,

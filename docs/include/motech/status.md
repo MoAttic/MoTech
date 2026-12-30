@@ -74,6 +74,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [pause](../../src/pause/pause.md)
   - [debris](../../src/physics/debris.md)
   - [physics](../../src/physics/physics.md)
+  - [physics_parts](../../src/physics/physics_parts.md)
   - [physics_state](../../src/physics/physics_state.md)
   - [pointer](../../src/pointer/pointer.md)
   - [controller_types](../../src/prompt/controller_types.md)

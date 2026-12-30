@@ -8,10 +8,10 @@ constexpr float UNIT_TOLERANCE = 1.0e-3f;
 constexpr uint32_t BODIES_MAX = 32768;
 constexpr uint32_t THREADS_MAX = 64;
 constexpr uint32_t STEPS_MAX = 64;
-constexpr uint32_t INDICES_PER_TRIANGLE = 3;
 constexpr uint32_t KNOWN_CAPS = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
                                 MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH |
-                                MOTECH_PHYSICS_CAP_OWN_CONTACTS;
+                                MOTECH_PHYSICS_CAP_OWN_CONTACTS | MOTECH_PHYSICS_CAP_BODY_JOINTS |
+                                MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_COMPOUND;
 
 /** True when every component is finite. */
 static bool finite3(MoTechVec3 v) {
@@ -48,6 +48,30 @@ static bool slots_set(const MoTechPhysicsApi *api) {
     return all;
 }
 
+/** True when the slots of 11.1 are set with their bits and empty without them. */
+static bool parts_match(const MoTechPhysicsApi *api) {
+    constexpr uint32_t parts =
+        MOTECH_PHYSICS_CAP_BODY_JOINTS | MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_COMPOUND;
+    if (!MOTECH_TABLE_HAS(api, MoTechPhysicsApi, compound_destroy)) {
+        return (api->capabilities & parts) == 0; /* an older table ends before these slots */
+    }
+    const struct {
+        uint32_t bit;
+        bool set;
+    } slots[] = {{MOTECH_PHYSICS_CAP_BODY_JOINTS, api->joint_create},
+                 {MOTECH_PHYSICS_CAP_BODY_JOINTS, api->joint_destroy},
+                 {MOTECH_PHYSICS_CAP_BODY_JOINTS, api->joint_drive},
+                 {MOTECH_PHYSICS_CAP_BODY_JOINTS, api->joint_state},
+                 {MOTECH_PHYSICS_CAP_CONTACTS, api->contacts},
+                 {MOTECH_PHYSICS_CAP_COMPOUND, api->compound_create},
+                 {MOTECH_PHYSICS_CAP_COMPOUND, api->compound_destroy}};
+    bool match = true;
+    for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); i++) {
+        match = match && slots[i].set == ((api->capabilities & slots[i].bit) != 0);
+    }
+    return match;
+}
+
 /** True when each slot of a capability is set with its bit and empty without it. */
 static bool caps_match(const MoTechPhysicsApi *api) {
     /* a table of 8.0 ends before this slot */
@@ -63,7 +87,7 @@ static bool caps_match(const MoTechPhysicsApi *api) {
                  {MOTECH_PHYSICS_CAP_SAVE_STATE, api->state_restore},
                  {MOTECH_PHYSICS_CAP_SAVE_STATE, api->state_hash},
                  {MOTECH_PHYSICS_CAP_OWN_CONTACTS, contacts}};
-    bool match = (api->capabilities & ~KNOWN_CAPS) == 0;
+    bool match = (api->capabilities & ~KNOWN_CAPS) == 0 && parts_match(api);
     for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); i++) {
         match = match && slots[i].set == ((api->capabilities & slots[i].bit) != 0);
     }
@@ -92,27 +116,38 @@ static bool counts_ok(const MoTechPhysicsConfig *config) {
     return ragdolls && steps && threads;
 }
 
+/** True when the speeds of a world and what counts as rest are in range. */
+static bool speeds_ok(const MoTechPhysicsConfig *config) {
+    const bool rest = positive(config->rest_speed) && positive(config->rest_seconds);
+    const bool turns = positive(config->max_spin) && positive(config->max_kick);
+    return rest && turns && isfinite(config->max_speed) &&
+           config->max_speed >= MOTECH_RAGDOLL_ENTRY_SPEED;
+}
+
+/** True when a world lists no more contacts than it may. A config of 11.0 ends before that. */
+static bool list_size_ok(const MoTechPhysicsConfig *config) {
+    return !MOTECH_TABLE_HAS(config, MoTechPhysicsConfig, max_contacts) ||
+           config->max_contacts <= MOTECH_CONTACTS_MAX;
+}
+
 int motech_physics_config_check(const MoTechPhysicsConfig *config) {
     if (!config) {
         return MOTECH_ERR_INVALID;
     }
-    int rc = motech_table_check(&config->table,
-                                MOTECH_TABLE_BYTES_THROUGH(MoTechPhysicsConfig, collision_steps));
+    const int rc = motech_table_check(
+        &config->table, MOTECH_TABLE_BYTES_THROUGH(MoTechPhysicsConfig, collision_steps));
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool limits =
-        positive(config->max_speed) && positive(config->max_spin) && positive(config->max_kick);
-    limits = limits && config->max_speed >= MOTECH_RAGDOLL_ENTRY_SPEED;
-    bool rest = positive(config->rest_speed) && positive(config->rest_seconds);
-    bool usable = counts_ok(config) && limits && rest;
-    usable = usable && finite3(config->gravity) && motech_tick_rate_valid(config->tick_rate);
+    const bool sized = counts_ok(config) && speeds_ok(config) && list_size_ok(config);
+    const bool usable =
+        sized && finite3(config->gravity) && motech_tick_rate_valid(config->tick_rate);
     return usable ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
 /** True when the size of a body fits its shape. */
 static bool size_ok(const MoTechBodyDesc *desc) {
-    bool meshed = desc->shape == MOTECH_SHAPE_MESH;
+    bool meshed = desc->shape == MOTECH_SHAPE_MESH || desc->shape == MOTECH_SHAPE_COMPOUND;
     if (meshed != (desc->mesh != 0)) {
         return false;
     }
@@ -125,6 +160,8 @@ static bool size_ok(const MoTechBodyDesc *desc) {
         return positive(desc->size.x) && positive(desc->size.y);
     case MOTECH_SHAPE_MESH:
         return desc->motion == MOTECH_MOTION_FIXED;
+    case MOTECH_SHAPE_COMPOUND:
+        return true;
     default:
         return false;
     }
@@ -155,26 +192,6 @@ int motech_body_validate(const MoTechBodyDesc *desc) {
     return usable ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
-int motech_level_mesh_validate(const MoTechLevelMesh *mesh) {
-    bool absent = !mesh || !mesh->vertices || !mesh->indices;
-    bool sparse = absent || !mesh->surfaces || mesh->vertex_count < INDICES_PER_TRIANGLE;
-    if (sparse || mesh->triangle_count == 0 ||
-        mesh->triangle_count > UINT32_MAX / INDICES_PER_TRIANGLE) {
-        return MOTECH_ERR_INVALID;
-    }
-    for (uint32_t i = 0; i < mesh->vertex_count; i++) {
-        if (!finite3(mesh->vertices[i])) {
-            return MOTECH_ERR_INVALID;
-        }
-    }
-    for (uint32_t i = 0; i < mesh->triangle_count * INDICES_PER_TRIANGLE; i++) {
-        if (mesh->indices[i] >= mesh->vertex_count) {
-            return MOTECH_ERR_INVALID;
-        }
-    }
-    return MOTECH_OK;
-}
-
 /** True when a pose holds a finite position and a unit rotation. */
 static bool pose_ok(const MoTechPose *pose) {
     return finite3(pose->position) && unit4(pose->rotation);
@@ -190,9 +207,12 @@ static bool tied_ok(const MoTechRagdollDesc *desc, size_t index) {
            not_negative(joint->friction_torque);
 }
 
-/** True when the body of a bone is free and starts within the entry speed. */
+/** True when the body of a bone is one free shape and starts within the entry speed. */
 static bool limb_ok(const MoTechBodyDesc *body) {
-    return motech_body_validate(body) == MOTECH_OK && body->motion == MOTECH_MOTION_FREE &&
+    if (motech_body_validate(body) != MOTECH_OK || body->shape == MOTECH_SHAPE_COMPOUND) {
+        return false;
+    }
+    return body->motion == MOTECH_MOTION_FREE &&
            motech_vec3_length(body->velocity) <= MOTECH_RAGDOLL_ENTRY_SPEED + UNIT_TOLERANCE;
 }
 

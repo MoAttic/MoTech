@@ -1,3 +1,5 @@
+#include <stddef.h>
+
 #include "check.h"
 #include "motech/conformance.h"
 #include "motech/fs.h"
@@ -31,6 +33,46 @@ static int lazy_restore(MoTechPhysicsWorld *world, const void *state, size_t siz
 static int lazy_step(MoTechPhysicsWorld *world) {
     (void)world;
     return MOTECH_OK;
+}
+
+/* A list of contacts from the last to the first. */
+static int backward_contacts(MoTechPhysicsWorld *world, MoTechContact *out, size_t capacity,
+                             size_t *count) {
+    const int rc = ref_physics_api()->contacts(world, out, capacity, count);
+    for (size_t i = 0; rc == MOTECH_OK && i < *count / 2; i++) {
+        const MoTechContact first = out[i];
+        out[i] = out[*count - 1 - i];
+        out[*count - 1 - i] = first;
+    }
+    return rc;
+}
+
+/* A joint that takes a drive and never obeys it. */
+static int lazy_drive(MoTechPhysicsWorld *world, MoTechBodyJointId joint,
+                      const MoTechBodyJointDrive *drive) {
+    const MoTechBodyJointDrive off = {.mode = MOTECH_BODY_DRIVE_OFF};
+    const int rc = ref_physics_api()->joint_drive(world, joint, drive);
+    return rc == MOTECH_OK ? ref_physics_api()->joint_drive(world, joint, &off) : rc;
+}
+
+/* A plugin that offers less still passes, and one that does it wrong does not. */
+static void test_body_parts(void) {
+    MoTechPhysicsApi plain = *ref_physics_api();
+    plain.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE;
+    plain.joint_create = nullptr;
+    plain.joint_destroy = nullptr;
+    plain.joint_drive = nullptr;
+    plain.joint_state = nullptr;
+    plain.contacts = nullptr;
+    CHECK_EQ(physics_failures(&plain, print_failure), 0u);
+    plain.table.struct_size = offsetof(MoTechPhysicsApi, joint_create); /* the table of 11.0 */
+    CHECK_EQ(physics_failures(&plain, print_failure), 0u);
+    MoTechPhysicsApi broken = *ref_physics_api();
+    broken.contacts = backward_contacts;
+    CHECK(physics_failures(&broken, nullptr) > 0u);
+    broken = *ref_physics_api();
+    broken.joint_drive = lazy_drive;
+    CHECK(physics_failures(&broken, nullptr) > 0u);
 }
 
 static void test_physics(void) {
@@ -204,6 +246,7 @@ int main(void) {
     test_begin();
     test_stopped_pass();
     test_physics();
+    test_body_parts();
     test_animation();
     test_failed_save();
     test_one_clip();

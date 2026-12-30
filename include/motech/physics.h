@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/physics_parts.h"
 #include "motech/plugin.h"
 #include "motech/safety.h"
 #include "motech/status.h"
@@ -16,9 +17,7 @@
  * the world config, because none has a default.
  */
 
-typedef uint32_t MoTechBodyId;    /* 0 is invalid */
 typedef uint32_t MoTechRagdollId; /* 0 is invalid */
-typedef uint32_t MoTechMeshId;    /* 0 is invalid */
 
 #define MOTECH_RAGDOLL_MAX_JOINTS 64
 /* The largest name of a bone in bytes, with its end. */
@@ -26,17 +25,6 @@ typedef uint32_t MoTechMeshId;    /* 0 is invalid */
 /* The fastest a limb may move at the start of a ragdoll, in units per second. */
 #define MOTECH_RAGDOLL_ENTRY_SPEED 10.0f
 
-/**
- * The shape of a body.
- * @behavior Names the shapes a body can take.
- * @invariant A plugin returns MOTECH_ERR_UNSUPPORTED for a shape it cannot simulate.
- */
-typedef enum MoTechShape {
-    MOTECH_SHAPE_SPHERE = 1,
-    MOTECH_SHAPE_BOX,
-    MOTECH_SHAPE_CAPSULE,
-    MOTECH_SHAPE_MESH
-} MoTechShape;
 /**
  * How a body moves.
  * @behavior `FIXED` never moves, `MOVED` follows body_move and pushes others, and `FREE` obeys
@@ -51,9 +39,9 @@ typedef enum MoTechMotion {
 /**
  * Describes a body to create.
  * @behavior Holds the shape, the motion, the start state, the surface and the collision bits.
- * @invariant The mass is above 0 exactly for a FREE body. A MESH body is FIXED and names its mesh.
- * Two bodies touch when the group of each has a bit in the mask of the other. No field has a
- * default.
+ * @invariant The mass is above 0 exactly for a FREE body. A MESH body is FIXED and names its mesh,
+ * a COMPOUND body names its compound there. Two bodies touch when the group of each has a bit in
+ * the mask of the other. No field has a default.
  */
 typedef struct MoTechBodyDesc {
     uint32_t shape;  /* MoTechShape */
@@ -115,7 +103,7 @@ typedef struct MoTechRay {
  * @behavior Names the body hit, its ragdoll and joint, the level surface, the distance, the point
  * and the outward normal.
  * @invariant The ragdoll is 0 and the joint is -1 when the body is not part of a ragdoll. The
- * surface is 0 for a body without a mesh.
+ * surface is 0 for a body that is no MESH or COMPOUND.
  */
 typedef struct MoTechRayHit {
     MoTechBodyId body;
@@ -136,19 +124,6 @@ typedef struct MoTechOverlap {
     float depth;
     MoTechVec3 way_out;
 } MoTechOverlap;
-/**
- * A level mesh.
- * @behavior Lists the corners, three indices and one surface number for each triangle.
- * @invariant Counter clockwise triangles face outward. The plugin copies the arrays.
- */
-typedef struct MoTechLevelMesh {
-    const MoTechVec3 *vertices MOTECH_COUNTED_BY(vertex_count);
-    const uint32_t *indices;
-    const uint16_t *surfaces MOTECH_COUNTED_BY(triangle_count);
-    uint32_t vertex_count;
-    uint32_t triangle_count;
-} MoTechLevelMesh;
-
 /**
  * The kind of a joint.
  * @behavior `BALL` swings in a cone and twists. `HINGE` turns around one axis.
@@ -223,11 +198,13 @@ typedef struct MoTechPhysicsConfig {
     size_t state_bytes; /* the largest state_save, 0 without SAVE_STATE */
     /* 1 to 64 equal collision steps of a tick. A long step lets a body pass a thin surface */
     uint32_t collision_steps;
+    size_t max_contacts; /* since 11.1. What a step lists for contacts, 0 lists none */
 } MoTechPhysicsConfig;
 /**
  * What a plugin offers.
  * @behavior SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor.
  * POSE_DRIVE poses ragdolls. LEVEL_MESH simulates level meshes. OWN_CONTACTS stops own bones.
+ * BODY_JOINTS ties two bodies. CONTACTS lists who touched. COMPOUND builds a body from parts.
  * @invariant The slots of a missing bit are nullptr. EQUAL_BITS needs SAVE_STATE.
  */
 typedef enum MoTechPhysicsCaps : uint32_t {
@@ -235,7 +212,10 @@ typedef enum MoTechPhysicsCaps : uint32_t {
     MOTECH_PHYSICS_CAP_EQUAL_BITS = 2,
     MOTECH_PHYSICS_CAP_POSE_DRIVE = 4,
     MOTECH_PHYSICS_CAP_LEVEL_MESH = 8,
-    MOTECH_PHYSICS_CAP_OWN_CONTACTS = 16
+    MOTECH_PHYSICS_CAP_OWN_CONTACTS = 16,
+    MOTECH_PHYSICS_CAP_BODY_JOINTS = 32,
+    MOTECH_PHYSICS_CAP_CONTACTS = 64,
+    MOTECH_PHYSICS_CAP_COMPOUND = 128
 } MoTechPhysicsCaps;
 /**
  * One world of a plugin.
@@ -250,13 +230,16 @@ typedef struct MoTechPhysicsWorld MoTechPhysicsWorld;
  * raycast and overlap return 1 on a hit and 0 on a miss. ragdoll_pose writes the world pose of
  * every bone. state_save writes the bodies with their mask and matter, the joints, the drives, the
  * contacts and what it takes to build them again. state_restore removes what did not exist then and
- * brings back what did, under the same ids. state_hash digests all of it but the contacts.
+ * brings back what did, under the same ids. state_hash digests all of it but the contacts. contacts
+ * writes the pairs of the last step in rising order of body_a and then body_b, and how many.
  * @invariant Every call that fails returns a negative status and changes nothing, except a step
- * that ran out of contacts and returns MOTECH_ERR_FULL. An unknown id gives
- * MOTECH_ERR_NOT_FOUND, a full world or a state above its limit MOTECH_ERR_FULL. An overlap never
- * turns into speed. body_set_state also drops a body_move that still waits for its step, so the
- * body stays where it was set. Meshes are content: they are not saved and must live as long as a
- * state that uses them.
+ * that ran out of contacts and returns MOTECH_ERR_FULL, with the first max_contacts pairs listed.
+ * An unknown id gives MOTECH_ERR_NOT_FOUND, a full world or a state above its limit
+ * MOTECH_ERR_FULL, and so does contacts for a short array, but it writes the count. Two sleeping
+ * bodies are not listed. A joint leaves with either body, and a world holds max_bodies joints. An
+ * overlap never turns into speed. body_set_state also drops a body_move that still waits for its
+ * step, so the body stays where it was set. Meshes and compounds are content: they are not saved
+ * and must live as long as a state that uses them.
  */
 typedef struct MoTechPhysicsApi {
     MoTechTableHeader table;
@@ -298,6 +281,20 @@ typedef struct MoTechPhysicsApi {
     /* OWN_CONTACTS, since 8.1. Bit j of touches[i]: bone i touches the lower bone j, no parent */
     int (*ragdoll_contacts)(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll,
                             const uint64_t *touches, size_t joint_count);
+    /* BODY_JOINTS, since 11.1 like all below */
+    int (*joint_create)(MoTechPhysicsWorld *world, const MoTechBodyJointDesc *desc,
+                        MoTechBodyJointId *out);
+    int (*joint_destroy)(MoTechPhysicsWorld *world, MoTechBodyJointId joint);
+    int (*joint_drive)(MoTechPhysicsWorld *world, MoTechBodyJointId joint,
+                       const MoTechBodyJointDrive *drive);
+    int (*joint_state)(MoTechPhysicsWorld *world, MoTechBodyJointId joint,
+                       MoTechBodyJointState *out);
+    /* CONTACTS */
+    int (*contacts)(MoTechPhysicsWorld *world, MoTechContact *out, size_t capacity, size_t *count);
+    /* COMPOUND */
+    int (*compound_create)(MoTechPhysicsWorld *world, const MoTechCompoundDesc *desc,
+                           MoTechMeshId *out);
+    int (*compound_destroy)(MoTechPhysicsWorld *world, MoTechMeshId compound);
 } MoTechPhysicsApi;
 
 /**
@@ -320,13 +317,6 @@ typedef struct MoTechPhysicsApi {
  * checks, so every plugin refuses the same bodies.
  */
 [[nodiscard]] int motech_body_validate(const MoTechBodyDesc *desc);
-/**
- * Checks a level mesh.
- * @behavior Checks the arrays, the counts, every index and every corner.
- * @invariant Returns MOTECH_ERR_INVALID on a missing array, fewer than 3 corners, no triangle,
- * an index out of range or a corner that is not finite.
- */
-[[nodiscard]] int motech_level_mesh_validate(const MoTechLevelMesh *mesh);
 /**
  * Checks a ragdoll description.
  * @behavior Checks the joint count, the parents, the bone names, the bodies and the joint limits.

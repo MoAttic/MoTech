@@ -11,6 +11,8 @@
 
 #define MAX_BODIES 64
 #define MAX_RAGDOLLS 4
+#define MAX_TIES 16
+#define MAX_CONTACTS 64
 #define GENERATION_SHIFT 16
 /* How far the squared length of a ray direction may be from 1. */
 #define UNIT_SLACK 1.0e-3f
@@ -35,11 +37,23 @@ typedef struct Ragdoll {
     char bones[MOTECH_RAGDOLL_MAX_JOINTS][MOTECH_RAGDOLL_BONE_BYTES];
 } Ragdoll;
 
+/* A joint between two bodies. It places body b after each step. */
+typedef struct Tie {
+    uint32_t used;
+    uint32_t generation;
+    MoTechBodyJointDesc desc;
+    MoTechBodyJointDrive drive;
+    MoTechBodyJointState now;
+} Tie;
+
 /* Everything that a save copies. */
 typedef struct State {
     Body bodies[MAX_BODIES];
     Ragdoll ragdolls[MAX_RAGDOLLS];
     MoTechQuat turns[MAX_BODIES]; /* the rotation that goes with a waiting goal */
+    Tie ties[MAX_TIES];
+    MoTechContact contacts[MAX_CONTACTS]; /* of the last step */
+    uint32_t contact_count;
 } State;
 
 struct MoTechPhysicsWorld {
@@ -124,7 +138,9 @@ static int ref_world_create(void *self, const MoTechPhysicsConfig *config,
     if (!w) {
         return MOTECH_ERR_NOMEM;
     }
-    w->config = *config;
+    /* a config of an older minor version ends early */
+    const size_t known = config->table.struct_size;
+    memcpy(&w->config, config, known < sizeof(w->config) ? known : sizeof(w->config));
     w->dt = (float)(1.0 / motech_tick_rate_hz(config->tick_rate));
     *out = w;
     return MOTECH_OK;
@@ -132,6 +148,125 @@ static int ref_world_create(void *self, const MoTechPhysicsConfig *config,
 
 static void ref_world_destroy(MoTechPhysicsWorld *w) {
     free(w);
+}
+
+/* The frame of a joint on a body, as the world sees it. */
+static MoTechPose frame_on(const Body *b, const MoTechPose *frame) {
+    return (MoTechPose){
+        motech_vec3_add(b->desc.position, motech_quat_rotate(b->desc.rotation, frame->position)),
+        motech_quat_mul(b->desc.rotation, frame->rotation)};
+}
+
+/* Moves a joint for one step within its limits and carries body b along. */
+static void tie_step(MoTechPhysicsWorld *w, Tie *t) {
+    const Body *a = bone_body(w, t->desc.body_a);
+    Body *b = bone_body(w, t->desc.body_b);
+    const bool turns = t->desc.kind == MOTECH_BODY_JOINT_HINGE;
+    const MoTechPose base = frame_on(a, &t->desc.frame_a);
+    const MoTechVec3 axis = motech_quat_rotate(base.rotation, motech_vec3(1, 0, 0));
+    if (t->drive.mode == MOTECH_BODY_DRIVE_SPEED) {
+        t->now.speed = t->drive.target;
+    } else if (t->drive.mode == MOTECH_BODY_DRIVE_PLACE) {
+        t->now.speed = (t->drive.target - t->now.place) * t->drive.hertz;
+    } else if (!turns) {
+        t->now.speed = motech_vec3_dot(motech_vec3_sub(b->desc.velocity, a->desc.velocity), axis);
+    }
+    const float wish = t->now.place + t->now.speed * w->dt;
+    const float held = fmaxf(t->desc.min, fminf(wish, t->desc.max));
+    if (held != wish) {
+        t->now.speed = 0.0f; /* a limit stops it, whatever drives it */
+    }
+    t->now.place = held;
+    const float turn = turns ? held / 2 : 0.0f;
+    const MoTechVec3 way = motech_vec3_scale(axis, turns ? 0.0f : held);
+    const MoTechQuat frame =
+        motech_quat_mul(base.rotation, motech_quat(sinf(turn), 0, 0, cosf(turn)));
+    b->desc.rotation = motech_quat_normalize(
+        motech_quat_mul(frame, motech_quat_inverse(t->desc.frame_b.rotation)));
+    b->desc.position =
+        motech_vec3_sub(motech_vec3_add(base.position, way),
+                        motech_quat_rotate(b->desc.rotation, t->desc.frame_b.position));
+    const MoTechVec3 pace = motech_vec3_scale(axis, t->now.speed);
+    b->desc.velocity = turns ? a->desc.velocity : motech_vec3_add(a->desc.velocity, pace);
+    b->desc.spin = turns ? pace : a->desc.spin;
+}
+
+/* True when a joint ties two bodies, which then pass through each other. */
+static bool tied(const MoTechPhysicsWorld *w, MoTechBodyId a, MoTechBodyId b) {
+    for (uint32_t i = 0; i < MAX_TIES; i++) {
+        const Tie *t = &w->state.ties[i];
+        if (t->used && ((t->desc.body_a == a && t->desc.body_b == b) ||
+                        (t->desc.body_a == b && t->desc.body_b == a))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* True when two bodies may touch and one of them moves. */
+static bool may_touch(const Body *a, const Body *b) {
+    const bool masked = (a->desc.group & b->desc.mask) != 0 && (b->desc.group & a->desc.mask) != 0;
+    const bool still_a = a->desc.motion == MOTECH_MOTION_FIXED || a->resting;
+    const bool still_b = b->desc.motion == MOTECH_MOTION_FIXED || b->resting;
+    return masked && !(still_a && still_b) && !(a->ragdoll != 0 && a->ragdoll == b->ragdoll);
+}
+
+/* The mass that a push between two bodies moves, 0 when neither is free. */
+static float shared_mass(const Body *a, const Body *b) {
+    const float lift_a = a->desc.motion == MOTECH_MOTION_FREE ? 1.0f / a->desc.mass : 0.0f;
+    const float lift_b = b->desc.motion == MOTECH_MOTION_FREE ? 1.0f / b->desc.mass : 0.0f;
+    return lift_a + lift_b > 0.0f ? 1.0f / (lift_a + lift_b) : 0.0f;
+}
+
+/* Puts a contact into the sorted list and drops the last one of a full list. */
+static void list_contact(MoTechPhysicsWorld *w, uint32_t most, const MoTechContact *c) {
+    MoTechContact *list = w->state.contacts;
+    uint32_t at = w->state.contact_count;
+    while (at > 0 && (list[at - 1].body_a > c->body_a ||
+                      (list[at - 1].body_a == c->body_a && list[at - 1].body_b > c->body_b))) {
+        at--;
+    }
+    if (at >= most) {
+        return;
+    }
+    const uint32_t kept = w->state.contact_count < most ? w->state.contact_count : most - 1;
+    memmove(&list[at + 1], &list[at], (kept - at) * sizeof(*list));
+    list[at] = *c;
+    w->state.contact_count = kept + 1;
+}
+
+/* Lists the bodies that overlap. They pass through each other, so the push is what would stop
+ * them. Returns false when the list was too short. */
+static bool list_contacts(MoTechPhysicsWorld *w) {
+    const size_t wish = w->config.max_contacts;
+    const uint32_t most = wish < MAX_CONTACTS ? (uint32_t)wish : MAX_CONTACTS;
+    uint32_t found = 0;
+    memset(w->state.contacts, 0, sizeof(w->state.contacts));
+    w->state.contact_count = 0;
+    for (uint32_t i = 0; most > 0 && i < MAX_BODIES * MAX_BODIES; i++) {
+        const Body *a = &w->state.bodies[i / MAX_BODIES];
+        const Body *b = &w->state.bodies[i % MAX_BODIES];
+        const MoTechBodyId id_a = make_id(i / MAX_BODIES, a->generation);
+        const MoTechBodyId id_b = make_id(i % MAX_BODIES, b->generation);
+        if (!a->used || !b->used || id_a >= id_b || !may_touch(a, b) || tied(w, id_a, id_b)) {
+            continue;
+        }
+        const MoTechVec3 way = motech_vec3_sub(b->desc.position, a->desc.position);
+        const float distance = motech_vec3_length(way);
+        if (!(distance > 0.0f && distance <= a->desc.size.x + b->desc.size.x)) {
+            continue;
+        }
+        const MoTechVec3 normal = motech_vec3_scale(way, 1.0f / distance);
+        const float closing =
+            motech_vec3_dot(motech_vec3_sub(a->desc.velocity, b->desc.velocity), normal);
+        MoTechContact c = {.body_a = id_a, .body_b = id_b, .normal = normal};
+        c.point = motech_vec3_add(a->desc.position, motech_vec3_scale(normal, a->desc.size.x));
+        c.speed = fmaxf(closing, 0.0f);
+        c.impulse = c.speed * shared_mass(a, b);
+        list_contact(w, most, &c);
+        found++;
+    }
+    return found <= most;
 }
 
 static int ref_step(MoTechPhysicsWorld *w) {
@@ -159,7 +294,12 @@ static int ref_step(MoTechPhysicsWorld *w) {
         b->desc.position =
             motech_vec3_add(b->desc.position, motech_vec3_scale(b->desc.velocity, w->dt));
     }
-    return MOTECH_OK;
+    for (int i = 0; i < MAX_TIES; i++) {
+        if (w->state.ties[i].used) {
+            tie_step(w, &w->state.ties[i]);
+        }
+    }
+    return list_contacts(w) ? MOTECH_OK : MOTECH_ERR_FULL;
 }
 
 static int ref_body_create(MoTechPhysicsWorld *w, const MoTechBodyDesc *desc, MoTechBodyId *out) {
@@ -192,6 +332,114 @@ static void drop_body(Body *b) {
     b->generation++;
 }
 
+static void drop_tie(Tie *t) {
+    const uint32_t next = t->generation + 1;
+    memset(t, 0, sizeof(*t));
+    t->generation = next;
+}
+
+static Tie *tie_at(MoTechPhysicsWorld *w, MoTechBodyJointId id) {
+    const uint32_t index = (id & 0xffffu) - 1u;
+    if (id == 0 || index >= MAX_TIES) {
+        return nullptr;
+    }
+    Tie *t = &w->state.ties[index];
+    return t->used && make_id(index, t->generation) == id ? t : nullptr;
+}
+
+/* The place of a new joint, from where its bodies stand. */
+static float place_of(MoTechPhysicsWorld *w, const MoTechBodyJointDesc *desc) {
+    const MoTechPose a = frame_on(bone_body(w, desc->body_a), &desc->frame_a);
+    const MoTechPose b = frame_on(bone_body(w, desc->body_b), &desc->frame_b);
+    if (desc->kind == MOTECH_BODY_JOINT_HINGE) {
+        const MoTechQuat turn = motech_quat_mul(motech_quat_inverse(a.rotation), b.rotation);
+        return 2.0f * atan2f(turn.w < 0.0f ? -turn.x : turn.x, fabsf(turn.w));
+    }
+    const MoTechVec3 axis = motech_quat_rotate(a.rotation, motech_vec3(1, 0, 0));
+    return desc->kind == MOTECH_BODY_JOINT_SLIDER
+               ? motech_vec3_dot(motech_vec3_sub(b.position, a.position), axis)
+               : 0.0f;
+}
+
+static int ref_joint_create(MoTechPhysicsWorld *w, const MoTechBodyJointDesc *desc,
+                            MoTechBodyJointId *out) {
+    const int rc = motech_body_joint_validate(desc);
+    if (!w || rc != MOTECH_OK || !out) {
+        return rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID;
+    }
+    const Body *a = body_at(w, desc->body_a);
+    const Body *b = body_at(w, desc->body_b);
+    if (!a || !b) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (a->ragdoll != 0 || b->ragdoll != 0) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (b->desc.motion != MOTECH_MOTION_FREE) {
+        /* the reference carries body b alone */
+        return a->desc.motion == MOTECH_MOTION_FREE ? MOTECH_ERR_UNSUPPORTED : MOTECH_ERR_INVALID;
+    }
+    for (uint32_t i = 0; i < MAX_TIES && i < w->config.max_bodies; i++) {
+        Tie *t = &w->state.ties[i];
+        if (!t->used) {
+            t->used = 1;
+            t->desc = *desc;
+            t->drive.mode = MOTECH_BODY_DRIVE_OFF;
+            t->now.place = place_of(w, desc);
+            *out = make_id(i, t->generation);
+            return MOTECH_OK;
+        }
+    }
+    return MOTECH_ERR_FULL;
+}
+
+static int ref_joint_destroy(MoTechPhysicsWorld *w, MoTechBodyJointId id) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
+    Tie *t = tie_at(w, id);
+    if (!t) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    drop_tie(t);
+    return MOTECH_OK;
+}
+
+static int ref_joint_drive(MoTechPhysicsWorld *w, MoTechBodyJointId id,
+                           const MoTechBodyJointDrive *drive) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
+    Tie *t = tie_at(w, id);
+    return t ? motech_body_joint_drive_read(t->desc.kind, drive, &t->drive) : MOTECH_ERR_NOT_FOUND;
+}
+
+static int ref_joint_state(MoTechPhysicsWorld *w, MoTechBodyJointId id, MoTechBodyJointState *out) {
+    if (!w) {
+        return MOTECH_ERR_INVALID;
+    }
+    const Tie *t = tie_at(w, id);
+    if (!t || !out) {
+        return t ? MOTECH_ERR_INVALID : MOTECH_ERR_NOT_FOUND;
+    }
+    *out = t->now;
+    return MOTECH_OK;
+}
+
+static int ref_contacts(MoTechPhysicsWorld *w, MoTechContact *out, size_t capacity, size_t *count) {
+    if (!w || !count || (!out && capacity > 0)) {
+        return MOTECH_ERR_INVALID;
+    }
+    *count = w->state.contact_count;
+    if (capacity < *count) {
+        return MOTECH_ERR_FULL;
+    }
+    if (*count > 0) {
+        memcpy(out, w->state.contacts, *count * sizeof(*out));
+    }
+    return MOTECH_OK;
+}
+
 static int ref_body_destroy(MoTechPhysicsWorld *w, MoTechBodyId id) {
     if (!w) {
         return MOTECH_ERR_INVALID;
@@ -202,6 +450,12 @@ static int ref_body_destroy(MoTechPhysicsWorld *w, MoTechBodyId id) {
     }
     if (b->ragdoll != 0) {
         return MOTECH_ERR_READONLY;
+    }
+    for (uint32_t i = 0; i < MAX_TIES; i++) {
+        Tie *t = &w->state.ties[i];
+        if (t->used && (t->desc.body_a == id || t->desc.body_b == id)) {
+            drop_tie(t);
+        }
     }
     drop_body(b);
     return MOTECH_OK;
@@ -509,8 +763,18 @@ static int ref_state_save(MoTechPhysicsWorld *w, void *state, size_t capacity, s
     return MOTECH_OK;
 }
 
-/* Tells whether every ragdoll of a saved state stays inside its arrays. */
+/* Tells whether every ragdoll and joint of a saved state stays inside its arrays. */
 static bool state_fits(const State *s) {
+    for (uint32_t i = 0; i < MAX_TIES; i++) {
+        const MoTechBodyJointDesc *d = &s->ties[i].desc;
+        if (s->ties[i].used && ((d->body_a & 0xffffu) - 1u >= MAX_BODIES ||
+                                (d->body_b & 0xffffu) - 1u >= MAX_BODIES)) {
+            return false;
+        }
+    }
+    if (s->contact_count > MAX_CONTACTS) {
+        return false;
+    }
     for (uint32_t i = 0; i < MAX_RAGDOLLS; i++) {
         const Ragdoll *r = &s->ragdolls[i];
         if (!r->used) {
@@ -545,6 +809,9 @@ static int ref_state_restore(MoTechPhysicsWorld *w, const void *state, size_t si
     return MOTECH_OK;
 }
 
+static_assert(sizeof(Tie) == 2 * sizeof(uint32_t) + sizeof(MoTechBodyJointDesc) +
+                                 sizeof(MoTechBodyJointDrive) + sizeof(MoTechBodyJointState),
+              "a joint has no padding either");
 static_assert(sizeof(Body) == 7 * sizeof(uint32_t) + sizeof(MoTechBodyDesc) + sizeof(MoTechVec3),
               "a body has no padding, so its bytes are its value");
 
@@ -571,6 +838,12 @@ static int ref_state_hash(MoTechPhysicsWorld *w, uint64_t *out) {
             h = motech_state_mix(h, r->bodies, r->joint_count * sizeof(r->bodies[0]));
         }
     }
+    for (uint32_t i = 0; i < MAX_TIES; i++) {
+        const Tie *t = &w->state.ties[i];
+        if (t->used || t->generation != 0) { /* a world without joints hashes as ever */
+            h = motech_state_mix(h, t, sizeof(*t));
+        }
+    }
     *out = h;
     return MOTECH_OK;
 }
@@ -578,7 +851,8 @@ static int ref_state_hash(MoTechPhysicsWorld *w, uint64_t *out) {
 const MoTechPhysicsApi *ref_physics_api(void) {
     static const MoTechPhysicsApi api = {
         .table = MOTECH_TABLE_HEADER(MoTechPhysicsApi),
-        .capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE,
+        .capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_BODY_JOINTS |
+                        MOTECH_PHYSICS_CAP_CONTACTS,
         .world_create = ref_world_create,
         .world_destroy = ref_world_destroy,
         .step = ref_step,
@@ -599,6 +873,11 @@ const MoTechPhysicsApi *ref_physics_api(void) {
         .state_save = ref_state_save,
         .state_restore = ref_state_restore,
         .state_hash = ref_state_hash,
+        .joint_create = ref_joint_create,
+        .joint_destroy = ref_joint_destroy,
+        .joint_drive = ref_joint_drive,
+        .joint_state = ref_joint_state,
+        .contacts = ref_contacts,
     };
     return &api;
 }

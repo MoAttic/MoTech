@@ -9,13 +9,14 @@ namespace motech_jolt {
 
 namespace {
 
-constexpr uint32_t MAGIC = 0x364a544du; /* "MTJ6" */
+constexpr uint32_t MAGIC = 0x374a544du; /* "MTJ7" */
 constexpr uint32_t JOINT_BITS = 8;
 constexpr uint32_t JOINT_MASK = (1u << JOINT_BITS) - 1u;
 
 /*
- * A saved state is the header, one record per body slot, one per ragdoll slot, the engine order of
- * the joints, and then the state of the engine itself.
+ * A saved state is the header, one record per body slot, one per ragdoll slot, one per tie slot,
+ * the contacts of the last step, the engine order of the joints, and then the state of the engine
+ * itself.
  */
 
 /** The first bytes of a state. */
@@ -24,7 +25,9 @@ struct Header {
     uint32_t abi_version;
     uint32_t body_slots;
     uint32_t ragdoll_slots;
-    uint32_t joint_count;
+    uint32_t joint_count; /* of the engine, ties included */
+    uint32_t tie_slots;
+    uint32_t contact_count;
     uint32_t reserved;
     uint64_t total;
     uint64_t digest; /* of the whole state, with this field 0 */
@@ -57,7 +60,17 @@ struct RagdollRecord {
     DriveRecord drive;
 };
 
+/** What a state keeps of one tie slot. */
+struct TieRecord {
+    uint32_t used;
+    uint32_t generation;
+    MoTechBodyJointDesc desc;
+    MoTechBodyJointDrive drive;
+};
+
 /** Every record is made of 4 byte words, or its unset padding would reach the saved bytes. */
+static_assert(sizeof(TieRecord) == 8 + 12 + 2 * sizeof(MoTechPose) + 12 + 20);
+static_assert(sizeof(MoTechContact) == 48);
 static_assert(sizeof(BodyRecord) == 20 + sizeof(MoTechBodyDesc));
 static_assert(sizeof(MoTechBodyDesc) == 104);
 static_assert(sizeof(JointRecord) == MOTECH_RAGDOLL_BONE_BYTES + 12 + 2 * sizeof(MoTechPose) + 36);
@@ -153,6 +166,8 @@ struct SavedRagdoll {
 struct Saved {
     std::vector<BodyRecord> bodies;
     std::vector<SavedRagdoll> ragdolls;
+    std::vector<TieRecord> ties;
+    std::vector<MoTechContact> contacts;
     std::vector<uint32_t> order;
 };
 
@@ -184,6 +199,18 @@ BodyRecord record_of(const BodySlot &slot) {
         r.ragdoll = slot.ragdoll;
         r.joint = slot.joint;
         r.desc = slot.desc;
+    }
+    return r;
+}
+
+TieRecord record_of(const TieSlot &tie) {
+    TieRecord r;
+    std::memset(&r, 0, sizeof(r));
+    r.used = tie.used ? 1 : 0;
+    r.generation = tie.generation;
+    if (tie.used) {
+        r.desc = tie.desc;
+        r.drive = tie.drive;
     }
     return r;
 }
@@ -227,6 +254,8 @@ int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *
                      slots_seen(world->bodies),
                      slots_seen(world->ragdolls),
                      static_cast<uint32_t>(order.size()),
+                     slots_seen(world->ties),
+                     static_cast<uint32_t>(world->contacts.size()),
                      0,
                      0,
                      0};
@@ -237,6 +266,10 @@ int state_save(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *
     for (uint32_t i = 0; i < header.ragdoll_slots; i++) {
         write_ragdoll(w, world->ragdolls[i]);
     }
+    for (uint32_t i = 0; i < header.tie_slots; i++) {
+        w.Write(record_of(world->ties[i]));
+    }
+    write_all(w, world->contacts);
     write_all(w, order);
     world->system.SaveState(w);
     if (w.failed) {
@@ -258,8 +291,7 @@ bool body_fits(MoTechPhysicsWorld &world, const Saved &saved, uint32_t index) {
         return true;
     }
     if (r.used != 1 || r.moving > 1 || motech_body_validate(&r.desc) != MOTECH_OK ||
-        !engine_can_hold(r.desc) ||
-        (r.desc.mesh != 0 && find_mesh(world, r.desc.mesh) == nullptr)) {
+        !engine_can_hold(r.desc) || (r.desc.mesh != 0 && mesh_of(world, r.desc) == nullptr)) {
         return false;
     }
     if (r.ragdoll == 0) {
@@ -325,12 +357,46 @@ bool ragdoll_fits(const Saved &saved, uint32_t index) {
            touches_fit(doll.joints, doll.touches.data());
 }
 
-/** True when the order names every joint of every ragdoll of the state exactly once. */
+/** Finds a loose body that a state holds, or returns null. */
+const MoTechBodyDesc *loose_body(const Saved &saved, MoTechBodyId id) {
+    const uint32_t index = index_of(id);
+    if (index >= saved.bodies.size()) {
+        return nullptr;
+    }
+    const BodyRecord &r = saved.bodies[index];
+    const bool same = r.used == 1 && r.ragdoll == 0 && make_id(index, r.generation) == id;
+    return same ? &r.desc : nullptr;
+}
+
+/** True when a tie of a state is one that could be created and driven between its bodies. */
+bool tie_record_fits(const MoTechPhysicsWorld &world, const Saved &saved, const TieRecord &r) {
+    if (r.used == 0) {
+        return true;
+    }
+    if (r.used != 1 || motech_body_joint_validate(&r.desc) != MOTECH_OK) {
+        return false;
+    }
+    const MoTechBodyDesc *a = loose_body(saved, r.desc.body_a);
+    const MoTechBodyDesc *b = loose_body(saved, r.desc.body_b);
+    if (a == nullptr || b == nullptr || !tie_fits(world, r.desc, *a, *b)) {
+        return false;
+    }
+    MoTechBodyJointDrive drive = {};
+    return motech_body_joint_drive_read(r.desc.kind, &r.drive, &drive) == MOTECH_OK &&
+           tie_drive_fits(drive);
+}
+
+/** True when the order names every joint of every ragdoll and every tie of the state once. */
 bool order_fits(const Saved &saved) {
     std::vector<uint32_t> want;
     for (uint32_t doll = 0; doll < saved.ragdolls.size(); doll++) {
         for (size_t joint = 1; joint < saved.ragdolls[doll].joints.size(); joint++) {
             want.push_back((doll << JOINT_BITS) | static_cast<uint32_t>(joint));
+        }
+    }
+    for (uint32_t tie = 0; tie < saved.ties.size(); tie++) {
+        if (saved.ties[tie].used != 0) {
+            want.push_back(TIE_NAME | tie);
         }
     }
     std::vector<uint32_t> have = saved.order;
@@ -349,10 +415,45 @@ EngineContent content_of(const Saved &saved) {
         }
     }
     for (uint32_t name : saved.order) {
+        if ((name & TIE_NAME) != 0) {
+            const uint32_t kind = saved.ties[name & ~TIE_NAME].desc.kind;
+            content.joint_kinds.push_back(kind == MOTECH_BODY_JOINT_FIXED ? EngineJoint::Welded
+                                                                          : EngineJoint::Driven);
+            continue;
+        }
         const SavedRagdoll &doll = saved.ragdolls[name >> JOINT_BITS];
-        content.joint_kinds.push_back(doll.joints[name & JOINT_MASK].kind);
+        content.joint_kinds.push_back(doll.joints[name & JOINT_MASK].kind == MOTECH_JOINT_HINGE
+                                          ? EngineJoint::Hinge
+                                          : EngineJoint::Ball);
     }
     return content;
+}
+
+/** True when the world has room for everything that a header counts. */
+bool header_fits(const MoTechPhysicsWorld &world, const Header &header) {
+    return header.body_slots <= world.bodies.size() &&
+           header.ragdoll_slots <= world.ragdolls.size() &&
+           header.tie_slots <= world.bodies.size() &&
+           header.contact_count <= world.config.max_contacts;
+}
+
+/** True when every record of a state names things that exist and could have been created. */
+bool records_fit(MoTechPhysicsWorld &world, const Saved &saved) {
+    for (uint32_t i = 0; i < saved.bodies.size(); i++) {
+        if (!body_fits(world, saved, i)) {
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < saved.ragdolls.size(); i++) {
+        if (!ragdoll_fits(saved, i)) {
+            return false;
+        }
+    }
+    const bool tied =
+        std::all_of(saved.ties.begin(), saved.ties.end(), [&world, &saved](const TieRecord &tie) {
+            return tie_record_fits(world, saved, tie);
+        });
+    return tied && contacts_fit(saved.contacts) && order_fits(saved);
 }
 
 /** Reads the records of a state and checks all of it before the world changes. */
@@ -368,7 +469,7 @@ int read_saved(MoTechPhysicsWorld &world, Reader &r, Saved &out) {
     if (header.reserved != 0 || header.digest != digest_of(r.in, r.size)) {
         return MOTECH_ERR_FORMAT;
     }
-    if (header.body_slots > world.bodies.size() || header.ragdoll_slots > world.ragdolls.size()) {
+    if (!header_fits(world, header)) {
         return MOTECH_ERR_FULL;
     }
     read_all(r, out.bodies, header.body_slots);
@@ -383,16 +484,11 @@ int read_saved(MoTechPhysicsWorld &world, Reader &r, Saved &out) {
         read_all(r, doll.strengths, doll.record.joint_count);
         read_all(r, doll.touches, doll.record.joint_count);
     }
+    read_all(r, out.ties, header.tie_slots);
+    read_all(r, out.contacts, header.contact_count);
     read_all(r, out.order, header.joint_count);
-    bool fits = !r.failed;
-    for (uint32_t i = 0; fits && i < out.bodies.size(); i++) {
-        fits = body_fits(world, out, i);
-    }
-    for (uint32_t i = 0; fits && i < out.ragdolls.size(); i++) {
-        fits = ragdoll_fits(out, i);
-    }
-    fits = fits && order_fits(out) &&
-           engine_state_fits(world, r.in + r.at, r.size - r.at, content_of(out));
+    const bool fits = !r.failed && records_fit(world, out) &&
+                      engine_state_fits(world, r.in + r.at, r.size - r.at, content_of(out));
     return fits ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
@@ -447,8 +543,32 @@ bool same_ragdoll(const MoTechPhysicsWorld &world, uint32_t index, const Saved &
     });
 }
 
-/** Takes every ragdoll and body out of the world that the state does not hold. */
+/** True when a slot holds the very tie of the state between the very same bodies. Only the drive
+ * may differ. */
+bool same_tie(const MoTechPhysicsWorld &world, uint32_t index, const Saved &saved) {
+    if (index >= saved.ties.size() || saved.ties[index].used == 0) {
+        return false;
+    }
+    const TieSlot &tie = world.ties[index];
+    const TieRecord &r = saved.ties[index];
+    if (tie.generation != r.generation || words_of(&tie.desc, 1) != words_of(&r.desc, 1)) {
+        return false;
+    }
+    const uint32_t a = index_of(r.desc.body_a);
+    const uint32_t b = index_of(r.desc.body_b);
+    return same_body(world.bodies[a], saved.bodies[a]) &&
+           same_body(world.bodies[b], saved.bodies[b]);
+}
+
+/** Takes every tie, ragdoll and body out of the world that the state does not hold. */
 void remove_others(MoTechPhysicsWorld &world, const Saved &saved) {
+    /* ties first, since one holds on to its bodies */
+    for (uint32_t i = 0; i < world.ties.size(); i++) {
+        if (world.ties[i].used && !same_tie(world, i, saved)) {
+            drop_tie(world, i);
+            world.ties[i] = TieSlot{};
+        }
+    }
     for (uint32_t i = 0; i < world.ragdolls.size(); i++) {
         RagdollSlot &slot = world.ragdolls[i];
         if (slot.used && !same_ragdoll(world, i, saved)) {
@@ -530,6 +650,43 @@ bool bring_ragdolls(MoTechPhysicsWorld &world, const Saved &saved) {
     return ok;
 }
 
+/** Fills every tie slot from the state and builds the ties that are missing. */
+void bring_ties(MoTechPhysicsWorld &world, const Saved &saved) {
+    if (world.ties.size() < saved.ties.size()) {
+        world.ties.resize(saved.ties.size());
+    }
+    for (uint32_t i = 0; i < world.ties.size(); i++) {
+        TieSlot &tie = world.ties[i];
+        const TieRecord r = i < saved.ties.size() ? saved.ties[i] : TieRecord{};
+        tie.generation = r.generation;
+        if (r.used == 0) {
+            continue;
+        }
+        tie.desc = r.desc;
+        tie.drive = r.drive;
+        if (tie.used) {
+            apply_tie_drive(tie); /* the engine saves neither the spring nor the force */
+        } else {
+            tie.used = true;
+            build_tie(world, i);
+        }
+    }
+}
+
+/** Finds a joint of the engine by its name, or returns null. */
+JPH::Constraint *joint_named(const MoTechPhysicsWorld &world, uint32_t name) {
+    if ((name & TIE_NAME) != 0) {
+        const uint32_t tie = name & ~TIE_NAME;
+        return tie < world.ties.size() ? world.ties[tie].constraint.GetPtr() : nullptr;
+    }
+    const uint32_t doll = name >> JOINT_BITS;
+    const uint32_t joint = name & JOINT_MASK;
+    if (doll >= world.ragdolls.size() || joint >= world.ragdolls[doll].constraints.size()) {
+        return nullptr;
+    }
+    return world.ragdolls[doll].constraints[joint].GetPtr();
+}
+
 /** Puts the joints of the engine into the order of the state. */
 bool order_joints(MoTechPhysicsWorld &world, const std::vector<uint32_t> &order) {
     if (joint_order(world) == order) {
@@ -537,13 +694,11 @@ bool order_joints(MoTechPhysicsWorld &world, const std::vector<uint32_t> &order)
     }
     std::vector<JPH::Constraint *> joints;
     for (uint32_t name : order) {
-        const uint32_t doll = name >> JOINT_BITS;
-        const uint32_t joint = name & JOINT_MASK;
-        if (doll >= world.ragdolls.size() || joint >= world.ragdolls[doll].constraints.size() ||
-            world.ragdolls[doll].constraints[joint] == nullptr) {
+        JPH::Constraint *joint = joint_named(world, name);
+        if (joint == nullptr) {
             return false;
         }
-        joints.push_back(world.ragdolls[doll].constraints[joint]);
+        joints.push_back(joint);
     }
     if (joints.size() != world.system.GetConstraints().size()) {
         return false;
@@ -565,8 +720,12 @@ int state_restore(MoTechPhysicsWorld *world, const void *state, size_t size) {
         return rc;
     }
     remove_others(*world, saved);
-    if (!bring_bodies(*world, saved) || !bring_ragdolls(*world, saved) ||
-        !order_joints(*world, saved.order) || !world->system.RestoreState(r) || r.failed) {
+    if (!bring_bodies(*world, saved) || !bring_ragdolls(*world, saved)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    bring_ties(*world, saved);
+    world->contacts = saved.contacts;
+    if (!order_joints(*world, saved.order) || !world->system.RestoreState(r) || r.failed) {
         return MOTECH_ERR_FORMAT;
     }
     return MOTECH_OK;
@@ -603,6 +762,9 @@ int state_hash(MoTechPhysicsWorld *world, uint64_t *out) {
     }
     for (uint32_t i = 0; i < slots_seen(world->ragdolls); i++) {
         write_ragdoll(h, world->ragdolls[i]);
+    }
+    for (uint32_t i = 0; i < slots_seen(world->ties); i++) {
+        h.Write(record_of(world->ties[i]));
     }
     /* the solver order of the joints, and the impulses, motors and targets of each */
     for (const JPH::Ref<JPH::Constraint> &joint : world->system.GetConstraints()) {

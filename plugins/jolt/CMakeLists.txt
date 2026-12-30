@@ -4,7 +4,7 @@
 #
 # Set FETCHCONTENT_SOURCE_DIR_JOLTPHYSICS to a local copy of the pinned engine to build offline.
 cmake_minimum_required(VERSION 3.25)
-project(MoTechJolt VERSION 4.0.0 LANGUAGES C CXX)
+project(MoTechJolt VERSION 4.1.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -25,7 +25,7 @@ endif()
 # A game that already builds the engine has its targets.
 if(NOT TARGET motech_physics)
   if(NOT MOTECH_SOURCE_DIR)
-    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 6.0.")
+    message(FATAL_ERROR "Set MOTECH_SOURCE_DIR to a MoTech source tree with ABI 11.1.")
   endif()
   set(MOTECH_BUILD_TESTS OFF)
   set(MOTECH_BUILD_GUARD OFF)
@@ -56,8 +56,8 @@ FetchContent_Declare(JoltPhysics
   EXCLUDE_FROM_ALL SYSTEM)
 FetchContent_MakeAvailable(JoltPhysics)
 
-add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/ragdoll.cpp src/joint_limits.cpp src/query.cpp src/state.cpp
-                               src/engine_state.cpp)
+add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/mesh.cpp src/tie.cpp src/contacts.cpp src/ragdoll.cpp
+                               src/joint_limits.cpp src/query.cpp src/state.cpp src/engine_state.cpp)
 target_include_directories(motech_jolt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(motech_jolt PUBLIC motech_physics PRIVATE Jolt)
 motech_lint_profile(TARGET motech_jolt TIER 0)
@@ -83,6 +83,11 @@ if(MOTECH_JOLT_BUILD_TESTS)
   target_link_libraries(test_joint_limits PRIVATE motech_jolt)
   motech_lint_profile(TARGET test_joint_limits TIER 0)
   target_compile_options(test_joint_limits PRIVATE ${MOTECH_JOLT_MATH})
+  add_executable(test_parts tests/test_parts.c)
+  target_link_libraries(test_parts PRIVATE motech_jolt)
+  motech_lint_profile(TARGET test_parts TIER 0)
+  target_compile_options(test_parts PRIVATE ${MOTECH_JOLT_MATH})
+  add_test(NAME test_parts COMMAND test_parts)
   # This one looks behind the table of the plugin, at the engine types themselves.
   add_executable(test_turn_axis tests/test_turn_axis.cpp)
   target_include_directories(test_turn_axis PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

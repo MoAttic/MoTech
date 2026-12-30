@@ -266,6 +266,7 @@ static void test_table(void) {
     api = *ref_physics_api();
     api.table.struct_size = offsetof(MoTechPhysicsApi, state_hash);
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+    api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE;
     api.table.struct_size = offsetof(MoTechPhysicsApi, ragdoll_contacts); /* the table of 8.0 */
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_OK);
     api.capabilities |= MOTECH_PHYSICS_CAP_OWN_CONTACTS; /* its slot is past the end */

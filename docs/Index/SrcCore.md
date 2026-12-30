@@ -6,6 +6,7 @@
 - [config](../src/core/config.md): core, 18 functions, 1 types
 - [conformance](../src/core/conformance.md): conformance, 31 functions, 6 types
 - [conformance_animation](../src/core/conformance_animation.md): conformance
+- [conformance_bodies](../src/core/conformance_bodies.md): conformance
 - [conformance_controllers](../src/core/conformance_controllers.md): conformance
 - [conformance_gpu](../src/core/conformance_gpu.md): conformance
 - [conformance_gpu_field](../src/core/conformance_gpu_field.md): conformance
