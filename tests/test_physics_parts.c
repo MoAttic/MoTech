@@ -4,7 +4,7 @@
 #include "motech/physics.h"
 #include "ref_physics.h"
 
-/* The checks of compounds, joints and drives, the tables of 11.1, and a hull with a turret on the
+/* The checks of compounds, joints and drives, their tables, and a hull with a turret on the
  * reference plugin. */
 
 static const MoTechQuat STILL = {0, 0, 0, 1};
@@ -144,7 +144,8 @@ static MoTechPhysicsConfig config(size_t contacts) {
                                  .max_contacts = contacts};
 }
 
-/* A capability of 11.1 needs all its slots, and an older table or config has none of them. */
+/* Each of these capabilities needs all its slots, and a shorter table or config has none of them.
+ */
 static void test_tables(void) {
     MoTechPhysicsApi api = *ref_physics_api();
     api.joint_state = nullptr;
@@ -165,7 +166,7 @@ static void test_tables(void) {
     CHECK_EQ(motech_physics_config_check(&c), MOTECH_OK);
     c.max_contacts++;
     CHECK_EQ(motech_physics_config_check(&c), MOTECH_ERR_INVALID);
-    c.table.struct_size = offsetof(MoTechPhysicsConfig, max_contacts); /* the config of 11.0 */
+    c.table.struct_size = offsetof(MoTechPhysicsConfig, max_contacts); /* a shorter config */
     CHECK_EQ(motech_physics_config_check(&c), MOTECH_OK);
     const MoTechPhysicsApi *ref = ref_physics_api();
     MoTechPhysicsWorld *w = nullptr;

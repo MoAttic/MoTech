@@ -63,7 +63,7 @@ static void test_table_check(void) {
     CHECK_EQ(motech_table_check(nullptr, 8), MOTECH_ERR_INVALID);
     table.abi_version = MOTECH_ABI_VERSION + 1;
     CHECK_EQ(motech_table_check(&table, 8), MOTECH_ERR_VERSION);
-    table.abi_version = 1u << 16;
+    table.abi_version = (MOTECH_ABI_MAJOR + 1u) << 16;
     CHECK_EQ(motech_table_check(&table, 8), MOTECH_ERR_VERSION);
 }
 
@@ -253,6 +253,7 @@ int main(void) {
     CHECK(!motech_abi_compatible(host, (1u << 16) | 3u));
     CHECK(!motech_abi_compatible(host, (2u << 16) | 0u));
     CHECK(!motech_abi_compatible(host, 0u));
+    CHECK_EQ(MOTECH_ABI_VERSION, 1u << 16); /* the release starts at 1.0 */
     CHECK_EQ(MOTECH_ABI_VERSION_MAJOR(MOTECH_ABI_VERSION), MOTECH_ABI_MAJOR);
     CHECK_EQ(MOTECH_ABI_VERSION_MINOR(MOTECH_ABI_VERSION), MOTECH_ABI_MINOR);
 

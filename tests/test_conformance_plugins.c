@@ -65,7 +65,7 @@ static void test_body_parts(void) {
     plain.joint_state = nullptr;
     plain.contacts = nullptr;
     CHECK_EQ(physics_failures(&plain, print_failure), 0u);
-    plain.table.struct_size = offsetof(MoTechPhysicsApi, joint_create); /* the table of 11.0 */
+    plain.table.struct_size = offsetof(MoTechPhysicsApi, joint_create); /* a shorter table */
     CHECK_EQ(physics_failures(&plain, print_failure), 0u);
     MoTechPhysicsApi broken = *ref_physics_api();
     broken.contacts = backward_contacts;

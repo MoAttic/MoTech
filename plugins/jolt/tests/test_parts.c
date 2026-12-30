@@ -578,7 +578,7 @@ static void test_refusals(void) {
     g_api->world_destroy(world);
 
     MoTechPhysicsConfig old = config_of(1, 1, SIZE_MAX);
-    old.table.struct_size = offsetof(MoTechPhysicsConfig, max_contacts); /* the config of 11.0 */
+    old.table.struct_size = offsetof(MoTechPhysicsConfig, max_contacts); /* a shorter config */
     CHECK(g_api->world_create(g_api->self, &old, &world) == MOTECH_OK);
     run(world, 1);
     CHECK(g_api->contacts(world, nullptr, 0, &count) == MOTECH_OK && count == 0);

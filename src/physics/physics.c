@@ -48,12 +48,12 @@ static bool slots_set(const MoTechPhysicsApi *api) {
     return all;
 }
 
-/** True when the slots of 11.1 are set with their bits and empty without them. */
+/** True when the slots of parts are set with their bits and empty without them. */
 static bool parts_match(const MoTechPhysicsApi *api) {
     constexpr uint32_t parts =
         MOTECH_PHYSICS_CAP_BODY_JOINTS | MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_COMPOUND;
     if (!MOTECH_TABLE_HAS(api, MoTechPhysicsApi, compound_destroy)) {
-        return (api->capabilities & parts) == 0; /* an older table ends before these slots */
+        return (api->capabilities & parts) == 0; /* a shorter table ends before these slots */
     }
     const struct {
         uint32_t bit;
@@ -74,7 +74,7 @@ static bool parts_match(const MoTechPhysicsApi *api) {
 
 /** True when each slot of a capability is set with its bit and empty without it. */
 static bool caps_match(const MoTechPhysicsApi *api) {
-    /* a table of 8.0 ends before this slot */
+    /* a shorter table ends before this slot */
     const bool contacts =
         MOTECH_TABLE_HAS(api, MoTechPhysicsApi, ragdoll_contacts) && api->ragdoll_contacts;
     const struct {
@@ -125,7 +125,7 @@ static bool speeds_ok(const MoTechPhysicsConfig *config) {
     return rest && turns && moves;
 }
 
-/** True when a world lists no more contacts than it may. A config of 11.0 ends before that. */
+/** True when a world lists no more contacts than it may. A shorter config has no such list. */
 static bool list_size_ok(const MoTechPhysicsConfig *config) {
     return !MOTECH_TABLE_HAS(config, MoTechPhysicsConfig, max_contacts) ||
            config->max_contacts <= MOTECH_CONTACTS_MAX;

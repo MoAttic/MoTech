@@ -78,7 +78,7 @@ static void test_table(void) {
     CHECK_EQ(motech_animation_api_check(nullptr), MOTECH_ERR_INVALID);
     MoTechAnimationApi api = {.table = MOTECH_TABLE_HEADER(MoTechAnimationApi)};
     CHECK_EQ(motech_animation_api_check(&api), MOTECH_ERR_CONTRACT);
-    api.table.abi_version = 2u << 16;
+    api.table.abi_version = (MOTECH_ABI_MAJOR + 1u) << 16;
     CHECK_EQ(motech_animation_api_check(&api), MOTECH_ERR_VERSION);
 }
 

@@ -198,7 +198,7 @@ typedef struct MoTechPhysicsConfig {
     size_t state_bytes; /* the largest state_save, 0 without SAVE_STATE */
     /* 1 to 64 equal collision steps of a tick. A long step lets a body pass a thin surface */
     uint32_t collision_steps;
-    size_t max_contacts; /* since 11.1. What a step lists for contacts, 0 lists none */
+    size_t max_contacts; /* what a step lists for contacts, 0 lists none */
 } MoTechPhysicsConfig;
 /**
  * What a plugin offers.
@@ -278,10 +278,10 @@ typedef struct MoTechPhysicsApi {
     int (*state_save)(MoTechPhysicsWorld *world, void *state, size_t capacity, size_t *size);
     int (*state_restore)(MoTechPhysicsWorld *world, const void *state, size_t size);
     int (*state_hash)(MoTechPhysicsWorld *world, uint64_t *out);
-    /* OWN_CONTACTS, since 8.1. Bit j of touches[i]: bone i touches the lower bone j, no parent */
+    /* OWN_CONTACTS. Bit j of touches[i]: bone i touches the lower bone j, no parent */
     int (*ragdoll_contacts)(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll,
                             const uint64_t *touches, size_t joint_count);
-    /* BODY_JOINTS, since 11.1 like all below */
+    /* BODY_JOINTS */
     int (*joint_create)(MoTechPhysicsWorld *world, const MoTechBodyJointDesc *desc,
                         MoTechBodyJointId *out);
     int (*joint_destroy)(MoTechPhysicsWorld *world, MoTechBodyJointId joint);
