@@ -79,10 +79,9 @@ static void check_touch(float w, float h) {
     CHECK_EQ(motech_viewport_orientation(w, h, &orientation), MOTECH_OK);
     MoTechTouchLayout touch;
     CHECK_EQ(motech_touch_layout(w, h, orientation, &touch), MOTECH_OK);
-    CHECK(on_screen(as_rect(touch.stick), w, h));
-    CHECK(on_screen(as_rect(touch.look), w, h));
-    for (size_t i = 0; i < MOTECH_TOUCH_BUTTONS; i++) {
-        CHECK(on_screen(as_rect(touch.buttons[i]), w, h));
+    CHECK_EQ(touch.zone_count, 2u + MOTECH_TOUCH_BUTTONS);
+    for (size_t i = 0; i < touch.zone_count; i++) {
+        CHECK(on_screen(as_rect(touch.zones[i].rect), w, h));
     }
 }
 
