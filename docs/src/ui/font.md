@@ -34,5 +34,4 @@ Built in default font: a prebaked single channel signed distance field atlas of 
 - Module: `ui`
 - Uses:
   - [status](../../include/motech/status.md)
-- Used By:
-  - [rom_screen](rom_screen.md)
+- Used By: none

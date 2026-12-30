@@ -142,7 +142,7 @@ if(MOTECH_BUILD_VIEWPORT)
 endif()
 if(MOTECH_BUILD_UI)
   motech_library(motech_ui src/ui/ui.c src/ui/ui_region.c src/ui/ui_screen.c src/ui/font.c
-                 src/ui/font_data.c src/ui/rom_screen.c
+                 src/ui/font_data.c
                  src/ui/extract_screen.c src/ui/wordmark.c)
   target_link_libraries(motech_ui PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_ui)
@@ -307,14 +307,6 @@ if(MOTECH_BUILD_GAMEMODE)
   motech_library(motech_gamemode src/core/gamemode.c src/core/gamemode_state.c)
   target_link_libraries(motech_gamemode PUBLIC motech_contracts motech_rng)
   list(APPEND MOTECH_MODULES motech_gamemode)
-endif()
-
-# The weapons and ammo pools of a title and its mods: tables and their check, without an engine.
-option(MOTECH_BUILD_WEAPON "Build motech_weapon" ON)
-if(MOTECH_BUILD_WEAPON)
-  motech_library(motech_weapon src/core/weapon.c)
-  target_link_libraries(motech_weapon PUBLIC motech_contracts)
-  list(APPEND MOTECH_MODULES motech_weapon)
 endif()
 
 # Marks projected onto level triangles, in equal bits everywhere.

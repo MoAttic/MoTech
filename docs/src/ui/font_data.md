@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](font.md) | [Up](../../Home.md) | [Next](rom_screen.md)
+[Prev](font.md) | [Up](../../Home.md) | [Next](ui.md)
 
 # font_data
 

@@ -42,4 +42,3 @@
 - [step](../src/core/step.md): contracts, 6 functions, 1 types
 - [text](../src/core/text.md): contracts, 2 functions, 0 types
 - [tick](../src/core/tick.md): core, 7 functions, 4 types
-- [weapon](../src/core/weapon.md): weapon, 7 functions, 10 types

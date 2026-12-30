@@ -4,7 +4,7 @@
 
 `motech/ui_region.h` lays a whole screen out as nine regions. It draws nothing. All sizes are surface units, so a caller derives them from the surface (`motech/viewport.h`) and no screen shape is assumed.
 
-Call reference: [ui_region](src/ui/ui_region.md). Related: [rom_screen](src/ui/rom_screen.md), [extract_screen](src/ui/extract_screen.md), [Tenets](Tenets).
+Call reference: [ui_region](src/ui/ui_region.md). Related: [extract_screen](src/ui/extract_screen.md), [Tenets](Tenets).
 
 ## Regions
 

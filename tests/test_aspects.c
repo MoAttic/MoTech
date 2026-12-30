@@ -1,8 +1,6 @@
 #include <stdint.h>
 
 #include "check.h"
-#include "rom_catalog.h"
-#include "motech/font.h"
 #include "motech/gpu.h"
 #include "motech/scene.h"
 #include "motech/touch.h"
@@ -57,7 +55,7 @@ static void check_hud(float w, float h) {
     CHECK_NEAR(fit.w / fit.h, 4.0 / 3.0, 1e-4);
 }
 
-/* A menu grid in the middle region and the loader screen show every slot and every line. */
+/* A menu grid in the middle region shows every slot. */
 static void check_menus(float w, float h) {
     MoTechRect regions[MOTECH_UI_REGION_COUNT];
     float edge = fminf(w, h) * 0.1f;
@@ -73,15 +71,6 @@ static void check_menus(float w, float h) {
         CHECK_EQ(motech_ui_region_slot(&slots, i % slots.columns, i / slots.columns, &slot),
                  MOTECH_OK);
         CHECK(on_screen(slot, w, h));
-    }
-    MoTechRomScreen rom;
-    CHECK_EQ(motech_rom_screen_layout(&TEST_CATALOG, w, h, &rom), MOTECH_OK);
-    CHECK(on_screen(rom.cursor, w, h));
-    for (size_t i = 0; i < MOTECH_ROM_SCREEN_LINES; i++) {
-        float width = 0.0f;
-        CHECK_EQ(motech_font_measure(rom.lines[i].text, rom.lines[i].size, &width), MOTECH_OK);
-        CHECK(rom.lines[i].x + width <= w * (1.0f + SLACK));
-        CHECK(rom.lines[i].baseline_y > 0.0f && rom.lines[i].baseline_y < h);
     }
 }
 
