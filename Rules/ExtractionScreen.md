@@ -11,5 +11,7 @@ The contract is `include/motech/extract_screen.h`.
 - The status line is centered under the bar with capitals 27 pixels high. It is #D7D7D7 during the work and #FFFFFF when complete. It says Reading, Unpacking, Writing, Checking, Building index or Complete, with the file and a count or a rate. No flavour text.
 - `Press any button` is centered with capitals 38 pixels high.
 - Every game starts in the built in font. The loader finds the game font early and shows no line about fonts. The screen waits 0.5 seconds, then swaps the font only.
+- It is one continuous screen. No second loading screen exists. The font swap happens in place: the bar, the wordmark, the number of lines and the position, size, centering and color of every line are identical before and after it.
+- A host settles the size of its window or surface before the first picture. It never opens, closes or resizes a window for the swap.
 - A press removes the screen at once, with no fade, slide or tween, and calls the sound of the game, which plays to its end over the next screen.
 - MoTech and git hold no game bytes. A game supplies its fonts and its sound from the player's own ROM.

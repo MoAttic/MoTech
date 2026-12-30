@@ -113,6 +113,69 @@ static void swaps_the_font_after_the_pause(void) {
     }
 }
 
+static void check_same_box(MoTechRect a, MoTechRect b) {
+    CHECK_EQ(a.x, b.x);
+    CHECK_EQ(a.y, b.y);
+    CHECK_EQ(a.w, b.w);
+    CHECK_EQ(a.h, b.h);
+}
+
+static void check_same_color(MoTechExtractColor a, MoTechExtractColor b) {
+    CHECK_EQ(a.r, b.r);
+    CHECK_EQ(a.g, b.g);
+    CHECK_EQ(a.b, b.b);
+    CHECK_EQ(a.a, b.a);
+}
+
+/* Everything of two frames but their font and the letters of their lines. */
+static void check_same_geometry(const MoTechExtractFrame *a, const MoTechExtractFrame *b) {
+    check_same_box(a->track, b->track);
+    check_same_box(a->fill, b->fill);
+    check_same_color(a->track_color, b->track_color);
+    check_same_color(a->fill_color, b->fill_color);
+    for (size_t i = 0; i < MOTECH_EXTRACT_WORDMARK_PARTS; i++) {
+        check_same_box(a->wordmark[i].dst, b->wordmark[i].dst);
+        CHECK_EQ(a->wordmark[i].u0, b->wordmark[i].u0);
+        CHECK_EQ(a->wordmark[i].v0, b->wordmark[i].v0);
+        CHECK_EQ(a->wordmark[i].u1, b->wordmark[i].u1);
+        CHECK_EQ(a->wordmark[i].v1, b->wordmark[i].v1);
+        check_same_color(a->wordmark[i].color, b->wordmark[i].color);
+    }
+    CHECK_EQ(a->line_count, b->line_count);
+    for (size_t i = 0; i < a->line_count && i < b->line_count; i++) {
+        CHECK_EQ(a->lines[i].x, b->lines[i].x);
+        CHECK_EQ(a->lines[i].baseline_y, b->lines[i].baseline_y);
+        CHECK_EQ(a->lines[i].size, b->lines[i].size);
+        CHECK_EQ(a->lines[i].centered, b->lines[i].centered);
+        check_same_color(a->lines[i].color, b->lines[i].color);
+    }
+}
+
+static void swaps_the_font_in_place(void) {
+    const MoTechExtractTheme themes[] = {k_theme, {.font = 7u, .capitals_only = true}};
+    for (size_t t = 0; t < sizeof themes / sizeof themes[0]; t++) {
+        MoTechExtractScreen screen = fresh();
+        CHECK_EQ(motech_extract_screen_add_rom(&screen, "early"), MOTECH_OK);
+        MoTechExtractProgress p = {MOTECH_EXTRACT_READING, "fonts/sans.sdf", 2, 6, 0.0, 0.25f};
+        CHECK_EQ(motech_extract_screen_progress(&screen, &p), MOTECH_OK);
+        CHECK_EQ(screen.phase, MOTECH_EXTRACT_FONTS);
+        const MoTechExtractFrame fonts = frame_of(&screen);
+        CHECK_EQ(fonts.line_count, 2u);
+
+        CHECK_EQ(motech_extract_screen_fonts_ready(&screen, &themes[t]), MOTECH_OK);
+        CHECK_EQ(screen.phase, MOTECH_EXTRACT_PAUSE);
+        const MoTechExtractFrame pause = frame_of(&screen);
+        CHECK_EQ(pause.font, MOTECH_EXTRACT_BUILTIN_FONT);
+        check_same_geometry(&fonts, &pause);
+
+        CHECK_EQ(motech_extract_screen_advance(&screen, MOTECH_EXTRACT_PAUSE_SECONDS), MOTECH_OK);
+        CHECK_EQ(screen.phase, MOTECH_EXTRACT_ROMS);
+        const MoTechExtractFrame roms = frame_of(&screen);
+        CHECK_EQ(roms.font, 7u);
+        check_same_geometry(&fonts, &roms);
+    }
+}
+
 static void writes_plain_lines_under_the_bar(void) {
     MoTechExtractScreen screen = fresh();
     MoTechExtractProgress p = {MOTECH_EXTRACT_READING, "fonts/sans.sdf", 2, 6, 0.0, 0.25f};
@@ -269,6 +332,7 @@ int main(void) {
     refuses_a_missing_sound_and_an_unset_screen();
     starts_black_with_a_white_bar_and_no_line();
     swaps_the_font_after_the_pause();
+    swaps_the_font_in_place();
     writes_plain_lines_under_the_bar();
     refuses_a_report_with_wrong_fields();
     centers_each_rom_in_the_slot_it_keeps();

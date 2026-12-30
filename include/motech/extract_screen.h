@@ -12,6 +12,11 @@
  * plain line under it, a centered list of the ROMs above it and the MoTech wordmark in the top right
  * corner. The fonts of the game are extracted first, then the screen pauses and swaps the font. It
  * holds no game data, reads no file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a call before it reads an output.
+ *
+ * One screen from the first picture to the press: there is no second loading screen. The font swap
+ * changes the font of the lines in place. The bar, the wordmark and the place, size, centering and
+ * color of every line stay as they were. A host MUST settle the size of its surface before the first
+ * picture and MUST NOT open, close or resize a window for the swap.
  */
 
 /** Most ROMs in the list of one screen. */
@@ -229,8 +234,9 @@ bool motech_extract_screen_press(MoTechExtractScreen *screen);
 /**
  * Advances the pause by elapsed seconds.
  * @behavior Swaps the theme after MOTECH_EXTRACT_PAUSE_SECONDS.
- * @invariant Returns MOTECH_ERR_INVALID and changes nothing for a null or unset screen and a dt
- * that is negative or NaN.
+ * @invariant The swap changes the font and the capitals of a frame and no geometry or color.
+ * Returns MOTECH_ERR_INVALID and changes nothing for a null or unset screen and a dt that is
+ * negative or NaN.
  */
 [[nodiscard]] int motech_extract_screen_advance(MoTechExtractScreen *screen, double dt);
 
