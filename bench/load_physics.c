@@ -22,6 +22,7 @@ enum : uint32_t {
     FALLEN_ROW = 4,
     FALLEN_TICKS = 20 * TICKS,
     FALLEN_STEPS = 4, /* of the world in a tick */
+    FALLEN_RATE = FALLEN_STEPS * TICKS,
     FALLEN_BODIES_MOST = 4096
 };
 constexpr size_t STATE_MOST = 1048576;
@@ -168,7 +169,7 @@ static bool add_fallen(const Pile *p, uint32_t who, float apart) {
 
 static void *open_fallen(const BenchLoad *load) {
     const MoTechPhysicsConfig config = {.table = MOTECH_TABLE_HEADER(MoTechPhysicsConfig),
-                                        .tick_rate = {FALLEN_STEPS * TICKS, MOTECH_NS_PER_SECOND},
+                                        .tick_rate = {FALLEN_RATE, MOTECH_NS_PER_SECOND},
                                         .gravity = {0, -9.81f, 0},
                                         .max_bodies = FALLEN_BODIES_MOST,
                                         .max_ragdolls = FALLEN,
