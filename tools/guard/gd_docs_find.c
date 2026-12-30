@@ -102,14 +102,49 @@ static void gd_set_doc_rel(GdModDoc *mod) {
     gd_buf_free(&path);
 }
 
-/** Reads the description of a unit from its source file, whose symbols are private. */
-static void gd_describe_source(const GdFile *file, GdModDoc *mod) {
-    GdVec ignored = gd_vec_make(sizeof(GdDocSym));
-    gd_parse_docblocks(file, &mod->desc, &ignored);
-    for (size_t i = 0; i < ignored.count; i++) {
-        gd_docsym_free(gd_vec_at(&ignored, i));
+/** True when the unit already lists this symbol with the same class and reason. */
+static bool gd_has_mark(const GdModDoc *mod, const char *name, const GdAuthTag *tag) {
+    for (size_t i = 0; i < mod->marks.count; i++) {
+        const GdAuthMark *mark = gd_vec_at(&mod->marks, i);
+        if (strcmp(mark->name, name) == 0 && mark->kind == tag->kind &&
+            strcmp(mark->reason.data, tag->reason.data) == 0) {
+            return true;
+        }
     }
-    gd_vec_free(&ignored);
+    return false;
+}
+
+/** Lists the valid authenticity tags of one symbol on its unit, each once. */
+static void gd_add_marks(GdModDoc *mod, const GdDocSym *sym) {
+    for (size_t i = 0; i < sym->auth.count; i++) {
+        const GdAuthTag *tag = gd_vec_at(&sym->auth, i);
+        if (!gd_auth_valid(tag) || gd_has_mark(mod, sym->name, tag)) {
+            continue;
+        }
+        GdAuthMark *mark = gd_vec_push(&mod->marks);
+        gd_copy(mark->name, sizeof mark->name, sym->name);
+        mark->kind = tag->kind;
+        gd_buf_add(&mark->reason, tag->reason.data, tag->reason.len);
+    }
+}
+
+/**
+ * Reads a source file, whose symbols are private. It gives the unit its description when the header
+ * gave none, and the authenticity tags beside its symbols.
+ */
+static void gd_describe_source(const GdFile *file, GdModDoc *mod) {
+    GdBuf desc = {.data = nullptr, .len = 0, .cap = 0};
+    GdVec syms = gd_vec_make(sizeof(GdDocSym));
+    gd_parse_docblocks(file, &desc, &syms);
+    if (mod->desc.len == 0 && desc.len > 0) {
+        gd_buf_add(&mod->desc, desc.data, desc.len);
+    }
+    for (size_t i = 0; i < syms.count; i++) {
+        gd_add_marks(mod, gd_vec_at(&syms, i));
+        gd_docsym_free(gd_vec_at(&syms, i));
+    }
+    gd_vec_free(&syms);
+    gd_buf_free(&desc);
 }
 
 /** Reads the description and symbols of a file into a unit, as the header would give them. */
@@ -117,17 +152,19 @@ static void gd_read_unit(const GdCtx *ctx, GdModDoc *mod, const char *header, co
     gd_copy(mod->header, sizeof mod->header, header != nullptr ? header : "");
     gd_copy(mod->source, sizeof mod->source, source != nullptr ? source : "");
     mod->syms = gd_vec_make(sizeof(GdDocSym));
+    mod->marks = gd_vec_make(sizeof(GdAuthMark));
     mod->includes = gd_list_make();
     const GdFile *hf = header != nullptr ? gd_tree_find(ctx->tree, header) : nullptr;
     const GdFile *sf = source != nullptr ? gd_tree_find(ctx->tree, source) : nullptr;
     if (hf != nullptr) {
         gd_parse_docblocks(hf, &mod->desc, &mod->syms);
         gd_collect_includes(hf, &mod->includes);
-    }
-    if (mod->desc.len == 0 && sf != nullptr) {
-        gd_describe_source(sf, mod);
+        for (size_t i = 0; i < mod->syms.count; i++) {
+            gd_add_marks(mod, gd_vec_at(&mod->syms, i));
+        }
     }
     if (sf != nullptr) {
+        gd_describe_source(sf, mod);
         gd_collect_includes(sf, &mod->includes);
     }
     if (mod->desc.len == 0 && sf != nullptr) {
@@ -225,6 +262,11 @@ void gd_modules_free(GdVec *mods) {
             gd_docsym_free(gd_vec_at(&mod->syms, s));
         }
         gd_vec_free(&mod->syms);
+        for (size_t m = 0; m < mod->marks.count; m++) {
+            GdAuthMark *mark = gd_vec_at(&mod->marks, m);
+            gd_buf_free(&mark->reason);
+        }
+        gd_vec_free(&mod->marks);
         gd_list_free(&mod->includes);
     }
     gd_vec_free(mods);

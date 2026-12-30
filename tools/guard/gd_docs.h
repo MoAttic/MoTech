@@ -10,6 +10,25 @@
 /** What kind of declaration a docblock documents. */
 typedef enum GdSymKind { GD_SYM_FUNCTION, GD_SYM_TYPE, GD_SYM_ENUM, GD_SYM_TYPEDEF } GdSymKind;
 
+/** The five canonical kinds of an authenticity tag, then the mark of any other word. */
+typedef enum GdAuthKind {
+    GD_AUTH_PORT_BUG,
+    GD_AUTH_HARDWARE_ARTIFACT,
+    GD_AUTH_ORIGINAL_BUG,
+    GD_AUTH_ORIGINAL_QUIRK,
+    GD_AUTH_ORIGINAL_TIMING,
+    GD_AUTH_UNKNOWN
+} GdAuthKind;
+
+/** One authenticity tag of a docblock, kept as written so that a check can refuse it. */
+typedef struct GdAuthTag {
+    int line;
+    bool shaped;
+    GdAuthKind kind;
+    char word[GD_NAME_CAP];
+    GdBuf reason;
+} GdAuthTag;
+
 /** One documented symbol with the text of each of its docblock sections. */
 typedef struct GdDocSym {
     char name[GD_NAME_CAP];
@@ -18,8 +37,16 @@ typedef struct GdDocSym {
     GdBuf behavior;
     GdBuf invariant;
     GdBuf hazard;
+    GdVec auth;
     int line;
 } GdDocSym;
+
+/** One valid authenticity tag of a named symbol, as a generated page lists it. */
+typedef struct GdAuthMark {
+    char name[GD_NAME_CAP];
+    GdAuthKind kind;
+    GdBuf reason;
+} GdAuthMark;
 
 /** One documented unit: a source file, its paired header or a header alone. */
 typedef struct GdModDoc {
@@ -32,11 +59,24 @@ typedef struct GdModDoc {
     char source[GD_PATH_CAP];
     GdBuf desc;
     GdVec syms;
+    GdVec marks;
     GdVec includes;
 } GdModDoc;
 
 /** Reads the module description and every documented symbol of one file. */
 void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms);
+
+/** Appends every authenticity tag of every docblock of one file to a list of GdAuthTag. */
+void gd_parse_authenticity(const GdFile *file, GdVec *tags);
+
+/** True when a tag has its shape, a canonical kind and a reason. */
+bool gd_auth_valid(const GdAuthTag *tag);
+
+/** Returns the class name that a canonical kind stands for. */
+const char *gd_auth_label(GdAuthKind kind);
+
+/** Frees the reasons of a list of GdAuthTag and the list itself. */
+void gd_auth_free(GdVec *tags);
 
 /** Returns a copy of the text with comments and the inside of literals blanked, offsets kept. */
 char *gd_code_mask(const char *text, size_t len);

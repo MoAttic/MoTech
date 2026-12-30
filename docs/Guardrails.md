@@ -58,6 +58,7 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 - Banned escape hatches: `__attribute__`, `__extension__`, `__inline__`, `#line`, `#pragma once`, `#pragma GCC/clang diagnostic`, `NOLINT`, `TODO`, `FIXME`, `XXX`, `HACK`. Only an `attribute_allow` file, here `motech/safety.h`, MAY hold `__attribute__`. No CMake file of the tree may pass `-w` or `-Wno-error`.
 - Bounds: headers `<= 400` lines, sources `<= 1050` lines, docs `<= 150` lines and `<= 8 KiB`.
 - Public headers MUST carry `@module`. Public functions MUST carry `@behavior`.
+- `docs.authenticity-tag`: `@authenticity <kind>: <plain reason>` needs a known [kind](AuthenticityTaxonomy) and a reason. Unit pages list it.
 - Docs: every source unit, and every header without one, has a generated page under `docs/src/` or `docs/include/`. A stale, missing, or leftover page fails.
 - Public hygiene: no internal token or ruling citation in public files, and no name of a game or a console in a line or a path, joined to other words or not. `game_exempt` and `console_exempt` list the files that may.
 - Timing and resolution: code MUST NOT hold bare rates (`30.0`, `60.0`, `1000.0 / 60`, `16.66`, `33.33`), VI retrace floor clamps, bare pixel sizes (`284`, `222`, `320`, `240`, `480`, `360`, `640`, `1920`, `1080`) or bare aspects (`1.333`, `1.777`, `2.666`). Read the step from the engine and derive sizes with `motech/viewport.h`. A file that owns one declares the `boundary_marker` comment. Test fixtures are exempt.
@@ -66,7 +67,7 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 
 The `clean.*`, `safety.*` and `boundary.*` rules and the shrinking baseline are listed in [CleanCodeRules](CleanCodeRules).
 
-- `boundary.canonical-options`: no host key or button opens the options of a port. See [CleanCodeRules](CleanCodeRules).
+- `boundary.canonical-options`: no host key or button opens the options of a port.
 
 ## Colocated Tests
 

@@ -69,6 +69,18 @@ static void gd_render_section(const GdModDoc *mod, const char *title, bool types
     }
 }
 
+/** Writes the section that lists each tagged symbol with its class and reason. */
+static void gd_render_authenticity(const GdModDoc *mod, GdBuf *out) {
+    if (mod->marks.count > 0) {
+        gd_buf_puts(out, "\n## Authenticity\n\n");
+    }
+    for (size_t i = 0; i < mod->marks.count; i++) {
+        const GdAuthMark *mark = gd_vec_at(&mod->marks, i);
+        gd_buf_addf(out, "- `%s`: %s. %s\n", mark->name, gd_auth_label(mark->kind),
+                    mark->reason.data);
+    }
+}
+
 /** Finds the unit whose header is the quoted include, or returns the count when none is. */
 static size_t gd_unit_of_include(const GdCtx *ctx, const GdVec *mods, const char *include) {
     const char *root = gd_cfg_one(ctx->cfg, GD_KEY_INCLUDE_ROOT);
@@ -141,6 +153,7 @@ static void gd_render_page(const GdVec *mods, size_t index, const bool *uses, Gd
     }
     gd_render_section(mod, "Types", true, out);
     gd_render_section(mod, "Functions", false, out);
+    gd_render_authenticity(mod, out);
     gd_render_related(mods, index, uses, out);
 }
 

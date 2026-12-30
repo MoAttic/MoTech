@@ -14,6 +14,13 @@ static const char *const RULE_BEHAVIOR_TAG = "docs.missing-behavior-tag";
 /** Rule id of a public function without a docblock. */
 static const char *const RULE_UNDOC = "docs.undocumented-symbol";
 
+/** Rule id of an authenticity tag without its shape, a canonical kind and a reason. */
+static const char *const RULE_AUTHENTICITY = "docs.authenticity-tag";
+
+/** The words a tag may name, as a finding lists them. */
+static const char *const AUTH_WORDS =
+    "port_bug, hardware_artifact, original_bug, original_quirk, original_timing";
+
 /** Where the scan of a header stands: its open brackets and the statement being read. */
 typedef struct GdScope {
     int braces;
@@ -209,6 +216,37 @@ static void gd_check_header_docs(const GdFile *file, const char *prefix, GdVec *
     gd_buf_free(&desc);
 }
 
+/** Reports the first thing that is wrong with an authenticity tag, if anything is. */
+static void gd_check_auth_tag(const GdFile *file, const GdAuthTag *tag, GdVec *out) {
+    GdSite site = {.rule = RULE_AUTHENTICITY, .path = file->path, .line = tag->line};
+    if (!tag->shaped) {
+        gd_report(out, site, "Write the tag as \"@authenticity <kind>: <plain reason>\"");
+    } else if (tag->kind == GD_AUTH_UNKNOWN) {
+        gd_report(out, site, "Unknown authenticity kind \"%s\", use one of %s", tag->word,
+                  AUTH_WORDS);
+    } else if (tag->reason.len == 0) {
+        gd_report(out, site, "Authenticity kind \"%s\" has an empty reason", tag->word);
+    }
+}
+
+/** Checks the authenticity tags of one code file, those of private symbols included. */
+static void gd_check_auth_file(const GdFile *file, GdVec *out) {
+    GdVec tags = gd_vec_make(sizeof(GdAuthTag));
+    gd_parse_authenticity(file, &tags);
+    for (size_t i = 0; i < tags.count; i++) {
+        gd_check_auth_tag(file, gd_vec_at(&tags, i), out);
+    }
+    gd_auth_free(&tags);
+}
+
+/** True when a path is a code file of a header, source or clean code folder. */
+static bool gd_holds_tags(const GdConfig *cfg, const char *path) {
+    bool code = gd_is_header(path) || gd_is_source_ext(path, true);
+    return code && (gd_path_under(path, gd_cfg_list(cfg, GD_KEY_HEADER_DIRS)) ||
+                    gd_path_under(path, gd_cfg_list(cfg, GD_KEY_SOURCE_DIRS)) ||
+                    gd_path_under(path, gd_cfg_list(cfg, GD_KEY_CLEAN_DIRS)));
+}
+
 void gd_check_docblocks(const GdCtx *ctx, GdVec *out) {
     const GdVec *dirs = gd_cfg_list(ctx->cfg, GD_KEY_HEADER_DIRS);
     const char *prefix = gd_cfg_one(ctx->cfg, GD_KEY_SYMBOL_PREFIX);
@@ -216,6 +254,9 @@ void gd_check_docblocks(const GdCtx *ctx, GdVec *out) {
         const GdFile *file = gd_tree_at(ctx->tree, i);
         if (gd_path_under(file->path, dirs) && gd_is_header(file->path)) {
             gd_check_header_docs(file, prefix, out);
+        }
+        if (gd_holds_tags(ctx->cfg, file->path)) {
+            gd_check_auth_file(file, out);
         }
     }
 }

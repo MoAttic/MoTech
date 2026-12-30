@@ -15,6 +15,7 @@ typedef enum GdSection {
     GD_SEC_BEHAVIOR,
     GD_SEC_INVARIANT,
     GD_SEC_HAZARD,
+    GD_SEC_AUTHENTICITY,
     GD_SEC_OTHER
 } GdSection;
 
@@ -25,8 +26,22 @@ typedef struct GdBlock {
     GdBuf invariant;
     GdBuf hazard;
     GdBuf module;
+    GdVec auth;
     bool is_module;
 } GdBlock;
+
+/** The tag that states the authenticity class of a symbol. */
+static const char *const GD_AUTH_TAG = "@authenticity";
+
+/** The word of each canonical kind in a tag and the class it stands for, in kind order. */
+static const struct {
+    const char *word;
+    const char *label;
+} GD_AUTH_KINDS[] = {{"port_bug", "Port Bug"},
+                     {"hardware_artifact", "Hardware or Engine Artifact"},
+                     {"original_bug", "Original Cartridge Bug"},
+                     {"original_quirk", "Original Gameplay Quirk"},
+                     {"original_timing", "Original Timing Assumption"}};
 
 /** Appends a piece of text to a buffer, separated from what is there by one blank. */
 static void gd_part_add(GdBuf *buf, GdSpan text) {
@@ -70,14 +85,46 @@ static GdBuf *gd_section_buf(GdBlock *blk, GdSection section) {
         return &blk->invariant;
     case GD_SEC_HAZARD:
         return &blk->hazard;
+    case GD_SEC_AUTHENTICITY:
+        return &((GdAuthTag *)gd_vec_at(&blk->auth, blk->auth.count - 1))->reason;
     case GD_SEC_OTHER:
         break;
     }
     return nullptr;
 }
 
+/** Returns the kind that a word names, or the unknown mark. */
+static GdAuthKind gd_auth_kind(GdSpan word) {
+    for (size_t i = 0; i < sizeof GD_AUTH_KINDS / sizeof GD_AUTH_KINDS[0]; i++) {
+        if (gd_span_is(word, GD_AUTH_KINDS[i].word)) {
+            return (GdAuthKind)i;
+        }
+    }
+    return GD_AUTH_UNKNOWN;
+}
+
+/** Records the authenticity tag that this line of a docblock starts. */
+static void gd_auth_add(GdBlock *blk, GdSpan line, int number) {
+    size_t len = strlen(GD_AUTH_TAG);
+    GdSpan rest = {.ptr = line.ptr + len, .len = line.len - len};
+    const char *colon = memchr(rest.ptr, ':', rest.len);
+    size_t head = colon != nullptr ? (size_t)(colon - rest.ptr) : rest.len;
+    GdSpan word = gd_span_trim((GdSpan){.ptr = rest.ptr, .len = head});
+    GdAuthTag *tag = gd_vec_push(&blk->auth);
+    tag->line = number;
+    tag->shaped = colon != nullptr && gd_is_space(rest.ptr[0]);
+    tag->kind = gd_auth_kind(word);
+    size_t n = word.len < sizeof tag->word - 1 ? word.len : sizeof tag->word - 1;
+    memcpy(tag->word, word.ptr, n);
+    tag->word[n] = '\0';
+    if (colon != nullptr) {
+        GdSpan reason = {.ptr = colon + 1, .len = rest.len - head - 1};
+        gd_part_add(&tag->reason, gd_span_trim(reason));
+    }
+}
+
 /** Applies one tag line of a docblock and returns the section it switches to. */
-static GdSection gd_apply_tag(GdBlock *blk, GdSpan line) {
+static GdSection gd_apply_tag(GdBlock *blk, GdSpan line, int number) {
     static const struct {
         const char *tag;
         GdSection section;
@@ -85,6 +132,10 @@ static GdSection gd_apply_tag(GdBlock *blk, GdSpan line) {
                 {"@invariant", GD_SEC_INVARIANT},
                 {"@hazard", GD_SEC_HAZARD}};
     GdSpan rest;
+    if (gd_span_starts(line, GD_AUTH_TAG)) {
+        gd_auth_add(blk, line, number);
+        return GD_SEC_AUTHENTICITY;
+    }
     if (gd_tag_rest(line, "@module", &rest)) {
         blk->is_module = true;
         gd_part_add(&blk->module, rest);
@@ -99,8 +150,20 @@ static GdSection gd_apply_tag(GdBlock *blk, GdSpan line) {
     return GD_SEC_OTHER;
 }
 
+/** Adds one plain line to its section and to the module text, which holds no reason. */
+static void gd_plain_line(GdBlock *blk, GdSection section, GdSpan line) {
+    if (section != GD_SEC_AUTHENTICITY) {
+        gd_part_add(&blk->module, line);
+    }
+    GdBuf *target = gd_section_buf(blk, section);
+    if (target != nullptr) {
+        gd_part_add(target, line);
+    }
+}
+
 /** Splits the interior of one docblock into its sections. */
-static void gd_block_read(const char *text, const GdComment *comment, GdBlock *blk) {
+static void gd_block_read(const char *text, const GdComment *comment, const GdLines *lines,
+                          GdBlock *blk) {
     size_t len = comment->end - comment->begin;
     if (len < GD_BLOCK_OPEN + GD_BLOCK_CLOSE) {
         return;
@@ -113,18 +176,23 @@ static void gd_block_read(const char *text, const GdComment *comment, GdBlock *b
     while (gd_next_line(body, inner, &pos, &raw)) {
         GdSpan line = gd_block_line(raw);
         if (line.len == 0) {
-            continue;
-        }
-        if (line.ptr[0] == '@') {
-            section = gd_apply_tag(blk, line);
-            continue;
-        }
-        gd_part_add(&blk->module, line);
-        GdBuf *target = gd_section_buf(blk, section);
-        if (target != nullptr) {
-            gd_part_add(target, line);
+            /* A reason ends with its paragraph, so later prose is no part of it. */
+            section = section == GD_SEC_AUTHENTICITY ? GD_SEC_OTHER : section;
+        } else if (line.ptr[0] == '@') {
+            section = gd_apply_tag(blk, line, gd_lines_of(lines, (size_t)(line.ptr - text)));
+        } else {
+            gd_plain_line(blk, section, line);
         }
     }
+}
+
+/** Reads one docblock into a new block. */
+static GdBlock gd_block_make(const char *text, const GdComment *comment, const GdLines *lines) {
+    GdBlock blk;
+    memset(&blk, 0, sizeof blk);
+    blk.auth = gd_vec_make(sizeof(GdAuthTag));
+    gd_block_read(text, comment, lines, &blk);
+    return blk;
 }
 
 /** Frees the buffers of a block. */
@@ -134,6 +202,43 @@ static void gd_block_free(GdBlock *blk) {
     gd_buf_free(&blk->invariant);
     gd_buf_free(&blk->hazard);
     gd_buf_free(&blk->module);
+    gd_auth_free(&blk->auth);
+}
+
+bool gd_auth_valid(const GdAuthTag *tag) {
+    return tag->shaped && tag->kind != GD_AUTH_UNKNOWN && tag->reason.len > 0;
+}
+
+const char *gd_auth_label(GdAuthKind kind) {
+    return kind < GD_AUTH_UNKNOWN ? GD_AUTH_KINDS[kind].label : "";
+}
+
+void gd_auth_free(GdVec *tags) {
+    for (size_t i = 0; i < tags->count; i++) {
+        GdAuthTag *tag = gd_vec_at(tags, i);
+        gd_buf_free(&tag->reason);
+    }
+    gd_vec_free(tags);
+}
+
+void gd_parse_authenticity(const GdFile *file, GdVec *tags) {
+    GdLines lines = gd_lines_build(file->text, file->len);
+    size_t pos = 0;
+    GdComment comment;
+    while (gd_next_comment(file->text, file->len, &pos, &comment)) {
+        if (!comment.doc) {
+            continue;
+        }
+        GdBlock blk = gd_block_make(file->text, &comment, &lines);
+        for (size_t i = 0; i < blk.auth.count; i++) {
+            /* The tag moves to the list, which now owns its reason. */
+            GdAuthTag *from = gd_vec_at(&blk.auth, i);
+            *(GdAuthTag *)gd_vec_push(tags) = *from;
+            from->reason = (GdBuf){.data = nullptr, .len = 0, .cap = 0};
+        }
+        gd_block_free(&blk);
+    }
+    gd_lines_free(&lines);
 }
 
 /** Collects the declaration that follows a docblock, joined by blanks. */
@@ -384,6 +489,9 @@ static void gd_symbol_store(GdBlock *blk, GdSpan name, GdSymKind kind, int line,
     gd_buf_copy(&sym->behavior, &blk->behavior);
     gd_buf_copy(&sym->invariant, &blk->invariant);
     gd_buf_copy(&sym->hazard, &blk->hazard);
+    /* The symbol takes the tags over, and the block is left with none to free. */
+    sym->auth = blk->auth;
+    blk->auth = gd_vec_make(sizeof(GdAuthTag));
 }
 
 void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms) {
@@ -395,9 +503,7 @@ void gd_parse_docblocks(const GdFile *file, GdBuf *module_desc, GdVec *syms) {
         if (!comment.doc) {
             continue;
         }
-        GdBlock blk;
-        memset(&blk, 0, sizeof blk);
-        gd_block_read(file->text, &comment, &blk);
+        GdBlock blk = gd_block_make(file->text, &comment, &lines);
         if (blk.is_module) {
             module_desc->len = 0;
             gd_buf_copy(module_desc, &blk.module);
@@ -423,4 +529,5 @@ void gd_docsym_free(GdDocSym *sym) {
     gd_buf_free(&sym->behavior);
     gd_buf_free(&sym->invariant);
     gd_buf_free(&sym->hazard);
+    gd_auth_free(&sym->auth);
 }

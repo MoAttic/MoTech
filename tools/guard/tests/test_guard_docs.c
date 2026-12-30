@@ -318,6 +318,102 @@ static void test_cpp_declarations(void) {
     check_symbol("enum struct MoTechM {\n    A\n};\n", "MoTechM", GD_SYM_ENUM);
 }
 
+/* Counts the authenticity findings of one docblock body above a private source function. */
+static int auth_findings(const char *body) {
+    char code[512] = "/**\n";
+    test_append(code, sizeof code, body);
+    test_append(code, sizeof code, " */\nstatic int f(void) {\n    return 0;\n}\n");
+    GdTree tree = project(HEADER);
+    fx_add(&tree, "src/core/c.c", code);
+    int count = count_rule(&tree, "docs.authenticity-tag");
+    gd_tree_free(&tree);
+    return count;
+}
+
+static void test_authenticity_kinds(void) {
+    const char *const good[] = {" * @authenticity port_bug: Bots walk into walls.\n",
+                                " * @authenticity hardware_artifact: Far objects pop in late.\n",
+                                " * @authenticity original_bug: A hit makes no sound.\n",
+                                " * @authenticity original_quirk: The stick starts slow.\n",
+                                " * @authenticity original_timing: The blink speeds up.\n",
+                                " * @authenticity original_timing:\n * The blink speeds up.\n"};
+    for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+        CHECK_EQ(auth_findings(good[i]), 0);
+    }
+}
+
+static void test_authenticity_refused(void) {
+    const char *const bad[] = {" * @authenticity cadence: It blinks.\n",
+                               " * @authenticity Port_Bug: It blinks.\n",
+                               " * @authenticity : It blinks.\n",
+                               " * @authenticity\n",
+                               " * @authenticity original_bug\n",
+                               " * @authenticity original_bug It blinks.\n",
+                               " * @authenticityoriginal_bug: It blinks.\n",
+                               " * @authenticity original_bug:\n",
+                               " * @authenticity original_bug:   \n *\n * Later prose.\n",
+                               " * @authenticity original_bug:\n * @behavior Does it.\n"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(auth_findings(bad[i]), 1);
+    }
+    CHECK_EQ(auth_findings(" * @authenticity nope: x\n * @authenticity port_bug:\n"), 2);
+}
+
+/* A literal and a plain comment hold no tag, and a finding names the line of its tag. */
+static void test_authenticity_places(void) {
+    GdTree tree = project(HEADER);
+    fx_add(&tree, "src/core/c.c",
+           "static const char *s = \"/** @authenticity nope: x */\";\n"
+           "/* @authenticity nope: a plain comment is no docblock */\n\n"
+           "/** @module M one.\n * @authenticity nope: x\n */\n");
+    GdVec found = fx_run(DOC_CFG, &tree);
+    CHECK_EQ(fx_count(&found, "docs.authenticity-tag"), 1);
+    for (size_t i = 0; i < found.count; i++) {
+        const GdFinding *item = gd_vec_at(&found, i);
+        if (strcmp(item->rule, "docs.authenticity-tag") == 0) {
+            CHECK_STR(item->path, "src/core/c.c");
+            CHECK_EQ(item->line, 5);
+        }
+    }
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+}
+
+/* A header tag with a wrapped reason and a tag beside a private source function both render. */
+static void test_authenticity_rendered(void) {
+    const char *header =
+        "#ifndef MOTECH_A_H\n#define MOTECH_A_H\n/**\n * @module A tiny module.\n */\n"
+        "/**\n * Adds.\n * @behavior Returns the sum.\n"
+        " * @authenticity original_quirk: Large sums\n * wrap around.\n *\n * More prose.\n */\n"
+        "int motech_add(int a, int b);\n#endif\n";
+    GdTree tree = project(header);
+    fx_add(&tree, "src/core/c.c",
+           "/** @module C. */\n\n/**\n * @authenticity original_timing: The blink speeds up.\n */\n"
+           "static void blink(void) {\n}\n");
+    GdTree out = gd_tree_make();
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    GdConfig cfg;
+    CHECK(gd_config_parse(&cfg, "t.cfg", DOC_CFG, &found));
+    gd_tree_sort(&tree);
+    GdCtx ctx = {.tree = &tree, .cfg = &cfg};
+    gd_docs_expected(&ctx, &out, &found);
+    const GdFile *page = gd_tree_find(&out, "docs/src/core/a.md");
+    CHECK(page != nullptr &&
+          strstr(page->text, "## Authenticity\n\n- `motech_add`: Original Gameplay Quirk. "
+                             "Large sums wrap around.\n\n---") != nullptr);
+    CHECK(page != nullptr && strstr(page->text, "More prose") == nullptr);
+    const GdFile *private_page = gd_tree_find(&out, "docs/src/core/c.md");
+    CHECK(private_page != nullptr &&
+          strstr(private_page->text,
+                 "- `blink`: Original Timing Assumption. The blink speeds up.\n") != nullptr);
+    const GdFile *plain_page = gd_tree_find(&out, "docs/src/core/b.md");
+    CHECK(plain_page != nullptr && strstr(plain_page->text, "## Authenticity") == nullptr);
+    gd_tree_free(&out);
+    gd_tree_free(&tree);
+    gd_config_free(&cfg);
+    gd_vec_free(&found);
+}
+
 int main(void) {
     test_begin();
     test_cpp_headers();
@@ -330,5 +426,9 @@ int main(void) {
     test_indented_prototypes();
     test_branches_that_open_braces();
     test_link_edges();
+    test_authenticity_kinds();
+    test_authenticity_refused();
+    test_authenticity_places();
+    test_authenticity_rendered();
     return test_finish();
 }
