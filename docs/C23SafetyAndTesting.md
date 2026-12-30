@@ -61,5 +61,5 @@ cmake --build --preset sanitize
 ctest --preset sanitize
 ```
 
-`ci/build` builds with GCC 14, runs the guard and checks the generated docs. Then it runs the CPU time gate over `build/ci` and the same sanitized build and every test in `build/sanitize`. That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime its last line says that no sanitizer ran. With Clang 23 it ends with the fuzz smoke, see [Fuzzing](Fuzzing). `JOBS` sets the width, 2 when unset.
+`ci/build` builds with GCC 14, runs the guard and checks the generated docs. Then it runs the CPU time gate over `build/ci` and the same sanitized build and every test in `build/sanitize`. That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime its last line says that no sanitizer ran. It runs no fuzz program. That unit test class runs on demand, see [Fuzzing](Fuzzing). `JOBS` sets the width, 2 when unset.
 A game repository that fetches MoTech registers the guard on its own tracked config with `motech_enable_guardrails(CONFIG <file>)`.

@@ -1,13 +1,13 @@
 #!/bin/sh
 # The fuzz programs of the engine with Clang 23: each for a bounded time under ASan and UBSan, then
-# the cold-spot report of llvm-cov in build/fuzz/fuzz/cold.txt. It writes to build/ alone. JOBS sets
-# how many compilers run at once.
+# the cold-spot report of llvm-cov in build/fuzz/fuzz/cold.txt. A unit test class that a person runs
+# on demand. CI never calls it. It writes to build/ alone. JOBS sets how many compilers run at once.
 #
-#   sh ci/fuzz
+#   sh tools/fuzz
 
 set -eu
 [ $# -eq 0 ] || {
-  echo "usage: sh ci/fuzz" >&2
+  echo "usage: sh tools/fuzz" >&2
   exit 2
 }
 cd "$(dirname -- "$0")/.."

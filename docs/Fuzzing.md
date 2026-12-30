@@ -54,4 +54,15 @@ endif()
 - The build target `motech_fuzz_smoke` runs each program for `MOTECH_FUZZ_SECONDS`, 10 when unset. Every program runs, and one finding fails the build. The input lies in `fuzz/work/<name>/findings` of the build folder.
 - The build target `motech_fuzz_cold` runs the smoke, plays every kept input once and writes `fuzz/cold.txt`. The first line counts the functions that never ran. The rows below name each function with missed code, the most missed regions first. The report counts functions that no program links. A library in which nothing ran fails the build.
 - To play one input again, give its path to the fuzz program.
-- `sh ci/fuzz` does both for the programs in `tests/fuzz`. `ci/build` and the hosted job `clang-fuzz` run it.
+
+## Local Unit Test Class
+
+The fuzz programs are a unit test class beside the other unit tests. A person runs them on demand on their own machine. Fuzz testing does not run in CI: neither `ci/build` nor a hosted workflow starts a fuzz program or a cold-spot report.
+
+```sh
+sh tools/fuzz
+```
+
+It configures the `fuzz` preset, builds the programs in `tests/fuzz` and runs `motech_fuzz_cold` in `build/fuzz`. `JOBS` sets how many compilers run at once, 2 when unset. On Debian it needs `cmake`, `ninja-build`, `g++`, `clang-23`, `libclang-rt-23-dev` and `llvm-23`.
+
+Run it after a change to a parser, a driver or the harness. CI does not build the programs in `tests/fuzz`, so this run is also what shows that they still compile. The harness itself has the unit test `tests/harness/fuzz_test.c`, which runs with the other unit tests.

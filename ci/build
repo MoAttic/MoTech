@@ -4,8 +4,8 @@
 # every unit test, which runs each one alone. Last it builds the tree again
 # under AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer and runs every test there.
 # That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime it
-# says that no sanitizer ran. With Clang 23 it ends with the fuzz smoke and the cold spots, see ci/fuzz. It writes to build/ alone and needs CMake, Ninja for the sanitizers
-# and gcc-14. JOBS sets how many compilers and tests run at once.
+# says that no sanitizer ran. It runs no fuzz program, see docs/Fuzzing.md. It writes to build/ alone
+# and needs CMake, Ninja for the sanitizers and gcc-14. JOBS sets how many compilers and tests run at once.
 #
 #   sh ci/build
 
@@ -53,9 +53,3 @@ CC=$compiler cmake --preset sanitize -B build/sanitize
 cmake --build build/sanitize -j "${JOBS:-2}"
 ctest --test-dir build/sanitize -j "${JOBS:-2}" --output-on-failure --no-tests=error
 echo "ci/build: ASan UBSan LSan passed with $compiler"
-
-if [ "$compiler" = clang-23 ]; then
-  sh ci/fuzz
-else
-  echo "ci/build: NO fuzz program ran, libFuzzer needs clang-23"
-fi

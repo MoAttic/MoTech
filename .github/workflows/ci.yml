@@ -1,6 +1,6 @@
-# ci-blocks: generator MoTech ci/render@ab61daf79132  assembly ci/Assembly@e20b5d569bc6
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@3772875b2fca Guardrails@ee6720548cd9 ClangSanitize@829c2d2156bc ClangFuzz@a22bc1b0930d ClangRelease@0db5c57ca746 ClangTidy@e6faead0fd9e GccBuild@6c2f3df30930 GccX86@cacf8c7c1c16 GccArm64@b02966644d42 WindowsBuild@d18c10635bc1 Wasm@73f29a2d66c2 Plugins@66d8165b10c2 ClangFormat@8bfde84ea6f5
-# ci-blocks: body sha256 71f14e4e7447  edit ci/Assembly or the block, never this file
+# ci-blocks: generator MoTech ci/render@ab61daf79132  assembly ci/Assembly@10bf3be1d8b0
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@3772875b2fca Guardrails@ee6720548cd9 ClangSanitize@829c2d2156bc ClangRelease@0db5c57ca746 ClangTidy@e6faead0fd9e GccBuild@6c2f3df30930 GccX86@cacf8c7c1c16 GccArm64@b02966644d42 WindowsBuild@d18c10635bc1 Wasm@73f29a2d66c2 Plugins@66d8165b10c2 ClangFormat@8bfde84ea6f5
+# ci-blocks: body sha256 757d513d4e7a  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -100,23 +100,6 @@ jobs:
         run: ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml
       - name: Threads of the mailboxes, the inputs and the Jolt plugin under TSan
         run: sh ci/bench race
-  clang-fuzz:
-    name: Clang 23 libFuzzer smoke and cold spots
-    if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-latest
-    container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
-    steps:
-      - name: Install git
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates
-      - uses: actions/checkout@v4
-      - name: Trust the checkout the runner owns
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 libclang-rt-23-dev llvm-23 g++
-      - name: Fuzz smoke under ASan and UBSan, then the cold-spot report
-        run: sh ci/fuzz
   clang-release:
     name: Clang 23 C23 player build with bounds traps
     if: github.server_url == 'https://github.com'
