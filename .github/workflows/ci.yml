@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@10bf3be1d8b0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@754c23d6b2d5 Guardrails@4e79320661fc ClangSanitize@33f13d0ea2f7 ClangRelease@20b3ffe5fb35 ClangTidy@8878709bc036 GccBuild@1e41472328eb GccX86@b457ed5e2574 GccArm64@a6d8cd299092 WindowsBuild@70893de63667 Wasm@f32d0ee08b22 Plugins@f971b46778e7 ClangFormat@3de3dbac489d
-# ci-blocks: body sha256 05354414c92f  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@3772875b2fca Guardrails@ee6720548cd9 ClangSanitize@829c2d2156bc ClangRelease@0db5c57ca746 ClangTidy@e6faead0fd9e GccBuild@6c2f3df30930 GccX86@cacf8c7c1c16 GccArm64@b02966644d42 WindowsBuild@d18c10635bc1 Wasm@73f29a2d66c2 Plugins@66d8165b10c2 ClangFormat@8bfde84ea6f5
+# ci-blocks: body sha256 757d513d4e7a  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -16,6 +16,7 @@ permissions:
 jobs:
   hygiene:
     name: Rendered workflow provenance
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
@@ -51,6 +52,7 @@ jobs:
         run: sh ci/render --check
   guardrails:
     name: C23 guardrails, module DAG, hygiene, docs parity, clean code
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
@@ -74,6 +76,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure --no-tests=error -R guard
   clang-sanitize:
     name: Clang 23 C23 with ASan UBSan LSan
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
     steps:
@@ -99,6 +102,7 @@ jobs:
         run: sh ci/bench race
   clang-release:
     name: Clang 23 C23 player build with bounds traps
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
     steps:
@@ -134,6 +138,7 @@ jobs:
         run: sh ci/bench smoke
   clang-tidy:
     name: clang-tidy bugprone analyzer cert portability
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
     steps:
@@ -155,6 +160,7 @@ jobs:
         run: cmake --build build --target motech_tidy_full
   gcc:
     name: GCC 14 C23
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
@@ -184,6 +190,7 @@ jobs:
         run: sh ci/unit-duration-gate.sh build
   gcc-x86:
     name: GCC 14 x86 32 bit
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
@@ -213,6 +220,7 @@ jobs:
         run: build/tests/netplay_soak
   gcc-arm64:
     name: GCC 14 arm64
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
@@ -245,6 +253,7 @@ jobs:
         run: qemu-aarch64 -L /usr/aarch64-linux-gnu build/tests/netplay_soak
   windows:
     name: GCC 14 MinGW-w64 Windows
+    if: github.server_url == 'https://github.com'
     runs-on: windows-latest
     defaults:
       run:
@@ -282,6 +291,7 @@ jobs:
           awk 'BEGIN { printf "::error::" } { sub(/\r$/, ""); gsub(/%/, "%25"); printf "%s%%0A", $0 } END { print "" }' errors.log
   wasm:
     name: WebAssembly build and tests
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     timeout-minutes: 30
@@ -310,6 +320,7 @@ jobs:
           ctest --preset wasm
   plugins:
     name: GCC 14 plugins alone, x86 and arm64
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
@@ -345,6 +356,7 @@ jobs:
           done
   format:
     name: clang-format 23
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
     steps:

@@ -2,6 +2,7 @@
 # requires: base clang-sanitize
   clang-sanitize:
     name: Clang 23 C23 with ASan UBSan LSan
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
     steps:

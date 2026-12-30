@@ -1,6 +1,7 @@
 # WindowsBuild: a pinned MinGW-w64 GCC 14 builds the file system, random and netplay tests and runs them natively on Windows.
   windows:
     name: GCC 14 MinGW-w64 Windows
+    if: github.server_url == 'https://github.com'
     runs-on: windows-latest
     defaults:
       run:
