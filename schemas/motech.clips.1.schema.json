@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "motech.clips/1",
+  "description": "The moves of a character, whose keys stand in an MTCL version 1 file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "tracks", "joints", "clips"],
+  "properties": {
+    "schema": {"const": "motech.clips/1"},
+    "tracks": {"type": "string", "maxLength": 159, "pattern": "^data/[a-z0-9_./-]+\\.bin$"},
+    "joints": {"type": "integer", "minimum": 1, "maximum": 256, "description": "As many as the rig has"},
+    "clips": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1024,
+      "description": "No two clips share a name",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "source_clip", "frames", "rate", "loop", "offset"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A move of the game, or move- and four digits for one without a name"},
+          "source_clip": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+          "frames": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+          "rate": {"type": "number", "minimum": 1, "maximum": 240, "description": "Frames a second"},
+          "loop": {"type": "boolean"},
+          "offset": {"type": "integer", "minimum": 16, "maximum": 2147483647, "description": "The byte of the track file where the keys start"}
+        }
+      }
+    }
+  }
+}

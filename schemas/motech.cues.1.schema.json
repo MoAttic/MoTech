@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "motech.cues/1",
+  "description": "The sounds of a pack, whose kinds of owner and cue names belong to the game",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "pack", "owners", "cues"],
+  "properties": {
+    "schema": {"const": "motech.cues/1"},
+    "pack": {"type": "string", "minLength": 1, "maxLength": 64},
+    "owners": {
+      "type": "array",
+      "description": "Each owner stands once and answers for every cue its kind must have",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "missing"],
+        "properties": {
+          "owner": {"$ref": "#/$defs/owner"},
+          "missing": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/cue"}, "description": "The cues that are silent by intent"},
+          "quip": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["chance", "cooldown"],
+            "description": "How often the owner speaks a line, given only with lines",
+            "properties": {
+              "chance": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+              "cooldown": {"type": "number", "minimum": 0, "maximum": 3600, "description": "Seconds"}
+            }
+          }
+        }
+      }
+    },
+    "cues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "cue", "pick", "path", "gain", "falloff", "loop", "loop_start", "loop_end", "cents", "swing_base", "swing_reach"],
+        "properties": {
+          "owner": {"$ref": "#/$defs/owner"},
+          "cue": {"$ref": "#/$defs/cue"},
+          "tag": {"type": "string", "maxLength": 95, "pattern": "^tag_"},
+          "pick": {"enum": ["random", "cycle"], "description": "One way for all rows of a cue"},
+          "path": {"type": "string", "maxLength": 159, "pattern": "^audio/[a-z0-9_./-]+\\.wav$"},
+          "gain": {"type": "number", "minimum": 0, "maximum": 4},
+          "falloff": {"type": "integer", "minimum": 0, "maximum": 4, "description": "From 0, the steepest, to 4, never heard at a place"},
+          "loop": {"type": "boolean"},
+          "loop_start": {"$ref": "#/$defs/sample"},
+          "loop_end": {"$ref": "#/$defs/sample"},
+          "cents": {"$ref": "#/$defs/pitch"},
+          "swing_base": {"$ref": "#/$defs/pitch"},
+          "swing_reach": {"$ref": "#/$defs/pitch"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": {"type": "string", "minLength": 1, "maxLength": 95},
+        "id": {"type": "string", "minLength": 1, "maxLength": 95}
+      }
+    },
+    "cue": {"type": "string", "minLength": 1, "maxLength": 95},
+    "sample": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "pitch": {"type": "integer", "minimum": -32768, "maximum": 32767}
+  }
+}
