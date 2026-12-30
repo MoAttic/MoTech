@@ -73,8 +73,7 @@ static void refuses_a_missing_sound_and_an_unset_screen(void) {
     MoTechExtractScreen screen = {0};
     MoTechExtractFrame frame = {0};
     const MoTechExtractSounds sounds = {count_whoosh, &g_whooshes};
-    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){0}),
-             MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){0}), MOTECH_ERR_CONTRACT);
     CHECK_EQ(motech_extract_screen_init(&screen, 0, sounds), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_extract_screen_init(&screen, MOTECH_EXTRACT_MAX_ROMS + 1, sounds),
              MOTECH_ERR_INVALID);

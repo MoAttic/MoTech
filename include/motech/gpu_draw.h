@@ -148,11 +148,11 @@ typedef struct MoTechGpuSampler {
  * Everything one run of triangles is drawn with.
  * @behavior The order is texture, fog, alpha test, forced alpha, depth test, blend, mask. `one` is
  * the stored value that counts as 1 in vertex colors and texel alpha. It is 1 for a usual title and
- * 128 / 255 where 128 stands for full. Without a texture rgb is V * one and alpha is V. With one, texel rgb
- * is the stored value and texel alpha is the stored value / one. The V.a term of the highlights is
- * then V.a * one. A lightmap multiplies the rgb of the result by its texel rgb, before the fog, and
- * keeps the alpha. It reads u2 and v2 of the vertex, which q does not divide. Fog mixes from
- * fog_color at 0 to the fragment at 1.
+ * 128 / 255 where 128 stands for full. Without a texture rgb is V * one and alpha is V. With one,
+ * texel rgb is the stored value and texel alpha is the stored value / one. The V.a term of the
+ * highlights is then V.a * one. A lightmap multiplies the rgb of the result by its texel rgb,
+ * before the fog, and keeps the alpha. It reads u2 and v2 of the vertex, which q does not divide.
+ * Fog mixes from fog_color at 0 to the fragment at 1.
  * @invariant A depth write with the test off stores every fragment that passes the alpha test. A
  * scissor with a side of 0 is the whole target, and one that reaches past the target is clipped. No
  * color space conversion happens anywhere. The sampler is read only when textured is set and the

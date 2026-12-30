@@ -22,9 +22,12 @@ function(motech_guard_test name)
   target_link_libraries(${name} PRIVATE motech_guard_lib motech_test_host)
   add_test(NAME ${name} COMMAND ${name})
   set_tests_properties(${name} PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
+  add_dependencies(motech_guard_tests ${name})
 endfunction()
 
 if(MOTECH_BUILD_TESTS)
+  # Every unit test of the guard, for a build of the guard alone.
+  add_custom_target(motech_guard_tests)
   motech_guard_test(test_guard_text)
   motech_guard_test(test_guard_clean)
   motech_guard_test(test_guard_debt)

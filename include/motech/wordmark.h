@@ -11,8 +11,8 @@
 
 #define MOTECH_WORDMARK_ATLAS_W 250u
 #define MOTECH_WORDMARK_ATLAS_H 57u
-#define MOTECH_WORDMARK_SPLIT 57u    /* first atlas column after the stylized m */
-#define MOTECH_WORDMARK_SPREAD 3u    /* atlas pixels from the edge to the 0 and 255 ends */
+#define MOTECH_WORDMARK_SPLIT 57u /* first atlas column after the stylized m */
+#define MOTECH_WORDMARK_SPREAD 3u /* atlas pixels from the edge to the 0 and 255 ends */
 
 /**
  * Reads the wordmark.

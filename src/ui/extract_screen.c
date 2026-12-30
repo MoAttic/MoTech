@@ -40,7 +40,8 @@ constexpr double PAUSE_SLACK = 1e-9;
 static const MoTechExtractColor k_black = {0.0f, 0.0f, 0.0f, 1.0f};
 static const MoTechExtractColor k_white = {1.0f, 1.0f, 1.0f, 1.0f};
 static const MoTechExtractColor k_done = {150.0f / 255.0f, 150.0f / 255.0f, 150.0f / 255.0f, 1.0f};
-static const MoTechExtractColor k_status = {215.0f / 255.0f, 215.0f / 255.0f, 215.0f / 255.0f, 1.0f};
+static const MoTechExtractColor k_status = {215.0f / 255.0f, 215.0f / 255.0f, 215.0f / 255.0f,
+                                            1.0f};
 static const MoTechExtractColor k_track = {58.0f / 255.0f, 58.0f / 255.0f, 58.0f / 255.0f, 1.0f};
 static const MoTechExtractColor k_wordmark_m = {0.33f, 0.33f, 0.33f, 1.0f};
 static const MoTechExtractColor k_wordmark_rest = {1.0f, 1.0f, 1.0f, 0.55f};
@@ -48,8 +49,8 @@ static const MoTechExtractColor k_wordmark_rest = {1.0f, 1.0f, 1.0f, 0.55f};
 static const char k_prompt[] = "Press any button";
 
 static const char *const k_verbs[MOTECH_EXTRACT_ACTIVITY_COUNT] = {
-    [MOTECH_EXTRACT_READING] = "Reading",   [MOTECH_EXTRACT_UNPACKING] = "Unpacking",
-    [MOTECH_EXTRACT_WRITING] = "Writing",   [MOTECH_EXTRACT_CHECKING] = "Checking",
+    [MOTECH_EXTRACT_READING] = "Reading",         [MOTECH_EXTRACT_UNPACKING] = "Unpacking",
+    [MOTECH_EXTRACT_WRITING] = "Writing",         [MOTECH_EXTRACT_CHECKING] = "Checking",
     [MOTECH_EXTRACT_INDEXING] = "Building index",
 };
 

@@ -1,6 +1,7 @@
 /* The strict JSON reader of the pack documents. */
 #include "motech/json.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,7 +138,7 @@ static bool to_number(const char *text, size_t size, double *out) {
     memcpy(copy, text, size);
     copy[size] = 0;
     const double value = strtod(copy, nullptr);
-    if (!isfinite(value)) {
+    if (!(fabs(value) <= DBL_MAX)) {
         return false;
     }
     *out = value;
