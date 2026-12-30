@@ -25,9 +25,13 @@ enum { SELECT, JUMP, LINE };
 #define B "audio/fixture/b.wav"
 #define JUMPLESS "\"jump\""
 
+/* What the last read said of the whole table, emptied before each one. */
+static MoTechPackFault told;
+
 static int read_text(const char *text, MoTechCueTable *out) {
+    told = (MoTechPackFault){0};
     const MoTechCueSource source = {text, strlen(text), "fixture", KINDS, 2};
-    return motech_pack_cues_read(&source, out);
+    return motech_pack_cues_read(&source, out, &told);
 }
 
 static void test_reads_table(void) {
@@ -94,12 +98,43 @@ static void test_hides_one_owner(void) {
         CASE(HAS("scout", JUMPLESS, ""),
              ROW("scout", "select", "random", A, ",\"tag\":\"head\"") ","),
         CASE(HAS("scout", JUMPLESS, ""), ROW("scout", "select", "random", A, ",\"echo\":1") ","),
+        CASE(HAS("scout", JUMPLESS, ""),
+             "{" WHO("scout") ",\"cue\":\"select\",\"pick\":\"random\",\"path\":\"" A
+                              "\",\"gain\":1,\"falloff\":0,\"loop\":true,\"loop_start\":9,"
+                              "\"loop_end\":9,\"cents\":0,\"swing_base\":0,\"swing_reach\":0},"),
     };
+#define QUIP "owner scout: quip needs a chance over 0 to 1 and a cooldown of 0 to 3600 seconds"
+    static const char *const why[] = {
+        "owner scout, cue jump is in neither cues nor missing",
+        "owner scout, cue select is in neither cues nor missing",
+        "owner scout, cue select is in cues and in missing",
+        "owner scout: missing[1] is no cue or stands twice",
+        "owner scout: missing[1] is no cue or stands twice",
+        "owner scout: missing[1] is no cue or stands twice",
+        "owner scout: its entry is malformed",
+        QUIP,
+        "owner scout, quip has a chance and cooldown and no rows",
+        "owner scout, quip has rows and no chance and cooldown",
+        "owner scout, cue select has two pick rules",
+        "owner scout: a row names no cue of its kind",
+        "owner scout, cue select: pick is missing or out of range",
+        "owner scout, cue select: audio/other/a.wav is outside audio/fixture/",
+        "owner scout, cue select: audio/fixture2/a.wav is outside audio/fixture/",
+        "owner scout, cue select: images/fixture/a.png is outside audio/fixture/",
+        "owner scout, cue select: tag is missing or out of range",
+        "owner scout, cue select: the row is malformed",
+        "owner scout, cue select: loop is missing or out of range",
+    };
+    static_assert(sizeof why == sizeof texts);
     for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
         MoTechCueTable table = {0};
         CHECK_EQ(read_text(texts[i], &table), MOTECH_OK);
         CHECK(motech_pack_cues_owner(&table, CHARACTER, "scout") == nullptr);
         CHECK(motech_pack_cues_owner(&table, CHARACTER, "medic") != nullptr);
+        const char *fault = motech_pack_cues_fault(&table, CHARACTER, "scout");
+        CHECK_STR(fault != nullptr ? fault : "", why[i]);
+        CHECK(motech_pack_cues_fault(&table, CHARACTER, "medic") == nullptr);
+        CHECK(motech_pack_cues_fault(&table, CHARACTER, "pilot") == nullptr);
         motech_pack_cues_free(&table);
     }
 }
@@ -114,16 +149,27 @@ static void test_refuses_table(void) {
         "{\"schema\":\"motech.cues/1\",\"pack\":\"fixture\",\"owners\":{},\"cues\":[]}",
         "{\"schema\":\"motech.cues/1\"}",
     };
+    static const char *const why[] = {
+        "not a motech.cues/1 table of this pack",
+        "owner medic is listed twice",
+        "owners[0] names no owner of a known kind",
+        "cues[0] is malformed or its owner has no entry in owners",
+        "cues[0] is malformed or its owner has no entry in owners",
+        "not a motech.cues/1 table of this pack",
+        "not a motech.cues/1 table of this pack",
+    };
+    static_assert(sizeof why == sizeof bad);
     MoTechCueTable table = {0};
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         CHECK_EQ(read_text(bad[i], &table), MOTECH_ERR_FORMAT);
+        CHECK_STR(told.text, why[i]);
         CHECK(table.owners == nullptr);
     }
     CHECK_EQ(read_text("{\"schema\":\"motech.cues/2\"}", &table), MOTECH_ERR_VERSION);
-    CHECK_EQ(motech_pack_cues_read(nullptr, &table), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pack_cues_read(nullptr, &table, nullptr), MOTECH_ERR_INVALID);
     static const MoTechCueKind wide = {"character", CHARACTER_CUES, 3, 4};
     const MoTechCueSource source = {"{}", 2, "fixture", &wide, 1};
-    CHECK_EQ(motech_pack_cues_read(&source, &table), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_pack_cues_read(&source, &table, nullptr), MOTECH_ERR_INVALID);
 }
 
 static void test_empty(void) {

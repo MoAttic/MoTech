@@ -45,7 +45,7 @@
           "path": {"type": "string", "maxLength": 159, "pattern": "^audio/[a-z0-9_./-]+\\.wav$"},
           "gain": {"type": "number", "minimum": 0, "maximum": 4},
           "falloff": {"type": "integer", "minimum": 0, "maximum": 4, "description": "From 0, the steepest, to 4, never heard at a place"},
-          "loop": {"type": "boolean"},
+          "loop": {"type": "boolean", "description": "With it, loop_start is below loop_end"},
           "loop_start": {"$ref": "#/$defs/sample"},
           "loop_end": {"$ref": "#/$defs/sample"},
           "cents": {"$ref": "#/$defs/pitch"},

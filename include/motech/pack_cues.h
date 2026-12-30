@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/pack_fault.h"
 #include "motech/safety.h"
 #include "motech/status.h"
 
@@ -35,7 +36,7 @@ typedef struct MoTechCueKind {
  * @behavior Names the owner and holds how often it speaks a line.
  * @invariant kind is an index into the kinds of the game. chance is 0 for an owner without lines
  * and else at most 1. cooldown is in seconds. hidden is true when a cue is neither played nor
- * named as missing, or when anything the table says about the owner is wrong.
+ * named as missing, or when anything the table says about the owner is wrong. fault then says why.
  */
 typedef struct MoTechCueOwner {
     uint32_t kind;
@@ -43,6 +44,7 @@ typedef struct MoTechCueOwner {
     float chance, cooldown;
     uint64_t missing, played; /* one bit for each cue of the kind */
     bool hidden;
+    MoTechPackFault fault;
 } MoTechCueOwner;
 
 /**
@@ -50,7 +52,8 @@ typedef struct MoTechCueOwner {
  * @behavior Holds the sound file and how it is played. An owner may have more rows for one cue.
  * @invariant owner is an index into the owners and cue one into the cues of its kind. gain is from
  * 0 to 4 and falloff from 0, the steepest, to 4, never heard at a place. in_turn is equal in every
- * row of one cue. tag is empty for a sound that belongs to no place on the body.
+ * row of one cue. tag is empty for a sound that belongs to no place on the body. loop_start is
+ * below loop_end in a row that loops.
  */
 typedef struct MoTechCueRow {
     uint32_t owner, cue;
@@ -96,9 +99,10 @@ typedef struct MoTechCueSource {
  * @invariant Returns MOTECH_ERR_FORMAT for a table of another pack, one that breaks a rule as a
  * whole and one that names an unknown kind of owner, MOTECH_ERR_VERSION for another schema,
  * MOTECH_ERR_NOMEM without memory and MOTECH_ERR_INVALID for a null argument or a kind that breaks
- * its invariant. A refused call leaves the table as it was.
+ * its invariant. A refused call leaves the table as it was. fault may be null.
  */
-[[nodiscard]] int motech_pack_cues_read(const MoTechCueSource *source, MoTechCueTable *out);
+[[nodiscard]] int motech_pack_cues_read(const MoTechCueSource *source, MoTechCueTable *out,
+                                        MoTechPackFault *fault);
 
 /**
  * Releases a table.
@@ -122,5 +126,14 @@ motech_pack_cues_owner(const MoTechCueTable *table, uint32_t kind, const char *i
  */
 size_t motech_pack_cues_next(const MoTechCueTable *table, const MoTechCueOwner *owner, uint32_t cue,
                              size_t from);
+
+/**
+ * Tells why an owner is hidden.
+ * @behavior Returns the reason that the reader found first.
+ * @invariant Returns nullptr for an owner that is not hidden and for one that the table does not
+ * name.
+ */
+MOTECH_NULLABLE(const char *)
+motech_pack_cues_fault(const MoTechCueTable *table, uint32_t kind, const char *id);
 
 #endif

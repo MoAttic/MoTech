@@ -23,6 +23,7 @@ The sounds of a pack, read from motech.cues/1. The game names the kinds of owner
 - `motech_pack_cues_free`: Frees both lists and empties the struct.
 - `motech_pack_cues_owner`: Returns the owner of the kind with the id.
 - `motech_pack_cues_next`: Returns the first row at or after from that plays the cue for the owner.
+- `motech_pack_cues_fault`: Returns the reason that the reader found first.
 
 ---
 
@@ -30,6 +31,7 @@ The sounds of a pack, read from motech.cues/1. The game names the kinds of owner
 
 - Module: `pack`
 - Uses:
+  - [pack_fault](../../include/motech/pack_fault.md)
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vfs](vfs.md)
