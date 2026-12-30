@@ -34,10 +34,7 @@ A release binary holds zero capture code: no screenshot or video writer, no tick
 
 The seed fixes chance. A save fixture fixes progress, so statistics, unlocks and records match on every menu.
 
-| Original console | Fixture | Holds |
-| --- | --- | --- |
-| N64 | Controller Pak image | Profiles, progress, records |
-| PS2 | Memory Card image | Profiles, progress, records |
+[CakeUnbake Port Parity](https://github.com/MoAttic/CakeUnbake/blob/main/docs/PortParity.md#seeded-save-fixtures) names the fixture of each original.
 
 - Both builds start from the same fixture bytes. Record the SHA-256 of the fixture with the evidence.
 - Each run gets a fresh copy, so a save made in one run never reaches the next one.
@@ -77,19 +74,3 @@ These cases run on the native build only. The frozen baseline is never judged on
 - 419x1999 proves a narrow portrait size, with the layout inside the safe zone.
 
 Run each rate as a display refresh against the fixed rate of the game. `motech_conformance_timing` and `motech_conformance_viewport` prove the engine math on derived rates and sizes. Each port adds the five named cases for its own bridge, HUD and menus. `motech_guard` rejects bare rate and resolution numbers in the code. See [GameModConformance](GameModConformance).
-
-## PS2 field pacing budgets
-
-A PS2 game steps on display fields. Use the exact rate: 60000 ticks in 1001 seconds for 59.94 Hz video and 50 ticks a second for 50 Hz video.
-
-- The field period is 16.68 ms at 59.94 Hz and 20.00 ms at 50 Hz.
-- The p99 of the field interval is at most 1.2 periods. That is 20.02 ms at 59.94 Hz and 24.00 ms at 50 Hz.
-- The p99 of the GPU time is under 4 ms at both rates.
-- No catch up burst happens at either rate.
-
-- Measure over 1800 consecutive fields, with the frame times taken from the harness.
-- A burst is two or more fields stepped before one present. One burst fails the run.
-- The sum of guest work, drawing and present on one thread MUST fit in one field. Move drawing to the GPU and off the simulation thread when it does not.
-- A pacing fix MUST keep the replay exact: the same seed and inputs give the same state on every tick.
-
-Pacing is the one place where the harness reads a clock. It measures time there and never triggers a still.

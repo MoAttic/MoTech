@@ -45,30 +45,9 @@ The seed alone is not enough. A scenario also needs the same content packs, conf
 
 `motech_conformance_rng` proves the engine contract. See [GameModConformance](GameModConformance). It cannot see inside a game. Each game proves its own repro with `motech_conformance_proof`.
 
-## Side by side evidence
-
-Side by side comparisons cover rendering graphics and GUI only. Every comparison pairs two builds under the same scenario.
-
-- Left is the baseline: the reference build or the original console.
-- Right is the native build with the same content and settings.
-
-Both sides use the same seed, inputs, config and save fixture, as far as the baseline allows. Note every setting the baseline cannot match.
-
-- Stills: trigger each one on an exact simulation tick offset, never on a sleep. See [tick triggered stills](ParityCapture#tick-triggered-stills).
-- Boundary: capture code lives in the harness only. A release binary holds none.
-- Saves: load one seeded Controller Pak or PS2 Memory Card fixture on both sides, separate from the host config.
-- Sweeps: capture every weapon and asset in high and low detail.
-- Capture: record both sides the same way, fullscreen and at matching video quality. Never record the native side in a floating window.
-- Menus: capture every menu and submenu, in every combination of choices that changes what is shown. Walk all combinations in one continuous session and never restart from scratch between menus.
-- Photos: individual PNG files, shown in a grid of two columns with each pair on one row.
-- Clips: quick demo clips of the seeded scenarios, H.264 video with AAC audio in MP4, written faststart. Check each file with `ffprobe`.
-- Never build contact sheets.
-
-A reader judges what is drawn: scene rendering, HUD, menus, text, layout and art. A difference is either a defect to fix or an intended change that is written down with its reason. Sound, controls and timing are checked outside these pairs.
-
 ## Checked by number
 
-The pairs are for the eye. Behavior and assets are checked by number, and never by a reading of two sources side by side.
+[CakeUnbake Native UI and GFX](https://github.com/MoAttic/CakeUnbake/blob/main/docs/NativeUiGfx.md#6-side-by-side-parity-evidence) holds the picture pairs, which are for the eye. Behavior and assets are checked by number, and never by a reading of two sources side by side.
 
 - [CakeUnbake Port Parity](https://github.com/MoAttic/CakeUnbake/blob/main/docs/PortParity.md) holds the check. A port adds one case for each scene.
 - The reference side is the original program in an emulator with a software renderer. It steps whole pictures, so [tick triggered stills](ParityCapture#tick-triggered-stills) hold there too.
