@@ -6,10 +6,18 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 12.0.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 13.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
+
+## From 12.0 to 13.0
+
+A title brings its touch zones and mode markers.
+
+- `MoTechTouchLayout` holds a list of `zones`. The ready made one has the stick at 0, the look at 1 and the buttons from 2, and writes the same events as before.
+- `MoTechTouchFinger` holds the `kind` and `code` of its zone. `MoTechTouchRole` is gone.
+- The upper 16 bits of `traits` and `markers` of a mode belong to the title.
 
 ## From 11.1 to 12.0
 
@@ -42,10 +50,6 @@ The music transport plays a song that is rendered live and fades to any level.
 - `MoTechMusicTrack` gained `source`, a `MoTechMusicSource` with the prefix. `MoTechMusicDeck` and `MoTechMusic` grew. A host holds them by value, so this is no minor change.
 - The new calls are in [music](src/audio/music.md). No older call changed.
 
-## From 9.0 to 9.1
-
-`motech_engine_frame` steps by the period that `motech_engine_set_picture_period` names, else as measured. A host with its own loop uses `motech/picture_clock.h`.
-
 ## Table prefix
 
 Every table and config record that can grow starts with `MoTechTableHeader table`.
@@ -53,7 +57,7 @@ Every table and config record that can grow starts with `MoTechTableHeader table
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.
 - Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
-- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 12.0 member)`, never `sizeof`.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 13.0 member)`, never `sizeof`.
 - A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
 - A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
 

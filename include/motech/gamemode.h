@@ -22,7 +22,8 @@
 #define MOTECH_GAME_PRIVATE_BYTES 256u
 #define MOTECH_GAME_SEAT_NONE UINT32_MAX
 #define MOTECH_GAME_TEAM_NONE UINT32_MAX
-#define MOTECH_GAME_UNCAPPED UINT32_MAX /* a mode without a largest number of seats or teams */
+#define MOTECH_GAME_UNCAPPED UINT32_MAX    /* a mode without a largest number of seats or teams */
+#define MOTECH_GAME_TITLE_BITS 0xffff0000u /* the traits and markers that a title defines */
 
 /**
  * What a mode is, for menus and for the game around it.
@@ -37,8 +38,8 @@ typedef enum MoTechGameTraits : uint32_t {
     MOTECH_GAME_TRAIT_LOADOUT_TIERS = 32 /* the mode chooses the loadout */
 } MoTechGameTraits;
 /**
- * The places of an arena that a mode needs.
- * @behavior Each bit names one group of markers. A mode fits an arena that has all of its groups.
+ * The places of a level that a mode needs.
+ * @behavior Each bit names one group of markers. A mode fits a level that has all of its groups.
  */
 typedef enum MoTechGameMarkers : uint32_t {
     MOTECH_GAME_MARKER_SPAWN_FFA = 1,
@@ -72,7 +73,6 @@ typedef struct MoTechGameRule {
     int32_t step;
     const char *label; /* a text key of the title */
 } MoTechGameRule;
-
 /**
  * What binds one seat now.
  * @behavior The title reads the bits each tick instead of asking which mode runs.
@@ -305,7 +305,7 @@ typedef struct MoTechGameSetup {
     uint32_t team_count;
     uint32_t value_count; /* mode->rule_count */
     uint32_t ticks_per_second;
-    uint32_t markers; /* MoTechGameMarkers that the arena has */
+    uint32_t markers; /* MoTechGameMarkers that the level has */
 } MoTechGameSetup;
 
 /**

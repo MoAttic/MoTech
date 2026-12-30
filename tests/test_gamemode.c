@@ -92,6 +92,25 @@ static void test_members(void) {
     CHECK_EQ(motech_game_mode_check(&def), MOTECH_OK);
 }
 
+/* The upper 16 bits are free for the title, and every lower bit without a name stays refused. */
+static void test_title_bits(void) {
+    constexpr uint32_t named_traits = 63;
+    constexpr uint32_t named_markers = 31;
+    for (uint32_t bit = 0; bit < 32; bit++) {
+        uint32_t value = 1u << bit;
+        bool title = bit >= 16;
+        CHECK_EQ((value & MOTECH_GAME_TITLE_BITS) != 0, title);
+        MoTechGameModeDef def = copy();
+        def.traits = HOLD_MODE.traits | MOTECH_GAME_TRAIT_TEAMS | value;
+        bool taken = title || (value & named_traits) != 0;
+        CHECK_EQ(motech_game_mode_check(&def) == MOTECH_OK, taken);
+        def = copy();
+        def.markers |= value;
+        taken = title || (value & named_markers) != 0;
+        CHECK_EQ(motech_game_mode_check(&def) == MOTECH_OK, taken);
+    }
+}
+
 typedef struct Counts {
     uint32_t seats_min;
     uint32_t seats_max;
@@ -223,15 +242,45 @@ static void test_fits(void) {
     CHECK(motech_game_mode_fits(&needs, center, 4, 2));
 }
 
+/* The modes of a registry that a menu offers on a level with these markers. */
+static uint32_t offered(const MoTechGameModes *modes, uint32_t markers) {
+    uint32_t total = 0;
+    for (uint32_t i = 0; i < modes->count; i++) {
+        total += motech_game_mode_fits(modes->defs[i], markers, 2, 0) ? 1 : 0;
+    }
+    return total;
+}
+
+/* A mode that needs a place of its title is offered only on a level that has this place. */
+static void test_title_marker(void) {
+    constexpr uint32_t ring = 1u << 16;
+    constexpr uint32_t gate = 1u << 31;
+    constexpr uint32_t named = MOTECH_GAME_MARKER_SPAWN_FFA | MOTECH_GAME_MARKER_CENTER;
+    MoTechGameModeDef mode = copy();
+    mode.id = "ring";
+    mode.markers |= ring;
+    MoTechGameModes modes = {0};
+    CHECK_EQ(motech_game_modes_register(&modes, &HOLD_MODE), MOTECH_OK);
+    CHECK_EQ(motech_game_modes_register(&modes, &mode), MOTECH_OK);
+    CHECK_EQ(offered(&modes, named), 1u);
+    CHECK_EQ(offered(&modes, named | ring), 2u);
+    CHECK_EQ(offered(&modes, named | gate), 1u); /* another place of the title is not enough */
+    CHECK(!motech_game_mode_fits(&mode, named | gate, 2, 0));
+    CHECK(!motech_game_mode_fits(&mode, ring, 2, 0)); /* the named places still count */
+    CHECK(motech_game_mode_fits(&mode, named | ring | gate, 2, 0));
+}
+
 int main(void) {
     test_begin();
     test_good_tables();
     test_table_prefix();
     test_ids();
     test_members();
+    test_title_bits();
     test_counts();
     test_rules();
     test_full_registry();
     test_fits();
+    test_title_marker();
     return test_finish();
 }

@@ -323,6 +323,13 @@ static void test_start_refusals(void) {
     setup = good;
     setup.markers = MOTECH_GAME_MARKER_SPAWN_FFA;
     refuse_start(&title, setup, MOTECH_ERR_UNSUPPORTED);
+    constexpr uint32_t title_marker = 1u << 20;
+    MoTechGameModeDef placed = HOLD_MODE;
+    placed.markers |= title_marker;
+    setup = good;
+    setup.mode = &placed;
+    setup.markers = ~title_marker;
+    refuse_start(&title, setup, MOTECH_ERR_UNSUPPORTED);
     setup = good;
     setup.seats = nullptr;
     refuse_start(&title, setup, MOTECH_ERR_INVALID);

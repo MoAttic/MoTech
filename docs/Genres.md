@@ -29,6 +29,11 @@ A title without such bodies leaves these out.
 
 `motech.pack/1` requires the lists `weapons` and `ammo_pools`. A title without them writes empty lists.
 
+## Values of a title
+
+- Places and traits of a mode: the upper 16 bits of `traits` and `markers` belong to the title. A mode that needs a checkpoint or a depot sets a marker there. See [Game Modes](GameModes).
+- Touch controls: `MoTechTouchLayout` is a list of up to 16 zones, each a stick, a drag or a button with a code of the title. `motech_touch_layout` writes a ready made list with one stick, one drag and four buttons.
+
 ## A vehicle with a turret
 
 The hull and the turret turn apart, so they are two facts.
@@ -49,5 +54,3 @@ A title works around these today.
 
 - Every Physics plugin must offer ragdolls.
 - A navigation mesh has no agent size, no area besides floor and water, and does not change after it is loaded.
-- `MoTechGameModeDef` refuses a trait or a marker that `gamemode.h` does not name.
-- The touch layout has one stick, one look zone and four buttons.

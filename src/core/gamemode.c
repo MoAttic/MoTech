@@ -3,12 +3,14 @@
 #include <stddef.h>
 #include <string.h>
 
-constexpr uint32_t ALL_TRAITS = MOTECH_GAME_TRAIT_TEAMS | MOTECH_GAME_TRAIT_ROUNDS |
-                                MOTECH_GAME_TRAIT_NO_RESPAWN | MOTECH_GAME_TRAIT_CARRY |
-                                MOTECH_GAME_TRAIT_TEAM_CHANGE | MOTECH_GAME_TRAIT_LOADOUT_TIERS;
-constexpr uint32_t ALL_MARKERS = MOTECH_GAME_MARKER_SPAWN_FFA | MOTECH_GAME_MARKER_SPAWN_TEAMS |
-                                 MOTECH_GAME_MARKER_BASES | MOTECH_GAME_MARKER_CENTER |
-                                 MOTECH_GAME_MARKER_ITEMS;
+constexpr uint32_t NAMED_TRAITS = MOTECH_GAME_TRAIT_TEAMS | MOTECH_GAME_TRAIT_ROUNDS |
+                                  MOTECH_GAME_TRAIT_NO_RESPAWN | MOTECH_GAME_TRAIT_CARRY |
+                                  MOTECH_GAME_TRAIT_TEAM_CHANGE | MOTECH_GAME_TRAIT_LOADOUT_TIERS;
+constexpr uint32_t NAMED_MARKERS = MOTECH_GAME_MARKER_SPAWN_FFA | MOTECH_GAME_MARKER_SPAWN_TEAMS |
+                                   MOTECH_GAME_MARKER_BASES | MOTECH_GAME_MARKER_CENTER |
+                                   MOTECH_GAME_MARKER_ITEMS;
+static_assert(((NAMED_TRAITS | NAMED_MARKERS) & MOTECH_GAME_TITLE_BITS) == 0,
+              "the upper 16 bits belong to the title");
 constexpr MoTechGameResult NOBODY = {.seat = MOTECH_GAME_SEAT_NONE, .team = MOTECH_GAME_TEAM_NONE};
 constexpr MoTechGameObject NOWHERE = {.carrier = MOTECH_GAME_SEAT_NONE};
 
@@ -102,7 +104,8 @@ int motech_game_mode_check(const MoTechGameModeDef *def) {
         return rc;
     }
     bool ok = id_ok(def->id) && text_ok(def->title) && text_ok(def->summary);
-    ok = ok && (def->traits & ~ALL_TRAITS) == 0 && (def->markers & ~ALL_MARKERS) == 0;
+    ok = ok && (def->traits & ~(NAMED_TRAITS | MOTECH_GAME_TITLE_BITS)) == 0;
+    ok = ok && (def->markers & ~(NAMED_MARKERS | MOTECH_GAME_TITLE_BITS)) == 0;
     ok = ok && counts_ok(def) && rules_ok(def);
     ok = ok && callbacks_ok(def);
     return ok ? MOTECH_OK : MOTECH_ERR_CONTRACT;

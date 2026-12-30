@@ -25,6 +25,16 @@
 
 The title reads the seat flags and never asks which mode runs. `RESTRICT_ATTACK` stops an attack and `RESTRICT_PICKUP` a pickup.
 
+## Places and traits of a title
+
+The upper 16 bits of `traits` and `markers`, `MOTECH_GAME_TITLE_BITS`, belong to the title. The lower bits belong to MoTech, and a lower bit without a name is refused.
+
+```c
+constexpr uint32_t MARKER_CHECKPOINTS = 1u << 16;
+```
+
+A mode sets the bit in its `markers`. The title sets it in the markers of each level that has the place. `motech_game_mode_fits` then offers the mode only there. MoTech reads no trait of the title.
+
 ## Teams
 
 - `teams_max` 0 is a mode without teams. `teams_min` 0 with `teams_max` of 2 or more makes them optional.

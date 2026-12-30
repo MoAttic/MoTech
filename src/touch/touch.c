@@ -13,17 +13,19 @@ constexpr float LANDSCAPE_BUTTONS_Y = 0.5f;
 /* A button is this share of its grid cell, centered, so buttons never touch. */
 constexpr float BUTTON_FILL = 0.9f;
 constexpr float BUTTON_INSET = 0.05f;
-constexpr uint32_t NO_BUTTON = MOTECH_TOUCH_BUTTONS;
+constexpr uint32_t NO_ZONE = MOTECH_TOUCH_MAX_ZONES;
+
+static_assert(MOTECH_TOUCH_MOVE_Y == MOTECH_TOUCH_MOVE_X + 1, "a stick writes y on the next code");
 
 /** A position in surface units. */
 typedef struct Spot {
     float x, y;
 } Spot;
 
-/** The raw look delta gathered in one step. */
-typedef struct Look {
+/** The raw motion that one drag gathered in one step. */
+typedef struct Drag {
     float dx, dy;
-} Look;
+} Drag;
 
 /** True for a finite value above zero. */
 static bool positive(float v) {
@@ -49,17 +51,22 @@ static bool inside(MoTechViewportRect r, Spot p) {
     return across && down;
 }
 
+/** Appends a zone to a layout with room for it. */
+static void add_zone(MoTechTouchLayout *l, MoTechTouchZoneKind kind, uint32_t code,
+                     MoTechViewportRect rect) {
+    l->zones[l->zone_count++] = (MoTechTouchZone){.kind = kind, .code = code, .rect = rect};
+}
+
 /** Lays a two by two button grid against the bottom right corner of the region. */
-static void lay_buttons(MoTechViewportRect region, MoTechViewportRect *buttons) {
+static void add_buttons(MoTechTouchLayout *l, MoTechViewportRect region) {
     float cell = fminf(region.w, region.h) * HALF;
     float left = region.x + region.w - 2.0f * cell;
     float top = region.y + region.h - 2.0f * cell;
-    for (size_t row = 0; row < 2; row++) {
-        for (size_t col = 0; col < 2; col++) {
-            float x = left + (float)col * cell + BUTTON_INSET * cell;
-            float y = top + (float)row * cell + BUTTON_INSET * cell;
-            buttons[row * 2 + col] = rect_of(x, y, BUTTON_FILL * cell, BUTTON_FILL * cell);
-        }
+    for (uint32_t b = 0; b < MOTECH_TOUCH_BUTTONS; b++) {
+        float x = left + (float)(b % 2) * cell + BUTTON_INSET * cell;
+        float y = top + (float)(b / 2) * cell + BUTTON_INSET * cell;
+        add_zone(l, MOTECH_TOUCH_ZONE_BUTTON, MOTECH_TOUCH_BUTTON_0 + b,
+                 rect_of(x, y, BUTTON_FILL * cell, BUTTON_FILL * cell));
     }
 }
 
@@ -77,32 +84,71 @@ int motech_touch_layout(float width, float height, MoTechViewportOrientation ori
     if (!out || !positive(width) || !positive(height)) {
         return MOTECH_ERR_INVALID;
     }
-    MoTechTouchLayout l;
-    memset(&l, 0, sizeof(l));
-    l.width = width;
-    l.height = height;
+    MoTechTouchLayout l = {.width = width, .height = height};
+    float lower = (1.0f - LOWER_START) * height;
     switch (orientation) {
     case MOTECH_VIEWPORT_PORTRAIT:
-        l.stick = rect_of(0.0f, LOWER_START * height, HALF * width, (1.0f - LOWER_START) * height);
-        l.look = rect_of(0.0f, 0.0f, width, LOWER_START * height);
-        lay_buttons(rect_of(HALF * width, LOWER_START * height, HALF * width,
-                            (1.0f - LOWER_START) * height),
-                    l.buttons);
+        add_zone(&l, MOTECH_TOUCH_ZONE_STICK, MOTECH_TOUCH_MOVE_X,
+                 rect_of(0.0f, LOWER_START * height, HALF * width, lower));
+        add_zone(&l, MOTECH_TOUCH_ZONE_DRAG, MOTECH_TOUCH_LOOK,
+                 rect_of(0.0f, 0.0f, width, LOWER_START * height));
+        add_buttons(&l, rect_of(HALF * width, LOWER_START * height, HALF * width, lower));
         break;
     case MOTECH_VIEWPORT_LANDSCAPE:
     case MOTECH_VIEWPORT_SQUARE:
-        l.stick = rect_of(0.0f, 0.0f, HALF * width, height);
-        l.look = rect_of(HALF * width, 0.0f, HALF * width, height);
-        lay_buttons(rect_of(LANDSCAPE_BUTTONS_X * width, LANDSCAPE_BUTTONS_Y * height,
-                            (1.0f - LANDSCAPE_BUTTONS_X) * width,
-                            (1.0f - LANDSCAPE_BUTTONS_Y) * height),
-                    l.buttons);
+        add_zone(&l, MOTECH_TOUCH_ZONE_STICK, MOTECH_TOUCH_MOVE_X,
+                 rect_of(0.0f, 0.0f, HALF * width, height));
+        add_zone(&l, MOTECH_TOUCH_ZONE_DRAG, MOTECH_TOUCH_LOOK,
+                 rect_of(HALF * width, 0.0f, HALF * width, height));
+        add_buttons(&l, rect_of(LANDSCAPE_BUTTONS_X * width, LANDSCAPE_BUTTONS_Y * height,
+                                (1.0f - LANDSCAPE_BUTTONS_X) * width,
+                                (1.0f - LANDSCAPE_BUTTONS_Y) * height));
         break;
     default:
         return MOTECH_ERR_INVALID;
     }
     *out = l;
     return MOTECH_OK;
+}
+
+/** The last event code of a zone. A stick has two. */
+static uint32_t last_code(const MoTechTouchZone *zone) {
+    return zone->kind == MOTECH_TOUCH_ZONE_STICK ? zone->code + 1 : zone->code;
+}
+
+/** True for a finite rectangle whose size is not negative. */
+static bool rect_ok(MoTechViewportRect r) {
+    bool placed = isfinite(r.x) && isfinite(r.y);
+    bool sized = isfinite(r.w) && isfinite(r.h);
+    bool not_negative = r.w >= 0.0f && r.h >= 0.0f;
+    return placed && sized && not_negative;
+}
+
+/** True for a zone of a known kind with its codes and its place in order. */
+static bool zone_ok(const MoTechTouchZone *zone) {
+    bool known = zone->kind >= MOTECH_TOUCH_ZONE_STICK && zone->kind <= MOTECH_TOUCH_ZONE_BUTTON;
+    bool coded = zone->code != 0 && last_code(zone) != 0;
+    return known && coded && rect_ok(zone->rect);
+}
+
+/** True when every zone is in order and no two share a code. */
+static bool zones_ok(const MoTechTouchLayout *l) {
+    if (l->zone_count > MOTECH_TOUCH_MAX_ZONES) {
+        return false;
+    }
+    for (uint32_t i = 0; i < l->zone_count; i++) {
+        const MoTechTouchZone *zone = &l->zones[i];
+        if (!zone_ok(zone)) {
+            return false;
+        }
+        for (uint32_t j = 0; j < i; j++) {
+            const MoTechTouchZone *other = &l->zones[j];
+            if (zone->code <= last_code(other) && other->code <= last_code(zone)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /** True for a finger inside the 0 to 1 square. */
@@ -147,34 +193,71 @@ static MoTechTouchFinger *find_finger(MoTechTouchState *s, uint32_t id) {
     return nullptr;
 }
 
-/** The finger that owns the stick, or null. */
-static const MoTechTouchFinger *stick_owner(const MoTechTouchState *s) {
+/** The first finger that a zone of this kind and code owns, or null. */
+static const MoTechTouchFinger *owned_by(const MoTechTouchState *s, uint32_t kind, uint32_t code) {
     for (size_t i = 0; i < s->count; i++) {
-        if (s->fingers[i].role == MOTECH_TOUCH_ROLE_STICK) {
+        if (s->fingers[i].kind == kind && s->fingers[i].code == code) {
             return &s->fingers[i];
         }
     }
     return nullptr;
 }
 
-/** True while a finger holds the button. */
-static bool button_taken(const MoTechTouchState *s, uint32_t button) {
-    for (size_t i = 0; i < s->count; i++) {
-        if (s->fingers[i].role == MOTECH_TOUCH_ROLE_BUTTON && s->fingers[i].button == button) {
-            return true;
+/** The place in the list of the zone that owns a finger, or NO_ZONE. */
+static uint32_t zone_of(const MoTechTouchLayout *l, const MoTechTouchFinger *f) {
+    for (uint32_t i = 0; i < l->zone_count; i++) {
+        if (l->zones[i].kind == f->kind && l->zones[i].code == f->code) {
+            return i;
         }
     }
-    return false;
+    return NO_ZONE;
 }
 
-/** The free button under a position, or NO_BUTTON. */
-static uint32_t free_button_at(const MoTechTouchState *s, const MoTechTouchLayout *l, Spot p) {
-    for (uint32_t b = 0; b < MOTECH_TOUCH_BUTTONS; b++) {
-        if (inside(l->buttons[b], p) && !button_taken(s, b)) {
-            return b;
+/** The first zone of a kind under a position that no finger holds, or NO_ZONE. */
+static uint32_t free_zone_at(const MoTechTouchState *s, const MoTechTouchLayout *l,
+                             MoTechTouchZoneKind kind, Spot p) {
+    for (uint32_t i = 0; i < l->zone_count; i++) {
+        const MoTechTouchZone *zone = &l->zones[i];
+        bool here = zone->kind == kind && inside(zone->rect, p);
+        if (here && !owned_by(s, kind, zone->code)) {
+            return i;
         }
     }
-    return NO_BUTTON;
+    return NO_ZONE;
+}
+
+/** The first drag under a position, else the first drag of the list, else NO_ZONE. */
+static uint32_t drag_at(const MoTechTouchLayout *l, Spot p) {
+    uint32_t first = NO_ZONE;
+    for (uint32_t i = 0; i < l->zone_count; i++) {
+        if (l->zones[i].kind != MOTECH_TOUCH_ZONE_DRAG) {
+            continue;
+        }
+        if (inside(l->zones[i].rect, p)) {
+            return i;
+        }
+        if (first == NO_ZONE) {
+            first = i;
+        }
+    }
+    return first;
+}
+
+/** Gives a finger to a zone of the list, or to none for NO_ZONE. */
+static void give(MoTechTouchFinger *f, const MoTechTouchLayout *l, uint32_t zone) {
+    f->kind = 0;
+    f->code = 0;
+    if (zone != NO_ZONE) {
+        f->kind = l->zones[zone].kind;
+        f->code = l->zones[zone].code;
+    }
+}
+
+/** Takes each finger from a zone that is no longer in the list. */
+static void leave_lost_zones(MoTechTouchState *s, const MoTechTouchLayout *l) {
+    for (size_t i = 0; i < s->count; i++) {
+        give(&s->fingers[i], l, zone_of(l, &s->fingers[i]));
+    }
 }
 
 /** Forgets every finger that is not down in the frame. */
@@ -188,17 +271,18 @@ static void drop_lifted(MoTechTouchState *s, const MoTechTouchFrame *frame) {
     s->count = kept;
 }
 
-/** Tracks a new finger and gives it a button, the stick or look. */
+/** Tracks a new finger and gives it a button, a stick or a drag. */
 static void claim(MoTechTouchState *s, const MoTechTouchLayout *l, const MoTechTouchPoint *point) {
     Spot p = spot_of(l, point->x, point->y);
-    MoTechTouchFinger f = {point->id, MOTECH_TOUCH_ROLE_LOOK, 0, p.x, p.y, point->x, point->y};
-    uint32_t b = free_button_at(s, l, p);
-    if (b != NO_BUTTON) {
-        f.role = MOTECH_TOUCH_ROLE_BUTTON;
-        f.button = b;
-    } else if (!stick_owner(s) && inside(l->stick, p)) {
-        f.role = MOTECH_TOUCH_ROLE_STICK;
+    uint32_t zone = free_zone_at(s, l, MOTECH_TOUCH_ZONE_BUTTON, p);
+    if (zone == NO_ZONE) {
+        zone = free_zone_at(s, l, MOTECH_TOUCH_ZONE_STICK, p);
     }
+    if (zone == NO_ZONE) {
+        zone = drag_at(l, p);
+    }
+    MoTechTouchFinger f = {.id = point->id, .x = p.x, .y = p.y, .fx = point->x, .fy = point->y};
+    give(&f, l, zone);
     s->fingers[s->count++] = f;
 }
 
@@ -207,20 +291,20 @@ static float add_held(float sum, float delta) {
     return fmaxf(-FLT_MAX, fminf(FLT_MAX, sum + delta));
 }
 
-/** Moves a tracked finger. A look finger adds its delta to the look, or enters a free button. */
+/** Moves a tracked finger. One that holds no stick or button drags, or enters a free button. */
 static void follow(MoTechTouchState *s, const MoTechTouchLayout *l, MoTechTouchFinger *f,
-                   const MoTechTouchPoint *point, Look *look) {
+                   const MoTechTouchPoint *point, Drag *drags) {
     Spot p = spot_of(l, point->x, point->y);
-    if (f->role == MOTECH_TOUCH_ROLE_LOOK) {
-        uint32_t b = free_button_at(s, l, p);
+    if (f->kind != MOTECH_TOUCH_ZONE_STICK && f->kind != MOTECH_TOUCH_ZONE_BUTTON) {
+        uint32_t button = free_zone_at(s, l, MOTECH_TOUCH_ZONE_BUTTON, p);
+        uint32_t zone = zone_of(l, f);
         Spot was = spot_of(l, f->fx, f->fy);
         /* Entering means the finger was outside the button on the step before. */
-        if (b != NO_BUTTON && !inside(l->buttons[b], was)) {
-            f->role = MOTECH_TOUCH_ROLE_BUTTON;
-            f->button = b;
-        } else {
-            look->dx = add_held(look->dx, (point->x - f->fx) * l->width);
-            look->dy = add_held(look->dy, (point->y - f->fy) * l->height);
+        if (button != NO_ZONE && !inside(l->zones[button].rect, was)) {
+            give(f, l, button);
+        } else if (zone != NO_ZONE) {
+            drags[zone].dx = add_held(drags[zone].dx, (point->x - f->fx) * l->width);
+            drags[zone].dy = add_held(drags[zone].dy, (point->y - f->fy) * l->height);
         }
     }
     f->x = p.x;
@@ -229,10 +313,11 @@ static void follow(MoTechTouchState *s, const MoTechTouchLayout *l, MoTechTouchF
     f->fy = point->y;
 }
 
-/** Applies the frame to the tracked fingers and gathers the look delta. */
-static Look track(MoTechTouchState *s, const MoTechTouchLayout *l, const MoTechTouchFrame *frame) {
-    Look look = {0.0f, 0.0f};
+/** Applies the frame to the tracked fingers and gathers the motion of each drag. */
+static void track(MoTechTouchState *s, const MoTechTouchLayout *l, const MoTechTouchFrame *frame,
+                  Drag *drags) {
     drop_lifted(s, frame);
+    leave_lost_zones(s, l);
     for (size_t i = 0; i < frame->count; i++) {
         const MoTechTouchPoint *p = &frame->points[i];
         if (!p->down) {
@@ -240,12 +325,11 @@ static Look track(MoTechTouchState *s, const MoTechTouchLayout *l, const MoTechT
         }
         MoTechTouchFinger *f = find_finger(s, p->id);
         if (f) {
-            follow(s, l, f, p, &look);
+            follow(s, l, f, p, drags);
         } else {
             claim(s, l, p);
         }
     }
-    return look;
 }
 
 /** Limits a value to -1 to 1. No number, as from a stick zone of no size, reads as centered. */
@@ -256,52 +340,82 @@ static float unit_clamp(float v) {
     return fmaxf(-1.0f, fminf(1.0f, v));
 }
 
-/** Builds an event on the touch device. */
-static MoTechInputEvent make_event(uint32_t type, uint32_t code, float value, Look delta) {
-    MoTechInputEvent e = {type, MOTECH_DEVICE_TOUCH, code, value, delta.dx, delta.dy};
-    return e;
+/** Appends an event with a value on the touch device. */
+static void put_value(MoTechTouchEvents *out, uint32_t type, uint32_t code, float value) {
+    out->items[out->count++] = (MoTechInputEvent){
+        .type = type, .device = MOTECH_DEVICE_TOUCH, .code = code, .value = value};
 }
 
-/** Appends the stick axes while the stick is held, and zeros on the step it lifts. */
-static void emit_stick(const MoTechTouchState *before, const MoTechTouchState *after,
-                       const MoTechTouchLayout *l, MoTechTouchEvents *out) {
-    const MoTechTouchFinger *owner = stick_owner(after);
-    if (!owner && !stick_owner(before)) {
-        return;
-    }
-    float mx = 0.0f;
-    float my = 0.0f;
-    if (owner) {
-        float radius = fminf(l->stick.w, l->stick.h) * HALF;
-        Spot at = spot_of(l, owner->fx, owner->fy);
-        mx = unit_clamp((at.x - (l->stick.x + l->stick.w * HALF)) / radius);
-        my = unit_clamp(-(at.y - (l->stick.y + l->stick.h * HALF)) / radius);
-    }
-    Look none = {0.0f, 0.0f};
-    out->items[out->count++] = make_event(MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_X, mx, none);
-    out->items[out->count++] = make_event(MOTECH_INPUT_AXIS, MOTECH_TOUCH_MOVE_Y, my, none);
+/** Appends both axes of a stick. */
+static void put_stick(MoTechTouchEvents *out, uint32_t code, Spot value) {
+    put_value(out, MOTECH_INPUT_AXIS, code, value.x);
+    put_value(out, MOTECH_INPUT_AXIS, code + 1, value.y);
 }
 
-/** Appends one button event for each button whose held state changed. */
-static void emit_buttons(const MoTechTouchState *before, const MoTechTouchState *after,
-                         MoTechTouchEvents *out) {
-    Look none = {0.0f, 0.0f};
-    for (uint32_t b = 0; b < MOTECH_TOUCH_BUTTONS; b++) {
-        bool was = button_taken(before, b);
-        bool now = button_taken(after, b);
-        if (was != now) {
-            out->items[out->count++] =
-                make_event(MOTECH_INPUT_BUTTON, MOTECH_TOUCH_BUTTON_0 + b, now ? 1.0f : 0.0f, none);
+/** Where a finger pushes a stick, from -1 to 1 on each axis. */
+static Spot stick_value(const MoTechTouchLayout *l, MoTechViewportRect r,
+                        const MoTechTouchFinger *f) {
+    float radius = fminf(r.w, r.h) * HALF;
+    Spot at = spot_of(l, f->fx, f->fy);
+    return (Spot){.x = unit_clamp((at.x - (r.x + r.w * HALF)) / radius),
+                  .y = unit_clamp(-(at.y - (r.y + r.h * HALF)) / radius)};
+}
+
+/** Appends the motion of a drag that moved. */
+static void put_drag(MoTechTouchEvents *out, uint32_t code, Drag drag) {
+    if (drag.dx != 0.0f || drag.dy != 0.0f) {
+        out->items[out->count++] = (MoTechInputEvent){.type = MOTECH_INPUT_MOTION,
+                                                      .device = MOTECH_DEVICE_TOUCH,
+                                                      .code = code,
+                                                      .dx = drag.dx,
+                                                      .dy = drag.dy};
+    }
+}
+
+/** Appends the release of every stick and button that was held and is no longer in the list. */
+static void emit_lost(const MoTechTouchState *before, const MoTechTouchLayout *l,
+                      MoTechTouchEvents *out) {
+    for (size_t i = 0; i < before->count; i++) {
+        const MoTechTouchFinger *f = &before->fingers[i];
+        if (zone_of(l, f) != NO_ZONE) {
+            continue;
+        }
+        if (f->kind == MOTECH_TOUCH_ZONE_STICK) {
+            put_stick(out, f->code, (Spot){0.0f, 0.0f});
+        } else if (f->kind == MOTECH_TOUCH_ZONE_BUTTON) {
+            put_value(out, MOTECH_INPUT_BUTTON, f->code, 0.0f);
         }
     }
 }
 
-/** Checks what a step reads: a ready state, a layout with an area and the points of a frame. */
+/** Appends the events of each zone in the order of the list. */
+static void emit_zones(const MoTechTouchState *before, const MoTechTouchState *after,
+                       const MoTechTouchLayout *l, const Drag *drags, MoTechTouchEvents *out) {
+    for (uint32_t i = 0; i < l->zone_count; i++) {
+        const MoTechTouchZone *zone = &l->zones[i];
+        const MoTechTouchFinger *was = owned_by(before, zone->kind, zone->code);
+        const MoTechTouchFinger *now = owned_by(after, zone->kind, zone->code);
+        if (zone->kind == MOTECH_TOUCH_ZONE_DRAG) {
+            put_drag(out, zone->code, drags[i]);
+        } else if (zone->kind == MOTECH_TOUCH_ZONE_STICK && now) {
+            put_stick(out, zone->code, stick_value(l, zone->rect, now));
+        } else if (zone->kind == MOTECH_TOUCH_ZONE_STICK && was) {
+            put_stick(out, zone->code, (Spot){0.0f, 0.0f});
+        } else if ((was == nullptr) != (now == nullptr)) {
+            put_value(out, MOTECH_INPUT_BUTTON, zone->code, now ? 1.0f : 0.0f);
+        }
+    }
+}
+
+/** Checks what a step reads: a ready state, a layout in order and the points of a frame. */
 static int step_check(const MoTechTouchState *state, const MoTechTouchLayout *layout,
                       const MoTechTouchFrame *frame) {
     bool missing = frame->count > 0 && !frame->points;
     bool sized = positive(layout->width) && positive(layout->height);
-    if (missing || state->ready != READY || !sized) {
+    if (missing || state->ready != READY) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!sized || !zones_ok(layout)) {
         return MOTECH_ERR_INVALID;
     }
     if (frame->count > MOTECH_TOUCH_MAX_FINGERS) {
@@ -322,15 +436,11 @@ int motech_touch_step(MoTechTouchState *state, const MoTechTouchLayout *layout,
     }
 
     MoTechTouchState next = *state;
-    Look look = track(&next, layout, frame);
-    MoTechTouchEvents events;
-    memset(&events, 0, sizeof(events));
-    emit_stick(state, &next, layout, &events);
-    if (look.dx != 0.0f || look.dy != 0.0f) {
-        events.items[events.count++] =
-            make_event(MOTECH_INPUT_MOTION, MOTECH_TOUCH_LOOK, 0.0f, look);
-    }
-    emit_buttons(state, &next, &events);
+    Drag drags[MOTECH_TOUCH_MAX_ZONES] = {0};
+    track(&next, layout, frame, drags);
+    MoTechTouchEvents events = {0};
+    emit_lost(state, layout, &events);
+    emit_zones(state, &next, layout, drags, &events);
     *out = events;
     *state = next;
     return MOTECH_OK;
