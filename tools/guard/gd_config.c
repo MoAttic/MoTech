@@ -292,8 +292,9 @@ static bool gd_check_layer(const GdConfig *cfg, GdVec *out) {
         return false;
     }
     bool ok = true;
-    const GdKey *needs = gd_cfg_engine(cfg) ? engine : port;
-    size_t count = gd_cfg_engine(cfg) ? sizeof engine / sizeof engine[0] : 1;
+    const bool is_engine = gd_cfg_engine(cfg);
+    const GdKey *needs = is_engine ? engine : port;
+    size_t count = is_engine ? sizeof engine / sizeof engine[0] : sizeof port / sizeof port[0];
     for (size_t i = 0; i < count; i++) {
         if (cfg->lists[needs[i]].count == 0) {
             gd_report(out, site, "layer = %s also needs %s", layer, GD_KEYS[needs[i]].name);

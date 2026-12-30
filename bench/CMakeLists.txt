@@ -46,6 +46,12 @@ if(TARGET motech_jolt AND TARGET motech_ozz)
   target_compile_definitions(motech_bench PRIVATE MOTECH_BENCH_PLUGINS=1)
 else()
   target_compile_definitions(motech_bench PRIVATE MOTECH_BENCH_PLUGINS=0)
+  # Only the bench on its own runs these loads, and clang-tidy reads them with the flags of this build.
+  # Nothing links them.
+  add_library(motech_bench_tidy OBJECT EXCLUDE_FROM_ALL load_physics.c load_animation.c load_frame.c)
+  target_include_directories(motech_bench_tidy PRIVATE ../include ../tests ../plugins/jolt/include
+                                                       ../plugins/jolt/tests ../plugins/ozz/include)
+  target_link_libraries(motech_bench_tidy PRIVATE motech_flags)
 endif()
 # An emulator and the sanitizers run many times slower, so only a native build holds the budget. The
 # lint profile leaves the bounds traps out of a sanitizer build.

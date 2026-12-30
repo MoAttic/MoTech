@@ -29,6 +29,41 @@ static void check_near(MoTechVec3 a, MoTechVec3 b) {
     CHECK_NEAR(motech_vec3_length(motech_vec3_sub(a, b)), 0.0, CLOSE);
 }
 
+static bool same_vec(MoTechVec3 a, MoTechVec3 b) {
+    return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+static bool same_pose(const MoTechPose *a, const MoTechPose *b) {
+    const MoTechQuat p = a->rotation;
+    const MoTechQuat q = b->rotation;
+    const bool turned = p.x == q.x && p.y == q.y && p.z == q.z && p.w == q.w;
+    return turned && same_vec(a->position, b->position);
+}
+
+static bool same_body(const MoTechBodyDesc *a, const MoTechBodyDesc *b) {
+    const MoTechPose from = {a->position, a->rotation};
+    const MoTechPose to = {b->position, b->rotation};
+    const bool made = a->shape == b->shape && a->motion == b->motion && a->mesh == b->mesh;
+    const bool met = a->group == b->group && a->mask == b->mask && a->fast == b->fast;
+    const bool moves = same_vec(a->velocity, b->velocity) && same_vec(a->spin, b->spin);
+    const bool touches = a->mass == b->mass && a->friction == b->friction && a->bounce == b->bounce;
+    const bool slows = a->damping == b->damping && a->spin_damping == b->spin_damping;
+    return made && met && moves && touches && slows && same_vec(a->size, b->size) &&
+           same_pose(&from, &to);
+}
+
+/* Every member is the same. The bytes between two members have no meaning. */
+static bool same_joint(const MoTechRagdollJoint *a, const MoTechRagdollJoint *b) {
+    const bool named = a->bone == b->bone && a->parent == b->parent;
+    const bool typed = a->kind == b->kind && a->anatomy == b->anatomy;
+    const bool bends = a->bend_min == b->bend_min && a->bend_max == b->bend_max;
+    const bool leans = a->side_min == b->side_min && a->side_max == b->side_max;
+    const bool turns = a->twist == b->twist && a->friction_torque == b->friction_torque;
+    return named && typed && bends && leans && turns && same_vec(a->bend, b->bend) &&
+           same_body(&a->body, &b->body) && same_pose(&a->parent_frame, &b->parent_frame) &&
+           same_pose(&a->child_frame, &b->child_frame);
+}
+
 /* Binds a joint at a pivot whose bone points along `bone`, hanging on a bone along `above`. */
 static int bind_from(uint32_t anatomy, MoTechVec3 above, MoTechVec3 bone,
                      MoTechRagdollJoint *joint) {
@@ -294,7 +329,7 @@ static void test_settle(void) {
 
     const MoTechRagdollJoint hip = limb[UPPER];
     CHECK_EQ(motech_joint_settle(&upper, &lower, &limb[UPPER]), MOTECH_OK); /* a ball stays */
-    CHECK_EQ(memcmp(&hip, &limb[UPPER], sizeof(hip)), 0);
+    CHECK(same_joint(&hip, &limb[UPPER]));
     lower.rotation.w = NAN;
     CHECK_EQ(motech_joint_settle(&upper, &lower, &limb[LOWER]), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_joint_settle(nullptr, &upper, &limb[LOWER]), MOTECH_ERR_INVALID);
@@ -322,7 +357,7 @@ static void test_broken_places(void) {
     const MoTechRagdollJoint kept = joint;
     for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
         CHECK_EQ(motech_joint_bind(&wrong[i], &joint), MOTECH_ERR_INVALID);
-        CHECK_EQ(memcmp(&joint, &kept, sizeof(joint)), 0);
+        CHECK(same_joint(&joint, &kept));
     }
     CHECK_EQ(motech_joint_bind(nullptr, &joint), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_joint_bind(&right, nullptr), MOTECH_ERR_INVALID);

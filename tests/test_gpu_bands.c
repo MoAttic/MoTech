@@ -169,8 +169,10 @@ static void test_stretch(void) {
         CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
         int wrong = 0;
         for (int32_t i = 0; i < size * size; i++) {
-            const float x = ((float)(i % size) + 0.5f) * (float)SIDE / (float)size;
-            const float y = ((float)(i / size) + 0.5f) * (float)SIDE / (float)size;
+            const int32_t column = i % size;
+            const int32_t row = i / size;
+            const float x = ((float)column + 0.5f) * (float)SIDE / (float)size;
+            const float y = ((float)row + 0.5f) * (float)SIDE / (float)size;
             for (uint32_t shift = 0; shift < 24; shift += 8) {
                 const float want = mixed(pixels, SIDE, x, y, shift) * 255.0f;
                 const float got = (float)(shown[i] >> shift & 0xffu);

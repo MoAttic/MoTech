@@ -219,7 +219,7 @@ static inline bool scene_load(const Scene *s, const MoTechGpuApi *api) {
                        .pixel_count = SCENE_ODD_TEXELS}}};
     size_t first = 0;
     for (uint32_t level = 0; level < SCENE_LEVELS; level++) {
-        const int32_t side = SCENE_MIPPED_SIDE >> level;
+        const int32_t side = (int32_t)((uint32_t)SCENE_MIPPED_SIDE >> level);
         const size_t count = (size_t)side * (size_t)side;
         c[5 + level] = (MoTechGpuCommand){.kind = MOTECH_GPU_UPLOAD_TEXTURE,
                                           .as.upload = {.name = SCENE_MIPPED,

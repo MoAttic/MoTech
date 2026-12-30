@@ -56,7 +56,7 @@ typedef struct {
 #define WHOLE DOC(NODES, SKIN, LOOK, MESH(SKINNED))
 
 static void put_word(Image *image, uint32_t value) {
-    for (int i = 0; i < 4; i++) {
+    for (uint32_t i = 0; i < 4; i++) {
         image->bytes[image->size++] = (uint8_t)(value >> (8 * i));
     }
 }

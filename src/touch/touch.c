@@ -63,8 +63,10 @@ static void add_buttons(MoTechTouchLayout *l, MoTechViewportRect region) {
     float left = region.x + region.w - 2.0f * cell;
     float top = region.y + region.h - 2.0f * cell;
     for (uint32_t b = 0; b < MOTECH_TOUCH_BUTTONS; b++) {
-        float x = left + (float)(b % 2) * cell + BUTTON_INSET * cell;
-        float y = top + (float)(b / 2) * cell + BUTTON_INSET * cell;
+        const uint32_t column = b % 2;
+        const uint32_t row = b / 2;
+        float x = left + (float)column * cell + BUTTON_INSET * cell;
+        float y = top + (float)row * cell + BUTTON_INSET * cell;
         add_zone(l, MOTECH_TOUCH_ZONE_BUTTON, MOTECH_TOUCH_BUTTON_0 + b,
                  rect_of(x, y, BUTTON_FILL * cell, BUTTON_FILL * cell));
     }

@@ -202,17 +202,17 @@ static void writes_plain_lines_under_the_bar(void) {
 
 static void refuses_a_report_with_wrong_fields(void) {
     MoTechExtractScreen screen = fresh();
-    const MoTechExtractProgress bad[] = {
-        {MOTECH_EXTRACT_READING, nullptr, 1, 2, 0.0, 0.0f},
-        {MOTECH_EXTRACT_READING, "a", 3, 2, 0.0, 0.0f},
-        {MOTECH_EXTRACT_READING, "a", 1, 2, 5.0, 0.0f},
-        {MOTECH_EXTRACT_WRITING, "a", 1, 2, 5.0, 0.0f},
-        {MOTECH_EXTRACT_INDEXING, "a", 1, 2, 0.0, 0.0f},
-        {MOTECH_EXTRACT_READING, "a", 1, 2, 0.0, NAN},
-        {MOTECH_EXTRACT_ACTIVITY_COUNT, "a", 1, 2, 0.0, 0.0f},
+    const MoTechExtractProgress *const bad[] = {
+        &(const MoTechExtractProgress){MOTECH_EXTRACT_READING, nullptr, 1, 2, 0.0, 0.0f},
+        &(const MoTechExtractProgress){MOTECH_EXTRACT_READING, "a", 3, 2, 0.0, 0.0f},
+        &(const MoTechExtractProgress){MOTECH_EXTRACT_READING, "a", 1, 2, 5.0, 0.0f},
+        &(const MoTechExtractProgress){MOTECH_EXTRACT_WRITING, "a", 1, 2, 5.0, 0.0f},
+        &(const MoTechExtractProgress){MOTECH_EXTRACT_INDEXING, "a", 1, 2, 0.0, 0.0f},
+        &(const MoTechExtractProgress){MOTECH_EXTRACT_READING, "a", 1, 2, 0.0, NAN},
+        &(const MoTechExtractProgress){MOTECH_EXTRACT_ACTIVITY_COUNT, "a", 1, 2, 0.0, 0.0f},
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
-        CHECK_EQ(motech_extract_screen_progress(&screen, &bad[i]), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_extract_screen_progress(&screen, bad[i]), MOTECH_ERR_INVALID);
     }
     CHECK_STR(screen.status, "");
 }

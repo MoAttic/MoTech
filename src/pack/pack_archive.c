@@ -218,6 +218,7 @@ static int parse_directory(MoTechArchive *archive, const uint8_t *bytes, const D
     if (archive->names == nullptr || archive->entries == nullptr) {
         return MOTECH_ERR_NOMEM;
     }
+    archive->count = 0;
     Cursor cursor = {.bytes = bytes, .size = from->size, .name = archive->names};
     for (uint32_t i = 0; i < from->files; i++) {
         const int status = next_entry(archive, &cursor);

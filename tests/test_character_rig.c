@@ -33,7 +33,7 @@ typedef struct {
 static Tracks made_tracks(void) {
     Tracks tracks = {.head = {0, 1, JOINT_COUNT, 2}};
     memcpy(&tracks.head[0], "MTCL", 4);
-    for (int k = 0; k < KEYS; k++) {
+    for (size_t k = 0; k < KEYS; k++) {
         tracks.keys[k * 7] = (float)k;
         tracks.keys[k * 7 + 6] = 1.0f;
     }
@@ -131,7 +131,7 @@ static void test_clips(void) {
     if (run != nullptr && ride != nullptr) {
         CHECK_EQ(run->frames, 2u);
         CHECK(run->loop);
-        CHECK(run->keys[3 * 7] == 3.0f);
+        CHECK(run->keys[(size_t)3 * 7] == 3.0f);
         CHECK(ride->keys[7] == 5.0f);
     }
     CHECK(motech_clips_find(&clips, "swim") == nullptr);

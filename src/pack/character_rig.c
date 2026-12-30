@@ -333,6 +333,9 @@ static int store_keys(const Source *from, MoTechClips *out) {
     for (size_t c = 0; c < out->clip_count; c++) {
         keys += (size_t)out->clips[c].frames * out->joint_count;
     }
+    if (keys == 0) {
+        return MOTECH_ERR_FORMAT;
+    }
     out->keys = calloc(keys, KEY_BYTES);
     if (out->keys == nullptr) {
         return MOTECH_ERR_NOMEM;
@@ -365,7 +368,7 @@ static bool head_agrees(const Source *from, uint32_t clips, size_t joints) {
 static int read_clips(Source *from, MoTechClips *out) {
     const uint32_t list = motech_json_member(from->json, 0, "clips");
     const uint32_t count = motech_json_count(from->json, list);
-    const bool counted = count > 0 && count <= MOTECH_CLIPS_MAX;
+    const bool counted = count > 0 && count <= MOTECH_CLIPS_MAX && out->joint_count > 0;
     if (!counted || !head_agrees(from, count, out->joint_count)) {
         (void)motech_pack_refuse(
             from->fault, "its track file is no MTCL version 1 file of these joints and clips");

@@ -24,8 +24,8 @@ static const File FILES[] = {
     {"audio/fixture/hey.wav", "123456789", 0xcbf43926u},
 };
 
-static void put(Image *image, uint32_t value, int bytes) {
-    for (int i = 0; i < bytes; i++) {
+static void put(Image *image, uint32_t value, uint32_t bytes) {
+    for (uint32_t i = 0; i < bytes; i++) {
         image->bytes[image->size++] = (uint8_t)(value >> (8 * i));
     }
 }

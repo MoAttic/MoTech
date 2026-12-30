@@ -96,7 +96,7 @@ static void test_refused_texts(void) {
 static void test_bounds(void) {
     MoTechJson json;
     char deep[2 * MOTECH_JSON_DEPTH_MAX + 3];
-    for (uint32_t depth = MOTECH_JSON_DEPTH_MAX; depth <= MOTECH_JSON_DEPTH_MAX + 1; depth++) {
+    for (size_t depth = MOTECH_JSON_DEPTH_MAX; depth <= MOTECH_JSON_DEPTH_MAX + 1; depth++) {
         memset(deep, '[', depth);
         memset(deep + depth, ']', depth);
         deep[2 * depth] = 0;

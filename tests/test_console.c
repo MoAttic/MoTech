@@ -418,7 +418,9 @@ static void test_cursor_editing(void) {
     motech_console_input_move(con, MOTECH_CONSOLE_MOVE_END);
     motech_console_input_text(con, "2");
     CHECK_STR(motech_console_input_line(con), "m 12");
-    motech_console_input_move(con, (MoTechConsoleMove)0);
+    MoTechConsoleMove none;
+    memset(&none, 0, sizeof none); /* no move has the number 0 */
+    motech_console_input_move(con, none);
     CHECK_EQ(motech_console_input_cursor(con), 4u);
     motech_console_set_open(con, false);
     CHECK_EQ(motech_console_input_cursor(con), 0u);

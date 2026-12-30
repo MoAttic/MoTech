@@ -370,15 +370,14 @@ if(MOTECH_BUILD_TESTS)
 endif()
 # A game adds the clang-tidy targets for its own folders, so MoTech adds them only for itself.
 if(PROJECT_IS_TOP_LEVEL AND TARGET motech_guard)
-  # The fuzz build and the bench with its plugins compile these files, and clang-tidy reads them with
-  # the flags of this build. Nothing links them.
+  # Only a fuzz build runs these programs, and clang-tidy reads them with the flags of this build.
+  # Nothing links them.
   if(NOT MOTECH_FUZZ)
-    add_library(motech_tidy_only OBJECT EXCLUDE_FROM_ALL
+    add_library(motech_fuzz_tidy OBJECT EXCLUDE_FROM_ALL
       tests/fuzz/fuzz_archive.c tests/fuzz/fuzz_json.c tests/fuzz/fuzz_menu.c
-      tests/fuzz/fuzz_tick_input.c bench/load_physics.c bench/load_animation.c bench/load_frame.c)
-    target_include_directories(motech_tidy_only PRIVATE include tests plugins/jolt/include
-                                                        plugins/jolt/tests plugins/ozz/include)
-    target_link_libraries(motech_tidy_only PRIVATE motech_flags motech_fuzz)
+      tests/fuzz/fuzz_tick_input.c)
+    target_include_directories(motech_fuzz_tidy PRIVATE include)
+    target_link_libraries(motech_fuzz_tidy PRIVATE motech_flags motech_fuzz)
   endif()
   motech_lint_profile(TIER 2 CONFIG ${PROJECT_SOURCE_DIR}/tools/motech_guard.cfg
                       DIRS src tests tools bench)
