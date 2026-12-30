@@ -119,13 +119,15 @@ void world_destroy(MoTechPhysicsWorld *world) {
  * edge does, so it would stop while it leans. The bones of a heap never lie that still, so the
  * engine alone settles them. */
 void keep_moving_awake(MoTechPhysicsWorld &world) {
-    for (uint32_t i = 0; i < world.bodies.size(); i++) {
-        const BodySlot &slot = world.bodies[i];
-        if (!slot.used || slot.ragdoll != 0) {
+    const JPH::BodyID *awake = world.system.GetActiveBodiesUnsafe(JPH::EBodyType::RigidBody);
+    const uint32_t count = world.system.GetNumActiveBodies(JPH::EBodyType::RigidBody);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t index = awake[i].GetIndex();
+        if (world.bodies[index].ragdoll != 0) {
             continue;
         }
-        const JPH::Body &body = body_at(world, i);
-        if (!body.IsDynamic() || !body.IsActive()) {
+        const JPH::Body &body = body_at(world, index);
+        if (!body.IsDynamic()) {
             continue;
         }
         const float reach = body.GetShape()->GetLocalBounds().GetExtent().Length();
@@ -166,12 +168,13 @@ int step(MoTechPhysicsWorld *world) {
             ? update_listing(*world, jobs)
             : world->system.Update(world->dt, static_cast<int>(world->config.collision_steps),
                                    &world->scratch, jobs);
+    find_level(*world);
     hold_joints(*world, *jobs);
     keep_moving_awake(*world);
     /* a moved body stands still again until the next body_move */
-    for (uint32_t i = 0; i < world->bodies.size(); i++) {
+    for (const uint32_t i : world->moved) {
         BodySlot &slot = world->bodies[i];
-        if (slot.used && slot.moving) {
+        if (slot.moving) {
             slot.moving = false;
             world->bodies_api().SetLinearAndAngularVelocity(engine_id(i, slot.generation),
                                                             JPH::Vec3::sZero(), JPH::Vec3::sZero());

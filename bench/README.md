@@ -31,6 +31,8 @@ Every target has these:
 - `audio.limiter`: four loud buses through the limiter to 16 bit, for a sixtieth of a second.
 - `clock.picture`: 1000 steps of the picture clock on a display of 120 Hz with uneven wake ups.
 - `physics.jolt`: a tick with 24 falling people of 11 bones and 60 crates, on 1, 2 and 4 threads.
+- `physics.fallen_heaped`: a tick of 4 steps at 240 Hz with 16 ragdolls that fall on one heap and then lie, in a world with room for 4096 bodies, on 1 and 4 threads. A round is 1200 ticks, or 20 seconds.
+- `physics.fallen_spread`: the same with each ragdoll on its own.
 - `animation.ozz`: 32 characters of 23 joints, each with two samples, a blend, a limb to a target and the model matrices.
 
 The GL loads run on a driver that does nothing and counts its calls. Their time is the cost of the engine alone, without a driver or a GPU. A new GL profile is a new pair of rows in `load_gpu.c`.

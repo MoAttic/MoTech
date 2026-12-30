@@ -132,12 +132,21 @@ int overlap(MoTechPhysicsWorld *world, const MoTechBodyDesc *shape, MoTechOverla
 } // namespace
 
 void find_level(MoTechPhysicsWorld &world) {
+    if (world.level_known) {
+        return;
+    }
     world.level.clear();
+    world.moved.clear();
     for (uint32_t i = 0; i < world.bodies.size(); i++) {
-        if (world.bodies[i].used && world.bodies[i].desc.motion != MOTECH_MOTION_FREE) {
+        const BodySlot &slot = world.bodies[i];
+        if (slot.used && slot.desc.motion != MOTECH_MOTION_FREE) {
             world.level.push_back(i);
         }
+        if (slot.used && slot.desc.motion == MOTECH_MOTION_MOVED) {
+            world.moved.push_back(i);
+        }
     }
+    world.level_known = true;
 }
 
 JPH::Vec3 way_out(const MoTechPhysicsWorld &world, const JPH::Body &body,

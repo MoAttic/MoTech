@@ -132,6 +132,9 @@ int body_set_state(MoTechPhysicsWorld *world, MoTechBodyId id, const MoTechBodyS
         state->resting > 1) {
         return MOTECH_ERR_INVALID;
     }
+    if (RagdollSlot *doll = find_slot(world->ragdolls, slot->ragdoll)) {
+        doll->powered = false; /* a bone set apart from its parent leaves the motors limp */
+    }
     const JPH::BodyID body = engine_id(index_of(id), slot->generation);
     const bool still = slot->desc.motion == MOTECH_MOTION_FIXED;
     const bool awake = !still && state->resting == 0;
@@ -355,6 +358,7 @@ bool build_body(MoTechPhysicsWorld &world, uint32_t index, bool awake) {
         return false;
     }
     count_mesh(world, desc, true);
+    world.level_known = world.level_known && desc.motion == MOTECH_MOTION_FREE;
     return true;
 }
 
@@ -385,6 +389,7 @@ void drop_body(MoTechPhysicsWorld &world, uint32_t index) {
     world.bodies_api().RemoveBody(id);
     world.bodies_api().DestroyBody(id);
     count_mesh(world, slot.desc, false);
+    world.level_known = world.level_known && slot.desc.motion == MOTECH_MOTION_FREE;
 }
 
 void free_slot(BodySlot &slot) {

@@ -11,6 +11,7 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterMask.h>
+#include <Jolt/Physics/Constraints/ConstraintPart/SwingTwistConstraintPart.h>
 #include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
@@ -70,6 +71,12 @@ struct JointRecord {
     float friction_torque;
 };
 
+/** The range of a ball in the form that a check of its bone needs, made once from its record. */
+struct BallRange {
+    JPH::Quat lean; /* lean_of the joint */
+    JPH::SwingTwistConstraintPart cone;
+};
+
 /** The motors of a ragdoll. The engine saves their targets but not their strength. */
 struct DriveRecord {
     uint32_t on;
@@ -88,6 +95,8 @@ struct RagdollSlot {
     std::vector<float> strengths;
     std::vector<uint64_t> touches; /* for each bone the lower bones it touches */
     std::vector<JPH::Ref<JPH::TwoBodyConstraint>> constraints; /* the root has none */
+    std::vector<BallRange> ranges;                             /* of the joints that are no hinge */
+    bool powered = false; /* the motors fit the places of a ragdoll that has slept since */
 };
 
 /** Each body added to the broad phase may take a node of its tree, which only a rebuild gives back,
@@ -273,7 +282,9 @@ struct MoTechPhysicsWorld {
     JPH::JobSystemSingleThreaded alone{JPH::cMaxPhysicsJobs}; /* the steps of few awake bodies */
     JPH::PhysicsSystem system;
     std::vector<motech_jolt::BodySlot> bodies;
+    bool level_known = false;    /* no body that obeys no force came or left since find_level */
     std::vector<uint32_t> level; /* the slots that find_level found */
+    std::vector<uint32_t> moved; /* those of them that body_move can move */
     std::vector<motech_jolt::RagdollSlot> ragdolls;
     std::vector<motech_jolt::MeshSlot> meshes;
     std::vector<motech_jolt::TieSlot> ties;
@@ -427,7 +438,8 @@ void apply_touches(MoTechPhysicsWorld &world, uint32_t index);
 void drop_ragdoll(MoTechPhysicsWorld &world, uint32_t index);
 /** True when the anchors of a joint have come so far apart that nothing can hold the ragdoll. */
 bool is_torn(const RagdollSlot &slot);
-/** Before a step, leaves every motor of a driven ragdoll with a torn joint limp. */
+/** Before a step, leaves every motor of a driven ragdoll with a torn joint limp. One that sleeps
+ * keeps the motors it has. */
 void slacken_torn(MoTechPhysicsWorld &world);
 /** True when the frequency and the damping of a motor keep its stiffness finite and above 0. */
 bool motor_fits(float hertz, float damping_ratio);
@@ -441,6 +453,8 @@ void fill_ragdoll_calls(MoTechPhysicsApi &api);
 
 /* ---- joint_limits.cpp ---- */
 
+/** The range of a joint for the checks after each step. */
+BallRange range_of(const JointRecord &joint);
 /** The middle of the range of a ball, as the frame of its parent sees it. The cone of the engine is
  * even, so it stands around this turn and not around the straight limb. */
 JPH::Quat lean_of(const JointRecord &joint);
@@ -470,7 +484,8 @@ inline const JPH::Body &slot_body(const MoTechPhysicsWorld &world, const Ragdoll
 
 /** Lists the level, which is every body that obeys no force, for the two calls below. They ask
  * these bodies alone, since a search of the broad phase passes every bone of a heap to find one
- * floor. */
+ * floor. The list stays until such a body comes or leaves, since a world has far more slots than
+ * bodies and a walk over them all costs more than the step of a world at rest. */
 void find_level(MoTechPhysicsWorld &world);
 /** The shortest way out of the level for a body at a pose, 0 when it touches none of it. */
 JPH::Vec3 way_out(const MoTechPhysicsWorld &world, const JPH::Body &body,

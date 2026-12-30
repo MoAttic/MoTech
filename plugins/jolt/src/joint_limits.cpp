@@ -1,7 +1,6 @@
 #include "world.h"
 
 #include <Jolt/Math/Trigonometry.h>
-#include <Jolt/Physics/Constraints/ConstraintPart/SwingTwistConstraintPart.h>
 
 #include <algorithm>
 #include <atomic>
@@ -50,7 +49,7 @@ float nearest_in(float angle, float low, float high) {
 }
 
 /** The turn of a bone as its joint sees it, brought into the range of the joint. */
-JPH::Quat in_range(const JointRecord &joint, const JPH::Quat &turn) {
+JPH::Quat in_range(const JointRecord &joint, const BallRange &range, const JPH::Quat &turn) {
     JPH::Quat swing;
     JPH::Quat twist;
     if (joint.kind == MOTECH_JOINT_HINGE) {
@@ -60,16 +59,10 @@ JPH::Quat in_range(const JointRecord &joint, const JPH::Quat &turn) {
         return JPH::Quat::sRotation(JPH::Vec3::sAxisX(),
                                     nearest_in(angle, joint.bend_min, joint.bend_max));
     }
-    const JPH::Quat lean = lean_of(joint);
-    const float bend = 0.5f * (joint.bend_max - joint.bend_min);
-    const float side = 0.5f * (joint.side_max - joint.side_min);
-    JPH::SwingTwistConstraintPart cone;
-    cone.SetSwingType(JPH::ESwingType::Cone);
-    cone.SetLimits(-joint.twist, joint.twist, -side, side, -bend, bend);
-    (lean.Conjugated() * turn).GetSwingTwist(swing, twist);
+    (range.lean.Conjugated() * turn).GetSwingTwist(swing, twist);
     JPH::uint clamped = 0;
-    cone.ClampSwingTwist(swing, twist, clamped);
-    return clamped == 0 ? turn : lean * swing * twist;
+    range.cone.ClampSwingTwist(swing, twist, clamped);
+    return clamped == 0 ? turn : range.lean * swing * twist;
 }
 
 /** One joint that is past its range, and the way back. */
@@ -344,7 +337,11 @@ bool past_range(const MoTechPhysicsWorld &world, const RagdollSlot &slot, size_t
     const JPH::Quat frame = upper.GetRotation() * to_jolt(joint.parent_frame.rotation);
     const JPH::Quat held = lower.GetRotation() * to_jolt(joint.child_frame.rotation);
     const JPH::Quat turn = (frame.Conjugated() * held).Normalized();
-    const JPH::Quat back = (in_range(joint, turn) * turn.Conjugated()).EnsureWPositive();
+    const JPH::Quat within = in_range(joint, slot.ranges[bone], turn);
+    if (within == turn) {
+        return false;
+    }
+    const JPH::Quat back = (within * turn.Conjugated()).EnsureWPositive();
     JPH::Vec3 axis;
     back.Normalized().GetAxisAngle(axis, out.angle);
     if (out.angle <= LEFT_TO_ENGINE) {
@@ -383,6 +380,19 @@ void hold_ragdoll(MoTechPhysicsWorld &world, const RagdollSlot &slot) {
 
 } // namespace
 
+BallRange range_of(const JointRecord &joint) {
+    BallRange range = {JPH::Quat::sIdentity(), {}};
+    if (joint.parent < 0 || joint.kind == MOTECH_JOINT_HINGE) {
+        return range;
+    }
+    const float bend = 0.5f * (joint.bend_max - joint.bend_min);
+    const float side = 0.5f * (joint.side_max - joint.side_min);
+    range.lean = lean_of(joint);
+    range.cone.SetSwingType(JPH::ESwingType::Cone);
+    range.cone.SetLimits(-joint.twist, joint.twist, -side, side, -bend, bend);
+    return range;
+}
+
 JPH::Quat lean_of(const JointRecord &joint) {
     const JPH::Vec3 lean(0.0f, -0.5f * (joint.side_min + joint.side_max),
                          0.5f * (joint.bend_min + joint.bend_max));
@@ -395,7 +405,6 @@ JPH::Vec3 axis_in_world(JPH::QuatArg frame, JPH::Vec3Arg axis) {
 }
 
 void hold_joints(MoTechPhysicsWorld &world, JPH::JobSystem &jobs) {
-    find_level(world);
     std::vector<const RagdollSlot *> dolls;
     for (const RagdollSlot &slot : world.ragdolls) {
         if (!slot.used || !slot_body(world, slot, 0).IsActive()) {

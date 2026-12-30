@@ -9,7 +9,7 @@
  * step has one least time over the rounds, and its digest tells that the work was the same.
  */
 
-enum : uint32_t { BENCH_COUNTERS = 8, BENCH_STEPS_MOST = 1024 };
+enum : uint32_t { BENCH_COUNTERS = 8, BENCH_STEPS_MOST = 2048 };
 
 /** The start of a digest. */
 constexpr uint64_t BENCH_DIGEST = 14695981039346656037ull;

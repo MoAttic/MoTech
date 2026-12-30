@@ -313,6 +313,16 @@ int ragdoll_contacts(MoTechPhysicsWorld *world, MoTechRagdollId id, const uint64
     return MOTECH_OK;
 }
 
+/** True when every bone of a ragdoll sleeps. */
+bool all_asleep(const MoTechPhysicsWorld &world, const RagdollSlot &slot) {
+    for (size_t i = 0; i < slot.bodies.size(); i++) {
+        if (slot_body(world, slot, i).IsActive()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 bool touches_fit(const std::vector<JointRecord> &joints, const uint64_t *touches) {
@@ -343,6 +353,11 @@ bool build_ragdoll(MoTechPhysicsWorld &world, uint32_t index, bool awake) {
     JPH::Ref<JPH::RagdollSettings> parts = balanced_parts(world, slot);
     std::vector<JPH::Body *> made(slot.bodies.size());
     slot.constraints.assign(slot.bodies.size(), nullptr);
+    slot.powered = false;
+    slot.ranges.clear();
+    for (const JointRecord &joint : slot.joints) {
+        slot.ranges.push_back(range_of(joint));
+    }
     const JPH::Ref<JPH::GroupFilterTable> filter = filter_of(slot);
     for (size_t i = 0; i < made.size(); i++) {
         JPH::BodyCreationSettings &settings = parts->mParts[i];
@@ -390,6 +405,11 @@ void slacken_torn(MoTechPhysicsWorld &world) {
         if (!slot.used || slot.drive.on == 0) {
             continue;
         }
+        const bool asleep = all_asleep(world, slot);
+        if (asleep && slot.powered) {
+            continue; /* no bone moved since */
+        }
+        slot.powered = asleep;
         /* all from the state of the engine, so a rollback finds the same motors on */
         const bool whole = !is_torn(slot);
         for (size_t i = 1; i < slot.constraints.size(); i++) {
@@ -420,6 +440,7 @@ bool anchors_fit(MoTechVec3 parent, MoTechVec3 child) {
 }
 
 void apply_drive(RagdollSlot &slot) {
+    slot.powered = false;
     if (slot.drive.on == 0) {
         return;
     }
