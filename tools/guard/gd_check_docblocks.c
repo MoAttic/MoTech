@@ -242,9 +242,10 @@ static void gd_check_auth_file(const GdFile *file, GdVec *out) {
 /** True when a path is a code file of a header, source or clean code folder. */
 static bool gd_holds_tags(const GdConfig *cfg, const char *path) {
     bool code = gd_is_header(path) || gd_is_source_ext(path, true);
-    return code && (gd_path_under(path, gd_cfg_list(cfg, GD_KEY_HEADER_DIRS)) ||
-                    gd_path_under(path, gd_cfg_list(cfg, GD_KEY_SOURCE_DIRS)) ||
-                    gd_path_under(path, gd_cfg_list(cfg, GD_KEY_CLEAN_DIRS)));
+    bool listed = gd_path_under(path, gd_cfg_list(cfg, GD_KEY_HEADER_DIRS)) ||
+                  gd_path_under(path, gd_cfg_list(cfg, GD_KEY_SOURCE_DIRS)) ||
+                  gd_path_under(path, gd_cfg_list(cfg, GD_KEY_CLEAN_DIRS));
+    return code && listed;
 }
 
 void gd_check_docblocks(const GdCtx *ctx, GdVec *out) {
