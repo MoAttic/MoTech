@@ -2,7 +2,7 @@
 
 The contract is `include/motech/extract_screen.h`.
 
-- The screen is pure black with one large loading bar and large text. It has no boxes, panels or input badges.
+- The screen is pure black with one 960 by 36 loading bar and large text on the 1280 by 720 surface. It has no boxes, panels or input badges.
 - Every color is white or grey. No game gives a color.
 - The top right corner shows the chamfer `motech` wordmark of the README. The stylized `m` is grey and the other letters are translucent white. No `powered by` text.
 - Every game starts in the built in font with the step `Finding font assets...`.

@@ -208,12 +208,13 @@ static void draws_a_large_bar_and_large_text(void) {
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "USA"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_OK);
     MoTechExtractFrame frame = frame_of(&screen);
-    CHECK_EQ(frame.track.w, 880.0f);
-    CHECK_EQ(frame.track.h, 18.0f);
+    CHECK_EQ(frame.track.w, 960.0f);
+    CHECK_EQ(frame.track.h, 36.0f);
     CHECK_EQ(frame.line_count, 4u);
     CHECK_EQ(frame.lines[1].size, 40.0f);
-    CHECK_EQ(frame.lines[2].size, 36.0f);
-    CHECK_EQ(frame.lines[3].size, 48.0f);
+    CHECK_EQ(frame.lines[2].size, 38.0f);
+    CHECK_EQ(frame.lines[3].size, 54.0f);
+    CHECK(frame.lines[2].centered && frame.lines[3].centered);
 }
 
 static void shows_capitals_for_a_capitals_only_font(void) {

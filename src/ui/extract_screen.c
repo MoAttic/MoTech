@@ -12,14 +12,14 @@
 constexpr float DESIGN_W = 1280.0f;
 constexpr float DESIGN_H = 720.0f;
 
-constexpr float ROW_X = 200.0f;
-constexpr float ROW_FIRST_BASELINE = 190.0f;
-constexpr float ROW_PITCH = 60.0f;
-constexpr float ROW_BAND = 270.0f; /* from the first to the last baseline of a full list */
+constexpr float ROW_X = 160.0f; /* the left end of the bar */
+constexpr float ROW_FIRST_BASELINE = 150.0f;
+constexpr float ROW_PITCH = 58.0f;
+constexpr float ROW_BAND = 165.0f; /* from the first to the last baseline of a full list */
 constexpr float ROW_SIZE = 40.0f;
 constexpr float ROW_SIZE_PER_PITCH = 0.75f;
 
-constexpr float MARK_X = 150.0f;
+constexpr float MARK_X = 110.0f;
 constexpr float MARK_ELBOW_X = 9.0f;
 constexpr float MARK_END_X = 26.0f;
 constexpr float MARK_LIFT = 13.0f; /* of the start above the baseline, at the row size */
@@ -27,20 +27,20 @@ constexpr float MARK_DROP = 9.0f;
 constexpr float MARK_RISE = 17.0f;
 constexpr float MARK_WIDTH = 4.0f;
 
-constexpr float BAR_X = 200.0f;
-constexpr float BAR_Y = 500.0f;
-constexpr float BAR_W = 880.0f;
-constexpr float BAR_H = 18.0f;
-constexpr float STATUS_BASELINE = 567.0f;
-constexpr float STATUS_SIZE = 36.0f;
-constexpr float PROMPT_X = 640.0f;
-constexpr float PROMPT_BASELINE = 652.0f;
-constexpr float PROMPT_SIZE = 48.0f;
+constexpr float BAR_X = 160.0f;
+constexpr float BAR_Y = 344.0f;
+constexpr float BAR_W = 960.0f;
+constexpr float BAR_H = 36.0f;
+constexpr float CENTER_X = 640.0f;
+constexpr float STATUS_BASELINE = 438.0f;
+constexpr float STATUS_SIZE = 38.0f;
+constexpr float PROMPT_BASELINE = 567.0f;
+constexpr float PROMPT_SIZE = 54.0f;
 
 /* The letters of the wordmark and how far they stand from the top right corner. */
 constexpr float MARK_INK_W = 231.0f;
-constexpr float MARK_MARGIN_RIGHT = 64.0f;
-constexpr float MARK_MARGIN_TOP = 49.0f;
+constexpr float MARK_MARGIN_RIGHT = 48.0f;
+constexpr float MARK_MARGIN_TOP = 40.0f;
 
 constexpr double BYTES_PER_MB = 1000000.0;
 /* Split steps of the pause may sum to a little under it. */
@@ -48,10 +48,9 @@ constexpr double PAUSE_SLACK = 1e-9;
 
 static const MoTechExtractColor k_black = {0.0f, 0.0f, 0.0f, 1.0f};
 static const MoTechExtractColor k_white = {1.0f, 1.0f, 1.0f, 1.0f};
-static const MoTechExtractColor k_active = {0.96f, 0.96f, 0.96f, 1.0f};
-static const MoTechExtractColor k_done = {0.52f, 0.52f, 0.52f, 1.0f};
-static const MoTechExtractColor k_status = {0.66f, 0.66f, 0.66f, 1.0f};
-static const MoTechExtractColor k_track = {0.16f, 0.16f, 0.16f, 1.0f};
+static const MoTechExtractColor k_done = {150.0f / 255.0f, 150.0f / 255.0f, 150.0f / 255.0f, 1.0f};
+static const MoTechExtractColor k_status = {215.0f / 255.0f, 215.0f / 255.0f, 215.0f / 255.0f, 1.0f};
+static const MoTechExtractColor k_track = {58.0f / 255.0f, 58.0f / 255.0f, 58.0f / 255.0f, 1.0f};
 static const MoTechExtractColor k_wordmark_m = {0.33f, 0.33f, 0.33f, 1.0f};
 static const MoTechExtractColor k_wordmark_rest = {1.0f, 1.0f, 1.0f, 0.55f};
 
@@ -312,7 +311,7 @@ static void add_rows(const MoTechExtractScreen *screen, const Place *place,
             .x = ROW_X,
             .baseline_y = baseline,
             .size = size,
-            .color = done ? k_done : k_active,
+            .color = done ? k_done : k_white,
         };
         add_line(frame, place, &spec, screen->theme.capitals_only);
         if (done) {
@@ -329,17 +328,18 @@ static void add_footer(const MoTechExtractScreen *screen, const Place *place,
     if (screen->status[0] != '\0') {
         LineSpec status = {
             .text = screen->status,
-            .x = BAR_X,
+            .x = CENTER_X,
             .baseline_y = STATUS_BASELINE,
             .size = STATUS_SIZE,
-            .color = finished ? k_active : k_status,
+            .centered = true,
+            .color = finished ? k_white : k_status,
         };
         add_line(frame, place, &status, capitals);
     }
     if (finished) {
         LineSpec prompt = {
             .text = k_prompt,
-            .x = PROMPT_X,
+            .x = CENTER_X,
             .baseline_y = PROMPT_BASELINE,
             .size = PROMPT_SIZE,
             .centered = true,
@@ -349,7 +349,7 @@ static void add_footer(const MoTechExtractScreen *screen, const Place *place,
     }
 }
 
-/** Writes the slim bar. */
+/** Writes the bar. */
 static void add_bar(const MoTechExtractScreen *screen, const Place *place,
                     MoTechExtractFrame *frame) {
     frame->track = (MoTechRect){at_x(place, BAR_X), at_y(place, BAR_Y), BAR_W * place->scale,
