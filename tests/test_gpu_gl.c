@@ -32,6 +32,8 @@ enum { BLOCK_BYTES = 176, DRAWS_KEPT = 256 };
 
 /* The state a draw reads. Every member has 4 byte alignment, so equal states have equal bytes. */
 typedef struct State {
+    uint32_t frame; /* the framebuffer */
+    int32_t view[4];
     uint32_t program, array, texture, lightmap; /* bound to unit 0 and unit 1 */
     uint32_t depth, depth_func, depth_mask;
     uint32_t blend, equation, source, destination, constant;
@@ -207,6 +209,16 @@ static void f_color(float r, float g, float b, float a) {
     (void)a;
     touch();
 }
+static void f_bind_frame(uint32_t target, uint32_t name) {
+    (void)target;
+    g_state.frame = name;
+    touch();
+}
+static void f_viewport(int32_t x, int32_t y, int32_t width, int32_t height) {
+    const int32_t view[4] = {x, y, width, height};
+    memcpy(g_state.view, view, sizeof view);
+    touch();
+}
 static float g_cleared_depth;
 
 static void f_clear(uint32_t plane, int32_t index, const float *value) {
@@ -215,6 +227,8 @@ static void f_clear(uint32_t plane, int32_t index, const float *value) {
     if (plane == depth_plane) {
         g_cleared_depth = value[0];
     }
+    /* a clear reaches every pixel and channel, whatever the draws before it have set */
+    CHECK(g_state.scissor == 0 && g_state.color_mask == 15 && g_state.depth_mask == 1);
     f_u(plane);
 }
 static uint32_t f_get_error(void) {
@@ -414,7 +428,7 @@ typedef struct FakeRow {
 
 static const FakeRow g_rows[] = {FAKE("glEnable", f_enable),
                                  FAKE("glDisable", f_disable),
-                                 FAKE("glViewport", f_iiii),
+                                 FAKE("glViewport", f_viewport),
                                  FAKE("glScissor", f_scissor),
                                  FAKE("glColorMask", f_mask),
                                  FAKE("glDepthMask", f_depth_mask),
@@ -439,7 +453,7 @@ static const FakeRow g_rows[] = {FAKE("glEnable", f_enable),
                                  FAKE("glCopyTexSubImage2D", f_copy),
                                  FAKE("glGenFramebuffers", f_gen),
                                  FAKE("glDeleteFramebuffers", f_delete),
-                                 FAKE("glBindFramebuffer", f_uu),
+                                 FAKE("glBindFramebuffer", f_bind_frame),
                                  FAKE("glFramebufferTexture2D", f_attach),
                                  FAKE("glCheckFramebufferStatus", f_frame_status),
                                  FAKE("glBlitFramebuffer", f_blit),
@@ -798,6 +812,150 @@ static void test_state_follows(void) {
         motech_gpu_gl_destroy(gl);
         CHECK_EQ(g_fake.live_objects, 0);
     }
+}
+
+/* A pass on a target of the test, 1 or 5, with one draw. */
+static MoTechGpuCommand pass_of(uint32_t target, const MoTechGpuDraw *draw, bool clears) {
+    return (MoTechGpuCommand){.kind = MOTECH_GPU_PASS,
+                              .as.pass = {.color = target,
+                                          .depth = target,
+                                          .clears_color = clears,
+                                          .clears_depth = clears,
+                                          .draws = draw,
+                                          .draw_count = 1}};
+}
+
+/* Some other command, which calls the driver between two passes, as n picks. */
+static MoTechGpuCommand other_command(uint32_t n) {
+    static const uint32_t texel = 0;
+    static uint32_t read;
+    switch (n % 4) {
+    case 0:
+        return (MoTechGpuCommand){
+            .kind = MOTECH_GPU_UPLOAD_TEXTURE,
+            .as.upload = {.name = 2, .rect = {0, 0, 1, 1}, .pixels = &texel, .pixel_count = 1}};
+    case 1:
+        return (MoTechGpuCommand){.kind = MOTECH_GPU_COPY_TARGET,
+                                  .as.copy = {.target = 1, .texture = 2, .rect = {0, 0, 1, 1}}};
+    case 2:
+        return (MoTechGpuCommand){.kind = MOTECH_GPU_READBACK,
+                                  .as.readback = {.target = 1,
+                                                  .rect = {0, 0, 1, 1},
+                                                  .pixels = &read,
+                                                  .pixel_count = 1,
+                                                  .done = done}};
+    default: /* a new depth plane, whose name of the driver changes */
+        return (MoTechGpuCommand){.kind = MOTECH_GPU_RESIZE_TARGET, .as.target = {6, 5, 5, 1}};
+    }
+}
+
+/* The draws of passes in one list read what each reads alone, over two targets of two sizes, with
+ * clears and other commands between them. */
+static void test_state_over_passes(void) {
+    static MoTechGpuDraw draws[DRAWS_KEPT];
+    static MoTechGpuCommand commands[2 * DRAWS_KEPT];
+    static uint32_t targets[DRAWS_KEPT];
+    static State together[DRAWS_KEPT];
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    const MoTechGpuCommand more[] = {{.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {5, 2, 3, 1}},
+                                     {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {6, 4, 4, 1}}};
+    CHECK_EQ(replay(api, more, 2), MOTECH_OK);
+    MoTechGpuPipeline p = textured_pipeline();
+    size_t count = 0;
+    for (size_t i = 0; i < DRAWS_KEPT; i++) {
+        const uint64_t n = weird_mix(i);
+        mutate(&p, n);
+        draws[i] = (MoTechGpuDraw){p, 0, 3};
+        targets[i] = n >> 40 & 3u ? 1 : 5; /* most passes keep the target */
+        if ((n >> 44 & 7u) == 0) {
+            commands[count++] = other_command((uint32_t)(n >> 48));
+        }
+        commands[count++] = pass_of(targets[i], &draws[i], (n >> 52 & 7u) == 0);
+    }
+    g_fake.draws = 0;
+    CHECK_EQ(replay(api, commands, count), MOTECH_OK);
+    CHECK_EQ(g_fake.draws, (uint32_t)DRAWS_KEPT);
+    memcpy(together, g_drawn, sizeof together);
+    for (size_t i = 0; i < DRAWS_KEPT; i++) {
+        const MoTechGpuCommand alone = pass_of(targets[i], &draws[i], false);
+        memset(&g_state, 0xab, sizeof g_state);
+        g_fake.draws = 0;
+        CHECK_EQ(replay(api, &alone, 1), MOTECH_OK);
+        CHECK(memcmp(&g_drawn[0], &together[i], sizeof(State)) == 0);
+    }
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
+/* A pass like the one before costs its draw and the check for an error, and one with a clear or a
+ * scissor of its own view no more than those. */
+static void test_passes_in_a_row(void) {
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    const MoTechGpuDraw left = {textured_pipeline(), 0, 3};
+    MoTechGpuDraw right = left;
+    right.pipeline.scissor = (MoTechGpuRect){4, 0, 4, 8};
+    MoTechGpuCommand commands[] = {pass_of(1, &left, true), pass_of(1, &left, false),
+                                   pass_of(1, &right, false)};
+    uint32_t calls[3];
+    for (size_t i = 0; i < 3; i++) {
+        const uint32_t before = g_fake.calls;
+        CHECK_EQ(replay(api, commands, i + 1), MOTECH_OK);
+        calls[i] = g_fake.calls - before;
+    }
+    CHECK_EQ(calls[1] - calls[0], 2u);
+    CHECK_EQ(calls[2] - calls[1], 4u); /* the scissor is turned on and placed */
+
+    /* the title may call the driver between two lists, so a list trusts nothing of the last one */
+    for (uint32_t i = 0; i < 2; i++) {
+        memset(&g_state, 0xab, sizeof g_state);
+        g_fake.draws = 0;
+        CHECK_EQ(replay(api, commands + 1, 1), MOTECH_OK);
+        CHECK(g_drawn[0].frame != 0xabababab && g_drawn[0].program != 0xabababab);
+        CHECK(g_drawn[0].array != 0xabababab && g_drawn[0].texture != 0xabababab);
+        CHECK_EQ(g_drawn[0].view[2], 8);
+    }
+    motech_gpu_gl_destroy(gl);
+}
+
+/* Names that share their low bits stay apart, also after a row between them has gone. */
+static void test_names_with_equal_ends(void) {
+    enum { NAMES = 4, STEP = 256 };
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    uint32_t seen[NAMES];
+    for (uint32_t i = 0; i < NAMES; i++) {
+        const MoTechGpuCommand c = {.kind = MOTECH_GPU_CREATE_TEXTURE,
+                                    .as.texture = {7 + i * STEP, 1, 1, 1}};
+        CHECK_EQ(replay(api, &c, 1), MOTECH_OK);
+    }
+    MoTechGpuDraw draw = {textured_pipeline(), 0, 3};
+    for (uint32_t round = 0; round < 2; round++) {
+        for (uint32_t i = 0; i < NAMES; i++) {
+            draw.pipeline.sampler.texture = 7 + i * STEP;
+            draw_pass(api, &draw, 1);
+            CHECK(round == 0 || seen[i] == g_drawn[0].texture);
+            seen[i] = g_drawn[0].texture;
+            CHECK(i == 0 || seen[i] != seen[i - 1]);
+        }
+    }
+    const MoTechGpuCommand gone = {.kind = MOTECH_GPU_DESTROY_TEXTURE,
+                                   .as.texture = {.texture = 7}};
+    CHECK_EQ(replay(api, &gone, 1), MOTECH_OK);
+    for (uint32_t i = 1; i < NAMES; i++) {
+        draw.pipeline.sampler.texture = 7 + i * STEP;
+        draw_pass(api, &draw, 1);
+        CHECK_EQ(g_drawn[0].texture, seen[i]);
+    }
+    draw.pipeline.sampler.texture = 7;
+    const MoTechGpuCommand lost = pass_of(1, &draw, false);
+    CHECK_EQ(replay(api, &lost, 1), MOTECH_ERR_NOT_FOUND);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
 }
 
 /* A driver adds the sides of a scissor in 32 bits, so the box it gets lies inside the target. */
@@ -1159,6 +1317,9 @@ int main(void) {
     test_changed_state_only();
     test_lightmap_sampler();
     test_state_follows();
+    test_state_over_passes();
+    test_passes_in_a_row();
+    test_names_with_equal_ends();
     test_scissor_inside_target();
     test_cleared_depth();
     test_driver_failures();

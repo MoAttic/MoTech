@@ -24,6 +24,9 @@ The loads for machines with a GPU stand apart:
 - `gpu.es30_one_state`: 512 draws with one state and an overlay on the OpenGL ES 3.0 device.
 - `gpu.es30_mixed_state`: the same draws with a new state each.
 - `gpu.frame`: physics, animation, sound and `gpu.es30_mixed_state` one after the other, on 1, 2 and 4 physics threads.
+- `split.list`: the list of a split screen of 8 views, with 920 passes on one target and 2096 draws of 27 triangles, on the OpenGL ES 3.0 device.
+- `split.light`: the cells of 8 views, a shadow plan for each of 16 actors with 8 eyes and 32 lights, and the rows of the lights.
+- `split.frame`: a heap of 16 fallen people, animation, sound, `split.list` and `split.light` one after the other, on 1 and 4 physics threads.
 
 Every target has these:
 

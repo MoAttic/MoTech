@@ -583,6 +583,49 @@ static void test_hostile_vertices(void) {
     CHECK_EQ(draw_red(1, v, whole), MOTECH_OK);
 }
 
+/* Every field of a vertex is read, at every place of a long list, and w of any size above 0 passes.
+ */
+static void test_every_vertex_field(void) {
+    enum { FLOATS = 14, CORNERS = 99, PLACES = 5 };
+    static const float refused[] = {NAN, -NAN, INFINITY, -INFINITY};
+    static const float kept[] = {FLT_MAX, -FLT_MAX, FLT_TRUE_MIN, -FLT_TRUE_MIN, -0.0f};
+    static const float flat[] = {0.0f, -0.0f, -FLT_TRUE_MIN, -1.0f, -FLT_MAX};
+    static const float deep[] = {FLT_TRUE_MIN, FLT_MIN, 1.0f, FLT_MAX};
+    static const size_t places[PLACES] = {0, 31, 32, 63, CORNERS - 1};
+    MoTechGpuVertex v[CORNERS];
+    for (size_t i = 0; i < CORNERS; i++) {
+        v[i] = (MoTechGpuVertex){.w = 1.0f};
+    }
+    const MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), nullptr, 0, v, CORNERS};
+    for (size_t p = 0; p < PLACES; p++) {
+        const MoTechGpuVertex good = v[places[p]];
+        float fields[FLOATS];
+        for (size_t f = 0; f < FLOATS; f++) {
+            memcpy(fields, &good, sizeof fields);
+            for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+                fields[f] = refused[i];
+                memcpy(&v[places[p]], fields, sizeof fields);
+                CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_ERR_INVALID);
+            }
+            for (size_t i = 0; f != 3 && i < sizeof kept / sizeof kept[0]; i++) {
+                fields[f] = kept[i];
+                memcpy(&v[places[p]], fields, sizeof fields);
+                CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_OK);
+            }
+        }
+        v[places[p]] = good;
+        for (size_t i = 0; i < sizeof flat / sizeof flat[0]; i++) {
+            v[places[p]].w = flat[i];
+            CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_ERR_INVALID);
+        }
+        for (size_t i = 0; i < sizeof deep / sizeof deep[0]; i++) {
+            v[places[p]].w = deep[i];
+            CHECK_EQ(g_api->replay(g_api->self, &list), MOTECH_OK);
+        }
+        v[places[p]] = good;
+    }
+}
+
 /* Replays one command over three good vertices and gives its status. */
 static int run_one(MoTechGpuCommand c) {
     MoTechGpuVertex v[3];
@@ -989,6 +1032,7 @@ int main(void) {
     test_weird_sizes();
     test_hostile_rects();
     test_hostile_vertices();
+    test_every_vertex_field();
     test_hostile_surfaces();
     test_hostile_transfers();
     test_hostile_draws();

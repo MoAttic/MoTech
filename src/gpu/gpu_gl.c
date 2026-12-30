@@ -5,6 +5,7 @@
 
 #include "gl_api.h"
 #include "gl_block.h"
+#include "gl_state.h"
 #include "internal.h"
 #include "motech/profiler.h"
 
@@ -29,7 +30,6 @@ enum {
     ERROR_READS = 8 /* a lost context may report errors without end */
 };
 constexpr uint32_t ALPHA_BITS = 0xff000000u;
-constexpr uint32_t ALPHA_CHANNEL = 3;
 constexpr uint8_t ON = 1;
 
 /** The slots of the vertex attributes, as the shaders number them. */
@@ -37,14 +37,17 @@ enum Slot : uint32_t { SLOT_PLACE, SLOT_TEXTURE, SLOT_COLOR, SLOT_FOG, SLOT_LIGH
 constexpr uint32_t SLOT_RANGE = SLOT_FOG; /* an overlay has no fog */
 
 /**
- * What the draws of one pass have set. A pass starts with none of it known, since everything else
- * that calls the driver may change it between passes.
+ * What the passes of one list have set. Passes in a row keep it, so a pass on the target of the one
+ * before binds nothing again. A list starts with none of it known, and every other command forgets
+ * it, since that calls the driver too.
  */
 typedef struct DrawState {
-    const MoTechGpuPipeline *pipeline; /* of the last draw, or nullptr before the first */
-    MoTechGlDrawBlock block;           /* in the uniform buffer */
-    uint32_t texture;                  /* bound to unit 0 */
-    uint32_t lightmap;                 /* bound to unit 1 */
+    MoTechGlHeld held;
+    MoTechGlDrawBlock block; /* in the uniform buffer */
+    uint32_t texture;        /* bound to unit 0 */
+    uint32_t lightmap;       /* bound to unit 1 */
+    uint32_t frame;          /* of the color target, or 0 when none is bound for draws */
+    uint32_t depth;          /* the depth texture of another target, or 0 */
 } DrawState;
 
 /** One corner of an overlay quad in output pixels. */
@@ -74,6 +77,7 @@ struct MoTechGpuGl {
     bool pending[TIMER_SLOTS];
     bool timed;
     uint64_t gpu_ns;
+    DrawState state;
 };
 
 /* Errors. */
@@ -94,6 +98,12 @@ static int check_gl(MoTechGpuGl *gl) {
 /** Refuses work after forget. */
 static int check_context(MoTechGpuGl *gl) {
     return gl->lost ? motech_gpu_fail(&gl->core, MOTECH_ERR_IO, "the context is gone") : MOTECH_OK;
+}
+
+/** Forgets what the passes have set, before anything else calls the driver. */
+static void forget_state(MoTechGpuGl *gl) {
+    gl->state.held = (MoTechGlHeld){.pipeline = nullptr};
+    gl->state.frame = 0;
 }
 
 /* Timer. */
@@ -159,13 +169,6 @@ static int gl_gpu_time(void *device, uint64_t *ns) {
 
 /* Surfaces. */
 
-/** Lets clears, blits and copies reach every pixel and channel. */
-static void open_writes(const MoTechGlFns *fn) {
-    fn->disable(GLV_SCISSOR_TEST);
-    fn->color_mask(ON, ON, ON, ON);
-    fn->depth_mask(ON);
-}
-
 /** Creates a texture without filters or mip selection and binds it. */
 static uint32_t new_texture(const MoTechGlFns *fn, uint32_t levels) {
     uint32_t name = 0;
@@ -182,7 +185,8 @@ static uint32_t new_texture(const MoTechGlFns *fn, uint32_t levels) {
 
 /** Deletes the objects of a surface. */
 static void gl_drop(void *device, MoTechGpuSurface *s) {
-    const MoTechGpuGl *gl = (const MoTechGpuGl *)device;
+    MoTechGpuGl *gl = (MoTechGpuGl *)device;
+    forget_state(gl);
     if (!gl->lost) {
         /* a deleted texture stays alive while the shared framebuffer holds it */
         gl->fn.bind_framebuffer(GLV_FRAMEBUFFER, gl->mixed_frame);
@@ -220,7 +224,7 @@ static bool make_target(const MoTechGlFns *fn, MoTechGpuSurface *s) {
     if (!attach(fn, s->gl_color, s->gl_depth)) {
         return false;
     }
-    open_writes(fn);
+    motech_gl_open_writes(fn);
     fn->clear_buffer_fv(GLV_COLOR, 0, zeros);
     if (s->with_depth) {
         fn->clear_buffer_fv(GLV_DEPTH, 0, zeros);
@@ -247,6 +251,7 @@ static bool make_texture(const MoTechGlFns *fn, MoTechGpuSurface *s) {
 /** Gives a surface zeroed storage. */
 static int gl_make(void *device, MoTechGpuSurface *s, bool is_target) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
+    forget_state(gl);
     bool made = is_target ? make_target(&gl->fn, s) : make_texture(&gl->fn, s);
     int rc = check_gl(gl);
     if (rc == MOTECH_OK && !made) {
@@ -265,7 +270,8 @@ static int gl_keep(void *device, const MoTechGpuSurface *old, const MoTechGpuSur
     int32_t width = old->width < fresh->width ? old->width : fresh->width;
     int32_t height = old->height < fresh->height ? old->height : fresh->height;
     uint32_t planes = GLV_COLOR_BUFFER_BIT | (old->with_depth ? GLV_DEPTH_BUFFER_BIT : 0u);
-    open_writes(&gl->fn);
+    forget_state(gl);
+    motech_gl_open_writes(&gl->fn);
     gl->fn.bind_framebuffer(GLV_READ_FRAMEBUFFER, old->gl_frame);
     gl->fn.bind_framebuffer(GLV_DRAW_FRAMEBUFFER, fresh->gl_frame);
     gl->fn.blit_framebuffer(0, 0, width, height, 0, 0, width, height, planes, GLV_NEAREST);
@@ -288,6 +294,7 @@ static int gl_upload(void *device, const MoTechGpuSurface *s, const MoTechGpuUpl
         motech_gpu_stretch(up, stretched, stride);
         pixels = stretched;
     }
+    forget_state(gl);
     gl->fn.active_texture(GLV_TEXTURE0);
     gl->fn.bind_texture(GLV_TEXTURE_2D, s->gl_color);
     gl->fn.tex_sub_image_2d(GLV_TEXTURE_2D, (int32_t)up->level, up->rect.x, up->rect.y,
@@ -303,6 +310,7 @@ static int gl_upload(void *device, const MoTechGpuSurface *s, const MoTechGpuUpl
 static int gl_copy(void *device, const MoTechGpuSurface *target, const MoTechGpuSurface *texture,
                    MoTechGpuRect rect) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
+    forget_state(gl);
     gl->fn.bind_framebuffer(GLV_FRAMEBUFFER, target->gl_frame);
     gl->fn.active_texture(GLV_TEXTURE0);
     gl->fn.bind_texture(GLV_TEXTURE_2D, texture->gl_color);
@@ -318,6 +326,7 @@ static int gl_read(void *device, const MoTechGpuSurface *target,
                    const MoTechGpuReadback *readback) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
     const MoTechGpuRect *r = &readback->rect;
+    forget_state(gl);
     gl->fn.bind_framebuffer(GLV_FRAMEBUFFER, target->gl_frame);
     gl->fn.read_pixels(r->x, r->y, r->width, r->height, GLV_RGBA, GLV_UNSIGNED_BYTE,
                        readback->pixels);
@@ -336,6 +345,7 @@ static int gl_begin(void *device, const MoTechGpuList *list) {
         return rc;
     }
     begin_time(gl);
+    forget_state(gl); /* the title may have called the driver since the last list */
     if (list->vertex_count > 0) {
         gl->fn.bind_buffer(GLV_ARRAY_BUFFER, gl->draw_buffer);
         gl->fn.buffer_data(GLV_ARRAY_BUFFER,
@@ -347,170 +357,7 @@ static int gl_begin(void *device, const MoTechGpuList *list) {
     return check_gl(gl);
 }
 
-/** True when two blends combine alike. */
-static bool same_blend(const MoTechGpuBlend *a, const MoTechGpuBlend *b) {
-    bool inputs = a->enabled == b->enabled && a->equation == b->equation && a->source == b->source;
-    bool outputs = a->destination == b->destination && a->constant == b->constant &&
-                   a->source_scale == b->source_scale;
-    return inputs && outputs;
-}
-
-/** True when two samplers read the same part of their texture. */
-static bool same_part(const MoTechGpuSampler *a, const MoTechGpuSampler *b) {
-    bool across = a->min_u == b->min_u && a->max_u == b->max_u;
-    return across && a->min_v == b->min_v && a->max_v == b->max_v;
-}
-
-/** True when two samplers read one texture alike. */
-static bool same_sampler(const MoTechGpuSampler *a, const MoTechGpuSampler *b) {
-    bool filtered =
-        a->texture == b->texture && a->linear == b->linear && a->mip_linear == b->mip_linear;
-    bool wrapped = a->wrap_u == b->wrap_u && a->wrap_v == b->wrap_v;
-    bool sampled = a->function == b->function && a->alpha_from_texture == b->alpha_from_texture;
-    bool scaled = a->lod_bias == b->lod_bias && a->uv_scale == b->uv_scale;
-    bool modes = filtered && wrapped && sampled;
-    return modes && scaled && same_part(a, b);
-}
-
-/** True when two pipelines test and write depth alike. */
-static bool same_depth(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
-    return a->depth_test == b->depth_test && a->depth_compare == b->depth_compare &&
-           a->depth_write == b->depth_write;
-}
-
-/** True when two rectangles cover the same pixels. */
-static bool same_rect(const MoTechGpuRect *a, const MoTechGpuRect *b) {
-    bool placed = a->x == b->x && a->y == b->y;
-    return placed && a->width == b->width && a->height == b->height;
-}
-
-/** True when two pipelines run the same tests and write the same channels and pixels. */
-static bool same_tests(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
-    bool tested = a->alpha_test == b->alpha_test && a->alpha_compare == b->alpha_compare;
-    bool forced = a->alpha_reference == b->alpha_reference && a->force_alpha == b->force_alpha;
-    bool alike = tested && forced && same_depth(a, b);
-    return alike && same_rect(&a->scissor, &b->scissor) && a->color_mask == b->color_mask;
-}
-
-/** True when two pipelines fade into the same fog. */
-static bool same_fog(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
-    bool fog = a->fog == b->fog && a->fog_color[0] == b->fog_color[0];
-    return fog && a->fog_color[1] == b->fog_color[1] && a->fog_color[2] == b->fog_color[2];
-}
-
-/** True when two pipelines draw alike, so neighbors share one call. */
-static bool same_pipeline(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
-    bool sampled = !a->textured || same_sampler(&a->sampler, &b->sampler);
-    bool lit = !a->lightmapped || same_sampler(&a->lightmap, &b->lightmap);
-    bool albedo = a->textured == b->textured && sampled;
-    bool texture = albedo && a->lightmapped == b->lightmapped && lit;
-    bool shaped = a->space == b->space && a->one == b->one && same_fog(a, b);
-    bool drawn = shaped && texture && same_tests(a, b);
-    return drawn && same_blend(&a->blend, &b->blend);
-}
-
-/*
- * Each setter takes the pipeline of the draw before in the same pass, or nullptr, and calls the
- * driver only when its state differs.
- */
-
-/** Sets the depth test. A write needs the test on, so it runs with a compare that always passes. */
-static void set_depth(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
-                      const MoTechGpuPipeline *p) {
-    static const uint32_t compares[] = {GLV_NEVER, GLV_ALWAYS, GLV_LESS,    GLV_LEQUAL,
-                                        GLV_EQUAL, GLV_GEQUAL, GLV_GREATER, GLV_NOTEQUAL};
-    if (last && same_depth(last, p)) {
-        return;
-    }
-    if (!p->depth_test && !p->depth_write) {
-        fn->disable(GLV_DEPTH_TEST);
-        return;
-    }
-    fn->enable(GLV_DEPTH_TEST);
-    fn->depth_func(p->depth_test ? compares[p->depth_compare] : GLV_ALWAYS);
-    fn->depth_mask(p->depth_write ? ON : 0);
-}
-
-/** True when the driver state of one blend already serves the next. */
-static bool blend_is_set(const MoTechGpuBlend *a, const MoTechGpuBlend *b) {
-    if (!b->enabled) {
-        return !a->enabled;
-    }
-    bool inputs = a->enabled && a->equation == b->equation && a->source == b->source;
-    return inputs && a->destination == b->destination && a->constant == b->constant;
-}
-
-/** Sets the blend. The alpha of the fragment replaces the stored one. */
-static void set_blend(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
-                      const MoTechGpuPipeline *p) {
-    static const uint32_t equations[] = {GLV_FUNC_ADD, GLV_FUNC_SUBTRACT,
-                                         GLV_FUNC_REVERSE_SUBTRACT};
-    static const uint32_t factors[] = {GLV_ZERO,           GLV_ONE,
-                                       GLV_SRC_ALPHA,      GLV_ONE_MINUS_SRC_ALPHA,
-                                       GLV_DST_ALPHA,      GLV_ONE_MINUS_DST_ALPHA,
-                                       GLV_CONSTANT_COLOR, GLV_ONE_MINUS_CONSTANT_COLOR,
-                                       GLV_DST_COLOR};
-    const MoTechGpuBlend *b = &p->blend;
-    const MoTechGpuBlend *a = last ? &last->blend : nullptr;
-    /* the source scale is a uniform, and a disabled blend reads none of its terms */
-    if (a && blend_is_set(a, b)) {
-        return;
-    }
-    if (!b->enabled) {
-        fn->disable(GLV_BLEND);
-        return;
-    }
-    float k = 0.0f;
-    if (b->constant > 0.0f) {
-        k = b->constant < 1.0f ? b->constant : 1.0f;
-    }
-    fn->enable(GLV_BLEND);
-    fn->blend_color(k, k, k, k);
-    fn->blend_equation_separate(equations[b->equation], GLV_FUNC_ADD);
-    fn->blend_func_separate(factors[b->source], factors[b->destination], GLV_ONE, GLV_ZERO);
-}
-
-/** Sets the channels a draw may write. */
-static void set_color_mask(const MoTechGlFns *fn, const MoTechGpuPipeline *last,
-                           const MoTechGpuPipeline *p) {
-    if (last && last->color_mask == p->color_mask) {
-        return;
-    }
-    uint8_t mask[VECTOR];
-    for (uint32_t i = 0; i < VECTOR; i++) {
-        mask[i] = (uint8_t)((p->color_mask >> i) & 1u);
-    }
-    fn->color_mask(mask[0], mask[1], mask[2], mask[ALPHA_CHANNEL]);
-}
-
-/** Limits an edge of a scissor to a side of its target. */
-static int32_t on_side(int64_t edge, int32_t side) {
-    if (edge < 0) {
-        return 0;
-    }
-    return edge < side ? (int32_t)edge : side;
-}
-
-/** Sets the pixels a draw may write. A driver adds the sides of a scissor in 32 bits, so the box it
- * gets lies inside the target. */
-static void set_scissor(const MoTechGlFns *fn, const MoTechGpuSurface *target,
-                        const MoTechGpuPipeline *last, const MoTechGpuPipeline *p) {
-    if (last && same_rect(&last->scissor, &p->scissor)) {
-        return;
-    }
-    if (p->scissor.width == 0 || p->scissor.height == 0) {
-        fn->disable(GLV_SCISSOR_TEST);
-        return;
-    }
-    int32_t x = on_side(p->scissor.x, target->width);
-    int32_t y = on_side(p->scissor.y, target->height);
-    int32_t right = on_side((int64_t)p->scissor.x + p->scissor.width, target->width);
-    int32_t bottom = on_side((int64_t)p->scissor.y + p->scissor.height, target->height);
-    fn->enable(GLV_SCISSOR_TEST);
-    fn->scissor(x, y, right - x, bottom - y);
-}
-
-/** Puts a block into the uniform buffer. The first one of a pass also binds the buffer. */
+/** Puts a block into the uniform buffer. The first one after a forget also binds the buffer. */
 static void upload_block(const MoTechGpuGl *gl, const MoTechGlDrawBlock *block, bool first) {
     if (first) {
         gl->fn.bind_buffer(GLV_UNIFORM_BUFFER, gl->draw_uniforms);
@@ -522,10 +369,10 @@ static void upload_block(const MoTechGpuGl *gl, const MoTechGlDrawBlock *block, 
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_UNIFORM_BYTES, sizeof *block);
 }
 
-/** Binds the lightmap to unit 1 and leaves unit 0 active. The first draw of a pass also unbinds
+/** Binds the lightmap to unit 1 and leaves unit 0 active. The first draw of a list also unbinds
  * what a show left there, so no pass draws into a texture that a sampler still holds. */
 static void bind_lightmap(const MoTechGlFns *fn, uint32_t name, DrawState *state) {
-    if (state->pipeline && name == state->lightmap) {
+    if (state->held.pipeline && name == state->lightmap) {
         return;
     }
     fn->active_texture(GLV_TEXTURE0 + 1);
@@ -536,18 +383,15 @@ static void bind_lightmap(const MoTechGlFns *fn, uint32_t name, DrawState *state
 }
 
 /** Gives the driver what the next draw needs and the draws before it have not set. */
-static void prepare_draw(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
+static void prepare_draw(MoTechGpuGl *gl, const MoTechGpuSurface *target,
                          const MoTechGpuPipeline *p, DrawState *state) {
     const MoTechGlFns *fn = &gl->fn;
-    const MoTechGpuPipeline *last = state->pipeline;
+    const MoTechGpuPipeline *last = state->held.pipeline;
     const MoTechGpuSurface *texture =
-        p->textured ? motech_gpu_find(&gl->core.textures, p->sampler.texture) : nullptr;
+        p->textured ? motech_gpu_find_drawn(&gl->core.textures, p->sampler.texture) : nullptr;
     const MoTechGpuSurface *lightmap =
-        p->lightmapped ? motech_gpu_find(&gl->core.textures, p->lightmap.texture) : nullptr;
-    set_depth(fn, last, p);
-    set_blend(fn, last, p);
-    set_color_mask(fn, last, p);
-    set_scissor(fn, target, last, p);
+        p->lightmapped ? motech_gpu_find_drawn(&gl->core.textures, p->lightmap.texture) : nullptr;
+    motech_gl_set_state(fn, target, &state->held, p);
     MoTechGlDrawBlock block = motech_gl_draw_block(target, p, texture, lightmap);
     if (!last || memcmp((const unsigned char *)&block, (const unsigned char *)&state->block,
                         sizeof block) != 0) {
@@ -561,26 +405,25 @@ static void prepare_draw(const MoTechGpuGl *gl, const MoTechGpuSurface *target,
         state->texture = name;
     }
     bind_lightmap(fn, lightmap ? lightmap->gl_color : 0, state);
-    state->pipeline = p;
+    state->held = (MoTechGlHeld){.pipeline = p};
 }
 
 /** Issues the draws of a pass in order. Neighbors with one pipeline share a call. */
-static void run_draws(const MoTechGpuGl *gl, const MoTechGpuPass *pass) {
+static void run_draws(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     const MoTechGpuPassCommand *c = pass->command;
-    DrawState state = {0};
     size_t i = 0;
     while (i < c->draw_count) {
         const MoTechGpuDraw *draw = &c->draws[i];
         uint32_t count = draw->vertex_count;
         for (i++; i < c->draw_count && c->draws[i].first_vertex == draw->first_vertex + count &&
-                  same_pipeline(&draw->pipeline, &c->draws[i].pipeline);
+                  motech_gl_same_pipeline(&draw->pipeline, &c->draws[i].pipeline);
              i++) {
             count += c->draws[i].vertex_count;
         }
         if (count == 0) {
             continue;
         }
-        prepare_draw(gl, pass->color, &draw->pipeline, &state);
+        prepare_draw(gl, pass->color, &draw->pipeline, &gl->state);
         gl->fn.draw_arrays(GLV_TRIANGLES, (int32_t)draw->first_vertex, (int32_t)count);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PIPELINE_CHANGES, 1);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
@@ -597,17 +440,42 @@ static float carried_depth(float depth) {
     return clip * 0.5f + 0.5f;
 }
 
+/** Binds the planes of a pass and all that its draws share, unless the pass before left them. */
+static bool bind_target(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
+    const MoTechGlFns *fn = &gl->fn;
+    bool mixed = pass->depth && pass->depth != pass->color;
+    uint32_t depth = mixed ? pass->depth->gl_depth : 0;
+    if (gl->state.frame == pass->color->gl_frame && gl->state.depth == depth) {
+        return true;
+    }
+    fn->bind_framebuffer(GLV_FRAMEBUFFER, mixed ? gl->mixed_frame : pass->color->gl_frame);
+    if (mixed && !attach(fn, pass->color->gl_color, depth)) {
+        forget_state(gl);
+        return false;
+    }
+    fn->viewport(0, 0, pass->color->width, pass->color->height);
+    fn->use_program(gl->programs[MOTECH_GL_PROGRAM_DRAW]);
+    fn->bind_vertex_array(gl->draw_array);
+    fn->active_texture(GLV_TEXTURE0);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
+    gl->state.frame = pass->color->gl_frame;
+    gl->state.depth = depth;
+    gl->state.held.writes_opened = true; /* a scissor is cut to the sides of its target */
+    return true;
+}
+
 /** Binds the planes of a pass, clears what it asks for and draws. */
 static int gl_pass(void *device, const MoTechGpuPass *pass) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
     const MoTechGlFns *fn = &gl->fn;
     const MoTechGpuPassCommand *c = pass->command;
-    bool mixed = pass->depth && pass->depth != pass->color;
-    fn->bind_framebuffer(GLV_FRAMEBUFFER, mixed ? gl->mixed_frame : pass->color->gl_frame);
-    if (mixed && !attach(fn, pass->color->gl_color, pass->depth->gl_depth)) {
+    if (!bind_target(gl, pass)) {
         return motech_gpu_fail(&gl->core, MOTECH_ERR_IO, "the framebuffer is incomplete");
     }
-    open_writes(fn);
+    if (c->clears_color || c->clears_depth) {
+        motech_gl_open_writes(fn);
+        gl->state.held.writes_opened = true;
+    }
     if (c->clears_color) {
         MoTechGpuColor clear = motech_gpu_unpack(c->clear_color);
         const float color[VECTOR] = {clear.r, clear.g, clear.b, clear.a};
@@ -617,12 +485,7 @@ static int gl_pass(void *device, const MoTechGpuPass *pass) {
         const float depth = carried_depth(c->clear_depth);
         fn->clear_buffer_fv(GLV_DEPTH, 0, &depth);
     }
-    fn->viewport(0, 0, pass->color->width, pass->color->height);
-    fn->use_program(gl->programs[MOTECH_GL_PROGRAM_DRAW]);
-    fn->bind_vertex_array(gl->draw_array);
-    fn->active_texture(GLV_TEXTURE0);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PASSES, 1);
-    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_CLEARS, (c->clears_color != 0) + (c->clears_depth != 0));
     run_draws(gl, pass);
     return check_gl(gl);
@@ -796,9 +659,10 @@ static int gl_show(void *device, const MoTechGpuFrame *f) {
         return rc;
     }
     begin_time(gl);
+    forget_state(gl);
     fn->bind_framebuffer(GLV_FRAMEBUFFER, 0);
     fn->viewport(0, 0, f->width, f->height);
-    open_writes(fn);
+    motech_gl_open_writes(fn);
     fn->disable(GLV_DEPTH_TEST);
     fn->disable(GLV_BLEND);
     /* a driver may not map draw buffer 0 of a single buffered output, and this clear asks for none

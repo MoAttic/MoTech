@@ -54,6 +54,8 @@ extern const BenchGroup BENCH_TINY_RASTER;
 extern const BenchGroup BENCH_TINY_SCALE;
 /* The GL device, for machines with a GPU. */
 extern const BenchGroup BENCH_GPU;
+/* A split screen of 8 views with 16 actors: its list on the GL device, and its lights. */
+extern const BenchGroup BENCH_SPLIT;
 extern const BenchGroup BENCH_AUDIO;
 extern const BenchGroup BENCH_CLOCK;
 /* These need the plugins. */
@@ -61,6 +63,7 @@ extern const BenchGroup BENCH_PHYSICS;
 extern const BenchGroup BENCH_ANIMATION;
 extern const BenchGroup BENCH_TINY_FRAME;
 extern const BenchGroup BENCH_GPU_FRAME;
+extern const BenchGroup BENCH_SPLIT_FRAME;
 
 /** What one load took. A time of a step is its least one over the rounds. */
 typedef struct BenchResult {

@@ -339,6 +339,22 @@ static void test_no_tile(void) {
     CHECK_EQ(g_plan.left_out, 0u);
 }
 
+/* The range of a lamp counts to the near side of a box, not to its center. */
+static void test_box_at_range(void) {
+    const MoTechShadowCaster box = {{0, 1, 0}, 0.9f, 1, {0.5f, 0.5f, 0.5f}};
+    static const struct {
+        float range;
+        uint32_t tiles;
+    } rows[] = {{8.0f, 0}, {8.5f, 0}, {8.625f, 1}, {9.0f, 1}, {20.0f, 1}};
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        const MoTechLight light = lamp((MoTechVec3){0, 1, 9}, rows[i].range);
+        const MoTechShadowRequest request = request_of(&light, &box);
+        CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+        CHECK_EQ(g_plan.tile_count, rows[i].tiles);
+        CHECK_EQ(g_plan.left_out, 0u);
+    }
+}
+
 static bool overlap(const MoTechShadowTile *a, const MoTechShadowTile *b) {
     return a->offset[0] < b->offset[0] + b->scale[0] && b->offset[0] < a->offset[0] + a->scale[0] &&
            a->offset[1] < b->offset[1] + b->scale[1] && b->offset[1] < a->offset[1] + a->scale[1];
@@ -648,6 +664,7 @@ static void test_planner(void) {
     test_snap();
     test_lamp_inside();
     test_no_tile();
+    test_box_at_range();
     test_budget();
     test_each_body_has_one();
     test_refusals();

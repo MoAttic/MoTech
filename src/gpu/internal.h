@@ -13,6 +13,9 @@
 /** Sizes of the texts a device keeps. */
 enum { MOTECH_GPU_REASON_BYTES = 160, MOTECH_GPU_ERROR_BYTES = 224 };
 
+/** The rows that a table remembers from its last lookups. */
+enum { MOTECH_GPU_RECENT_ROWS = 256 };
+
 /** The share of a texel that rounds a nearest sample of a show up, so both backends agree on a
  *  sample that falls between two texels. */
 constexpr float MOTECH_GPU_TIE = 1.0f / 256.0f;
@@ -38,6 +41,9 @@ typedef struct MoTechGpuSurfaces {
     MoTechGpuSurface *rows;
     size_t count;
     size_t capacity;
+    /* The row where a name was last found, by the low bits of the name. A row that moved since
+     * holds another name, so a lookup compares it and needs no reset. */
+    uint32_t recent[MOTECH_GPU_RECENT_ROWS];
 } MoTechGpuSurfaces;
 
 /** A checked pass with its surfaces looked up. */
@@ -104,6 +110,9 @@ void motech_gpu_core_clear(MoTechGpuCore *core);
 int motech_gpu_fail(MoTechGpuCore *core, int status, const char *reason);
 /** Finds a surface by name, or returns nullptr. */
 MoTechGpuSurface *motech_gpu_find(const MoTechGpuSurfaces *surfaces, uint64_t name);
+/** The same for the names that thousands of draws repeat. It remembers the row, so only the thread
+ * of the device may call it. */
+MoTechGpuSurface *motech_gpu_find_drawn(MoTechGpuSurfaces *surfaces, uint64_t name);
 /** What turns the distance of a field into the cover of an output pixel for one quad of a run. It
  * is finite and at least 1, or 0 for a run without a field. */
 float motech_gpu_field_range(const MoTechGpuShow *show, const MoTechGpuOverlayRun *run,

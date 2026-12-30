@@ -10,6 +10,7 @@
 #include "motech/profiler.h"
 
 constexpr size_t FIRST_ROWS = 16;
+constexpr size_t CHECKED_AT_ONCE = 32; /* vertices */
 constexpr uint32_t ALL_CHANNELS = 0xfu;
 constexpr size_t COLOR_CHANNELS = 4;
 /* The steps of a pixel to which drivers round a corner. */
@@ -67,6 +68,18 @@ MoTechGpuSurface *motech_gpu_find(const MoTechGpuSurfaces *surfaces, uint64_t na
     return at < surfaces->count && surfaces->rows[at].name == name ? &surfaces->rows[at] : nullptr;
 }
 
+MoTechGpuSurface *motech_gpu_find_drawn(MoTechGpuSurfaces *surfaces, uint64_t name) {
+    uint32_t *recent = &surfaces->recent[name % MOTECH_GPU_RECENT_ROWS];
+    if (*recent < surfaces->count && surfaces->rows[*recent].name == name) {
+        return &surfaces->rows[*recent];
+    }
+    MoTechGpuSurface *row = motech_gpu_find(surfaces, name);
+    if (row) {
+        *recent = (uint32_t)(row - surfaces->rows);
+    }
+    return row;
+}
+
 /** Makes room for one more row. */
 static bool reserve_row(MoTechGpuSurfaces *surfaces) {
     if (surfaces->count < surfaces->capacity) {
@@ -115,7 +128,7 @@ static void clear_surfaces(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces) {
         core->backend->drop(core->device, &surfaces->rows[i]);
     }
     free(surfaces->rows);
-    *surfaces = (MoTechGpuSurfaces){nullptr, 0, 0};
+    *surfaces = (MoTechGpuSurfaces){.rows = nullptr};
 }
 
 void motech_gpu_core_clear(MoTechGpuCore *core) {
@@ -240,8 +253,8 @@ static int check_draw(MoTechGpuCore *core, const MoTechGpuPass *pass, const MoTe
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "a draw needs depth and the pass has none");
     }
-    bool lost = p->textured && !motech_gpu_find(&core->textures, p->sampler.texture);
-    bool unlit = p->lightmapped && !motech_gpu_find(&core->textures, p->lightmap.texture);
+    bool lost = p->textured && !motech_gpu_find_drawn(&core->textures, p->sampler.texture);
+    bool unlit = p->lightmapped && !motech_gpu_find_drawn(&core->textures, p->lightmap.texture);
     if (lost || unlit) {
         return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TEXTURE);
     }
@@ -288,7 +301,7 @@ static int resize_target(MoTechGpuCore *core, const MoTechGpuTargetCommand *c) {
     if (!old) {
         return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TARGET);
     }
-    const MoTechGpuSurfaces none = {nullptr, 0, 0};
+    const MoTechGpuSurfaces none = {.rows = nullptr};
     MoTechGpuSurface fresh = {.name = old->name,
                               .width = c->width,
                               .height = c->height,
@@ -498,13 +511,37 @@ static void fail_readbacks(const MoTechGpuList *list, size_t first, int status) 
     }
 }
 
-/** True when every field is finite and w is above 0. Only a finite number times 0 is 0. */
-static bool vertex_valid(const MoTechGpuVertex *v) {
-    float place = v->x * 0.0f + v->y * 0.0f + v->z * 0.0f + v->w * 0.0f;
-    float texture = v->s * 0.0f + v->t * 0.0f + v->q * 0.0f + v->fog * 0.0f;
-    float light = v->u2 * 0.0f + v->v2 * 0.0f;
-    float color = v->r * 0.0f + v->g * 0.0f + v->b * 0.0f + v->a * 0.0f;
-    return place + texture + light + color == 0.0f && v->w > 0.0f;
+/**
+ * True when every field of some vertices is finite and every w is above 0. This reads the bits of
+ * the floats in one flat row without a branch, which a compiler turns into vector code. One step of
+ * the exponent carries the bits of an infinity or a NaN into the sign bit and those of no other
+ * number.
+ */
+static bool block_valid(const MoTechGpuVertex *vertices, size_t count) {
+    constexpr uint32_t SIGN = 0x80000000u;
+    constexpr uint32_t EXPONENT_STEP = 0x00800000u;
+    constexpr size_t W = offsetof(MoTechGpuVertex, w) / sizeof(float);
+    uint32_t bits[CHECKED_AT_ONCE * MOTECH_GPU_VERTEX_FLOATS];
+    memcpy(bits, vertices, count * sizeof *vertices);
+    uint32_t bad = 0;
+    for (size_t i = 0; i < count * MOTECH_GPU_VERTEX_FLOATS; i++) {
+        bad |= (bits[i] & ~SIGN) + EXPONENT_STEP;
+    }
+    for (size_t i = W; i < count * MOTECH_GPU_VERTEX_FLOATS; i += MOTECH_GPU_VERTEX_FLOATS) {
+        bad |= bits[i] | (bits[i] - 1u); /* the sign bit of a w below 0, of -0 or of 0 */
+    }
+    return (bad & SIGN) == 0;
+}
+
+/** True when every vertex of a list is valid. A picture of many views brings some 100000. */
+static bool vertices_valid(const MoTechGpuVertex *vertices, size_t count) {
+    for (size_t i = 0; i < count; i += CHECKED_AT_ONCE) {
+        size_t left = count - i;
+        if (!block_valid(vertices + i, left < CHECKED_AT_ONCE ? left : CHECKED_AT_ONCE)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /** Checks the vertices of a list and hands them to the backend. */
@@ -515,11 +552,9 @@ static int begin_list(MoTechGpuCore *core, const MoTechGpuList *list) {
     if (list->vertex_count > INT32_MAX) {
         return motech_gpu_fail(core, MOTECH_ERR_FULL, "one list holds too many vertices");
     }
-    for (size_t i = 0; i < list->vertex_count; i++) {
-        if (!vertex_valid(&list->vertices[i])) {
-            return motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                                   "a vertex is not finite or its w is not above 0");
-        }
+    if (list->vertex_count > 0 && !vertices_valid(list->vertices, list->vertex_count)) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                               "a vertex is not finite or its w is not above 0");
     }
     return core->backend->begin(core->device, list);
 }

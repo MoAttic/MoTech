@@ -7,15 +7,16 @@
 /*
  * Measures the engine and writes a JSON report to stdout.
  *
- *   motech_bench bench <commit>   every load, for numbers that are kept
- *   motech_bench smoke <group>    a few steps of one group, as a unit test
+ *   motech_bench bench <commit>           every load, for numbers that are kept
+ *   motech_bench bench <commit> <group>   every load of one group
+ *   motech_bench smoke <group>            a few steps of one group, as a unit test
  */
 
 static const BenchGroup *const GROUPS[] = {
-    &BENCH_TINY_SCENE, &BENCH_TINY_RASTER, &BENCH_TINY_SCALE, &BENCH_GPU,
-    &BENCH_AUDIO,      &BENCH_CLOCK,
+    &BENCH_TINY_SCENE, &BENCH_TINY_RASTER, &BENCH_TINY_SCALE, &BENCH_GPU,       &BENCH_AUDIO,
+    &BENCH_CLOCK,      &BENCH_SPLIT,
 #if MOTECH_BENCH_PLUGINS
-    &BENCH_PHYSICS,    &BENCH_ANIMATION,   &BENCH_TINY_FRAME, &BENCH_GPU_FRAME,
+    &BENCH_PHYSICS,    &BENCH_ANIMATION,   &BENCH_TINY_FRAME, &BENCH_GPU_FRAME, &BENCH_SPLIT_FRAME,
 #endif
 };
 constexpr size_t GROUP_COUNT = sizeof GROUPS / sizeof GROUPS[0];
@@ -55,31 +56,46 @@ static bool run_all(const char *commit) {
     return good;
 }
 
+/** The group of a name, or nullptr with a line on stderr. */
+static const BenchGroup *find_group(const char *name) {
+    for (size_t i = 0; i < GROUP_COUNT; i++) {
+        if (strcmp(GROUPS[i]->name, name) == 0) {
+            return GROUPS[i];
+        }
+    }
+    (void)fprintf(stderr, "motech_bench: no group %s\n", name);
+    return nullptr;
+}
+
+static bool run_one(const char *name, bool smoke, const char *commit) {
+    const BenchGroup *group = find_group(name);
+    if (!group) {
+        return false;
+    }
+    bench_report_begin(smoke, commit);
+    const bool good = run_group(group, smoke, true);
+    bench_report_end();
+    return good;
+}
+
 static bool run_smoke(const char *name) {
 #if MOTECH_BENCH_TIMED
     constexpr int64_t BUDGET_US = 100000;
     test_host_limit_cpu(BUDGET_US);
 #endif
-    for (size_t i = 0; i < GROUP_COUNT; i++) {
-        if (strcmp(GROUPS[i]->name, name) == 0) {
-            bench_report_begin(true, "");
-            const bool good = run_group(GROUPS[i], true, true);
-            bench_report_end();
-            return good;
-        }
-    }
-    (void)fprintf(stderr, "motech_bench: no group %s\n", name);
-    return false;
+    return run_one(name, true, "");
 }
 
 int main(int argc, char **argv) {
     bool good = false;
     if (argc == 3 && strcmp(argv[1], "bench") == 0) {
         good = run_all(argv[2]);
+    } else if (argc == 4 && strcmp(argv[1], "bench") == 0) {
+        good = run_one(argv[3], false, argv[2]);
     } else if (argc == 3 && strcmp(argv[1], "smoke") == 0) {
         good = run_smoke(argv[2]);
     } else {
-        (void)fprintf(stderr, "usage: motech_bench bench <commit> | smoke <group>\n");
+        (void)fprintf(stderr, "usage: motech_bench bench <commit> [group] | smoke <group>\n");
     }
     const bool written = fflush(stdout) == 0 && ferror(stdout) == 0;
     return good && written ? 0 : 1;

@@ -184,15 +184,21 @@ static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster)
     float distance = motech_vec3_length(along);
     float range = light->attenuation.range;
     float gap = distance - caster->radius;
+    bool box = boxed(caster);
+    if (box) {
+        gap = box_gap(caster, light->position);
+    }
+    /* most lamps of a level are too far, so this comes before the costly fit of the box */
+    if (range > 0.0f && gap >= range) {
+        return 0.0f;
+    }
     bool enclosing = !isfinite(distance) || !(caster->radius < distance * MAX_CASTER_SINE) ||
                      gap < light->source_radius;
-    if (boxed(caster)) {
+    if (box) {
         BoxFit fit;
-        gap = box_gap(caster, light->position);
         enclosing = !(gap > light->source_radius) || !box_fit(light, caster, &fit);
     }
-    bool beyond = range > 0.0f && gap >= range;
-    if (enclosing || beyond) {
+    if (enclosing) {
         return 0.0f;
     }
     if (light->type == MOTECH_LIGHT_SPOT && !cone_reaches(light, motech_vec3_normalize(along),
@@ -522,9 +528,8 @@ static bool pack_valid(const MoTechLight *light, uint32_t index, const MoTechLev
     return fits && levelled;
 }
 
-/** The tiles of a plan that come before those of light number `index`. */
-static uint32_t tiles_before(const MoTechShadowPlan *plan, uint32_t index) {
-    uint32_t count = 0;
+/** The tiles of a plan that come before those of light number `index`, counted on from `count`. */
+static uint32_t tiles_before(const MoTechShadowPlan *plan, uint32_t index, uint32_t count) {
     while (count < plan->tile_count && plan->tiles[count].light < (float)index) {
         count++;
     }
@@ -540,8 +545,8 @@ int motech_light_pack(const MoTechLight *light, uint32_t index,
     if (!packable(light)) {
         return MOTECH_ERR_UNSUPPORTED;
     }
-    uint32_t first = tiles_before(plan, index);
-    uint32_t end = tiles_before(plan, index + 1u);
+    uint32_t first = tiles_before(plan, index, 0);
+    uint32_t end = tiles_before(plan, index + 1u, first);
     bool sun = light->type == MOTECH_LIGHT_DIRECTIONAL;
     bool spot = light->type == MOTECH_LIGHT_SPOT;
     MoTechVec3 radiance = weighed_radiance(light, level);
