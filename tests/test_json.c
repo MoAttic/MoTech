@@ -105,6 +105,10 @@ static void test_bounds(void) {
     }
     CHECK_EQ(motech_json_read("[1,2]", 5, (MoTechJsonRoom){g_nodes, 2}, &json), MOTECH_ERR_FULL);
     CHECK_EQ(motech_json_read("[1,2]", 5, (MoTechJsonRoom){g_nodes, 3}, &json), MOTECH_OK);
+    /* A text that ends too soon is broken, however few nodes there are. */
+    CHECK_EQ(motech_json_read("[", 1, (MoTechJsonRoom){g_nodes, 1}, &json), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_json_read("\"", 1, (MoTechJsonRoom){g_nodes, 0}, &json), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_json_read("", 0, (MoTechJsonRoom){g_nodes, 0}, &json), MOTECH_ERR_FORMAT);
     CHECK_EQ(motech_json_read(nullptr, 0, (MoTechJsonRoom){g_nodes, 3}, &json), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_json_read("1", 1, (MoTechJsonRoom){nullptr, 0}, &json), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_json_read("1", 1, (MoTechJsonRoom){g_nodes, 3}, nullptr), MOTECH_ERR_INVALID);

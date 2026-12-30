@@ -68,8 +68,14 @@ static size_t pass_all(Reader *r, const char *set) {
     return r->pos - start;
 }
 
-/** Takes the next node for a value that starts here. */
+/**
+ * Takes the next node for a value that starts here. No value starts at the end of the text, so each
+ * node has a byte of its own and a text never needs more nodes than bytes.
+ */
 static size_t open_node(Reader *r, MoTechJsonKind kind) {
+    if (r->pos >= r->size) {
+        fail(r, MOTECH_ERR_FORMAT);
+    }
     if (r->status != MOTECH_OK || r->count >= r->room) {
         fail(r, MOTECH_ERR_FULL);
         return 0;
