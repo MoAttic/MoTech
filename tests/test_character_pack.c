@@ -11,8 +11,12 @@
     "\",\"title\":\"A Pack\",\"characters\":[" characters                                          \
     "],\"arenas\":[],\"weapons\":[],\"ammo_pools\":[]" more "}"
 
+/* What the last read said of the envelope, emptied before each one. */
+static MoTechPackFault told;
+
 static int read_text(const char *text, MoTechCharacterPack *out) {
-    return motech_character_pack_read(text, strlen(text), out);
+    told = (MoTechPackFault){0};
+    return motech_character_pack_read(text, strlen(text), out, &told);
 }
 
 static void test_reads_pack(void) {
@@ -76,6 +80,19 @@ static void test_hides_one_entry(void) {
         PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", ",\"preview\":{\"tilt\":1}"), ""),
         PACK("modpak", ENTRY("a", "1", "") ",7", ""),
     };
+    static const char *const why[] = {
+        "an entry before it has the same id",
+        "an entry before it has the same order",
+        "its id is no mod name",
+        "its order is wrong",
+        "it lacks a member or has one that is not known",
+        "its boss is wrong",
+        "its portrait is wrong",
+        "its preview is wrong",
+        "its preview is wrong",
+        "its id is no mod name",
+    };
+    static_assert(sizeof why == sizeof texts);
     for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
         MoTechCharacterPack pack = {0};
         CHECK_EQ(read_text(texts[i], &pack), MOTECH_OK);
@@ -83,6 +100,8 @@ static void test_hides_one_entry(void) {
         if (pack.character_count == 2) {
             CHECK(!pack.characters[0].hidden);
             CHECK(pack.characters[1].hidden);
+            CHECK_STR(pack.characters[1].fault.text, why[i]);
+            CHECK_STR(pack.characters[0].fault.text, "");
         }
         motech_character_pack_free(&pack);
     }
@@ -105,9 +124,10 @@ static void test_refuses_pack(void) {
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         CHECK_EQ(read_text(bad[i], &pack), MOTECH_ERR_FORMAT);
         CHECK(pack.characters == nullptr);
+        CHECK(told.text[0] != 0);
     }
     CHECK_EQ(read_text("{\"schema\":\"motech.pack/2\"}", &pack), MOTECH_ERR_VERSION);
-    CHECK_EQ(motech_character_pack_read(nullptr, 0, &pack), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_character_pack_read(nullptr, 0, &pack, nullptr), MOTECH_ERR_INVALID);
 }
 
 int main(void) {

@@ -7,6 +7,14 @@
 
 /** The widths and the bounds of the reader. */
 enum : uint32_t { ESCAPE_DIGITS = 4, NUMBER_CAP = 64, FIRST_PRINTABLE = 0x20 };
+/** The digits of an escape. The capital letters stand behind the small ones in kHexDigits. */
+enum : uint32_t { HEX_BASE = 16, HEX_LETTERS = 6 };
+/** The two halves of a pair of escapes, which name one character above the first plane. */
+enum : uint32_t { HIGH_FIRST = 0xD800, LOW_FIRST = 0xDC00, LOW_LAST = 0xDFFF };
+/** The bits that each half carries and the first character above the first plane. */
+enum : uint32_t { HALF_BITS = 10, SECOND_PLANE = 0x10000 };
+/** UTF-8: the most bytes, the bits of a byte that follows and its mark. */
+enum : uint32_t { UTF8_MOST = 4, UTF8_BITS = 6, UTF8_MASK = 0x3F, UTF8_FOLLOWS = 0x80 };
 
 static const char kSpace[] = " \t\r\n";
 static const char kDigits[] = "0123456789";
@@ -309,6 +317,72 @@ bool motech_json_bool(const MoTechJson *json, uint32_t node, bool *out) {
     return true;
 }
 
+/** A place in the text of a string whose escapes the reader found well formed. */
+typedef struct {
+    const char *at, *end;
+} Letters;
+
+/** Reads the four digits of an escape. */
+static uint32_t read_unit(Letters *from) {
+    uint32_t unit = 0;
+    for (uint32_t i = 0; i < ESCAPE_DIGITS; i++, from->at++) {
+        const uint32_t place = (uint32_t)(strchr(kHexDigits, *from->at) - kHexDigits);
+        unit = unit * HEX_BASE + (place < HEX_BASE ? place : place - HEX_LETTERS);
+    }
+    return unit;
+}
+
+/** Reads the character of a wide escape, which may take two of them. Gives 0 for half a pair. */
+static uint32_t read_wide(Letters *from) {
+    static const char next[] = "\\u";
+    const size_t mark = sizeof next - 1;
+    const uint32_t high = read_unit(from);
+    if (high < HIGH_FIRST || high > LOW_LAST) {
+        return high;
+    }
+    const bool more = (size_t)(from->end - from->at) >= mark + ESCAPE_DIGITS;
+    if (high >= LOW_FIRST || !more || memcmp(from->at, next, mark) != 0) {
+        return 0;
+    }
+    from->at += mark;
+    const uint32_t low = read_unit(from);
+    if (low < LOW_FIRST || low > LOW_LAST) {
+        return 0;
+    }
+    return SECOND_PLANE + ((high - HIGH_FIRST) << HALF_BITS) + (low - LOW_FIRST);
+}
+
+/** Writes a character in UTF-8 and returns its bytes. */
+static size_t put_utf8(uint32_t code, char out[UTF8_MOST]) {
+    static const uint32_t past[] = {0x80, 0x800, SECOND_PLANE};
+    static const uint32_t marks[] = {0, 0xC0, 0xE0, 0xF0};
+    size_t follow = 0;
+    while (follow < sizeof past / sizeof past[0] && code >= past[follow]) {
+        follow++;
+    }
+    for (size_t i = follow; i > 0; i--) {
+        out[i] = (char)(UTF8_FOLLOWS | (code & UTF8_MASK));
+        code >>= UTF8_BITS;
+    }
+    out[0] = (char)(marks[follow] | code);
+    return follow + 1;
+}
+
+/** Reads one letter. Returns its bytes, 0 for one that no text may hold. */
+static size_t read_letter(Letters *from, char out[UTF8_MOST]) {
+    out[0] = *from->at++;
+    if (out[0] != '\\') {
+        return 1;
+    }
+    out[0] = *from->at++;
+    if (out[0] == 'u') {
+        const uint32_t code = read_wide(from);
+        return code < FIRST_PRINTABLE ? 0 : put_utf8(code, out);
+    }
+    /* The other escapes name control characters. */
+    return strchr("\"\\/", out[0]) != nullptr ? 1 : 0;
+}
+
 bool motech_json_text(const MoTechJson *json, uint32_t node, char *out, size_t cap) {
     if (cap == 0) {
         return false;
@@ -318,14 +392,20 @@ bool motech_json_text(const MoTechJson *json, uint32_t node, char *out, size_t c
         return false;
     }
     const MoTechJsonNode *held = &json->nodes[node];
-    const char *from = json->text + held->at;
-    const bool fits = held->size > 0 && held->size < cap;
-    if (!fits || memchr(from, '\\', held->size) != nullptr) {
-        return false;
+    Letters from = {json->text + held->at, json->text + held->at + held->size};
+    size_t used = 0;
+    while (from.at < from.end) {
+        char letter[UTF8_MOST];
+        const size_t size = read_letter(&from, letter);
+        if (size == 0 || size >= cap - used) {
+            out[0] = 0;
+            return false;
+        }
+        memcpy(out + used, letter, size);
+        used += size;
     }
-    memcpy(out, from, held->size);
-    out[held->size] = 0;
-    return true;
+    out[used] = 0;
+    return used > 0;
 }
 
 bool motech_json_has_only(const MoTechJson *json, uint32_t object,

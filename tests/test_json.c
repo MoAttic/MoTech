@@ -122,6 +122,38 @@ static void test_text_rules(void) {
     CHECK(!motech_json_text(&json, motech_json_item(&json, 0, 0), text, 0));
 }
 
+/* A pack writes a letter outside of ASCII as an escape. */
+static void test_escapes(void) {
+    static const struct {
+        const char *json, *text;
+    } good[] = {
+        {"\"Se\\u00f1or\"", "Se\xC3\xB1or"},
+        {"\"\\u20AC\"", "\xE2\x82\xAC"},
+        {"\"\\ud83d\\ude00!\"", "\xF0\x9F\x98\x80!"},
+        {"\"\\\"Mac\\\" \\\\ \\/\"", "\"Mac\" \\ /"},
+        {"\"\\u0041\"", "A"},
+    };
+    static const char *const bad[] = {
+        "\"\\u0000\"",       "\"a\\u001f\"",       "\"\\t\"", "\"\\ude00\"", "\"\\ud83d\"",
+        "\"\\ud83dabcdef\"", "\"\\ud83d\\u0041\"",
+    };
+    MoTechJson json;
+    char text[16];
+    for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+        CHECK_EQ(read_text(good[i].json, &json), MOTECH_OK);
+        CHECK(motech_json_text(&json, 0, text, sizeof text));
+        CHECK_STR(text, good[i].text);
+    }
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(read_text(bad[i], &json), MOTECH_OK);
+        CHECK(!motech_json_text(&json, 0, text, sizeof text));
+        CHECK_STR(text, "");
+    }
+    CHECK_EQ(read_text("\"\\u20ac\"", &json), MOTECH_OK);
+    CHECK(!motech_json_text(&json, 0, text, 3));
+    CHECK(motech_json_text(&json, 0, text, 4));
+}
+
 static void test_members(void) {
     static const char *const names[] = {"a", "b", "c"};
     static const MoTechJsonMembers members = {names, 3, 2};
@@ -150,6 +182,7 @@ int main(void) {
     test_refused_texts();
     test_bounds();
     test_text_rules();
+    test_escapes();
     test_members();
     return test_finish();
 }

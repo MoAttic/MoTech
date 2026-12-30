@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/pack_fault.h"
 #include "motech/safety.h"
 #include "motech/status.h"
 
@@ -32,7 +33,8 @@ typedef struct MoTechPackPreview {
  * One character of a pack.
  * @behavior Holds its entry in the envelope. A character without a portrait has an empty path.
  * @invariant hidden is true for an entry that breaks a rule or repeats an id or an order. Only its
- * id can then be read, and it may be empty. boss keeps a sound character out of every menu.
+ * id can then be read, and it may be empty, and fault says why. boss keeps a sound character out
+ * of every menu.
  */
 typedef struct MoTechPackCharacter {
     char id[MOTECH_PACK_ID_MAX];
@@ -43,6 +45,7 @@ typedef struct MoTechPackCharacter {
     uint16_t order;
     bool boss;
     bool hidden;
+    MoTechPackFault fault;
 } MoTechPackCharacter;
 
 /**
@@ -65,10 +68,11 @@ typedef struct MoTechCharacterPack {
  * rule is hidden alone.
  * @invariant Returns MOTECH_ERR_FORMAT for an envelope that breaks a rule of the format,
  * MOTECH_ERR_VERSION for one of another schema, MOTECH_ERR_NOMEM without memory and
- * MOTECH_ERR_INVALID for a null argument. A refused call leaves the pack as it was.
+ * MOTECH_ERR_INVALID for a null argument. A refused call leaves the pack as it was. fault may be
+ * null.
  */
 [[nodiscard]] int motech_character_pack_read(const void *bytes, size_t size,
-                                             MoTechCharacterPack *out);
+                                             MoTechCharacterPack *out, MoTechPackFault *fault);
 
 /**
  * Releases an envelope.

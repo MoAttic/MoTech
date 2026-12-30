@@ -26,7 +26,7 @@ The strict reader of the JSON documents of a pack. It takes nodes from the calle
 - `motech_json_count`: Returns the number of items or members.
 - `motech_json_number`: Writes the value of a number node.
 - `motech_json_bool`: Writes true or false.
-- `motech_json_text`: Writes the string and one NUL byte.
+- `motech_json_text`: Writes the string in UTF-8, its escapes read, and one NUL byte.
 - `motech_json_has_only`: Returns true for an object with every required member and no unknown one.
 
 ---

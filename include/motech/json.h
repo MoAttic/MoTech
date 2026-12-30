@@ -123,10 +123,11 @@ uint32_t motech_json_count(const MoTechJson *json, uint32_t node);
 [[nodiscard]] bool motech_json_bool(const MoTechJson *json, uint32_t node, bool *out);
 
 /**
- * Copies a plain string.
- * @behavior Writes the string and one NUL byte.
+ * Copies a string.
+ * @behavior Writes the string in UTF-8, its escapes read, and one NUL byte.
  * @invariant Returns false, and leaves an empty text, for a node of another kind, an empty string,
- * one that holds an escape and one that does not fit the cap.
+ * one with an escape for a control character or for half a surrogate pair and one that does not fit
+ * the cap.
  */
 [[nodiscard]] bool motech_json_text(const MoTechJson *json, uint32_t node, char *out, size_t cap);
 

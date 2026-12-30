@@ -9,6 +9,9 @@
 
 static const char kSchema[] = "motech.pack/1";
 static const char kTitle[] = "title";
+static const char kOrder[] = "order";
+static const char kModel[] = "model";
+static const char kMoves[] = "moves";
 static const char kPortrait[] = "portrait";
 static const char kPreview[] = "preview";
 static const char kBoss[] = "boss";
@@ -69,7 +72,7 @@ static bool read_preview(const MoTechJson *json, uint32_t entry, MoTechPackPrevi
 
 /** Tells whether the member moves lists at least one move, each a name and none twice. */
 static bool moves_valid(const MoTechJson *json, uint32_t entry) {
-    const uint32_t list = motech_json_member(json, entry, "moves");
+    const uint32_t list = motech_json_member(json, entry, kMoves);
     const uint32_t count = motech_json_count(json, list);
     if (count == 0 || !motech_json_is(json, list, MOTECH_JSON_ARRAY)) {
         return false;
@@ -90,46 +93,63 @@ static bool moves_valid(const MoTechJson *json, uint32_t entry) {
     return true;
 }
 
-/** Reads the members that an entry may leave out. */
-static bool read_options(const MoTechJson *json, uint32_t entry, MoTechPackCharacter *out) {
+/** Reads the members that an entry may leave out. Returns the name of a wrong one or nullptr. */
+static const char *read_options(const MoTechJson *json, uint32_t entry, MoTechPackCharacter *out) {
     const uint32_t boss = motech_json_member(json, entry, kBoss);
-    const bool ranked = boss == MOTECH_JSON_NONE || motech_json_bool(json, boss, &out->boss);
-    const bool pictured = motech_json_member(json, entry, kPortrait) == MOTECH_JSON_NONE ||
-                          read_path(json, entry, kPortrait, MOTECH_ASSET_IMAGE, out->portrait);
-    return ranked && pictured && read_preview(json, entry, &out->preview);
+    if (boss != MOTECH_JSON_NONE && !motech_json_bool(json, boss, &out->boss)) {
+        return kBoss;
+    }
+    if (motech_json_member(json, entry, kPortrait) != MOTECH_JSON_NONE &&
+        !read_path(json, entry, kPortrait, MOTECH_ASSET_IMAGE, out->portrait)) {
+        return kPortrait;
+    }
+    return read_preview(json, entry, &out->preview) ? nullptr : kPreview;
 }
 
-/** Reads one entry. */
-static bool read_character(const MoTechJson *json, uint32_t entry, MoTechPackCharacter *out) {
-    static const char *const names[] = {"id",    kTitle,    "order",  "model",
-                                        "moves", kPortrait, kPreview, kBoss};
-    static const MoTechJsonMembers members = {names, 8, 5};
+/** Reads the members behind the id. Returns the name of a wrong one or nullptr. */
+static const char *read_rest(const MoTechJson *json, uint32_t entry, MoTechPackCharacter *out) {
     int64_t order = 0;
-    if (!read_id(json, entry, out->id) || !motech_json_has_only(json, entry, &members)) {
-        return false;
+    if (!read_text(json, entry, kTitle, out->title, sizeof out->title)) {
+        return kTitle;
     }
-    const uint32_t place = motech_json_member(json, entry, "order");
+    const uint32_t place = motech_json_member(json, entry, kOrder);
     if (!motech_json_whole_in(json, place, (MoTechJsonRange){0.0, UINT16_MAX}, &order)) {
-        return false;
+        return kOrder;
     }
     out->order = (uint16_t)order;
-    const bool named = read_text(json, entry, kTitle, out->title, sizeof out->title) &&
-                       read_path(json, entry, "model", MOTECH_ASSET_MODEL, out->model);
-    return named && moves_valid(json, entry) && read_options(json, entry, out);
+    if (!read_path(json, entry, kModel, MOTECH_ASSET_MODEL, out->model)) {
+        return kModel;
+    }
+    return moves_valid(json, entry) ? read_options(json, entry, out) : kMoves;
 }
 
-/** Tells whether an earlier sound entry has the id or the order of this one. */
-static bool repeats(const MoTechPackCharacter *characters, size_t index) {
-    const MoTechPackCharacter *own = &characters[index];
+/** Reads one entry and says what is wrong with it. */
+static bool read_character(const MoTechJson *json, uint32_t entry, MoTechPackCharacter *out) {
+    static const char *const names[] = {"id",   kTitle,    kOrder,   kModel,
+                                        kMoves, kPortrait, kPreview, kBoss};
+    static const MoTechJsonMembers members = {names, 8, 5};
+    if (!read_id(json, entry, out->id)) {
+        return motech_pack_refuse(&out->fault, "its id is no mod name");
+    }
+    if (!motech_json_has_only(json, entry, &members)) {
+        return motech_pack_refuse(&out->fault, "it lacks a member or has one that is not known");
+    }
+    const char *bad = read_rest(json, entry, out);
+    return bad == nullptr || motech_pack_refuse(&out->fault, "its %s is wrong", bad);
+}
+
+/** Tells whether no earlier sound entry has the id or the order of this one. */
+static bool stands_alone(MoTechPackCharacter *characters, size_t index) {
+    MoTechPackCharacter *own = &characters[index];
     for (size_t i = 0; i < index; i++) {
         const bool same_id = strcmp(characters[i].id, own->id) == 0;
-        const bool same_place = characters[i].order == own->order;
-        const bool same = same_id || same_place;
+        const bool same = same_id || characters[i].order == own->order;
         if (!characters[i].hidden && same) {
-            return true;
+            return motech_pack_refuse(&own->fault, "an entry before it has the same %s",
+                                      same_id ? "id" : kOrder);
         }
     }
-    return false;
+    return true;
 }
 
 /** Reads every entry of the list. */
@@ -150,7 +170,7 @@ static int read_characters(const MoTechJson *json, MoTechCharacterPack *out) {
     for (uint32_t i = 0; i < count; i++) {
         MoTechPackCharacter *character = &out->characters[i];
         const bool sound = read_character(json, motech_json_item(json, list, i), character);
-        character->hidden = !sound || repeats(out->characters, i);
+        character->hidden = !sound || !stands_alone(out->characters, i);
     }
     return MOTECH_OK;
 }
@@ -173,12 +193,13 @@ static bool read_head(const MoTechJson *json, MoTechCharacterPack *out) {
     return out->rompack || strcmp(kind, "modpak") == 0;
 }
 
-int motech_character_pack_read(const void *bytes, size_t size, MoTechCharacterPack *out) {
+int motech_character_pack_read(const void *bytes, size_t size, MoTechCharacterPack *out,
+                               MoTechPackFault *fault) {
     if (bytes == nullptr || out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
     MoTechJsonFile file;
-    int status = motech_json_open(bytes, size, kSchema, &file);
+    int status = motech_json_open_told(bytes, size, kSchema, fault, &file);
     if (status != MOTECH_OK) {
         return status;
     }
@@ -188,6 +209,7 @@ int motech_character_pack_read(const void *bytes, size_t size, MoTechCharacterPa
     if (status == MOTECH_OK) {
         *out = pack;
     } else {
+        (void)motech_pack_refuse(fault, "a member of the envelope is missing, wrong or not known");
         motech_character_pack_free(&pack);
     }
     return status;

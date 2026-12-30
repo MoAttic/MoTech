@@ -27,6 +27,7 @@ The envelope of a pack, motech.pack/1, and the characters it lists. The other li
 
 - Module: `pack`
 - Uses:
+  - [pack_fault](../../include/motech/pack_fault.md)
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vfs](vfs.md)
