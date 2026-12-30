@@ -23,6 +23,16 @@ clang-sanitize apt g++
 clang-sanitize llvm clang
 clang-sanitize llvm libclang-rt
 
+# The fuzz programs with libFuzzer, and the cold-spot report.
+clang-fuzz apt cmake
+clang-fuzz apt ninja-build
+clang-fuzz apt g++
+clang-fuzz llvm clang
+clang-fuzz llvm libclang-rt
+clang-fuzz llvm llvm-cov
+clang-fuzz llvm llvm-profdata
+clang-fuzz llvm llvm-symbolizer
+
 # Every test in a player build of Clang, with the bounds traps on.
 clang-release apt cmake
 clang-release apt ninja-build

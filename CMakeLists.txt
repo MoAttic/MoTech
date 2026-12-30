@@ -27,6 +27,14 @@ endif()
 option(MOTECH_BUILD_TESTS "Build the tests" ON)
 option(MOTECH_PROFILE "Compile the profiler seam in, for debug and profile builds" OFF)
 set(MOTECH_SANITIZE_FLAGS "" CACHE STRING "Sanitizer flags of every target, set by the sanitize preset")
+# The fuzz build brings its own sanitizers. The cache of a game keeps its own value.
+include(cmake/MoTechFuzz.cmake)
+if(MOTECH_FUZZ)
+  if(MOTECH_SANITIZE_FLAGS)
+    message(FATAL_ERROR "MOTECH_FUZZ brings its own sanitizers. Leave MOTECH_SANITIZE_FLAGS empty.")
+  endif()
+  set(MOTECH_SANITIZE_FLAGS ${MOTECH_FUZZ_FLAGS})
+endif()
 # Where CTest ends a unit test that hangs. It is no time budget: ci/unit-duration-gate.sh judges
 # the processor time.
 set(MOTECH_TEST_HANG_SECONDS 10)
@@ -328,6 +336,15 @@ target_link_libraries(motech INTERFACE ${MOTECH_MODULES})
 add_library(motech_testing STATIC EXCLUDE_FROM_ALL tests/harness/param.c tests/harness/mock.c)
 target_include_directories(motech_testing PUBLIC ${PROJECT_SOURCE_DIR}/tests/harness)
 target_link_libraries(motech_testing PRIVATE motech_flags)
+
+# The harness between libFuzzer and a parser or a driver, see cmake/MoTechFuzz.cmake. It is a library
+# of its own, since the program that links it defines the target.
+add_library(motech_fuzz STATIC EXCLUDE_FROM_ALL tests/harness/fuzz.c)
+target_include_directories(motech_fuzz PUBLIC ${PROJECT_SOURCE_DIR}/tests/harness)
+target_link_libraries(motech_fuzz PRIVATE motech_flags)
+if(MOTECH_FUZZ AND PROJECT_IS_TOP_LEVEL)
+  add_subdirectory(tests/fuzz)
+endif()
 
 # The C23 guardrail binary. A repository that fetches MoTech points it at its own tracked
 # config through motech_enable_guardrails and never passes a path on a command line.

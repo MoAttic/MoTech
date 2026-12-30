@@ -51,7 +51,7 @@ MoTech is 100 percent pure ISO C23 with extensions disabled and zero third party
 - `tests/fake_game.h` holds a fake GameMod on `tests/ref_physics.c`. `tests/test_e2e.c` plays it, `tests/test_e2e_conformance.c` runs `motech_conformance_run_all` on it and `tests/test_e2e_rates.c` runs it at odd rates.
 - `tests/test_host.h` holds the CPU limit, the scratch folder and the links of the tests. CMake builds `host_posix.c` or `host_win32.c` for it.
 - The CTest entry `motech_guard` runs the real guard binary against `tools/motech_guard.cfg`, beside the mocked unit tests.
-- A fetching repository links `motech_testing`, also with `MOTECH_BUILD_TESTS` off. Its `tests/harness/param.h` sweeps sizes, rates or both from tables of the caller and refuses a bad table before any case. Its `tests/harness/mock.h` is a strict scripted mock that allocates nothing and latches on the first fault. Both keep their tests beside them, see [Guardrails](Guardrails).
+- A fetching repository links `motech_testing`, also with `MOTECH_BUILD_TESTS` off. Its `tests/harness/param.h` sweeps sizes, rates or both from tables of the caller and refuses a bad table before any case. Its `tests/harness/mock.h` is a strict scripted mock that allocates nothing and latches on the first fault. Both keep their tests beside them.
 
 ## Build and Verify
 
@@ -61,5 +61,5 @@ cmake --build --preset sanitize
 ctest --preset sanitize
 ```
 
-`ci/build` builds with GCC 14, runs the guard and checks the generated docs. Then it runs the CPU time gate over `build/ci` and the same sanitized build and every test in `build/sanitize`. That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime its last line says that no sanitizer ran. `JOBS` sets the width, 2 when unset.
+`ci/build` builds with GCC 14, runs the guard and checks the generated docs. Then it runs the CPU time gate over `build/ci` and the same sanitized build and every test in `build/sanitize`. That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime its last line says that no sanitizer ran. With Clang 23 it ends with the fuzz smoke, see [Fuzzing](Fuzzing). `JOBS` sets the width, 2 when unset.
 A game repository that fetches MoTech registers the guard on its own tracked config with `motech_enable_guardrails(CONFIG <file>)`.

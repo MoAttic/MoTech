@@ -1,0 +1,19 @@
+# ClangFuzz: clang-23 on forky runs each fuzz program for a bounded time under ASan and UBSan, then lists the cold spots with llvm-cov.
+# requires: base clang-fuzz
+  clang-fuzz:
+    name: Clang 23 libFuzzer smoke and cold spots
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    container: debian:forky@sha256:d284dd278f6a1c62dccd4ec5f6a3fe6a4f332ffc73a9d9cc402886177026e754
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Trust the checkout the runner owns
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 libclang-rt-23-dev llvm-23 g++
+      - name: Fuzz smoke under ASan and UBSan, then the cold-spot report
+        run: sh ci/fuzz

@@ -13,6 +13,18 @@
       }
     },
     {
+      "name": "fuzz",
+      "displayName": "libFuzzer with AddressSanitizer, UndefinedBehaviorSanitizer and llvm-cov",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/fuzz",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "MOTECH_FUZZ": "ON",
+        "MOTECH_BUILD_GUARD": "OFF",
+        "MOTECH_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "wasm",
       "displayName": "WebAssembly with the Emscripten SDK of the EMSDK variable",
       "generator": "Ninja",
@@ -23,6 +35,7 @@
   ],
   "buildPresets": [
     {"name": "sanitize", "configurePreset": "sanitize"},
+    {"name": "fuzz", "configurePreset": "fuzz", "targets": ["motech_fuzz_cold"]},
     {"name": "wasm", "configurePreset": "wasm"}
   ],
   "testPresets": [

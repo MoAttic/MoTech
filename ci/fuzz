@@ -1,0 +1,16 @@
+#!/bin/sh
+# The fuzz programs of the engine with Clang 23: each for a bounded time under ASan and UBSan, then
+# the cold-spot report of llvm-cov in build/fuzz/fuzz/cold.txt. It writes to build/ alone. JOBS sets
+# how many compilers run at once.
+#
+#   sh ci/fuzz
+
+set -eu
+[ $# -eq 0 ] || {
+  echo "usage: sh ci/fuzz" >&2
+  exit 2
+}
+cd "$(dirname -- "$0")/.."
+
+CC=clang-23 CXX=clang++-23 cmake --preset fuzz
+cmake --build --preset fuzz -j "${JOBS:-2}"

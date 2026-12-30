@@ -4,7 +4,8 @@
 #
 # puts the warnings, the lifetime, thread safety and nullable checks and the bounds traps into every
 # compile of the target. An INTERFACE target passes them on. A bad array index stops the program, in
-# player builds too. A build with MOTECH_SANITIZE_FLAGS reports the index instead of trapping.
+# player builds too. A build with MOTECH_SANITIZE_FLAGS or MOTECH_FUZZ reports the index instead of
+# trapping.
 # In C++ the containers of the standard library check their index too.
 #
 #   motech_lint_trap_proof(<target>)
@@ -106,7 +107,7 @@ function(motech_lint_load)
     set(traps)
     message(STATUS "${CMAKE_C_COMPILER_ID} has no safety checks or bounds traps in the lint profile")
   endif()
-  if(NOT MOTECH_SANITIZE_FLAGS)
+  if(NOT MOTECH_SANITIZE_FLAGS AND NOT MOTECH_FUZZ)
     list(APPEND options ${traps})
   endif()
   set_property(GLOBAL PROPERTY MOTECH_LINT_OPTIONS "${options}")
@@ -158,7 +159,7 @@ function(motech_lint_trap_proof target)
     return()
   endif()
   set(kinds std_array vector)
-  if(NOT MOTECH_SANITIZE_FLAGS)
+  if(NOT MOTECH_SANITIZE_FLAGS AND NOT MOTECH_FUZZ)
     list(APPEND kinds array)
   endif()
   set(proof ${target}_trap_proof)

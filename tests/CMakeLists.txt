@@ -244,11 +244,11 @@ endif()
 set(MOTECH_TEST_LIBS ${MOTECH_LIBM})
 motech_test(test_matrix)
 
-# The harness and the mocks each keep their test beside them, which the guard holds them to.
-foreach(unit param mock)
+# Each part of the harness keeps its test beside it, which the guard holds it to.
+foreach(unit param mock fuzz)
   add_executable(${unit}_test harness/${unit}_test.c)
   target_include_directories(${unit}_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(${unit}_test PRIVATE motech_flags motech_test_host motech_testing)
+  target_link_libraries(${unit}_test PRIVATE motech_flags motech_test_host motech_testing motech_fuzz)
   add_test(NAME ${unit}_test COMMAND ${unit}_test)
   set_tests_properties(${unit}_test PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
 endforeach()

@@ -5,6 +5,7 @@ block CiHead
 block Hygiene
 block Guardrails
 block ClangSanitize
+block ClangFuzz
 block ClangRelease
 block ClangTidy
 block GccBuild

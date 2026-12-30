@@ -1,4 +1,4 @@
-# ci-blocks: generator MoTech ci/render@562bdcdc777b  assembly ci/Assembly@10bf3be1d8b0
+# ci-blocks: generator MoTech ci/render@ab61daf79132  assembly ci/Assembly@e20b5d569bc6
 # ci-blocks: blocks WikiHead@8629ecdde286 WikiSync@bb6be521f0f1
 # ci-blocks: body sha256 7441cd2844a3  edit ci/Assembly or the block, never this file
 name: Wiki Sync

@@ -1,0 +1,2 @@
+{"schema": "motech.example/1", "name": "caf\u00e9 \ud83d\ude00", "loop": true, "off": false,
+ "none": null, "keys": [0, -1.5, 2e3, 0.25E-2, []], "part": {"node": "a\n\"b\"", "empty": {}}}
