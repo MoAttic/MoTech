@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](manifest.md) | [Up](../../Home.md) | [Next](validate.md)
+[Prev](pack_archive.md) | [Up](../../Home.md) | [Next](validate.md)
 
 # select_exit
 
@@ -32,6 +32,5 @@ The way a pack character leaves the character select screen, read from the optio
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
-  - [json](json.md)
   - [vfs](vfs.md)
 - Used By: none

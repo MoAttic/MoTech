@@ -1,0 +1,120 @@
+#include "motech/character_pack.h"
+
+#include "check.h"
+
+/* A made up pack. ENTRY has what every character needs, and MORE adds the rest of its members. */
+#define ENTRY(id, order, more)                                                                     \
+    "{\"id\":\"" id "\",\"title\":\"A Scout\",\"order\":" order                                    \
+    ",\"model\":\"models/fixture/a.glb\",\"moves\":[\"run\",\"move-0012\"]" more "}"
+#define PACK(kind, characters, more)                                                               \
+    "{\"schema\":\"motech.pack/1\",\"id\":\"fixture\",\"kind\":\"" kind                            \
+    "\",\"title\":\"A Pack\",\"characters\":[" characters                                          \
+    "],\"arenas\":[],\"weapons\":[],\"ammo_pools\":[]" more "}"
+
+static int read_text(const char *text, MoTechCharacterPack *out) {
+    return motech_character_pack_read(text, strlen(text), out);
+}
+
+static void test_reads_pack(void) {
+    static const char text[] = PACK(
+        "rompack",
+        ENTRY("scout", "2", "") "," ENTRY("medic", "1",
+                                          ",\"boss\":true,\"portrait\":\"images/fixture/m.png\","
+                                          "\"preview\":{\"yaw\":-10,\"zoom\":1.5}"),
+        ",\"unlocks\":[],\"earned_only\":[]");
+    MoTechCharacterPack pack = {0};
+    CHECK_EQ(read_text(text, &pack), MOTECH_OK);
+    CHECK_STR(pack.id, "fixture");
+    CHECK_STR(pack.title, "A Pack");
+    CHECK(pack.rompack);
+    CHECK_EQ(pack.character_count, 2u);
+    if (pack.character_count == 2) {
+        const MoTechPackCharacter *scout = &pack.characters[0];
+        const MoTechPackCharacter *medic = &pack.characters[1];
+        CHECK(!scout->hidden && !scout->boss);
+        CHECK_STR(scout->title, "A Scout");
+        CHECK_STR(scout->model, "models/fixture/a.glb");
+        CHECK_STR(scout->portrait, "");
+        CHECK(scout->preview.zoom == 1.0f);
+        CHECK(!medic->hidden && medic->boss);
+        CHECK_STR(medic->portrait, "images/fixture/m.png");
+        CHECK(medic->preview.yaw == -10.0f && medic->preview.zoom == 1.5f);
+        CHECK_EQ(medic->order, 1u);
+    }
+    char path[64];
+    CHECK_EQ(motech_character_pack_file(&pack, 1, "rig.json", path, sizeof path), MOTECH_OK);
+    CHECK_STR(path, "data/fixture/medic/rig.json");
+    CHECK_EQ(motech_character_pack_file(&pack, 1, "rig.json", path, 27), MOTECH_ERR_FULL);
+    CHECK_STR(path, "");
+    CHECK_EQ(motech_character_pack_file(&pack, 1, "rig.json", path, 28), MOTECH_OK);
+    CHECK_EQ(motech_character_pack_file(&pack, 2, "rig.json", path, sizeof path),
+             MOTECH_ERR_INVALID);
+    motech_character_pack_free(&pack);
+    motech_character_pack_free(&pack);
+}
+
+static void test_empty_modpak(void) {
+    MoTechCharacterPack pack = {0};
+    CHECK_EQ(read_text(PACK("modpak", "", ""), &pack), MOTECH_OK);
+    CHECK(!pack.rompack);
+    CHECK_EQ(pack.character_count, 0u);
+    motech_character_pack_free(&pack);
+}
+
+/* The second entry is wrong in one way each time. The first one stays. */
+static void test_hides_one_entry(void) {
+    static const char *const texts[] = {
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("a", "2", ""), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "1", ""), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("_b", "2", ""), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "65536", ""), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", ",\"speed\":3"), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", ",\"boss\":1"), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", ",\"portrait\":\"models/a.glb\""),
+             ""),
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", ",\"preview\":{\"zoom\":4}"), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", ",\"preview\":{\"tilt\":1}"), ""),
+        PACK("modpak", ENTRY("a", "1", "") ",7", ""),
+    };
+    for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
+        MoTechCharacterPack pack = {0};
+        CHECK_EQ(read_text(texts[i], &pack), MOTECH_OK);
+        CHECK_EQ(pack.character_count, 2u);
+        if (pack.character_count == 2) {
+            CHECK(!pack.characters[0].hidden);
+            CHECK(pack.characters[1].hidden);
+        }
+        motech_character_pack_free(&pack);
+    }
+}
+
+/* An envelope whose characters are an object in place of a list. */
+#define NO_LIST                                                                                    \
+    "{\"schema\":\"motech.pack/1\",\"id\":\"fixture\",\"kind\":\"modpak\",\"title\":\"A\","        \
+    "\"characters\":{},\"arenas\":[],\"weapons\":[],\"ammo_pools\":[]}"
+
+static void test_refuses_pack(void) {
+    static const char *const bad[] = {
+        PACK("cartridge", "", ""),
+        PACK("modpak", "", ",\"extra\":1"),
+        "{\"schema\":\"motech.pack/1\",\"id\":\"fixture\",\"kind\":\"modpak\",\"title\":\"A\"}",
+        NO_LIST,
+        "[]",
+    };
+    MoTechCharacterPack pack = {0};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(read_text(bad[i], &pack), MOTECH_ERR_FORMAT);
+        CHECK(pack.characters == nullptr);
+    }
+    CHECK_EQ(read_text("{\"schema\":\"motech.pack/2\"}", &pack), MOTECH_ERR_VERSION);
+    CHECK_EQ(motech_character_pack_read(nullptr, 0, &pack), MOTECH_ERR_INVALID);
+}
+
+int main(void) {
+    test_begin();
+    test_reads_pack();
+    test_empty_modpak();
+    test_hides_one_entry();
+    test_refuses_pack();
+    return test_finish();
+}

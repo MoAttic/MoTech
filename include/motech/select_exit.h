@@ -56,7 +56,7 @@ typedef struct MoTechSelectExit {
     bool loop;
     char prop_model[MOTECH_SELECT_EXIT_PATH_MAX];
     MoTechVec3 prop_position;
-    float prop_rotation[MOTECH_VEC4_FLOATS];
+    MoTechQuat prop_rotation;
     MoTechSelectExitRolling rolling[MOTECH_SELECT_EXIT_ROLLING_MAX];
     size_t rolling_count;
     MoTechSelectExitKey keys[MOTECH_SELECT_EXIT_KEYS_MAX];

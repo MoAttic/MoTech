@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](json.md) | [Up](../../Home.md) | [Next](select_exit.md)
+[Prev](json_place.md) | [Up](../../Home.md) | [Next](pack_archive.md)
 
 # manifest
 

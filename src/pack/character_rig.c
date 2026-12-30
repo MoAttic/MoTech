@@ -1,0 +1,403 @@
+/* The readers of motech.rig/1, of motech.clips/1 and of its track file. */
+#include "motech/character_rig.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "json_place.h"
+
+/** The layout of a track file: MTCL, a version, the joints and the clips, each in four bytes. */
+enum : uint32_t {
+    WORD_BYTES = 4,
+    BYTE_BITS = 8,
+    VERSION_AT = 4,
+    JOINTS_AT = 8,
+    CLIPS_AT = 12,
+    HEADER_BYTES = 16,
+    KEY_BYTES = 28
+};
+
+static const char kRigSchema[] = "motech.rig/1";
+static const char kClipsSchema[] = "motech.clips/1";
+static const char kPosition[] = "position";
+static const char kRotation[] = "rotation";
+static const char kJoint[] = "joint";
+static const char kJoints[] = "joints";
+static const char kName[] = "name";
+static const char kMagic[] = "MTCL";
+static constexpr double PLACE_MOST = 1.0e6;
+static constexpr double RATE_MOST = 240.0;
+
+/* ---- the rig ---- */
+
+/** Reads one joint, which must stand after its parent and have a name of its own. */
+static bool read_joint(const MoTechJson *json, uint32_t node, MoTechRig *rig, size_t index) {
+    static const char *const names[] = {kName, "parent", kPosition, kRotation};
+    static const MoTechJsonMembers members = {names, 4, 4};
+    MoTechRigJoint *joint = &rig->joints[index];
+    int64_t parent = 0;
+    if (!motech_json_has_only(json, node, &members) ||
+        !motech_json_text(json, motech_json_member(json, node, kName), joint->name,
+                          sizeof joint->name)) {
+        return false;
+    }
+    /* The joints so far are those before this one, so an equal name is found among them. */
+    rig->joint_count = index;
+    const bool known = motech_rig_joint(rig, joint->name) >= 0;
+    const MoTechJsonRange above = {-1.0, (double)index - 1.0};
+    if (known ||
+        !motech_json_whole_in(json, motech_json_member(json, node, "parent"), above, &parent)) {
+        return false;
+    }
+    rig->joint_count = index + 1;
+    joint->parent = (int32_t)parent;
+    return motech_json_position(json, node, PLACE_MOST, &joint->position) &&
+           motech_json_rotation(json, node, &joint->rotation);
+}
+
+/** Reads the joints into the room of the rig. */
+static int read_joints(const MoTechJson *json, MoTechRig *rig) {
+    const uint32_t list = motech_json_member(json, 0, kJoints);
+    const uint32_t count = motech_json_count(json, list);
+    const bool counted = count > 0 && count <= MOTECH_RIG_JOINTS_MAX;
+    if (!counted || !motech_json_is(json, list, MOTECH_JSON_ARRAY)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    rig->joints = calloc(count, sizeof *rig->joints);
+    if (rig->joints == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (!read_joint(json, motech_json_item(json, list, i), rig, i)) {
+            return MOTECH_ERR_FORMAT;
+        }
+    }
+    return MOTECH_OK;
+}
+
+/** Finds the joint that a string node names, or -1. */
+static int32_t named_joint(const MoTechJson *json, uint32_t node, const MoTechRig *rig) {
+    char name[MOTECH_RIG_NAME_MAX];
+    return motech_json_text(json, node, name, sizeof name) ? motech_rig_joint(rig, name) : -1;
+}
+
+/** Finds the tag of a name, or MOTECH_TAG_COUNT. */
+static size_t tag_of(const char *name) {
+    static const char *const names[MOTECH_TAG_COUNT] = {"tag_weapon", "tag_muzzle", "tag_head",
+                                                        "tag_chest", "tag_flag"};
+    size_t tag = 0;
+    while (tag < MOTECH_TAG_COUNT && strcmp(name, names[tag]) != 0) {
+        tag++;
+    }
+    return tag;
+}
+
+/** Reads one tag into its place and marks it as held. */
+static bool read_tag(const MoTechJson *json, uint32_t node, MoTechRig *rig, bool *held) {
+    static const char *const names[] = {"tag", kJoint, kPosition, kRotation};
+    static const MoTechJsonMembers members = {names, 4, 4};
+    char name[MOTECH_RIG_NAME_MAX];
+    if (!motech_json_has_only(json, node, &members) ||
+        !motech_json_text(json, motech_json_member(json, node, "tag"), name, sizeof name)) {
+        return false;
+    }
+    const size_t tag = tag_of(name);
+    const int32_t joint = named_joint(json, motech_json_member(json, node, kJoint), rig);
+    if (tag == MOTECH_TAG_COUNT || joint < 0 || held[tag]) {
+        return false;
+    }
+    held[tag] = true;
+    rig->tags[tag].joint = (uint32_t)joint;
+    return motech_json_position(json, node, PLACE_MOST, &rig->tags[tag].position) &&
+           motech_json_rotation(json, node, &rig->tags[tag].rotation);
+}
+
+/** Reads the tags, each of which stands once. */
+static bool read_tags(const MoTechJson *json, MoTechRig *rig) {
+    bool held[MOTECH_TAG_COUNT] = {false};
+    const uint32_t list = motech_json_member(json, 0, "tags");
+    if (motech_json_count(json, list) != MOTECH_TAG_COUNT) {
+        return false;
+    }
+    for (uint32_t i = 0; i < MOTECH_TAG_COUNT; i++) {
+        if (!read_tag(json, motech_json_item(json, list, i), rig, held)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Reads one of the two halves of the body. Only the upper one marks its joints. */
+static bool read_half(const MoTechJson *json, const char *half, bool upper, MoTechRig *rig) {
+    const uint32_t list = motech_json_member(json, 0, half);
+    if (!motech_json_is(json, list, MOTECH_JSON_ARRAY)) {
+        return false;
+    }
+    for (uint32_t i = 0; i < motech_json_count(json, list); i++) {
+        const int32_t joint = named_joint(json, motech_json_item(json, list, i), rig);
+        if (joint < 0) {
+            return false;
+        }
+        rig->joints[joint].half_upper = rig->joints[joint].half_upper || upper;
+    }
+    return true;
+}
+
+/** Reads the members of a rig. */
+static int read_rig(const MoTechJson *json, MoTechRig *rig) {
+    static const char *const names[] = {"schema", kJoints, "tags", "upper", "lower"};
+    static const MoTechJsonMembers members = {names, 5, 5};
+    if (!motech_json_has_only(json, 0, &members)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    const int status = read_joints(json, rig);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    const bool halves = read_half(json, "upper", true, rig) && read_half(json, "lower", false, rig);
+    return halves && read_tags(json, rig) ? MOTECH_OK : MOTECH_ERR_FORMAT;
+}
+
+int motech_rig_read(const void *bytes, size_t size, MoTechRig *out) {
+    if (bytes == nullptr || out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechJsonFile file;
+    int status = motech_json_open(bytes, size, kRigSchema, &file);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    MoTechRig rig = {0};
+    status = read_rig(&file.json, &rig);
+    motech_json_close(&file);
+    if (status == MOTECH_OK) {
+        *out = rig;
+    } else {
+        motech_rig_free(&rig);
+    }
+    return status;
+}
+
+void motech_rig_free(MoTechRig *rig) {
+    free(rig->joints);
+    *rig = (MoTechRig){0};
+}
+
+int32_t motech_rig_joint(const MoTechRig *rig, const char *name) {
+    for (size_t i = 0; i < rig->joint_count; i++) {
+        if (strcmp(rig->joints[i].name, name) == 0) {
+            return (int32_t)i;
+        }
+    }
+    return -1;
+}
+
+/* ---- the moves ---- */
+
+/** What the rows of a clip document are read against. */
+typedef struct {
+    const MoTechJson *json;
+    const uint8_t *tracks;
+    size_t size;
+    size_t frame_bytes;
+    size_t *offsets; /* where the keys of each clip start in the tracks */
+} Source;
+
+/** Reads four little endian bytes. */
+static uint32_t word_at(const uint8_t *bytes) {
+    uint32_t value = 0;
+    for (uint32_t i = 0; i < WORD_BYTES; i++) {
+        value |= (uint32_t)bytes[i] << (i * BYTE_BITS);
+    }
+    return value;
+}
+
+/** Reads the numbers of a row and holds its keys to the size of the tracks. */
+static bool read_span(const Source *from, uint32_t node, MoTechClip *clip, size_t *start) {
+    const MoTechJsonRange size = {HEADER_BYTES, (double)from->size};
+    int64_t source = 0, frames = 0, offset = 0;
+    const uint32_t numbered = motech_json_member(from->json, node, "source_clip");
+    const uint32_t long_for = motech_json_member(from->json, node, "frames");
+    if (!motech_json_whole_in(from->json, numbered, (MoTechJsonRange){0.0, INT32_MAX}, &source) ||
+        !motech_json_whole_in(from->json, long_for, (MoTechJsonRange){1.0, INT32_MAX}, &frames)) {
+        return false;
+    }
+    if (!motech_json_whole_in(from->json, motech_json_member(from->json, node, "offset"), size,
+                              &offset)) {
+        return false;
+    }
+    clip->frames = (uint32_t)frames;
+    *start = (size_t)offset;
+    return (size_t)frames <= (from->size - (size_t)offset) / from->frame_bytes;
+}
+
+/** Reads one row, whose name no earlier row has. */
+static bool read_row(const Source *from, uint32_t node, MoTechClips *out, size_t index) {
+    static const char *const names[] = {kName, "source_clip", "frames", "rate", "loop", "offset"};
+    static const MoTechJsonMembers members = {names, 6, 6};
+    MoTechClip *clip = &out->clips[index];
+    if (!motech_json_has_only(from->json, node, &members) ||
+        !motech_json_text(from->json, motech_json_member(from->json, node, kName), clip->name,
+                          sizeof clip->name)) {
+        return false;
+    }
+    if (motech_clips_find(out, clip->name) != nullptr) {
+        return false;
+    }
+    out->clip_count = index + 1;
+    const uint32_t rate = motech_json_member(from->json, node, "rate");
+    const uint32_t loop = motech_json_member(from->json, node, "loop");
+    const bool timed =
+        motech_json_number_in(from->json, rate, (MoTechJsonRange){1.0, RATE_MOST}, &clip->rate) &&
+        motech_json_bool(from->json, loop, &clip->loop);
+    return timed && read_span(from, node, clip, &from->offsets[index]);
+}
+
+/** Checks one key: every number is finite and the turn has unit length. */
+static bool key_valid(const float *key) {
+    enum { X = 3, Y, Z, W };
+    for (size_t i = 0; i < MOTECH_VEC3_FLOATS; i++) {
+        if (!isfinite(key[i])) {
+            return false;
+        }
+    }
+    return motech_json_unit((MoTechQuat){key[X], key[Y], key[Z], key[W]});
+}
+
+/** Copies the keys of one clip out of the tracks. */
+static bool copy_keys(const uint8_t *from, float *to, size_t count) {
+    for (size_t k = 0; k < count; k++) {
+        float *key = to + k * MOTECH_CLIP_KEY_FLOATS;
+        for (size_t i = 0; i < MOTECH_CLIP_KEY_FLOATS; i++) {
+            const uint32_t word = word_at(from + k * KEY_BYTES + i * WORD_BYTES);
+            memcpy(&key[i], &word, sizeof word);
+        }
+        if (!key_valid(key)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Copies the keys of every clip into one block. */
+static int store_keys(const Source *from, MoTechClips *out) {
+    size_t keys = 0;
+    for (size_t c = 0; c < out->clip_count; c++) {
+        keys += (size_t)out->clips[c].frames * out->joint_count;
+    }
+    out->keys = calloc(keys, KEY_BYTES);
+    if (out->keys == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    float *to = out->keys;
+    for (size_t c = 0; c < out->clip_count; c++) {
+        const size_t count = (size_t)out->clips[c].frames * out->joint_count;
+        if (!copy_keys(from->tracks + from->offsets[c], to, count)) {
+            return MOTECH_ERR_FORMAT;
+        }
+        out->clips[c].keys = to;
+        to += count * MOTECH_CLIP_KEY_FLOATS;
+    }
+    return MOTECH_OK;
+}
+
+/** Tells whether the head of the tracks agrees with the document and the rig. */
+static bool head_agrees(const Source *from, uint32_t clips, size_t joints) {
+    if (from->size < HEADER_BYTES || memcmp(from->tracks, kMagic, WORD_BYTES) != 0) {
+        return false;
+    }
+    const bool counted =
+        word_at(from->tracks + JOINTS_AT) == joints && word_at(from->tracks + CLIPS_AT) == clips;
+    return counted && word_at(from->tracks + VERSION_AT) == 1;
+}
+
+/** Reads the rows of the document and then the keys. */
+static int read_clips(Source *from, MoTechClips *out) {
+    const uint32_t list = motech_json_member(from->json, 0, "clips");
+    const uint32_t count = motech_json_count(from->json, list);
+    const bool counted = count > 0 && count <= MOTECH_CLIPS_MAX;
+    if (!counted || !head_agrees(from, count, out->joint_count)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    out->clips = calloc(count, sizeof *out->clips);
+    from->offsets = calloc(count, sizeof *from->offsets);
+    if (out->clips == nullptr || from->offsets == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (!read_row(from, motech_json_item(from->json, list, i), out, i)) {
+            return MOTECH_ERR_FORMAT;
+        }
+    }
+    return store_keys(from, out);
+}
+
+/** Tells whether the document has its members and as many joints as the rig. */
+static bool document_agrees(const MoTechJson *json, size_t joints) {
+    static const char *const names[] = {"schema", "tracks", kJoints, "clips"};
+    static const MoTechJsonMembers members = {names, 4, 4};
+    const MoTechJsonRange exactly = {(double)joints, (double)joints};
+    int64_t held = 0;
+    return motech_json_has_only(json, 0, &members) &&
+           motech_json_whole_in(json, motech_json_member(json, 0, kJoints), exactly, &held);
+}
+
+int motech_clips_read(const MoTechClipFiles *files, const MoTechRig *rig, MoTechClips *out) {
+    if (files == nullptr || rig == nullptr || out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (files->document == nullptr || files->tracks == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechJsonFile file;
+    int status = motech_json_open(files->document, files->document_size, kClipsSchema, &file);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    MoTechClips clips = {.joint_count = rig->joint_count};
+    Source from = {.json = &file.json,
+                   .tracks = files->tracks,
+                   .size = files->tracks_size,
+                   .frame_bytes = rig->joint_count * KEY_BYTES};
+    status = document_agrees(&file.json, rig->joint_count) ? read_clips(&from, &clips)
+                                                           : MOTECH_ERR_FORMAT;
+    free(from.offsets);
+    motech_json_close(&file);
+    if (status == MOTECH_OK) {
+        *out = clips;
+    } else {
+        motech_clips_free(&clips);
+    }
+    return status;
+}
+
+int motech_clips_tracks(const void *document, size_t size, char *path, size_t cap) {
+    if (document == nullptr || path == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechJsonFile file;
+    const int status = motech_json_open(document, size, kClipsSchema, &file);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    const bool held =
+        motech_json_text(&file.json, motech_json_member(&file.json, 0, "tracks"), path, cap);
+    motech_json_close(&file);
+    return held ? MOTECH_OK : MOTECH_ERR_FORMAT;
+}
+
+void motech_clips_free(MoTechClips *clips) {
+    free(clips->clips);
+    free(clips->keys);
+    *clips = (MoTechClips){0};
+}
+
+const MoTechClip *motech_clips_find(const MoTechClips *clips, const char *name) {
+    for (size_t i = 0; i < clips->clip_count; i++) {
+        if (strcmp(clips->clips[i].name, name) == 0) {
+            return &clips->clips[i];
+        }
+    }
+    return nullptr;
+}

@@ -1,0 +1,207 @@
+#include "motech/pack_archive.h"
+
+#include "check.h"
+
+/* An archive that the test builds in memory, byte by byte. */
+enum { ROOM = 1024, LIST_BYTES = 46, NOWHERE = -1 };
+
+typedef struct {
+    uint8_t bytes[ROOM];
+    size_t size;
+    int fail_at; /* the read that fails, NOWHERE for none */
+    int reads;
+} Image;
+
+/* One file that goes into the archive. */
+typedef struct {
+    const char *name, *text;
+    uint32_t check;
+} File;
+
+/* The checksums are those that zlib gives for the texts. */
+static const File FILES[] = {
+    {"data/fixture/pack.json", "{}", 0xa3a6bf43u},
+    {"audio/fixture/hey.wav", "123456789", 0xcbf43926u},
+};
+
+static void put(Image *image, uint32_t value, int bytes) {
+    for (int i = 0; i < bytes; i++) {
+        image->bytes[image->size++] = (uint8_t)(value >> (8 * i));
+    }
+}
+
+static void put_text(Image *image, const char *text) {
+    memcpy(image->bytes + image->size, text, strlen(text));
+    image->size += strlen(text);
+}
+
+/* Writes the fields that both heads of a file share, from its flags to the length of its extra. */
+static void put_facts(Image *image, const File *file) {
+    const uint32_t size = (uint32_t)strlen(file->text);
+    put(image, 0, 2);
+    put(image, 0, 2);
+    put(image, 0, 4);
+    put(image, file->check, 4);
+    put(image, size, 4);
+    put(image, size, 4);
+    put(image, (uint32_t)strlen(file->name), 2);
+    put(image, 0, 2);
+}
+
+/* Builds an archive of some files and answers where its directory starts. */
+static size_t build(Image *image, const File *files, size_t count) {
+    uint32_t places[4] = {0};
+    *image = (Image){.fail_at = NOWHERE};
+    for (size_t i = 0; i < count; i++) {
+        places[i] = (uint32_t)image->size;
+        put(image, 0x04034b50u, 4);
+        put(image, 20, 2);
+        put_facts(image, &files[i]);
+        put_text(image, files[i].name);
+        put_text(image, files[i].text);
+    }
+    const size_t list = image->size;
+    for (size_t i = 0; i < count; i++) {
+        put(image, 0x02014b50u, 4);
+        put(image, 20, 2);
+        put(image, 20, 2);
+        put_facts(image, &files[i]);
+        put(image, 0, 2);
+        put(image, 0, 2);
+        put(image, 0, 2);
+        put(image, 0, 4);
+        put(image, places[i], 4);
+        put_text(image, files[i].name);
+    }
+    const uint32_t size = (uint32_t)(image->size - list);
+    put(image, 0x06054b50u, 4);
+    put(image, 0, 4);
+    put(image, (uint32_t)count, 2);
+    put(image, (uint32_t)count, 2);
+    put(image, size, 4);
+    put(image, (uint32_t)list, 4);
+    put(image, 0, 2);
+    return list;
+}
+
+static int read_image(void *self, uint64_t at, void *out, size_t size) {
+    Image *image = self;
+    CHECK(at + size <= image->size);
+    if (image->reads++ == image->fail_at) {
+        return MOTECH_ERR_IO;
+    }
+    memcpy(out, image->bytes + at, size);
+    return MOTECH_OK;
+}
+
+static int open_image(Image *image, MoTechArchive **out) {
+    const MoTechArchiveSource source = {image, image->size, read_image};
+    return motech_archive_open(&source, out);
+}
+
+static void test_reads_files(void) {
+    Image image;
+    MoTechArchive *archive = nullptr;
+    build(&image, FILES, 2);
+    CHECK_EQ(open_image(&image, &archive), MOTECH_OK);
+    CHECK_EQ(motech_archive_count(archive), 2u);
+    CHECK_STR(motech_archive_name(archive, 0), "audio/fixture/hey.wav");
+    CHECK_STR(motech_archive_name(archive, 1), "data/fixture/pack.json");
+    CHECK(motech_archive_name(archive, 2) == nullptr);
+    CHECK(motech_archive_holds(archive, "data/fixture/pack.json"));
+    CHECK(!motech_archive_holds(archive, "data/fixture/PACK.json"));
+    void *data = nullptr;
+    size_t size = 0;
+    CHECK_EQ(motech_archive_read(archive, "audio/fixture/hey.wav", 9, &data, &size), MOTECH_OK);
+    CHECK_EQ(size, 9u);
+    CHECK_STR(data, "123456789");
+    motech_archive_free(data);
+    CHECK_EQ(motech_archive_read(archive, "audio/fixture/hey.wav", 8, &data, &size),
+             MOTECH_ERR_FULL);
+    CHECK_EQ(motech_archive_read(archive, "audio/fixture/no.wav", 8, &data, &size),
+             MOTECH_ERR_NOT_FOUND);
+    motech_archive_close(archive);
+    motech_archive_close(nullptr);
+}
+
+static void test_empty(void) {
+    Image image;
+    MoTechArchive *archive = nullptr;
+    build(&image, FILES, 0);
+    CHECK_EQ(open_image(&image, &archive), MOTECH_OK);
+    CHECK_EQ(motech_archive_count(archive), 0u);
+    motech_archive_close(archive);
+}
+
+static void test_broken_content(void) {
+    Image image;
+    MoTechArchive *archive = nullptr;
+    void *data = nullptr;
+    size_t size = 0;
+    const size_t list = build(&image, FILES, 2);
+    image.bytes[list - 1] ^= 1u; /* the last byte of the second file */
+    CHECK_EQ(open_image(&image, &archive), MOTECH_OK);
+    CHECK_EQ(motech_archive_read(archive, FILES[1].name, 99, &data, &size), MOTECH_ERR_FORMAT);
+    CHECK(data == nullptr);
+    motech_archive_close(archive);
+}
+
+static void test_refused_directories(void) {
+    /* A place in the first directory entry or, from the end, in the end record, and its new byte.
+     */
+    static const struct {
+        int entry, end;
+        uint8_t value;
+        int status;
+    } cases[] = {
+        {0, NOWHERE, 'X', MOTECH_ERR_FORMAT},          /* the mark */
+        {8, NOWHERE, 1, MOTECH_ERR_UNSUPPORTED},       /* encrypted */
+        {10, NOWHERE, 8, MOTECH_ERR_UNSUPPORTED},      /* compressed */
+        {20, NOWHERE, 9, MOTECH_ERR_FORMAT},           /* two sizes that differ */
+        {28, NOWHERE, 200, MOTECH_ERR_FORMAT},         /* a name past the directory */
+        {LIST_BYTES, NOWHERE, 'D', MOTECH_ERR_FORMAT}, /* an upper case name */
+        {LIST_BYTES, NOWHERE, '/', MOTECH_ERR_FORMAT}, /* a rooted name */
+        {NOWHERE, 4, 1, MOTECH_ERR_UNSUPPORTED},       /* a split archive */
+        {NOWHERE, 0, 'X', MOTECH_ERR_FORMAT},          /* no end record */
+        {NOWHERE, 17, 200, MOTECH_ERR_FORMAT},         /* a directory past the file */
+        {NOWHERE, 20, 1, MOTECH_ERR_FORMAT},           /* a comment that is not there */
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        Image image;
+        MoTechArchive *archive = nullptr;
+        const size_t list = build(&image, FILES, 2);
+        const size_t at = cases[i].entry != NOWHERE ? list + (size_t)cases[i].entry
+                                                    : image.size - 22 + (size_t)cases[i].end;
+        image.bytes[at] = cases[i].value;
+        CHECK_EQ(open_image(&image, &archive), cases[i].status);
+        CHECK(archive == nullptr);
+    }
+}
+
+static void test_refused_archives(void) {
+    static const File twice[] = {{"data/a.json", "{}", 0xa3a6bf43u},
+                                 {"data/a.json", "{}", 0xa3a6bf43u}};
+    Image image;
+    MoTechArchive *archive = nullptr;
+    build(&image, twice, 2);
+    CHECK_EQ(open_image(&image, &archive), MOTECH_ERR_FORMAT);
+    image.size = 10;
+    CHECK_EQ(open_image(&image, &archive), MOTECH_ERR_FORMAT);
+    for (int read = 0; read < 2; read++) {
+        build(&image, FILES, 2);
+        image.fail_at = read;
+        CHECK_EQ(open_image(&image, &archive), MOTECH_ERR_IO);
+    }
+    CHECK_EQ(motech_archive_open(nullptr, &archive), MOTECH_ERR_INVALID);
+    CHECK(archive == nullptr);
+}
+
+int main(void) {
+    test_begin();
+    test_reads_files();
+    test_empty();
+    test_broken_content();
+    test_refused_directories();
+    test_refused_archives();
+    return test_finish();
+}

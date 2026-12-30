@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](catalog_boot.md) | [Up](../../Home.md) | [Next](manifest.md)
+[Prev](character_rig.md) | [Up](../../Home.md) | [Next](json_place.md)
 
 # json
 
@@ -37,5 +37,4 @@ The strict reader of the JSON documents of a pack. It takes nodes from the calle
 - Uses:
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
-- Used By:
-  - [select_exit](select_exit.md)
+- Used By: none

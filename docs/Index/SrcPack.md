@@ -5,8 +5,12 @@
 
 - [catalog](../src/pack/catalog.md): pack, 16 functions, 18 types
 - [catalog_boot](../src/pack/catalog_boot.md): pack
+- [character_pack](../src/pack/character_pack.md): pack, 3 functions, 3 types
+- [character_rig](../src/pack/character_rig.md): pack, 7 functions, 7 types
 - [json](../src/pack/json.md): pack, 9 functions, 5 types
+- [json_place](../src/pack/json_place.md): pack
 - [manifest](../src/pack/manifest.md): pack
+- [pack_archive](../src/pack/pack_archive.md): pack, 7 functions, 2 types
 - [select_exit](../src/pack/select_exit.md): pack, 4 functions, 4 types
 - [validate](../src/pack/validate.md): pack
 - [vfs](../src/pack/vfs.md): pack, 30 functions, 5 types

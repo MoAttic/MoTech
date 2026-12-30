@@ -2,80 +2,21 @@
 #include "motech/select_exit.h"
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
-#include "motech/json.h"
+#include "json_place.h"
 #include "motech/pack.h"
 
-/** The bounds of the numbers of a file, and the most nodes that a valid one can have. */
+/** The bounds of the numbers of a file. */
 static constexpr double PLACE_MOST = 1000.0;
 static constexpr double YAW_MOST = 36000.0;
 static constexpr double RADIUS_LEAST = 0.001;
 static constexpr double RADIUS_MOST = 100.0;
-static constexpr float UNIT_SLACK = 0.001f;
-static constexpr size_t NODES_MAX = 2048;
 static constexpr size_t LEAST_KEYS = 2;
 
 static const char kSchema[] = "motech.select-exit/1";
 static const char kPosition[] = "position";
 static const char kModelEnding[] = ".glb";
-
-/** The bounds of one number. */
-typedef struct {
-    double low, high;
-} Range;
-
-/** Reads a number of a range as a float. */
-static bool number_in(const MoTechJson *json, uint32_t node, Range range, float *out) {
-    double value = 0.0;
-    if (!motech_json_number(json, node, &value)) {
-        return false;
-    }
-    if (value < range.low || value > range.high) {
-        return false;
-    }
-    *out = (float)value;
-    return true;
-}
-
-/** Reads an array of exactly count numbers of a range. */
-static bool numbers_in(const MoTechJson *json, uint32_t node, Range range, float *out,
-                       uint32_t count) {
-    if (!motech_json_is(json, node, MOTECH_JSON_ARRAY) || motech_json_count(json, node) != count) {
-        return false;
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        if (!number_in(json, motech_json_item(json, node, i), range, &out[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/** Reads the member position of an object. */
-static bool read_position(const MoTechJson *json, uint32_t object, MoTechVec3 *out) {
-    float at[MOTECH_VEC3_FLOATS];
-    const uint32_t node = motech_json_member(json, object, kPosition);
-    if (!numbers_in(json, node, (Range){-PLACE_MOST, PLACE_MOST}, at, MOTECH_VEC3_FLOATS)) {
-        return false;
-    }
-    *out = motech_vec3(at[0], at[1], at[2]);
-    return true;
-}
-
-/** Reads the member rotation of an object, a quaternion of unit length. */
-static bool read_rotation(const MoTechJson *json, uint32_t object, float *out) {
-    const uint32_t node = motech_json_member(json, object, "rotation");
-    if (!numbers_in(json, node, (Range){-1.0, 1.0}, out, MOTECH_VEC4_FLOATS)) {
-        return false;
-    }
-    float squares = 0.0f;
-    for (size_t i = 0; i < MOTECH_VEC4_FLOATS; i++) {
-        squares += out[i] * out[i];
-    }
-    return fabsf(sqrtf(squares) - 1.0f) <= UNIT_SLACK;
-}
 
 /** Reads one rolling part. */
 static bool read_part(const MoTechJson *json, uint32_t node, MoTechSelectExitRolling *out) {
@@ -87,7 +28,8 @@ static bool read_part(const MoTechJson *json, uint32_t node, MoTechSelectExitRol
     const uint32_t radius = motech_json_member(json, node, "radius");
     return motech_json_text(json, motech_json_member(json, node, "node"), out->node,
                             sizeof out->node) &&
-           number_in(json, radius, (Range){RADIUS_LEAST, RADIUS_MOST}, &out->radius);
+           motech_json_number_in(json, radius, (MoTechJsonRange){RADIUS_LEAST, RADIUS_MOST},
+                                 &out->radius);
 }
 
 /** Reads the optional list of rolling parts. */
@@ -132,8 +74,8 @@ static bool read_prop(const MoTechJson *json, MoTechSelectExit *out) {
     const uint32_t model = motech_json_member(json, prop, "model");
     const bool named = motech_json_text(json, model, out->prop_model, sizeof out->prop_model) &&
                        model_path(out->prop_model);
-    const bool placed = read_position(json, prop, &out->prop_position) &&
-                        read_rotation(json, prop, out->prop_rotation);
+    const bool placed = motech_json_position(json, prop, PLACE_MOST, &out->prop_position) &&
+                        motech_json_rotation(json, prop, &out->prop_rotation);
     return named && placed && read_rolling(json, prop, out);
 }
 
@@ -146,10 +88,10 @@ static bool read_key(const MoTechJson *json, uint32_t node, MoTechSelectExitKey 
     }
     const uint32_t time = motech_json_member(json, node, "time");
     const uint32_t yaw = motech_json_member(json, node, "yaw");
-    const bool timed =
-        number_in(json, time, (Range){0.0, MOTECH_SELECT_EXIT_SECONDS_MAX}, &out->seconds);
-    return timed && read_position(json, node, &out->position) &&
-           number_in(json, yaw, (Range){-YAW_MOST, YAW_MOST}, &out->yaw);
+    const bool timed = motech_json_number_in(
+        json, time, (MoTechJsonRange){0.0, MOTECH_SELECT_EXIT_SECONDS_MAX}, &out->seconds);
+    return timed && motech_json_position(json, node, PLACE_MOST, &out->position) &&
+           motech_json_number_in(json, yaw, (MoTechJsonRange){-YAW_MOST, YAW_MOST}, &out->yaw);
 }
 
 /** Tells whether a key stands where the path needs it: the first at 0 and each after the last. */
@@ -182,13 +124,6 @@ static bool read_path(const MoTechJson *json, MoTechSelectExit *out) {
 static int read_document(const MoTechJson *json, MoTechSelectExit *out) {
     static const char *const names[] = {"schema", "move", "loop", "path", "prop"};
     static const MoTechJsonMembers members = {names, 5, 4};
-    char schema[sizeof kSchema + MOTECH_SELECT_EXIT_NAME_MAX];
-    if (!motech_json_text(json, motech_json_member(json, 0, "schema"), schema, sizeof schema)) {
-        return MOTECH_ERR_FORMAT;
-    }
-    if (strcmp(schema, kSchema) != 0) {
-        return MOTECH_ERR_VERSION;
-    }
     if (!motech_json_has_only(json, 0, &members)) {
         return MOTECH_ERR_FORMAT;
     }
@@ -203,22 +138,18 @@ int motech_select_exit_read(const void *bytes, size_t size, MoTechSelectExit *ou
     if (bytes == nullptr || out == nullptr) {
         return MOTECH_ERR_INVALID;
     }
-    MoTechJsonNode *nodes = calloc(NODES_MAX, sizeof *nodes);
-    if (nodes == nullptr) {
-        return MOTECH_ERR_NOMEM;
+    MoTechJsonFile file;
+    int status = motech_json_open(bytes, size, kSchema, &file);
+    if (status != MOTECH_OK) {
+        return status;
     }
-    MoTechJson json;
     MoTechSelectExit read = {.prop_rotation = {0.0f, 0.0f, 0.0f, 1.0f}};
-    int status = motech_json_read(bytes, size, (MoTechJsonRoom){nodes, NODES_MAX}, &json);
-    if (status == MOTECH_OK) {
-        status = read_document(&json, &read);
-    }
-    free(nodes);
+    status = read_document(&file.json, &read);
+    motech_json_close(&file);
     if (status == MOTECH_OK) {
         *out = read;
     }
-    /* A file with more nodes than any valid one has is as wrong as any other. */
-    return status == MOTECH_ERR_FULL ? MOTECH_ERR_FORMAT : status;
+    return status;
 }
 
 float motech_select_exit_seconds(const MoTechSelectExit *exit) {

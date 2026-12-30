@@ -23,7 +23,7 @@ static void test_reads_all(void) {
     CHECK(exit.loop);
     CHECK_STR(exit.prop_model, "models/fixture/cart.glb");
     CHECK(exit.prop_position.y == 0.5f);
-    CHECK(exit.prop_rotation[3] == 1.0f);
+    CHECK(exit.prop_rotation.w == 1.0f);
     CHECK_EQ(exit.rolling_count, 1u);
     CHECK_STR(exit.rolling[0].node, "wheel");
     CHECK_EQ(exit.key_count, 3u);

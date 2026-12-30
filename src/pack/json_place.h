@@ -1,0 +1,44 @@
+#ifndef MOTECH_JSON_PLACE_H
+#define MOTECH_JSON_PLACE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "motech/json.h"
+#include "motech/vec3.h"
+
+/* What the readers of the pack documents share: a document with its nodes, and numbers, places and
+ * turns inside their bounds. */
+
+/** The bounds of one number, both of them allowed. */
+typedef struct MoTechJsonRange {
+    double low, high;
+} MoTechJsonRange;
+
+/** One open document and the nodes it owns. */
+typedef struct MoTechJsonFile {
+    MoTechJson json;
+    MoTechJsonNode *nodes;
+} MoTechJsonFile;
+
+/** Reads a document and checks the text of its member schema. A refusal leaves nothing to close. */
+[[nodiscard]] int motech_json_open(const void *bytes, size_t size, const char *schema,
+                                   MoTechJsonFile *out);
+/** Frees the nodes of a document. */
+void motech_json_close(MoTechJsonFile *file);
+
+/** Reads a number of a range as a float. */
+[[nodiscard]] bool motech_json_number_in(const MoTechJson *json, uint32_t node,
+                                         MoTechJsonRange range, float *out);
+/** Reads a whole number of a range. */
+[[nodiscard]] bool motech_json_whole_in(const MoTechJson *json, uint32_t node,
+                                        MoTechJsonRange range, int64_t *out);
+/** Reads the member position of an object, each number at most this far from 0. */
+[[nodiscard]] bool motech_json_position(const MoTechJson *json, uint32_t object, double most,
+                                        MoTechVec3 *out);
+/** Reads the member rotation of an object, a quaternion of unit length. */
+[[nodiscard]] bool motech_json_rotation(const MoTechJson *json, uint32_t object, MoTechQuat *out);
+/** Tells whether a quaternion has unit length. */
+bool motech_json_unit(MoTechQuat turn);
+
+#endif
