@@ -120,8 +120,9 @@ static bool counts_ok(const MoTechPhysicsConfig *config) {
 static bool speeds_ok(const MoTechPhysicsConfig *config) {
     const bool rest = positive(config->rest_speed) && positive(config->rest_seconds);
     const bool turns = positive(config->max_spin) && positive(config->max_kick);
-    return rest && turns && isfinite(config->max_speed) &&
-           config->max_speed >= MOTECH_RAGDOLL_ENTRY_SPEED;
+    const bool moves =
+        isfinite(config->max_speed) && config->max_speed >= MOTECH_RAGDOLL_ENTRY_SPEED;
+    return rest && turns && moves;
 }
 
 /** True when a world lists no more contacts than it may. A config of 11.0 ends before that. */
