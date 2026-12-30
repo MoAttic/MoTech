@@ -48,6 +48,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [character_rig](../../src/pack/character_rig.md)
   - [json](../../src/pack/json.md)
   - [pack_archive](../../src/pack/pack_archive.md)
+  - [pack_cues](../../src/pack/pack_cues.md)
   - [select_exit](../../src/pack/select_exit.md)
   - [vfs](../../src/pack/vfs.md)
   - [participant](../../src/participant/participant.md)

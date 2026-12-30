@@ -135,6 +135,7 @@ if(TARGET motech_pack)
   motech_test(test_character_rig)
   motech_test(test_pack_archive)
   motech_test(test_character_pack)
+  motech_test(test_pack_cues)
   motech_test(test_fs)
   # The test needs the real disk and its links, which node gives a program only with this.
   if(EMSCRIPTEN)

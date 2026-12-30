@@ -68,6 +68,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
   - [character_pack](character_pack.md)
   - [manifest](manifest.md)
   - [pack_archive](pack_archive.md)
+  - [pack_cues](pack_cues.md)
   - [select_exit](select_exit.md)
   - [validate](validate.md)
   - [handshake](../session/handshake.md)
