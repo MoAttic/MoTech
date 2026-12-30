@@ -273,25 +273,25 @@ static void refuses_scene(const uint8_t *data, size_t size, MoTechLightFileForma
     CHECK(read == nullptr);
 }
 
-/* A scene and a bake are of version 2. No reader takes another. */
+/* A scene and a bake are of version 1. No reader takes another. */
 static void one_version(void) {
     static Fixture f;
     static uint8_t file[BUFFER];
-    CHECK_EQ(MOTECH_LIGHT_SCENE_VERSION, 2);
-    CHECK_EQ(MOTECH_LIGHT_BAKE_VERSION, 2);
+    CHECK_EQ(MOTECH_LIGHT_SCENE_VERSION, 1);
+    CHECK_EQ(MOTECH_LIGHT_BAKE_VERSION, 1);
     build(&f);
     size_t size = write_scene(&f, MOTECH_LIGHT_FILE_BINARY, file);
-    CHECK_EQ(file[4], 2);
-    static const uint8_t others[] = {0, 1, 3};
+    CHECK_EQ(file[4], 1);
+    static const uint8_t others[] = {0, 2, 3};
     for (size_t i = 0; i < sizeof others; i++) {
         file[4] = others[i];
         refuses_scene(file, size, MOTECH_LIGHT_FILE_BINARY, MOTECH_ERR_VERSION);
     }
     size = write_bake(&f, MOTECH_LIGHT_FILE_BINARY, file);
-    CHECK_EQ(file[4], 2);
+    CHECK_EQ(file[4], 1);
     MoTechLightBake *read = nullptr;
     for (size_t i = 0; i < sizeof others; i++) {
-        file[4] = others[i]; /* 1 is the bake without a light signature */
+        file[4] = others[i];
         CHECK_EQ(motech_light_bake_read(file, size, MOTECH_LIGHT_FILE_BINARY, &read),
                  MOTECH_ERR_VERSION);
         CHECK(read == nullptr);
@@ -350,8 +350,8 @@ static void corrupt_json(void) {
     build(&f);
     size_t size = write_scene(&f, MOTECH_LIGHT_FILE_JSON, (uint8_t *)file);
     damaged((const uint8_t *)file, size, MOTECH_LIGHT_FILE_JSON, 13);
-    refuses_edit(file, size, "light-scene/2", "light-scene/1", MOTECH_ERR_VERSION);
-    refuses_edit(file, size, "light-scene/2", "light-stage/2", MOTECH_ERR_FORMAT);
+    refuses_edit(file, size, "light-scene/1", "light-scene/2", MOTECH_ERR_VERSION);
+    refuses_edit(file, size, "light-scene/1", "light-stage/1", MOTECH_ERR_FORMAT);
     refuses_edit(file, size, "\"uv1\"", "\"uv3\"", MOTECH_ERR_FORMAT);
     refuses_edit(file, size, "\"room\"", "\"boom\"", MOTECH_ERR_FORMAT);
     refuses_edit(file, size, "[0,1,2,", "[0,1,9,", MOTECH_ERR_FORMAT);

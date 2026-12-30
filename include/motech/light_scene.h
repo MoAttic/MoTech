@@ -14,7 +14,7 @@
  * were made from by their signature. Surfaces are keyed by a room
  * and a surface id that the game picks. A bake holds no position, mesh or texture, so it can be
  * kept apart from the level it was made for. Both have a binary and a JSON form. A light scene is
- * of version 2 and a light bake of version 2, and a reader takes no other version. JSON numbers
+ * of version 1 and a light bake of version 1, and a reader takes no other version. JSON numbers
  * need the "C" numeric locale.
  *
  * A light of group 0 is static and goes into the bake. A light of any other group stays live, so
@@ -28,8 +28,8 @@
  * @invariant Validation and both readers refuse anything past a limit.
  */
 enum : uint32_t {
-    MOTECH_LIGHT_SCENE_VERSION = 2,
-    MOTECH_LIGHT_BAKE_VERSION = 2,
+    MOTECH_LIGHT_SCENE_VERSION = 1,
+    MOTECH_LIGHT_BAKE_VERSION = 1,
     MOTECH_LIGHT_SCENE_MAX_SURFACES = 1u << 16,
     MOTECH_LIGHT_SCENE_MAX_VERTICES = 1u << 16, /* of one surface */
     MOTECH_LIGHT_SCENE_MAX_INDICES = 3u << 16,  /* of one surface */

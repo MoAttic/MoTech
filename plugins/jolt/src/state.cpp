@@ -9,7 +9,7 @@ namespace motech_jolt {
 
 namespace {
 
-constexpr uint32_t MAGIC = 0x374a544du; /* "MTJ7" */
+constexpr uint32_t MAGIC = 0x314a544du; /* "MTJ1" */
 constexpr uint32_t JOINT_BITS = 8;
 constexpr uint32_t JOINT_MASK = (1u << JOINT_BITS) - 1u;
 
