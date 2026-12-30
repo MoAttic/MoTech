@@ -521,13 +521,19 @@ static bool block_valid(const MoTechGpuVertex *vertices, size_t count) {
     constexpr uint32_t SIGN = 0x80000000u;
     constexpr uint32_t EXPONENT_STEP = 0x00800000u;
     constexpr size_t W = offsetof(MoTechGpuVertex, w) / sizeof(float);
-    uint32_t bits[CHECKED_AT_ONCE * MOTECH_GPU_VERTEX_FLOATS];
+    constexpr size_t WORDS = CHECKED_AT_ONCE * MOTECH_GPU_VERTEX_FLOATS;
+    uint32_t bits[WORDS];
     memcpy(bits, vertices, count * sizeof *vertices);
+    /* The loops below always read the whole block, since a limit that varies costs a bounds check
+     * for each number. So the first vertex fills what the last block of a list leaves free. */
+    for (size_t i = count; i < CHECKED_AT_ONCE; i++) {
+        memcpy(&bits[i * MOTECH_GPU_VERTEX_FLOATS], vertices, sizeof *vertices);
+    }
     uint32_t bad = 0;
-    for (size_t i = 0; i < count * MOTECH_GPU_VERTEX_FLOATS; i++) {
+    for (size_t i = 0; i < WORDS; i++) {
         bad |= (bits[i] & ~SIGN) + EXPONENT_STEP;
     }
-    for (size_t i = W; i < count * MOTECH_GPU_VERTEX_FLOATS; i += MOTECH_GPU_VERTEX_FLOATS) {
+    for (size_t i = W; i < WORDS; i += MOTECH_GPU_VERTEX_FLOATS) {
         bad |= bits[i] | (bits[i] - 1u); /* the sign bit of a w below 0, of -0 or of 0 */
     }
     return (bad & SIGN) == 0;
