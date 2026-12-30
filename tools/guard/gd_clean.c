@@ -67,6 +67,7 @@ GdVec gd_registry_default(void) {
         {"boundary.port-identifier", gd_judge_port_identifier, GD_REACH_ALL},
         {"boundary.engine-alias", gd_judge_engine_alias, GD_REACH_CLEAN},
         {"boundary.engine-definition", gd_judge_engine_definition, GD_REACH_CLEAN},
+        {"boundary.canonical-options", gd_judge_canonical_options, GD_REACH_CLEAN},
     };
     GdVec registry = gd_registry_make();
     for (size_t i = 0; i < sizeof builtin / sizeof builtin[0]; i++) {

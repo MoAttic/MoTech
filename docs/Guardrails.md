@@ -66,6 +66,8 @@ The `plugin_dir` of the config holds one folder for each default plugin.
 
 The `clean.*`, `safety.*` and `boundary.*` rules and the shrinking baseline are listed in [CleanCodeRules](CleanCodeRules).
 
+- `boundary.canonical-options`: no host key or button opens the options of a port. See [CleanCodeRules](CleanCodeRules).
+
 ## Colocated Tests
 
 Each folder of `colocated_dirs`, with its subfolders, keeps every test beside its unit. The test of `name.c` is `name_test.c`. A test has the extension of its unit.

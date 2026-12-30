@@ -136,6 +136,9 @@ void gd_judge_engine_alias(const GdCleanFile *file, GdVec *out);
 /** Judges functions, types and macros of a port that are defined under an engine prefix. */
 void gd_judge_engine_definition(const GdCleanFile *file, GdVec *out);
 
+/** Judges functions of a port that open the options menu from a host key or button. */
+void gd_judge_canonical_options(const GdCleanFile *file, GdVec *out);
+
 /** Collects the names of functions whose prototype in a header carries a docblock. */
 void gd_collect_declared(const GdTree *tree, const GdConfig *cfg, GdVec *names);
 
