@@ -160,7 +160,8 @@ if(MOTECH_BUILD_UI)
   list(APPEND MOTECH_MODULES motech_ui)
 endif()
 if(MOTECH_BUILD_RENDER AND MOTECH_BUILD_UI)
-  motech_library(motech_render src/render/render.c src/render/scene.c src/render/lighting.c
+  motech_library(motech_render src/render/render.c src/render/mat4.c src/render/scene.c
+                 src/render/lighting.c
                  src/render/material.c src/render/light.c src/render/light_style.c
                  src/render/shadow.c)
   target_link_libraries(motech_render PUBLIC motech_ui)

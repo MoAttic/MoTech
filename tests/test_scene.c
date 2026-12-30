@@ -600,13 +600,13 @@ static void test_limits(void) {
     MoTechSceneMesh *chip = make_quad(0, 0.0f, 0.5f, true, glow(1, 1, 1));
     MoTechLight l = bulb_light(0, 1, 0, 1.0f, 0.0f);
     begin_top_down(4.0f, 0.0f, 0.0f);
-    for (uint32_t i = 0; i < MOTECH_SCENE_MAX_LIGHTS; i++) {
+    for (uint32_t i = 0; i < g_api->limits.lights; i++) {
         CHECK_EQ(g_api->submit_light(g_api->self, &l), MOTECH_OK);
     }
     CHECK_EQ(g_api->submit_light(g_api->self, &l), MOTECH_ERR_FULL);
     /* far outside the view, so only the count is exercised */
     MoTechSceneInstance inst = {chip, motech_mat4_translation(motech_vec3(1000.0f, 0, 0)), nullptr};
-    for (uint32_t i = 0; i < MOTECH_SCENE_MAX_INSTANCES; i++) {
+    for (uint32_t i = 0; i < g_api->limits.instances; i++) {
         CHECK_EQ(g_api->submit_instance(g_api->self, &inst), MOTECH_OK);
     }
     CHECK_EQ(g_api->submit_instance(g_api->self, &inst), MOTECH_ERR_FULL);
@@ -620,15 +620,17 @@ static void test_limits(void) {
 
 /* Too many triangles close the scene, so the next one still renders. */
 static void test_triangle_limit(void) {
-    constexpr uint32_t INDICES = 3 * 1025; /* times the instance limit this passes 2 to the 20th */
+    constexpr uint32_t INDICES = 3 * 1025;
     static uint32_t indices[INDICES];
     MoTechSceneMesh *chip = make_quad(0, 0.0f, 0.5f, true, glow(1, 1, 1));
     MoTechSceneMesh heavy = *chip;
     heavy.indices = indices;
     heavy.index_count = INDICES;
     MoTechSceneInstance inst = {&heavy, motech_mat4_identity(), nullptr};
+    /* all instances together pass the 2 to the 20th triangles of the renderer */
+    CHECK(g_api->limits.instances > (1u << 20) / (INDICES / 3));
     begin_top_down(4.0f, 0.0f, 0.0f);
-    for (uint32_t i = 0; i < MOTECH_SCENE_MAX_INSTANCES; i++) {
+    for (uint32_t i = 0; i < g_api->limits.instances; i++) {
         CHECK_EQ(g_api->submit_instance(g_api->self, &inst), MOTECH_OK);
     }
     CHECK_EQ(g_api->end_scene(g_api->self), MOTECH_ERR_FULL);
@@ -873,6 +875,15 @@ static void test_conformance(void) {
     /* a table with a hole is reported */
     MoTechSceneApi broken = *g_api;
     broken.submit_light = nullptr;
+    CHECK(!motech_scene_api_complete(&broken));
+    broken = *g_api;
+    broken.limits.lights = 0;
+    CHECK(!motech_scene_api_complete(&broken));
+    broken = *g_api;
+    broken.limits.instances = 0;
+    CHECK(!motech_scene_api_complete(&broken));
+    broken = *g_api;
+    broken.set_mesh_shown = nullptr;
     CHECK(!motech_scene_api_complete(&broken));
     motech_conformance_init(&report, nullptr, nullptr);
     CHECK_EQ(motech_conformance_scene(&report, &broken), MOTECH_ERR_CONTRACT);

@@ -11,62 +11,6 @@
 #include "scene_math.h"
 #include "scene_raster.h"
 
-/* Vectors and matrices. */
-
-MoTechMat4 motech_mat4_identity(void) {
-    return (MoTechMat4){{[CELL_XX] = 1.0f, [CELL_YY] = 1.0f, [CELL_ZZ] = 1.0f, [CELL_WT] = 1.0f}};
-}
-
-MoTechMat4 motech_mat4_translation(MoTechVec3 offset) {
-    MoTechMat4 r = motech_mat4_identity();
-    r.m[CELL_XT] = offset.x;
-    r.m[CELL_YT] = offset.y;
-    r.m[CELL_ZT] = offset.z;
-    return r;
-}
-
-MoTechMat4 motech_mat4_scaling(MoTechVec3 factors) {
-    return (MoTechMat4){
-        {[CELL_XX] = factors.x, [CELL_YY] = factors.y, [CELL_ZZ] = factors.z, [CELL_WT] = 1.0f}};
-}
-
-MoTechMat4 motech_mat4_rotation_y(float radians) {
-    float c = cosf(radians);
-    float s = sinf(radians);
-    MoTechMat4 r = motech_mat4_scaling((MoTechVec3){c, 1.0f, c});
-    r.m[CELL_ZX] = -s;
-    r.m[CELL_XZ] = s;
-    return r;
-}
-
-MoTechMat4 motech_mat4_mul(const MoTechMat4 *a, const MoTechMat4 *b) {
-    MoTechMat4 r = {{0}};
-    for (size_t col = 0; col < MAT4_SIDE_CELLS; col++) {
-        for (size_t row = 0; row < MAT4_SIDE_CELLS; row++) {
-            float sum = 0.0f;
-            for (size_t k = 0; k < MAT4_SIDE_CELLS; k++) {
-                sum += a->m[k * MAT4_SIDE_CELLS + row] * b->m[col * MAT4_SIDE_CELLS + k];
-            }
-            r.m[col * MAT4_SIDE_CELLS + row] = sum;
-        }
-    }
-    return r;
-}
-
-MoTechVec3 motech_mat4_point(const MoTechMat4 *m, MoTechVec3 p) {
-    const float *c = m->m;
-    return (MoTechVec3){c[CELL_XX] * p.x + c[CELL_XY] * p.y + c[CELL_XZ] * p.z + c[CELL_XT],
-                        c[CELL_YX] * p.x + c[CELL_YY] * p.y + c[CELL_YZ] * p.z + c[CELL_YT],
-                        c[CELL_ZX] * p.x + c[CELL_ZY] * p.y + c[CELL_ZZ] * p.z + c[CELL_ZT]};
-}
-
-MoTechVec3 motech_mat4_direction(const MoTechMat4 *m, MoTechVec3 d) {
-    const float *c = m->m;
-    return (MoTechVec3){c[CELL_XX] * d.x + c[CELL_XY] * d.y + c[CELL_XZ] * d.z,
-                        c[CELL_YX] * d.x + c[CELL_YY] * d.y + c[CELL_YZ] * d.z,
-                        c[CELL_ZX] * d.x + c[CELL_ZY] * d.y + c[CELL_ZZ] * d.z};
-}
-
 /* Scene state. */
 
 /** One triangle of the scene in world space with what it needs to be shaded. */
@@ -114,14 +58,15 @@ struct MoTechSoftScene {
     MoTechSceneCamera camera;
     MoTechSceneEnvironment environment;
     MoTechSceneGeometry geometry;
-    MoTechSceneBake bake; /* mesh_count is 0 without baked light */
+    MoTechSceneBake bake;    /* mesh_count is 0 without baked light */
+    bool hidden[MAX_MESHES]; /* by mesh of the geometry */
     MoTechLevelLight level;
     bool have_level;
     uint32_t lighting; /* MoTechLightingToggle bits */
     uint32_t light_count;
     uint32_t instance_count;
-    FrameLight lights[MOTECH_SCENE_MAX_LIGHTS];
-    MoTechSceneInstance instances[MOTECH_SCENE_MAX_INSTANCES];
+    FrameLight lights[MAX_SCENE_LIGHTS];
+    MoTechSceneInstance instances[MAX_SCENE_INSTANCES];
 };
 
 /** The triangles of a mesh, indexed or not. */
@@ -194,6 +139,7 @@ static int ss_set_geometry(void *self, const MoTechSceneGeometry *geo) {
     }
     s->geometry = *geo;
     s->bake = (MoTechSceneBake){nullptr, 0};
+    memset(s->hidden, 0, geo->mesh_count * sizeof(s->hidden[0]));
     return MOTECH_OK;
 }
 
@@ -207,6 +153,16 @@ static int ss_set_baked_light(void *self, const MoTechSceneBake *bake) {
         return MOTECH_ERR_INVALID;
     }
     s->bake = bake ? *bake : (MoTechSceneBake){nullptr, 0};
+    return MOTECH_OK;
+}
+
+/** Shows or hides one mesh of the geometry in the frames that follow. */
+static int ss_set_mesh_shown(void *self, uint32_t mesh, bool shown) {
+    MoTechSoftScene *s = (MoTechSoftScene *)self;
+    if (!s || s->in_scene || mesh >= s->geometry.mesh_count) {
+        return MOTECH_ERR_INVALID;
+    }
+    s->hidden[mesh] = !shown;
     return MOTECH_OK;
 }
 
@@ -327,7 +283,7 @@ static int ss_submit_light(void *self, const MoTechLight *light) {
     if (!frame_open(s) || !motech_light_valid(light)) {
         return MOTECH_ERR_INVALID;
     }
-    if (s->light_count >= MOTECH_SCENE_MAX_LIGHTS) {
+    if (s->light_count >= MAX_SCENE_LIGHTS) {
         return MOTECH_ERR_FULL;
     }
     s->lights[s->light_count++] = (FrameLight){.light = *light};
@@ -348,7 +304,7 @@ static int ss_submit_instance(void *self, const MoTechSceneInstance *inst) {
             return MOTECH_ERR_INVALID;
         }
     }
-    if (s->instance_count >= MOTECH_SCENE_MAX_INSTANCES) {
+    if (s->instance_count >= MAX_SCENE_INSTANCES) {
         return MOTECH_ERR_FULL;
     }
     s->instances[s->instance_count++] = *inst;
@@ -372,11 +328,12 @@ static void place_triangle(SceneTri *out, const MoTechSceneMesh *mesh, size_t nu
     out->frame = motech_lighting_frame(out->p, out->vertex);
 }
 
-/** The triangles of the scene. It stops past the limit, so that a 32 bit count cannot wrap. */
+/** The triangles of the scene without its hidden meshes. It stops past the limit, so that a 32 bit
+ * count cannot wrap. */
 static size_t scene_triangles(const MoTechSoftScene *s) {
     size_t count = 0;
     for (uint32_t i = 0; i < s->geometry.mesh_count; i++) {
-        count += mesh_triangles(&s->geometry.meshes[i]);
+        count += s->hidden[i] ? 0 : mesh_triangles(&s->geometry.meshes[i]);
     }
     for (uint32_t i = 0; i < s->instance_count && count <= MAX_TRIANGLES; i++) {
         count += mesh_triangles(s->instances[i].mesh);
@@ -404,7 +361,7 @@ static size_t place_mesh(const MoTechSoftScene *s, uint32_t m, SceneTri *out) {
     return tri_count;
 }
 
-/** Puts the triangles in world space, static map first and instances in submission order. */
+/** Puts the shown triangles in world space, static map first and instances in submission order. */
 static int build_triangles(MoTechSoftScene *s, size_t *count_out) {
     size_t count = scene_triangles(s);
     if (count > MAX_TRIANGLES) {
@@ -421,7 +378,9 @@ static int build_triangles(MoTechSoftScene *s, size_t *count_out) {
     size_t at = 0;
     uint32_t total = s->geometry.mesh_count + s->instance_count;
     for (uint32_t m = 0; m < total; m++) {
-        at += place_mesh(s, m, s->tris + at);
+        if (m >= s->geometry.mesh_count || !s->hidden[m]) {
+            at += place_mesh(s, m, s->tris + at);
+        }
     }
     *count_out = at;
     return MOTECH_OK;
@@ -982,16 +941,25 @@ static int ss_readback(void *self, uint8_t *out, size_t capacity, uint32_t *widt
     return MOTECH_OK;
 }
 
+/** True when the callbacks for what stays between frames are set. */
+static bool level_calls_set(const MoTechSceneApi *a) {
+    bool loaded = a->set_geometry && a->set_baked_light && a->set_mesh_shown;
+    return loaded && a->set_level_light && a->set_lighting;
+}
+
+/** True when the callbacks of one frame are set. */
+static bool frame_calls_set(const MoTechSceneApi *a) {
+    bool framed = a->begin_scene && a->end_scene && a->readback_rgba;
+    bool viewed = a->set_camera && a->set_environment;
+    bool submitted = a->submit_light && a->submit_instance;
+    return framed && viewed && submitted;
+}
+
 bool motech_scene_api_complete(const MoTechSceneApi *a) {
-    if (!a) {
+    if (!a || a->limits.lights == 0 || a->limits.instances == 0) {
         return false;
     }
-    bool loaded = a->set_geometry && a->set_baked_light && a->set_level_light;
-    bool framed = a->set_lighting && a->begin_scene && a->end_scene;
-    bool viewed = a->set_camera && a->set_environment && a->readback_rgba;
-    bool submitted = a->submit_light && a->submit_instance;
-    bool set_up = loaded && framed && viewed;
-    return set_up && submitted;
+    return level_calls_set(a) && frame_calls_set(a);
 }
 
 MoTechSoftScene *motech_soft_scene_create(void) {
@@ -1004,8 +972,10 @@ MoTechSoftScene *motech_soft_scene_create(void) {
     fill_pattern(&s->many_rays, HALF_SHADE_RAYS);
     s->lighting = MOTECH_LIGHTING_ALL;
     s->api = (MoTechSceneApi){s,
+                              {MAX_SCENE_LIGHTS, MAX_SCENE_INSTANCES},
                               ss_set_geometry,
                               ss_set_baked_light,
+                              ss_set_mesh_shown,
                               ss_set_level_light,
                               ss_set_lighting,
                               ss_begin_scene,

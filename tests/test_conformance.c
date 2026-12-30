@@ -172,6 +172,22 @@ static int lax_light(void *self, const MoTechLight *light) {
     return isfinite(light->intensity) ? g_scene->submit_light(self, light) : MOTECH_OK;
 }
 
+/* A table that names one light or instance more, or one less, than the renderer takes. */
+static void check_scene_limits(void) {
+    for (int step = 0; step < 2; step++) {
+        const uint32_t off = step == 0 ? 1u : UINT32_MAX;
+        MoTechSceneApi lights = *g_scene;
+        MoTechSceneApi instances = *g_scene;
+        lights.limits.lights += off;
+        instances.limits.instances += off;
+        MoTechConformance report;
+        motech_conformance_init(&report, nullptr, nullptr);
+        CHECK_EQ(motech_conformance_scene(&report, &lights), MOTECH_ERR_CONTRACT);
+        motech_conformance_init(&report, nullptr, nullptr);
+        CHECK_EQ(motech_conformance_scene(&report, &instances), MOTECH_ERR_CONTRACT);
+    }
+}
+
 static void check_scene(void) {
     MoTechSoftScene *soft = motech_soft_scene_create();
     CHECK(soft != nullptr);
@@ -181,6 +197,7 @@ static void check_scene(void) {
     MoTechConformance report;
     motech_conformance_init(&report, nullptr, nullptr);
     CHECK_EQ(motech_conformance_scene(&report, &api), MOTECH_ERR_CONTRACT);
+    check_scene_limits();
     motech_soft_scene_destroy(soft);
 }
 

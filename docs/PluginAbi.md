@@ -6,10 +6,18 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 11.1.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 12.0.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
+
+## From 11.1 to 12.0
+
+A game shows or hides one static mesh and the rest keep their baked light.
+
+- `MoTechSceneApi` gained `limits` and `set_mesh_shown`, so a renderer built for 11.1 does not fit.
+- `MOTECH_SCENE_MAX_LIGHTS` and `MOTECH_SCENE_MAX_INSTANCES` are gone. Read `limits` of the table.
+- The matrix type and its calls moved to `motech/mat4.h`, which `motech/scene.h` includes.
 
 ## From 11.0 to 11.1
 
@@ -38,15 +46,6 @@ The music transport plays a song that is rendered live and fades to any level.
 
 `motech_engine_frame` steps by the period that `motech_engine_set_picture_period` names, else as measured. A host with its own loop uses `motech/picture_clock.h`.
 
-## From 8.1 to 9.0
-
-A ragdoll joint names the joint of the body it stands for, so no knee or elbow bends the wrong way.
-
-- `MoTechRagdollJoint` gained `anatomy`, `bend`, `bend_min`, `bend_max`, `side_min`, `side_max` and `twist`. It lost `swing`, `twist_min` and `twist_max`.
-- The limits count from the straight limb, never from the pose at creation. The zero of a hinge is a straight limb.
-- `motech_joint_stance`, `motech_joint_bind` and `motech_joint_settle` of `motech/ragdoll_anatomy.h` write a joint, in this order.
-- A saved physics state, a plugin and a table of 8.1 return `MOTECH_ERR_VERSION`.
-
 ## Table prefix
 
 Every table and config record that can grow starts with `MoTechTableHeader table`.
@@ -54,7 +53,7 @@ Every table and config record that can grow starts with `MoTechTableHeader table
 - `struct_size` is the size of the whole table at the build of its owner.
 - `abi_version` is the ABI version it was built for.
 - Fill it with `MOTECH_TABLE_HEADER(Type)`. There is no default. A zeroed prefix is refused.
-- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 11.0 member)`, never `sizeof`.
+- A reader calls `motech_table_check` before any other member, with `MOTECH_TABLE_BYTES_THROUGH(Type, last 12.0 member)`, never `sizeof`.
 - A wrong major returns `MOTECH_ERR_VERSION`, a short table `MOTECH_ERR_CONTRACT`.
 - A reader never touches a member at or past `struct_size`. `MOTECH_TABLE_HAS` asks for a member of a later minor.
 

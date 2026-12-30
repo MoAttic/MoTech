@@ -8,7 +8,8 @@
 
 /**
  * @module Checks the lighting toggles of a Scene plugin on a probe scene in which every light
- * source owns one color channel. A toggle MUST change its own channel and no other one.
+ * source owns one color channel. A toggle MUST change its own channel and no other one. A hidden
+ * mesh MUST leave the baked light of the others alone.
  */
 
 /** The sizes of the probe scene and of its frames. */
@@ -152,21 +153,26 @@ static Probe shoot(const Stage *stage, uint32_t toggles) {
     return draw(stage);
 }
 
-/** Gives the renderer the floor with its baked light and the blocker. */
-static void set_scene(Stage *stage) {
+/** Gives the renderer the first meshes of the stage and their baked light. */
+static void submit_level(const Stage *stage, uint32_t meshes) {
     static const MoTechVec3 red[CORNERS] = {
         {BAKED_RED, 0, 0}, {BAKED_RED, 0, 0}, {BAKED_RED, 0, 0}, {BAKED_RED, 0, 0}};
     static const MoTechVec3 *const mesh_light[MESHES] = {red, nullptr};
-    static const MoTechSceneBake bake = {mesh_light, MESHES};
+    const MoTechSceneBake bake = {mesh_light, meshes};
+    const MoTechSceneGeometry geometry = {stage->meshes, meshes};
+    const MoTechSceneApi *api = stage->api;
+    MOTECH_TOY_EXPECT(stage->report, api->set_geometry(api->self, &geometry) == MOTECH_OK);
+    MOTECH_TOY_EXPECT(stage->report, api->set_baked_light(api->self, &bake) == MOTECH_OK);
+}
+
+/** Builds the floor and the blocker and gives them to the renderer. */
+static void set_scene(Stage *stage) {
     MoTechMaterial mapped = motech_material_default();
     mapped.normal_map = &TILT_MAP;
     stage->meshes[0] = (MoTechSceneMesh){FLOOR, QUAD, CORNERS, INDICES, mapped};
     stage->meshes[1] =
         (MoTechSceneMesh){BLOCKER, QUAD, CORNERS, INDICES, motech_material_default()};
-    const MoTechSceneGeometry geometry = {stage->meshes, MESHES};
-    const MoTechSceneApi *api = stage->api;
-    MOTECH_TOY_EXPECT(stage->report, api->set_geometry(api->self, &geometry) == MOTECH_OK);
-    MOTECH_TOY_EXPECT(stage->report, api->set_baked_light(api->self, &bake) == MOTECH_OK);
+    submit_level(stage, MESHES);
 }
 
 /** Leaves the renderer with every toggle on and without the borrowed meshes. */
@@ -259,13 +265,22 @@ static void check_bad_bakes(const Stage *stage) {
     }
 }
 
-/** The lighting configuration cannot change while a scene is open. */
+/** A mesh that the geometry does not have is refused. */
+static void check_bad_meshes(const Stage *stage) {
+    const MoTechSceneApi *api = stage->api;
+    MoTechConformance *r = stage->report;
+    MOTECH_TOY_EXPECT(r, api->set_mesh_shown(api->self, MESHES, false) == MOTECH_ERR_INVALID);
+    MOTECH_TOY_EXPECT(r, api->set_mesh_shown(api->self, UINT32_MAX, false) == MOTECH_ERR_INVALID);
+}
+
+/** The lighting configuration and the shown meshes cannot change while a scene is open. */
 static void check_open_scene(const Stage *stage, uint64_t want) {
     const MoTechSceneApi *api = stage->api;
     MoTechConformance *r = stage->report;
     MOTECH_TOY_EXPECT(r, api->begin_scene(api->self, stage->width, stage->height) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, api->set_lighting(api->self, 0) == MOTECH_ERR_INVALID);
     MOTECH_TOY_EXPECT(r, api->set_baked_light(api->self, nullptr) == MOTECH_ERR_INVALID);
+    MOTECH_TOY_EXPECT(r, api->set_mesh_shown(api->self, 0, false) == MOTECH_ERR_INVALID);
     submit_frame(stage);
     MOTECH_TOY_EXPECT(r, api->end_scene(api->self) == MOTECH_OK);
     MOTECH_TOY_EXPECT(r, read_probe(stage).hash == want);
@@ -276,8 +291,43 @@ static void check_refusals(const Stage *stage) {
     uint64_t before = shoot(stage, ALL).hash;
     check_bad_toggles(stage);
     check_bad_bakes(stage);
+    check_bad_meshes(stage);
     MOTECH_TOY_EXPECT(stage->report, draw(stage).hash == before);
     check_open_scene(stage, before);
+}
+
+/** Shows or hides one mesh of the probe scene. */
+static void show_mesh(const Stage *stage, uint32_t mesh, bool shown) {
+    const MoTechSceneApi *api = stage->api;
+    MOTECH_TOY_EXPECT(stage->report, api->set_mesh_shown(api->self, mesh, shown) == MOTECH_OK);
+}
+
+/** A hidden mesh is as good as absent, and all baked light stays for the frames after it. */
+static void check_hidden_meshes(const Stage *stage) {
+    MoTechConformance *r = stage->report;
+    submit_level(stage, 1);
+    const Probe alone = shoot(stage, ALL);
+    submit_level(stage, MESHES);
+    const Probe both = shoot(stage, ALL);
+    /* the blocker leaves with its shadow, and the floor keeps its baked light */
+    show_mesh(stage, 1, false);
+    const Probe open = draw(stage);
+    MOTECH_TOY_EXPECT(r, open.hash == alone.hash);
+    MOTECH_TOY_EXPECT(r, open.channel[BAKED_CHANNEL] == both.channel[BAKED_CHANNEL]);
+    MOTECH_TOY_EXPECT(r, open.channel[DYNAMIC_CHANNEL] > both.channel[DYNAMIC_CHANNEL] + MARGIN);
+    /* the floor leaves the background at the probe and brings its baked light back */
+    show_mesh(stage, 1, true);
+    show_mesh(stage, 0, false);
+    const Probe gone = draw(stage);
+    for (size_t i = 0; i < CHANNELS; i++) {
+        MOTECH_TOY_EXPECT(r, gone.channel[i] == 0);
+    }
+    show_mesh(stage, 0, true);
+    MOTECH_TOY_EXPECT(r, draw(stage).hash == both.hash);
+    /* new geometry shows every mesh */
+    show_mesh(stage, 1, false);
+    submit_level(stage, MESHES);
+    MOTECH_TOY_EXPECT(r, draw(stage).hash == both.hash);
 }
 
 /** New geometry drops the baked light of the old one, so the baked toggle then lights nothing. */
@@ -304,6 +354,7 @@ int motech_conformance_lighting(MoTechConformance *report, const MoTechSceneApi 
     set_scene(&stage);
     check_combinations(&stage);
     check_refusals(&stage);
+    check_hidden_meshes(&stage);
     check_dropped_bake(&stage);
     clear_scene(&stage);
     return motech_toy_verdict(report);

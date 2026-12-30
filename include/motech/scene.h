@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/light_style.h"
+#include "motech/mat4.h"
 #include "motech/material.h"
 #include "motech/render.h"
 #include "motech/safety.h"
@@ -14,7 +15,8 @@
 /**
  * @module R_Scene: a generic 3D scene submission ABI with dynamic lighting. A game
  * converts its map once into MoTechSceneGeometry and submits it with
- * set_geometry and set_baked_light. Every frame it submits a camera, the lights
+ * set_geometry and set_baked_light. set_mesh_shown hides or shows one mesh of the map, and the
+ * others keep their baked light. Every frame it submits a camera, the lights
  * and the dynamic instances (doors, props, characters). set_lighting switches
  * baked light, dynamic lights, effect lights, shadows and bump mapping one by
  * one. No game specific lighting code is needed: materials are PBR (metallic roughness) and carry
@@ -26,58 +28,6 @@
  * major. Angles are radians. Colors are linear RGB, intensity is a multiplier.
  * The transform of an instance MUST be rigid or uniformly scaled.
  */
-
-/**
- * Column major 4x4, m[column * 4 + row]. Affine use: the last row is 0 0 0 1.
- * @behavior Holds 16 floats of a 4x4 matrix.
- * @invariant Elements are column major, so m[column * 4 + row].
- */
-typedef struct MoTechMat4 {
-    float m[MOTECH_MATRIX_FLOATS];
-} MoTechMat4;
-
-/**
- * Identity matrix.
- * @behavior Returns the matrix that changes nothing.
- * @invariant Multiplying by it returns the other matrix.
- */
-[[nodiscard]] MoTechMat4 motech_mat4_identity(void);
-/**
- * Translation matrix.
- * @behavior Returns the matrix that moves a point by the offset.
- * @invariant Directions are not changed by it.
- */
-[[nodiscard]] MoTechMat4 motech_mat4_translation(MoTechVec3 offset);
-/**
- * Scaling matrix.
- * @behavior Returns the matrix that scales each axis by its factor.
- * @invariant The translation part is 0.
- */
-[[nodiscard]] MoTechMat4 motech_mat4_scaling(MoTechVec3 factors);
-/**
- * Rotation of `radians` around the Y axis (counter clockwise seen from above).
- * @behavior Returns the rotation matrix around Y.
- * @invariant The angle is in radians.
- */
-[[nodiscard]] MoTechMat4 motech_mat4_rotation_y(float radians);
-/**
- * Multiplies two matrices. a * b applies b first.
- * @behavior Returns the product of a and b.
- * @invariant The product applies b first, then a.
- */
-[[nodiscard]] MoTechMat4 motech_mat4_mul(const MoTechMat4 *a, const MoTechMat4 *b);
-/**
- * Transforms a point.
- * @behavior Returns the point moved by the matrix.
- * @invariant The translation of the matrix applies.
- */
-[[nodiscard]] MoTechVec3 motech_mat4_point(const MoTechMat4 *m, MoTechVec3 p);
-/**
- * Rotates a direction, the translation is ignored. Not normalized.
- * @behavior Returns the direction turned by the matrix.
- * @invariant The translation of the matrix is ignored and the result is not normalized.
- */
-[[nodiscard]] MoTechVec3 motech_mat4_direction(const MoTechMat4 *m, MoTechVec3 d);
 
 /**
  * The type of a light.
@@ -301,34 +251,43 @@ typedef struct MoTechSceneInstance {
 } MoTechSceneInstance;
 
 /**
- * The limits of a scene.
+ * What one scene of a renderer takes. Each renderer reports its own numbers.
  * @behavior Names the most lights and instances one scene takes.
- * @invariant Submissions past these limits return MOTECH_ERR_FULL.
+ * @invariant Both are at least 1 and stay the same as long as the renderer lives. A submission
+ * past one of them returns MOTECH_ERR_FULL.
  */
-enum : uint32_t { MOTECH_SCENE_MAX_LIGHTS = 64, MOTECH_SCENE_MAX_INSTANCES = 1024 };
+typedef struct MoTechSceneLimits {
+    uint32_t lights;
+    uint32_t instances;
+} MoTechSceneLimits;
 
 /**
  * Scene renderer plugin contract. Every callback is mandatory. A frame runs
  * begin_scene, then set_camera, set_environment, any submit_light and
  * submit_instance, then end_scene, which renders. Submissions are valid between
  * begin_scene and end_scene only and return MOTECH_ERR_INVALID outside a scene.
- * set_geometry, set_baked_light, set_level_light and set_lighting are valid outside
- * a scene only and stay for later frames. An accepted set_geometry drops the baked
- * light of the old one. A new renderer has no geometry, no baked light, no level
- * light and every lighting toggle on. set_lighting refuses a bit outside MOTECH_LIGHTING_ALL.
- * Submissions past the limits return MOTECH_ERR_FULL. No frame submission carries over from the
- * last scene and none has a default: end_scene returns MOTECH_ERR_INVALID when set_camera or
- * set_environment was not called in that scene. A refused call leaves the scene open. Only an
- * end_scene that returns MOTECH_ERR_FULL for too many triangles or MOTECH_ERR_NOMEM closes the
- * scene, without a finished frame. Borrowed data must outlive end_scene.
+ * set_geometry, set_baked_light, set_mesh_shown, set_level_light and set_lighting are valid
+ * outside a scene only and stay for later frames. An accepted set_geometry drops the baked
+ * light of the old one and shows every mesh. set_mesh_shown takes the index of a mesh in the
+ * geometry and refuses any other. A hidden mesh is not drawn and casts no shadow. It keeps its
+ * baked light for when it is shown again, and no other mesh changes. A new renderer has no
+ * geometry, no baked light, no level light and every lighting toggle on. set_lighting refuses a bit
+ * outside MOTECH_LIGHTING_ALL. Submissions past `limits` return MOTECH_ERR_FULL. No frame
+ * submission carries over from the last scene and none has a default: end_scene returns
+ * MOTECH_ERR_INVALID when set_camera or set_environment was not called in that scene. A refused
+ * call leaves the scene open. Only an end_scene that returns MOTECH_ERR_FULL for too many triangles
+ * or MOTECH_ERR_NOMEM closes the scene, without a finished frame. Borrowed data must outlive
+ * end_scene.
  * @behavior Renders one scene of geometry, lights and instances.
  * @invariant No frame submission carries over from the last scene and none has a default.
  */
 typedef struct MoTechSceneApi {
     void *self;
+    MoTechSceneLimits limits; /* what this renderer takes in one scene */
     int (*set_geometry)(void *self, const MoTechSceneGeometry *geometry); /* nullptr clears */
     int (*set_baked_light)(void *self, const MoTechSceneBake *bake);      /* nullptr clears */
-    int (*set_level_light)(void *self, const MoTechLevelLight *level);    /* nullptr clears */
+    int (*set_mesh_shown)(void *self, uint32_t mesh, bool shown);      /* a mesh of the geometry */
+    int (*set_level_light)(void *self, const MoTechLevelLight *level); /* nullptr clears */
     int (*set_lighting)(void *self, uint32_t toggles); /* MoTechLightingToggle bits */
     int (*begin_scene)(void *self, uint32_t width, uint32_t height);
     int (*set_camera)(void *self, const MoTechSceneCamera *camera);
@@ -343,7 +302,7 @@ typedef struct MoTechSceneApi {
 
 /**
  * Checks a table.
- * @behavior Returns true when every callback of the table is set.
+ * @behavior Returns true when every callback of the table is set and both limits are at least 1.
  * @invariant The table is not changed.
  */
 [[nodiscard]] bool motech_scene_api_complete(const MoTechSceneApi *api);

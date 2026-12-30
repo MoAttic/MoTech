@@ -3,7 +3,7 @@
 
 # conformance_lighting
 
-Checks the lighting toggles of a Scene plugin on a probe scene in which every light source owns one color channel. A toggle MUST change its own channel and no other one.
+Checks the lighting toggles of a Scene plugin on a probe scene in which every light source owns one color channel. A toggle MUST change its own channel and no other one. A hidden mesh MUST leave the baked light of the others alone.
 
 - Module: `conformance`
 - Source: `src/core/conformance_lighting.c`

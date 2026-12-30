@@ -24,6 +24,8 @@ constexpr size_t CLIP_CAPACITY_VERTICES = 6;
 /* The budget keeps the largest of the three buffers, the float colors, inside a 32 bit size. */
 static_assert(MAX_PIXELS <= UINT32_MAX / (RGB_CHANNELS * sizeof(float)));
 constexpr size_t MAX_MESHES = (size_t)1 << 16;
+constexpr uint32_t MAX_SCENE_LIGHTS = 64;
+constexpr uint32_t MAX_SCENE_INSTANCES = 1024;
 constexpr size_t MAX_TRIANGLES = (size_t)1 << 20;
 constexpr size_t CORNERS = 3;
 constexpr size_t ALPHA = 3; /* alpha is the last channel of a color */

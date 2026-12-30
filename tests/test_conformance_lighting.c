@@ -18,6 +18,10 @@ typedef enum Fault {
     FAULT_LAX_TOGGLE, /* accepts a bit outside the toggles */
     FAULT_LAX_BAKE,   /* reports a refused bake as taken */
     FAULT_LAX_SCENE,  /* reports a toggle change inside a scene as taken */
+    FAULT_DEAF_MESH,  /* reports a mesh as hidden and still draws it */
+    FAULT_BARE_MESH,  /* hiding a mesh drops the baked light */
+    FAULT_LAX_MESH,   /* reports a refused mesh as taken */
+    FAULT_LOST_MESH,  /* a hidden mesh stays hidden in new geometry */
     FAULT_DRIFT       /* every other frame differs in one pixel */
 } Fault;
 
@@ -27,6 +31,7 @@ typedef struct Wrap {
     Fault fault;
     uint32_t bit;
     bool open;
+    bool hid;             /* the blocker is hidden */
     MoTechEngine *engine; /* advanced once for every frame, may be nullptr */
     double frame_dt;
     uint64_t hashes[FRAMES_MAX];
@@ -35,7 +40,23 @@ typedef struct Wrap {
 
 static int w_geometry(void *self, const MoTechSceneGeometry *geometry) {
     const Wrap *w = self;
-    return w->inner->set_geometry(w->inner->self, geometry);
+    int rc = w->inner->set_geometry(w->inner->self, geometry);
+    if (w->fault == FAULT_LOST_MESH && w->hid && geometry) {
+        CHECK_EQ(w->inner->set_mesh_shown(w->inner->self, 1, false), MOTECH_OK);
+    }
+    return rc;
+}
+
+static int w_mesh(void *self, uint32_t mesh, bool shown) {
+    Wrap *w = self;
+    int rc = w->inner->set_mesh_shown(w->inner->self, mesh, shown || w->fault == FAULT_DEAF_MESH);
+    if (rc == MOTECH_OK && mesh == 1) {
+        w->hid = !shown;
+    }
+    if (rc == MOTECH_OK && w->fault == FAULT_BARE_MESH) {
+        CHECK_EQ(w->inner->set_baked_light(w->inner->self, nullptr), MOTECH_OK);
+    }
+    return w->fault == FAULT_LAX_MESH ? MOTECH_OK : rc;
 }
 
 static int w_bake(void *self, const MoTechSceneBake *bake) {
@@ -134,9 +155,9 @@ static int judge(Wrap *wrap, MoTechConformance *report) {
     MoTechSoftScene *scene = motech_soft_scene_create();
     CHECK(scene != nullptr);
     wrap->inner = motech_soft_scene_api(scene);
-    const MoTechSceneApi api = {wrap,       w_geometry, w_bake,   w_level,
-                                w_lighting, w_begin,    w_camera, w_environment,
-                                w_light,    w_instance, w_end,    w_readback};
+    const MoTechSceneApi api = {wrap,    wrap->inner->limits, w_geometry, w_bake,    w_mesh,
+                                w_level, w_lighting,          w_begin,    w_camera,  w_environment,
+                                w_light, w_instance,          w_end,      w_readback};
     motech_conformance_init(report, nullptr, nullptr);
     int status = motech_conformance_lighting(report, &api);
     motech_soft_scene_destroy(scene);
@@ -191,6 +212,10 @@ static void test_broken_renderers(void) {
     CHECK(caught(FAULT_LAX_TOGGLE, 0));
     CHECK(caught(FAULT_LAX_BAKE, 0));
     CHECK(caught(FAULT_LAX_SCENE, 0));
+    CHECK(caught(FAULT_DEAF_MESH, 0));
+    CHECK(caught(FAULT_BARE_MESH, 0));
+    CHECK(caught(FAULT_LAX_MESH, 0));
+    CHECK(caught(FAULT_LOST_MESH, 0));
     CHECK(caught(FAULT_DRIFT, 0));
 }
 
@@ -199,9 +224,9 @@ static void test_reused_renderer(const Wrap *reference) {
     MoTechSoftScene *scene = motech_soft_scene_create();
     CHECK(scene != nullptr);
     Wrap wrap = {.inner = motech_soft_scene_api(scene)};
-    const MoTechSceneApi api = {&wrap,      w_geometry, w_bake,   w_level,
-                                w_lighting, w_begin,    w_camera, w_environment,
-                                w_light,    w_instance, w_end,    w_readback};
+    const MoTechSceneApi api = {&wrap,   wrap.inner->limits, w_geometry, w_bake,    w_mesh,
+                                w_level, w_lighting,         w_begin,    w_camera,  w_environment,
+                                w_light, w_instance,         w_end,      w_readback};
     MoTechConformance first;
     MoTechConformance again;
     motech_conformance_init(&first, nullptr, nullptr);

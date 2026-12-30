@@ -786,6 +786,31 @@ static void scene_environment(MoTechConformance *r, const MoTechSceneApi *api) {
     EXPECT(r, w == SMALL_FRAME && h == SMALL_FRAME);
 }
 
+/** Checks that a scene takes as many lights and instances as the table reports and no more. */
+static void scene_limits(MoTechConformance *r, const MoTechSceneApi *api, const MoTechLight *bulb) {
+    static const MoTechSceneEnvironment dark = {{0, 0, 0}, {0, 0, 0}};
+    const MoTechSceneMesh chip = {scene_blocker, scene_quad, QUAD_VERTICES, QUAD_INDICES,
+                                  motech_material_default()};
+    const MoTechSceneInstance inst = {&chip, motech_mat4_identity(), nullptr};
+    int bad = 0;
+    EXPECT(r, api->begin_scene(api->self, SMALL_FRAME, SMALL_FRAME) == MOTECH_OK);
+    for (uint32_t i = 0; i < api->limits.lights && bad == 0; i++) {
+        bad += failed(api->submit_light(api->self, bulb));
+    }
+    EXPECT(r, bad == 0);
+    EXPECT(r, api->submit_light(api->self, bulb) == MOTECH_ERR_FULL);
+    for (uint32_t i = 0; i < api->limits.instances && bad == 0; i++) {
+        bad += failed(api->submit_instance(api->self, &inst));
+    }
+    EXPECT(r, bad == 0);
+    EXPECT(r, api->submit_instance(api->self, &inst) == MOTECH_ERR_FULL);
+    EXPECT(r, api->set_camera(api->self, &SCENE_GOOD_CAMERA) == MOTECH_OK);
+    EXPECT(r, api->set_environment(api->self, &dark) == MOTECH_OK);
+    /* a renderer may hold fewer triangles than so many instances have */
+    const int ended = api->end_scene(api->self);
+    EXPECT(r, ended == MOTECH_OK || ended == MOTECH_ERR_FULL);
+}
+
 int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
     if (!r) {
         return MOTECH_ERR_INVALID;
@@ -802,6 +827,7 @@ int motech_conformance_scene(MoTechConformance *r, const MoTechSceneApi *api) {
     scene_pictures(r, api, &lights);
     scene_refusals(r, api, &lights.bulb);
     scene_environment(r, api);
+    scene_limits(r, api, &lights.bulb);
     (void)motech_conformance_lighting(r, api);
     return motech_toy_verdict(r);
 }

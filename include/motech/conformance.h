@@ -164,17 +164,17 @@ int motech_conformance_net(MoTechConformance *report, const MoTechNetApi *api);
 int motech_conformance_render(MoTechConformance *report, const MoTechRendererApi *api);
 /**
  * Scene plugin hook: complete table, the light evaluator for every light type,
- * scene rules, ambient, emission, point light falloff, shadow flags, determinism
- * and refused input. It probes pixels well inside shapes, so a GPU backend can
- * pass too.
+ * scene rules, ambient, emission, point light falloff, shadow flags, determinism,
+ * refused input and the limits that the table reports. It probes pixels well inside shapes, so a
+ * GPU backend can pass too.
  * @behavior Checks a Scene plugin table.
  * @invariant Pixels are probed well inside shapes, so a GPU backend can pass.
  */
 int motech_conformance_scene(MoTechConformance *report, const MoTechSceneApi *api);
 /**
  * The lighting toggles of a Scene plugin, on a probe scene of its own: all combinations twice, one
- * color channel for each light source and every refused toggle and bake. It leaves every toggle on
- * and no geometry. motech_conformance_scene runs it.
+ * color channel for each light source, every refused toggle and bake, and hidden meshes. It leaves
+ * every toggle on and no geometry. motech_conformance_scene runs it.
  * @behavior Checks that every lighting toggle acts, stays apart from the others and repeats.
  * @invariant Returns MOTECH_OK when the report has no failure, or MOTECH_ERR_CONTRACT otherwise.
  */

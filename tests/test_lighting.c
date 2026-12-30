@@ -438,11 +438,65 @@ static void test_frame_without_two_axes(void) {
     }
 }
 
+static void show(uint32_t mesh, bool shown) {
+    CHECK_EQ(g_api->set_mesh_shown(g_api->self, mesh, shown), MOTECH_OK);
+}
+
+/* A hidden mesh leaves the frame that the level has without it, bit for bit. */
+static void test_hidden_meshes(void) {
+    tilt(38, 128, 218);
+    build_scene(1);
+    const uint64_t alone = frame_hash(ALL);
+    build_scene(2);
+    const uint64_t both = frame_hash(ALL);
+    CHECK(alone != both);
+    show(1, false);
+    CHECK_EQ(frame_hash(ALL), alone);
+    show(1, false); /* hidden twice is hidden once */
+    CHECK_EQ(frame_hash(ALL), alone);
+
+    /* neither a new bake nor a refused geometry shows it */
+    const MoTechSceneGeometry broken = {nullptr, 2};
+    CHECK_EQ(g_api->set_baked_light(g_api->self, &g_bake), MOTECH_OK);
+    CHECK_EQ(g_api->set_geometry(g_api->self, &broken), MOTECH_ERR_INVALID);
+    CHECK_EQ(frame_hash(ALL), alone);
+    show(1, true);
+    CHECK_EQ(frame_hash(ALL), both);
+
+    /* the baked mesh comes back with its light */
+    show(0, false);
+    CHECK(frame_hash(ALL) != both);
+    show(0, true);
+    CHECK_EQ(frame_hash(ALL), both);
+
+    /* new geometry shows every mesh */
+    show(0, false);
+    show(1, false);
+    build_scene(2);
+    CHECK_EQ(frame_hash(ALL), both);
+}
+
+static void test_refused_meshes(void) {
+    build_scene(2);
+    const uint64_t both = frame_hash(ALL);
+    CHECK_EQ(g_api->set_mesh_shown(nullptr, 0, false), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_mesh_shown(g_api->self, 2, false), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_api->set_mesh_shown(g_api->self, UINT32_MAX, true), MOTECH_ERR_INVALID);
+    open_scene(SIZE, SIZE);
+    CHECK_EQ(g_api->set_mesh_shown(g_api->self, 1, false), MOTECH_ERR_INVALID);
+    close_scene(SIZE, SIZE);
+    CHECK_EQ(frame_hash(ALL), both);
+    CHECK_EQ(g_api->set_geometry(g_api->self, nullptr), MOTECH_OK);
+    CHECK_EQ(g_api->set_mesh_shown(g_api->self, 0, false), MOTECH_ERR_INVALID);
+}
+
 static void test_rules(void) {
     test_deterministic();
     test_tangent_directions();
     test_baked_mix();
     test_refusals();
+    test_hidden_meshes();
+    test_refused_meshes();
 }
 
 static void test_edges(void) {

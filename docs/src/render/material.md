@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](lighting.md) | [Up](../../Home.md) | [Next](render.md)
+[Prev](mat4.md) | [Up](../../Home.md) | [Next](render.md)
 
 # material
 

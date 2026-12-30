@@ -40,6 +40,7 @@ The hull and the turret turn apart, so they are two facts.
 - Drive: a `MOVED` body with `overlap` gives an arcade drive. A `FREE` one with a wheel on each `SLIDER`, driven to a place as a spring, gives a sprung one. The title writes the handling.
 - Body: a `COMPOUND` of boxes and hulls is the hull, and each part names its surface, such as its armour. A turret is a second body on a `HINGE` that a drive turns to the aim. The two never touch each other.
 - Ramming and crushing: `contacts` lists every pair that touched in a step, always in the same order. `speed` tells how hard they met and `impulse` how much weight pushes. The title turns both into damage.
+- Breaking the level: give each part that can break a mesh of its own in `MoTechSceneGeometry` and hide it with `set_mesh_shown`. The rest keeps its baked light, which was baked with the part in place. Pieces that fly are instances, up to `limits.instances` of the renderer.
 - Netplay: `MoTechEntityClass` sends a turret angle as `MOTECH_FIELD_TURN`. A broken building is one entry of the world log, which a late peer gets in the baseline.
 
 ## Not in the contracts yet

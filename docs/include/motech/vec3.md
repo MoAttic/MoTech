@@ -55,6 +55,7 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
   - [physics](../../src/physics/physics.md)
   - [physics_parts](../../src/physics/physics_parts.md)
   - [light_style](../../src/render/light_style.md)
+  - [mat4](../../src/render/mat4.md)
   - [material](../../src/render/material.md)
   - [scene](../../src/render/scene.md)
   - [shadow](../../src/render/shadow.md)
