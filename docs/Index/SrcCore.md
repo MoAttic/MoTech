@@ -24,7 +24,7 @@
 - [conformance_tick_rate](../src/core/conformance_tick_rate.md): conformance
 - [conformance_timing](../src/core/conformance_timing.md): conformance
 - [conformance_toy](../src/core/conformance_toy.md): conformance
-- [console](../src/core/console.md): core, 29 functions, 1 types
+- [console](../src/core/console.md): core, 39 functions, 2 types
 - [cvar](../src/core/cvar.md): core, 15 functions, 6 types
 - [engine](../src/core/engine.md): core, 25 functions, 5 types
 - [frame_ring](../src/core/frame_ring.md): contracts, 6 functions, 3 types

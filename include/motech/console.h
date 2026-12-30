@@ -9,8 +9,9 @@
 #include "motech/status.h"
 
 /**
- * @module The command console: dispatcher, log ring, history, line editor and input capture. The
- * index of a log or history line MUST be below its count.
+ * @module The command console: dispatcher, log ring with scrollback, history with recall, line
+ * editor with a cursor and input capture. The host maps its keys to the editor calls and draws the
+ * state they leave. The index of a log or history line MUST be below its count.
  */
 
 typedef struct MoTechConsole MoTechConsole;
@@ -28,6 +29,8 @@ constexpr size_t MOTECH_CONSOLE_LINE_MAX = 256;
 constexpr size_t MOTECH_CONSOLE_EXEC_MAX = 64;
 /* Default toggle key: keyboard code 0x60 (the backtick). */
 constexpr uint32_t MOTECH_CONSOLE_TOGGLE_CODE = 0x60;
+/* Stands before the pending line on screen and before a submitted line in the log. */
+constexpr char MOTECH_CONSOLE_PROMPT[] = "> ";
 
 /**
  * Command dispatcher over a cvar registry. A line holds statements separated by
@@ -158,11 +161,45 @@ size_t motech_console_log_count(const MoTechConsole *console);
  */
 const char *motech_console_log_line(const MoTechConsole *console MOTECH_BORROWED, size_t index);
 /**
+ * Tells a submitted command from output.
+ * @behavior Returns true when the log line at the index is the echo of a submitted line.
+ * @invariant An index past the end is no command.
+ */
+bool motech_console_log_is_command(const MoTechConsole *console, size_t index);
+/**
  * Clears the log.
- * @behavior Drops every log line.
+ * @behavior Drops every log line and returns the scrollback to the newest line.
  * @invariant The log count is 0 afterwards.
  */
 void motech_console_log_clear(MoTechConsole *console);
+
+/**
+ * Tells the console what its view shows, which bounds the scrollback. The view calls it before it
+ * draws, since both counts change with the size of the view and the length of the lines.
+ * @behavior Takes `page` as the log lines on screen now, which is how far a page moves, and `top`
+ * as the oldest log lines that together fill the view, which is where scrolling up stops.
+ * @invariant A count of 0 is taken as 1. Before the first call both are 1.
+ */
+void motech_console_set_view(MoTechConsole *console, size_t page, size_t top);
+/**
+ * Scrolls the log by lines.
+ * @behavior Moves the view to older lines for a positive count and to newer ones for a negative.
+ * @invariant The view stops at the oldest and at the newest line.
+ */
+void motech_console_scroll(MoTechConsole *console, ptrdiff_t lines);
+/**
+ * Scrolls the log by pages.
+ * @behavior Moves the view as motech_console_scroll does, by the lines on screen less one for each
+ * page, so one line stays in sight.
+ * @invariant A page is at least one line.
+ */
+void motech_console_scroll_pages(MoTechConsole *console, int pages);
+/**
+ * Reads the scrollback.
+ * @behavior Returns how many log lines are newer than the last line of the view.
+ * @invariant 0 is the newest line. While it is above 0 new output leaves the view where it is.
+ */
+size_t motech_console_scroll_offset(const MoTechConsole *console);
 
 /**
  * Counts history lines.
@@ -176,6 +213,20 @@ size_t motech_console_history_count(const MoTechConsole *console);
  * @invariant The index is below the history count.
  */
 const char *motech_console_history_line(const MoTechConsole *console MOTECH_BORROWED, size_t index);
+/**
+ * Recalls an older submitted line.
+ * @behavior Replaces the pending line by the submitted line before the recalled one, the newest
+ * first, and puts the cursor at its end.
+ * @invariant The line typed before the first recall is kept as the draft. The oldest line stays.
+ */
+void motech_console_history_previous(MoTechConsole *console);
+/**
+ * Recalls a newer submitted line.
+ * @behavior Replaces the pending line by the submitted line after the recalled one, and past the
+ * newest by the draft.
+ * @invariant With no line recalled the pending line is not changed.
+ */
+void motech_console_history_next(MoTechConsole *console);
 
 /**
  * Tests the open state.
@@ -185,7 +236,8 @@ const char *motech_console_history_line(const MoTechConsole *console MOTECH_BORR
 bool motech_console_is_open(const MoTechConsole *console);
 /**
  * Opens or closes the console.
- * @behavior Sets the open state.
+ * @behavior Sets the open state. Closing empties the pending line and returns the scrollback to the
+ * newest line.
  * @invariant A closed console never captures input.
  */
 void motech_console_set_open(MoTechConsole *console, bool open);
@@ -212,18 +264,48 @@ void motech_console_set_toggle_source(MoTechConsole *console, MoTechInputSource 
 bool motech_console_handle_input(MoTechConsole *console, const MoTechInputEvent *event);
 
 /**
+ * Where the cursor of the line editor goes.
+ * @behavior Names a step of one character or an end of the pending line.
+ * @invariant The values start at 1, so 0 moves nothing.
+ */
+typedef enum MoTechConsoleMove {
+    MOTECH_CONSOLE_MOVE_LEFT = 1,
+    MOTECH_CONSOLE_MOVE_RIGHT,
+    MOTECH_CONSOLE_MOVE_HOME,
+    MOTECH_CONSOLE_MOVE_END
+} MoTechConsoleMove;
+
+/**
  * Line editor used while open. Text is UTF-8 and text beyond the line limit is dropped, a whole
  * character at a time.
- * @behavior Appends text to the pending line.
+ * @behavior Inserts text at the cursor and moves the cursor behind it.
  * @invariant The pending line never exceeds MOTECH_CONSOLE_LINE_MAX.
  */
 void motech_console_input_text(MoTechConsole *console, const char *text);
 /**
- * Erases one character.
- * @behavior Removes the last character of the pending line.
- * @invariant An empty line stays empty.
+ * Erases the character before the cursor.
+ * @behavior Removes one character and moves the cursor to where it began.
+ * @invariant At the start of the line nothing changes.
  */
 void motech_console_input_backspace(MoTechConsole *console);
+/**
+ * Erases the character at the cursor.
+ * @behavior Removes one character and leaves the cursor where it is.
+ * @invariant At the end of the line nothing changes.
+ */
+void motech_console_input_delete(MoTechConsole *console);
+/**
+ * Moves the cursor.
+ * @behavior Moves by one character or to an end of the pending line.
+ * @invariant The cursor stays in the line and never stands inside a character.
+ */
+void motech_console_input_move(MoTechConsole *console, MoTechConsoleMove move);
+/**
+ * Reads the cursor.
+ * @behavior Returns the byte of the pending line the cursor stands before.
+ * @invariant It is at most the length of the line, which is its end.
+ */
+size_t motech_console_input_cursor(const MoTechConsole *console);
 /**
  * Reads the pending line.
  * @behavior Returns the text typed so far.
@@ -231,9 +313,11 @@ void motech_console_input_backspace(MoTechConsole *console);
  */
 const char *motech_console_input_line(const MoTechConsole *console MOTECH_BORROWED);
 /**
- * Records the pending line in the history, runs it and clears it.
- * @behavior Submits the pending line.
- * @invariant The pending line is empty afterwards.
+ * Records the pending line in the history, prints it behind MOTECH_CONSOLE_PROMPT, runs it and
+ * clears it.
+ * @behavior Submits the pending line. Its echo stands in the log above its output.
+ * @invariant The pending line is empty and the scrollback is at the newest line afterwards. An
+ * empty line runs, records and prints nothing.
  */
 int motech_console_submit(MoTechConsole *console);
 

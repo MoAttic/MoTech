@@ -44,13 +44,20 @@ struct MoTechConsole {
     MoTechConsoleDeferFn defer;
     void *defer_user;
     char *log[MOTECH_CONSOLE_LOG_LINES];
-    size_t log_head; /* index of the oldest line */
+    bool log_command[MOTECH_CONSOLE_LOG_LINES]; /* the line of the slot is a submitted command */
+    size_t log_head;                            /* index of the oldest line */
     size_t log_count;
+    size_t scroll;    /* log lines below the view, 0 at the newest */
+    size_t view_page; /* log lines the view shows */
+    size_t view_top;  /* oldest log lines that fill the view */
     char *history[MOTECH_CONSOLE_HISTORY_LINES];
     size_t history_head;
     size_t history_count;
+    size_t recalled; /* the history line in the editor, 1 the newest, 0 for the draft */
+    char draft[MOTECH_CONSOLE_LINE_MAX];
     char line[MOTECH_CONSOLE_LINE_MAX];
     size_t line_len;
+    size_t cursor; /* byte of the line, at the start of a character or at the end */
     bool open;
     int exec_depth;
     size_t run_depth;  /* nested calls of motech_console_exec */
@@ -116,6 +123,8 @@ MoTechConsole *motech_console_create(MoTechCvarRegistry *cvars) {
         return nullptr;
     }
     c->cvars = cvars;
+    c->view_page = 1;
+    c->view_top = 1;
     c->toggle = (MoTechInputSource){MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON,
                                     MOTECH_CONSOLE_TOGGLE_CODE};
     if (register_builtins(c) != MOTECH_OK) {
@@ -143,11 +152,14 @@ void motech_console_destroy(MoTechConsole *c) {
     free(c);
 }
 
-/** Appends a copy to a ring of owned strings, dropping the oldest when it is full. */
-static void ring_push(char **ring, size_t cap, size_t *head, size_t *count, const char *text) {
+/**
+ * Appends a copy to a ring of owned strings, dropping the oldest when it is full. Returns the slot
+ * of the copy, or the capacity when there is no memory for it.
+ */
+static size_t ring_push(char **ring, size_t cap, size_t *head, size_t *count, const char *text) {
     char *copy = motech_strdup(text);
     if (!copy) {
-        return;
+        return cap;
     }
     size_t slot;
     if (*count < cap) {
@@ -159,11 +171,33 @@ static void ring_push(char **ring, size_t cap, size_t *head, size_t *count, cons
         *head = (*head + 1) % cap;
     }
     ring[slot] = copy;
+    return slot;
+}
+
+/** Holds the scrollback between the newest line and the page of the oldest ones. */
+static void clamp_scroll(MoTechConsole *c) {
+    size_t limit = c->log_count > c->view_top ? c->log_count - c->view_top : 0;
+    if (c->scroll > limit) {
+        c->scroll = limit;
+    }
+}
+
+/** Keeps a line in the log. A view that is scrolled back stays on the lines it shows. */
+static void log_push(MoTechConsole *c, const char *text, bool command) {
+    size_t slot = ring_push(c->log, MOTECH_CONSOLE_LOG_LINES, &c->log_head, &c->log_count, text);
+    if (slot == MOTECH_CONSOLE_LOG_LINES) {
+        return;
+    }
+    c->log_command[slot] = command;
+    if (c->scroll > 0) {
+        c->scroll++;
+        clamp_scroll(c);
+    }
 }
 
 void motech_console_log(MoTechConsole *c, const char *text) {
     if (c && text) {
-        ring_push(c->log, MOTECH_CONSOLE_LOG_LINES, &c->log_head, &c->log_count, text);
+        log_push(c, text, false);
     }
 }
 
@@ -181,18 +215,22 @@ void motech_console_set_reader(MoTechConsole *c, MoTechConsoleReadFn fn, void *u
     }
 }
 
-void motech_console_print(MoTechConsole *c, const char *text) {
-    if (!c || !text) {
-        return;
-    }
+/** Logs a line and hands it to the output sink. */
+static void print_line(MoTechConsole *c, const char *text, bool command) {
     /* the text may be a log line, which the push below can drop */
     char *copy = motech_strdup(text);
     const char *line = copy ? copy : text;
-    motech_console_log(c, line);
+    log_push(c, line, command);
     if (c->out) {
         c->out(c->out_user, line);
     }
     free(copy);
+}
+
+void motech_console_print(MoTechConsole *c, const char *text) {
+    if (c && text) {
+        print_line(c, text, false);
+    }
 }
 
 /** Accepts a cvar name, optionally led by '+' or '-' for held input actions. */
@@ -644,6 +682,11 @@ const char *motech_console_log_line(const MoTechConsole *c, size_t index) {
     return c->log[(c->log_head + index) % MOTECH_CONSOLE_LOG_LINES];
 }
 
+bool motech_console_log_is_command(const MoTechConsole *c, size_t index) {
+    return c && index < c->log_count &&
+           c->log_command[(c->log_head + index) % MOTECH_CONSOLE_LOG_LINES];
+}
+
 void motech_console_log_clear(MoTechConsole *c) {
     if (!c) {
         return;
@@ -654,6 +697,47 @@ void motech_console_log_clear(MoTechConsole *c) {
     }
     c->log_head = 0;
     c->log_count = 0;
+    c->scroll = 0;
+}
+
+void motech_console_set_view(MoTechConsole *c, size_t page, size_t top) {
+    if (c) {
+        c->view_page = page > 0 ? page : 1;
+        c->view_top = top > 0 ? top : 1;
+        clamp_scroll(c);
+    }
+}
+
+void motech_console_scroll(MoTechConsole *c, ptrdiff_t lines) {
+    if (!c) {
+        return;
+    }
+    if (lines < 0) {
+        size_t down = (size_t)0 - (size_t)lines;
+        c->scroll = down < c->scroll ? c->scroll - down : 0;
+        return;
+    }
+    /* the count of the log bounds the step, so the sum cannot wrap */
+    size_t up = (size_t)lines < c->log_count ? (size_t)lines : c->log_count;
+    c->scroll += up;
+    clamp_scroll(c);
+}
+
+void motech_console_scroll_pages(MoTechConsole *c, int pages) {
+    if (!c) {
+        return;
+    }
+    /* a log of this many lines has no more pages than lines */
+    constexpr int most = (int)MOTECH_CONSOLE_LOG_LINES;
+    int turned = pages > most ? most : pages;
+    turned = turned < -most ? -most : turned;
+    size_t step = c->view_page > 1 ? c->view_page - 1 : 1;
+    step = step < MOTECH_CONSOLE_LOG_LINES ? step : MOTECH_CONSOLE_LOG_LINES;
+    motech_console_scroll(c, (ptrdiff_t)turned * (ptrdiff_t)step);
+}
+
+size_t motech_console_scroll_offset(const MoTechConsole *c) {
+    return c ? c->scroll : 0;
 }
 
 size_t motech_console_history_count(const MoTechConsole *c) {
@@ -667,6 +751,40 @@ const char *motech_console_history_line(const MoTechConsole *c, size_t index) {
     return c->history[(c->history_head + index) % MOTECH_CONSOLE_HISTORY_LINES];
 }
 
+/** Puts a line the editor once held back in it, with the cursor at its end. */
+static void load_line(MoTechConsole *c, const char *text) {
+    c->line_len = strlen(text); /* the editor held it, so it fits */
+    memcpy(c->line, text, c->line_len + 1);
+    c->cursor = c->line_len;
+}
+
+/** Empties the editor and forgets the draft. */
+static void reset_line(MoTechConsole *c) {
+    load_line(c, "");
+    c->draft[0] = 0;
+    c->recalled = 0;
+}
+
+void motech_console_history_previous(MoTechConsole *c) {
+    if (!c || c->recalled >= c->history_count) {
+        return;
+    }
+    if (c->recalled == 0) {
+        memcpy(c->draft, c->line, c->line_len + 1);
+    }
+    c->recalled++;
+    load_line(c, motech_console_history_line(c, c->history_count - c->recalled));
+}
+
+void motech_console_history_next(MoTechConsole *c) {
+    if (!c || c->recalled == 0) {
+        return;
+    }
+    c->recalled--;
+    load_line(c, c->recalled == 0 ? c->draft
+                                  : motech_console_history_line(c, c->history_count - c->recalled));
+}
+
 bool motech_console_is_open(const MoTechConsole *c) {
     return c && c->open;
 }
@@ -675,8 +793,8 @@ void motech_console_set_open(MoTechConsole *c, bool open) {
     if (c) {
         c->open = open;
         if (!open) {
-            c->line_len = 0;
-            c->line[0] = 0;
+            reset_line(c);
+            c->scroll = 0;
         }
     }
 }
@@ -713,16 +831,36 @@ static bool is_continuation(char byte) {
     return ((unsigned char)byte & UTF8_TOP_BITS) == UTF8_CONTINUATION_BITS;
 }
 
-/** Removes the last UTF-8 character of the line. An empty line stays empty. */
-static void drop_character(MoTechConsole *c) {
-    if (c->line_len == 0) {
-        return;
+/** Returns the start of the UTF-8 character that ends before the byte, or 0 at the start. */
+static size_t character_before(const MoTechConsole *c, size_t at) {
+    if (at == 0) {
+        return 0;
     }
-    char last = c->line[--c->line_len];
-    while (is_continuation(last) && c->line_len > 0 &&
-           (unsigned char)c->line[c->line_len - 1] >= UTF8_FIRST_NON_ASCII_BYTE) {
-        last = c->line[--c->line_len];
+    at--;
+    while (is_continuation(c->line[at]) && at > 0 &&
+           (unsigned char)c->line[at - 1] >= UTF8_FIRST_NON_ASCII_BYTE) {
+        at--;
     }
+    return at;
+}
+
+/** Returns the end of the UTF-8 character that starts at the byte, or the end of the line. */
+static size_t character_after(const MoTechConsole *c, size_t at) {
+    if (at >= c->line_len) {
+        return c->line_len;
+    }
+    at++;
+    while (at < c->line_len && is_continuation(c->line[at])) {
+        at++;
+    }
+    return at;
+}
+
+/** Cuts the bytes from `from` up to `to` out of the line and puts the cursor there. */
+static void cut(MoTechConsole *c, size_t from, size_t to) {
+    memmove(c->line + from, c->line + to, c->line_len - to + 1);
+    c->line_len -= to - from;
+    c->cursor = from;
 }
 
 void motech_console_input_text(MoTechConsole *c, const char *text) {
@@ -738,16 +876,47 @@ void motech_console_input_text(MoTechConsole *c, const char *text) {
     while (take > 0 && is_continuation(text[take])) {
         take--;
     }
-    memcpy(c->line + c->line_len, text, take);
+    char *at = c->line + c->cursor;
+    memmove(at + take, at, c->line_len - c->cursor + 1);
+    memcpy(at, text, take);
     c->line_len += take;
-    c->line[c->line_len] = 0;
+    c->cursor += take;
 }
 
 void motech_console_input_backspace(MoTechConsole *c) {
     if (c) {
-        drop_character(c);
-        c->line[c->line_len] = 0;
+        cut(c, character_before(c, c->cursor), c->cursor);
     }
+}
+
+void motech_console_input_delete(MoTechConsole *c) {
+    if (c) {
+        cut(c, c->cursor, character_after(c, c->cursor));
+    }
+}
+
+void motech_console_input_move(MoTechConsole *c, MoTechConsoleMove move) {
+    if (!c) {
+        return;
+    }
+    switch (move) {
+    case MOTECH_CONSOLE_MOVE_LEFT:
+        c->cursor = character_before(c, c->cursor);
+        break;
+    case MOTECH_CONSOLE_MOVE_RIGHT:
+        c->cursor = character_after(c, c->cursor);
+        break;
+    case MOTECH_CONSOLE_MOVE_HOME:
+        c->cursor = 0;
+        break;
+    case MOTECH_CONSOLE_MOVE_END:
+        c->cursor = c->line_len;
+        break;
+    }
+}
+
+size_t motech_console_input_cursor(const MoTechConsole *c) {
+    return c ? c->cursor : 0;
 }
 
 const char *motech_console_input_line(const MoTechConsole *c) {
@@ -758,13 +927,19 @@ int motech_console_submit(MoTechConsole *c) {
     if (!c) {
         return MOTECH_ERR_INVALID;
     }
-    char line[MOTECH_CONSOLE_LINE_MAX];
-    memcpy(line, c->line, c->line_len + 1);
-    c->line_len = 0;
-    c->line[0] = 0;
+    /* the prompt and the line behind it, which is what the log shows */
+    constexpr size_t prompt = sizeof(MOTECH_CONSOLE_PROMPT) - 1;
+    char echo[sizeof(MOTECH_CONSOLE_PROMPT) + MOTECH_CONSOLE_LINE_MAX];
+    memcpy(echo, MOTECH_CONSOLE_PROMPT, prompt);
+    memcpy(echo + prompt, c->line, c->line_len + 1);
+    const char *line = echo + prompt;
+    reset_line(c);
+    c->scroll = 0;
     if (line[0] == 0) {
         return MOTECH_OK;
     }
-    ring_push(c->history, MOTECH_CONSOLE_HISTORY_LINES, &c->history_head, &c->history_count, line);
+    (void)ring_push(c->history, MOTECH_CONSOLE_HISTORY_LINES, &c->history_head, &c->history_count,
+                    line);
+    print_line(c, echo, true);
     return motech_console_exec(c, line);
 }

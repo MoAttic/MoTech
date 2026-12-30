@@ -1,3 +1,6 @@
+#include <limits.h>
+#include <stdint.h>
+
 #include "check.h"
 #include "motech/console.h"
 #include "test_cvars.h"
@@ -265,8 +268,276 @@ static void test_hostile_scripts(void) {
     motech_cvar_registry_destroy(cvars);
 }
 
+static void submit(MoTechConsole *con, const char *line) {
+    motech_console_input_text(con, line);
+    CHECK_EQ(motech_console_submit(con), MOTECH_OK);
+}
+
+/* A submitted line stands in the log and in the sink above what it prints. */
+static void test_command_echo(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    Capture cap;
+    memset(&cap, 0, sizeof(cap));
+    motech_console_set_output(con, on_output, &cap);
+    submit(con, "echo one; echo two");
+    CHECK_EQ(motech_console_log_count(con), 3u);
+    CHECK_STR(motech_console_log_line(con, 0), "> echo one; echo two");
+    CHECK_STR(motech_console_log_line(con, 1), "one");
+    CHECK_STR(motech_console_log_line(con, 2), "two");
+    CHECK_STR(cap.text, "> echo one; echo two\none\ntwo\n");
+    CHECK(motech_console_log_is_command(con, 0));
+    CHECK(!motech_console_log_is_command(con, 1));
+    CHECK(!motech_console_log_is_command(con, 3));
+    CHECK(!motech_console_log_is_command(nullptr, 0));
+
+    /* output that looks like an echo is output, and a line run by the game is not echoed */
+    CHECK_EQ(motech_console_exec(con, "echo \"> echo\""), MOTECH_OK);
+    CHECK_STR(newest(con), "> echo");
+    CHECK(!motech_console_log_is_command(con, motech_console_log_count(con) - 1));
+
+    /* an empty line prints nothing, and the log is empty behind clear */
+    size_t lines = motech_console_log_count(con);
+    CHECK_EQ(motech_console_submit(con), MOTECH_OK);
+    CHECK_EQ(motech_console_log_count(con), lines);
+    submit(con, "clear");
+    CHECK_EQ(motech_console_log_count(con), 0u);
+
+    /* the mark of a command goes when the ring reuses its slot */
+    submit(con, "echo");
+    for (size_t i = 0; i < MOTECH_CONSOLE_LOG_LINES; i++) {
+        motech_console_print(con, "output");
+    }
+    for (size_t i = 0; i < MOTECH_CONSOLE_LOG_LINES; i++) {
+        CHECK(!motech_console_log_is_command(con, i));
+    }
+
+    /* the longest line is echoed whole */
+    char fill[MOTECH_CONSOLE_LINE_MAX];
+    memset(fill, 'x', sizeof(fill) - 1);
+    fill[sizeof(fill) - 1] = 0;
+    motech_console_set_output(con, nullptr, nullptr);
+    motech_console_input_text(con, fill);
+    CHECK_EQ(motech_console_submit(con), MOTECH_ERR_NOT_FOUND);
+    const char *echo = motech_console_log_line(con, motech_console_log_count(con) - 2);
+    CHECK_EQ(strlen(echo), strlen(MOTECH_CONSOLE_PROMPT) + strlen(fill));
+    CHECK_STR(echo + strlen(MOTECH_CONSOLE_PROMPT), fill);
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
+/* The recall walks to the oldest line and back to what was typed before it. */
+static void test_history_recall(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    motech_console_input_text(con, "draft");
+    motech_console_history_previous(con); /* no history yet */
+    motech_console_history_next(con);
+    CHECK_STR(motech_console_input_line(con), "draft");
+    motech_console_set_open(con, false);
+
+    submit(con, "echo 1");
+    submit(con, "echo 2");
+    submit(con, "echo 3");
+    motech_console_input_text(con, "echo dra");
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_HOME);
+    motech_console_history_next(con); /* nothing recalled, so the cursor stays too */
+    CHECK_EQ(motech_console_input_cursor(con), 0u);
+    static const char *const older[] = {"echo 3", "echo 2", "echo 1", "echo 1"};
+    for (size_t i = 0; i < sizeof(older) / sizeof(older[0]); i++) {
+        motech_console_history_previous(con);
+        CHECK_STR(motech_console_input_line(con), older[i]);
+        CHECK_EQ(motech_console_input_cursor(con), strlen(older[i]));
+    }
+    static const char *const newer[] = {"echo 2", "echo 3", "echo dra", "echo dra"};
+    for (size_t i = 0; i < sizeof(newer) / sizeof(newer[0]); i++) {
+        motech_console_history_next(con);
+        CHECK_STR(motech_console_input_line(con), newer[i]);
+    }
+    motech_console_input_text(con, "ft");
+    CHECK_STR(motech_console_input_line(con), "echo draft");
+
+    /* an edited recall runs as edited, leaves the history line alone and drops the draft */
+    motech_console_history_previous(con);
+    motech_console_history_previous(con);
+    submit(con, "0");
+    CHECK_STR(newest(con), "20");
+    CHECK_STR(motech_console_history_line(con, 1), "echo 2");
+    CHECK_STR(motech_console_history_line(con, 3), "echo 20");
+    motech_console_history_next(con);
+    CHECK_STR(motech_console_input_line(con), "");
+    motech_console_history_previous(con);
+    CHECK_STR(motech_console_input_line(con), "echo 20");
+
+    /* closing drops the recall */
+    motech_console_set_open(con, false);
+    CHECK_STR(motech_console_input_line(con), "");
+    motech_console_history_next(con);
+    CHECK_STR(motech_console_input_line(con), "");
+
+    /* the oldest line of a wrapped ring is the last one recalled */
+    for (size_t i = 0; i < MOTECH_CONSOLE_HISTORY_LINES + 2; i++) {
+        char line[32];
+        test_format(line, sizeof(line), "echo n%zu", i);
+        submit(con, line);
+    }
+    for (size_t i = 0; i < MOTECH_CONSOLE_HISTORY_LINES + 5; i++) {
+        motech_console_history_previous(con);
+    }
+    CHECK_STR(motech_console_input_line(con), "echo n2");
+    motech_console_history_previous(nullptr);
+    motech_console_history_next(nullptr);
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
+/* The cursor steps over whole characters, and text and both erase keys work where it stands. */
+static void test_cursor_editing(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    motech_console_input_text(con, "mp 1");
+    CHECK_EQ(motech_console_input_cursor(con), 4u);
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_RIGHT);
+    CHECK_EQ(motech_console_input_cursor(con), 4u);
+    motech_console_input_delete(con);
+    CHECK_STR(motech_console_input_line(con), "mp 1");
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_HOME);
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_LEFT);
+    motech_console_input_backspace(con);
+    CHECK_EQ(motech_console_input_cursor(con), 0u);
+    CHECK_STR(motech_console_input_line(con), "mp 1");
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_RIGHT);
+    motech_console_input_text(con, "a");
+    CHECK_STR(motech_console_input_line(con), "map 1");
+    CHECK_EQ(motech_console_input_cursor(con), 2u);
+    motech_console_input_delete(con);
+    CHECK_STR(motech_console_input_line(con), "ma 1");
+    motech_console_input_backspace(con);
+    CHECK_STR(motech_console_input_line(con), "m 1");
+    CHECK_EQ(motech_console_input_cursor(con), 1u);
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_END);
+    motech_console_input_text(con, "2");
+    CHECK_STR(motech_console_input_line(con), "m 12");
+    motech_console_input_move(con, (MoTechConsoleMove)0);
+    CHECK_EQ(motech_console_input_cursor(con), 4u);
+    motech_console_set_open(con, false);
+    CHECK_EQ(motech_console_input_cursor(con), 0u);
+
+    /* characters of one, two, three and four bytes */
+    motech_console_input_text(con, "a\xc3\xbc\xe2\x82\xac\xf0\x9f\x98\x80");
+    static const size_t stops[] = {6, 3, 1, 0, 0};
+    for (size_t i = 0; i < sizeof(stops) / sizeof(stops[0]); i++) {
+        motech_console_input_move(con, MOTECH_CONSOLE_MOVE_LEFT);
+        CHECK_EQ(motech_console_input_cursor(con), stops[i]);
+    }
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_RIGHT);
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_RIGHT);
+    CHECK_EQ(motech_console_input_cursor(con), 3u);
+    motech_console_input_delete(con);
+    CHECK_STR(motech_console_input_line(con), "a\xc3\xbc\xf0\x9f\x98\x80");
+    motech_console_input_backspace(con);
+    CHECK_STR(motech_console_input_line(con), "a\xf0\x9f\x98\x80");
+    motech_console_set_open(con, false);
+
+    /* a full line takes nothing more at the cursor and keeps its end */
+    char fill[MOTECH_CONSOLE_LINE_MAX];
+    memset(fill, 'x', sizeof(fill) - 1);
+    fill[sizeof(fill) - 1] = 0;
+    motech_console_input_text(con, fill);
+    motech_console_input_move(con, MOTECH_CONSOLE_MOVE_HOME);
+    motech_console_input_text(con, "y");
+    CHECK_STR(motech_console_input_line(con), fill);
+    motech_console_input_delete(con);
+    motech_console_input_text(con, "yz");
+    CHECK_EQ(motech_console_input_line(con)[0], 'y');
+    CHECK_EQ(motech_console_input_line(con)[1], 'x');
+    CHECK_EQ(strlen(motech_console_input_line(con)), MOTECH_CONSOLE_LINE_MAX - 1);
+
+    motech_console_input_delete(nullptr);
+    motech_console_input_move(nullptr, MOTECH_CONSOLE_MOVE_LEFT);
+    CHECK_EQ(motech_console_input_cursor(nullptr), 0u);
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
+/* The view scrolls between the oldest page and the newest line, and output does not move it. */
+static void test_scrollback(void) {
+    MoTechCvarRegistry *cvars = motech_cvar_registry_create();
+    MoTechConsole *con = motech_console_create(cvars);
+    motech_console_scroll(con, 5);
+    CHECK_EQ(motech_console_scroll_offset(con), 0u); /* an empty log */
+    for (int i = 0; i < 20; i++) {
+        motech_console_print(con, "line");
+    }
+    motech_console_scroll(con, PTRDIFF_MAX);
+    CHECK_EQ(motech_console_scroll_offset(con), 19u); /* no view yet, so one line of it */
+    motech_console_set_view(con, 5, 6);
+    CHECK_EQ(motech_console_scroll_offset(con), 14u);
+    motech_console_scroll(con, PTRDIFF_MIN);
+    CHECK_EQ(motech_console_scroll_offset(con), 0u);
+
+    motech_console_scroll(con, 3);
+    motech_console_scroll(con, -1);
+    CHECK_EQ(motech_console_scroll_offset(con), 2u);
+    motech_console_scroll_pages(con, 1);
+    CHECK_EQ(motech_console_scroll_offset(con), 6u); /* a page keeps one line in sight */
+    motech_console_scroll_pages(con, -1);
+    CHECK_EQ(motech_console_scroll_offset(con), 2u);
+    motech_console_scroll_pages(con, INT_MAX);
+    CHECK_EQ(motech_console_scroll_offset(con), 14u);
+    motech_console_scroll_pages(con, INT_MIN);
+    CHECK_EQ(motech_console_scroll_offset(con), 0u);
+    motech_console_print(con, "newest");
+    CHECK_EQ(motech_console_scroll_offset(con), 0u); /* at the newest line it follows the output */
+
+    /* scrolled back, the view stays on its lines while output arrives */
+    motech_console_scroll(con, 1);
+    motech_console_print(con, "later");
+    CHECK_EQ(motech_console_scroll_offset(con), 2u);
+    CHECK_STR(motech_console_log_line(con, motech_console_log_count(con) - 1 - 2), "line");
+    /* until the ring drops them, when it stands on the oldest page */
+    for (size_t i = 0; i < 2 * MOTECH_CONSOLE_LOG_LINES; i++) {
+        motech_console_print(con, "flood");
+    }
+    CHECK_EQ(motech_console_scroll_offset(con), MOTECH_CONSOLE_LOG_LINES - 6);
+
+    submit(con, "echo hi"); /* a submit returns to the newest line, an empty one too */
+    CHECK_EQ(motech_console_scroll_offset(con), 0u);
+    motech_console_scroll(con, 4);
+    CHECK_EQ(motech_console_submit(con), MOTECH_OK);
+    CHECK_EQ(motech_console_scroll_offset(con), 0u);
+    motech_console_scroll(con, 4);
+    motech_console_set_open(con, false);
+    CHECK_EQ(motech_console_scroll_offset(con), 0u);
+    motech_console_scroll(con, 4);
+    motech_console_log_clear(con);
+    CHECK_EQ(motech_console_scroll_offset(con), 0u);
+
+    /* a view of nothing counts as one line, and a log shorter than the view does not scroll */
+    motech_console_print(con, "a");
+    motech_console_print(con, "b");
+    motech_console_set_view(con, 0, 0);
+    motech_console_scroll_pages(con, 1);
+    CHECK_EQ(motech_console_scroll_offset(con), 1u);
+    motech_console_set_view(con, SIZE_MAX, SIZE_MAX);
+    CHECK_EQ(motech_console_scroll_offset(con), 0u);
+    motech_console_scroll_pages(con, 1);
+    CHECK_EQ(motech_console_scroll_offset(con), 0u);
+
+    motech_console_set_view(nullptr, 1, 1);
+    motech_console_scroll(nullptr, 1);
+    motech_console_scroll_pages(nullptr, 1);
+    CHECK_EQ(motech_console_scroll_offset(nullptr), 0u);
+    motech_console_destroy(con);
+    motech_cvar_registry_destroy(cvars);
+}
+
 int main(void) {
     test_begin();
+    test_command_echo();
+    test_history_recall();
+    test_cursor_editing();
+    test_scrollback();
     test_builtin_refusals();
     test_listings();
     test_history_ring();
