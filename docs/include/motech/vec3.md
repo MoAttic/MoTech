@@ -48,6 +48,7 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
   - [interp](../../src/interp/interp.md)
   - [look](../../src/look/look.md)
   - [nav](../../src/nav/nav.md)
+  - [character_model](../../src/pack/character_model.md)
   - [character_rig](../../src/pack/character_rig.md)
   - [select_exit](../../src/pack/select_exit.md)
   - [debris](../../src/physics/debris.md)

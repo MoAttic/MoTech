@@ -16,8 +16,9 @@
 /* Containers inside one another. A deeper document is refused. */
 constexpr uint32_t MOTECH_JSON_DEPTH_MAX = 32;
 
-/* The node that no lookup finds. Node 0 is the whole document, which is no member of anything. */
-constexpr uint32_t MOTECH_JSON_NONE = 0;
+/* What a lookup gives when there is nothing. No node has this number, so every call takes it and
+ * finds nothing in it. Node 0 is the whole document. */
+constexpr uint32_t MOTECH_JSON_NONE = UINT32_MAX;
 
 /**
  * The kind of a JSON value.
@@ -96,7 +97,7 @@ uint32_t motech_json_item(const MoTechJson *json, uint32_t array, uint32_t index
 /**
  * Tells the kind of a node.
  * @behavior Returns whether the node is there and has the kind.
- * @invariant MOTECH_JSON_NONE has a kind only as the whole document.
+ * @invariant MOTECH_JSON_NONE has no kind.
  */
 bool motech_json_is(const MoTechJson *json, uint32_t node, MoTechJsonKind kind);
 

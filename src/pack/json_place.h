@@ -21,7 +21,8 @@ typedef struct MoTechJsonFile {
     MoTechJsonNode *nodes;
 } MoTechJsonFile;
 
-/** Reads a document and checks the text of its member schema. A refusal leaves nothing to close. */
+/** Reads a document and checks the text of its member schema, which nullptr leaves out. A refusal
+ * leaves nothing to close. */
 [[nodiscard]] int motech_json_open(const void *bytes, size_t size, const char *schema,
                                    MoTechJsonFile *out);
 /** Frees the nodes of a document. */
@@ -33,6 +34,9 @@ void motech_json_close(MoTechJsonFile *file);
 /** Reads a whole number of a range. */
 [[nodiscard]] bool motech_json_whole_in(const MoTechJson *json, uint32_t node,
                                         MoTechJsonRange range, int64_t *out);
+/** Reads an array of exactly count numbers, each at most this far from 0. */
+[[nodiscard]] bool motech_json_numbers(const MoTechJson *json, uint32_t list, double most,
+                                       float *out, uint32_t count);
 /** Reads the member position of an object, each number at most this far from 0. */
 [[nodiscard]] bool motech_json_position(const MoTechJson *json, uint32_t object, double most,
                                         MoTechVec3 *out);

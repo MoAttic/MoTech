@@ -36,7 +36,7 @@ int motech_json_open(const void *bytes, size_t size, const char *schema, MoTechJ
     }
     MoTechJson json = {0};
     int status = motech_json_read(bytes, size, (MoTechJsonRoom){nodes, room}, &json);
-    if (status == MOTECH_OK) {
+    if (status == MOTECH_OK && schema != nullptr) {
         status = check_schema(&json, schema);
     }
     if (status != MOTECH_OK) {
@@ -80,9 +80,8 @@ bool motech_json_whole_in(const MoTechJson *json, uint32_t node, MoTechJsonRange
     return true;
 }
 
-/** Reads a member that is an array of exactly count numbers, each at most this far from 0. */
-static bool numbers(const MoTechJson *json, uint32_t list, double most, float *out,
-                    uint32_t count) {
+bool motech_json_numbers(const MoTechJson *json, uint32_t list, double most, float *out,
+                         uint32_t count) {
     if (!motech_json_is(json, list, MOTECH_JSON_ARRAY) || motech_json_count(json, list) != count) {
         return false;
     }
@@ -97,8 +96,8 @@ static bool numbers(const MoTechJson *json, uint32_t list, double most, float *o
 
 bool motech_json_position(const MoTechJson *json, uint32_t object, double most, MoTechVec3 *out) {
     float at[MOTECH_VEC3_FLOATS];
-    if (!numbers(json, motech_json_member(json, object, "position"), most, at,
-                 MOTECH_VEC3_FLOATS)) {
+    if (!motech_json_numbers(json, motech_json_member(json, object, "position"), most, at,
+                             MOTECH_VEC3_FLOATS)) {
         return false;
     }
     *out = motech_vec3(at[0], at[1], at[2]);
@@ -112,8 +111,8 @@ bool motech_json_unit(MoTechQuat turn) {
 
 bool motech_json_rotation(const MoTechJson *json, uint32_t object, MoTechQuat *out) {
     float turn[MOTECH_VEC4_FLOATS];
-    if (!numbers(json, motech_json_member(json, object, "rotation"), 1.0, turn,
-                 MOTECH_VEC4_FLOATS)) {
+    if (!motech_json_numbers(json, motech_json_member(json, object, "rotation"), 1.0, turn,
+                             MOTECH_VEC4_FLOATS)) {
         return false;
     }
     enum { X, Y, Z, W };

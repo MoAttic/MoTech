@@ -65,6 +65,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
   - [cursor](../cursor/cursor.md)
   - [nav](../nav/nav.md)
   - [catalog](catalog.md)
+  - [character_model](character_model.md)
   - [character_pack](character_pack.md)
   - [manifest](manifest.md)
   - [pack_archive](pack_archive.md)

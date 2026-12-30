@@ -149,7 +149,8 @@ static int read_owners(const Reader *r) {
         const bool sound =
             motech_json_has_only(r->json, entry, &members) && read_missing(r, entry, &owner);
         owner.hidden = !sound || !read_quip(r, entry, &owner);
-        r->table->owners[r->table->owner_count++] = owner;
+        r->table->owner_count++;
+        r->table->owners[r->table->owner_count - 1] = owner;
     }
     return MOTECH_OK;
 }
@@ -265,7 +266,8 @@ static bool read_row(const Reader *r, uint32_t entry) {
         return true;
     }
     owner->played |= (uint64_t)1 << cue;
-    r->table->rows[r->table->row_count++] = row;
+    r->table->row_count++;
+    r->table->rows[r->table->row_count - 1] = row;
     return true;
 }
 

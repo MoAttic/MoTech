@@ -5,8 +5,10 @@
 
 - [catalog](../src/pack/catalog.md): pack, 16 functions, 18 types
 - [catalog_boot](../src/pack/catalog_boot.md): pack
+- [character_model](../src/pack/character_model.md): pack, 3 functions, 7 types
 - [character_pack](../src/pack/character_pack.md): pack, 3 functions, 3 types
 - [character_rig](../src/pack/character_rig.md): pack, 7 functions, 7 types
+- [glb](../src/pack/glb.md): pack
 - [json](../src/pack/json.md): pack, 9 functions, 5 types
 - [json_place](../src/pack/json_place.md): pack
 - [manifest](../src/pack/manifest.md): pack

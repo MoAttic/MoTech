@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](character_rig.md) | [Up](../../Home.md) | [Next](json_place.md)
+[Prev](glb.md) | [Up](../../Home.md) | [Next](json_place.md)
 
 # json
 

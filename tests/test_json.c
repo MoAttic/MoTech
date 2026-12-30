@@ -41,6 +41,9 @@ static void test_missing(void) {
     CHECK_EQ(motech_json_member(&json, list, "a"), MOTECH_JSON_NONE);
     CHECK_EQ(motech_json_item(&json, list, 1), MOTECH_JSON_NONE);
     CHECK_EQ(motech_json_item(&json, 0, 0), MOTECH_JSON_NONE);
+    CHECK_EQ(motech_json_count(&json, MOTECH_JSON_NONE), 0u);
+    CHECK(!motech_json_is(&json, MOTECH_JSON_NONE, MOTECH_JSON_OBJECT));
+    CHECK_EQ(motech_json_member(&json, MOTECH_JSON_NONE, "a"), MOTECH_JSON_NONE);
     double number = 7.0;
     bool truth = true;
     char text[4] = "abc";

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](character_pack.md) | [Up](../../Home.md) | [Next](json.md)
+[Prev](character_pack.md) | [Up](../../Home.md) | [Next](glb.md)
 
 # character_rig
 
