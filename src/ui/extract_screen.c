@@ -12,20 +12,11 @@
 constexpr float DESIGN_W = 1280.0f;
 constexpr float DESIGN_H = 720.0f;
 
-constexpr float ROW_X = 160.0f; /* the left end of the bar */
-constexpr float ROW_FIRST_BASELINE = 150.0f;
+constexpr float ROW_LAST_BASELINE = 300.0f; /* of the lowest slot, above the bar */
 constexpr float ROW_PITCH = 58.0f;
-constexpr float ROW_BAND = 165.0f; /* from the first to the last baseline of a full list */
+constexpr float ROW_BAND = 174.0f; /* from the first to the last baseline of a full list */
 constexpr float ROW_SIZE = 40.0f;
 constexpr float ROW_SIZE_PER_PITCH = 0.75f;
-
-constexpr float MARK_X = 110.0f;
-constexpr float MARK_ELBOW_X = 9.0f;
-constexpr float MARK_END_X = 26.0f;
-constexpr float MARK_LIFT = 13.0f; /* of the start above the baseline, at the row size */
-constexpr float MARK_DROP = 9.0f;
-constexpr float MARK_RISE = 17.0f;
-constexpr float MARK_WIDTH = 4.0f;
 
 constexpr float BAR_X = 160.0f;
 constexpr float BAR_Y = 344.0f;
@@ -38,7 +29,7 @@ constexpr float PROMPT_BASELINE = 567.0f;
 constexpr float PROMPT_SIZE = 54.0f;
 
 /* The letters of the wordmark and how far they stand from the top right corner. */
-constexpr float MARK_INK_W = 231.0f;
+constexpr float MARK_INK_W = 200.0f;
 constexpr float MARK_MARGIN_RIGHT = 48.0f;
 constexpr float MARK_MARGIN_TOP = 40.0f;
 
@@ -54,7 +45,6 @@ static const MoTechExtractColor k_track = {58.0f / 255.0f, 58.0f / 255.0f, 58.0f
 static const MoTechExtractColor k_wordmark_m = {0.33f, 0.33f, 0.33f, 1.0f};
 static const MoTechExtractColor k_wordmark_rest = {1.0f, 1.0f, 1.0f, 0.55f};
 
-static const char k_font_step[] = "Finding font assets...";
 static const char k_prompt[] = "Press any button";
 
 static const char *const k_verbs[MOTECH_EXTRACT_ACTIVITY_COUNT] = {
@@ -135,8 +125,9 @@ static void write_status(char *out, const MoTechExtractProgress *p) {
     }
 }
 
-int motech_extract_screen_init(MoTechExtractScreen *screen, MoTechExtractSounds sounds) {
-    if (screen == nullptr) {
+int motech_extract_screen_init(MoTechExtractScreen *screen, size_t rom_slots,
+                               MoTechExtractSounds sounds) {
+    if (screen == nullptr || rom_slots == 0 || rom_slots > MOTECH_EXTRACT_MAX_ROMS) {
         return MOTECH_ERR_INVALID;
     }
     if (sounds.whoosh == nullptr) {
@@ -146,6 +137,7 @@ int motech_extract_screen_init(MoTechExtractScreen *screen, MoTechExtractSounds 
         .phase = MOTECH_EXTRACT_FONTS,
         .theme = {.font = MOTECH_EXTRACT_BUILTIN_FONT},
         .sounds = sounds,
+        .rom_slots = rom_slots,
     };
     return MOTECH_OK;
 }
@@ -174,10 +166,10 @@ int motech_extract_screen_fonts_ready(MoTechExtractScreen *screen,
 }
 
 int motech_extract_screen_add_rom(MoTechExtractScreen *screen, const char *name) {
-    if (!live(screen) || screen->phase != MOTECH_EXTRACT_ROMS || !printable(name)) {
+    if (!live(screen) || screen->phase >= MOTECH_EXTRACT_COMPLETE || !printable(name)) {
         return MOTECH_ERR_INVALID;
     }
-    if (screen->rom_count >= MOTECH_EXTRACT_MAX_ROMS) {
+    if (screen->rom_count >= screen->rom_slots) {
         return MOTECH_ERR_FULL;
     }
     motech_text_message(screen->roms[screen->rom_count], MOTECH_EXTRACT_TEXT_CAP,
@@ -271,52 +263,23 @@ static void add_line(MoTechExtractFrame *frame, const Place *place, const LineSp
     }
 }
 
-/** Appends the check mark of a finished row, sized with its row. */
-static void add_mark(MoTechExtractFrame *frame, const Place *place, float baseline, float shrink) {
-    MoTechExtractMark *mark = &frame->marks[frame->mark_count++];
-    float y = baseline - MARK_LIFT * shrink;
-    mark->x[0] = at_x(place, MARK_X);
-    mark->y[0] = at_y(place, y);
-    mark->x[1] = at_x(place, MARK_X + MARK_ELBOW_X * shrink);
-    mark->y[1] = at_y(place, y + MARK_DROP * shrink);
-    mark->x[2] = at_x(place, MARK_X + MARK_END_X * shrink);
-    mark->y[2] = at_y(place, y + (MARK_DROP - MARK_RISE) * shrink);
-    mark->width = MARK_WIDTH * shrink * place->scale;
-    mark->color = k_done;
-}
-
-/** Tells whether a row of the list is finished. Row 0 is the font step. */
-static bool row_done(const MoTechExtractScreen *screen, size_t row) {
-    if (row == 0) {
-        return screen->phase != MOTECH_EXTRACT_FONTS;
-    }
-    return row < screen->rom_count || screen->phase >= MOTECH_EXTRACT_COMPLETE;
-}
-
-/** Writes the rows of the list, closer and smaller when they would leave their band. */
+/** Writes the rows of the list, each in the slot it keeps from the first picture to the last. */
 static void add_rows(const MoTechExtractScreen *screen, const Place *place,
                      MoTechExtractFrame *frame) {
-    size_t rows = screen->rom_count + 1;
-    float pitch = rows > 1 ? fminf(ROW_PITCH, ROW_BAND / (float)(rows - 1)) : ROW_PITCH;
+    size_t below = screen->rom_slots - 1;
+    float pitch = below > 0 ? fminf(ROW_PITCH, ROW_BAND / (float)below) : ROW_PITCH;
     float size = fminf(ROW_SIZE, pitch * ROW_SIZE_PER_PITCH);
-    for (size_t i = 0; i < rows; i++) {
-        float baseline = ROW_FIRST_BASELINE + pitch * (float)i;
-        bool done = row_done(screen, i);
-        const char *text = k_font_step;
-        if (i > 0) {
-            text = screen->roms[i - 1];
-        }
+    for (size_t i = 0; i < screen->rom_count; i++) {
+        bool done = i + 1 < screen->rom_count || screen->phase >= MOTECH_EXTRACT_COMPLETE;
         LineSpec spec = {
-            .text = text,
-            .x = ROW_X,
-            .baseline_y = baseline,
+            .text = screen->roms[i],
+            .x = CENTER_X,
+            .baseline_y = ROW_LAST_BASELINE - pitch * (float)(below - i),
             .size = size,
+            .centered = true,
             .color = done ? k_done : k_white,
         };
         add_line(frame, place, &spec, screen->theme.capitals_only);
-        if (done) {
-            add_mark(frame, place, baseline, size / ROW_SIZE);
-        }
     }
 }
 

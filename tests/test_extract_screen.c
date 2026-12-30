@@ -7,6 +7,8 @@
 constexpr float W = 1280.0f;
 constexpr float H = 720.0f;
 
+constexpr size_t SLOTS = 3;
+
 static int g_whooshes;
 
 static void count_whoosh(void *user) {
@@ -27,7 +29,7 @@ static const MoTechExtractSummary k_summary = {
 static MoTechExtractScreen fresh(void) {
     MoTechExtractScreen screen = {0};
     g_whooshes = 0;
-    CHECK_EQ(motech_extract_screen_init(&screen,
+    CHECK_EQ(motech_extract_screen_init(&screen, SLOTS,
                                         (MoTechExtractSounds){count_whoosh, &g_whooshes}),
              MOTECH_OK);
     return screen;
@@ -62,9 +64,6 @@ static void check_monochrome(const MoTechExtractFrame *frame) {
     for (size_t i = 0; i < frame->line_count; i++) {
         CHECK(grey(frame->lines[i].color));
     }
-    for (size_t i = 0; i < frame->mark_count; i++) {
-        CHECK(grey(frame->marks[i].color));
-    }
     for (size_t i = 0; i < MOTECH_EXTRACT_WORDMARK_PARTS; i++) {
         CHECK(grey(frame->wordmark[i].color));
     }
@@ -73,26 +72,29 @@ static void check_monochrome(const MoTechExtractFrame *frame) {
 static void refuses_a_missing_sound_and_an_unset_screen(void) {
     MoTechExtractScreen screen = {0};
     MoTechExtractFrame frame = {0};
-    CHECK_EQ(motech_extract_screen_init(&screen, (MoTechExtractSounds){0}), MOTECH_ERR_CONTRACT);
+    const MoTechExtractSounds sounds = {count_whoosh, &g_whooshes};
+    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){0}),
+             MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_extract_screen_init(&screen, 0, sounds), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_init(&screen, MOTECH_EXTRACT_MAX_ROMS + 1, sounds),
+             MOTECH_ERR_INVALID);
     CHECK_EQ(motech_extract_screen_advance(&screen, 1.0), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_extract_screen_frame(&screen, W, H, &frame), MOTECH_ERR_INVALID);
     CHECK(!motech_extract_screen_press(&screen));
 }
 
-static void starts_black_with_a_white_bar_and_the_font_step(void) {
+static void starts_black_with_a_white_bar_and_no_line(void) {
     MoTechExtractScreen screen = fresh();
     MoTechExtractFrame frame = frame_of(&screen);
     CHECK_EQ(frame.background.r + frame.background.g + frame.background.b, 0.0f);
     CHECK_EQ(frame.font, MOTECH_EXTRACT_BUILTIN_FONT);
     CHECK_EQ(frame.fill_color.r + frame.fill_color.g + frame.fill_color.b, 3.0f);
-    CHECK_EQ(frame.line_count, 1u);
-    CHECK_STR(frame.lines[0].text, "Finding font assets...");
-    CHECK_EQ(frame.mark_count, 0u);
+    CHECK_EQ(frame.line_count, 0u);
 }
 
 static void swaps_the_font_after_the_pause(void) {
     MoTechExtractScreen screen = fresh();
-    CHECK_EQ(motech_extract_screen_add_rom(&screen, "early"), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "early"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_fonts_ready(&screen, &k_theme), MOTECH_OK);
     for (int i = 0; i < 999; i++) {
         CHECK_EQ(motech_extract_screen_advance(&screen, 0.0005), MOTECH_OK);
@@ -100,14 +102,14 @@ static void swaps_the_font_after_the_pause(void) {
     MoTechExtractFrame frame = frame_of(&screen);
     CHECK_EQ(screen.phase, MOTECH_EXTRACT_PAUSE);
     CHECK_EQ(frame.font, MOTECH_EXTRACT_BUILTIN_FONT);
-    CHECK_EQ(motech_extract_screen_add_rom(&screen, "early"), MOTECH_ERR_INVALID);
+    CHECK(shows(&frame, "Extracting early..."));
     CHECK_EQ(motech_extract_screen_advance(&screen, 0.0005), MOTECH_OK);
     frame = frame_of(&screen);
     CHECK_EQ(screen.phase, MOTECH_EXTRACT_ROMS);
     CHECK_EQ(frame.font, 7u);
     CHECK_EQ(frame.fill_color.r + frame.fill_color.g + frame.fill_color.b, 3.0f);
     for (size_t i = 0; i < frame.line_count; i++) {
-        CHECK(strstr(frame.lines[i].text, "found") == nullptr);
+        CHECK(strstr(frame.lines[i].text, "font") == nullptr);
     }
 }
 
@@ -153,28 +155,43 @@ static void refuses_a_report_with_wrong_fields(void) {
     CHECK_STR(screen.status, "");
 }
 
-static void appends_roms_and_keeps_every_row(void) {
+static void centers_each_rom_in_the_slot_it_keeps(void) {
     MoTechExtractScreen screen = fresh();
     to_roms(&screen);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "USA"), MOTECH_OK);
     MoTechExtractFrame one = frame_of(&screen);
-    CHECK_EQ(one.line_count, 2u);
-    CHECK_EQ(one.mark_count, 1u);
+    CHECK_EQ(one.line_count, 1u);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "EUR"), MOTECH_OK);
-    MoTechExtractFrame two = frame_of(&screen);
-    CHECK_EQ(two.mark_count, 2u);
-    CHECK_STR(two.lines[1].text, "Extracting USA...");
-    CHECK_STR(two.lines[2].text, "Extracting EUR...");
-    CHECK_EQ(two.lines[1].baseline_y, one.lines[1].baseline_y);
-    CHECK(two.lines[2].color.r > two.lines[1].color.r);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "NOE"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "over"), MOTECH_ERR_FULL);
+    MoTechExtractFrame all = frame_of(&screen);
+    CHECK_STR(all.lines[0].text, "Extracting USA...");
+    CHECK_STR(all.lines[2].text, "Extracting NOE...");
+    CHECK_EQ(all.lines[0].baseline_y, one.lines[0].baseline_y);
+    CHECK_EQ(all.lines[0].baseline_y, 184.0f);
+    CHECK_EQ(all.lines[2].baseline_y, 300.0f);
+    for (size_t i = 0; i < all.line_count; i++) {
+        CHECK(all.lines[i].centered);
+        CHECK_EQ(all.lines[i].x, W / 2.0f);
+    }
+    CHECK_NEAR(all.lines[1].color.r, 150.0f / 255.0f, 1e-6);
+    CHECK_EQ(all.lines[2].color.r, 1.0f);
+}
+
+static void keeps_a_full_list_between_the_wordmark_and_the_bar(void) {
+    MoTechExtractScreen screen = {0};
+    CHECK_EQ(motech_extract_screen_init(&screen, MOTECH_EXTRACT_MAX_ROMS,
+                                        (MoTechExtractSounds){count_whoosh, &g_whooshes}),
+             MOTECH_OK);
+    to_roms(&screen);
     while (screen.rom_count < MOTECH_EXTRACT_MAX_ROMS) {
         CHECK_EQ(motech_extract_screen_add_rom(&screen, "more"), MOTECH_OK);
     }
-    CHECK_EQ(motech_extract_screen_add_rom(&screen, "over"), MOTECH_ERR_FULL);
     MoTechExtractFrame full = frame_of(&screen);
-    CHECK_EQ(full.line_count, (size_t)MOTECH_EXTRACT_MAX_ROMS + 1);
-    CHECK_STR(full.lines[1].text, "Extracting USA...");
-    CHECK(full.lines[MOTECH_EXTRACT_MAX_ROMS].baseline_y < full.track.y);
+    CHECK_EQ(full.line_count, (size_t)MOTECH_EXTRACT_MAX_ROMS);
+    CHECK(full.lines[0].baseline_y - full.lines[0].size >
+          full.wordmark[1].dst.y + full.wordmark[1].dst.h);
+    CHECK(full.lines[MOTECH_EXTRACT_MAX_ROMS - 1].baseline_y < full.track.y);
 }
 
 static void completes_then_dismisses_with_one_whoosh(void) {
@@ -188,7 +205,6 @@ static void completes_then_dismisses_with_one_whoosh(void) {
     MoTechExtractFrame done = frame_of(&screen);
     CHECK(shows(&done, "Complete. 318 assets, 48.2 MB, 1.9 s"));
     CHECK(shows(&done, "Press any button"));
-    CHECK_EQ(done.mark_count, 2u);
     CHECK_EQ(done.fill.w, done.track.w);
     check_monochrome(&done);
     CHECK(motech_extract_screen_press(&screen));
@@ -197,7 +213,6 @@ static void completes_then_dismisses_with_one_whoosh(void) {
     CHECK_EQ(g_whooshes, 1);
     MoTechExtractFrame gone = frame_of(&screen);
     CHECK_EQ(gone.line_count, 0u);
-    CHECK_EQ(gone.mark_count, 0u);
     CHECK_EQ(gone.track.w + gone.fill.w, 0.0f);
     CHECK_EQ(gone.wordmark[0].color.a + gone.wordmark[1].color.a, 0.0f);
 }
@@ -210,11 +225,11 @@ static void draws_a_large_bar_and_large_text(void) {
     MoTechExtractFrame frame = frame_of(&screen);
     CHECK_EQ(frame.track.w, 960.0f);
     CHECK_EQ(frame.track.h, 36.0f);
-    CHECK_EQ(frame.line_count, 4u);
-    CHECK_EQ(frame.lines[1].size, 40.0f);
-    CHECK_EQ(frame.lines[2].size, 38.0f);
-    CHECK_EQ(frame.lines[3].size, 54.0f);
-    CHECK(frame.lines[2].centered && frame.lines[3].centered);
+    CHECK_EQ(frame.line_count, 3u);
+    CHECK_EQ(frame.lines[0].size, 40.0f);
+    CHECK_EQ(frame.lines[1].size, 38.0f);
+    CHECK_EQ(frame.lines[2].size, 54.0f);
+    CHECK(frame.lines[1].centered && frame.lines[2].centered);
 }
 
 static void shows_capitals_for_a_capitals_only_font(void) {
@@ -223,8 +238,9 @@ static void shows_capitals_for_a_capitals_only_font(void) {
     theme.capitals_only = true;
     CHECK_EQ(motech_extract_screen_fonts_ready(&screen, &theme), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_advance(&screen, 1.0), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "usa"), MOTECH_OK);
     MoTechExtractFrame frame = frame_of(&screen);
-    CHECK_STR(frame.lines[0].text, "FINDING FONT ASSETS...");
+    CHECK_STR(frame.lines[0].text, "EXTRACTING USA...");
 }
 
 static void keeps_the_wordmark_top_right_of_any_shape(void) {
@@ -251,11 +267,12 @@ static void keeps_the_wordmark_top_right_of_any_shape(void) {
 int main(void) {
     test_begin();
     refuses_a_missing_sound_and_an_unset_screen();
-    starts_black_with_a_white_bar_and_the_font_step();
+    starts_black_with_a_white_bar_and_no_line();
     swaps_the_font_after_the_pause();
     writes_plain_lines_under_the_bar();
     refuses_a_report_with_wrong_fields();
-    appends_roms_and_keeps_every_row();
+    centers_each_rom_in_the_slot_it_keeps();
+    keeps_a_full_list_between_the_wordmark_and_the_bar();
     completes_then_dismisses_with_one_whoosh();
     draws_a_large_bar_and_large_text();
     shows_capitals_for_a_capitals_only_font();

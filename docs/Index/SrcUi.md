@@ -3,7 +3,7 @@
 
 # src/ui
 
-- [extract_screen](../src/ui/extract_screen.md): ui, 8 functions, 12 types
+- [extract_screen](../src/ui/extract_screen.md): ui, 8 functions, 11 types
 - [font](../src/ui/font.md): ui, 9 functions, 3 types
 - [font_data](../src/ui/font_data.md): ui
 - [rom_screen](../src/ui/rom_screen.md): ui, 5 functions, 8 types

@@ -3,7 +3,7 @@
 
 # extract_screen
 
-The opening extraction screen: white and grey on pure black, one large loading bar, one plain line under it, an append only list of steps and the MoTech wordmark in the top right corner. The fonts of the game are extracted first, then the screen pauses and swaps the font. It holds no game data, reads no file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a call before it reads an output.
+The opening extraction screen: white and grey on pure black, one large loading bar, one plain line under it, a centered list of the ROMs above it and the MoTech wordmark in the top right corner. The fonts of the game are extracted first, then the screen pauses and swaps the font. It holds no game data, reads no file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a call before it reads an output.
 
 - Module: `ui`
 - Header: `include/motech/extract_screen.h`
@@ -18,18 +18,17 @@ The opening extraction screen: white and grey on pure black, one large loading b
 - `MoTechExtractActivity`: Names the word the line under the bar starts with.
 - `MoTechExtractProgress`: Holds the activity, the file, the count, the write rate in MB a second and the part of the whole work that is done.
 - `MoTechExtractSummary`: Holds the number of assets, their bytes and the seconds it took.
-- `MoTechExtractScreen`: Holds the phase, the theme on screen, the theme that waits for the swap, the sound of the game, the rows of the ROMs, the line under the bar, the bar and the clock of the pause.
+- `MoTechExtractScreen`: Holds the phase, the theme on screen, the theme that waits for the swap, the sound of the game, the slots and the rows of the ROMs, the line under the bar, the bar and the clock of the pause.
 - `MoTechExtractLine`: Holds the pen x, the baseline, the font size, the color and the text. A centered line is centered on x.
-- `MoTechExtractMark`: Holds the three points of the stroke from left to right, its width and its color.
 - `MoTechExtractQuad`: Holds the rectangle on the surface, the part of motech_wordmark_atlas and the color.
-- `MoTechExtractFrame`: Holds the clear color, the font of all lines, the lines, the check marks, the bar and the wordmark.
+- `MoTechExtractFrame`: Holds the clear color, the font of all lines, the lines, the bar and the wordmark.
 
 ## Functions
 
-- `motech_extract_screen_init`: Sets every field of the screen.
+- `motech_extract_screen_init`: Sets every field of the screen. rom_slots is the number of ROMs the list keeps a place for.
 - `motech_extract_screen_progress`: Writes the line under the bar and moves the bar.
 - `motech_extract_screen_fonts_ready`: Ends the font step and starts the pause. motech_extract_screen_advance swaps the font when the pause is over.
-- `motech_extract_screen_add_rom`: Adds the row `Extracting <name>...` below the others, which are then finished.
+- `motech_extract_screen_add_rom`: Writes `Extracting <name>...` in the next slot. The rows above it are then finished.
 - `motech_extract_screen_complete`: Fills the bar, writes the summary under it and shows `Press any button`.
 - `motech_extract_screen_press`: On a complete screen it ends the screen at once in MOTECH_EXTRACT_DISMISSED, calls the sound of the game once and returns true.
 - `motech_extract_screen_advance`: Swaps the theme after MOTECH_EXTRACT_PAUSE_SECONDS.

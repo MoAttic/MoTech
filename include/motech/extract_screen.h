@@ -9,19 +9,15 @@
 
 /**
  * @module The opening extraction screen: white and grey on pure black, one large loading bar, one
- * plain line under it, an append only list of steps and the MoTech wordmark in the top right
+ * plain line under it, a centered list of the ROMs above it and the MoTech wordmark in the top right
  * corner. The fonts of the game are extracted first, then the screen pauses and swaps the font. It
  * holds no game data, reads no file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a call before it reads an output.
  */
 
 /** Most ROMs in the list of one screen. */
 #define MOTECH_EXTRACT_MAX_ROMS 12
-/** Most lines of a frame: the font step, one per ROM, the line under the bar and the prompt. */
-#define MOTECH_EXTRACT_MAX_LINES (MOTECH_EXTRACT_MAX_ROMS + 3)
-/** Most check marks of a frame: the font step and one per ROM. */
-#define MOTECH_EXTRACT_MAX_MARKS (MOTECH_EXTRACT_MAX_ROMS + 1)
-/** Points of one check mark. */
-#define MOTECH_EXTRACT_MARK_POINTS 3
+/** Most lines of a frame: one per ROM, the line under the bar and the prompt. */
+#define MOTECH_EXTRACT_MAX_LINES (MOTECH_EXTRACT_MAX_ROMS + 2)
 /** Parts of the wordmark: the stylized m and the other letters. */
 #define MOTECH_EXTRACT_WORDMARK_PARTS 2
 /** Bytes of the longest line including the NUL. */
@@ -120,14 +116,14 @@ typedef struct MoTechExtractSummary {
 /**
  * The state of one screen.
  * @behavior Holds the phase, the theme on screen, the theme that waits for the swap, the sound of
- * the game, the rows of the ROMs, the line under the bar, the bar and the clock of the pause.
+ * the game, the slots and the rows of the ROMs, the line under the bar, the bar and the clock of the pause.
  * @invariant Only the calls of this header change it. A row is never replaced or removed.
  */
 typedef struct MoTechExtractScreen {
     MoTechExtractPhase phase;
     MoTechExtractTheme theme, next;
     MoTechExtractSounds sounds;
-    size_t rom_count;
+    size_t rom_slots, rom_count;
     char roms[MOTECH_EXTRACT_MAX_ROMS][MOTECH_EXTRACT_TEXT_CAP];
     char status[MOTECH_EXTRACT_TEXT_CAP];
     float fraction;
@@ -148,17 +144,6 @@ typedef struct MoTechExtractLine {
 } MoTechExtractLine;
 
 /**
- * The check mark of a finished row.
- * @behavior Holds the three points of the stroke from left to right, its width and its color.
- * @invariant The host draws two segments, from point 0 to 1 and from 1 to 2.
- */
-typedef struct MoTechExtractMark {
-    float x[MOTECH_EXTRACT_MARK_POINTS], y[MOTECH_EXTRACT_MARK_POINTS];
-    float width;
-    MoTechExtractColor color;
-} MoTechExtractMark;
-
-/**
  * One part of the wordmark.
  * @behavior Holds the rectangle on the surface, the part of motech_wordmark_atlas and the color.
  * @invariant The texture corners are normalized to 0..1 and y grows down.
@@ -171,8 +156,7 @@ typedef struct MoTechExtractQuad {
 
 /**
  * Everything a host draws for one picture.
- * @behavior Holds the clear color, the font of all lines, the lines, the check marks, the bar and
- * the wordmark.
+ * @behavior Holds the clear color, the font of all lines, the lines, the bar and the wordmark.
  * @invariant The clear color is black and every other color is white or grey. The bar is two flat
  * rectangles: the track and on it the fill. Nothing else is on the screen.
  */
@@ -181,8 +165,6 @@ typedef struct MoTechExtractFrame {
     uint32_t font;
     size_t line_count;
     MoTechExtractLine lines[MOTECH_EXTRACT_MAX_LINES];
-    size_t mark_count;
-    MoTechExtractMark marks[MOTECH_EXTRACT_MAX_MARKS];
     MoTechRect track, fill;
     MoTechExtractColor track_color, fill_color;
     MoTechExtractQuad wordmark[MOTECH_EXTRACT_WORDMARK_PARTS];
@@ -190,11 +172,12 @@ typedef struct MoTechExtractFrame {
 
 /**
  * Starts a screen at the font step in the built in font.
- * @behavior Sets every field of the screen.
- * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID for a null screen and
- * MOTECH_ERR_CONTRACT for a null whoosh.
+ * @behavior Sets every field of the screen. rom_slots is the number of ROMs the list keeps a place
+ * for.
+ * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID for a null screen or
+ * rom_slots of 0 or above MOTECH_EXTRACT_MAX_ROMS and MOTECH_ERR_CONTRACT for a null whoosh.
  */
-[[nodiscard]] int motech_extract_screen_init(MoTechExtractScreen *screen,
+[[nodiscard]] int motech_extract_screen_init(MoTechExtractScreen *screen, size_t rom_slots,
                                              MoTechExtractSounds sounds);
 
 /**
@@ -219,10 +202,10 @@ typedef struct MoTechExtractFrame {
 
 /**
  * Appends a ROM to the list.
- * @behavior Adds the row `Extracting <name>...` below the others, which are then finished.
- * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_FULL with
- * MOTECH_EXTRACT_MAX_ROMS rows, MOTECH_ERR_INVALID outside ROMS and for a name that is null,
- * empty or not printable ASCII.
+ * @behavior Writes `Extracting <name>...` in the next slot. The rows above it are then finished.
+ * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_FULL with every slot taken,
+ * MOTECH_ERR_INVALID once the screen is complete and for a name that is null, empty or not
+ * printable ASCII.
  */
 [[nodiscard]] int motech_extract_screen_add_rom(MoTechExtractScreen *screen, const char *name);
 
@@ -256,8 +239,8 @@ bool motech_extract_screen_press(MoTechExtractScreen *screen);
  * @behavior Fills out with what the host draws now. The layout scales evenly and is centered, the
  * wordmark hangs on the top right corner. A dismissed screen is the clear color alone.
  * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for a null or unset screen, a
- * null out, or a width or a height that is not finite and positive. No row leaves the list: many
- * rows stand closer and smaller.
+ * null out, or a width or a height that is not finite and positive. No row moves or leaves the
+ * list: a list of many slots stands closer and smaller.
  */
 [[nodiscard]] int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width,
                                               float height, MoTechExtractFrame *out);
