@@ -35,6 +35,7 @@ struct BenchLoad {
     uint32_t rounds;      /* more of them find more steps that no other program disturbed */
     uint32_t smoke_steps; /* 0 leaves the load out of a smoke run */
     uint32_t variant;     /* tells the loads of one open function apart */
+    uint32_t budget_hz;   /* pictures a second that its target asks for, 0 when it has no target */
     void *(*open)(const BenchLoad *load); /* nullptr on failure */
     bool (*step)(void *state, uint32_t step);
     bool (*finish)(void *state, BenchFacts *facts);
@@ -71,6 +72,8 @@ typedef struct BenchResult {
     uint32_t steps, rounds;
     double mean_us, p50_us, p95_us, worst_us;
     double cpu_us; /* the processor time of a step, over all threads */
+    double budget_us;   /* the time of one picture at budget_hz, 0 when the load has no target */
+    bool within_budget; /* the worst step is no longer than budget_us; false with no target */
     uint64_t rss_before_kib;
     uint64_t rss_peak_kib;
     BenchFacts facts;

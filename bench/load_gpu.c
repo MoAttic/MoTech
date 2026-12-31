@@ -1,3 +1,4 @@
+/* motech:cartridge-boundary this file names the picture sizes and rates of the targets */
 #include <stdlib.h>
 
 #include "bench.h"
@@ -8,7 +9,8 @@
  * One picture: a pass of 512 draws of two triangles and a show with an overlay. The draws have one
  * state or a new state each. The software device draws every pixel, for the Tiny target, which has
  * no GPU, and shares them over the threads of a load. A scaled load fills its target with noise
- * once and shows it at each step on an output of full size, so it measures the show alone. The GL
+ * once and shows it at each step on an output of full size, so it measures the show alone. A target
+ * load draws the same pass over a whole picture of 1080p or 2160p and has a frame budget. The GL
  * device runs over a driver that does nothing. It joins draws of one state into one call, and a new
  * state each is its worst case. A new GL profile is a new pair of rows.
  */
@@ -20,14 +22,24 @@ enum : uint32_t {
     TARGET = 1,
     FIRST_TEXTURE = 2,
     TEXTURE_SIDE = 64,
+    ROW = 32, /* draws side by side */
     QUADS = 64,
     SOFTWARE = 0,      /* of a variant: no GL profile */
     MIXED = 1u << 16u, /* of a variant: every draw has a new state */
-    SCALED = 1u << 17u /* of a variant: the show alone, on an output of full size */
+    SCALED = 1u << 17u,  /* of a variant: the show alone, on an output of full size */
+    FULL_HD = 1u << 18u, /* of a variant: the pass covers a picture of 1080p */
+    ULTRA_HD = 1u << 19u /* of a variant: the pass covers a picture of 2160p */
 };
 
 constexpr int32_t TINY_WIDTH = 256;
 constexpr int32_t TINY_HEIGHT = 144;
+constexpr int32_t FULL_HD_WIDTH = 1920;
+constexpr int32_t FULL_HD_HEIGHT = 1080;
+constexpr int32_t ULTRA_HD_WIDTH = 3840;
+constexpr int32_t ULTRA_HD_HEIGHT = 2160;
+/* The frame rates that the targets ask of the software device at these sizes. */
+constexpr uint32_t FULL_HD_HZ = 60;
+constexpr uint32_t ULTRA_HD_HZ = 120;
 /* A scaled load stretches half the width of the GL output to one and a half times that output. */
 constexpr int32_t SCALED_WIDTH = NULL_GL_WIDTH / 2;
 constexpr int32_t SCALED_HEIGHT = 448;
@@ -68,10 +80,11 @@ static MoTechGpuPipeline pipeline_of(uint32_t draw, bool mixed) {
         .sampler = {.texture = FIRST_TEXTURE + kind % TEXTURES, .linear = 1, .uv_scale = 1.0f}};
 }
 
-static void fill_list(Device *d, bool mixed) {
+/** Lays the draws out in rows. They are square, or as tall as it takes to cover the target. */
+static void fill_list(Device *d, bool mixed, bool covers) {
     static const float corners[CORNERS][2] = {{0, 0}, {1, 0}, {0, 1}, {0, 1}, {1, 0}, {1, 1}};
-    constexpr uint32_t ROW = 32;
     const float cell = (float)d->width / (float)ROW;
+    const float tall = covers ? (float)d->height / (float)(DRAWS / ROW) : cell;
     for (uint32_t i = 0; i < DRAWS; i++) {
         const uint32_t row = i / ROW;
         for (uint32_t c = 0; c < CORNERS; c++) {
@@ -79,7 +92,7 @@ static void fill_list(Device *d, bool mixed) {
             const float v = corners[c][1];
             d->vertices[(size_t)i * CORNERS + c] =
                 (MoTechGpuVertex){.x = ((float)(i % ROW) + u) * cell,
-                                  .y = ((float)row + v) * cell,
+                                  .y = ((float)row + v) * tall,
                                   .z = 0.5f,
                                   .w = 1.0f,
                                   .s = u,
@@ -172,6 +185,14 @@ static bool make_device(Device *d, uint32_t profile, uint32_t threads) {
     return true;
 }
 
+/** Sets the sizes of a target load, whose output is as large as its target. */
+static void size_target(Device *d, int32_t width, int32_t height) {
+    d->width = width;
+    d->height = height;
+    d->shown_width = width;
+    d->shown_height = height;
+}
+
 /** Sets the sizes of the target and of the output. */
 static void size_device(Device *d, uint32_t profile) {
     d->width = profile == SOFTWARE ? TINY_WIDTH : NULL_GL_WIDTH;
@@ -212,7 +233,8 @@ static bool fill_target(const Device *d) {
 }
 
 static void *open_device(const BenchLoad *load) {
-    const uint32_t profile = load->variant & ~((uint32_t)MIXED | (uint32_t)SCALED);
+    const uint32_t sized = (uint32_t)FULL_HD | (uint32_t)ULTRA_HD;
+    const uint32_t profile = load->variant & ~((uint32_t)MIXED | (uint32_t)SCALED | sized);
     Device *d = calloc(1, sizeof *d);
     if (!d) {
         return nullptr;
@@ -220,7 +242,13 @@ static void *open_device(const BenchLoad *load) {
     d->digest = BENCH_DIGEST;
     d->scaled = (load->variant & SCALED) != 0;
     size_device(d, profile);
-    fill_list(d, (load->variant & MIXED) != 0);
+    if (load->variant & FULL_HD) {
+        size_target(d, FULL_HD_WIDTH, FULL_HD_HEIGHT);
+    }
+    if (load->variant & ULTRA_HD) {
+        size_target(d, ULTRA_HD_WIDTH, ULTRA_HD_HEIGHT);
+    }
+    fill_list(d, (load->variant & MIXED) != 0, (load->variant & sized) != 0);
     if (!make_device(d, profile, load->threads) || !make_surfaces(d) ||
         (d->scaled && !fill_target(d))) {
         close_device(d);
@@ -293,6 +321,20 @@ static bool finish_device(void *state, BenchFacts *facts) {
      .finish = finish_device,                                                                      \
      .close = close_device}
 
+/** A target load on the software device. It is far past the time of a smoke run. */
+#define TARGET_LOAD(title, size, on, hz)                                                           \
+    {.name = (title),                                                                              \
+     .threads = (on),                                                                              \
+     .steps = 4,                                                                                   \
+     .rounds = 5,                                                                                  \
+     .smoke_steps = 0,                                                                             \
+     .variant = (uint32_t)SOFTWARE | (uint32_t)MIXED | (uint32_t)(size),                           \
+     .budget_hz = (hz),                                                                            \
+     .open = open_device,                                                                          \
+     .step = draw_picture,                                                                         \
+     .finish = finish_device,                                                                      \
+     .close = close_device}
+
 static const BenchLoad GL_LOADS[] = {
     GPU_LOAD("gpu.es30_one_state", MOTECH_GL_ES_30, 1, 200, 1, 40),
     GPU_LOAD("gpu.es30_mixed_state", (uint32_t)MOTECH_GL_ES_30 | MIXED, 1, 200, 1, 40),
@@ -305,7 +347,15 @@ constexpr uint32_t SCALE = (uint32_t)SOFTWARE | SCALED;
 
 static const BenchLoad TINY_LOADS[] = {
     GPU_LOAD("tiny.raster", RASTER, 1, 30, 1, 20), GPU_LOAD("tiny.raster", RASTER, 2, 30, 0, 20),
-    GPU_LOAD("tiny.raster", RASTER, 4, 30, 1, 20), GPU_LOAD("tiny.raster", RASTER, 8, 30, 0, 20)};
+    GPU_LOAD("tiny.raster", RASTER, 4, 30, 1, 20), GPU_LOAD("tiny.raster", RASTER, 8, 30, 0, 20),
+    TARGET_LOAD("target.raster_1080p", FULL_HD, 1, FULL_HD_HZ),
+    TARGET_LOAD("target.raster_1080p", FULL_HD, 2, FULL_HD_HZ),
+    TARGET_LOAD("target.raster_1080p", FULL_HD, 4, FULL_HD_HZ),
+    TARGET_LOAD("target.raster_1080p", FULL_HD, 8, FULL_HD_HZ),
+    TARGET_LOAD("target.raster_2160p", ULTRA_HD, 1, ULTRA_HD_HZ),
+    TARGET_LOAD("target.raster_2160p", ULTRA_HD, 2, ULTRA_HD_HZ),
+    TARGET_LOAD("target.raster_2160p", ULTRA_HD, 4, ULTRA_HD_HZ),
+    TARGET_LOAD("target.raster_2160p", ULTRA_HD, 8, ULTRA_HD_HZ)};
 
 const BenchGroup BENCH_TINY_RASTER = {"tiny_raster", TINY_LOADS,
                                       sizeof TINY_LOADS / sizeof TINY_LOADS[0]};

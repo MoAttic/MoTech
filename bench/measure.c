@@ -113,6 +113,15 @@ static void sum_up(Times *times, uint32_t steps, BenchResult *out) {
     out->cpu_us = times->cpu_us / steps;
 }
 
+/** Holds the worst step against the time that the target gives one picture. */
+static void judge(BenchResult *out) {
+    if (out->load->budget_hz == 0) {
+        return;
+    }
+    out->budget_us = US_PER_SECOND / out->load->budget_hz;
+    out->within_budget = out->worst_us <= out->budget_us;
+}
+
 /** Says which load failed and how. */
 static bool failed(const BenchLoad *load, const char *what) {
     (void)fprintf(stderr, "motech_bench: %s on %" PRIu32 " threads: CHECK failed: %s\n", load->name,
@@ -149,5 +158,6 @@ bool bench_measure(const BenchLoad *load, bool smoke, BenchResult *out) {
         return failed(load, "the peak of the process is read");
     }
     sum_up(&times, steps, out);
+    judge(out);
     return true;
 }

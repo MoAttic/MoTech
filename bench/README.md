@@ -19,6 +19,11 @@ The Tiny target has no GPU. Its loads draw on the processor alone:
 - `tiny.scale`: a finished picture of 640 by 448 pixels that the software device stretches over an output of 1920 by 1080, on 1, 2, 4 and 8 threads.
 - `tiny.frame`: physics, animation, sound and `tiny.raster` one after the other, on 1, 2 and 4 threads for the physics and the pixels.
 
+The target loads measure the software device at the sizes of the targets. Each makes 512 draws with a new state each over the whole picture, with an overlay, on 1, 2, 4 and 8 threads. They run in the `tiny_raster` group. A smoke run leaves them out, since one picture of them is past its time.
+
+- `target.raster_1080p`: 1920 by 1080, with a budget of 60 pictures a second, or 16666.667 us.
+- `target.raster_2160p`: 3840 by 2160, with a budget of 120 pictures a second, or 8333.333 us.
+
 The loads for machines with a GPU stand apart:
 
 - `gpu.es30_one_state`: 512 draws with one state and an overlay on the OpenGL ES 3.0 device.
@@ -43,6 +48,8 @@ The GL loads run on a driver that does nothing and counts its calls. Their time 
 ## Report
 
 - `mean_us`, `p50_us`, `p95_us` and `worst_us` are wall time. A step counts with its least time over all `rounds`, which leaves out most of the noise of other programs.
+- `budget_us` is the time that the target of a load gives one picture. `budget` is `pass` when `worst_us` is no longer than it and `fail` when it is longer. Both are null for a load with no target. A `fail` does not fail the run. The verdict holds for the machine of the report alone.
+- `schema` is 2.
 - `cpu_us` is the processor time of a step over all threads.
 - `rss_before_kib` and `rss_peak_kib` are the memory of the process before the load and at its peak.
 - `counters` holds the size of the work of one step, such as the GL calls.

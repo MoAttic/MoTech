@@ -6,7 +6,7 @@
 #include "bench.h"
 
 /** The version of the report. A reader refuses one it does not know. */
-constexpr int SCHEMA = 1;
+constexpr int SCHEMA = 2;
 constexpr size_t TEXT = 256;
 
 /** Prints a text as a JSON string. */
@@ -49,6 +49,16 @@ void bench_report_begin(bool smoke, const char *commit) {
     (void)printf(",\n  \"loads\": [");
 }
 
+/** Prints the frame budget of a load and its verdict, or null for both when it has no target. */
+static void print_budget(const BenchResult *result) {
+    if (result->load->budget_hz == 0) {
+        (void)printf("     \"budget_us\": null, \"budget\": null,\n");
+        return;
+    }
+    (void)printf("     \"budget_us\": %.3f, \"budget\": \"%s\",\n", result->budget_us,
+                 result->within_budget ? "pass" : "fail");
+}
+
 void bench_report_result(const BenchResult *result, bool first) {
     const BenchLoad *load = result->load;
     (void)printf("%s\n    {\"name\": \"%s\", \"threads\": %" PRIu32 ", \"steps\": %" PRIu32
@@ -57,6 +67,7 @@ void bench_report_result(const BenchResult *result, bool first) {
     (void)printf("     \"mean_us\": %.3f, \"p50_us\": %.3f, \"p95_us\": %.3f, \"worst_us\": %.3f, "
                  "\"cpu_us\": %.3f,\n",
                  result->mean_us, result->p50_us, result->p95_us, result->worst_us, result->cpu_us);
+    print_budget(result);
     (void)printf("     \"rss_before_kib\": %" PRIu64 ", \"rss_peak_kib\": %" PRIu64
                  ", \"digest\": \"%016" PRIx64 "\",\n     \"counters\": {",
                  result->rss_before_kib, result->rss_peak_kib, result->facts.digest);
