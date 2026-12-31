@@ -6,7 +6,9 @@
 static const MoTechSupportSplashConfig k_config = {
     .game_name = "Test Game",
     .support_url = "example.org/support",
-    .link_label = "Support the port",
+    .link_label = "Donations appreciated",
+    .more_work_label = "Check out my other work",
+    .more_work_url = "example.org/work",
 };
 
 static const MoTechSupportSplashRun k_window = {0};
@@ -42,8 +44,10 @@ static void writes_the_copy_of_the_game(void) {
     MoTechSupportSplash splash = {0};
     CHECK(open_on(&k_config, k_window, 3, &splash));
     CHECK_STR(splash.heading, "I hope you're enjoying Test Game!");
-    CHECK_STR(splash.link_label, "Support the port");
+    CHECK_STR(splash.link_label, "Donations appreciated");
     CHECK_STR(splash.support_url, "example.org/support");
+    CHECK_STR(splash.more_work_label, "Check out my other work");
+    CHECK_STR(splash.more_work_url, "example.org/work");
     CHECK(splash.badge_asset == nullptr);
     CHECK_STR(splash.continue_label, "Continue");
     CHECK_STR(splash.footer, "This screen will not show again.");
@@ -57,11 +61,23 @@ static void passes_the_image_of_the_game(void) {
     CHECK_STR(splash.badge_asset, "ui/badge");
 }
 
-static void opens_without_a_donate_button(void) {
-    const MoTechSupportSplashConfig config = {.game_name = "Test Game"};
+static void opens_with_either_button_or_none(void) {
+    MoTechSupportSplashConfig donate = k_config;
+    donate.more_work_label = nullptr;
+    donate.more_work_url = nullptr;
     MoTechSupportSplash splash = {0};
-    CHECK(open_on(&config, k_window, 3, &splash));
-    CHECK(splash.support_url == nullptr && splash.link_label == nullptr);
+    CHECK(open_on(&donate, k_window, 3, &splash));
+    CHECK(splash.more_work_label == nullptr && splash.more_work_url == nullptr);
+    CHECK_STR(splash.link_label, "Donations appreciated");
+    MoTechSupportSplashConfig more = k_config;
+    more.link_label = nullptr;
+    more.support_url = nullptr;
+    CHECK(open_on(&more, k_window, 3, &splash));
+    CHECK(splash.link_label == nullptr && splash.support_url == nullptr);
+    CHECK_STR(splash.more_work_label, "Check out my other work");
+    const MoTechSupportSplashConfig none = {.game_name = "Test Game"};
+    CHECK(open_on(&none, k_window, 3, &splash));
+    CHECK(splash.support_url == nullptr && splash.more_work_url == nullptr);
     CHECK_STR(splash.continue_label, "Continue");
 }
 
@@ -88,6 +104,12 @@ static void refuses_a_broken_config_on_every_boot(void) {
         MoTechSupportSplashConfig label = k_config;
         label.link_label = bad[i];
         check_refused(&label);
+        MoTechSupportSplashConfig work_url = k_config;
+        work_url.more_work_url = bad[i];
+        check_refused(&work_url);
+        MoTechSupportSplashConfig work_label = k_config;
+        work_label.more_work_label = bad[i];
+        check_refused(&work_label);
     }
     MoTechSupportSplashConfig badge = k_config;
     badge.badge_asset = "";
@@ -120,10 +142,12 @@ static bool names(const char *text, const char *word) {
 
 static void names_no_vendor_of_its_own(void) {
     const MoTechSupportSplashConfig config = {.game_name = "g", .support_url = "u",
-                                              .link_label = "l"};
+                                              .link_label = "l", .more_work_label = "m",
+                                              .more_work_url = "w"};
     MoTechSupportSplash splash = {0};
     CHECK(open_on(&config, k_window, 3, &splash));
     const char *const texts[] = {splash.heading, splash.link_label, splash.support_url,
+                                 splash.more_work_label, splash.more_work_url,
                                  splash.continue_label, splash.footer};
     const char *const vendors[] = {"ko-fi", "kofi", "coffee", "sponsor", "liberapay", "paypal",
                                    "patreon"};
@@ -140,7 +164,7 @@ int main(void) {
     skips_headless_and_testbench_runs();
     writes_the_copy_of_the_game();
     passes_the_image_of_the_game();
-    opens_without_a_donate_button();
+    opens_with_either_button_or_none();
     refuses_a_broken_config_on_every_boot();
     refuses_a_boot_that_was_not_counted();
     names_no_vendor_of_its_own();

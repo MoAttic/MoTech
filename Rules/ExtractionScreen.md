@@ -26,7 +26,7 @@ The contract is `include/motech/support_splash.h`.
 - Headless runs and TestBench runs skip it.
 - It has no timer and MoTech makes no network call for it.
 - The heading is `I hope you're enjoying {game_name}!`, with the name of the port.
-- The middle line is an optional donate button. The host opens its link on a press.
+- Two buttons are optional and each stands alone: first the donate button, then the button to the other work of the author. The host opens the link of a button on a press.
 - `Continue` closes the screen at once.
 - The small last line is `This screen will not show again.`
-- A game gives `game_name`, and for the button `support_url`, `link_label` and an optional `badge_asset`. MoTech names no donation vendor and has no default link. A missing name or half a button is refused on every boot.
+- A game gives `game_name`, for the donate button `link_label`, `support_url` and an optional `badge_asset`, and for the other button `more_work_label` and `more_work_url`. MoTech names no donation vendor and has no default link or label. A missing name or half a button is refused on every boot.

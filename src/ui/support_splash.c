@@ -18,13 +18,29 @@ static bool printable(const char *text) {
     return true;
 }
 
-/** Tells whether a config has a whole donate button or no part of one. */
-static bool button_ok(const MoTechSupportSplashConfig *config) {
-    if (config->support_url == nullptr && config->link_label == nullptr) {
-        return config->badge_asset == nullptr;
+/** Tells whether a button is whole or has no part. */
+static bool button_ok(const char *label, const char *url) {
+    if (label == nullptr && url == nullptr) {
+        return true;
     }
-    bool badge = config->badge_asset == nullptr || config->badge_asset[0] != '\0';
-    return badge && printable(config->support_url) && printable(config->link_label);
+    return printable(label) && printable(url);
+}
+
+/** Tells whether an image is absent, or not empty and on a donate button. */
+static bool badge_ok(const MoTechSupportSplashConfig *config) {
+    if (config->badge_asset == nullptr) {
+        return true;
+    }
+    return config->badge_asset[0] != '\0' && config->support_url != nullptr;
+}
+
+/** Tells whether a config keeps the rules of its type. */
+static bool config_ok(const MoTechSupportSplashConfig *config) {
+    bool named = printable(config->game_name);
+    bool donate = button_ok(config->link_label, config->support_url);
+    bool more = button_ok(config->more_work_label, config->more_work_url);
+    bool buttons = donate && more;
+    return named && buttons && badge_ok(config);
 }
 
 /** Writes the copy of an open screen. */
@@ -33,6 +49,8 @@ static void write_copy(const MoTechSupportSplashConfig *config, MoTechSupportSpl
         .link_label = config->link_label,
         .support_url = config->support_url,
         .badge_asset = config->badge_asset,
+        .more_work_label = config->more_work_label,
+        .more_work_url = config->more_work_url,
         .continue_label = k_continue,
         .footer = k_footer,
     };
@@ -46,8 +64,7 @@ int motech_support_splash_open(const MoTechSupportSplashConfig *config, MoTechSu
     if (!given || boot_count == 0) {
         return MOTECH_ERR_INVALID;
     }
-    bool named = printable(config->game_name);
-    if (!named || !button_ok(config)) {
+    if (!config_ok(config)) {
         return MOTECH_ERR_INVALID;
     }
     bool unseen = run.headless || run.testbench;

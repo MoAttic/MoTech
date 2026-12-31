@@ -3,7 +3,7 @@
 
 # support_splash
 
-The one time support screen: it opens on the third boot of a game and on no other. It holds the trigger and the plain copy. It draws nothing, reads and writes no file, makes no network call and has no timer: a host draws the rows in the menu of its game and closes them on a press. A game gives its name and, for a donate button, its link and label. A caller MUST check the status of a call before it reads an output.
+The one time support screen: it opens on the third boot of a game and on no other. It holds the trigger and the plain copy. It draws nothing, reads and writes no file, makes no network call and has no timer: a host draws the rows in the menu of its game and closes them on a press. A game gives its name and the link and label of each of its two optional buttons, the donate button and the button to the other work of its author. A caller MUST check the status of a call before it reads an output.
 
 - Module: `ui`
 - Header: `include/motech/support_splash.h`
@@ -11,7 +11,7 @@ The one time support screen: it opens on the third boot of a game and on no othe
 
 ## Types
 
-- `MoTechSupportSplashConfig`: Holds the name of the port, and for the donate button the address of the link, the label of the button and the image a host shows on it.
+- `MoTechSupportSplashConfig`: Holds the name of the port, for the donate button the address of the link, the label of the button and the image a host shows on it, and for the other work button its label and address.
 - `MoTechSupportSplashRun`: Tells whether the run has no window and whether TestBench drives it.
 - `MoTechSupportSplash`: Holds the texts from the top of the screen to its bottom.
 
