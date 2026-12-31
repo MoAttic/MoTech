@@ -834,7 +834,7 @@ static void check_name_refusals(MoTechBench *b) {
     refuse(b, c, MOTECH_ERR_INVALID, __LINE__); /* 2 by 2 has two levels */
     c.as.texture = (MoTechGpuTextureCommand){MOTECH_BENCH_TEXTURE, 1, 1, 1};
     refuse(b, c, MOTECH_ERR_EXISTS, __LINE__);
-    c = (MoTechGpuCommand){.kind = MOTECH_GPU_READBACK + 1};
+    c = (MoTechGpuCommand){.kind = MOTECH_GPU_BORROW_TARGET + 1};
     refuse(b, c, MOTECH_ERR_INVALID, __LINE__);
 }
 

@@ -171,7 +171,7 @@ if(MOTECH_BUILD_RENDER AND MOTECH_BUILD_UI)
   list(APPEND MOTECH_MODULES motech_render)
 endif()
 if(MOTECH_BUILD_GPU)
-  motech_library(motech_gpu src/gpu/gpu.c src/gpu/gpu_raster.c src/gpu/gpu_shade.c
+  motech_library(motech_gpu src/gpu/gpu.c src/gpu/gpu_backend.c src/gpu/gpu_raster.c src/gpu/gpu_shade.c
                  src/gpu/gpu_texture.c src/gpu/gpu_scale.c src/gpu/gpu_soft.c src/gpu/gpu_gl.c src/gpu/gl_api.c src/gpu/gl_shader.c
                  src/gpu/gl_block.c src/gpu/gl_state.c)
   target_link_libraries(motech_gpu PUBLIC ${MOTECH_LIBM} motech_contracts)

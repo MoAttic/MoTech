@@ -646,7 +646,7 @@ static void test_hostile_surfaces(void) {
     CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
     c.kind = MOTECH_GPU_DESTROY_TEXTURE;
     CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
-    static const uint32_t kinds[] = {0, MOTECH_GPU_READBACK + 1, UINT32_MAX};
+    static const uint32_t kinds[] = {0, MOTECH_GPU_BORROW_TARGET + 1, UINT32_MAX};
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
         c.kind = kinds[i];
         CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
@@ -999,6 +999,128 @@ static void test_overlay_far_edges(void) {
     }
 }
 
+enum { LOAN = 40, LOAN_FIELD = 41, LOAN_WIDTH = 3, LOAN_HEIGHT = 4, LOAN_PIXELS = 12 };
+
+static MoTechGpuCommand borrow(uint32_t name, uint32_t *pixels, uint32_t bottom_up) {
+    MoTechGpuCommand c = {.kind = MOTECH_GPU_BORROW_TARGET};
+    c.as.borrow = (MoTechGpuBorrowCommand){.target = name,
+                                           .width = LOAN_WIDTH,
+                                           .height = LOAN_HEIGHT,
+                                           .bottom_up = bottom_up,
+                                           .object = pixels};
+    return c;
+}
+
+static MoTechGpuCommand end_loan(uint32_t name) {
+    MoTechGpuCommand c = {.kind = MOTECH_GPU_DESTROY_TARGET};
+    c.as.target.target = name;
+    return c;
+}
+
+/* Shows a loan pixel by pixel, woven with another one unless that is 0. */
+static int show_loan(uint32_t other, uint32_t out[LOAN_PIXELS]) {
+    const MoTechGpuRect whole = {0, 0, LOAN_WIDTH, LOAN_HEIGHT};
+    const MoTechGpuReadback capture = {0, whole, out, LOAN_PIXELS, done, nullptr};
+    const MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                                .target = LOAN,
+                                .other_field = other,
+                                .source = whole,
+                                .dest = whole,
+                                .brightness = 1.0f,
+                                .capture = &capture};
+    CHECK_EQ(motech_gpu_soft_set_output(g_soft, LOAN_WIDTH, LOAN_HEIGHT), MOTECH_OK);
+    return g_api->show(g_api->self, &show);
+}
+
+/* A show reads the texture of the title in place, in both row orders and also when woven. */
+static void test_loan(void) {
+    uint32_t scene[LOAN_PIXELS];
+    uint32_t field[LOAN_PIXELS];
+    uint32_t out[LOAN_PIXELS];
+    for (uint32_t i = 0; i < LOAN_PIXELS; i++) {
+        scene[i] = BLACK | (i + 1);
+        field[i] = BLACK | (i + 1) << 8u;
+    }
+    for (uint32_t turned = 0; turned < 2; turned++) {
+        const MoTechGpuCommand loans[] = {borrow(LOAN, scene, turned),
+                                          borrow(LOAN_FIELD, field, turned)};
+        CHECK_EQ(replay(loans, 2), MOTECH_OK);
+        scene[0] ^= 0x80u; /* the title draws on, and the next show has it */
+        CHECK_EQ(show_loan(MOTECH_GPU_NO_NAME, out), MOTECH_OK);
+        for (uint32_t i = 0; i < LOAN_PIXELS; i++) {
+            uint32_t row = i / LOAN_WIDTH;
+            uint32_t stored = turned ? LOAN_HEIGHT - 1 - row : row;
+            CHECK_EQ(out[i], scene[stored * LOAN_WIDTH + i % LOAN_WIDTH]);
+        }
+        /* the parity counts from the top of the picture in both orders */
+        CHECK_EQ(show_loan(LOAN_FIELD, out), MOTECH_OK);
+        for (uint32_t i = 0; i < LOAN_PIXELS; i++) {
+            uint32_t row = i / LOAN_WIDTH;
+            uint32_t stored = turned ? LOAN_HEIGHT - 1 - row : row;
+            const uint32_t *from = row % 2 == 0 ? scene : field;
+            CHECK_EQ(out[i], from[stored * LOAN_WIDTH + i % LOAN_WIDTH]);
+        }
+        const MoTechGpuCommand ends[] = {end_loan(LOAN), end_loan(LOAN_FIELD)};
+        CHECK_EQ(replay(ends, 2), MOTECH_OK);
+        CHECK_EQ(show_loan(MOTECH_GPU_NO_NAME, out), MOTECH_ERR_NOT_FOUND);
+    }
+    CHECK_EQ(field[0], BLACK | 1u << 8u);
+}
+
+/* Only a show may use a loan, and a loan names one texture of the right kind. */
+static void test_hostile_loan(void) {
+    uint32_t scene[LOAN_PIXELS] = {0};
+    uint32_t out[LOAN_PIXELS];
+    const MoTechGpuCommand good = borrow(LOAN, scene, 0);
+    MoTechGpuCommand bad = good;
+    bad.as.borrow.object = nullptr;
+    CHECK_EQ(run_one(bad), MOTECH_ERR_INVALID);
+    bad = good;
+    bad.as.borrow.gl_texture = 1;
+    CHECK_EQ(run_one(bad), MOTECH_ERR_INVALID);
+    bad = good;
+    bad.as.borrow.bottom_up = 2;
+    CHECK_EQ(run_one(bad), MOTECH_ERR_INVALID);
+    bad = good;
+    bad.as.borrow.width = 0;
+    CHECK_EQ(run_one(bad), MOTECH_ERR_INVALID);
+    bad = good;
+    bad.as.borrow.target = MOTECH_GPU_NO_NAME;
+    CHECK_EQ(run_one(bad), MOTECH_ERR_INVALID);
+
+    const MoTechGpuRect whole = {0, 0, LOAN_WIDTH, LOAN_HEIGHT};
+    const MoTechGpuCommand made[] = {good, create(LOAN_FIELD, LOAN_WIDTH, LOAN_HEIGHT)};
+    CHECK_EQ(replay(made, 2), MOTECH_OK);
+    CHECK_EQ(run_one(good), MOTECH_ERR_EXISTS);
+    MoTechGpuCommand texture = {.kind = MOTECH_GPU_CREATE_TEXTURE};
+    texture.as.texture = (MoTechGpuTextureCommand){LOAN, LOAN_WIDTH, LOAN_HEIGHT, 1};
+    CHECK_EQ(run_one(texture), MOTECH_OK);
+    MoTechGpuCommand uses[6] = {
+        {.kind = MOTECH_GPU_RESIZE_TARGET}, {.kind = MOTECH_GPU_UPLOAD_TARGET},
+        {.kind = MOTECH_GPU_COPY_TARGET},   {.kind = MOTECH_GPU_PASS},
+        {.kind = MOTECH_GPU_PASS},          {.kind = MOTECH_GPU_READBACK}};
+    uses[0].as.target = (MoTechGpuTargetCommand){LOAN, 1, 1, 0};
+    uses[1].as.upload =
+        (MoTechGpuUploadCommand){LOAN, 0, whole, LOAN_WIDTH, LOAN_HEIGHT, out, LOAN_PIXELS};
+    uses[2].as.copy = (MoTechGpuCopyCommand){LOAN, LOAN, whole};
+    uses[3].as.pass = (MoTechGpuPassCommand){.color = LOAN, .clears_color = 1, .clear_color = 1};
+    uses[4].as.pass = (MoTechGpuPassCommand){.color = LOAN_FIELD, .depth = LOAN};
+    uses[5].as.readback = (MoTechGpuReadback){LOAN, whole, out, LOAN_PIXELS, done, nullptr};
+    for (size_t i = 0; i < sizeof uses / sizeof uses[0]; i++) {
+        CHECK_EQ(run_one(uses[i]), MOTECH_ERR_INVALID);
+        CHECK(strstr(g_api->error(g_api->self), "a borrowed target is only shown") != nullptr);
+    }
+    CHECK_EQ(scene[0], 0);
+
+    /* fields of two row orders do not weave */
+    const MoTechGpuCommand turned[] = {end_loan(LOAN), borrow(LOAN, scene, 1)};
+    CHECK_EQ(replay(turned, 2), MOTECH_OK);
+    CHECK_EQ(show_loan(LOAN_FIELD, out), MOTECH_ERR_INVALID);
+    texture.kind = MOTECH_GPU_DESTROY_TEXTURE;
+    const MoTechGpuCommand ends[] = {end_loan(LOAN), end_loan(LOAN_FIELD), texture};
+    CHECK_EQ(replay(ends, 3), MOTECH_OK);
+}
+
 static void test_null(void) {
     uint64_t ns = 0;
     MoTechGpuLimits limits = {.table = MOTECH_TABLE_HEADER(MoTechGpuLimits)};
@@ -1043,6 +1165,8 @@ int main(void) {
     test_hostile_overlay();
     test_weird_overlay();
     test_overlay_far_edges();
+    test_loan();
+    test_hostile_loan();
     test_null();
     motech_gpu_soft_destroy(g_soft);
     return test_finish();

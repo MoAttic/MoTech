@@ -537,6 +537,44 @@ static void check_software_device(void) {
     motech_gpu_soft_destroy(soft);
 }
 
+/** The filter hands a loan through, and moves and dims the picture of the title as any other. */
+static void check_borrowed_target(void) {
+    static uint32_t scene[PIXELS];
+    static uint32_t cared[PIXELS];
+    for (size_t i = 0; i < PIXELS; i++) {
+        scene[i] = 0xffffffffu;
+    }
+    MoTechGpuSoft *soft = motech_gpu_soft_create();
+    CHECK(soft && motech_gpu_soft_set_output(soft, SIDE, SIDE) == MOTECH_OK);
+    MoTechOledHealthFilter *filter = nullptr;
+    CHECK(motech_oled_care_create(motech_gpu_soft_api(soft), 1, 1, &filter) == MOTECH_OK);
+    if (filter) {
+        const MoTechGpuApi *api = motech_oled_care_api(filter);
+        const MoTechGpuCommand loan = {
+            .kind = MOTECH_GPU_BORROW_TARGET,
+            .as.borrow = {.target = 1, .width = SIDE, .height = SIDE, .object = scene}};
+        const MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), &loan, 1, nullptr, 0};
+        CHECK(api->replay(api->self, &list) == MOTECH_OK);
+        use(filter, preset(MOTECH_OLED_CARE_STRONG));
+        int done = MOTECH_ERR_IO;
+        const MoTechGpuReadback capture = {.rect = {0, 0, SIDE, SIDE},
+                                           .pixels = cared,
+                                           .pixel_count = PIXELS,
+                                           .done = on_done,
+                                           .user = &done};
+        MoTechGpuShow show = hud_show(SIDE, SIDE);
+        show.target = 1;
+        show.overlay_count = 0;
+        show.capture = &capture;
+        CHECK(show_at(filter, 0, &show) == MOTECH_OK && done == MOTECH_OK);
+        /* 85 percent of white, and 2 pixels up and left, which leaves a black edge */
+        CHECK(cared[0] == 0xffd9d9d9u && cared[PIXELS - 1] == 0xff000000u);
+        CHECK(scene[0] == 0xffffffffu);
+    }
+    motech_oled_care_destroy(filter);
+    motech_gpu_soft_destroy(soft);
+}
+
 int main(void) {
     static Mock mock;
     const MoTechGpuApi inner = mock_api(&mock);
@@ -561,5 +599,6 @@ int main(void) {
     motech_oled_care_destroy(filter);
     motech_oled_care_destroy(nullptr);
     check_software_device();
+    check_borrowed_target();
     return failures ? 1 : 0;
 }

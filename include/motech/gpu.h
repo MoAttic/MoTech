@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/gpu_draw.h"
+#include "motech/gpu_overlay.h"
 #include "motech/plugin.h"
 #include "motech/safety.h"
 #include "motech/status.h"
@@ -13,7 +14,8 @@
 /**
  * @module The GPU device contract: recorded lists of textured, blended and depth tested triangles,
  * render targets and shows. A show places one target on the output with an overlay. A software and
- * an OpenGL backend implement it. Every call MUST come from one thread, and the module starts no
+ * an OpenGL backend implement it. A title that draws its own scene lends the texture of it as a
+ * borrowed target and shows that. Every call MUST come from one thread, and the module starts no
  * thread and holds no lock. A title that records on another thread owns the queue between the two.
  * The software device draws on the threads of a MoTechWorkers when its owner lends one.
  */
@@ -35,7 +37,8 @@ typedef enum MoTechGpuCommandKind : uint32_t {
     MOTECH_GPU_UPLOAD_TARGET,
     MOTECH_GPU_COPY_TARGET,
     MOTECH_GPU_PASS,
-    MOTECH_GPU_READBACK
+    MOTECH_GPU_READBACK,
+    MOTECH_GPU_BORROW_TARGET
 } MoTechGpuCommandKind;
 
 /**
@@ -50,6 +53,26 @@ typedef struct MoTechGpuTargetCommand {
     int32_t width, height;
     uint32_t with_depth;
 } MoTechGpuTargetCommand;
+
+/**
+ * BORROW_TARGET: names a target over a texture that the title made and draws into.
+ * @behavior A show reads the texture as it is at that time, without a copy. The loan ends with
+ * DESTROY_TARGET, which leaves the texture as it is.
+ * @invariant The refusals of the name and the sides are those of CREATE_TARGET. A show is the only
+ * use of a borrowed target. Any other command that names it returns MOTECH_ERR_INVALID, so the
+ * device never writes, resizes or frees it. The texture has one sample for each pixel and exactly
+ * these sides, holds straight color from 0 to 1 and outlives the loan. The member of another
+ * device is 0 or nullptr, or the command returns MOTECH_ERR_INVALID.
+ */
+typedef struct MoTechGpuBorrowCommand {
+    uint32_t target;
+    int32_t width, height;
+    uint32_t bottom_up;  /* 1 when row 0 is the lowest row, as OpenGL draws a scene, or 0 */
+    uint32_t gl_texture; /* OpenGL: a GL_TEXTURE_2D that is complete with its own filter */
+    MOTECH_NULLABLE(void *)
+    object; /* the texture of a device outside the engine. Software: the
+             * pixels as uint32_t 0xAABBGGRR */
+} MoTechGpuBorrowCommand;
 
 /**
  * CREATE_TEXTURE and DESTROY_TEXTURE.
@@ -140,6 +163,7 @@ typedef struct MoTechGpuCommand {
         MoTechGpuCopyCommand copy;
         MoTechGpuPassCommand pass;
         MoTechGpuReadback readback;
+        MoTechGpuBorrowCommand borrow;
     } as;
 } MoTechGpuCommand;
 
@@ -157,79 +181,15 @@ typedef struct MoTechGpuList {
 } MoTechGpuList;
 
 /**
- * One overlay rectangle.
- * @behavior Places a rectangle in the design space, with texture coordinates from 0 to 1.
- * @invariant Every field is finite and no side is negative.
- */
-typedef struct MoTechGpuOverlayQuad {
-    float x, y, width, height;
-    float u0, v0, u1, v1;
-    float color[MOTECH_GPU_COLOR_CHANNELS];
-} MoTechGpuOverlayQuad;
-
-/**
- * One corner of an overlay triangle.
- * @behavior Places the corner in the design space, rounded to 1/256 of an output pixel. Place,
- * texture place and color are interpolated in a straight line over the triangle.
- * @invariant Every field is finite.
- */
-typedef struct MoTechGpuOverlayVertex {
-    float x, y;
-    float u, v;
-    float color[MOTECH_GPU_COLOR_CHANNELS];
-} MoTechGpuOverlayVertex;
-
-static_assert(sizeof(MoTechGpuOverlayVertex) == sizeof(float[MOTECH_GPU_OVERLAY_VERTEX_FLOATS]),
-              "an overlay vertex is 8 floats without padding");
-
-/**
- * How a run combines with the pixels below it.
- * @behavior SOURCE_OVER mixes from the pixel to the run by its alpha. ADDITIVE adds the color of
- * the run times its alpha to the pixel and stops at 1.
- */
-typedef enum MoTechGpuOverlayBlend : uint32_t {
-    MOTECH_GPU_OVERLAY_BLEND_SOURCE_OVER = 0,
-    MOTECH_GPU_OVERLAY_BLEND_ADDITIVE = 1
-} MoTechGpuOverlayBlend;
-
-/**
- * Overlay quads and triangles with one texture.
- * @behavior Draws the quads and then the triangles, with straight alpha. Key 0 has no texture. With
- * field_spread above 0 the alpha of a texel is a distance, and 128 of 255 is the edge of the glyph.
- * The run then draws the quad color with an edge that is one output pixel wide at any size.
- * @invariant The texture of a key is uploaded once and kept. `texels` may be nullptr only for a key
- * the device holds. New pixels need a new key. A field is always sampled bilinear and its rgb is
- * not read. field_spread is finite and not negative, and it is 0 for key 0 and for a run with
- * indices. index_count is a multiple of 3 and every index is below vertex_count. An unknown blend
- * returns MOTECH_ERR_INVALID, as does every other broken rule. A zeroed member keeps its default:
- * source over, clamped and without triangles.
- */
-typedef struct MoTechGpuOverlayRun {
-    uint64_t key;
-    int32_t texture_width, texture_height;
-    MOTECH_NULLABLE(const uint32_t *) texels;
-    uint32_t linear;
-    uint32_t blend; /* MoTechGpuOverlayBlend */
-    MOTECH_NULLABLE(const MoTechGpuOverlayQuad *) quads MOTECH_COUNTED_BY_OR_NULL(quad_count);
-    size_t quad_count;
-    float field_spread; /* texels from the edge to the end of the field, 0 for a plain texture */
-    uint32_t repeat;    /* 0 clamps u and v to 0 to 1, any other value wraps them */
-    MOTECH_NULLABLE(const MoTechGpuOverlayVertex *)
-    vertices MOTECH_COUNTED_BY_OR_NULL(vertex_count);
-    size_t vertex_count;
-    MOTECH_NULLABLE(const uint32_t *) indices MOTECH_COUNTED_BY_OR_NULL(index_count);
-    size_t index_count; /* three for each triangle, in any winding */
-} MoTechGpuOverlayRun;
-
-/**
  * What the output shows.
  * @behavior Clears the output to black, stretches `source` of the target over `dest`, multiplies
  * rgb by brightness, draws the overlay over dest and swaps. With other_field, a source row whose
  * parity differs from `parity` comes from the other target. With `capture`, the finished output
  * pixels are read before the swap and `done` runs as for a list. The target of a capture is unused.
  * @invariant dest may reach past the output and is clipped, never moved or scaled. The overlay is
- * clipped to dest. The other target has the size of the first. The same show twice gives the same
- * pixels, with or without a list in between that does not touch its targets.
+ * clipped to dest. The other target has the size and the row order of the first. The same show
+ * twice gives the same pixels, with or without a list in between that does not touch its targets.
+ * The parity counts rows from the top of the picture, also for a target that is bottom_up.
  */
 typedef struct MoTechGpuShow {
     MoTechTableHeader table;
@@ -341,7 +301,9 @@ typedef void (*MoTechGlFn)(void);
  * drawable size in pixels. swap shows the back buffer.
  * @invariant The context is current on the calling thread for every call of the device, from
  * creation to destruction. The table is copied and `self` outlives the device. The backend includes
- * no system GL header and links no GL library.
+ * no system GL header and links no GL library. A title that also draws in this context calls the
+ * device with culling, the stencil test and sRGB writes off and without sampler objects on texture
+ * units 0 and 1. It sets all of its own state again after each call of the device.
  */
 typedef struct MoTechGlHost {
     MoTechTableHeader table;

@@ -104,6 +104,17 @@ static int soft_make(void *device, MoTechGpuSurface *surface, [[maybe_unused]] b
     return MOTECH_OK;
 }
 
+/** Takes the pixels of the title in place. */
+static int soft_borrow(void *device, MoTechGpuSurface *surface, const MoTechGpuBorrowCommand *c) {
+    MoTechGpuSoft *soft = (MoTechGpuSoft *)device;
+    if (!c->object || c->gl_texture != 0) {
+        return motech_gpu_fail(&soft->core, MOTECH_ERR_INVALID,
+                               "the software device borrows the pixels in object alone");
+    }
+    surface->color = (uint32_t *)c->object;
+    return MOTECH_OK;
+}
+
 /** Copies the rows both sizes share. */
 static int soft_keep([[maybe_unused]] void *device, const MoTechGpuSurface *old,
                      const MoTechGpuSurface *fresh) {
@@ -594,6 +605,7 @@ static void soft_forget([[maybe_unused]] void *device) {
 /** The software backend of the core. */
 static const MoTechGpuBackend SOFT_BACKEND = {.begin = soft_begin,
                                               .make = soft_make,
+                                              .borrow = soft_borrow,
                                               .drop = soft_drop,
                                               .keep = soft_keep,
                                               .upload = soft_upload,

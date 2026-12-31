@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "gpu_cases.h"
+#include "gpu_loan.h"
 #include "gpu_stress.h"
 
 /*
@@ -183,6 +184,58 @@ static void check_stress(const MoTechConformanceGpu *gl) {
     motech_gpu_soft_destroy(soft);
 }
 
+/* The GL calls with which a title makes a texture. */
+typedef struct TitleGl {
+    void (*gen_textures)(int count, unsigned *names);
+    void (*bind_texture)(unsigned target, unsigned name);
+    void (*tex_parameter_i)(unsigned target, unsigned name, int value);
+    void (*tex_image_2d)(unsigned target, int level, int inner, int width, int height, int border,
+                         unsigned format, unsigned type, const void *pixels);
+    void (*delete_textures)(int count, const unsigned *names);
+    unsigned (*is_texture)(unsigned name);
+} TitleGl;
+
+/* Textures of the title shown by this device and by the software device. */
+static void check_loans(const Window *w, const MoTechConformanceGpu *stage) {
+    constexpr unsigned texture_2d = 0x0DE1;
+    constexpr unsigned rgba = 0x1908;
+    constexpr unsigned bytes = 0x1401;
+    TitleGl gl = {.gen_textures = nullptr};
+    const struct {
+        const char *name;
+        size_t offset;
+    } rows[] = {{"glGenTextures", offsetof(TitleGl, gen_textures)},
+                {"glBindTexture", offsetof(TitleGl, bind_texture)},
+                {"glTexParameteri", offsetof(TitleGl, tex_parameter_i)},
+                {"glTexImage2D", offsetof(TitleGl, tex_image_2d)},
+                {"glDeleteTextures", offsetof(TitleGl, delete_textures)},
+                {"glIsTexture", offsetof(TitleGl, is_texture)}};
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        MoTechGlFn found = w->egl.get_proc_address(rows[i].name);
+        if (!expect(found != nullptr, rows[i].name)) {
+            return;
+        }
+        memcpy((unsigned char *)&gl + rows[i].offset, (const void *)&found, sizeof found);
+    }
+    static GpuLoanScene scene;
+    gpu_loan_paint(&scene);
+    unsigned names[GPU_LOAN_FIELDS] = {0};
+    MoTechGpuBorrowCommand lent[GPU_LOAN_FIELDS] = {{.target = 0}};
+    gl.gen_textures(GPU_LOAN_FIELDS, names);
+    for (size_t i = 0; i < GPU_LOAN_FIELDS; i++) {
+        gl.bind_texture(texture_2d, names[i]);
+        gl.tex_parameter_i(texture_2d, 0x2801, 0x2601); /* a linear filter without levels */
+        gl.tex_image_2d(texture_2d, 0, 0x8058, GPU_LOAN_WIDTH, GPU_LOAN_HEIGHT, 0, rgba, bytes,
+                        scene.pixels[i]);
+        lent[i].gl_texture = names[i];
+    }
+    uint32_t failed = gpu_loan_compare(stage, &scene, lent, print_failure);
+    (void)printf("  loans: %u differences\n", failed);
+    (void)expect(failed == 0, "a loan shows as on the software device");
+    (void)expect(gl.is_texture(names[0]) && gl.is_texture(names[1]), "the title keeps its texture");
+    gl.delete_textures(GPU_LOAN_FIELDS, names);
+}
+
 static void run_profile(Window *w, uint32_t profile) {
     char error[1024] = {0};
     MoTechGpuGl *gl = nullptr;
@@ -217,6 +270,7 @@ static void run_profile(Window *w, uint32_t profile) {
     (void)expect(report.failed == 0 && cases == 0 && w->swaps > 0, "the device conforms");
     (void)expect(gpu_inverted_region(api), "an inverted region clamp reads as in software");
     check_stress(&stage);
+    check_loans(w, &stage);
     check_time(api);
     motech_gpu_gl_destroy(gl);
 }

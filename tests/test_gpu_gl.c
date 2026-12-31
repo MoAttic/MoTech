@@ -360,8 +360,14 @@ static void f_uniform_4i(int32_t at, int32_t a, int32_t b, int32_t c, int32_t d)
     (void)at;
     f_iiii(a, b, c, d);
 }
+enum { LOOK_PLACE = 6 }; /* of u_look, as f_location gives it */
+static float g_look[4];  /* what u_look was last set to */
+
 static void f_uniform_4f(int32_t at, float a, float b, float c, float d) {
-    (void)at;
+    if (at == LOOK_PLACE) {
+        const float look[4] = {a, b, c, d};
+        memcpy(g_look, look, sizeof look);
+    }
     f_color(a, b, c, d);
 }
 static void f_buffer_data(uint32_t target, ptrdiff_t bytes, const void *data, uint32_t usage) {
@@ -1173,6 +1179,54 @@ static void test_huge_display(void) {
 }
 
 /* After forget no GL call is made, not even by the destruction. */
+/* A loan makes, changes and deletes no object, and a show reads the texture by its own name. */
+static void test_borrowed_target(void) {
+    constexpr uint32_t theirs = 9001;
+    constexpr uint32_t wrong_kind = 0x0502; /* glBindTexture with a name of another target */
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    MoTechGpuCommand c = {.kind = MOTECH_GPU_BORROW_TARGET};
+    c.as.borrow = (MoTechGpuBorrowCommand){
+        .target = 1, .width = 8, .height = 6, .bottom_up = 1, .gl_texture = theirs};
+    const MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), &c, 1, nullptr, 0};
+    int32_t live = g_fake.live_objects;
+    g_fake.error = wrong_kind;
+    CHECK_EQ(api->replay(api->self, &list), MOTECH_ERR_IO);
+    c.as.borrow.object = &live;
+    CHECK_EQ(api->replay(api->self, &list), MOTECH_ERR_INVALID);
+    c.as.borrow.object = nullptr;
+    c.as.borrow.gl_texture = 0;
+    CHECK_EQ(api->replay(api->self, &list), MOTECH_ERR_INVALID);
+    c.as.borrow.gl_texture = theirs;
+    CHECK_EQ(api->replay(api->self, &list), MOTECH_OK);
+
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                          .target = 1,
+                          .source = {0, 0, 8, 6},
+                          .dest = {0, 0, 32, 16},
+                          .brightness = 0.5f};
+    uint32_t draws = g_fake.draws;
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_fake.draws, draws + 1);
+    CHECK_EQ(g_state.texture, theirs);
+    CHECK_EQ(g_state.lightmap, theirs);
+    CHECK(g_look[0] == 0.5f && g_look[3] == 6.0f); /* the height, since row 0 is the lowest */
+    CHECK(g_fake.live_objects == live && g_fake.swaps == 1);
+
+    c = (MoTechGpuCommand){.kind = MOTECH_GPU_DESTROY_TARGET, .as.target = {.target = 1}};
+    CHECK_EQ(api->replay(api->self, &list), MOTECH_OK);
+    CHECK_EQ(g_fake.live_objects, live);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_ERR_NOT_FOUND);
+
+    /* a loan that still runs at the end is not deleted either */
+    c = (MoTechGpuCommand){.kind = MOTECH_GPU_BORROW_TARGET};
+    c.as.borrow =
+        (MoTechGpuBorrowCommand){.target = 1, .width = 8, .height = 6, .gl_texture = theirs};
+    CHECK_EQ(api->replay(api->self, &list), MOTECH_OK);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
 static void test_forget(void) {
     MoTechGpuGl *gl = open_device(true);
     const MoTechGpuApi *api = motech_gpu_gl_api(gl);
@@ -1326,6 +1380,7 @@ int main(void) {
     test_show_and_limits();
     test_overlay_runs();
     test_huge_display();
+    test_borrowed_target();
     test_forget();
     test_timer();
     test_hostile_input();

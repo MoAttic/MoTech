@@ -1,4 +1,3 @@
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +22,6 @@
 enum {
     VECTOR = 4,
     TIMER_SLOTS = 2,
-    CORNERS_PER_QUAD = 6,
     STRIP_VERTICES = 4,
     LOG_BYTES = 1024,
     TEXT_BYTES = 128,
@@ -49,13 +47,6 @@ typedef struct DrawState {
     uint32_t frame;          /* of the color target, or 0 when none is bound for draws */
     uint32_t depth;          /* the depth texture of another target, or 0 */
 } DrawState;
-
-/** One corner of an overlay quad in output pixels. */
-typedef struct OverlayVertex {
-    float x, y, u, v;
-    float color[VECTOR];
-    float range; /* of a distance field, or 0 */
-} OverlayVertex;
 
 /** The OpenGL device. */
 struct MoTechGpuGl {
@@ -262,6 +253,21 @@ static int gl_make(void *device, MoTechGpuSurface *s, bool is_target) {
         gl_drop(gl, s);
     }
     return rc;
+}
+
+/** Takes the texture of the title. Binding it proves that the name is one of this kind. */
+static int gl_borrow(void *device, MoTechGpuSurface *s, const MoTechGpuBorrowCommand *c) {
+    MoTechGpuGl *gl = (MoTechGpuGl *)device;
+    if (c->gl_texture == 0 || c->object) {
+        return motech_gpu_fail(&gl->core, MOTECH_ERR_INVALID,
+                               "the OpenGL device borrows the name in gl_texture alone");
+    }
+    forget_state(gl);
+    gl->fn.active_texture(GLV_TEXTURE0);
+    gl->fn.bind_texture(GLV_TEXTURE_2D, c->gl_texture);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
+    s->gl_color = c->gl_texture;
+    return check_gl(gl);
 }
 
 /** Copies the overlap of two sizes of a target on the GPU. */
@@ -504,6 +510,7 @@ static void draw_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     const MoTechGlFns *fn = &gl->fn;
     const MoTechGpuShow *show = f->show;
     bool swapped = show->parity != 0;
+    float turned = f->shown->bottom_up ? (float)f->shown->height : 0.0f;
     fn->use_program(gl->programs[MOTECH_GL_PROGRAM_SHOW]);
     fn->bind_vertex_array(gl->empty_array);
     fn->active_texture(GLV_TEXTURE0 + 1);
@@ -514,96 +521,38 @@ static void draw_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
                    show->source.height);
     fn->uniform_4i(gl->show_dest, show->dest.x, show->dest.y, show->dest.width, show->dest.height);
     fn->uniform_4f(gl->show_look, show->brightness, show->linear ? 1.0f : 0.0f, (float)f->height,
-                   0.0f);
+                   turned);
     fn->draw_arrays(GLV_TRIANGLE_STRIP, 0, STRIP_VERTICES);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, STRIP_VERTICES);
 }
 
-/** One side of a quad on one axis: the pixel edges it covers and the texture places at them. */
-typedef struct Span {
-    float low, high, from, to;
-} Span;
-
-/**
- * The pixels from 0 to `side` whose centers lie in a quad from `start` on, as the software device
- * picks them. A driver snaps a corner to its own grid, so it gets whole pixel edges, which no
- * center lies near, with the texture places that belong to them.
- */
-static Span span_of(float start, float length, float from, float to, int32_t side) {
-    float low = fminf(fmaxf(ceilf(start - 0.5f), 0.0f), (float)side);
-    float high = fminf(fmaxf(ceilf(start + length - 0.5f), 0.0f), (float)side);
-    if (!(high > low)) {
-        return (Span){0.0f, 0.0f, from, from}; /* covers no center, so nothing is drawn */
-    }
-    return (Span){low, high, from + (low - start) / length * (to - from),
-                  from + (high - start) / length * (to - from)};
-}
-
-/** Writes the two triangles of a quad placed over dest, limited to the output. */
-static void place_quad(const MoTechGpuFrame *f, const MoTechGpuOverlayQuad *q, float range,
-                       OverlayVertex out[CORNERS_PER_QUAD]) {
-    static const uint8_t right[CORNERS_PER_QUAD] = {0, 1, 1, 0, 1, 0};
-    static const uint8_t below[CORNERS_PER_QUAD] = {0, 0, 1, 0, 1, 1};
-    const MoTechGpuShow *show = f->show;
-    float scale_x = (float)show->dest.width / (float)show->design_width;
-    float scale_y = (float)show->dest.height / (float)show->design_height;
-    Span across =
-        span_of((float)show->dest.x + q->x * scale_x, q->width * scale_x, q->u0, q->u1, f->width);
-    Span down =
-        span_of((float)show->dest.y + q->y * scale_y, q->height * scale_y, q->v0, q->v1, f->height);
-    for (size_t i = 0; i < CORNERS_PER_QUAD; i++) {
-        out[i].x = right[i] ? across.high : across.low;
-        out[i].y = below[i] ? down.high : down.low;
-        out[i].u = right[i] ? across.to : across.from;
-        out[i].v = below[i] ? down.to : down.from;
-        memcpy(out[i].color, q->color, sizeof out[i].color);
-        out[i].range = range;
-    }
-}
-
-/** Writes the corners of every quad and then those of every triangle of a run. */
-static void place_run(const MoTechGpuFrame *f, const MoTechGpuOverlayRun *run,
-                      const MoTechGpuSurface *texture, OverlayVertex *out) {
-    for (size_t i = 0; run->quads && i < run->quad_count; i++, out += CORNERS_PER_QUAD) {
-        const MoTechGpuOverlayQuad *q = &run->quads[i];
-        place_quad(f, q, motech_gpu_field_range(f->show, run, texture, q), out);
-    }
-    for (size_t i = 0; i < run->index_count; i++, out++) {
-        const MoTechGpuOverlayVertex *v = &run->vertices[run->indices[i]];
-        MoTechGpuPlace at = motech_gpu_place(f->show, v, 0, 0);
-        *out = (OverlayVertex){.x = at.x, .y = at.y, .u = v->u, .v = v->v};
-        memcpy(out->color, v->color, sizeof out->color);
-    }
-}
-
 /** Draws one overlay run. */
 static int draw_run(MoTechGpuGl *gl, const MoTechGpuFrame *f, const MoTechGpuOverlayRun *run) {
-    constexpr size_t most = INT32_MAX;
-    bool fits = run->quad_count <= most / CORNERS_PER_QUAD &&
-                run->index_count <= most - run->quad_count * CORNERS_PER_QUAD;
-    size_t count = fits ? run->quad_count * CORNERS_PER_QUAD + run->index_count : most;
+    size_t count = motech_gpu_corner_count(run);
+    bool fits = count <= INT32_MAX;
     if (count == 0) {
         return MOTECH_OK;
     }
-    OverlayVertex *corners = fits ? (OverlayVertex *)calloc(count, sizeof(OverlayVertex)) : nullptr;
+    MoTechGpuCorner *corners =
+        fits ? (MoTechGpuCorner *)calloc(count, sizeof(MoTechGpuCorner)) : nullptr;
     if (!corners) {
         return motech_gpu_fail(&gl->core, MOTECH_ERR_NOMEM, "no memory for the overlay run");
     }
     const MoTechGpuSurface *texture =
         run->key != 0 ? motech_gpu_find(&gl->core.overlays, run->key) : nullptr;
-    place_run(f, run, texture, corners);
+    motech_gpu_place_run(f, run, texture, corners);
     bool adds = run->blend == MOTECH_GPU_OVERLAY_BLEND_ADDITIVE;
     gl->fn.blend_func_separate(GLV_SRC_ALPHA, adds ? GLV_ONE : GLV_ONE_MINUS_SRC_ALPHA, GLV_ONE,
                                GLV_ZERO);
     bool linear = run->linear != 0 || run->field_spread > 0.0f;
     gl->fn.bind_texture(GLV_TEXTURE_2D, texture ? texture->gl_color : 0);
     gl->fn.uniform_4i(gl->overlay_kind, texture != nullptr, linear, run->repeat != 0, 0);
-    gl->fn.buffer_data(GLV_ARRAY_BUFFER, (ptrdiff_t)(count * sizeof(OverlayVertex)), corners,
+    gl->fn.buffer_data(GLV_ARRAY_BUFFER, (ptrdiff_t)(count * sizeof(MoTechGpuCorner)), corners,
                        GLV_STREAM_DRAW);
     gl->fn.draw_arrays(GLV_TRIANGLES, 0, (int32_t)count);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
-    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES, count * sizeof(OverlayVertex));
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES, count * sizeof(MoTechGpuCorner));
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, count);
     free(corners);
@@ -705,6 +654,7 @@ static void gl_forget(void *device) {
 /** The OpenGL backend of the core. */
 static const MoTechGpuBackend GL_BACKEND = {.begin = gl_begin,
                                             .make = gl_make,
+                                            .borrow = gl_borrow,
                                             .drop = gl_drop,
                                             .keep = gl_keep,
                                             .upload = gl_upload,
@@ -746,10 +696,10 @@ static void make_buffers(MoTechGpuGl *gl) {
     attribute(fn, SLOT_LIGHTMAP, 2, vertex, offsetof(MoTechGpuVertex, u2));
     fn->bind_vertex_array(gl->overlay_array);
     fn->bind_buffer(GLV_ARRAY_BUFFER, gl->overlay_buffer);
-    attribute(fn, SLOT_PLACE, 2, sizeof(OverlayVertex), offsetof(OverlayVertex, x));
-    attribute(fn, SLOT_TEXTURE, 2, sizeof(OverlayVertex), offsetof(OverlayVertex, u));
-    attribute(fn, SLOT_COLOR, VECTOR, sizeof(OverlayVertex), offsetof(OverlayVertex, color));
-    attribute(fn, SLOT_RANGE, 1, sizeof(OverlayVertex), offsetof(OverlayVertex, range));
+    attribute(fn, SLOT_PLACE, 2, sizeof(MoTechGpuCorner), offsetof(MoTechGpuCorner, x));
+    attribute(fn, SLOT_TEXTURE, 2, sizeof(MoTechGpuCorner), offsetof(MoTechGpuCorner, u));
+    attribute(fn, SLOT_COLOR, VECTOR, sizeof(MoTechGpuCorner), offsetof(MoTechGpuCorner, color));
+    attribute(fn, SLOT_RANGE, 1, sizeof(MoTechGpuCorner), offsetof(MoTechGpuCorner, range));
 }
 
 /** Points the samplers at their units and finds the uniforms. */

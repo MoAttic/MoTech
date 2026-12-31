@@ -16,6 +16,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
 - Uses: none
 - Used By:
   - [achievement_observer](achievement_observer.md)
+  - [gpu_overlay](gpu_overlay.md)
   - [sim](sim.md)
   - [animation](../../src/animation/animation.md)
   - [audio](../../src/audio/audio.md)
@@ -46,6 +47,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [decal](../../src/decal/decal.md)
   - [frame_limit](../../src/frame_limit/frame_limit.md)
   - [gpu](../../src/gpu/gpu.md)
+  - [gpu_backend](../../src/gpu/gpu_backend.md)
   - [input](../../src/input/input.md)
   - [mailbox](../../src/mailbox/mailbox.md)
   - [nav](../../src/nav/nav.md)

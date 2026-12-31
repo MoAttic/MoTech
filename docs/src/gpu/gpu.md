@@ -1,9 +1,9 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gl_state.md) | [Up](../../Home.md) | [Next](gpu_gl.md)
+[Prev](gl_state.md) | [Up](../../Home.md) | [Next](gpu_backend.md)
 
 # gpu
 
-The GPU device contract: recorded lists of textured, blended and depth tested triangles, render targets and shows. A show places one target on the output with an overlay. A software and an OpenGL backend implement it. Every call MUST come from one thread, and the module starts no thread and holds no lock. A title that records on another thread owns the queue between the two. The software device draws on the threads of a MoTechWorkers when its owner lends one.
+The GPU device contract: recorded lists of textured, blended and depth tested triangles, render targets and shows. A show places one target on the output with an overlay. A software and an OpenGL backend implement it. A title that draws its own scene lends the texture of it as a borrowed target and shows that. Every call MUST come from one thread, and the module starts no thread and holds no lock. A title that records on another thread owns the queue between the two. The software device draws on the threads of a MoTechWorkers when its owner lends one.
 
 - Module: `gpu`
 - Header: `include/motech/gpu.h`
@@ -13,6 +13,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 
 - `MoTechGpuCommandKind`: Names the member of a MoTechGpuCommand that is set.
 - `MoTechGpuTargetCommand`: A new target is all zero in color and depth. A resize keeps the overlap from the top left and zeroes the rest.
+- `MoTechGpuBorrowCommand`: A show reads the texture as it is at that time, without a copy. The loan ends with DESTROY_TARGET, which leaves the texture as it is.
 - `MoTechGpuTextureCommand`: A new texture is all zero. Each level halves the one before, down to 1.
 - `MoTechGpuUploadCommand`: A texture takes rect texels of one level. A target takes a grid that is stretched over rect: the pixel at x reads grid column x * grid_width / rect.width in integer math.
 - `MoTechGpuCopyCommand`: Writes rect of the target to the top left of level 0 of the texture.
@@ -20,10 +21,6 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 - `MoTechGpuReadback`: Fills `pixels`, then calls `done` with the status on the device thread.
 - `MoTechGpuCommand`: `kind` names the member of `as` that is set.
 - `MoTechGpuList`: Holds one unit of work of a device.
-- `MoTechGpuOverlayQuad`: Places a rectangle in the design space, with texture coordinates from 0 to 1.
-- `MoTechGpuOverlayVertex`: Places the corner in the design space, rounded to 1/256 of an output pixel. Place, texture place and color are interpolated in a straight line over the triangle.
-- `MoTechGpuOverlayBlend`: SOURCE_OVER mixes from the pixel to the run by its alpha. ADDITIVE adds the color of the run times its alpha to the pixel and stops at 1.
-- `MoTechGpuOverlayRun`: Draws the quads and then the triangles, with straight alpha. Key 0 has no texture. With field_spread above 0 the alpha of a texel is a distance, and 128 of 255 is the edge of the glyph. The run then draws the quad color with an edge that is one output pixel wide at any size.
 - `MoTechGpuShow`: Clears the output to black, stretches `source` of the target over `dest`, multiplies rgb by brightness, draws the overlay over dest and swaps. With other_field, a source row whose parity differs from `parity` comes from the other target. With `capture`, the finished output pixels are read before the swap and `done` runs as for a list. The target of a capture is unused.
 - `MoTechGpuLimits`: Holds the limit of targets and textures and the limit of the output.
 - `MoTechGpuApi`: replay runs a list. show puts a target on the output. limits gives the largest sides. gpu_time gives the GPU time of the last finished show with the lists before it. It returns MOTECH_ERR_NOT_FOUND while none has finished and MOTECH_ERR_UNSUPPORTED without a timer. forget drops every object without a GPU call, because the context is gone. error describes the last failure and names the command.
@@ -51,6 +48,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 - Module: `gpu`
 - Uses:
   - [gpu_draw](../../include/motech/gpu_draw.md)
+  - [gpu_overlay](../../include/motech/gpu_overlay.md)
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [workers](../../include/motech/workers.md)
@@ -58,3 +56,4 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
   - [profiler](../core/profiler.md)
 - Used By:
   - [conformance](../core/conformance.md)
+  - [gpu_backend](gpu_backend.md)

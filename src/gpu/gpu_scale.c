@@ -122,7 +122,8 @@ static const Line *line_at(Line lines[LINES], const MoTechGpuFrame *f, const Str
     Line *line = &lines[odd ? 1 : 0];
     if (line->row != row) {
         const MoTechGpuSurface *s = odd == (f->show->parity != 0) ? f->shown : f->other;
-        mix_across(line, strip, s->color + (size_t)row * (size_t)s->width);
+        int32_t stored = s->bottom_up ? s->height - 1 - row : row;
+        mix_across(line, strip, s->color + (size_t)stored * (size_t)s->width);
         line->row = row;
     }
     return line;

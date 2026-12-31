@@ -1,6 +1,5 @@
 #include "motech/gpu.h"
 
-#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,8 +12,6 @@ constexpr size_t FIRST_ROWS = 16;
 constexpr size_t CHECKED_AT_ONCE = 32; /* vertices */
 constexpr uint32_t ALL_CHANNELS = 0xfu;
 constexpr size_t COLOR_CHANNELS = 4;
-/* The steps of a pixel to which drivers round a corner. */
-constexpr double CORNER_STEPS = 256.0;
 constexpr size_t SHOW_BYTES = offsetof(MoTechGpuShow, capture) + sizeof(void *);
 
 /** Reasons that several commands share. */
@@ -96,27 +93,40 @@ static bool reserve_row(MoTechGpuSurfaces *surfaces) {
     return true;
 }
 
-/** Gives a described surface its storage and files it under its name. */
-static int add_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces, MoTechGpuSurface fresh) {
-    if (!reserve_row(surfaces)) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOMEM, "no memory for another name");
-    }
-    int rc = core->backend->make(core->device, &fresh, surfaces == &core->targets);
-    if (rc != MOTECH_OK) {
-        return rc;
-    }
+/** Files a surface with storage under its name. The room for its row is there. */
+static void file_surface(MoTechGpuSurfaces *surfaces, MoTechGpuSurface fresh) {
     size_t at = lower_row(surfaces, fresh.name);
     memmove(surfaces->rows + at + 1, surfaces->rows + at,
             (surfaces->count - at) * sizeof(MoTechGpuSurface));
     surfaces->rows[at] = fresh;
     surfaces->count++;
-    return MOTECH_OK;
+}
+
+/** Gives a described surface its storage, from the title for a loan, and files it. */
+static int add_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces, MoTechGpuSurface fresh,
+                       const MoTechGpuBorrowCommand *loan) {
+    if (!reserve_row(surfaces)) {
+        return motech_gpu_fail(core, MOTECH_ERR_NOMEM, "no memory for another name");
+    }
+    int rc = loan ? core->backend->borrow(core->device, &fresh, loan)
+                  : core->backend->make(core->device, &fresh, surfaces == &core->targets);
+    if (rc == MOTECH_OK) {
+        file_surface(surfaces, fresh);
+    }
+    return rc;
+}
+
+/** Drops the storage of a surface. That of a loan belongs to the title and stays. */
+static void drop_storage(MoTechGpuCore *core, MoTechGpuSurface *surface) {
+    if (!surface->borrowed) {
+        core->backend->drop(core->device, surface);
+    }
 }
 
 /** Drops the storage of a filed surface and forgets its name. */
 static void remove_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces,
                            MoTechGpuSurface *row) {
-    core->backend->drop(core->device, row);
+    drop_storage(core, row);
     size_t at = (size_t)(row - surfaces->rows);
     memmove(row, row + 1, (surfaces->count - at - 1) * sizeof(MoTechGpuSurface));
     surfaces->count--;
@@ -125,7 +135,7 @@ static void remove_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces,
 /** Drops every surface of one kind. */
 static void clear_surfaces(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces) {
     for (size_t i = 0; i < surfaces->count; i++) {
-        core->backend->drop(core->device, &surfaces->rows[i]);
+        drop_storage(core, &surfaces->rows[i]);
     }
     free(surfaces->rows);
     *surfaces = (MoTechGpuSurfaces){.rows = nullptr};
@@ -284,6 +294,33 @@ static int check_pass(MoTechGpuCore *core, const MoTechGpuPass *pass) {
 
 /* Commands. */
 
+/** Finds a target that the device made, which is the only kind that a command reads or writes. */
+static int find_owned(MoTechGpuCore *core, uint32_t name, MoTechGpuSurface **out) {
+    *out = motech_gpu_find(&core->targets, name);
+    if (!*out) {
+        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TARGET);
+    }
+    if ((*out)->borrowed) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID, "a borrowed target is only shown");
+    }
+    return MOTECH_OK;
+}
+
+/** Names a target over a texture of the title. */
+static int borrow_target(MoTechGpuCore *core, const MoTechGpuBorrowCommand *c) {
+    MoTechGpuSurface fresh = {.name = c->target,
+                              .width = c->width,
+                              .height = c->height,
+                              .levels = 1,
+                              .borrowed = true,
+                              .bottom_up = c->bottom_up != 0};
+    int rc = check_new(core, &core->targets, &fresh);
+    if (rc == MOTECH_OK && c->bottom_up > 1) {
+        rc = motech_gpu_fail(core, MOTECH_ERR_INVALID, "bottom_up is not 0 or 1");
+    }
+    return rc == MOTECH_OK ? add_surface(core, &core->targets, fresh, c) : rc;
+}
+
 /** Creates a target. */
 static int create_target(MoTechGpuCore *core, const MoTechGpuTargetCommand *c) {
     MoTechGpuSurface fresh = {.name = c->target,
@@ -292,14 +329,15 @@ static int create_target(MoTechGpuCore *core, const MoTechGpuTargetCommand *c) {
                               .levels = 1,
                               .with_depth = c->with_depth != 0};
     int rc = check_new(core, &core->targets, &fresh);
-    return rc == MOTECH_OK ? add_surface(core, &core->targets, fresh) : rc;
+    return rc == MOTECH_OK ? add_surface(core, &core->targets, fresh, nullptr) : rc;
 }
 
 /** Gives a target another size and keeps what both sizes share. */
 static int resize_target(MoTechGpuCore *core, const MoTechGpuTargetCommand *c) {
-    MoTechGpuSurface *old = motech_gpu_find(&core->targets, c->target);
-    if (!old) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TARGET);
+    MoTechGpuSurface *old = nullptr;
+    int rc = find_owned(core, c->target, &old);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
     const MoTechGpuSurfaces none = {.rows = nullptr};
     MoTechGpuSurface fresh = {.name = old->name,
@@ -307,7 +345,7 @@ static int resize_target(MoTechGpuCore *core, const MoTechGpuTargetCommand *c) {
                               .height = c->height,
                               .levels = 1,
                               .with_depth = old->with_depth};
-    int rc = check_new(core, &none, &fresh);
+    rc = check_new(core, &none, &fresh);
     if (rc == MOTECH_OK) {
         rc = core->backend->make(core->device, &fresh, true);
     }
@@ -344,7 +382,7 @@ static int create_texture(MoTechGpuCore *core, const MoTechGpuTextureCommand *c)
     if (c->levels < 1 || c->levels > full_levels(c->width, c->height)) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the size does not have that many levels");
     }
-    return add_surface(core, &core->textures, fresh);
+    return add_surface(core, &core->textures, fresh, nullptr);
 }
 
 /** Uploads into one level of a texture. */
@@ -371,9 +409,10 @@ static int upload_texture(MoTechGpuCore *core, const MoTechGpuUploadCommand *c) 
 
 /** Uploads a grid that is stretched over a rectangle of a target. */
 static int upload_target(MoTechGpuCore *core, const MoTechGpuUploadCommand *c) {
-    const MoTechGpuSurface *target = motech_gpu_find(&core->targets, c->name);
-    if (!target) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TARGET);
+    MoTechGpuSurface *target = nullptr;
+    int rc = find_owned(core, c->name, &target);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
     if (!inside(c->rect, target->width, target->height)) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, OUTSIDE);
@@ -388,11 +427,14 @@ static int upload_target(MoTechGpuCore *core, const MoTechGpuUploadCommand *c) {
 
 /** Copies pixels of a target into a texture. */
 static int copy_target(MoTechGpuCore *core, const MoTechGpuCopyCommand *c) {
-    const MoTechGpuSurface *target = motech_gpu_find(&core->targets, c->target);
+    MoTechGpuSurface *target = nullptr;
+    int rc = find_owned(core, c->target, &target);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
     const MoTechGpuSurface *texture = motech_gpu_find(&core->textures, c->texture);
-    if (!target || !texture) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND,
-                               target ? UNKNOWN_TEXTURE : UNKNOWN_TARGET);
+    if (!texture) {
+        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TEXTURE);
     }
     if (!inside(c->rect, target->width, target->height) || c->rect.width > texture->width ||
         c->rect.height > texture->height) {
@@ -408,19 +450,21 @@ static bool depth_fits(const MoTechGpuSurface *depth, const MoTechGpuSurface *co
 
 /** Checks a pass and runs it. */
 static int run_pass(MoTechGpuCore *core, const MoTechGpuPassCommand *c, const MoTechGpuList *list) {
-    MoTechGpuPass pass = {.command = c,
-                          .list = list,
-                          .color = motech_gpu_find(&core->targets, c->color),
-                          .depth = motech_gpu_find(&core->targets, c->depth)};
-    bool lost_depth = c->depth != MOTECH_GPU_NO_NAME && !pass.depth;
-    if (!pass.color || lost_depth) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TARGET);
+    MoTechGpuSurface *color = nullptr;
+    MoTechGpuSurface *depth = nullptr;
+    int rc = find_owned(core, c->color, &color);
+    if (rc == MOTECH_OK && c->depth != MOTECH_GPU_NO_NAME) {
+        rc = find_owned(core, c->depth, &depth);
     }
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    MoTechGpuPass pass = {.command = c, .list = list, .color = color, .depth = depth};
     if (pass.depth && !depth_fits(pass.depth, pass.color)) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "the depth target has no depth or another size");
     }
-    int rc = check_pass(core, &pass);
+    rc = check_pass(core, &pass);
     return rc == MOTECH_OK ? core->backend->pass(core->device, &pass) : rc;
 }
 
@@ -441,11 +485,11 @@ static int check_readback(MoTechGpuCore *core, const MoTechGpuReadback *c, int32
 
 /** Copies pixels of a target out and calls back on success. The caller calls back on failure. */
 static int read_target(MoTechGpuCore *core, const MoTechGpuReadback *c) {
-    const MoTechGpuSurface *target = motech_gpu_find(&core->targets, c->target);
-    if (!target) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TARGET);
+    MoTechGpuSurface *target = nullptr;
+    int rc = find_owned(core, c->target, &target);
+    if (rc == MOTECH_OK) {
+        rc = check_readback(core, c, target->width, target->height);
     }
-    int rc = check_readback(core, c, target->width, target->height);
     if (rc == MOTECH_OK) {
         rc = core->backend->read(core->device, target, c);
     }
@@ -455,9 +499,16 @@ static int read_target(MoTechGpuCore *core, const MoTechGpuReadback *c) {
     return rc;
 }
 
-/** Runs one command. */
-static int run_command(MoTechGpuCore *core, const MoTechGpuCommand *c, const MoTechGpuList *list) {
+/** True for a command that a device which only shows also runs. */
+static bool serves_shows(uint32_t kind) {
+    return kind == MOTECH_GPU_BORROW_TARGET || kind == MOTECH_GPU_DESTROY_TARGET;
+}
+
+/** Runs one command that the device serves. */
+static int run_served(MoTechGpuCore *core, const MoTechGpuCommand *c, const MoTechGpuList *list) {
     switch (c->kind) {
+    case MOTECH_GPU_BORROW_TARGET:
+        return borrow_target(core, &c->as.borrow);
     case MOTECH_GPU_CREATE_TARGET:
         return create_target(core, &c->as.target);
     case MOTECH_GPU_RESIZE_TARGET:
@@ -483,13 +534,22 @@ static int run_command(MoTechGpuCore *core, const MoTechGpuCommand *c, const MoT
     }
 }
 
+/** Runs one command, or refuses one that the device does not serve. */
+static int run_command(MoTechGpuCore *core, const MoTechGpuCommand *c, const MoTechGpuList *list) {
+    if (core->backend->shows_only && !serves_shows(c->kind)) {
+        return motech_gpu_fail(core, MOTECH_ERR_UNSUPPORTED,
+                               "this device only shows borrowed targets");
+    }
+    return run_served(core, c, list);
+}
+
 /** Says in plain words what a command of a kind does, for the error text. */
 static const char *command_words(uint32_t kind) {
-    static const char *const words[MOTECH_GPU_READBACK + 1] = {
+    static const char *const words[MOTECH_GPU_BORROW_TARGET + 1] = {
         "command",         "create target",  "resize target", "destroy target", "create texture",
         "destroy texture", "upload texture", "upload target", "copy target",    "pass",
-        "readback"};
-    return words[kind <= MOTECH_GPU_READBACK ? kind : 0];
+        "readback",        "borrow target"};
+    return words[kind <= MOTECH_GPU_BORROW_TARGET ? kind : 0];
 }
 
 /** Writes the error text of a refusal from the place it happened and the kept reason. */
@@ -578,7 +638,7 @@ static int check_list(const MoTechGpuList *list) {
     return rc;
 }
 
-/** The replay callback of both devices. */
+/** The replay callback of every device. */
 static int core_replay(void *self, const MoTechGpuList *list) {
     MoTechGpuCore *core = (MoTechGpuCore *)self;
     if (!core) {
@@ -625,10 +685,13 @@ static int check_shown(MoTechGpuCore *core, MoTechGpuFrame *frame) {
     if (!frame->shown || !frame->other) {
         return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_TARGET);
     }
-    if (frame->other->width != frame->shown->width ||
-        frame->other->height != frame->shown->height || show->parity > 1) {
-        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                               "the other field has another size or the parity is not 0 or 1");
+    bool same_size =
+        frame->other->width == frame->shown->width && frame->other->height == frame->shown->height;
+    bool woven = same_size && frame->other->bottom_up == frame->shown->bottom_up;
+    if (!woven || show->parity > 1) {
+        return motech_gpu_fail(
+            core, MOTECH_ERR_INVALID,
+            "the other field has another size or row order, or the parity is not 0 or 1");
     }
     if (!inside(show->source, frame->shown->width, frame->shown->height)) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, OUTSIDE);
@@ -759,7 +822,7 @@ static int load_run(MoTechGpuCore *core, const MoTechGpuOverlayRun *run) {
     }
     MoTechGpuSurface fresh = {
         .name = run->key, .width = run->texture_width, .height = run->texture_height, .levels = 1};
-    int rc = add_surface(core, &core->overlays, fresh);
+    int rc = add_surface(core, &core->overlays, fresh, nullptr);
     if (rc != MOTECH_OK) {
         return rc;
     }
@@ -785,34 +848,6 @@ static int load_overlay(MoTechGpuCore *core, const MoTechGpuShow *show) {
         }
     }
     return MOTECH_OK;
-}
-
-float motech_gpu_field_range(const MoTechGpuShow *show, const MoTechGpuOverlayRun *run,
-                             const MoTechGpuSurface *texture, const MoTechGpuOverlayQuad *quad) {
-    if (!texture || run->field_spread <= 0.0f) {
-        return 0.0f;
-    }
-    float width = quad->width * ((float)show->dest.width / (float)show->design_width);
-    float height = quad->height * ((float)show->dest.height / (float)show->design_height);
-    float step_x = fabsf(quad->u1 - quad->u0) * (float)texture->width / width;
-    float step_y = fabsf(quad->v1 - quad->v0) * (float)texture->height / height;
-    float range = fmaxf(1.0f, 2.0f * run->field_spread / fmaxf(step_x, step_y));
-    return fminf(range, FLT_MAX); /* a quad over one point of the texture has no step */
-}
-
-/** Rounds a place in pixels to the steps of a driver, inside the range of a float. */
-static float corner_place(double at) {
-    double stepped = floor(at * CORNER_STEPS + 0.5) / CORNER_STEPS;
-    return (float)fmin(fmax(stepped, -(double)FLT_MAX), (double)FLT_MAX);
-}
-
-MoTechGpuPlace motech_gpu_place(const MoTechGpuShow *show, const MoTechGpuOverlayVertex *vertex,
-                                int32_t left, int32_t top) {
-    double scale_x = (double)show->dest.width / show->design_width;
-    double scale_y = (double)show->dest.height / show->design_height;
-    double x = show->dest.x + (double)vertex->x * scale_x;
-    double y = show->dest.y + (double)vertex->y * scale_y;
-    return (MoTechGpuPlace){corner_place(x - left), corner_place(y - top)};
 }
 
 /** The part of dest that lies on the output, or zero sides. */
@@ -855,7 +890,7 @@ static int check_show(MoTechGpuCore *core, MoTechGpuFrame *frame) {
     return rc;
 }
 
-/** The show callback of both devices. */
+/** The show callback of every device. */
 static int core_show(void *self, const MoTechGpuShow *show) {
     MoTechGpuCore *core = (MoTechGpuCore *)self;
     if (!core) {
@@ -888,7 +923,7 @@ static int core_show(void *self, const MoTechGpuShow *show) {
 
 /* The other callbacks. */
 
-/** The limits callback of both devices. */
+/** The limits callback of every device. */
 static int core_limits(void *self, MoTechGpuLimits *out) {
     const MoTechGpuCore *core = (const MoTechGpuCore *)self;
     if (!core || !out) {
@@ -903,13 +938,13 @@ static int core_limits(void *self, MoTechGpuLimits *out) {
     return rc;
 }
 
-/** The gpu_time callback of both devices. */
+/** The gpu_time callback of every device. */
 static int core_gpu_time(void *self, uint64_t *ns) {
     const MoTechGpuCore *core = (const MoTechGpuCore *)self;
     return core && ns ? core->backend->gpu_time(core->device, ns) : MOTECH_ERR_INVALID;
 }
 
-/** The forget callback of both devices. */
+/** The forget callback of every device. */
 static void core_forget(void *self) {
     MoTechGpuCore *core = (MoTechGpuCore *)self;
     if (core) {
@@ -918,7 +953,7 @@ static void core_forget(void *self) {
     }
 }
 
-/** The error callback of both devices. */
+/** The error callback of every device. */
 static const char *core_error(void *self) {
     const MoTechGpuCore *core = (const MoTechGpuCore *)self;
     return core ? core->error : "";

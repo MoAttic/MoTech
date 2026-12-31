@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gamemode_hud.md) | [Up](../../Home.md) | [Next](oled_care.md)
+[Prev](gamemode_hud.md) | [Up](../../Home.md) | [Next](gpu_overlay.md)
 
 # gpu_draw
 
@@ -30,4 +30,5 @@ What one GPU draw is made of: the vertex, the blend, the sampler and the pipelin
 - Module: `gpu`
 - Uses: none
 - Used By:
+  - [gpu_overlay](gpu_overlay.md)
   - [gpu](../../src/gpu/gpu.md)
