@@ -18,17 +18,17 @@
     "PON"
 
 /* An engine contract module and an optional module, each with one header and one source. */
-static const char *const GENRE_CFG = FX_CFG_CORE "checks = boundary.genre-word\n" FX_ENGINE
-                                                 "include_root = include\n"
-                                                 "include_prefix = motech/\n"
-                                                 "module = contracts\n"
-                                                 "module = arms contracts\n"
-                                                 "header = motech/rig.h contracts\n"
-                                                 "header = motech/kit.h arms\n"
-                                                 "source = src/rig.c contracts\n"
-                                                 "source = src/kit.c arms\n"
-                                                 "genre_words = " WORD "\n"
-                                                 "genre_modules = arms\n";
+static const char *const GENRE_CFG =
+    FX_CFG_CORE "checks = boundary.genre-word\n" FX_ENGINE "include_root = include\n"
+                "include_prefix = motech/\n"
+                "module = contracts\n"
+                "module = arms contracts\n"
+                "header = motech/rig.h contracts\n"
+                "header = motech/kit.h arms\n"
+                "source = src/rig.c contracts\n"
+                "source = src/kit.c arms\n"
+                "genre_words = " WORD "\n"
+                "genre_modules = arms\n";
 
 /* Runs the genre config over one file and counts the findings of the genre rule. */
 static int genre(const char *path, const char *code) {
