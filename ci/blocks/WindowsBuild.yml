@@ -1,6 +1,32 @@
-# WindowsBuild: a pinned MinGW-w64 GCC 14 builds the file system, random and netplay tests and runs them natively on Windows.
+# WindowsBuild: a pinned MinGW-w64 GCC 14 builds the file system, random and netplay tests and the MoA plugin
+# and runs them natively on Windows. The moa command needs POSIX, so a Linux job builds the modules of the
+# plugin test first. A module is the same for every system.
+# requires: base windows-moa
+  moa-modules:
+    name: MoA modules for Windows
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: apt-get install -y --no-install-recommends cmake ninja-build gcc-14 libc6-dev
+      - name: Build the modules of the plugin test
+        run: |
+          cmake -S plugins/moa -B build-moa -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR="$PWD" -DCMAKE_C_COMPILER=gcc-14
+          cmake --build build-moa --target test_moa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moa-modules
+          path: build-moa/modules/*.wasm
+          if-no-files-found: error
   windows:
     name: GCC 14 MinGW-w64 Windows
+    needs: moa-modules
     if: github.server_url == 'https://github.com'
     runs-on: windows-latest
     defaults:
@@ -29,9 +55,20 @@
         run: ctest --test-dir build --verbose --no-tests=error -R '^determinism_proof$' 2>&1 | tee -a windows.log
       - name: Netplay soak, one line with its state hash per run
         run: build/tests/netplay_soak 2>&1 | tr -d '\r' | tee soak.log
+      - uses: actions/download-artifact@v4
+        with:
+          name: moa-modules
+          path: ${{ runner.temp }}/moa-modules
+      - name: Build the MoA plugin alone and its test
+        run: |
+          cmake -S plugins/moa -B build-moa -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR="$(cygpath -m "$PWD")" -DMOTECH_MOA_MODULES="$(cygpath -m "$RUNNER_TEMP/moa-modules")" -DCMAKE_C_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/gcc.exe")" 2>&1 | tee -a windows.log
+          cmake --build build-moa --target test_moa -- -k 0 2>&1 | tee -a windows.log
+      - name: Run the MoA plugin test, with the hash of every other platform
+        run: ctest --test-dir build-moa --verbose --no-tests=error -R '^test_moa$' 2>&1 | tee -a windows.log
       - name: Show the hashes on the page of the run
         run: |
           echo "::notice::$(grep -o 'determinism: .*' windows.log | tr -d '\r'), soak lines $(sha256sum < soak.log | cut -c1-64)"
+          echo "::notice::$(grep -o 'test_moa: .*' windows.log | tr -d '\r')"
       - name: Show the errors on the page of the run
         if: failure()
         run: |

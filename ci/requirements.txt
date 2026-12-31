@@ -65,8 +65,15 @@ gcc-arm64 apt g++-14-aarch64-linux-gnu
 gcc-arm64 apt libc6-dev-arm64-cross
 gcc-arm64 apt qemu-user
 
-# The file system test, the random tests, the proof and the soak on Windows. The block pins the archive by checksum.
+# The file system test, the random tests, the proof, the soak and the MoA plugin on Windows. The block pins the
+# archive by checksum.
 windows toolchain winlibs=14.2.0posix-12.0.0-ucrt-r3
+
+# The MoA modules of the Windows job, built on Linux because the moa command needs POSIX.
+windows-moa apt cmake
+windows-moa apt ninja-build
+windows-moa apt gcc-14
+windows-moa apt libc6-dev
 
 # Every library and test as WebAssembly under node. Emscripten brings its own compiler and node.
 wasm toolchain emsdk=7.0.5
