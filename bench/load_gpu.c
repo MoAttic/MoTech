@@ -23,9 +23,10 @@ enum : uint32_t {
     FIRST_TEXTURE = 2,
     TEXTURE_SIDE = 64,
     ROW = 32, /* draws side by side */
+    ROWS = DRAWS / ROW,
     QUADS = 64,
-    SOFTWARE = 0,      /* of a variant: no GL profile */
-    MIXED = 1u << 16u, /* of a variant: every draw has a new state */
+    SOFTWARE = 0,        /* of a variant: no GL profile */
+    MIXED = 1u << 16u,   /* of a variant: every draw has a new state */
     SCALED = 1u << 17u,  /* of a variant: the show alone, on an output of full size */
     FULL_HD = 1u << 18u, /* of a variant: the pass covers a picture of 1080p */
     ULTRA_HD = 1u << 19u /* of a variant: the pass covers a picture of 2160p */
@@ -84,7 +85,7 @@ static MoTechGpuPipeline pipeline_of(uint32_t draw, bool mixed) {
 static void fill_list(Device *d, bool mixed, bool covers) {
     static const float corners[CORNERS][2] = {{0, 0}, {1, 0}, {0, 1}, {0, 1}, {1, 0}, {1, 1}};
     const float cell = (float)d->width / (float)ROW;
-    const float tall = covers ? (float)d->height / (float)(DRAWS / ROW) : cell;
+    const float tall = covers ? (float)d->height / (float)ROWS : cell;
     for (uint32_t i = 0; i < DRAWS; i++) {
         const uint32_t row = i / ROW;
         for (uint32_t c = 0; c < CORNERS; c++) {
@@ -346,8 +347,10 @@ constexpr uint32_t RASTER = (uint32_t)SOFTWARE | MIXED;
 constexpr uint32_t SCALE = (uint32_t)SOFTWARE | SCALED;
 
 static const BenchLoad TINY_LOADS[] = {
-    GPU_LOAD("tiny.raster", RASTER, 1, 30, 1, 20), GPU_LOAD("tiny.raster", RASTER, 2, 30, 0, 20),
-    GPU_LOAD("tiny.raster", RASTER, 4, 30, 1, 20), GPU_LOAD("tiny.raster", RASTER, 8, 30, 0, 20),
+    GPU_LOAD("tiny.raster", RASTER, 1, 30, 1, 20),
+    GPU_LOAD("tiny.raster", RASTER, 2, 30, 0, 20),
+    GPU_LOAD("tiny.raster", RASTER, 4, 30, 1, 20),
+    GPU_LOAD("tiny.raster", RASTER, 8, 30, 0, 20),
     TARGET_LOAD("target.raster_1080p", FULL_HD, 1, FULL_HD_HZ),
     TARGET_LOAD("target.raster_1080p", FULL_HD, 2, FULL_HD_HZ),
     TARGET_LOAD("target.raster_1080p", FULL_HD, 4, FULL_HD_HZ),
