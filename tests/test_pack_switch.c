@@ -112,7 +112,8 @@ static void test_repairs_saved_value(void) {
     CHECK_EQ(motech_cvar_set(cvars, "pack.dino", "maybe"), MOTECH_OK);
     CHECK_EQ(motech_pack_switch_register(cvars, "dino"), MOTECH_ERR_FORMAT);
     CHECK(motech_pack_switch_on(cvars, "dino"));
-    CHECK_STR(motech_cvar_find(cvars, "pack.dino")->string, "1");
+    const MoTechCvar *repaired = motech_cvar_find(cvars, "pack.dino");
+    CHECK_STR(repaired ? repaired->string : "", "1");
     CHECK_EQ(motech_cvar_set(cvars, "pack.dino", "maybe"), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_pack_switch_register(cvars, "dino"), MOTECH_OK);
     motech_cvar_registry_destroy(cvars);

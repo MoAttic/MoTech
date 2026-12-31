@@ -275,6 +275,7 @@ static bool search(const Search *s) {
 /** Appends a waypoint, or renews the last one when it stands at the same place without a link. */
 static void emit(Writer *w, MoTechVec3 position, MoTechNavLinkKind link, int index) {
     MoTechNavPath *path = w->path;
+    require(path->points != nullptr);
     MoTechNavWaypoint *last = path->count > 0 ? &path->points[path->count - 1] : nullptr;
     if (!last || last->link != MOTECH_NAV_LINK_NONE ||
         flat_squared(last->position, position) > SAME_SQUARED) {

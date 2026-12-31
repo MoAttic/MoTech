@@ -262,8 +262,8 @@ static void test_agent(void) {
     MoTechNavMesh *mesh = baked(0.5F, 2.0F);
     const MoTechNavAgent *agent = motech_nav_agent(mesh);
     CHECK(agent != nullptr && motech_nav_agent(nullptr) == nullptr);
-    CHECK_NEAR(agent->radius, 0.5, 0);
-    CHECK_NEAR(agent->height, 2, 0);
+    CHECK_NEAR(agent ? agent->radius : -1.0F, 0.5, 0);
+    CHECK_NEAR(agent ? agent->height : -1.0F, 2, 0);
     motech_nav_destroy(mesh);
     put_agent(-1.0F, 2.0F);
     mesh = nullptr;

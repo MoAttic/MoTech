@@ -56,5 +56,6 @@ bool test_host_symlink(const char *target, const char *path, [[maybe_unused]] bo
 
 bool test_host_private(const char *path) {
     struct stat st;
-    return stat(path, &st) == 0 && (st.st_mode & (S_IRWXG | S_IRWXO)) == 0;
+    return stat(path, &st) == 0 &&
+           ((unsigned)st.st_mode & ((unsigned)S_IRWXG | (unsigned)S_IRWXO)) == 0;
 }

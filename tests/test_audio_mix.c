@@ -193,7 +193,7 @@ static void test_single_bus_headroom(void) {
     MoTechAudioStats stats = {0};
     CHECK_EQ(start(&limiter, 2, RATE, MOTECH_AUDIO_CEILING, 1.0f), MOTECH_OK);
     limit_one(&limiter, bus, out, 3, &stats);
-    CHECK_EQ(memcmp(out, bus, sizeof(bus)), 0);
+    CHECK_EQ(memcmp((const unsigned char *)out, (const unsigned char *)bus, sizeof(bus)), 0);
     CHECK_EQ(stats.limiter_touches, 0u);
     CHECK_EQ(stats.sum_peak, MOTECH_AUDIO_CEILING);
 }

@@ -180,7 +180,7 @@ static bool read_poly(const Tile *t, uint32_t index, MoTechNavPoly *p) {
     const uint8_t *row = t->polys + (size_t)index * POLY_BYTES;
     uint32_t area = poly_area(row, 0);
     uint32_t count = row[AT_POLY_COUNT];
-    bool unwalkable = area == 0 || (MOTECH_NAV_GROUND_AREAS & (1U << (area - 1U))) == 0;
+    bool unwalkable = area == 0 || ((unsigned)MOTECH_NAV_GROUND_AREAS & (1U << (area - 1U))) == 0;
     if (unwalkable || count < MIN_VERTS || count > MOTECH_NAV_MAX_VERTS) {
         return false;
     }

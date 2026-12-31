@@ -165,6 +165,10 @@ static int read_keys(Reader *r) {
     for (size_t c = 0; c < clips->clip_count; c++) {
         total += clips->clips[c].frames * clips->joint_count;
     }
+    if (total == 0) {
+        (void)motech_pack_refuse(r->fault, "its clips have no keys");
+        return MOTECH_ERR_FORMAT;
+    }
     clips->keys = calloc(total, KEY_BYTES);
     if (clips->keys == nullptr) {
         return MOTECH_ERR_NOMEM;
