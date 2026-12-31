@@ -195,8 +195,8 @@ static Rows rows_of_draw(const MoTechGpuPass *pass, const MoTechGpuDraw *draw) {
     int32_t height = pass->color->height;
     const MoTechGpuVertex *vertices = pass->list->vertices + draw->first_vertex;
     bool clip = draw->pipeline.space == MOTECH_GPU_SPACE_CLIP;
-    double top = INFINITY;
-    double bottom = -INFINITY;
+    double top = HUGE_VAL;
+    double bottom = -HUGE_VAL;
     for (uint32_t i = 0; i < draw->vertex_count; i++) {
         double y = (double)vertices[i].y;
         if (clip) {
