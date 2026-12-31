@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](character_rig.md) | [Up](../../Home.md) | [Next](json.md)
+[Prev](catalog_boot.md) | [Up](../../Home.md) | [Next](json.md)
 
 # glb
 

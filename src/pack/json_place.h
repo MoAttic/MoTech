@@ -9,8 +9,8 @@
 #include "motech/safety.h"
 #include "motech/vec3.h"
 
-/* What the readers of the pack documents share: a document with its nodes, and numbers, places and
- * turns inside their bounds. */
+/* What the readers of the pack documents share: a document with its nodes, and numbers and turns
+ * inside their bounds. */
 
 /** The bounds of one number, both of them allowed. */
 typedef struct MoTechJsonRange {
@@ -46,11 +46,6 @@ void motech_json_close(MoTechJsonFile *file);
 /** Reads an array of exactly count numbers, each at most this far from 0. */
 [[nodiscard]] bool motech_json_numbers(const MoTechJson *json, uint32_t list, double most,
                                        float *out, uint32_t count);
-/** Reads the member position of an object, each number at most this far from 0. */
-[[nodiscard]] bool motech_json_position(const MoTechJson *json, uint32_t object, double most,
-                                        MoTechVec3 *out);
-/** Reads the member rotation of an object, a quaternion of unit length. */
-[[nodiscard]] bool motech_json_rotation(const MoTechJson *json, uint32_t object, MoTechQuat *out);
 /** Tells whether a quaternion has unit length. */
 bool motech_json_unit(MoTechQuat turn);
 

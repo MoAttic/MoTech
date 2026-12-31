@@ -146,6 +146,8 @@ static void test_rig_refusals(void) {
         DOC(JOINTS, "\"sockets\":[" SOCKET("flag", "tail") "]", MASKS),
         DOC(JOINTS, SOCKETS, "\"masks\":[" MASK("all", "\"tail\"") "]"),
         DOC(JOINTS, SOCKETS, "\"masks\":{}"),
+        DOC(JOINTS, SOCKETS, "\"masks\":[{\"name\":\"all\",\"joints\":7}]"),
+        DOC(JOINTS, "\"sockets\":[7]", MASKS),
         DOC("\"joints\":[{\"name\":\"top\",\"parent\":-1,\"position\":[0,0,0],"
             "\"rotation\":[0,0,0,0.5]}]",
             SOCKETS, MASKS),
@@ -162,6 +164,8 @@ static void test_rig_refusals(void) {
         "socket flag names no joint or its place is malformed",
         "mask all names no joint at 0",
         "masks is no list",
+        "mask all is malformed",
+        "a socket is malformed",
         "joint top has no place or no turn of unit length",
         "not a motech.rig/1 document with its members and no other",
     };
@@ -176,7 +180,7 @@ static void test_rig_refusals(void) {
     CHECK_EQ(read_rig("{\"schema\":\"motech.rig/2\"}", &rig), MOTECH_ERR_VERSION);
     CHECK_STR(told.text, "is motech.rig/2 and the game reads motech.rig/1, install the pack again");
     CHECK_EQ(read_rig("{", &rig), MOTECH_ERR_FORMAT);
-    CHECK_STR(told.text, why[10]);
+    CHECK_STR(told.text, why[12]);
     CHECK_EQ(motech_rig_read(bad[1], strlen(bad[1]), &NAMES, &rig, nullptr), MOTECH_ERR_FORMAT);
     CHECK_EQ(motech_rig_read(nullptr, 0, &NAMES, &rig, nullptr), MOTECH_ERR_INVALID);
 }

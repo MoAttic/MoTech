@@ -3,6 +3,7 @@
 #include <math.h>
 
 #include "motech/physics.h"
+#include "motech/ragdoll.h"
 #include "motech/ragdoll_profile.h"
 #include "motech/status.h"
 

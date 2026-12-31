@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "motech/physics.h"
+#include "motech/ragdoll.h"
 #include "ref_physics.h"
 
 /* The checks of compounds, joints and drives, their tables, and a hull with a turret on the
@@ -159,7 +160,7 @@ static void test_tables(void) {
     api = *ref_physics_api();
     api.table.struct_size = offsetof(MoTechPhysicsApi, joint_create);
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT); /* its slots are past the end */
-    api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE;
+    api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_RAGDOLL;
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_OK);
 
     MoTechPhysicsConfig c = config(MOTECH_CONTACTS_MAX);

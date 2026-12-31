@@ -1,5 +1,5 @@
-#ifndef MOTECH_CHARACTER_MODEL_H
-#define MOTECH_CHARACTER_MODEL_H
+#ifndef MOTECH_MESH_READER_H
+#define MOTECH_MESH_READER_H
 
 #include <stddef.h>
 #include <stdint.h>

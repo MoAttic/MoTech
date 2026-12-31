@@ -24,6 +24,7 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
   - [status](../../include/motech/status.md)
 - Used By:
   - [audio_options](../audio/audio_options.md)
+  - [character_pack](../character/character_pack.md)
   - [config](config.md)
   - [conformance_controllers](conformance_controllers.md)
   - [conformance_proof](conformance_proof.md)

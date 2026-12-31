@@ -1,13 +1,13 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](physics_state.md) | [Up](../../Home.md) | [Next](ragdoll_profile.md)
+[Prev](ragdoll.md) | [Up](../../Home.md) | [Next](ragdoll_profile.md)
 
 # ragdoll_anatomy
 
 The anatomy of ragdoll joints: how far each joint of a body can go, the binding of a joint to it, and the check that refuses a joint which bends the wrong way. Every angle is in radians and counts from the straight limb of a person who stands with hanging arms, never from the pose a skeleton rests in. A game MUST call stance or name the directions itself, then bind, then settle.
 
-- Module: `physics`
+- Module: `character`
 - Header: `include/motech/ragdoll_anatomy.h`
-- Source: `src/physics/ragdoll_anatomy.c`
+- Source: `src/character/ragdoll_anatomy.c`
 
 ## Types
 
@@ -28,11 +28,11 @@ The anatomy of ragdoll joints: how far each joint of a body can go, the binding 
 
 ## Related
 
-- Module: `physics`
+- Module: `character`
 - Uses:
-  - [physics](physics.md)
+  - [physics](../physics/physics.md)
 - Used By:
+  - [character_doll](character_doll.md)
+  - [ragdoll](ragdoll.md)
   - [conformance_physics](../core/conformance_physics.md)
   - [conformance_proof_game](../core/conformance_proof_game.md)
-  - [character_doll](../pack/character_doll.md)
-  - [physics](physics.md)

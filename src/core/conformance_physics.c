@@ -424,16 +424,23 @@ typedef struct Replay {
     uint64_t hash;
 } Replay;
 
+/** True when the plugin under test offers ragdolls. */
+static bool dolls(const Bench *b) {
+    return (b->api->capabilities & MOTECH_PHYSICS_CAP_RAGDOLL) != 0;
+}
+
 /** Removes a body, lets a player die, adds a crate, and runs on. */
 static Replay replay_death(const Bench *b, MoTechBodyId gone) {
     const MoTechPhysicsApi *api = b->api;
     Replay out = {0};
     EXPECT_PHYSICS(b->report, api->body_destroy(b->world, gone) == MOTECH_OK);
-    MoTechRagdollJoint joints[BONES];
-    back(b, joints, motech_vec3(0, 2.0f, 0));
-    joints[0].body.velocity = motech_vec3(1.0f, 0, 2.0f);
-    MoTechRagdollDesc desc = {joints, BONES};
-    EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &out.ragdoll) == MOTECH_OK);
+    if (dolls(b)) {
+        MoTechRagdollJoint joints[BONES];
+        back(b, joints, motech_vec3(0, 2.0f, 0));
+        joints[0].body.velocity = motech_vec3(1.0f, 0, 2.0f);
+        const MoTechRagdollDesc desc = {joints, BONES};
+        EXPECT_PHYSICS(b->report, api->ragdoll_create(b->world, &desc, &out.ragdoll) == MOTECH_OK);
+    }
     bench_run(b, 2);
     MoTechBodyDesc crate =
         ball(MOTECH_MOTION_FREE, motech_vec3(ASIDE, DROP_HEIGHT + 1.0f, 0), RADIUS);
@@ -475,8 +482,8 @@ static void check_rollback(const Bench *b, uint8_t *before, uint8_t *after) {
     uint64_t hash = 0;
     EXPECT_PHYSICS(b->report, api->state_hash(b->world, &hash) == MOTECH_OK && hash == start);
     MoTechPose pose[BONES] = {0};
-    EXPECT_PHYSICS(b->report,
-                   api->ragdoll_pose(b->world, first.ragdoll, pose, BONES) == MOTECH_ERR_NOT_FOUND);
+    EXPECT_PHYSICS(b->report, !dolls(b) || api->ragdoll_pose(b->world, first.ragdoll, pose,
+                                                             BONES) == MOTECH_ERR_NOT_FOUND);
     MoTechBodyState state = {0};
     EXPECT_PHYSICS(b->report, api->body_state(b->world, gone, &state) == MOTECH_OK);
     Replay second = replay_death(b, gone);
@@ -486,7 +493,8 @@ static void check_rollback(const Bench *b, uint8_t *before, uint8_t *after) {
     /* a jump forward brings back the dead body, and the match goes on as before */
     EXPECT_PHYSICS(b->report, api->state_restore(b->world, before, size) == MOTECH_OK);
     EXPECT_PHYSICS(b->report, api->state_restore(b->world, after, late) == MOTECH_OK);
-    EXPECT_PHYSICS(b->report, api->ragdoll_pose(b->world, first.ragdoll, pose, BONES) == MOTECH_OK);
+    EXPECT_PHYSICS(b->report, !dolls(b) || api->ragdoll_pose(b->world, first.ragdoll, pose,
+                                                             BONES) == MOTECH_OK);
     bench_run(b, REPLAY_STEPS);
     EXPECT_PHYSICS(b->report, api->state_hash(b->world, &hash) == MOTECH_OK && hash == end);
 }
@@ -695,8 +703,10 @@ int motech_conformance_physics(MoTechConformance *r, const MoTechPhysicsApi *api
     in_world(&b, 0.0f, check_flight);
     in_world(&b, GRAVITY, check_sleep);
     in_world(&b, 0.0f, check_level);
-    in_world(&b, 0.0f, check_ragdoll);
-    in_world(&b, 0.0f, check_anatomy);
+    if ((api->capabilities & MOTECH_PHYSICS_CAP_RAGDOLL) != 0) {
+        in_world(&b, 0.0f, check_ragdoll);
+        in_world(&b, 0.0f, check_anatomy);
+    }
     if ((api->capabilities & MOTECH_PHYSICS_CAP_LEVEL_MESH) != 0) {
         in_world(&b, GRAVITY, check_mesh);
     }

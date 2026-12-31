@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](pack_cues.md) | [Up](../../Home.md) | [Next](select_exit.md)
+[Prev](pack_cues.md) | [Up](../../Home.md) | [Next](validate.md)
 
 # pack_switch
 
@@ -25,6 +25,5 @@ Which installed packs a player turned on and off. Each pack has one archived cva
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [cvar](../core/cvar.md)
-  - [character_pack](character_pack.md)
   - [vfs](vfs.md)
 - Used By: none

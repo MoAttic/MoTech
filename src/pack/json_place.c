@@ -124,28 +124,7 @@ bool motech_json_numbers(const MoTechJson *json, uint32_t list, double most, flo
     return true;
 }
 
-bool motech_json_position(const MoTechJson *json, uint32_t object, double most, MoTechVec3 *out) {
-    float at[MOTECH_VEC3_FLOATS];
-    if (!motech_json_numbers(json, motech_json_member(json, object, "position"), most, at,
-                             MOTECH_VEC3_FLOATS)) {
-        return false;
-    }
-    *out = motech_vec3(at[0], at[1], at[2]);
-    return true;
-}
-
 bool motech_json_unit(MoTechQuat turn) {
     const float squares = turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w;
     return fabsf(sqrtf(squares) - 1.0f) <= UNIT_SLACK;
-}
-
-bool motech_json_rotation(const MoTechJson *json, uint32_t object, MoTechQuat *out) {
-    float turn[MOTECH_VEC4_FLOATS];
-    if (!motech_json_numbers(json, motech_json_member(json, object, "rotation"), 1.0, turn,
-                             MOTECH_VEC4_FLOATS)) {
-        return false;
-    }
-    enum { X, Y, Z, W };
-    *out = (MoTechQuat){turn[X], turn[Y], turn[Z], turn[W]};
-    return motech_json_unit(*out);
 }

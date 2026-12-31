@@ -136,9 +136,8 @@ if(MOTECH_BUILD_PACK)
   motech_library(motech_pack src/pack/achievement.c src/pack/achievement_profile.c
                  src/pack/validate.c src/pack/vfs.c src/pack/manifest.c
                  src/pack/catalog.c src/pack/catalog_boot.c src/pack/json.c
-                 src/pack/select_exit.c src/pack/json_place.c src/pack/character_rig.c
-                 src/pack/pack_archive.c src/pack/character_pack.c src/pack/pack_cues.c
-                 src/pack/pack_switch.c src/pack/glb.c src/pack/character_model.c src/pack/character_doll.c)
+                 src/pack/json_place.c src/pack/pack_archive.c src/pack/pack_cues.c
+                 src/pack/pack_switch.c src/pack/glb.c src/pack/mesh_reader.c)
   target_link_libraries(motech_pack PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_pack)
 endif()
@@ -197,8 +196,7 @@ if(MOTECH_BUILD_INPUT)
 endif()
 if(MOTECH_BUILD_PHYSICS)
   motech_library(motech_physics src/physics/physics.c src/physics/physics_parts.c
-                 src/physics/physics_state.c src/physics/debris.c src/physics/ragdoll_profile.c
-                 src/physics/ragdoll_anatomy.c)
+                 src/physics/physics_state.c src/physics/debris.c)
   target_link_libraries(motech_physics PUBLIC motech_core)
   target_compile_options(motech_physics PRIVATE ${MOTECH_EXACT_FLOATS})
   list(APPEND MOTECH_MODULES motech_physics)
@@ -212,6 +210,23 @@ if(MOTECH_BUILD_NET)
   motech_library(motech_net src/net/net.c src/net/loopback.c src/net/cookie.c)
   target_link_libraries(motech_net PUBLIC motech_core motech_rng)
   list(APPEND MOTECH_MODULES motech_net)
+endif()
+
+# The people of a title: rosters, rigs, ragdolls and the way off the select screen. No module of the
+# engine uses it, so a title without people leaves it out.
+option(MOTECH_BUILD_CHARACTER "Build motech_character" ON)
+if(MOTECH_BUILD_CHARACTER AND TARGET motech_pack AND TARGET motech_physics)
+  motech_library(motech_character
+                 src/character/record.c src/character/character_pack.c
+                 src/character/character_rig.c src/character/character_clips.c
+                 src/character/character_doll.c src/character/select_exit.c
+                 src/character/ragdoll.c src/character/ragdoll_anatomy.c
+                 src/character/ragdoll_profile.c)
+  target_include_directories(motech_character PRIVATE ${PROJECT_SOURCE_DIR}/src/pack
+                                                      ${PROJECT_SOURCE_DIR}/src/physics)
+  target_link_libraries(motech_character PUBLIC motech_pack motech_physics)
+  target_compile_options(motech_character PRIVATE ${MOTECH_EXACT_FLOATS})
+  list(APPEND MOTECH_MODULES motech_character)
 endif()
 
 # The netplay layers above the transport. The replication digest needs the pack digest.
@@ -278,7 +293,7 @@ endif()
 # Reusable E2E conformance library for GameMod test suites. It needs every module.
 if(TARGET motech_pack AND TARGET motech_ui AND TARGET motech_input AND TARGET motech_physics
    AND TARGET motech_animation AND TARGET motech_net AND TARGET motech_interp AND TARGET motech_viewport AND TARGET motech_render AND TARGET motech_audio
-   AND TARGET motech_gpu)
+   AND TARGET motech_gpu AND TARGET motech_character)
   motech_library(motech_conformance src/core/conformance.c src/core/conformance_net.c
                  src/core/conformance_physics.c src/core/conformance_bodies.c
                  src/core/conformance_animation.c
@@ -308,11 +323,11 @@ endif()
 
 # Death and hit blends of a ragdoll and the IK of living characters, in equal bits everywhere.
 option(MOTECH_BUILD_CHARACTER_BLEND "Build motech_character_blend" ON)
-if(MOTECH_BUILD_CHARACTER_BLEND AND TARGET motech_physics AND TARGET motech_animation)
+if(MOTECH_BUILD_CHARACTER_BLEND AND TARGET motech_character AND TARGET motech_animation)
   motech_library(motech_character_blend src/character_blend/character_blend.c
                  src/character_blend/death_handoff.c)
   target_link_libraries(motech_character_blend
-                        PUBLIC ${MOTECH_LIBM} motech_contracts motech_physics motech_animation)
+                        PUBLIC ${MOTECH_LIBM} motech_contracts motech_character motech_animation)
   target_compile_options(motech_character_blend PRIVATE ${MOTECH_EXACT_FLOATS})
   list(APPEND MOTECH_MODULES motech_character_blend)
 endif()

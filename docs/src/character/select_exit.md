@@ -1,13 +1,13 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](pack_switch.md) | [Up](../../Home.md) | [Next](validate.md)
+[Prev](record.md) | [Up](../../Home.md) | [Next](../character_blend/character_blend.md)
 
 # select_exit
 
 The way a pack character leaves the character select screen, read from the optional file motech.select-exit/1: the move it plays, the prop that comes along and the path both take. Places are in metres, right handed with y up, and count from where the character stood. It is picture alone and no part of the tick state.
 
-- Module: `pack`
+- Module: `character`
 - Header: `include/motech/select_exit.h`
-- Source: `src/pack/select_exit.c`
+- Source: `src/character/select_exit.c`
 
 ## Types
 
@@ -27,10 +27,9 @@ The way a pack character leaves the character select screen, read from the optio
 
 ## Related
 
-- Module: `pack`
+- Module: `character`
 - Uses:
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
-  - [vfs](vfs.md)
 - Used By: none

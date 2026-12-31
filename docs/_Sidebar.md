@@ -12,6 +12,7 @@
 * src
   * [animation](Index/SrcAnimation.md)
   * [audio](Index/SrcAudio.md)
+  * [character](Index/SrcCharacter.md)
   * [character_blend](Index/SrcCharacterBlend.md)
   * [core](Index/SrcCore.md)
   * [cursor](Index/SrcCursor.md)

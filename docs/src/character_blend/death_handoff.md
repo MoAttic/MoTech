@@ -30,6 +30,6 @@ The handoff of a body from its death clip to its ragdoll: the release mark that 
 - Uses:
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
+  - [ragdoll_profile](../character/ragdoll_profile.md)
   - [step](../core/step.md)
-  - [ragdoll_profile](../physics/ragdoll_profile.md)
 - Used By: none

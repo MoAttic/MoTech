@@ -14,9 +14,9 @@ The reference GameMod of the determinism proof. It drives every call of a Physic
 
 - Module: `conformance`
 - Uses:
+  - [ragdoll_anatomy](../character/ragdoll_anatomy.md)
   - [conformance_proof](conformance_proof.md)
   - [shared_random](shared_random.md)
   - [text](text.md)
   - [physics_state](../physics/physics_state.md)
-  - [ragdoll_anatomy](../physics/ragdoll_anatomy.md)
 - Used By: none

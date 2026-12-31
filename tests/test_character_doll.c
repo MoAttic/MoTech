@@ -50,6 +50,7 @@ static void test_refusals(void) {
         DOLL("{\"bone\":\"a\",\"parent\":-1,\"anatomy\":\"root\",\"mass\":1,\"strength\":2}"),
         DOLL("{\"bone\":\"a\",\"parent\":-1,\"anatomy\":\"root\",\"mass\":1}"),
         "{\"schema\":\"motech.ragdoll/1\"}",
+        DOLL("{\"bone\":\"a\",\"parent\":-1,\"anatomy\":7,\"mass\":1,\"strength\":1}"),
         DOLL(BONE("a_bone_name_of_thirty_two_bytes_", "-1", "root")),
     };
     static const char *const why[] = {
@@ -66,6 +67,7 @@ static void test_refusals(void) {
         "bone 0 is malformed or names no joint",
         "bone 0 is malformed or names no joint",
         "not a motech.ragdoll/1 document with its members and no other",
+        "bone a has no anatomy",
         "the bone name a_bone_name_of_thirty_two_bytes_ has 32 bytes or more",
     };
     static_assert(sizeof why == sizeof bad);

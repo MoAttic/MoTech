@@ -205,7 +205,9 @@ typedef struct MoTechPhysicsConfig {
  * @behavior SAVE_STATE saves and restores a world. EQUAL_BITS gives equal bits on every processor.
  * POSE_DRIVE poses ragdolls. LEVEL_MESH simulates level meshes. OWN_CONTACTS stops own bones.
  * BODY_JOINTS ties two bodies. CONTACTS lists who touched. COMPOUND builds a body from parts.
- * @invariant The slots of a missing bit are nullptr. EQUAL_BITS needs SAVE_STATE.
+ * RAGDOLL creates, destroys, names and poses ragdolls.
+ * @invariant The slots of a missing bit are nullptr. EQUAL_BITS needs SAVE_STATE. POSE_DRIVE and
+ * OWN_CONTACTS need RAGDOLL.
  */
 typedef enum MoTechPhysicsCaps : uint32_t {
     MOTECH_PHYSICS_CAP_SAVE_STATE = 1,
@@ -215,7 +217,8 @@ typedef enum MoTechPhysicsCaps : uint32_t {
     MOTECH_PHYSICS_CAP_OWN_CONTACTS = 16,
     MOTECH_PHYSICS_CAP_BODY_JOINTS = 32,
     MOTECH_PHYSICS_CAP_CONTACTS = 64,
-    MOTECH_PHYSICS_CAP_COMPOUND = 128
+    MOTECH_PHYSICS_CAP_COMPOUND = 128,
+    MOTECH_PHYSICS_CAP_RAGDOLL = 256
 } MoTechPhysicsCaps;
 /**
  * One world of a plugin.
@@ -317,44 +320,6 @@ typedef struct MoTechPhysicsApi {
  * checks, so every plugin refuses the same bodies.
  */
 [[nodiscard]] int motech_body_validate(const MoTechBodyDesc *desc);
-/**
- * Checks a ragdoll description.
- * @behavior Checks the joint count, the parents, the bone names, the bodies and the joint limits.
- * @invariant A description that passes has valid parents, unique bone names and no limb above the
- * entry speed. A name used twice returns MOTECH_ERR_EXISTS and every other fault
- * MOTECH_ERR_INVALID.
- */
-[[nodiscard]] int motech_ragdoll_validate(const MoTechRagdollDesc *desc);
-/**
- * Checks a drive against a joint count.
- * @behavior Checks the arrays, every target, every strength, the frequency, damping and torque.
- * @invariant Returns MOTECH_ERR_INVALID on a value out of range or another joint count.
- */
-[[nodiscard]] int motech_ragdoll_drive_validate(const MoTechRagdollDrive *drive,
-                                                size_t joint_count);
-
-/**
- * The last two animated poses of a body that turns into a ragdoll.
- * @behavior Gives the world pose of every bone one tick apart, and the exact rate.
- * @invariant Both arrays hold one entry for each joint.
- */
-typedef struct MoTechRagdollEntry {
-    const MoTechPose *previous MOTECH_COUNTED_BY(joint_count);
-    const MoTechPose *current MOTECH_COUNTED_BY(joint_count);
-    size_t joint_count;
-    MoTechTickRate tick_rate;
-    float max_spin;
-} MoTechRagdollEntry;
-/**
- * Starts a ragdoll from the running animation.
- * @behavior Writes the current pose into every joint body, with the velocity and the spin between
- * the two poses, limited to MOTECH_RAGDOLL_ENTRY_SPEED and to max_spin.
- * @invariant Returns MOTECH_ERR_INVALID and writes nothing on a bad argument. Equal poses give
- * equal bits on every processor.
- */
-[[nodiscard]] int motech_ragdoll_enter(const MoTechRagdollEntry *entry, MoTechRagdollJoint *joints,
-                                       size_t joint_count);
-
 /**
  * Casts a ray and pushes what it hits. Bones are plain bodies, so one path serves both.
  * @behavior Applies `magnitude` along the ray at the hit point. Returns 1 on a hit, 0 on a miss or

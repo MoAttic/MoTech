@@ -58,7 +58,7 @@ static int lazy_drive(MoTechPhysicsWorld *world, MoTechBodyJointId joint,
 /* A plugin that offers less still passes, and one that does it wrong does not. */
 static void test_body_parts(void) {
     MoTechPhysicsApi plain = *ref_physics_api();
-    plain.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE;
+    plain.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_RAGDOLL;
     plain.joint_create = nullptr;
     plain.joint_destroy = nullptr;
     plain.joint_drive = nullptr;
@@ -73,6 +73,17 @@ static void test_body_parts(void) {
     broken = *ref_physics_api();
     broken.joint_drive = lazy_drive;
     CHECK(physics_failures(&broken, nullptr) > 0u);
+}
+
+/* A plugin without ragdolls leaves their four slots empty and passes. */
+static void test_no_ragdolls(void) {
+    MoTechPhysicsApi solid = *ref_physics_api();
+    solid.capabilities &= ~(uint32_t)MOTECH_PHYSICS_CAP_RAGDOLL;
+    solid.ragdoll_create = nullptr;
+    solid.ragdoll_destroy = nullptr;
+    solid.ragdoll_bone = nullptr;
+    solid.ragdoll_pose = nullptr;
+    CHECK_EQ(physics_failures(&solid, print_failure), 0u);
 }
 
 static void test_physics(void) {
@@ -247,6 +258,7 @@ int main(void) {
     test_stopped_pass();
     test_physics();
     test_body_parts();
+    test_no_ragdolls();
     test_animation();
     test_failed_save();
     test_one_clip();

@@ -224,7 +224,8 @@ int motech_jolt_create(MoTechJolt **out) {
     api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
                        MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH |
                        MOTECH_PHYSICS_CAP_OWN_CONTACTS | MOTECH_PHYSICS_CAP_BODY_JOINTS |
-                       MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_COMPOUND;
+                       MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_COMPOUND |
+                       MOTECH_PHYSICS_CAP_RAGDOLL;
     api.world_create = world_create;
     api.world_destroy = world_destroy;
     api.step = step;

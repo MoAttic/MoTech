@@ -1,5 +1,6 @@
 #include "check.h"
 #include "motech/physics.h"
+#include "motech/ragdoll.h"
 #include "motech/ragdoll_profile.h"
 #include "motech/physics_state.h"
 #include "motech/ragdoll_anatomy.h"
@@ -245,6 +246,15 @@ static void test_enter(void) {
     CHECK_EQ(joints[0].body.velocity.x, 7.0f); /* a refusal writes nothing */
 }
 
+/* A drive slot that is set and never called. */
+static int drive_nothing(MoTechPhysicsWorld *world, MoTechRagdollId ragdoll,
+                         const MoTechRagdollDrive *drive) {
+    (void)world;
+    (void)ragdoll;
+    (void)drive;
+    return MOTECH_OK;
+}
+
 static void test_table(void) {
     CHECK_EQ(motech_physics_api_check(nullptr), MOTECH_ERR_INVALID);
     MoTechPhysicsApi api = *ref_physics_api();
@@ -266,10 +276,22 @@ static void test_table(void) {
     api = *ref_physics_api();
     api.table.struct_size = offsetof(MoTechPhysicsApi, state_hash);
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
-    api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE;
+    api.capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_RAGDOLL;
     api.table.struct_size = offsetof(MoTechPhysicsApi, ragdoll_contacts); /* a shorter table */
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_OK);
     api.capabilities |= MOTECH_PHYSICS_CAP_OWN_CONTACTS; /* its slot is past the end */
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+    api = *ref_physics_api();
+    api.capabilities &= ~(uint32_t)MOTECH_PHYSICS_CAP_RAGDOLL; /* slots without their promise */
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
+    api.ragdoll_create = nullptr;
+    api.ragdoll_destroy = nullptr;
+    api.ragdoll_bone = nullptr;
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT); /* one slot is left */
+    api.ragdoll_pose = nullptr;
+    CHECK_EQ(motech_physics_api_check(&api), MOTECH_OK);
+    api.ragdoll_drive = drive_nothing;
+    api.capabilities |= MOTECH_PHYSICS_CAP_POSE_DRIVE; /* a drive needs ragdolls */
     CHECK_EQ(motech_physics_api_check(&api), MOTECH_ERR_CONTRACT);
 
     MoTechPhysicsConfig c = config();

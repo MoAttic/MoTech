@@ -25,7 +25,7 @@ Dependencies MUST flow downward only.
 - Netplay: `participant` uses contracts. `sim` uses contracts, participant and pack. `rollback` uses contracts, rng, core, participant and sim. `session` uses contracts, core, pack, net, participant and sim. `net` also uses rng for the loopback faults.
 - Animation (`motech_animation`) and GPU (`motech_gpu`): contracts only.
 - Navigation (`motech_nav`): contracts and pack, for the SHA-256 of the file it was baked for.
-- Character blend (`motech_character_blend`): contracts, core, physics and animation.
+- `motech_character`: contracts, core, pack, physics. `_blend` adds animation.
 - Game modes (`motech_gamemode`: `gamemode.h`, `gamemode_hud.h`, `gamemode_state.h`, `src/core/{gamemode,gamemode_state}.c`): contracts and rng, for the keyed draws.
 - Decals (`motech_decal`): contracts, physics and render.
 - Leaves: `interp` and `viewport` use contracts. `look` and `seat` use contracts and input, `mouse_to_stick` uses contracts, and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render.

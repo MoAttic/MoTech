@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-#include "motech/character_pack.h"
+#include "motech/pack.h"
 #include "motech/cvar.h"
 #include "motech/safety.h"
 #include "motech/status.h"

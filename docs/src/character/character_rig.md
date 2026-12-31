@@ -1,13 +1,13 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](character_pack.md) | [Up](../../Home.md) | [Next](glb.md)
+[Prev](character_pack.md) | [Up](../../Home.md) | [Next](ragdoll.md)
 
 # character_rig
 
 The bones and the moves of a pack character, read from motech.rig/1 and motech.clips/1. Places are in metres, right handed with y up, facing +z with the left hand at +x, as the files have them. A game that has another space turns them itself.
 
-- Module: `pack`
+- Module: `character`
 - Header: `include/motech/character_rig.h`
-- Source: `src/pack/character_rig.c`
+- Source: `src/character/character_rig.c`
 
 ## Types
 
@@ -33,11 +33,11 @@ The bones and the moves of a pack character, read from motech.rig/1 and motech.c
 
 ## Related
 
-- Module: `pack`
+- Module: `character`
 - Uses:
   - [pack_fault](../../include/motech/pack_fault.md)
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
-- Used By:
-  - [character_doll](character_doll.md)
+  - [character_clips](character_clips.md)
+- Used By: none

@@ -1,4 +1,4 @@
-#include "motech/character_model.h"
+#include "motech/mesh_reader.h"
 
 #include "check.h"
 

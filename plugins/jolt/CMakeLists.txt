@@ -60,7 +60,7 @@ add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/mesh.cpp src/tie.
                                src/joint_limits.cpp src/query.cpp src/state.cpp src/engine_state.cpp
                                src/capsule_pair.cpp)
 target_include_directories(motech_jolt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(motech_jolt PUBLIC motech_physics PRIVATE Jolt)
+target_link_libraries(motech_jolt PUBLIC motech_physics motech_character PRIVATE Jolt)
 motech_lint_profile(TARGET motech_jolt TIER 0)
 # The engine builds without exceptions and type information, so its base classes have none. No
 # multiply and add are fused, so every processor rounds alike.

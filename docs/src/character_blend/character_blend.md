@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../audio/music.md) | [Up](../../Home.md) | [Next](death_handoff.md)
+[Prev](../character/select_exit.md) | [Up](../../Home.md) | [Next](death_handoff.md)
 
 # character_blend
 
@@ -53,7 +53,7 @@ Blends the animation of a character with its ragdoll and corrects the pose of a 
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [animation](../animation/animation.md)
+  - [ragdoll_profile](../character/ragdoll_profile.md)
   - [state](../core/state.md)
   - [physics](../physics/physics.md)
-  - [ragdoll_profile](../physics/ragdoll_profile.md)
 - Used By: none

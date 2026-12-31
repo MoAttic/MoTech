@@ -209,6 +209,9 @@ static void change_matter(Game *g, uint32_t which, MoTechRng *rng) {
 static void toggle_ragdoll(Game *g) {
     static const char *const names[BONES] = {"chest", "arm", "hand"};
     const MoTechPhysicsApi *api = g->spec->physics;
+    if ((api->capabilities & MOTECH_PHYSICS_CAP_RAGDOLL) == 0) {
+        return;
+    }
     if (g->now.ragdoll != 0) {
         must(g, api->ragdoll_destroy(g->world, g->now.ragdoll));
         g->now.ragdoll = 0;

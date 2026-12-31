@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](audio_spatial.md) | [Up](../../Home.md) | [Next](../character_blend/character_blend.md)
+[Prev](audio_spatial.md) | [Up](../../Home.md) | [Next](../character/character_clips.md)
 
 # music
 

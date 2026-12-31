@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "motech/ragdoll.h"
 #include "motech/state.h"
 #include "motech/text.h"
 
@@ -852,7 +853,7 @@ const MoTechPhysicsApi *ref_physics_api(void) {
     static const MoTechPhysicsApi api = {
         .table = MOTECH_TABLE_HEADER(MoTechPhysicsApi),
         .capabilities = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_BODY_JOINTS |
-                        MOTECH_PHYSICS_CAP_CONTACTS,
+                        MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_RAGDOLL,
         .world_create = ref_world_create,
         .world_destroy = ref_world_destroy,
         .step = ref_step,

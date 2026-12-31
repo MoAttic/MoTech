@@ -1,5 +1,5 @@
 /* The reader of the mesh of a character or a prop. */
-#include "motech/character_model.h"
+#include "motech/mesh_reader.h"
 
 #include <math.h>
 #include <stdlib.h>

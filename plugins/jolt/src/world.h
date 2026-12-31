@@ -23,6 +23,7 @@
 #include <vector>
 
 extern "C" {
+#include "motech/ragdoll.h"
 #include "motech/state.h"
 #include "motech_jolt.h"
 }

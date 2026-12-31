@@ -13,6 +13,9 @@
  * MUST pass motech_pack_validate_path.
  */
 
+/* The bytes of the id of a pack, the NUL included. */
+constexpr size_t MOTECH_PACK_ID_MAX = 65;
+
 /*
  * Canonical editable pack layout. Every file is plain, editable data:
  *   images (png)   audio (wav)   music (mid)   data (json)   models (glb)

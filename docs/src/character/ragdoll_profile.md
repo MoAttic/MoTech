@@ -1,13 +1,13 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](ragdoll_anatomy.md) | [Up](../../Home.md) | [Next](../pointer/pointer.md)
+[Prev](ragdoll_anatomy.md) | [Up](../../Home.md) | [Next](record.md)
 
 # ragdoll_profile
 
 The ragdoll profile of the Physics contract: the feel of a ragdoll in SI units and seconds, the grounded preset and the whole ticks of a duration at a rate.
 
-- Module: `physics`
+- Module: `character`
 - Header: `include/motech/ragdoll_profile.h`
-- Source: `src/physics/ragdoll_profile.c`
+- Source: `src/character/ragdoll_profile.c`
 
 ## Types
 
@@ -25,10 +25,10 @@ The ragdoll profile of the Physics contract: the feel of a ragdoll in SI units a
 
 ## Related
 
-- Module: `physics`
+- Module: `character`
 - Uses:
   - [safety](../../include/motech/safety.md)
-  - [physics](physics.md)
+  - [physics](../physics/physics.md)
 - Used By:
   - [character_blend](../character_blend/character_blend.md)
   - [death_handoff](../character_blend/death_handoff.md)

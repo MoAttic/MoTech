@@ -109,6 +109,11 @@ static void test_refuses_lists(void) {
     CHECK_EQ(read_lists(text, nullptr, &pack), MOTECH_ERR_INVALID);
 }
 
+/* A character with these moves. */
+#define MOVES(moves)                                                                               \
+    "{\"id\":\"b\",\"title\":\"B\",\"order\":2,\"model\":\"models/fixture/a.glb\","                \
+    "\"moves\":" moves "}"
+
 /* The second entry is wrong in one way each time. The first one stays. */
 static void test_hides_one_entry(void) {
     static const char *const texts[] = {
@@ -123,6 +128,9 @@ static void test_hides_one_entry(void) {
         PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", ",\"preview\":{\"zoom\":4}"), ""),
         PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", ",\"preview\":{\"tilt\":1}"), ""),
         PACK("modpak", ENTRY("a", "1", "") ",7", ""),
+        PACK("modpak", ENTRY("a", "1", "") "," MOVES("[\"run\",\"run\"]"), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," MOVES("[]"), ""),
+        PACK("modpak", ENTRY("a", "1", "") "," MOVES("{\"run\":1}"), ""),
     };
     static const char *const why[] = {
         "an entry before it has the same id",
@@ -135,6 +143,9 @@ static void test_hides_one_entry(void) {
         "its preview is wrong",
         "its preview is wrong",
         "its id is no mod name",
+        "its moves is wrong",
+        "its moves is wrong",
+        "its moves is wrong",
     };
     static_assert(sizeof why == sizeof texts);
     for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {

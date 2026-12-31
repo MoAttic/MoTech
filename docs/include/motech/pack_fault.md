@@ -19,7 +19,8 @@ The reason why a reader refuses a document of a pack, in words for the person wh
 - Module: `pack`
 - Uses: none
 - Used By:
-  - [character_doll](../../src/pack/character_doll.md)
-  - [character_pack](../../src/pack/character_pack.md)
-  - [character_rig](../../src/pack/character_rig.md)
+  - [character_clips](../../src/character/character_clips.md)
+  - [character_doll](../../src/character/character_doll.md)
+  - [character_pack](../../src/character/character_pack.md)
+  - [character_rig](../../src/character/character_rig.md)
   - [pack_cues](../../src/pack/pack_cues.md)

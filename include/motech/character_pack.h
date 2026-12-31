@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/pack.h"
 #include "motech/pack_fault.h"
 #include "motech/safety.h"
 #include "motech/status.h"
@@ -14,8 +15,7 @@
  * motech/json.h itself.
  */
 
-/* The bytes of an id, of the title of an entry and of a pack and of a path, the NUL included. */
-constexpr size_t MOTECH_PACK_ID_MAX = 65;
+/* The bytes of the title of an entry and of a pack and of a path, the NUL included. */
 constexpr size_t MOTECH_PACK_ENTRY_TITLE_MAX = 40;
 constexpr size_t MOTECH_PACK_TITLE_MAX = 72;
 constexpr size_t MOTECH_PACK_PATH_MAX = 160;

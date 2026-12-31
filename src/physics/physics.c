@@ -1,46 +1,25 @@
 #include "motech/physics.h"
-#include "motech/ragdoll_anatomy.h"
 
 #include <math.h>
-#include <string.h>
 
-constexpr float UNIT_TOLERANCE = 1.0e-3f;
+#include "physics_math.h"
+
 constexpr uint32_t BODIES_MAX = 32768;
 constexpr uint32_t THREADS_MAX = 64;
 constexpr uint32_t STEPS_MAX = 64;
 constexpr uint32_t KNOWN_CAPS = MOTECH_PHYSICS_CAP_SAVE_STATE | MOTECH_PHYSICS_CAP_EQUAL_BITS |
                                 MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_LEVEL_MESH |
                                 MOTECH_PHYSICS_CAP_OWN_CONTACTS | MOTECH_PHYSICS_CAP_BODY_JOINTS |
-                                MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_COMPOUND;
-
-/** True when every component is finite. */
-static bool finite3(MoTechVec3 v) {
-    return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
-}
-
-/** True when a value is finite and above 0. */
-static bool positive(float v) {
-    return isfinite(v) && v > 0.0f;
-}
-
-/** True when a value is finite and not below 0. */
-static bool not_negative(float v) {
-    return isfinite(v) && v >= 0.0f;
-}
-
-/** True for a quaternion of length 1. */
-static bool unit4(MoTechQuat q) {
-    return fabsf(motech_quat_dot(q, q) - 1.0f) <= UNIT_TOLERANCE;
-}
+                                MOTECH_PHYSICS_CAP_CONTACTS | MOTECH_PHYSICS_CAP_COMPOUND |
+                                MOTECH_PHYSICS_CAP_RAGDOLL;
 
 /** True when every slot that no capability guards is set. */
 static bool slots_set(const MoTechPhysicsApi *api) {
-    const bool set[] = {api->world_create,   api->world_destroy,   api->step,
-                        api->body_create,    api->body_destroy,    api->body_state,
-                        api->body_set_state, api->body_set_mask,   api->body_move,
-                        api->body_impulse,   api->raycast,         api->overlap,
-                        api->ragdoll_create, api->ragdoll_destroy, api->ragdoll_bone,
-                        api->ragdoll_pose,   api->body_set_matter};
+    const bool set[] = {api->world_create,   api->world_destroy, api->step,
+                        api->body_create,    api->body_destroy,  api->body_state,
+                        api->body_set_state, api->body_set_mask, api->body_move,
+                        api->body_impulse,   api->raycast,       api->overlap,
+                        api->body_set_matter};
     bool all = true;
     for (size_t i = 0; i < sizeof(set) / sizeof(set[0]); i++) {
         all = all && set[i];
@@ -72,6 +51,12 @@ static bool parts_match(const MoTechPhysicsApi *api) {
     return match;
 }
 
+/** True when no capability stands without the one it needs. */
+static bool needs_met(uint32_t caps) {
+    const uint32_t posing = MOTECH_PHYSICS_CAP_POSE_DRIVE | MOTECH_PHYSICS_CAP_OWN_CONTACTS;
+    return (caps & posing) == 0 || (caps & MOTECH_PHYSICS_CAP_RAGDOLL) != 0;
+}
+
 /** True when each slot of a capability is set with its bit and empty without it. */
 static bool caps_match(const MoTechPhysicsApi *api) {
     /* a shorter table ends before this slot */
@@ -80,7 +65,11 @@ static bool caps_match(const MoTechPhysicsApi *api) {
     const struct {
         uint32_t bit;
         bool set;
-    } slots[] = {{MOTECH_PHYSICS_CAP_POSE_DRIVE, api->ragdoll_drive},
+    } slots[] = {{MOTECH_PHYSICS_CAP_RAGDOLL, api->ragdoll_create},
+                 {MOTECH_PHYSICS_CAP_RAGDOLL, api->ragdoll_destroy},
+                 {MOTECH_PHYSICS_CAP_RAGDOLL, api->ragdoll_bone},
+                 {MOTECH_PHYSICS_CAP_RAGDOLL, api->ragdoll_pose},
+                 {MOTECH_PHYSICS_CAP_POSE_DRIVE, api->ragdoll_drive},
                  {MOTECH_PHYSICS_CAP_LEVEL_MESH, api->mesh_create},
                  {MOTECH_PHYSICS_CAP_LEVEL_MESH, api->mesh_destroy},
                  {MOTECH_PHYSICS_CAP_SAVE_STATE, api->state_save},
@@ -88,6 +77,7 @@ static bool caps_match(const MoTechPhysicsApi *api) {
                  {MOTECH_PHYSICS_CAP_SAVE_STATE, api->state_hash},
                  {MOTECH_PHYSICS_CAP_OWN_CONTACTS, contacts}};
     bool match = (api->capabilities & ~KNOWN_CAPS) == 0 && parts_match(api);
+    match = match && needs_met(api->capabilities);
     for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); i++) {
         match = match && slots[i].set == ((api->capabilities & slots[i].bit) != 0);
     }
@@ -191,147 +181,6 @@ int motech_body_validate(const MoTechBodyDesc *desc) {
     bool usable = mass && motion_ok(desc) && surface_ok(desc);
     usable = usable && desc->fast <= 1;
     return usable ? MOTECH_OK : MOTECH_ERR_INVALID;
-}
-
-/** True when a pose holds a finite position and a unit rotation. */
-static bool pose_ok(const MoTechPose *pose) {
-    return finite3(pose->position) && unit4(pose->rotation);
-}
-
-/** True when a bone is the root, or is tied to a bone before it the way its anatomy allows. */
-static bool tied_ok(const MoTechRagdollDesc *desc, size_t index) {
-    const MoTechRagdollJoint *joint = &desc->joints[index];
-    if (index == 0) {
-        return joint->parent == -1; /* a single root, listed first */
-    }
-    return motech_joint_check(desc->joints, index) == MOTECH_OK &&
-           not_negative(joint->friction_torque);
-}
-
-/** True when the body of a bone is one free shape and starts within the entry speed. */
-static bool limb_ok(const MoTechBodyDesc *body) {
-    if (motech_body_validate(body) != MOTECH_OK || body->shape == MOTECH_SHAPE_COMPOUND) {
-        return false;
-    }
-    return body->motion == MOTECH_MOTION_FREE &&
-           motech_vec3_length(body->velocity) <= MOTECH_RAGDOLL_ENTRY_SPEED + UNIT_TOLERANCE;
-}
-
-/** Checks the name of a bone against its length and every earlier name. */
-static int name_check(const MoTechRagdollDesc *desc, size_t index) {
-    const char *bone = desc->joints[index].bone;
-    if (!bone || !*bone || strlen(bone) >= MOTECH_RAGDOLL_BONE_BYTES) {
-        return MOTECH_ERR_INVALID;
-    }
-    for (size_t k = 0; k < index; k++) {
-        if (strcmp(desc->joints[k].bone, bone) == 0) {
-            return MOTECH_ERR_EXISTS;
-        }
-    }
-    return MOTECH_OK;
-}
-
-int motech_ragdoll_validate(const MoTechRagdollDesc *desc) {
-    bool jointless = !desc || !desc->joints || desc->joint_count == 0;
-    if (jointless || desc->joint_count > MOTECH_RAGDOLL_MAX_JOINTS) {
-        return MOTECH_ERR_INVALID;
-    }
-    for (size_t i = 0; i < desc->joint_count; i++) {
-        const MoTechRagdollJoint *joint = &desc->joints[i];
-        int rc = name_check(desc, i);
-        if (rc != MOTECH_OK) {
-            return rc;
-        }
-        if (!tied_ok(desc, i) || !limb_ok(&joint->body)) {
-            return MOTECH_ERR_INVALID;
-        }
-    }
-    return MOTECH_OK;
-}
-
-int motech_ragdoll_drive_validate(const MoTechRagdollDrive *drive, size_t joint_count) {
-    bool mismatched = !drive || !drive->targets || !drive->strengths;
-    mismatched = mismatched || drive->joint_count != joint_count || !positive(drive->hertz);
-    if (mismatched || !not_negative(drive->damping_ratio) || !positive(drive->max_torque)) {
-        return MOTECH_ERR_INVALID;
-    }
-    for (size_t i = 0; i < joint_count; i++) {
-        float strength = drive->strengths[i];
-        if (!unit4(drive->targets[i]) || !not_negative(strength) || strength > 1.0f) {
-            return MOTECH_ERR_INVALID;
-        }
-    }
-    return MOTECH_OK;
-}
-
-/** The unit vector along a finite one, also when its square leaves the float range. */
-static MoTechVec3 direction_of(MoTechVec3 v) {
-    float largest = fmaxf(fabsf(v.x), fmaxf(fabsf(v.y), fabsf(v.z)));
-    if (!finite3(v) || !(largest > 0.0f)) {
-        return motech_vec3(0.0f, 0.0f, 0.0f);
-    }
-    return motech_vec3_normalize(motech_vec3(v.x / largest, v.y / largest, v.z / largest));
-}
-
-/** Shortens a vector to a length and keeps its direction. */
-static MoTechVec3 limited(MoTechVec3 v, float most) {
-    float length = motech_vec3_length(v);
-    if (!isfinite(length)) {
-        return motech_vec3_scale(direction_of(v), most);
-    }
-    return length > most ? motech_vec3_scale(v, most / length) : v;
-}
-
-/** The velocity from one position to the next, limited to the entry speed of a ragdoll. */
-static MoTechVec3 entry_velocity(MoTechVec3 from, MoTechVec3 to, float per_second) {
-    MoTechVec3 velocity = motech_vec3_scale(motech_vec3_sub(to, from), per_second);
-    if (finite3(velocity)) {
-        return limited(velocity, MOTECH_RAGDOLL_ENTRY_SPEED);
-    }
-    /* far beyond the limit, so only the direction counts, taken from halves that cannot overflow */
-    MoTechVec3 half = motech_vec3_sub(motech_vec3_scale(to, 0.5f), motech_vec3_scale(from, 0.5f));
-    return motech_vec3_scale(direction_of(half), MOTECH_RAGDOLL_ENTRY_SPEED);
-}
-
-/** The spin that turns one rotation into another within one tick. The sine of the half angle
- * stands in for the half angle, so no processor rounds it in its own way. */
-static MoTechVec3 spin_between(MoTechQuat from, MoTechQuat to, float per_second) {
-    MoTechQuat turn = motech_quat_mul(to, motech_quat_inverse(from));
-    float scale = (turn.w < 0.0f ? -2.0f : 2.0f) * per_second;
-    return motech_vec3_scale(motech_vec3(turn.x, turn.y, turn.z), scale);
-}
-
-/** True when both poses of every joint of an entry are finite. */
-static bool poses_ok(const MoTechRagdollEntry *entry) {
-    for (size_t i = 0; i < entry->joint_count; i++) {
-        if (!pose_ok(&entry->previous[i]) || !pose_ok(&entry->current[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-int motech_ragdoll_enter(const MoTechRagdollEntry *entry, MoTechRagdollJoint *joints,
-                         size_t joint_count) {
-    bool absent = !entry || !joints || !entry->previous;
-    bool mismatched = absent || !entry->current || joint_count == 0;
-    mismatched = mismatched || entry->joint_count != joint_count ||
-                 !motech_tick_rate_valid(entry->tick_rate);
-    if (mismatched || !positive(entry->max_spin) || !poses_ok(entry)) {
-        return MOTECH_ERR_INVALID;
-    }
-    float per_second = (float)motech_tick_rate_hz(entry->tick_rate);
-    for (size_t i = 0; i < joint_count; i++) {
-        const MoTechPose *from = &entry->previous[i];
-        const MoTechPose *to = &entry->current[i];
-        MoTechBodyDesc *body = &joints[i].body;
-        body->position = to->position;
-        body->rotation = to->rotation;
-        body->velocity = entry_velocity(from->position, to->position, per_second);
-        body->spin =
-            limited(spin_between(from->rotation, to->rotation, per_second), entry->max_spin);
-    }
-    return MOTECH_OK;
 }
 
 /** Writes a ray with a direction of unit length, and refuses one that is not finite or has none. */

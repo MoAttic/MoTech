@@ -1,13 +1,13 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](character_model.md) | [Up](../../Home.md) | [Next](character_rig.md)
+[Prev](character_doll.md) | [Up](../../Home.md) | [Next](character_rig.md)
 
 # character_pack
 
 The envelope of a pack, motech.pack/1, and the characters it lists. The other lists of the envelope hold rules of one game. The game names those it knows and reads them with motech/json.h itself.
 
-- Module: `pack`
+- Module: `character`
 - Header: `include/motech/character_pack.h`
-- Source: `src/pack/character_pack.c`
+- Source: `src/character/character_pack.c`
 
 ## Types
 
@@ -26,11 +26,11 @@ The envelope of a pack, motech.pack/1, and the characters it lists. The other li
 
 ## Related
 
-- Module: `pack`
+- Module: `character`
 - Uses:
   - [pack_fault](../../include/motech/pack_fault.md)
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
-  - [vfs](vfs.md)
-- Used By:
-  - [pack_switch](pack_switch.md)
+  - [text](../core/text.md)
+  - [vfs](../pack/vfs.md)
+- Used By: none

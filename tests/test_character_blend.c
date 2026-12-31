@@ -1,4 +1,5 @@
 #include "motech/character_blend.h"
+#include "motech/ragdoll.h"
 
 #include "check.h"
 

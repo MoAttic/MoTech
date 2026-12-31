@@ -1,13 +1,13 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](character_doll.md) | [Up](../../Home.md) | [Next](character_pack.md)
+[Prev](manifest.md) | [Up](../../Home.md) | [Next](pack_archive.md)
 
-# character_model
+# mesh_reader
 
 The mesh of a pack character or of its prop, read from a glTF binary file. It reads the core of the format: triangles, bones, nodes and the picture of each material. What a game keeps in the member extras is its own, and the reader passes over it. Places are as in the file, in metres, right handed with y up.
 
 - Module: `pack`
-- Header: `include/motech/character_model.h`
-- Source: `src/pack/character_model.c`
+- Header: `include/motech/mesh_reader.h`
+- Source: `src/pack/mesh_reader.c`
 
 ## Types
 

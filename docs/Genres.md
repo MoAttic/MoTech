@@ -18,13 +18,13 @@ MoTech names no genre. A title brings the rules of its genre and passes plain va
 
 ## Modules that assume a body with limbs
 
-A title without such bodies leaves these out.
+A title without such bodies leaves these out. It links neither `motech_character` nor `motech_character_blend`, and its Physics plugin leaves `MOTECH_PHYSICS_CAP_RAGDOLL` out.
 
 | Header | Assumes |
 | --- | --- |
 | `character_blend.h`, `death_handoff.h` | A skeleton that dies into a ragdoll, with feet and hands |
 | `character_pack.h`, `character_doll.h`, `select_exit.h` | A roster of characters |
-| `ragdoll_anatomy.h`, `ragdoll_profile.h` | Human joints |
+| `ragdoll.h`, `ragdoll_anatomy.h`, `ragdoll_profile.h` | Ragdolls of human joints |
 
 `motech.rig/1` requires no socket, joint mask or body half. A title names those it needs to `motech_rig_read`.
 
@@ -49,9 +49,3 @@ The hull and the turret turn apart, so they are two facts.
 - Breaking the level: give each part that can break a mesh of its own in `MoTechSceneGeometry` and hide it with `set_mesh_shown`. The rest keeps its baked light, which was baked with the part in place. Pieces that fly are instances, up to `limits.instances` of the renderer.
 - Netplay: `MoTechEntityClass` sends a turret angle as `MOTECH_FIELD_TURN`. A broken building is one entry of the world log, which a late peer gets in the baseline.
 - Navigation: bake one mesh for each agent size. Give `MoTechNavQuery` the size, the area costs and the polygons that a broken building closes. Save the closed set as a state part.
-
-## Not in the contracts yet
-
-A title works around these today.
-
-- Every Physics plugin must offer ragdolls.
