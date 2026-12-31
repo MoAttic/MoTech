@@ -420,9 +420,10 @@ static void seal(uint8_t *state, size_t size) {
 }
 
 /* Where the engine section of a state keeps the live floats of a moving body, as the place of the
- * first byte, or 0. The place of a body stands right before its rotation and its velocity. */
+ * first byte, or 0. The place of a body stands right before its rotation and its velocity, and
+ * comes before the centers of its sleep spheres, which may hold the same bytes. */
 static size_t live_body_at(const uint8_t *state, size_t size, MoTechVec3 position) {
-    for (size_t at = size - sizeof(position); at > 0; at--) {
+    for (size_t at = 0; at + sizeof(position) <= size; at++) {
         if (memcmp(state + at, &position, sizeof(position)) == 0) {
             return at;
         }
@@ -453,6 +454,13 @@ static void test_forged_numbers(MoTechPhysicsWorld *world, const uint8_t *state,
         CHECK(g_api->state_restore(world, copy, size) == MOTECH_ERR_FORMAT);
         CHECK(hash_of(world) == live);
     }
+    /* the byte before the place says that the body is awake, and only a body without velocity and
+     * spin may be asleep */
+    memcpy(copy, state, size);
+    copy[body - 1] = 0;
+    seal(copy, size);
+    CHECK(g_api->state_restore(world, copy, size) == MOTECH_ERR_FORMAT);
+    CHECK(hash_of(world) == live);
 }
 
 /* A state with joints, contacts and a compound comes back in a world that lost them, in an empty

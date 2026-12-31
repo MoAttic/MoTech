@@ -36,8 +36,7 @@ constexpr uint32_t POINTS_MOST = 4;
 /** The floats of the parts of a saved state. */
 constexpr size_t VECTOR_FLOATS = 3;
 constexpr size_t QUAT_FLOATS = 4;
-constexpr size_t VELOCITY_FLOATS = 2 * VECTOR_FLOATS; /* velocity and spin */
-constexpr size_t PUSH_FLOATS = 2 * VECTOR_FLOATS;     /* force and torque */
+constexpr size_t PUSH_FLOATS = 2 * VECTOR_FLOATS; /* force and torque */
 constexpr size_t SLEEP_SPHERES = 3;
 constexpr size_t PAIR_FLOATS = 2 * VECTOR_FLOATS;     /* the way from one body to the other */
 constexpr size_t MANIFOLD_FLOATS = VECTOR_FLOATS + 3; /* the normal and the friction impulses */
@@ -92,6 +91,14 @@ class Cursor {
     void same(float value) {
         require(std::bit_cast<uint32_t>(take<float>()) == std::bit_cast<uint32_t>(value));
     }
+    /** A velocity or a spin, and true when the engine counts it as none. */
+    bool still() {
+        std::array<float, VECTOR_FLOATS> part = {};
+        for (float &value : part) {
+            value = number(LIVE_SPEED_MOST);
+        }
+        return JPH::Vec3(part[0], part[1], part[2]).IsNearZero();
+    }
     /** A unit, by the very test that the engine asserts. */
     void rotation() {
         std::array<float, QUAT_FLOATS> part = {};
@@ -144,7 +151,9 @@ void check_bodies(Cursor &c, const std::vector<EngineBody> &bodies) {
         if (bodies[i].fixed) {
             continue;
         }
-        c.numbers(VELOCITY_FLOATS, LIVE_SPEED_MOST);
+        const bool halted = c.still();
+        const bool unturned = c.still();
+        c.require(active || (halted && unturned)); /* the engine stops a body that falls asleep */
         c.numbers(PUSH_FLOATS);
         for (size_t sphere = 0; sphere < SLEEP_SPHERES; sphere++) {
             c.numbers(VECTOR_FLOATS, LIVE_PLACE_MOST);
