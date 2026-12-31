@@ -65,6 +65,7 @@ GdVec gd_registry_default(void) {
         {"safety.unchecked-allocation", gd_judge_unchecked_allocation, GD_REACH_WIDE},
         {"boundary.game-feature", gd_judge_game_feature, GD_REACH_ALL},
         {"boundary.genre-word", gd_judge_genre_word, GD_REACH_SCHEMA},
+        {"boundary.utf8-passthrough", gd_judge_utf8_passthrough, GD_REACH_WIDE},
         {"boundary.port-identifier", gd_judge_port_identifier, GD_REACH_ALL},
         {"boundary.engine-alias", gd_judge_engine_alias, GD_REACH_CLEAN},
         {"boundary.engine-definition", gd_judge_engine_definition, GD_REACH_CLEAN},
@@ -207,7 +208,9 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
                               .clean = inside && !gd_is_fixture(file->path),
                               .cmake = gd_is_cmake(file->path),
                               .schema = gd_ends_with(file->path, ".schema.json"),
-                              .optional_module = gd_in_genre_module(cfg, file->path)};
+                              .optional_module = gd_in_genre_module(cfg, file->path),
+                              .utf8_owner = gd_list_has(gd_cfg_list(cfg, GD_KEY_UTF8_OWNER),
+                                                        file->path)};
         bool parsed = read && gd_is_source_ext(file->path, cpp);
         bool text = read && gd_is_text_code(file->path);
         if (parsed) {

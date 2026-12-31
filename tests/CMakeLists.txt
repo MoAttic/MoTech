@@ -69,6 +69,7 @@ endif()
 set(MOTECH_TEST_LIBS motech_contracts)
 motech_test(test_state)
 motech_test(test_text)
+motech_test(test_utf8)
 set(MOTECH_TEST_LIBS motech_contracts ${MOTECH_LIBM})
 motech_test(test_frame_ring)
 motech_test_parts(test_picture_clock PARTS even even_984 true_rates slower faster ramp variable

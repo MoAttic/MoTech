@@ -23,6 +23,7 @@ typedef struct GdCleanFile {
     bool cmake;
     bool schema;          /* a JSON schema, of which the member names alone are read */
     bool optional_module; /* the config gives the file to a module of genre_modules */
+    bool utf8_owner;      /* the file is part of the UTF-8 passthrough contract */
 } GdCleanFile;
 
 /** A judge reads one parsed file and appends its violations. */
@@ -136,6 +137,12 @@ void gd_judge_unchecked_allocation(const GdCleanFile *file, GdVec *out);
 
 /** Judges files and identifiers that are named after a feature of one game. */
 void gd_judge_game_feature(const GdCleanFile *file, GdVec *out);
+
+/** Judges string handling that leaves the UTF-8 passthrough contract. */
+void gd_judge_utf8_passthrough(const GdCleanFile *file, GdVec *out);
+
+/** Judges a contract file that names a screen or a save of a game. */
+void gd_judge_utf8_knowledge(const GdCleanFile *file, GdVec *out);
 
 /** Judges words of one genre outside the optional modules. */
 void gd_judge_genre_word(const GdCleanFile *file, GdVec *out);

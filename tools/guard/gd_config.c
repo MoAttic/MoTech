@@ -42,6 +42,7 @@ static const GdKeyInfo GD_KEYS[] = {
     {"os_allow", GD_KEY_OS_ALLOW, GD_MODE_WORDS, false},
     {"stdio_allow", GD_KEY_STDIO_ALLOW, GD_MODE_WORDS, false},
     {"env_allow", GD_KEY_ENV_ALLOW, GD_MODE_WORDS, false},
+    {"utf8_owner", GD_KEY_UTF8_OWNER, GD_MODE_WORDS, false},
     {"skip_dirs", GD_KEY_SKIP_DIRS, GD_MODE_WORDS, false},
     {"game_names", GD_KEY_GAME_NAMES, GD_MODE_WORDS, false},
     {"game_exempt", GD_KEY_GAME_EXEMPT, GD_MODE_WORDS, false},
@@ -220,7 +221,7 @@ static const GdKey GD_PATH_KEYS[] = {
     GD_KEY_PLUGIN_DIR,      GD_KEY_ENV_ALLOW,      GD_KEY_HYGIENE_FILES,  GD_KEY_CMAKE_FILE,
     GD_KEY_ATTRIBUTE_ALLOW, GD_KEY_CONSOLE_EXEMPT, GD_KEY_MILESTONE_DIRS, GD_KEY_RNG_OWNER,
     GD_KEY_RNG_TEST,        GD_KEY_TIMING_OWNER,   GD_KEY_TIMING_MENU,    GD_KEY_TIMING_GAMEPLAY,
-    GD_KEY_TIMING_TEST,
+    GD_KEY_TIMING_TEST,     GD_KEY_UTF8_OWNER,
 };
 
 /** True when a value is written the way tree paths are, so it can match one. */

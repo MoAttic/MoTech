@@ -126,6 +126,22 @@ void gd_judge_game_feature(const GdCleanFile *file, GdVec *out) {
     gd_ban_code(&ban, file->cmake);
 }
 
+void gd_judge_utf8_knowledge(const GdCleanFile *file, GdVec *out) {
+    static const char *const words[] = {"glyph", "font", "pak", "save", "accent"};
+    GdVec list = gd_list_make();
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+        gd_list_add(&list, words[i]);
+    }
+    const GdBan ban = {.rule = "boundary.utf8-passthrough",
+                       .advice = "knowledge of a screen or a save, which stays in the game",
+                       .words = &list,
+                       .parsed = file->parsed,
+                       .out = out};
+    gd_ban_path(&ban);
+    gd_ban_code(&ban, file->cmake);
+    gd_list_free(&list);
+}
+
 void gd_judge_genre_word(const GdCleanFile *file, GdVec *out) {
     if (file->optional_module) {
         return;
