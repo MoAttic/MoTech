@@ -12,7 +12,7 @@
 /** The overlay of a loan show, and the sizes and mode pairs that are compared. */
 enum { CRT_CHECK_RUNS = 3, CRT_CHECK_QUADS = 4, CRT_CHECK_SIZES = 4, CRT_CHECK_PAIRS = 3 };
 /** The pixels of the largest size. */
-enum { CRT_CHECK_WIDE = 240, CRT_CHECK_HIGH = 2160 };
+enum { CRT_CHECK_WIDE = 233, CRT_CHECK_HIGH = 2160 };
 
 /** Both filters around one device: the title, CRT, OLED Care, the device. */
 typedef struct CrtCheckChain {
@@ -25,14 +25,17 @@ static inline bool crt_check_open(CrtCheckChain *chain, const MoTechGpuApi *inne
                                   uint32_t crt_mode, uint32_t care_mode) {
     MoTechCrtConfig lines;
     MoTechOledCareConfig care;
-    return motech_oled_care_create(inner, CRT_CHECK_RUNS + 1, CRT_CHECK_QUADS + 1, &chain->care) ==
-               MOTECH_OK &&
-           motech_crt_create(motech_oled_care_api(chain->care), CRT_CHECK_RUNS, &chain->crt) ==
-               MOTECH_OK &&
-           motech_crt_preset(crt_mode, &lines) == MOTECH_OK &&
-           motech_crt_set_config(chain->crt, &lines) == MOTECH_OK &&
-           motech_oled_care_preset(care_mode, &care) == MOTECH_OK &&
-           motech_oled_care_set_config(chain->care, &care) == MOTECH_OK;
+    if (motech_crt_preset(crt_mode, &lines) != MOTECH_OK ||
+        motech_oled_care_preset(care_mode, &care) != MOTECH_OK) {
+        return false;
+    }
+    if (motech_oled_care_create(inner, CRT_CHECK_RUNS + 1, CRT_CHECK_QUADS + 1, &chain->care) !=
+            MOTECH_OK ||
+        motech_oled_care_set_config(chain->care, &care) != MOTECH_OK) {
+        return false;
+    }
+    int rc = motech_crt_create(motech_oled_care_api(chain->care), CRT_CHECK_RUNS, &chain->crt);
+    return rc == MOTECH_OK && motech_crt_set_config(chain->crt, &lines) == MOTECH_OK;
 }
 
 /** Frees the chain from the outside in. */
@@ -45,8 +48,10 @@ static inline void crt_check_close(CrtCheckChain *chain) {
 static inline uint32_t crt_check_pair(const MoTechConformanceGpu devices[2], uint32_t crt_mode,
                                       uint32_t care_mode, uint32_t *pixels,
                                       MoTechConformanceLogFn log) {
-    static const int32_t sizes[CRT_CHECK_SIZES][2] = {
-        {320, 240}, {427, 240}, {101, 199}, {CRT_CHECK_WIDE, CRT_CHECK_HIGH}};
+    static const int32_t sizes[CRT_CHECK_SIZES][2] = {{GPU_LOAN_WIDTH * 5, GPU_LOAN_HEIGHT * 5},
+                                                      {427, 243},
+                                                      {101, 199},
+                                                      {CRT_CHECK_WIDE, CRT_CHECK_HIGH}};
     CrtCheckChain chains[2] = {{nullptr, nullptr}, {nullptr, nullptr}};
     bool ready = crt_check_open(&chains[0], devices[0].api, crt_mode, care_mode) &&
                  crt_check_open(&chains[1], devices[1].api, crt_mode, care_mode);

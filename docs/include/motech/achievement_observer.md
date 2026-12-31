@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-Prev | [Up](../../Home.md) | [Next](gamemode_hud.md)
+Prev | [Up](../../Home.md) | [Next](crt.md)
 
 # achievement_observer
 

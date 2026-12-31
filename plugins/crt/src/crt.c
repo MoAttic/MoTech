@@ -7,8 +7,9 @@
 /* The bytes of a show that the filter reads. */
 constexpr size_t SHOW_BYTES = offsetof(MoTechGpuShow, capture) + sizeof(void *);
 
-/* The settings that ship. */
-constexpr uint32_t SHIPPED_LINES = 240;
+/* The lines that ship: a picture of 2160 rows gives nine to each. */
+constexpr uint32_t SHIPPED_LINES = 2160 / 9;
+/* The depth that ships, in percent. */
 constexpr uint32_t SHIPPED_DEPTH = 35;
 
 /* One whole wave of the cosine, in radians. */

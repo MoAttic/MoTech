@@ -76,12 +76,12 @@ static int hand_on(const Under *under, const MoTechGpuShow *show) {
 static int under_show(void *self, const MoTechGpuShow *show) {
     Under *under = self;
     under->shows++;
+    if (show && under->next) {
+        return hand_on(under, show);
+    }
     under->pointer = show;
     if (!show) {
         return MOTECH_ERR_INVALID;
-    }
-    if (under->next) {
-        return hand_on(under, show);
     }
     under->show = *show;
     for (size_t i = 0; i < show->overlay_count && i < SEEN; i++) {
@@ -138,6 +138,15 @@ static MoTechCrtFilter *filter_around(const MoTechGpuApi *inner) {
     return filter;
 }
 
+/** The table of a filter, which no test asks of a null one. */
+static const MoTechGpuApi *table_of(const MoTechCrtFilter *filter) {
+    const MoTechGpuApi *api = motech_crt_api(filter);
+    if (!api) {
+        abort();
+    }
+    return api;
+}
+
 static MoTechCrtConfig preset(uint32_t mode) {
     MoTechCrtConfig config = {0};
     CHECK(motech_crt_preset(mode, &config) == MOTECH_OK);
@@ -149,7 +158,7 @@ static void use(MoTechCrtFilter *filter, MoTechCrtConfig config) {
 }
 
 static int show_on(const MoTechCrtFilter *filter, const MoTechGpuShow *show) {
-    const MoTechGpuApi *api = motech_crt_api(filter);
+    const MoTechGpuApi *api = table_of(filter);
     return api->show(api->self, show);
 }
 
@@ -175,7 +184,7 @@ static void check_rule(void) {
     CHECK(fabs(motech_crt_row_light(0, 3, 40) - 0.7) < CLOSE);
     CHECK(fabs(motech_crt_row_light(1, 3, 40) - 1.0) < CLOSE);
     CHECK(fabs(motech_crt_row_light(2, 3, 40) - 0.7) < CLOSE);
-    CHECK(fabs(motech_crt_row_light(0, 9, 35) - 0.655277) < CLOSE);
+    CHECK(fabs(motech_crt_row_light(0, 9, 35) - 0.660554) < CLOSE);
     CHECK(fabs(motech_crt_row_light(4, 9, 35) - 1.0) < CLOSE);
     CHECK(motech_crt_row_light(13, 9, 35) == motech_crt_row_light(4, 9, 35));
     CHECK(motech_crt_row_light(5, 0, 35) == 1.0);
@@ -183,7 +192,7 @@ static void check_rule(void) {
 
 /** A new filter is Off, and Off changes nothing. */
 static void check_off(const MoTechCrtFilter *filter, Under *under) {
-    const MoTechGpuApi *api = motech_crt_api(filter);
+    const MoTechGpuApi *api = table_of(filter);
     CHECK(motech_gpu_api_check(api) == MOTECH_OK);
     const MoTechGpuShow show = plain_show(640, 480);
     CHECK(show_on(filter, &show) == MOTECH_OK && under->pointer == &show);
@@ -246,7 +255,7 @@ static void refused(const MoTechCrtFilter *filter, const Under *under, MoTechGpu
     const MoTechGpuReadback capture = {.done = on_done, .user = &done};
     show.capture = &capture;
     CHECK(show_on(filter, &show) == status && done == status && under->shows == shows);
-    const MoTechGpuApi *api = motech_crt_api(filter);
+    const MoTechGpuApi *api = table_of(filter);
     CHECK(strcmp(api->error(api->self), "device") != 0);
 }
 
@@ -275,7 +284,7 @@ static void check_hostile_shows(MoTechCrtFilter *filter, const Under *under) {
     show = plain_show(640, -1);
     CHECK(show_on(filter, &show) == MOTECH_OK && under->pointer == &show);
 
-    const MoTechGpuApi *api = motech_crt_api(filter);
+    const MoTechGpuApi *api = table_of(filter);
     CHECK(show_on(filter, nullptr) == MOTECH_ERR_INVALID);
     show = good;
     show.table.struct_size = sizeof show.table;
@@ -381,26 +390,40 @@ static MoTechGpuShow screen_show(Screen *screen, int32_t height, bool overlaid) 
     return show;
 }
 
-/** Every pixel is the bare one times the rule, within the rounding of its byte and of the alpha. */
-static void check_pixels(const Screen *screen, uint32_t rows, uint32_t depth) {
+/** True when both pictures of the current output are the same bits. */
+static bool same_pixels(const Screen *screen) {
+    size_t bytes = (size_t)WIDE * (size_t)screen->height * sizeof(uint32_t);
+    return memcmp(screen->bare, screen->lined, bytes) == 0;
+}
+
+/** The largest distance of a byte of a pixel from the bare one times a factor. The alpha stays. */
+static int pixel_error(uint32_t bare, uint32_t lined, double keep) {
     int worst = 0;
-    int32_t bottom = screen->height - BAR;
-    for (int32_t y = 0; y < screen->height; y++) {
-        bool inside = y >= BAR && y < bottom;
-        double light = inside ? motech_crt_row_light((uint32_t)(y - BAR), rows, depth) : 1.0;
-        double keep = pow(light, 1.0 / 2.2);
-        for (int32_t x = 0; x < WIDE; x++) {
-            size_t at = (size_t)y * WIDE + (size_t)x;
-            CHECK(inside || screen->lined[at] == BLACK);
-            for (uint32_t shift = 0; shift < 32; shift += 8) {
-                double bare = (double)(screen->bare[at] >> shift & 0xffu);
-                int want = (int)lround(shift == 24 ? bare : bare * keep);
-                int off = abs(want - (int)(screen->lined[at] >> shift & 0xffu));
-                worst = off > worst ? off : worst;
-            }
+    for (uint32_t shift = 0; shift < 32; shift += 8) {
+        double from = (double)(bare >> shift & 0xffu);
+        int want = (int)lround(shift == 24 ? from : from * keep);
+        int off = abs(want - (int)(lined >> shift & 0xffu));
+        worst = off > worst ? off : worst;
+    }
+    return worst;
+}
+
+/** Every pixel is the bare one times the rule, within the rounding of its byte and of the alpha. */
+static void check_pixels(const Screen *screen, int32_t high, uint32_t rows, uint32_t depth) {
+    int worst = 0;
+    for (uint32_t row = 0; row < (uint32_t)high; row++) {
+        double keep = pow(motech_crt_row_light(row, rows, depth), 1.0 / 2.2);
+        for (size_t x = 0; x < WIDE; x++) {
+            size_t at = ((size_t)row + BAR) * WIDE + x;
+            int off = pixel_error(screen->bare[at], screen->lined[at], keep);
+            worst = off > worst ? off : worst;
         }
     }
     CHECK(worst <= 1);
+    const size_t below = ((size_t)high + BAR) * WIDE;
+    for (size_t i = 0; i < (size_t)BAR * WIDE; i++) {
+        CHECK(screen->lined[i] == BLACK && screen->lined[below + i] == BLACK);
+    }
 }
 
 static void check_software(Screen *screen, MoTechCrtFilter *filter) {
@@ -417,13 +440,14 @@ static void check_software(Screen *screen, MoTechCrtFilter *filter) {
         take(screen, plain, show, screen->bare);
         config.mode = MOTECH_CRT_OFF;
         use(filter, config);
-        take(screen, motech_crt_api(filter), show, screen->lined);
-        CHECK(memcmp(screen->bare, screen->lined, sizeof screen->bare) == 0);
+        take(screen, table_of(filter), show, screen->lined);
+        CHECK(same_pixels(screen));
         config.mode = MOTECH_CRT_ON;
         use(filter, config);
-        take(screen, motech_crt_api(filter), show, screen->lined);
-        CHECK(memcmp(screen->bare, screen->lined, sizeof screen->bare) != 0);
-        check_pixels(screen, motech_crt_rows(show.dest.height, config.lines), config.depth);
+        take(screen, table_of(filter), show, screen->lined);
+        CHECK(!same_pixels(screen));
+        check_pixels(screen, show.dest.height, motech_crt_rows(show.dest.height, config.lines),
+                     config.depth);
     }
 }
 
@@ -437,11 +461,11 @@ static void check_orders(Screen *screen, const MoTechGpuApi *device) {
     if (outer && inner) {
         use(outer, preset(MOTECH_CRT_ON));
         use(inner, preset(MOTECH_CRT_ON));
-        under_init(&above, motech_crt_api(inner));
+        under_init(&above, table_of(inner));
         const MoTechGpuShow show = screen_show(screen, 1080, true);
-        take(screen, motech_crt_api(outer), show, screen->lined);
+        take(screen, table_of(outer), show, screen->lined);
         take(screen, &above.api, show, screen->bare);
-        CHECK(memcmp(screen->bare, screen->lined, sizeof screen->bare) == 0);
+        CHECK(same_pixels(screen));
         /* dest moved by 2 rows, and its first row with it */
         size_t first = (size_t)(BAR - 2) * WIDE + 1;
         CHECK(screen->lined[first] != BLACK && screen->lined[first - WIDE] == BLACK);
@@ -468,7 +492,7 @@ static void check_screen(void) {
             .as.borrow = {
                 .target = 1, .width = SCENE_WIDE, .height = SCENE_HIGH, .object = screen.scene}};
         const MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), &loan, 1, nullptr, 0};
-        const MoTechGpuApi *api = motech_crt_api(filter);
+        const MoTechGpuApi *api = table_of(filter);
         CHECK(api->replay(api->self, &list) == MOTECH_OK);
         check_software(&screen, filter);
         check_orders(&screen, device);
