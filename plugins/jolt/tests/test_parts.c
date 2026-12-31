@@ -419,6 +419,42 @@ static void seal(uint8_t *state, size_t size) {
     memcpy(state + digest_at, &digest, sizeof(digest));
 }
 
+/* Where the engine section of a state keeps the live floats of a moving body, as the place of the
+ * first byte, or 0. The place of a body stands right before its rotation and its velocity. */
+static size_t live_body_at(const uint8_t *state, size_t size, MoTechVec3 position) {
+    for (size_t at = size - sizeof(position); at > 0; at--) {
+        if (memcmp(state + at, &position, sizeof(position)) == 0) {
+            return at;
+        }
+    }
+    return 0;
+}
+
+/* A forged float that is finite but far past any world, or a rotation that is no unit, is refused
+ * before the world changes. */
+static void test_forged_numbers(MoTechPhysicsWorld *world, const uint8_t *state, size_t size,
+                                MoTechVec3 position) {
+    static uint8_t copy[STATE_BYTES];
+    /* the floats from the place of a body on: place, rotation, velocity, spin, force, torque, three
+     * spheres of a center and a radius, and the time that it has been still */
+    static const struct {
+        size_t at;
+        float value;
+    } forged[] = {{0, 3.0e38f}, {0, -1.0e30f}, {6, 1.02f},  {7, 3.0e38f},  {10, -3.0e38f},
+                  {13, 1.0e30f}, {16, 1.0e30f}, {19, 3.0e38f}, {22, -1.0f}, {22, 1.0e30f},
+                  {31, -1.0f},  {31, NAN}};
+    const size_t body = live_body_at(state, size, position);
+    CHECK(body != 0);
+    const uint64_t live = hash_of(world);
+    for (size_t i = 0; i < sizeof(forged) / sizeof(forged[0]); i++) {
+        memcpy(copy, state, size);
+        memcpy(copy + body + forged[i].at * sizeof(float), &forged[i].value, sizeof(float));
+        seal(copy, size);
+        CHECK(g_api->state_restore(world, copy, size) == MOTECH_ERR_FORMAT);
+        CHECK(hash_of(world) == live);
+    }
+}
+
 /* A state with joints, contacts and a compound comes back in a world that lost them, in an empty
  * one with the same content, and never when a forger changed it into something that cannot be. */
 static void test_saved(void) {
@@ -432,10 +468,12 @@ static void test_saved(void) {
     size_t size = 0;
     CHECK(g_api->state_save(world, state, sizeof(state), &size) == MOTECH_OK);
     const uint64_t before = hash_of(world);
+    const MoTechVec3 turret_at = state_of(world, tank.turret).position;
     const MoTechContact floor = contact_of(world, tank.floor, tank.hull);
     CHECK(floor.body_a != 0);
     run(world, 40);
     const uint64_t end = hash_of(world);
+    test_forged_numbers(world, state, size, turret_at);
 
     CHECK(g_api->body_destroy(world, tank.turret) == MOTECH_OK);
     drive.target = -3;

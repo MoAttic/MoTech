@@ -19,9 +19,12 @@ namespace motech_jolt {
 
 namespace {
 
-/** The squared length of a rotation that the engine can take. */
-constexpr float UNIT_LEAST = 0.9f;
-constexpr float UNIT_MOST = 1.1f;
+/** The largest size of the numbers of the engine. A live world stays far below each, and the engine
+ * squares them, which past about 1.8e19 is infinite and turns into NaN. A body that falls out of
+ * the level passes PLACE_MOST, so the place of a live body may lie farther than that. */
+constexpr float LIVE_PLACE_MOST = 1.0e3f * PLACE_MOST;
+constexpr float LIVE_SPEED_MOST = 1.0e11f; /* a moved body covers twice PLACE_MOST in one step */
+constexpr float LIVE_NUMBER_MOST = 1.0e18f;
 
 /** What one entry of the contact cache takes of its store, with the padding before a pair. */
 constexpr uint64_t PAIR_STORE_BYTES = 40;
@@ -33,7 +36,8 @@ constexpr uint32_t POINTS_MOST = 4;
 /** The floats of the parts of a saved state. */
 constexpr size_t VECTOR_FLOATS = 3;
 constexpr size_t QUAT_FLOATS = 4;
-constexpr size_t MOTION_FLOATS = 4 * VECTOR_FLOATS; /* velocity, spin, force and torque */
+constexpr size_t VELOCITY_FLOATS = 2 * VECTOR_FLOATS; /* velocity and spin */
+constexpr size_t PUSH_FLOATS = 2 * VECTOR_FLOATS;     /* force and torque */
 constexpr size_t SLEEP_SPHERES = 3;
 constexpr size_t PAIR_FLOATS = 2 * VECTOR_FLOATS;     /* the way from one body to the other */
 constexpr size_t MANIFOLD_FLOATS = VECTOR_FLOATS + 3; /* the normal and the friction impulses */
@@ -74,26 +78,27 @@ class Cursor {
         require(value <= 1);
         return value == 1;
     }
-    float number() {
+    /** A float no larger than a bound, which no NaN and no infinity is. */
+    float number(float most = LIVE_NUMBER_MOST) {
         const float value = take<float>();
-        require(std::isfinite(value));
+        require(std::fabs(value) <= most);
         return value;
     }
-    void numbers(size_t count) {
+    void numbers(size_t count, float most = LIVE_NUMBER_MOST) {
         for (size_t i = 0; i < count; i++) {
-            (void)number();
+            (void)number(most);
         }
     }
     void same(float value) {
         require(std::bit_cast<uint32_t>(take<float>()) == std::bit_cast<uint32_t>(value));
     }
+    /** A unit, by the very test that the engine asserts. */
     void rotation() {
-        float square = 0.0f;
-        for (size_t i = 0; i < QUAT_FLOATS; i++) {
-            const float part = number();
-            square += part * part;
+        std::array<float, QUAT_FLOATS> part = {};
+        for (float &value : part) {
+            value = number();
         }
-        require(square >= UNIT_LEAST && square <= UNIT_MOST);
+        require(JPH::Quat(part[0], part[1], part[2], part[3]).IsNormalized());
     }
     bool ok() const {
         return good;
@@ -134,17 +139,19 @@ void check_bodies(Cursor &c, const std::vector<EngineBody> &bodies) {
         c.require(c.take<uint32_t>() == bodies[i].id);
         const bool active = c.flag();
         c.require(!active || !bodies[i].fixed);
-        c.numbers(VECTOR_FLOATS);
+        c.numbers(VECTOR_FLOATS, LIVE_PLACE_MOST);
         c.rotation();
         if (bodies[i].fixed) {
             continue;
         }
-        c.numbers(MOTION_FLOATS);
+        c.numbers(VELOCITY_FLOATS, LIVE_SPEED_MOST);
+        c.numbers(PUSH_FLOATS);
         for (size_t sphere = 0; sphere < SLEEP_SPHERES; sphere++) {
-            c.numbers(VECTOR_FLOATS);
-            c.require(c.number() >= 0.0f);
+            c.numbers(VECTOR_FLOATS, LIVE_PLACE_MOST);
+            const float radius = c.number(LIVE_PLACE_MOST);
+            c.require(radius >= 0.0f);
         }
-        c.numbers(1);        /* how long it has been still */
+        c.require(c.number() >= 0.0f); /* how long it has been still */
         c.require(c.flag()); /* every body may rest */
     }
 }

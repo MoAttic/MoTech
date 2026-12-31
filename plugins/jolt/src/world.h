@@ -299,9 +299,11 @@ namespace motech_jolt {
 inline JPH::Vec3 to_jolt(MoTechVec3 v) {
     return JPH::Vec3(v.x, v.y, v.z);
 }
-/** The rotation in the type of the engine. */
+/** The rotation in the type of the engine. The engine asks for a unit within 1e-5, and the contract
+ * allows one within 1e-3, so a rotation outside of that is made a unit. */
 inline JPH::Quat to_jolt(MoTechQuat q) {
-    return JPH::Quat(q.x, q.y, q.z, q.w);
+    const JPH::Quat turn(q.x, q.y, q.z, q.w);
+    return turn.IsNormalized() ? turn : turn.Normalized();
 }
 /** The vector in the type of the contract. */
 inline MoTechVec3 from_jolt(JPH::Vec3Arg v) {
