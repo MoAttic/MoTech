@@ -17,6 +17,7 @@
 - [manifest](../src/pack/manifest.md): pack
 - [pack_archive](../src/pack/pack_archive.md): pack, 7 functions, 2 types
 - [pack_cues](../src/pack/pack_cues.md): pack, 5 functions, 5 types
+- [pack_switch](../src/pack/pack_switch.md): pack, 4 functions, 0 types
 - [select_exit](../src/pack/select_exit.md): pack, 4 functions, 4 types
 - [validate](../src/pack/validate.md): pack
 - [vfs](../src/pack/vfs.md): pack, 30 functions, 5 types

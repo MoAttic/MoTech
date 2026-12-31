@@ -31,4 +31,5 @@ The envelope of a pack, motech.pack/1, and the characters it lists. The other li
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [vfs](vfs.md)
-- Used By: none
+- Used By:
+  - [pack_switch](pack_switch.md)

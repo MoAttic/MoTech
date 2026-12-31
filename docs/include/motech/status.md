@@ -68,6 +68,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [json](../../src/pack/json.md)
   - [pack_archive](../../src/pack/pack_archive.md)
   - [pack_cues](../../src/pack/pack_cues.md)
+  - [pack_switch](../../src/pack/pack_switch.md)
   - [select_exit](../../src/pack/select_exit.md)
   - [vfs](../../src/pack/vfs.md)
   - [participant](../../src/participant/participant.md)

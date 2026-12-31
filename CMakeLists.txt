@@ -138,7 +138,7 @@ if(MOTECH_BUILD_PACK)
                  src/pack/catalog.c src/pack/catalog_boot.c src/pack/json.c
                  src/pack/select_exit.c src/pack/json_place.c src/pack/character_rig.c
                  src/pack/pack_archive.c src/pack/character_pack.c src/pack/pack_cues.c
-                 src/pack/glb.c src/pack/character_model.c src/pack/character_doll.c)
+                 src/pack/pack_switch.c src/pack/glb.c src/pack/character_model.c src/pack/character_doll.c)
   target_link_libraries(motech_pack PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_pack)
 endif()

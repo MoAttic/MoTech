@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](pack_archive.md) | [Up](../../Home.md) | [Next](select_exit.md)
+[Prev](pack_archive.md) | [Up](../../Home.md) | [Next](pack_switch.md)
 
 # pack_cues
 
