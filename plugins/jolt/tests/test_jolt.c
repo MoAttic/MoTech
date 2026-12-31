@@ -10,6 +10,7 @@
 #include "motech/conformance.h"
 #include "motech/conformance_proof.h"
 #include "motech/debris.h"
+#include "motech/profiler.h"
 #include "motech/ragdoll_anatomy.h"
 #include "motech_jolt.h"
 #include "people.h"
@@ -2240,6 +2241,92 @@ static void test_loose_box(uint64_t rate) {
     CHECK(highest <= REST_MOST);
 }
 
+#if MOTECH_PROFILE
+
+/** What a fake profiler heard of the step zone. */
+typedef struct StepHeard {
+    uint32_t begins;
+    uint32_t ends;
+    uint32_t others; /* marks of any other name or owner */
+} StepHeard;
+
+static void hear_step(StepHeard *heard, const MoTechProfileSite *site, uint32_t *marks) {
+    const bool ours =
+        strcmp(site->name, "Physics Step") == 0 && site->tag == MOTECH_PROFILE_TAG_PHYSICS;
+    *(ours ? marks : &heard->others) += 1;
+}
+
+static void step_begin(void *self, const MoTechProfileSite *site) {
+    StepHeard *heard = self;
+    hear_step(heard, site, &heard->begins);
+}
+
+static void step_end(void *self, const MoTechProfileSite *site) {
+    StepHeard *heard = self;
+    hear_step(heard, site, &heard->ends);
+}
+
+static void step_count(void *self, uint32_t counter, uint64_t amount) {
+    (void)self;
+    (void)counter;
+    (void)amount;
+}
+
+static void step_arena(void *self, const MoTechProfileSite *site, uint64_t used,
+                       uint64_t capacity) {
+    (void)self;
+    (void)site;
+    (void)used;
+    (void)capacity;
+}
+
+static void step_gpu_time(void *self, uint64_t ns) {
+    (void)self;
+    (void)ns;
+}
+
+static void step_frame_end(void *self) {
+    (void)self;
+}
+
+static void step_stack(void *self, const void *stack) {
+    (void)self;
+    (void)stack;
+}
+
+/* A bound profiler hears one zone for each step and none for a refused one. */
+static void test_step_zone(void) {
+    StepHeard heard = {0};
+    const MoTechProfilerApi fake = {.table = MOTECH_TABLE_HEADER(MoTechProfilerApi),
+                                    .self = &heard,
+                                    .zone_begin = step_begin,
+                                    .zone_end = step_end,
+                                    .count = step_count,
+                                    .arena = step_arena,
+                                    .gpu_time = step_gpu_time,
+                                    .frame_end = step_frame_end,
+                                    .stack = step_stack};
+    MoTechPhysicsWorld *world = open_world(1);
+    add_level(world);
+    CHECK(motech_profile_bind(&fake) == MOTECH_OK);
+    CHECK(g_api->step(nullptr) == MOTECH_ERR_INVALID);
+    CHECK(heard.begins == 0 && heard.ends == 0);
+    CHECK(g_api->step(world) == MOTECH_OK);
+    CHECK(g_api->step(world) == MOTECH_OK);
+    CHECK(motech_profile_unbind(&fake) == MOTECH_OK);
+    (void)printf("zone \"Physics Step\": %u begins, %u ends, %u others\n", heard.begins, heard.ends,
+                 heard.others);
+    CHECK(heard.begins == 2 && heard.ends == 2 && heard.others == 0);
+    g_api->world_destroy(world);
+}
+
+#else
+
+static void test_step_zone(void) {
+}
+
+#endif
+
 int main(void) {
     MoTechJolt *plugin = nullptr;
     MoTechJolt *second = nullptr;
@@ -2256,6 +2343,7 @@ int main(void) {
     motech_conformance_init(&report, print_line, nullptr);
     CHECK(motech_conformance_physics(&report, g_api) == MOTECH_OK);
     (void)printf("conformance: %u passed, %u failed\n", report.passed, report.failed);
+    test_step_zone();
     test_pile(1);
     test_pile(THREADS);
     CHECK(play_blast(1) == play_blast(THREADS));

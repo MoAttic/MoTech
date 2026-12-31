@@ -26,6 +26,7 @@
 #include <vector>
 
 extern "C" {
+#include "motech/profiler.h"
 #include "motech_ozz.h"
 }
 
@@ -326,10 +327,12 @@ int sample(void *self, MoTechClipId id, float seconds, MoTechTransform *pose, si
     /* the builder puts the last key at this share, which may round below 1 */
     job.ratio = std::min(seconds / clip->seconds, clip->seconds * (1.0f / clip->seconds));
     job.output = ozz::make_span(local);
-    if (!job.Run() || !unpack(skeleton, local, pose)) {
-        return MOTECH_ERR_INVALID;
-    }
-    return MOTECH_OK;
+    /* nothing in the zone throws, so it always ends */
+    MOTECH_PROFILE_BEGIN(sample_zone, "Animation Sample", MOTECH_PROFILE_TAG_ANIMATION,
+                         MOTECH_PROFILE_WALL);
+    const bool sampled = job.Run() && unpack(skeleton, local, pose);
+    MOTECH_PROFILE_END(sample_zone);
+    return sampled ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
 /** The scale that an additive layer adds. A joint without a rest scale gains nothing. */

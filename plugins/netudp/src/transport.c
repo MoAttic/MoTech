@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "motech/profiler.h"
 
 #include <monocypher.h>
 #include <stdlib.h>
@@ -388,15 +389,8 @@ static bool take_waiting(MoTechNetUdp *net, MoTechNetEvent *out) {
     return false;
 }
 
-/** Writes the next event. */
-static int udp_poll(void *self, MoTechNetEvent *out) {
-    MoTechNetUdp *net = self;
-    if (out == nullptr) {
-        return MOTECH_ERR_INVALID;
-    }
-    if (!net->open) {
-        return 0;
-    }
+/** Runs the due timers and takes datagrams until an event is written or nothing waits. */
+static int pump(MoTechNetUdp *net, MoTechNetEvent *out) {
     uint64_t now = motech_netudp_clock_ns(nullptr);
     if (now - net->serviced_ns >= SERVICE_NS) {
         service(net, now, false); /* also for a caller that never polls until nothing waits */
@@ -417,6 +411,21 @@ static int udp_poll(void *self, MoTechNetEvent *out) {
     net->drained = 0;
     service(net, motech_netudp_clock_ns(nullptr), true);
     return pop_event(net, out);
+}
+
+/** Writes the next event. */
+static int udp_poll(void *self, MoTechNetEvent *out) {
+    MoTechNetUdp *net = self;
+    if (out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!net->open) {
+        return 0;
+    }
+    MOTECH_PROFILE_BEGIN(pump_zone, "Net Pump", MOTECH_PROFILE_TAG_NET, MOTECH_PROFILE_WALL);
+    int rc = pump(net, out);
+    MOTECH_PROFILE_END(pump_zone);
+    return rc;
 }
 
 /** Reports the counters of the transport. */

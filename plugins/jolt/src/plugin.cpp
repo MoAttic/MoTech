@@ -1,5 +1,9 @@
 #include "world.h"
 
+extern "C" {
+#include "motech/profiler.h"
+}
+
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/Memory.h>
 #include <Jolt/RegisterTypes.h>
@@ -159,6 +163,7 @@ int step(MoTechPhysicsWorld *world) {
     if (world == nullptr) {
         return MOTECH_ERR_INVALID;
     }
+    MOTECH_PROFILE_BEGIN(step_zone, "Physics Step", MOTECH_PROFILE_TAG_PHYSICS, MOTECH_PROFILE_CPU);
     slacken_torn(*world);
     slacken_torn_ties(*world);
     const bool few = world->system.GetNumActiveBodies(JPH::EBodyType::RigidBody) < SHARED_LEAST;
@@ -180,6 +185,7 @@ int step(MoTechPhysicsWorld *world) {
                                                             JPH::Vec3::sZero(), JPH::Vec3::sZero());
         }
     }
+    MOTECH_PROFILE_END(step_zone);
     return error == JPH::EPhysicsUpdateError::None ? MOTECH_OK : MOTECH_ERR_FULL;
 }
 

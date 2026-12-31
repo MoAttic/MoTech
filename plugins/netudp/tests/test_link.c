@@ -1,6 +1,7 @@
 #include "relay.h"
 
 #include "motech/conformance.h"
+#include "motech/profiler.h"
 
 /* Runs the Network conformance checks of the engine over the fake network, one mode per run. */
 
@@ -88,11 +89,103 @@ static void run_pair(MoTechConformance *report, uint32_t host_options, uint32_t 
     }
 }
 
+#if MOTECH_PROFILE
+
+/** What a fake profiler heard of the pump zone. */
+typedef struct PumpHeard {
+    uint32_t begins;
+    uint32_t ends;
+    uint32_t others; /* marks of any other name or owner */
+} PumpHeard;
+
+static void hear_pump(PumpHeard *heard, const MoTechProfileSite *site, uint32_t *marks) {
+    const bool ours = strcmp(site->name, "Net Pump") == 0 && site->tag == MOTECH_PROFILE_TAG_NET;
+    *(ours ? marks : &heard->others) += 1;
+}
+
+static void pump_begin(void *self, const MoTechProfileSite *site) {
+    PumpHeard *heard = self;
+    hear_pump(heard, site, &heard->begins);
+}
+
+static void pump_end(void *self, const MoTechProfileSite *site) {
+    PumpHeard *heard = self;
+    hear_pump(heard, site, &heard->ends);
+}
+
+static void pump_count(void *self, uint32_t counter, uint64_t amount) {
+    (void)self;
+    (void)counter;
+    (void)amount;
+}
+
+static void pump_arena(void *self, const MoTechProfileSite *site, uint64_t used,
+                       uint64_t capacity) {
+    (void)self;
+    (void)site;
+    (void)used;
+    (void)capacity;
+}
+
+static void pump_gpu_time(void *self, uint64_t ns) {
+    (void)self;
+    (void)ns;
+}
+
+static void pump_frame_end(void *self) {
+    (void)self;
+}
+
+static void pump_stack(void *self, const void *stack) {
+    (void)self;
+    (void)stack;
+}
+
+/** A bound profiler hears one zone for each poll of an open transport and none for a closed one. */
+static void test_pump_zone(void) {
+    PumpHeard heard = {0};
+    const MoTechProfilerApi fake = {.table = MOTECH_TABLE_HEADER(MoTechProfilerApi),
+                                    .self = &heard,
+                                    .zone_begin = pump_begin,
+                                    .zone_end = pump_end,
+                                    .count = pump_count,
+                                    .arena = pump_arena,
+                                    .gpu_time = pump_gpu_time,
+                                    .frame_end = pump_frame_end,
+                                    .stack = pump_stack};
+    MoTechNetUdp *transport = nullptr;
+    MoTechNetApi api;
+    CHECK(motech_netudp_create(&transport) == MOTECH_OK);
+    CHECK(motech_netudp_api(transport, &api) == MOTECH_OK);
+    MoTechNetConfig config =
+        make_config(MOTECH_NET_HOST, MOTECH_NET_OPTION_IPV4, free_port(), PASSPHRASE);
+    MoTechNetEvent event;
+    CHECK(motech_profile_bind(&fake) == MOTECH_OK);
+    CHECK(api.poll(api.self, &event) == 0);
+    CHECK(heard.begins == 0 && heard.ends == 0);
+    CHECK(api.open(api.self, &config) == MOTECH_OK);
+    CHECK(api.poll(api.self, &event) == 0);
+    CHECK(api.poll(api.self, &event) == 0);
+    CHECK(motech_profile_unbind(&fake) == MOTECH_OK);
+    (void)printf("zone \"Net Pump\": %u begins, %u ends, %u others\n", heard.begins, heard.ends,
+                 heard.others);
+    CHECK(heard.begins == 2 && heard.ends == 2 && heard.others == 0);
+    motech_netudp_destroy(transport);
+}
+
+#else
+
+static void test_pump_zone(void) {
+}
+
+#endif
+
 int main(int argc, char **argv) {
     static Relay relay = {.loss = 10, .repeat = 5, .reorder = 10};
     const uint32_t both = MOTECH_NET_OPTION_IPV4 | MOTECH_NET_OPTION_IPV6;
     const char *mode = argc == 2 ? argv[1] : "";
     MoTechConformance report = {.log = print_line};
+    test_pump_zone();
     if (strcmp(mode, "ipv4") == 0) {
         run_single(&report);
         run_pair(&report, MOTECH_NET_OPTION_IPV4, MOTECH_NET_FAMILY_IPV4, nullptr);

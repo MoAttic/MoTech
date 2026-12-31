@@ -6,6 +6,7 @@
 
 #include "motech/conformance.h"
 #include "motech/conformance_proof.h"
+#include "motech/profiler.h"
 #include "motech_ozz.h"
 
 /*
@@ -492,6 +493,98 @@ static void test_no_memory(const MoTechAnimationApi *api) {
 
 #endif
 
+#if MOTECH_PROFILE
+
+/** What a fake profiler heard of the sample zone. */
+typedef struct SampleHeard {
+    uint32_t begins;
+    uint32_t ends;
+    uint32_t others; /* marks of any other name or owner */
+} SampleHeard;
+
+static void hear_sample(SampleHeard *heard, const MoTechProfileSite *site, uint32_t *marks) {
+    const bool ours =
+        strcmp(site->name, "Animation Sample") == 0 && site->tag == MOTECH_PROFILE_TAG_ANIMATION;
+    *(ours ? marks : &heard->others) += 1;
+}
+
+static void sample_begin(void *self, const MoTechProfileSite *site) {
+    SampleHeard *heard = self;
+    hear_sample(heard, site, &heard->begins);
+}
+
+static void sample_end(void *self, const MoTechProfileSite *site) {
+    SampleHeard *heard = self;
+    hear_sample(heard, site, &heard->ends);
+}
+
+static void sample_count(void *self, uint32_t counter, uint64_t amount) {
+    (void)self;
+    (void)counter;
+    (void)amount;
+}
+
+static void sample_arena(void *self, const MoTechProfileSite *site, uint64_t used,
+                         uint64_t capacity) {
+    (void)self;
+    (void)site;
+    (void)used;
+    (void)capacity;
+}
+
+static void sample_gpu_time(void *self, uint64_t ns) {
+    (void)self;
+    (void)ns;
+}
+
+static void sample_frame_end(void *self) {
+    (void)self;
+}
+
+static void sample_stack(void *self, const void *stack) {
+    (void)self;
+    (void)stack;
+}
+
+/* A bound profiler hears one zone for each sample and none for a refused one. */
+static void test_sample_zone(const MoTechAnimationApi *api) {
+    SampleHeard heard = {0};
+    const MoTechProfilerApi fake = {.table = MOTECH_TABLE_HEADER(MoTechProfilerApi),
+                                    .self = &heard,
+                                    .zone_begin = sample_begin,
+                                    .zone_end = sample_end,
+                                    .count = sample_count,
+                                    .arena = sample_arena,
+                                    .gpu_time = sample_gpu_time,
+                                    .frame_end = sample_frame_end,
+                                    .stack = sample_stack};
+    MoTechSkeletonId chain = make_chain(api);
+    const MoTechClipTrack tracks[CHAIN] = {0};
+    const MoTechClipDesc desc = {chain, 1.0f, tracks, CHAIN};
+    MoTechClipId clip = 0;
+    CHECK(api->clip_create(api->self, &desc, &clip) == MOTECH_OK);
+    MoTechTransform pose[CHAIN];
+    CHECK(motech_profile_bind(&fake) == MOTECH_OK);
+    CHECK(api->sample(api->self, clip, NAN, pose, CHAIN) == MOTECH_ERR_INVALID);
+    CHECK(heard.begins == 0 && heard.ends == 0);
+    CHECK(api->sample(api->self, clip, 0.0f, pose, CHAIN) == MOTECH_OK);
+    CHECK(api->sample(api->self, clip, 0.5f, pose, CHAIN) == MOTECH_OK);
+    CHECK(motech_profile_unbind(&fake) == MOTECH_OK);
+    (void)printf("zone \"Animation Sample\": %u begins, %u ends, %u others\n", heard.begins,
+                 heard.ends, heard.others);
+    CHECK(heard.begins == 2 && heard.ends == 2 && heard.others == 0);
+    CHECK(api->clip_destroy(api->self, clip) == MOTECH_OK);
+    CHECK(api->skeleton_destroy(api->self, chain) == MOTECH_OK);
+}
+
+#else
+
+static void test_sample_zone(const MoTechAnimationApi *api) {
+    (void)api;
+}
+
+#endif
+
 int main(void) {
     MoTechOzz *plugin = nullptr;
     CHECK(motech_ozz_create(nullptr) == MOTECH_ERR_INVALID);
@@ -515,6 +608,7 @@ int main(void) {
     test_key_range(api, 984);
     test_length(api);
     test_end_keys(api);
+    test_sample_zone(api);
     test_no_memory(api); /* last, since an escaped exception stops the program */
     motech_ozz_destroy(plugin);
     (void)printf("test_ozz: %d failed\n", g_failures);
