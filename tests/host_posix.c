@@ -10,6 +10,24 @@
 #include <unistd.h>
 
 constexpr int64_t US_PER_SECOND = 1000000;
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_js.h>
+
+/*
+ * Emscripten answers the CPU clocks of clock_gettime with wall time, so a busy machine would spend
+ * the budget of a test that waits for a core. Node knows the CPU time of the thread the test runs on.
+ */
+EM_JS(double, test_node_cpu_us, (void), {
+    const used = process.threadCpuUsage();
+    return used.user + used.system;
+})
+
+int64_t test_host_cpu_us(void) {
+    const double used = test_node_cpu_us();
+    return (int64_t)used;
+}
+#else
 constexpr int64_t NS_PER_US = 1000;
 
 int64_t test_host_cpu_us(void) {
@@ -19,6 +37,7 @@ int64_t test_host_cpu_us(void) {
     }
     return (int64_t)ts.tv_sec * US_PER_SECOND + ts.tv_nsec / NS_PER_US;
 }
+#endif
 
 static void on_limit([[maybe_unused]] int sig) {
     static const char msg[] = "test budget of CPU time exceeded\n";
