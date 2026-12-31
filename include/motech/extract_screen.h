@@ -8,9 +8,9 @@
 #include "motech/ui.h"
 
 /**
- * @module The opening extraction screen: white and grey on pure black, one large loading bar, one
- * plain line under it, a centered list of the ROMs above it and the MoTech wordmark in the top
- * right corner. The fonts of the game are extracted first, then the screen pauses and swaps the
+ * @module The opening extraction screen: white and grey on pure black, a loading bar across the
+ * bottom, one small plain line under it, a centered list of the ROMs, the prompt in the middle and
+ * a small `POWERED BY` beside the MoTech wordmark in the top right corner. The fonts of the game are extracted first, then the screen pauses and swaps the
  * font. It holds no game data, reads no file and draws nothing: a host draws the frame it returns.
  * A caller MUST check the status of a call before it reads an output.
  *
@@ -22,8 +22,8 @@
 
 /** Most ROMs in the list of one screen. */
 #define MOTECH_EXTRACT_MAX_ROMS 12
-/** Most lines of a frame: one per ROM, the line under the bar and the prompt. */
-#define MOTECH_EXTRACT_MAX_LINES (MOTECH_EXTRACT_MAX_ROMS + 2)
+/** Most lines of a frame: one per ROM, the line under the bar, the prompt and `POWERED BY`. */
+#define MOTECH_EXTRACT_MAX_LINES (MOTECH_EXTRACT_MAX_ROMS + 3)
 /** Parts of the wordmark: the stylized m and the other letters. */
 #define MOTECH_EXTRACT_WORDMARK_PARTS 2
 /** Bytes of the longest line including the NUL. */
@@ -244,8 +244,10 @@ bool motech_extract_screen_press(MoTechExtractScreen *screen);
 
 /**
  * Lays out the picture of a screen on a surface.
- * @behavior Fills out with what the host draws now. The layout scales evenly and is centered, the
- * wordmark hangs on the top right corner. A dismissed screen is the clear color alone.
+ * @behavior Fills out with what the host draws now. Everything scales evenly. The list and the
+ * prompt are centered on the surface, the bar and the line under it hang on the bottom edge across
+ * the whole width, and `POWERED BY` and the wordmark hang on the top right corner. A dismissed
+ * screen is the clear color alone.
  * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for a null or unset screen, a
  * null out, or a width or a height that is not finite and positive. No row moves or leaves the
  * list: a list of many slots stands closer and smaller.

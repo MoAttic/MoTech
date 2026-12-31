@@ -88,7 +88,8 @@ static void starts_black_with_a_white_bar_and_no_line(void) {
     CHECK_EQ(frame.background.r + frame.background.g + frame.background.b, 0.0f);
     CHECK_EQ(frame.font, MOTECH_EXTRACT_BUILTIN_FONT);
     CHECK_EQ(frame.fill_color.r + frame.fill_color.g + frame.fill_color.b, 3.0f);
-    CHECK_EQ(frame.line_count, 0u);
+    CHECK_EQ(frame.line_count, 1u);
+    CHECK_STR(frame.lines[0].text, "POWERED BY");
 }
 
 static void swaps_the_font_after_the_pause(void) {
@@ -159,7 +160,7 @@ static void swaps_the_font_in_place(void) {
         CHECK_EQ(motech_extract_screen_progress(&screen, &p), MOTECH_OK);
         CHECK_EQ(screen.phase, MOTECH_EXTRACT_FONTS);
         const MoTechExtractFrame fonts = frame_of(&screen);
-        CHECK_EQ(fonts.line_count, 2u);
+        CHECK_EQ(fonts.line_count, 3u);
 
         CHECK_EQ(motech_extract_screen_fonts_ready(&screen, &themes[t]), MOTECH_OK);
         CHECK_EQ(screen.phase, MOTECH_EXTRACT_PAUSE);
@@ -222,7 +223,7 @@ static void centers_each_rom_in_the_slot_it_keeps(void) {
     to_roms(&screen);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "USA"), MOTECH_OK);
     MoTechExtractFrame one = frame_of(&screen);
-    CHECK_EQ(one.line_count, 1u);
+    CHECK_EQ(one.line_count, 2u);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "EUR"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "NOE"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "over"), MOTECH_ERR_FULL);
@@ -232,7 +233,7 @@ static void centers_each_rom_in_the_slot_it_keeps(void) {
     CHECK_EQ(all.lines[0].baseline_y, one.lines[0].baseline_y);
     CHECK_EQ(all.lines[0].baseline_y, 184.0f);
     CHECK_EQ(all.lines[2].baseline_y, 300.0f);
-    for (size_t i = 0; i < all.line_count; i++) {
+    for (size_t i = 0; i < screen.rom_count; i++) {
         CHECK(all.lines[i].centered);
         CHECK_EQ(all.lines[i].x, W / 2.0f);
     }
@@ -250,7 +251,7 @@ static void keeps_a_full_list_between_the_wordmark_and_the_bar(void) {
         CHECK_EQ(motech_extract_screen_add_rom(&screen, "more"), MOTECH_OK);
     }
     MoTechExtractFrame full = frame_of(&screen);
-    CHECK_EQ(full.line_count, (size_t)MOTECH_EXTRACT_MAX_ROMS);
+    CHECK_EQ(full.line_count, (size_t)MOTECH_EXTRACT_MAX_ROMS + 1);
     CHECK(full.lines[0].baseline_y - full.lines[0].size >
           full.wordmark[1].dst.y + full.wordmark[1].dst.h);
     CHECK(full.lines[MOTECH_EXTRACT_MAX_ROMS - 1].baseline_y < full.track.y);
@@ -279,19 +280,54 @@ static void completes_then_dismisses_with_one_whoosh(void) {
     CHECK_EQ(gone.wordmark[0].color.a + gone.wordmark[1].color.a, 0.0f);
 }
 
-static void draws_a_large_bar_and_large_text(void) {
+static MoTechExtractScreen finished(void) {
     MoTechExtractScreen screen = fresh();
     to_roms(&screen);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "USA"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_OK);
+    return screen;
+}
+
+static void lays_out_the_design_surface(void) {
+    MoTechExtractScreen screen = finished();
     MoTechExtractFrame frame = frame_of(&screen);
-    CHECK_EQ(frame.track.w, 960.0f);
-    CHECK_EQ(frame.track.h, 36.0f);
-    CHECK_EQ(frame.line_count, 3u);
+    check_same_box(frame.track, (MoTechRect){40.0f, 636.0f, 1200.0f, 14.0f});
+    CHECK_EQ(frame.line_count, 4u);
     CHECK_EQ(frame.lines[0].size, 40.0f);
-    CHECK_EQ(frame.lines[1].size, 38.0f);
-    CHECK_EQ(frame.lines[2].size, 54.0f);
-    CHECK(frame.lines[1].centered && frame.lines[2].centered);
+    CHECK_STR(frame.lines[1].text, "Complete. 318 assets, 48.2 MB, 1.9 s");
+    CHECK_EQ(frame.lines[1].size, 18.0f);
+    CHECK_EQ(frame.lines[1].baseline_y, 682.0f);
+    CHECK_STR(frame.lines[2].text, "Press any button");
+    CHECK_EQ(frame.lines[2].size, 48.0f);
+    CHECK_EQ(frame.lines[2].x, W / 2.0f);
+    CHECK_EQ(frame.lines[2].baseline_y, 372.0f);
+    CHECK_STR(frame.lines[3].text, "POWERED BY");
+    CHECK_EQ(frame.lines[3].size, 15.0f);
+    CHECK(frame.lines[3].x < frame.wordmark[0].dst.x);
+    CHECK_NEAR(frame.lines[3].baseline_y, 81.0f, 1e-3);
+}
+
+static void spans_the_bottom_and_centers_the_prompt_on_any_shape(void) {
+    MoTechExtractScreen screen = finished();
+    const float shapes[][2] = {{1280, 720}, {2560, 720}, {720, 1280}, {640, 480}};
+    for (size_t i = 0; i < sizeof shapes / sizeof shapes[0]; i++) {
+        float width = shapes[i][0];
+        float height = shapes[i][1];
+        float scale = fminf(width / W, height / H);
+        MoTechExtractFrame frame = {0};
+        CHECK_EQ(motech_extract_screen_frame(&screen, width, height, &frame), MOTECH_OK);
+        CHECK_NEAR(frame.track.x, 40.0f * scale, 1e-3);
+        CHECK_NEAR(frame.track.x + frame.track.w, width - 40.0f * scale, 1e-3);
+        CHECK_NEAR(frame.track.y, height - 84.0f * scale, 1e-3);
+        CHECK_EQ(frame.lines[1].x, width / 2.0f);
+        CHECK(frame.lines[1].baseline_y - frame.lines[1].size > frame.track.y + frame.track.h);
+        CHECK(frame.lines[1].baseline_y < height);
+        CHECK_EQ(frame.lines[2].x, width / 2.0f);
+        CHECK(frame.lines[2].baseline_y > height / 2.0f);
+        CHECK(frame.lines[2].baseline_y - frame.lines[2].size < height / 2.0f);
+        CHECK_NEAR(frame.lines[3].x, width - 327.0f * scale, 1e-3);
+        check_monochrome(&frame);
+    }
 }
 
 static void shows_capitals_for_a_capitals_only_font(void) {
@@ -337,7 +373,8 @@ int main(void) {
     centers_each_rom_in_the_slot_it_keeps();
     keeps_a_full_list_between_the_wordmark_and_the_bar();
     completes_then_dismisses_with_one_whoosh();
-    draws_a_large_bar_and_large_text();
+    lays_out_the_design_surface();
+    spans_the_bottom_and_centers_the_prompt_on_any_shape();
     shows_capitals_for_a_capitals_only_font();
     keeps_the_wordmark_top_right_of_any_shape();
     return test_finish();

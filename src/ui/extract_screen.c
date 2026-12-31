@@ -18,19 +18,25 @@ constexpr float ROW_BAND = 174.0f; /* from the first to the last baseline of a f
 constexpr float ROW_SIZE = 40.0f;
 constexpr float ROW_SIZE_PER_PITCH = 0.75f;
 
-constexpr float BAR_X = 160.0f;
-constexpr float BAR_Y = 344.0f;
-constexpr float BAR_W = 960.0f;
-constexpr float BAR_H = 36.0f;
 constexpr float CENTER_X = 640.0f;
-constexpr float STATUS_BASELINE = 438.0f;
-constexpr float STATUS_SIZE = 38.0f;
-constexpr float PROMPT_BASELINE = 567.0f;
-constexpr float PROMPT_SIZE = 54.0f;
+constexpr float PROMPT_BASELINE = 372.0f; /* puts the capitals in the middle */
+constexpr float PROMPT_SIZE = 48.0f;
+
+/* The bar and the line under it, measured from the bottom and the sides of the surface. */
+constexpr float BAR_MARGIN_X = 40.0f;
+constexpr float BAR_TOP_FROM_BOTTOM = 84.0f;
+constexpr float BAR_H = 14.0f;
+constexpr float STATUS_FROM_BOTTOM = 38.0f; /* to the baseline */
+constexpr float STATUS_SIZE = 18.0f;
+
+/* The label beside the wordmark: its center from the right edge and its baseline from the top. */
+constexpr float LABEL_FROM_RIGHT = 327.0f;
+constexpr float LABEL_BASELINE = 81.0f;
+constexpr float LABEL_SIZE = 15.0f;
 
 /* The letters of the wordmark and how far they stand from the top right corner. */
 constexpr float MARK_INK_W = 200.0f;
-constexpr float MARK_MARGIN_RIGHT = 48.0f;
+constexpr float MARK_MARGIN_RIGHT = 40.0f;
 constexpr float MARK_MARGIN_TOP = 40.0f;
 
 constexpr double BYTES_PER_MB = 1000000.0;
@@ -47,6 +53,7 @@ static const MoTechExtractColor k_wordmark_m = {0.33f, 0.33f, 0.33f, 1.0f};
 static const MoTechExtractColor k_wordmark_rest = {1.0f, 1.0f, 1.0f, 0.55f};
 
 static const char k_prompt[] = "Press any button";
+static const char k_label[] = "POWERED BY";
 
 static const char *const k_verbs[MOTECH_EXTRACT_ACTIVITY_COUNT] = {
     [MOTECH_EXTRACT_READING] = "Reading",         [MOTECH_EXTRACT_UNPACKING] = "Unpacking",
@@ -54,10 +61,11 @@ static const char *const k_verbs[MOTECH_EXTRACT_ACTIVITY_COUNT] = {
     [MOTECH_EXTRACT_INDEXING] = "Building index",
 };
 
-/** Where the design surface lies on a real one. */
+/** Where the design surface lies on a real one, and the size of the real one. */
 typedef struct Place {
     float scale;
     float left, top;
+    float width, height;
 } Place;
 
 /** Tells whether a screen was set up. */
@@ -241,11 +249,10 @@ static void capitalize(char *text) {
     }
 }
 
-/** A line in design pixels before it is placed. */
+/** A centered line: its place on the surface and its size in design pixels. */
 typedef struct LineSpec {
     const char *text;
     float x, baseline_y, size;
-    bool centered;
     MoTechExtractColor color;
 } LineSpec;
 
@@ -253,10 +260,10 @@ typedef struct LineSpec {
 static void add_line(MoTechExtractFrame *frame, const Place *place, const LineSpec *spec,
                      bool capitals) {
     MoTechExtractLine *line = &frame->lines[frame->line_count++];
-    line->x = at_x(place, spec->x);
-    line->baseline_y = at_y(place, spec->baseline_y);
+    line->x = spec->x;
+    line->baseline_y = spec->baseline_y;
     line->size = spec->size * place->scale;
-    line->centered = spec->centered;
+    line->centered = true;
     line->color = spec->color;
     motech_text_message(line->text, sizeof line->text, "%s", spec->text);
     if (capitals) {
@@ -274,10 +281,9 @@ static void add_rows(const MoTechExtractScreen *screen, const Place *place,
         bool done = i + 1 < screen->rom_count || screen->phase >= MOTECH_EXTRACT_COMPLETE;
         LineSpec spec = {
             .text = screen->roms[i],
-            .x = CENTER_X,
-            .baseline_y = ROW_LAST_BASELINE - pitch * (float)(below - i),
+            .x = at_x(place, CENTER_X),
+            .baseline_y = at_y(place, ROW_LAST_BASELINE - pitch * (float)(below - i)),
             .size = size,
-            .centered = true,
             .color = done ? k_done : k_white,
         };
         add_line(frame, place, &spec, screen->theme.capitals_only);
@@ -292,10 +298,9 @@ static void add_footer(const MoTechExtractScreen *screen, const Place *place,
     if (screen->status[0] != '\0') {
         LineSpec status = {
             .text = screen->status,
-            .x = CENTER_X,
-            .baseline_y = STATUS_BASELINE,
+            .x = at_x(place, CENTER_X),
+            .baseline_y = place->height - STATUS_FROM_BOTTOM * place->scale,
             .size = STATUS_SIZE,
-            .centered = true,
             .color = finished ? k_white : k_status,
         };
         add_line(frame, place, &status, capitals);
@@ -303,10 +308,9 @@ static void add_footer(const MoTechExtractScreen *screen, const Place *place,
     if (finished) {
         LineSpec prompt = {
             .text = k_prompt,
-            .x = CENTER_X,
-            .baseline_y = PROMPT_BASELINE,
+            .x = at_x(place, CENTER_X),
+            .baseline_y = at_y(place, PROMPT_BASELINE),
             .size = PROMPT_SIZE,
-            .centered = true,
             .color = k_white,
         };
         add_line(frame, place, &prompt, capitals);
@@ -316,20 +320,34 @@ static void add_footer(const MoTechExtractScreen *screen, const Place *place,
 /** Writes the bar. */
 static void add_bar(const MoTechExtractScreen *screen, const Place *place,
                     MoTechExtractFrame *frame) {
-    frame->track = (MoTechRect){at_x(place, BAR_X), at_y(place, BAR_Y), BAR_W * place->scale,
-                                BAR_H * place->scale};
+    float margin = BAR_MARGIN_X * place->scale;
+    frame->track = (MoTechRect){margin, place->height - BAR_TOP_FROM_BOTTOM * place->scale,
+                                place->width - 2.0f * margin, BAR_H * place->scale};
     frame->fill = frame->track;
     frame->fill.w *= screen->fraction;
     frame->track_color = k_track;
     frame->fill_color = k_white;
 }
 
+/** Writes the label beside the wordmark. */
+static void add_label(const MoTechExtractScreen *screen, const Place *place,
+                      MoTechExtractFrame *frame) {
+    LineSpec label = {
+        .text = k_label,
+        .x = place->width - LABEL_FROM_RIGHT * place->scale,
+        .baseline_y = LABEL_BASELINE * place->scale,
+        .size = LABEL_SIZE,
+        .color = k_done,
+    };
+    add_line(frame, place, &label, screen->theme.capitals_only);
+}
+
 /** Writes the two parts of the wordmark against the top right corner of the surface. */
-static void add_wordmark(const Place *place, float width, MoTechExtractFrame *frame) {
+static void add_wordmark(const Place *place, MoTechExtractFrame *frame) {
     float ink = (float)(MOTECH_WORDMARK_ATLAS_W - 2 * MOTECH_WORDMARK_SPREAD);
     float pixel = MARK_INK_W * place->scale / ink; /* surface units per atlas pixel */
     float pad = (float)MOTECH_WORDMARK_SPREAD * pixel;
-    float right = width - MARK_MARGIN_RIGHT * place->scale + pad;
+    float right = place->width - MARK_MARGIN_RIGHT * place->scale + pad;
     float top = MARK_MARGIN_TOP * place->scale - pad;
     float left = right - (float)MOTECH_WORDMARK_ATLAS_W * pixel;
     float bottom = top + (float)MOTECH_WORDMARK_ATLAS_H * pixel;
@@ -370,10 +388,13 @@ int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, 
         .scale = scale,
         .left = (width - DESIGN_W * scale) / 2.0f,
         .top = (height - DESIGN_H * scale) / 2.0f,
+        .width = width,
+        .height = height,
     };
     add_rows(screen, &place, out);
     add_footer(screen, &place, out);
     add_bar(screen, &place, out);
-    add_wordmark(&place, width, out);
+    add_label(screen, &place, out);
+    add_wordmark(&place, out);
     return MOTECH_OK;
 }
