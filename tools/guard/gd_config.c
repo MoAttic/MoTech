@@ -46,6 +46,8 @@ static const GdKeyInfo GD_KEYS[] = {
     {"game_names", GD_KEY_GAME_NAMES, GD_MODE_WORDS, false},
     {"game_exempt", GD_KEY_GAME_EXEMPT, GD_MODE_WORDS, false},
     {"game_features", GD_KEY_GAME_FEATURES, GD_MODE_WORDS, false},
+    {"genre_words", GD_KEY_GENRE_WORDS, GD_MODE_WORDS, false},
+    {"genre_modules", GD_KEY_GENRE_MODULES, GD_MODE_WORDS, false},
     {"layer", GD_KEY_LAYER, GD_MODE_ONE, false},
     {"console_names", GD_KEY_CONSOLE_NAMES, GD_MODE_WORDS, false},
     {"console_exempt", GD_KEY_CONSOLE_EXEMPT, GD_MODE_WORDS, false},
@@ -81,7 +83,8 @@ static const GdKeyInfo *gd_key_lookup(GdSpan name) {
 }
 
 /** Keys whose words are names that stand as parts of an identifier in any spelling. */
-static const GdKey GD_NAME_KEYS[] = {GD_KEY_GAME_NAMES, GD_KEY_GAME_FEATURES, GD_KEY_CONSOLE_NAMES};
+static const GdKey GD_NAME_KEYS[] = {GD_KEY_GAME_NAMES, GD_KEY_GAME_FEATURES, GD_KEY_CONSOLE_NAMES,
+                                     GD_KEY_GENRE_WORDS};
 
 /** Number of keys that hold names. */
 static const size_t GD_NAME_KEY_ROWS = sizeof GD_NAME_KEYS / sizeof GD_NAME_KEYS[0];
@@ -181,7 +184,8 @@ static const GdNeed GD_NEEDS[] = {
     {GD_KEY_MODULE, GD_KEY_INCLUDE_ROOT},       {GD_KEY_MODULE, GD_KEY_INCLUDE_PREFIX},
     {GD_KEY_CMAKE_FILE, GD_KEY_CMAKE_PREFIX},   {GD_KEY_DOCS_DIR, GD_KEY_INCLUDE_ROOT},
     {GD_KEY_PLUGIN_DIR, GD_KEY_INCLUDE_PREFIX}, {GD_KEY_PLUGIN_DIR, GD_KEY_SYMBOL_PREFIX},
-    {GD_KEY_PLUGIN_DIR, GD_KEY_HEADER},
+    {GD_KEY_PLUGIN_DIR, GD_KEY_HEADER},          {GD_KEY_GENRE_MODULES, GD_KEY_GENRE_WORDS},
+    {GD_KEY_GENRE_MODULES, GD_KEY_MODULE},
 };
 
 /** Reports every key that its partner key needs but no line set. */
@@ -249,6 +253,34 @@ static bool gd_check_names_plain(const GdConfig *cfg, GdVec *out) {
     return ok;
 }
 
+/** True when a module record of the config declares this name. */
+static bool gd_declares_module(const GdConfig *cfg, const char *name) {
+    const GdVec *records = &cfg->lists[GD_KEY_MODULE];
+    bool found = false;
+    for (size_t i = 0; i < records->count && !found; i++) {
+        GdVec words = gd_list_make();
+        gd_split_words(gd_list_get(records, i), &words);
+        found = words.count > 0 && strcmp(gd_list_get(&words, 0), name) == 0;
+        gd_list_free(&words);
+    }
+    return found;
+}
+
+/** Reports every optional module that no module line declares, which would exempt nothing. */
+static bool gd_check_genre_modules(const GdConfig *cfg, GdVec *out) {
+    bool ok = true;
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    const GdVec *modules = &cfg->lists[GD_KEY_GENRE_MODULES];
+    for (size_t i = 0; i < modules->count; i++) {
+        if (!gd_declares_module(cfg, gd_list_get(modules, i))) {
+            gd_report(out, site, "genre_modules names %s, which no module line declares",
+                      gd_list_get(modules, i));
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 /** The layer that holds the engine. */
 static const char *const GD_ENGINE = "engine";
 
@@ -279,7 +311,8 @@ static bool gd_runs_boundary(const GdConfig *cfg) {
  * holds one and lacks the words that its rules read. An empty list would switch a rule off.
  */
 static bool gd_check_layer(const GdConfig *cfg, GdVec *out) {
-    static const GdKey engine[] = {GD_KEY_GAME_NAMES, GD_KEY_CONSOLE_NAMES, GD_KEY_PORT_PREFIXES};
+    static const GdKey engine[] = {GD_KEY_GAME_NAMES, GD_KEY_CONSOLE_NAMES, GD_KEY_PORT_PREFIXES,
+                                   GD_KEY_GENRE_WORDS};
     static const GdKey port[] = {GD_KEY_ENGINE_PREFIXES};
     if (!gd_runs_boundary(cfg)) {
         return true;
@@ -379,6 +412,7 @@ bool gd_config_parse(GdConfig *cfg, const char *path, const char *text, GdVec *o
     }
     ok = gd_check_paths(cfg, out) && ok;
     ok = gd_check_names_plain(cfg, out) && ok;
+    ok = gd_check_genre_modules(cfg, out) && ok;
     ok = gd_check_layer(cfg, out) && ok;
     ok = gd_check_limits(cfg, out) && ok;
     return gd_check_required(cfg, out) && ok;

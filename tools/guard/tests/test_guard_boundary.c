@@ -6,6 +6,41 @@
 
 #define FEATURE "boundary.game-feature"
 #define NAME "hygiene.game-agnostic"
+#define GENRE "boundary.genre-word"
+
+/* The guard of this tree reads this file too, so the genre word of the fixtures is spelled in two
+ * halves and no identifier or literal here holds it whole. */
+#define WORD                                                                                       \
+    "wea"                                                                                          \
+    "pon"
+#define UPPER                                                                                      \
+    "WEA"                                                                                          \
+    "PON"
+
+/* An engine contract module and an optional module, each with one header and one source. */
+static const char *const GENRE_CFG = FX_CFG_CORE "checks = boundary.genre-word\n" FX_ENGINE
+                                                 "include_root = include\n"
+                                                 "include_prefix = motech/\n"
+                                                 "module = contracts\n"
+                                                 "module = arms contracts\n"
+                                                 "header = motech/rig.h contracts\n"
+                                                 "header = motech/kit.h arms\n"
+                                                 "source = src/rig.c contracts\n"
+                                                 "source = src/kit.c arms\n"
+                                                 "genre_words = " WORD "\n"
+                                                 "genre_modules = arms\n";
+
+/* Runs the genre config over one file and counts the findings of the genre rule. */
+static int genre(const char *path, const char *code) {
+    GdTree tree = gd_tree_make();
+    fx_add(&tree, path, code);
+    fx_add(&tree, "base.txt", "");
+    GdVec found = fx_run(GENRE_CFG, &tree);
+    int refusals = fx_count(&found, GENRE);
+    gd_vec_free(&found);
+    gd_tree_free(&tree);
+    return refusals;
+}
 
 static const char *const CFG = FX_CFG_BASE "hygiene_dirs = src\n"
                                            "game_names = bigname\n"
@@ -167,8 +202,54 @@ static void test_a_game_name_with_a_separator_is_refused(void) {
     CHECK_EQ(refused("game_names = big-name\n"), 1);
 }
 
+static void test_genre_word_in_a_contract_header(void) {
+    CHECK_EQ(genre("include/motech/rig.h", "int MOTECH_TAG_" UPPER ";\n"), 1);
+}
+
+static void test_genre_word_in_an_optional_module_passes(void) {
+    CHECK_EQ(genre("include/motech/kit.h", "int MOTECH_TAG_" UPPER ";\n"), 0);
+    CHECK_EQ(genre("src/kit.c", "int motech_" WORD "_count;\n"), 0);
+}
+
+static void test_genre_word_in_a_contract_source(void) {
+    CHECK_EQ(genre("src/rig.c", "const char *k = \"" WORD "s\";\n"), 1);
+}
+
+static void test_genre_word_in_a_file_name(void) {
+    CHECK_EQ(genre("src/" WORD "_list.c", "int a;\n"), 1);
+}
+
+static void test_genre_word_in_a_comment_passes(void) {
+    CHECK_EQ(genre("include/motech/rig.h", "/* such as a " WORD " */\nint a;\n"), 0);
+}
+
+static void test_genre_word_in_a_schema_key(void) {
+    const char *schema = "{\"properties\": {\"" WORD "s\" : {\"type\": \"array\"}}}\n";
+    CHECK_EQ(genre("schemas/a.schema.json", schema), 1);
+}
+
+static void test_genre_word_in_a_schema_text_passes(void) {
+    const char *schema =
+        "{\"description\": \"a \\\"" WORD "\\\" list\", \"title\": \"" WORD "\"}\n";
+    CHECK_EQ(genre("schemas/a.schema.json", schema), 0);
+}
+
+static void test_an_undeclared_genre_module_is_refused(void) {
+    CHECK_EQ(refused("include_root = include\ninclude_prefix = motech/\n"
+                     "module = contracts\ngenre_words = zqgenre\ngenre_modules = nowhere\n"),
+             1);
+}
+
 int main(void) {
     test_begin();
+    test_genre_word_in_a_contract_header();
+    test_genre_word_in_an_optional_module_passes();
+    test_genre_word_in_a_contract_source();
+    test_genre_word_in_a_file_name();
+    test_genre_word_in_a_comment_passes();
+    test_genre_word_in_a_schema_key();
+    test_genre_word_in_a_schema_text_passes();
+    test_an_undeclared_genre_module_is_refused();
     test_part_in_camel_case();
     test_part_in_snake_case();
     test_part_in_upper_case();

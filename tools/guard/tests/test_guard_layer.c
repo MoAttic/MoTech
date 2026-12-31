@@ -161,7 +161,7 @@ static void test_a_boundary_config_names_its_layer(void) {
     CHECK_EQ(refused("layer = middle\n"), 1);
     CHECK_EQ(refused("layer = port\n"), 1);
     CHECK_EQ(refused("layer = port\nengine_prefixes = eng_\n"), 0);
-    CHECK_EQ(refused("layer = engine\n"), 3);
+    CHECK_EQ(refused("layer = engine\n"), 4);
     CHECK_EQ(refused(FX_ENGINE), 0);
 }
 

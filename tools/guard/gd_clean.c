@@ -64,6 +64,7 @@ GdVec gd_registry_default(void) {
         {"clean.no-pointer-punning", gd_judge_pointer_punning, GD_REACH_BUILD},
         {"safety.unchecked-allocation", gd_judge_unchecked_allocation, GD_REACH_WIDE},
         {"boundary.game-feature", gd_judge_game_feature, GD_REACH_ALL},
+        {"boundary.genre-word", gd_judge_genre_word, GD_REACH_SCHEMA},
         {"boundary.port-identifier", gd_judge_port_identifier, GD_REACH_ALL},
         {"boundary.engine-alias", gd_judge_engine_alias, GD_REACH_CLEAN},
         {"boundary.engine-definition", gd_judge_engine_definition, GD_REACH_CLEAN},
@@ -135,6 +136,17 @@ static size_t gd_judge_file(const GdFile *file, const GdCleanFile *shared, const
     return judged;
 }
 
+/** The narrowest reach a rule needs to read a file that is never parsed as C. */
+static GdReach gd_text_reach(const GdCleanFile *file) {
+    if (file->schema) {
+        return GD_REACH_SCHEMA;
+    }
+    if (file->cmake) {
+        return GD_REACH_BUILD;
+    }
+    return GD_REACH_ALL;
+}
+
 /** Runs the rules that reach a file which is read as text and never parsed as C. */
 static void gd_judge_text(const GdFile *file, const GdCleanFile *shared, const GdVec *registry,
                           GdVec *out) {
@@ -142,7 +154,7 @@ static void gd_judge_text(const GdFile *file, const GdCleanFile *shared, const G
     parsed.lines = gd_lines_build(file->text, file->len);
     GdCleanFile clean = *shared;
     clean.parsed = &parsed;
-    GdReach least = shared->cmake ? GD_REACH_BUILD : GD_REACH_ALL;
+    GdReach least = gd_text_reach(shared);
     for (size_t i = 0; i < registry->count; i++) {
         const GdRule *rule = gd_vec_at(registry, i);
         if (rule->reach >= least) {
@@ -155,6 +167,18 @@ static void gd_judge_text(const GdFile *file, const GdCleanFile *shared, const G
 /** True for a shader and for a C++ file, which a C profile does not parse. */
 static bool gd_is_text_code(const char *path) {
     return gd_ends_with(path, ".glsl") || gd_is_source_ext(path, true);
+}
+
+/** True when a header or a source line of the config gives the file to an optional module. */
+static bool gd_in_genre_module(const GdConfig *cfg, const char *path) {
+    char module[GD_NAME_CAP];
+    bool found = gd_cfg_pair(cfg, GD_KEY_SOURCE, path, module, sizeof module);
+    const char *root = gd_cfg_one(cfg, GD_KEY_INCLUDE_ROOT);
+    bool under_root = !found && root != nullptr && gd_starts_with(path, root);
+    if (under_root && path[strlen(root)] == '/') {
+        found = gd_cfg_pair(cfg, GD_KEY_HEADER, path + strlen(root) + 1, module, sizeof module);
+    }
+    return found && gd_list_has(gd_cfg_list(cfg, GD_KEY_GENRE_MODULES), module);
 }
 
 size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *registry, GdVec *out) {
@@ -172,6 +196,7 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
         GdCleanFile shared = {.parsed = nullptr,
                               .declared = &declared,
                               .features = gd_cfg_list(cfg, GD_KEY_GAME_FEATURES),
+                              .genre_words = gd_cfg_list(cfg, GD_KEY_GENRE_WORDS),
                               .port_prefixes = gd_cfg_list(cfg, GD_KEY_PORT_PREFIXES),
                               .engine_prefixes = gd_cfg_list(cfg, GD_KEY_ENGINE_PREFIXES),
                               .engine = gd_cfg_engine(cfg),
@@ -180,12 +205,14 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
                               .env_allowed =
                                   gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_ENV_ALLOW)),
                               .clean = inside && !gd_is_fixture(file->path),
-                              .cmake = gd_is_cmake(file->path)};
+                              .cmake = gd_is_cmake(file->path),
+                              .schema = gd_ends_with(file->path, ".schema.json"),
+                              .optional_module = gd_in_genre_module(cfg, file->path)};
         bool parsed = read && gd_is_source_ext(file->path, cpp);
         bool text = read && gd_is_text_code(file->path);
         if (parsed) {
             judged += gd_judge_file(file, &shared, registry, out);
-        } else if (shared.cmake || text) {
+        } else if (shared.cmake || shared.schema || text) {
             gd_judge_text(file, &shared, registry, out);
         }
     }

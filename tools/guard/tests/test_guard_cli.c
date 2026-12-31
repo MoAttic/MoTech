@@ -197,6 +197,7 @@ static void test_a_nul_byte_is_refused(void) {
     "root = .\nprofile = cpp\nboundary_marker = m\nbaseline = base.txt\nclean_dirs = src\n"        \
     "source_dirs = src\nsuppress_dirs = src\nsymbol_prefix = p_\ngame_features = zapshadow\n"      \
     "layer = engine\ngame_names = onegame\nconsole_names = onebox\nport_prefixes = zq_\n"          \
+    "genre_words = zqgenre\n"                                                                      \
     "checks = c23 clean safety boundary\nmax_complexity = 15\nduplicate_min_tokens = 40\n"
 
 /* A tree that breaks each C smell rule once. Every finding names its file, line and rule. */

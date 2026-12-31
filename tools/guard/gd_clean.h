@@ -11,6 +11,7 @@ typedef struct GdCleanFile {
     const GdParsed *parsed;
     const GdVec *declared;
     const GdVec *features;        /* the features of one game that the config lists */
+    const GdVec *genre_words;     /* the words of one genre that the config lists */
     const GdVec *port_prefixes;   /* the prefixes of ports and original code */
     const GdVec *engine_prefixes; /* the prefixes that belong to the engine */
     GdClones *clones;             /* the function bodies of the run, compared once all are in */
@@ -20,6 +21,8 @@ typedef struct GdCleanFile {
     bool env_allowed;
     bool clean;
     bool cmake;
+    bool schema;          /* a JSON schema, of which the member names alone are read */
+    bool optional_module; /* the config gives the file to a module of genre_modules */
 } GdCleanFile;
 
 /** A judge reads one parsed file and appends its violations. */
@@ -28,9 +31,16 @@ typedef void (*GdJudgeFn)(const GdCleanFile *file, GdVec *out);
 /**
  * The files a rule judges. A clean rule reads the clean folders without tests. A wide rule also
  * reads the suppression folders, tests included. A build rule is wide and also reads every CMake
- * file of the tree. An all rule also reads the shaders and the C++ files of a C profile there.
+ * file of the tree. An all rule also reads the shaders and the C++ files of a C profile there. A
+ * schema rule is an all rule that also reads every JSON schema of the tree.
  */
-typedef enum GdReach { GD_REACH_CLEAN, GD_REACH_WIDE, GD_REACH_BUILD, GD_REACH_ALL } GdReach;
+typedef enum GdReach {
+    GD_REACH_CLEAN,
+    GD_REACH_WIDE,
+    GD_REACH_BUILD,
+    GD_REACH_ALL,
+    GD_REACH_SCHEMA
+} GdReach;
 
 /** One registered clean rule: a stable id, its judge, and the files it reads. */
 typedef struct GdRule {
@@ -126,6 +136,9 @@ void gd_judge_unchecked_allocation(const GdCleanFile *file, GdVec *out);
 
 /** Judges files and identifiers that are named after a feature of one game. */
 void gd_judge_game_feature(const GdCleanFile *file, GdVec *out);
+
+/** Judges words of one genre outside the optional modules. */
+void gd_judge_genre_word(const GdCleanFile *file, GdVec *out);
 
 /** Judges identifiers of the engine that carry a prefix of a port or an original address. */
 void gd_judge_port_identifier(const GdCleanFile *file, GdVec *out);

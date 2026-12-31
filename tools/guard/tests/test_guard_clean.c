@@ -21,6 +21,7 @@ static int judged(const char *code, const char *declared, bool env_allowed, cons
     GdCleanFile file = {.parsed = &parsed,
                         .port_prefixes = &none,
                         .engine_prefixes = &none,
+                        .genre_words = &none,
                         .declared = &names,
                         .features = &features,
                         .clones = &clones,
@@ -186,7 +187,7 @@ static void test_doc_signature(void) {
 
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
-    CHECK(registry.count == 24);
+    CHECK(registry.count == 25);
     GdRule rule = {"clean.function-size", gd_judge_function_size, GD_REACH_CLEAN};
     CHECK(!gd_registry_add(&registry, rule));
     rule.id = "clean.custom";

@@ -12,7 +12,8 @@
     "layer = engine\n"                                                                             \
     "game_names = zqgame\n"                                                                        \
     "console_names = zqbox\n"                                                                      \
-    "port_prefixes = zq_ zqx\n"
+    "port_prefixes = zq_ zqx\n"                                                                    \
+    "genre_words = zqgenre\n"
 
 /* Every check and every rule family of the guard. */
 #define FX_CHECKS                                                                                  \

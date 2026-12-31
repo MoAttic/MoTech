@@ -46,12 +46,13 @@ These read the clean folders and `suppress_dirs`, tests included.
 ## Boundary to the Games
 
 - `boundary.game-feature`: no file and no identifier is named after a feature of one game. `game_features` in the config lists them. Any spelling counts: `deckshadow` finds `deck_shadow.c`, `MoTechDeckShadow` and `r_deckShadows`. The rule reads code, text literals, includes, shaders, C++ and CMake files, and leaves comments alone. Each different identifier of a file counts once. The code belongs in that game, behind a generic call of the engine. See [Tenets](Tenets).
+- `boundary.genre-word`: no identifier, file name or schema key holds a word of `genre_words` outside the modules of `genre_modules`. A file belongs to a module through its `header` or `source` line. Words are matched as for `boundary.game-feature`. Of a `*.schema.json` file the rule reads the member names alone. Comments and schema texts stay free.
 - `boundary.port-identifier`: no identifier of the engine starts with one of `port_prefixes`, or ends in an address of original code. It reads the same files.
 - `boundary.engine-alias`: no macro, `typedef`, `using` or function of a port only renames a part of the engine. A function is one when its whole body hands its own parameters, in order, to one engine call. A callback that takes a `void *` passes. The rule reads the clean folders without tests.
 - `boundary.engine-definition`: no port defines a function, a type or a macro under one of `engine_prefixes`. It reads the same folders, so a test may fake an engine call.
 - `boundary.canonical-options`: a port opens its options only from the Main Options and Pause Options entries of the game. F1, L1 plus R1, Escape, Back and every other host key or button open nothing. A function is refused when it reads a host key or button, or asks a `menu_opens` predicate, and it opens the menu or is named as its opener. Keys that only drive an open menu pass, and so does an open call that a hook of the game makes. The rule reads the `SDL` names in one function at a time, in the clean folders without tests, so a review still refuses an opener that hides its input behind another name.
 
-A config that runs any of these states `layer = engine` or `layer = port`. The engine also needs `game_names`, `console_names` and `port_prefixes`, and a port needs `engine_prefixes`. The guard reads the tree and no history: it finds what a mechanical rename leaves behind, and a review refuses the commit.
+A config that runs any of these states `layer = engine` or `layer = port`. The engine also needs `game_names`, `console_names`, `port_prefixes` and `genre_words`, and a port needs `engine_prefixes`. The guard reads the tree and no history: it finds what a mechanical rename leaves behind, and a review refuses the commit.
 
 ## Baseline
 
