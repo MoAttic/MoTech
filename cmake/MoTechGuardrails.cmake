@@ -24,5 +24,7 @@ function(motech_enable_guardrails)
     message(FATAL_ERROR "motech_enable_guardrails: the motech_guard target is not built")
   endif()
   add_test(NAME motech_guard COMMAND motech_guard "${GUARD_CONFIG}")
-  set_tests_properties(motech_guard PROPERTIES TIMEOUT 20 LABELS guard)
+  # Ends a guard that hangs and is no time budget. It counts wall time, and a sanitized guard on a
+  # build machine with other work waits for its processor for most of it.
+  set_tests_properties(motech_guard PROPERTIES TIMEOUT 120 LABELS guard)
 endfunction()
