@@ -16,7 +16,8 @@ constexpr int64_t US_PER_SECOND = 1000000;
 
 /*
  * Emscripten answers the CPU clocks of clock_gettime with wall time, so a busy machine would spend
- * the budget of a test that waits for a core. Node knows the CPU time of the thread the test runs on.
+ * the budget of a test that waits for a core. Node knows the CPU time of the thread the test runs
+ * on.
  */
 EM_JS(double, test_node_cpu_us, (void), {
     const used = process.threadCpuUsage();
