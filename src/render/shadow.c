@@ -19,6 +19,8 @@ constexpr float MAX_SOFTNESS_TEXELS = 3.0f;
 constexpr float NORMAL_OFFSET_TEXELS = 1.5f;
 constexpr float DEPTH_BIAS_TEXELS = 0.5f;
 constexpr float NO_CONE_COSINE = -2.0f;
+/** How many times the light of the best one left out a light needs for its whole shadow. */
+constexpr float FULL_STRENGTH_RATIO = 1.25f;
 /** The widest view of a box: the slope from the view axis to its outermost corner. */
 constexpr float MAX_BOX_SLOPE = 4.0f;
 
@@ -28,6 +30,7 @@ typedef struct Pair {
     uint32_t caster; /* index */
     float worth;     /* the light that arrives, times the share of the view */
     float cover;     /* the share of the nearest view that the caster fills */
+    float strength;  /* the share of its light that the shadow takes */
     uint32_t side;   /* in smallest tiles */
     uint32_t x, y;   /* in smallest tiles */
 } Pair;
@@ -38,6 +41,7 @@ typedef struct Selection {
     uint32_t count;
     uint32_t limit;
     uint32_t left_out;
+    float next_worth; /* of the best pair left out, 0 for none */
 } Selection;
 
 /** The view of a tile: its axes, its size and its place along the forward axis. */
@@ -100,11 +104,34 @@ static bool contents_valid(const MoTechShadowRequest *r) {
     return true;
 }
 
-/** True when a cone reaches a ball at this distance along the unit vector. */
-static bool cone_reaches(const MoTechLight *light, MoTechVec3 along, float sine) {
+/** The share of its light that a cone sends to the side of a ball nearest to its axis, 0 for a ball
+ * outside. The ball lies along the unit vector and sine is that of the angle it fills. */
+static float cone_share(const MoTechLight *light, MoTechVec3 along, float sine) {
     MoTechVec3 axis = motech_vec3_normalize(light->direction);
     float angle = acosf(clampf(motech_vec3_dot(axis, along), -1.0f, 1.0f));
-    return angle - asinf(sine) < light->outer_cone;
+    float least = maxf(angle - asinf(sine), 0.0f);
+    if (!(least < light->outer_cone)) {
+        return 0.0f;
+    }
+    float outer = cosf(light->outer_cone);
+    float span = cosf(light->inner_cone) - outer;
+    float t = span > MIN_CONE_SPAN_COSINE ? clampf((cosf(least) - outer) / span, 0.0f, 1.0f) : 1.0f;
+    return t * t * (SMOOTHSTEP_SLOPE_RATIO - 2.0f * t);
+}
+
+/** The share of its light that the falloff of a lamp leaves at a caster. The range counts to the
+ * near side, so a lamp that only grazes a caster gives it little and never nothing. */
+static float falloff_share(const MoTechLight *light, float distance, float gap) {
+    const MoTechAttenuation *a = &light->attenuation;
+    float squares = distance * distance + light->source_radius * light->source_radius;
+    float denom = a->constant + a->linear * distance + a->quadratic * squares;
+    float share = 1.0f / maxf(denom, MIN_ATTENUATION_DENOM);
+    if (a->range > 0.0f) {
+        float part = gap / a->range;
+        float window = 1.0f - part * part * part * part;
+        share *= window * window;
+    }
+    return share;
 }
 
 /** True for a caster that states a box. */
@@ -202,11 +229,12 @@ static float arrival(const MoTechLight *light, const MoTechShadowCaster *caster)
     if (too_near(light, caster, distance, gap)) {
         return 0.0f;
     }
-    if (light->type == MOTECH_LIGHT_SPOT && !cone_reaches(light, motech_vec3_normalize(along),
-                                                          fminf(caster->radius / distance, 1.0f))) {
-        return 0.0f;
+    float share = falloff_share(light, distance, gap);
+    if (light->type == MOTECH_LIGHT_SPOT) {
+        float sine = fminf(caster->radius / distance, 1.0f);
+        share *= cone_share(light, motech_vec3_normalize(along), sine);
     }
-    return peak / (distance * distance + light->source_radius * light->source_radius);
+    return peak * share;
 }
 
 /** The share of the nearest view that a caster fills, at most 1. */
@@ -223,9 +251,11 @@ static void select_pair(Selection *s, const Pair *pair) {
     if (s->count >= s->limit || s->count >= MOTECH_SHADOW_MAX_TILES) {
         s->left_out++;
         if (s->count == 0 || !(pair->worth > s->pair[s->count - 1u].worth)) {
+            s->next_worth = maxf(pair->worth, s->next_worth);
             return;
         }
         s->count--;
+        s->next_worth = maxf(s->pair[s->count].worth, s->next_worth);
     }
     uint32_t at = s->count;
     while (at > 0 && pair->worth > s->pair[at - 1u].worth) {
@@ -234,6 +264,15 @@ static void select_pair(Selection *s, const Pair *pair) {
     }
     s->pair[at] = *pair;
     s->count++;
+}
+
+/** The strength of a shadow by its worth over that of the best one left out: 0 where they are even.
+ */
+static float strength_of(float worth, float next_worth) {
+    if (!(next_worth > 0.0f)) {
+        return 1.0f;
+    }
+    return clampf((worth / next_worth - 1.0f) / (FULL_STRENGTH_RATIO - 1.0f), 0.0f, 1.0f);
 }
 
 /** Selects the pairs that show most, from the strongest lights of each caster. */
@@ -250,6 +289,7 @@ static void select_pairs(const MoTechShadowRequest *r, Selection *s) {
         }
         s->left_out += own.left_out;
         for (uint32_t i = 0; i < own.count; i++) {
+            own.pair[i].strength = strength_of(own.pair[i].worth, own.next_worth);
             select_pair(s, &own.pair[i]);
         }
     }
@@ -423,7 +463,8 @@ static MoTechShadowTile build_tile(const MoTechShadowRequest *r, const Pair *pai
     MoTechShadowTile tile = {
         .offset = {(float)(pair->x * b->tile_side_min) / atlas,
                    (float)(pair->y * b->tile_side_min) / atlas},
-        .scale = {side / atlas, side / atlas},
+        .scale = side / atlas,
+        .strength = pair->strength,
         .depth_bias = DEPTH_BIAS_TEXELS * width * slope,
         .normal_offset = NORMAL_OFFSET_TEXELS * texel,
         .near_plane = v.near_plane,
@@ -483,8 +524,8 @@ bool motech_shadow_project(const MoTechShadowTile *tile, MoTechVec3 position, Mo
     if (beside || past) {
         return false;
     }
-    *out = (MoTechVec3){(ndc.x * 0.5f + 0.5f) * tile->scale[0] + tile->offset[0],
-                        (ndc.y * -0.5f + 0.5f) * tile->scale[1] + tile->offset[1],
+    *out = (MoTechVec3){(ndc.x * 0.5f + 0.5f) * tile->scale + tile->offset[0],
+                        (ndc.y * -0.5f + 0.5f) * tile->scale + tile->offset[1],
                         ndc.z - tile->depth_bias};
     return true;
 }

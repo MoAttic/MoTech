@@ -58,7 +58,7 @@ typedef struct MoTechShadowBudget {
     uint32_t tile_side_max; /* of a caster that fills the view */
     uint32_t tile_side_min; /* of a small or far one */
     uint32_t tile_count;
-    uint32_t tiles_per_caster; /* the strongest lights of one body, so no body takes them all */
+    uint32_t tiles_per_caster; /* the lights that give one body most, so no body takes them all */
     float throw_length; /* a shadow ends this far behind its caster, so it passes no floor below */
 } MoTechShadowBudget;
 
@@ -83,15 +83,19 @@ constexpr size_t MOTECH_LIGHT_ROW_ROWS = 4;
 
 /**
  * One tile of the atlas, seven vec4 as the shader reads it.
- * @behavior Holds how the depth pass writes and how a receiver reads one light and one caster.
+ * @behavior Holds how the depth pass writes and how a receiver reads one light and one caster. The
+ * shadow takes strength times the light of its own light and nothing of any other, so the shadows
+ * of several lights on one body are each as dark as their light is bright.
  * @invariant The side in pixels is scale times the atlas side and its corner is offset times the
  * atlas side, both exact. near_plane and far_plane count from a lamp, or from the front of the
- * caster for a sun.
+ * caster for a sun. strength is from 0 to 1. A game may lower it, as for a body that a wall keeps
+ * half in the dark.
  */
 typedef struct MoTechShadowTile {
     float world_to_clip[MOTECH_MATRIX_FLOATS];
-    float offset[2]; /* of the top left corner in atlas uv */
-    float scale[2];
+    float offset[2];     /* of the top left corner in atlas uv */
+    float scale;         /* of its side, as a tile is square */
+    float strength;      /* the share of its light that the caster holds off */
     float depth_bias;    /* taken off the depth of a receiver */
     float normal_offset; /* world units along the normal, times clip w */
     float near_plane;
@@ -104,6 +108,8 @@ typedef struct MoTechShadowTile {
 static_assert(sizeof(MoTechShadowTile) ==
               sizeof(float[MOTECH_SHADOW_TILE_ROWS * MOTECH_VEC4_FLOATS]));
 static_assert(offsetof(MoTechShadowTile, offset) == sizeof(float[MOTECH_MATRIX_FLOATS]));
+static_assert(offsetof(MoTechShadowTile, strength) ==
+              sizeof(float[MOTECH_MATRIX_FLOATS + MOTECH_VEC4_FLOATS - 1]));
 static_assert(offsetof(MoTechShadowTile, depth_bias) ==
               sizeof(float[MOTECH_MATRIX_FLOATS + MOTECH_VEC4_FLOATS]));
 static_assert(offsetof(MoTechShadowTile, light) ==
@@ -158,10 +164,14 @@ static_assert(offsetof(MoTechLightRow, inner_cosine) ==
 /**
  * Plans the shadow tiles of a frame.
  * @behavior Gives a tile to each pair of a shadowed light and a caster it reaches, the pairs that
- * show most first. A directional light gets a parallel tile that moves in whole texels, a point or
- * spot light one that looks from the lamp at the caster. A lamp inside a caster or against it gets
- * no tile for that caster, as with the flash of a held weapon. An area light gets none. Returns
- * MOTECH_ERR_INVALID for a broken request, which leaves out unchanged.
+ * show most first. A pair counts by the light that arrives, with its falloff, its range and its
+ * cone. A light that gives a caster hardly more than the best one past tiles_per_caster has less
+ * strength, down to 0 where both give the same, so no shadow appears or goes at once when two
+ * lights trade places. Every other tile has strength 1. A directional light gets a parallel tile
+ * that moves in whole texels, a point or spot light one that looks from the lamp at the caster. A
+ * lamp inside a caster or against it gets no tile for that caster, as with the flash of a held
+ * weapon. An area light gets none. Returns MOTECH_ERR_INVALID for a broken request, which leaves
+ * out unchanged.
  * @invariant The same request gives the same plan. When the atlas is full, tiles shrink to
  * tile_side_min before any pair is left out.
  */

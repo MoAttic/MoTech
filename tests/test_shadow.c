@@ -70,8 +70,15 @@ static MoTechVec3 floor_at(uint32_t x, uint32_t y) {
                         ((float)y + 0.5f - half) / half * CAMERA_HEIGHT};
 }
 
-/* The reference: a red light on a white floor under a blue body. */
-static void trace(const MoTechLight *light) {
+/* Reads the shadow of the light of one color, 0 for red and 1 for green, from the reference. */
+static void traced_from(size_t channel) {
+    for (size_t i = 0; i < (size_t)SIZE * SIZE; i++) {
+        g_traced[i] = g_frame[i * 4u + channel] == 0;
+    }
+}
+
+/* The reference: lights of one color each on a white floor under a blue body. */
+static void trace(const MoTechLight *lights, uint32_t count) {
     static MoTechSceneVertex floor[4] = {{{-6, 0, -6}, {0, 1, 0}, 0, 0, {1, 1, 1, 1}},
                                          {{-6, 0, 6}, {0, 1, 0}, 0, 1, {1, 1, 1, 1}},
                                          {{6, 0, 6}, {0, 1, 0}, 1, 1, {1, 1, 1, 1}},
@@ -96,13 +103,13 @@ static void trace(const MoTechLight *light) {
     CHECK_EQ(api->begin_scene(api->self, SIZE, SIZE), MOTECH_OK);
     CHECK_EQ(api->set_camera(api->self, &camera), MOTECH_OK);
     CHECK_EQ(api->set_environment(api->self, &dark), MOTECH_OK);
-    CHECK_EQ(api->submit_light(api->self, light), MOTECH_OK);
+    for (uint32_t i = 0; i < count; i++) {
+        CHECK_EQ(api->submit_light(api->self, &lights[i]), MOTECH_OK);
+    }
     CHECK_EQ(api->end_scene(api->self), MOTECH_OK);
     CHECK_EQ(api->readback_rgba(api->self, g_frame, sizeof(g_frame), &w, &h), MOTECH_OK);
     motech_soft_scene_destroy(scene);
-    for (size_t i = 0; i < (size_t)SIZE * SIZE; i++) {
-        g_traced[i] = g_frame[i * 4u] == 0;
-    }
+    traced_from(0);
 }
 
 /* One corner in the pixels of the tile, with its depth. */
@@ -112,7 +119,7 @@ static MoTechVec3 to_map(const MoTechShadowTile *tile, MoTechVec3 p) {
     for (size_t row = 0; row < 4; row++) {
         c[row] = m[row] * p.x + m[4u + row] * p.y + m[8u + row] * p.z + m[12u + row];
     }
-    float half = 0.5f * tile->scale[0] * (float)g_side;
+    float half = 0.5f * tile->scale * (float)g_side;
     return (MoTechVec3){(c[0] / c[3] + 1.0f) * half + tile->offset[0] * (float)g_side,
                         (1.0f - c[1] / c[3]) * half + tile->offset[1] * (float)g_side, c[2] / c[3]};
 }
@@ -181,16 +188,11 @@ static bool on_outline(uint32_t x, uint32_t y, uint32_t reach) {
     return false;
 }
 
-/* Draws both and counts the floor pixels that differ. The blue body itself is left out. */
-static void compare_at(const MoTechLight *light, uint32_t side, uint32_t reach) {
-    MoTechShadowRequest request = request_of(light, &BODY);
-    request.budget.atlas_side = request.budget.tile_side_max = g_side = side;
-    CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
-    CHECK_EQ(g_plan.tile_count, 1u);
-    CHECK_EQ(g_plan.left_out, 0u);
-    CHECK_NEAR(g_plan.tiles[0].caster, 7.0, 0.0);
-    draw_depth(&g_plan.tiles[0]);
-    read_map(&g_plan.tiles[0]);
+/* Fills a tile, reads it and counts the floor pixels that differ from the traced ones. The blue
+ * body itself is left out. */
+static void compare_tile(const MoTechShadowTile *tile, uint32_t reach) {
+    draw_depth(tile);
+    read_map(tile);
     uint32_t dark = 0, wrong = 0;
     for (uint32_t y = 0; y < SIZE; y++) {
         for (uint32_t x = 0; x < SIZE; x++) {
@@ -205,10 +207,22 @@ static void compare_at(const MoTechLight *light, uint32_t side, uint32_t reach) 
     CHECK_EQ(wrong, 0u);
 }
 
+/* Plans the tile of one light and compares it with the traced picture. */
+static void compare_at(const MoTechLight *light, uint32_t side, uint32_t reach) {
+    MoTechShadowRequest request = request_of(light, &BODY);
+    request.budget.atlas_side = request.budget.tile_side_max = g_side = side;
+    CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+    CHECK_EQ(g_plan.tile_count, 1u);
+    CHECK_EQ(g_plan.left_out, 0u);
+    CHECK_NEAR(g_plan.tiles[0].caster, 7.0, 0.0);
+    CHECK_NEAR(g_plan.tiles[0].strength, 1.0, 0.0);
+    compare_tile(&g_plan.tiles[0], reach);
+}
+
 /* The outline is off by at most one pixel in a fine tile. A coarse tile has texels four times as
  * large and may be off by four. So the error is the size of a texel and nothing else. */
 static void compare(const MoTechLight *light) {
-    trace(light);
+    trace(light, 1);
     compare_at(light, FINE_SIDE, 1);
     compare_at(light, MAP_SIDE, FINE_SIDE / MAP_SIDE);
 }
@@ -269,6 +283,40 @@ static void test_spot(void) {
     compare(&spot);
 }
 
+/* A red and a green lamp stand on two sides of one body. Each throws a shadow of its own, which
+ * takes its light alone: the red one leaves the green light on the floor and the other way round.
+ */
+static void test_two_lamps(void) {
+    build_body();
+    MoTechLight lamps[2] = {lamp((MoTechVec3){-1.5f, 3.2f, -1.5f}, 20.0f),
+                            lamp((MoTechVec3){2.0f, 3.6f, 1.5f}, 20.0f)};
+    lamps[1].color = (MoTechVec3){0, 1, 0};
+    trace(lamps, 2);
+    MoTechShadowRequest request = request_of(lamps, &BODY);
+    request.light_count = 2;
+    request.budget.atlas_side = 2u * FINE_SIDE;
+    request.budget.tile_side_max = request.budget.tile_side_min = FINE_SIDE;
+    CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+    CHECK_EQ(g_plan.tile_count, 2u);
+    g_side = FINE_SIDE;
+    for (uint32_t i = 0; i < g_plan.tile_count; i++) {
+        CHECK_NEAR(g_plan.tiles[i].light, (double)i, 0.0);
+        CHECK_NEAR(g_plan.tiles[i].strength, 1.0, 0.0);
+        MoTechShadowTile tile = g_plan.tiles[i];
+        tile.offset[0] = tile.offset[1] = 0.0f; /* each fills a map of its own here */
+        tile.scale = 1.0f;
+        traced_from(i);
+        compare_tile(&tile, 1);
+    }
+    uint32_t red_alone = 0, green_alone = 0;
+    for (size_t i = 0; i < (size_t)SIZE * SIZE; i++) {
+        const uint8_t *pixel = &g_frame[i * 4u];
+        red_alone += pixel[2] == 0 && pixel[0] != 0 && pixel[1] == 0 ? 1u : 0u;
+        green_alone += pixel[2] == 0 && pixel[0] == 0 && pixel[1] != 0 ? 1u : 0u;
+    }
+    CHECK(red_alone > 60 && green_alone > 60);
+}
+
 /* A shadow ends behind its caster, so it does not show on a floor far below a ledge. */
 static void test_throw(void) {
     const MoTechVec3 up = {0, 1, 0};
@@ -294,7 +342,7 @@ static void test_snap(void) {
         ball.center.z = (float)i * -0.007f;
         const MoTechShadowRequest request = request_of(&slanted, &ball);
         CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
-        const float half = 0.5f * g_plan.tiles[0].scale[0] * (float)MAP_SIDE;
+        const float half = 0.5f * g_plan.tiles[0].scale * (float)MAP_SIDE;
         float x = g_plan.tiles[0].world_to_clip[12] * half;
         float y = g_plan.tiles[0].world_to_clip[13] * half;
         CHECK_NEAR(x, roundf(x), 2.0e-3);
@@ -356,19 +404,20 @@ static void test_box_at_range(void) {
 }
 
 static bool overlap(const MoTechShadowTile *a, const MoTechShadowTile *b) {
-    return a->offset[0] < b->offset[0] + b->scale[0] && b->offset[0] < a->offset[0] + a->scale[0] &&
-           a->offset[1] < b->offset[1] + b->scale[1] && b->offset[1] < a->offset[1] + a->scale[1];
+    return a->offset[0] < b->offset[0] + b->scale && b->offset[0] < a->offset[0] + a->scale &&
+           a->offset[1] < b->offset[1] + b->scale && b->offset[1] < a->offset[1] + a->scale;
 }
 
 static void check_layout(uint32_t atlas_side) {
     for (uint32_t i = 0; i < g_plan.tile_count; i++) {
         const MoTechShadowTile *t = &g_plan.tiles[i];
-        float side = t->scale[0] * (float)atlas_side;
+        float side = t->scale * (float)atlas_side;
         float x = t->offset[0] * (float)atlas_side;
         float y = t->offset[1] * (float)atlas_side;
         CHECK_NEAR(fmodf(x, side) + fmodf(y, side), 0.0, 0.0);
-        CHECK(t->offset[0] + t->scale[0] <= 1.0f && t->offset[1] + t->scale[1] <= 1.0f);
+        CHECK(t->offset[0] + t->scale <= 1.0f && t->offset[1] + t->scale <= 1.0f);
         CHECK(i == 0 || g_plan.tiles[i - 1u].light <= t->light);
+        CHECK(t->strength >= 0.0f && t->strength <= 1.0f);
         for (uint32_t k = 0; k < i; k++) {
             CHECK(!overlap(t, &g_plan.tiles[k]));
         }
@@ -431,6 +480,91 @@ static void test_each_body_has_one(void) {
         CHECK_NEAR(g_plan.tiles[i].light, id == 3 ? 2.0 : 0.0, 0.0); /* the lamp hangs over id 3 */
     }
     CHECK_EQ(seen, 15u);
+}
+
+/* The strength of the tile of a light, 0 for one without a tile. */
+static float strength_for(uint32_t light) {
+    for (uint32_t i = 0; i < g_plan.tile_count; i++) {
+        if ((uint32_t)g_plan.tiles[i].light == light) {
+            return g_plan.tiles[i].strength;
+        }
+    }
+    return 0.0f;
+}
+
+/* A shadow is whole while its light gives a quarter more than the best one left out, and gone where
+ * both give the same. With a tile for each light all are whole, however little one gives. */
+static void test_strength(void) {
+    static const struct {
+        float second;
+        uint32_t tiles;
+        double strength[2];
+    } rows[] = {{0.0f, 1, {1.0, 0.0}},   {0.8f, 1, {1.0, 0.0}},   {1.0f / 1.125f, 1, {0.5, 0.0}},
+                {1.0f, 1, {0.0, 0.0}},   {1.125f, 1, {0.0, 0.5}}, {2.0f, 1, {0.0, 1.0}},
+                {0.001f, 2, {1.0, 1.0}}, {1.0f, 2, {1.0, 1.0}}};
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        MoTechLight lights[2] = {sun((MoTechVec3){0.2f, -1, 0}), sun((MoTechVec3){-0.4f, -1, 0})};
+        lights[1].intensity *= rows[i].second;
+        MoTechShadowRequest request = request_of(lights, &BODY);
+        request.light_count = 2;
+        request.budget.tiles_per_caster = rows[i].tiles;
+        CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+        CHECK_NEAR(strength_for(0), rows[i].strength[0], 1e-5);
+        CHECK_NEAR(strength_for(1), rows[i].strength[1], 1e-5);
+    }
+}
+
+/* A body walks past four lamps with tiles for two. No strength jumps between two steps, though the
+ * lamps that have a tile change on the way. */
+static void test_walk(void) {
+    MoTechLight row[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        row[i] = lamp((MoTechVec3){(float)i * 6.0f, 4.0f, 2.0f}, 20.0f);
+    }
+    float before[4] = {0};
+    float most[4] = {0};
+    for (uint32_t step = 0; step <= 1800; step++) {
+        const MoTechShadowCaster ball = {{(float)step * 0.01f, 1, 0}, 0.5f, 1, {0, 0, 0}};
+        MoTechShadowRequest request = request_of(row, &ball);
+        request.light_count = 4;
+        request.budget.tiles_per_caster = 2;
+        CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+        for (uint32_t i = 0; i < 4; i++) {
+            float now = strength_for(i);
+            CHECK(step == 0 || fabsf(now - before[i]) < 0.05f);
+            before[i] = now;
+            most[i] = fmaxf(most[i], now);
+        }
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        CHECK_NEAR(most[i], 1.0, 0.0);
+    }
+}
+
+/* A pair counts by the light that arrives: a lamp whose range ends at the body or whose cone just
+ * reaches it gives less than a plain lamp of the same strength, and a constant one keeps its light.
+ */
+static void test_arrival(void) {
+    const MoTechShadowCaster ball = {{0, 1, 0}, 0.5f, 1, {0, 0, 0}};
+    const MoTechLight plain = lamp((MoTechVec3){0, 1, 9}, 100.0f);
+    MoTechLight other[3] = {plain, plain, plain};
+    other[0].attenuation.range = 9.0f;
+    other[1].type = MOTECH_LIGHT_SPOT;
+    other[1].direction = (MoTechVec3){1, 0, -1};
+    other[1].inner_cone = 0.1f;
+    other[1].outer_cone = 0.8f;
+    other[2].attenuation = (MoTechAttenuation){1.0f, 0.0f, 0.0f, 100.0f};
+    for (size_t i = 0; i < 3; i++) {
+        const MoTechLight pair[2] = {plain, other[i]};
+        MoTechShadowRequest request = request_of(pair, &ball);
+        request.light_count = 2;
+        request.budget.tiles_per_caster = 1;
+        CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+        CHECK_EQ(g_plan.tile_count, 1u);
+        CHECK_EQ(g_plan.left_out, 1u);
+        CHECK_NEAR(g_plan.tiles[0].light, i == 2 ? 1.0 : 0.0, 0.0);
+        CHECK_NEAR(g_plan.tiles[0].strength, 1.0, 0.0);
+    }
 }
 
 /* A shadow is steady. With tiles of one size a camera that moves changes no bit of them. A body
@@ -667,15 +801,19 @@ static void test_planner(void) {
     test_box_at_range();
     test_budget();
     test_each_body_has_one();
+    test_strength();
+    test_walk();
+    test_arrival();
     test_refusals();
     test_pack();
     test_pack_falloff();
 }
 
 int main(int argc, char **argv) {
-    static const TestPart parts[] = {{"low_sun", test_low_sun}, {"high_sun", test_high_sun},
-                                     {"bulb", test_bulb},       {"spot", test_spot},
-                                     {"steady", test_steady},   {"planner", test_planner}};
+    static const TestPart parts[] = {{"low_sun", test_low_sun},     {"high_sun", test_high_sun},
+                                     {"bulb", test_bulb},           {"spot", test_spot},
+                                     {"two_lamps", test_two_lamps}, {"steady", test_steady},
+                                     {"planner", test_planner}};
     test_begin();
     test_run_part(argc, argv, parts, sizeof parts / sizeof parts[0]);
     return test_finish();

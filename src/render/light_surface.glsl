@@ -28,7 +28,8 @@ const int MOTECH_TILE_ROWS = 7;
 /* MOTECH_LIGHT_ROW_CONSTANT_FALLOFF of the row flags. */
 const int MOTECH_ROW_CONSTANT_FALLOFF = 256;
 
-/* How much of light number `light` passes the casters of its tiles, from 0 to 1. */
+/* How much of light number `light` passes the casters of its tiles, from 0 to 1. Each caster holds
+ * off the strength of its tile and no more. */
 float motech_shadow(int light, vec3 world, vec3 normal) {
     vec4 span = motech_light_at(light * MOTECH_LIGHT_ROWS + 3);
     int first = int(span.y);
@@ -38,7 +39,8 @@ float motech_shadow(int light, vec3 world, vec3 normal) {
         int row = tile * MOTECH_TILE_ROWS;
         mat4 to_clip = mat4(motech_tile_at(row), motech_tile_at(row + 1), motech_tile_at(row + 2),
                             motech_tile_at(row + 3));
-        vec4 place = motech_tile_at(row + 4);
+        vec4 place = motech_tile_at(row + 4); /* xy the corner, z the side, w the strength */
+        if (place.w <= 0.0) continue;
         vec4 fit = motech_tile_at(row + 5);
         vec4 mark = motech_tile_at(row + 6);
         float w = dot(vec4(to_clip[0].w, to_clip[1].w, to_clip[2].w, to_clip[3].w),
@@ -48,11 +50,11 @@ float motech_shadow(int light, vec3 world, vec3 normal) {
         if (clip.w <= 0.0) continue;
         vec3 ndc = clip.xyz / clip.w;
         if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0 || ndc.z <= 0.0 || ndc.z >= 1.0) continue;
-        vec2 uv = (ndc.xy * vec2(0.5, -0.5) + 0.5) * place.zw + place.xy;
+        vec2 uv = (ndc.xy * vec2(0.5, -0.5) + 0.5) * place.z + place.xy;
         float depth = ndc.z - fit.x;
         vec2 texel = motech_shadow_texel();
         vec2 low = place.xy + texel * 0.5;
-        vec2 high = place.xy + place.zw - texel * 0.5;
+        vec2 high = place.xy + place.z - texel * 0.5;
 #if MOTECH_SHADOW_TAPS == 1
         float lit = step(depth, motech_shadow_depth(clamp(uv, low, high)));
 #elif MOTECH_SHADOW_TAPS == 4
@@ -79,7 +81,7 @@ float motech_shadow(int light, vec3 world, vec3 normal) {
         float parallel = step(motech_light_at(light * MOTECH_LIGHT_ROWS).w, 0.0);
         float along = mix(clip.w, mix(fit.z, fit.w, ndc.z), parallel);
         float fade = clamp((fit.w - along) / (mark.w * 0.25), 0.0, 1.0);
-        visible *= mix(1.0, lit, fade);
+        visible *= mix(1.0, lit, fade * place.w);
     }
     return visible;
 }
