@@ -191,7 +191,7 @@ static bool named(const char *name, const char *const *names, size_t count) {
     return false;
 }
 
-/** Tells whether each name of the game is there and none stands twice beside those of the engine. */
+/** Tells whether each name of the game is there and new beside those of the engine. */
 static bool lists_valid(const MoTechPackLists *lists) {
     if (lists == nullptr || lists->count > MOTECH_PACK_LISTS_MAX) {
         return false;

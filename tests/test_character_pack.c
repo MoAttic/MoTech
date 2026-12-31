@@ -8,8 +8,7 @@
     ",\"model\":\"models/fixture/a.glb\",\"moves\":[\"run\",\"move-0012\"]" more "}"
 #define PACK(kind, characters, more)                                                               \
     "{\"schema\":\"motech.pack/1\",\"id\":\"fixture\",\"kind\":\"" kind                            \
-    "\",\"title\":\"A Pack\",\"characters\":[" characters                                          \
-    "],\"arenas\":[]" more "}"
+    "\",\"title\":\"A Pack\",\"characters\":[" characters "],\"arenas\":[]" more "}"
 
 /* What the last read said of the envelope, emptied before each one. */
 static MoTechPackFault told;
@@ -100,11 +99,7 @@ static void test_refuses_lists(void) {
     static const char *const engine[] = {"arenas"};
     static const char *const missing[] = {nullptr};
     static const MoTechPackLists bad[] = {
-        {twice, 2},
-        {engine, 1},
-        {missing, 1},
-        {nullptr, 1},
-        {OWN, MOTECH_PACK_LISTS_MAX + 1},
+        {twice, 2}, {engine, 1}, {missing, 1}, {nullptr, 1}, {OWN, MOTECH_PACK_LISTS_MAX + 1},
     };
     static const char text[] = PACK("modpak", "", "");
     MoTechCharacterPack pack = {0};

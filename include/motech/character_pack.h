@@ -88,8 +88,8 @@ typedef struct MoTechCharacterPack {
  * or lists that break their rule. A refused call leaves the pack as it was. fault may be null.
  */
 [[nodiscard]] int motech_character_pack_read(const void *bytes, size_t size,
-                                             const MoTechPackLists *lists,
-                                             MoTechCharacterPack *out, MoTechPackFault *fault);
+                                             const MoTechPackLists *lists, MoTechCharacterPack *out,
+                                             MoTechPackFault *fault);
 
 /**
  * Releases an envelope.
