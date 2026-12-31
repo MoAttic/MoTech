@@ -82,6 +82,11 @@ void motech_json_close(MoTechJsonFile *file) {
     *file = (MoTechJsonFile){0};
 }
 
+bool motech_json_mod_id(const MoTechJson *json, uint32_t node, char id[MOTECH_PACK_ID_MAX]) {
+    return motech_json_text(json, node, id, MOTECH_PACK_ID_MAX) && motech_pack_name_valid(id) &&
+           strchr("_-", id[0]) == nullptr;
+}
+
 /** Reads a number of a range. */
 static bool ranged(const MoTechJson *json, uint32_t node, MoTechJsonRange range, double *out) {
     if (!motech_json_number(json, node, out)) {

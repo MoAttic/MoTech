@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "motech/json.h"
+#include "motech/pack.h"
 #include "motech/pack_fault.h"
 #include "motech/safety.h"
 #include "motech/vec3.h"
@@ -37,6 +38,9 @@ typedef struct MoTechJsonFile {
 /** Frees the nodes of a document. */
 void motech_json_close(MoTechJsonFile *file);
 
+/** Reads an id, a mod name that starts with a letter or a digit. */
+[[nodiscard]] bool motech_json_mod_id(const MoTechJson *json, uint32_t node,
+                                      char id[MOTECH_PACK_ID_MAX]);
 /** Reads a number of a range as a float. */
 [[nodiscard]] bool motech_json_number_in(const MoTechJson *json, uint32_t node,
                                          MoTechJsonRange range, float *out);

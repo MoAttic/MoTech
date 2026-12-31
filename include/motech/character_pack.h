@@ -5,34 +5,19 @@
 #include <stdint.h>
 
 #include "motech/pack.h"
+#include "motech/pack_envelope.h"
 #include "motech/pack_fault.h"
 #include "motech/safety.h"
 #include "motech/status.h"
 
 /**
- * @module The envelope of a pack, motech.pack/1, and the characters it lists. Its content is an
- * object of named lists. This reader knows the list characters. The other lists hold rules of one
- * game, which names those it knows and reads them with motech/json.h itself.
+ * @module The characters of a pack. motech/pack_envelope.h reads the envelope, and this reader adds
+ * the list characters to the lists of the game, which reads its own.
  */
 
-/* The bytes of the title of an entry and of a pack and of a path, the NUL included. */
+/* The bytes of the title of an entry and of a path, the NUL included. */
 constexpr size_t MOTECH_PACK_ENTRY_TITLE_MAX = 40;
-constexpr size_t MOTECH_PACK_TITLE_MAX = 72;
 constexpr size_t MOTECH_PACK_PATH_MAX = 160;
-
-/* The most lists of its own that a game names. */
-constexpr size_t MOTECH_PACK_LISTS_MAX = 16;
-
-/**
- * The lists of the content that belong to the rules of a game.
- * @behavior Names the lists that the content of a pack may have beside characters.
- * @invariant count is at most MOTECH_PACK_LISTS_MAX. No name is null, stands twice or is
- * characters. A game without lists of its own has a count of 0.
- */
-typedef struct MoTechPackLists {
-    const char *const *names MOTECH_COUNTED_BY(count);
-    size_t count;
-} MoTechPackLists;
 
 /**
  * How character select shows a character.
@@ -64,7 +49,7 @@ typedef struct MoTechPackCharacter {
 } MoTechPackCharacter;
 
 /**
- * The envelope of a pack.
+ * The characters of a pack.
  * @behavior Holds the name of the pack and its characters in the order of the file.
  * @invariant rompack is true for a pack made from a game of the player, which nobody may send on.
  * motech_character_pack_free releases the characters.
@@ -78,14 +63,11 @@ typedef struct MoTechCharacterPack {
 } MoTechCharacterPack;
 
 /**
- * Reads an envelope.
- * @behavior Fills the pack from the bytes of a motech.pack/1 document. A character that breaks a
- * rule is hidden alone. Every list of the content may be left out, and the game says whether it
- * needs one.
- * @invariant Returns MOTECH_ERR_FORMAT for an envelope that breaks a rule of the format. The fault
- * names a member of the envelope that is not known, a list that the game did not name and a list
- * that is no array. Returns MOTECH_ERR_VERSION for one of another schema, MOTECH_ERR_NOMEM without
- * memory and MOTECH_ERR_INVALID for a null argument or lists that break their rule. A refused call
+ * Reads the characters of a pack.
+ * @behavior Fills the pack from the bytes of a motech.pack/1 document. lists names those of the
+ * game beside characters. A character that breaks a rule is hidden alone.
+ * @invariant Refuses an envelope as motech_pack_envelope_read does. Returns MOTECH_ERR_INVALID for
+ * lists of MOTECH_PACK_LISTS_MAX names or more, or with characters among them. A refused call
  * leaves the pack as it was. fault may be null.
  */
 [[nodiscard]] int motech_character_pack_read(const void *bytes, size_t size,
@@ -93,7 +75,7 @@ typedef struct MoTechCharacterPack {
                                              MoTechPackFault *fault);
 
 /**
- * Releases an envelope.
+ * Releases a pack.
  * @behavior Frees the characters and empties the struct.
  * @invariant An empty struct is accepted.
  */

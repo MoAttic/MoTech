@@ -28,7 +28,7 @@ A title without such bodies leaves these out. It links neither `motech_character
 
 `motech.rig/1` requires no socket, joint mask or body half. A title names those it needs to `motech_rig_read`.
 
-`motech.pack/1` requires no list of a genre. Its `content` object holds named lists. A title names the lists of its own to `motech_character_pack_read`, which refuses any other by name.
+`motech.pack/1` requires no list of a genre. Its `content` object holds named lists. A title names its lists to `motech_pack_envelope_read` of `motech_pack`, which refuses any other by name. A title with characters calls `motech_character_pack_read`, which adds the list `characters` to them.
 
 ## Values of a title
 
