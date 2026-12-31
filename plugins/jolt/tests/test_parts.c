@@ -441,9 +441,9 @@ static void test_forged_numbers(MoTechPhysicsWorld *world, const uint8_t *state,
     static const struct {
         size_t at;
         float value;
-    } forged[] = {{0, 3.0e38f}, {0, -1.0e30f}, {6, 1.02f},  {7, 3.0e38f},  {10, -3.0e38f},
-                  {13, 1.0e30f}, {16, 1.0e30f}, {19, 3.0e38f}, {22, -1.0f}, {22, 1.0e30f},
-                  {31, -1.0f},  {31, NAN}};
+    } forged[] = {{0, 3.0e38f},   {0, -1.0e30f}, {6, 1.02f},    {7, 3.0e38f},
+                  {10, -3.0e38f}, {13, 1.0e30f}, {16, 1.0e30f}, {19, 3.0e38f},
+                  {22, -1.0f},    {22, 1.0e30f}, {31, -1.0f},   {31, NAN}};
     const size_t body = live_body_at(state, size, position);
     CHECK(body != 0);
     const uint64_t live = hash_of(world);
@@ -598,7 +598,7 @@ static void test_refusals(void) {
     const MoTechRay ray = {{2, 9, 0}, {0, -1, 0}, 9, 1};
     MoTechRayHit hit = {0};
     CHECK(g_api->raycast(world, &ray, &hit) == 1 && hit.body == beside && hit.surface == 0);
-    /* a rotation as far from a unit as the contract allows, which the engine alone would not take */
+    /* a rotation near the farthest from a unit that the contract allows, past what the engine takes */
     MoTechBodyDesc leaning = box_of(motech_vec3(1, 1, 1), motech_vec3(20, 5, 0), 1);
     leaning.rotation.w = 1.0004f;
     const MoTechBodyId leant = add(world, &leaning);

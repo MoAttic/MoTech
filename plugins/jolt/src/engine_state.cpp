@@ -161,7 +161,7 @@ void check_bodies(Cursor &c, const std::vector<EngineBody> &bodies) {
             c.require(radius >= 0.0f);
         }
         c.require(c.number() >= 0.0f); /* how long it has been still */
-        c.require(c.flag()); /* every body may rest */
+        c.require(c.flag());           /* every body may rest */
     }
 }
 
