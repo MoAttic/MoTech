@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "motech.rig/1",
-  "description": "The bones of a standing character in metres, y up, facing +z with the left hand at +x",
+  "description": "The bones of a standing rig in metres, y up, facing +z with the left hand at +x",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "joints", "tags", "upper", "lower"],
+  "required": ["schema", "joints", "sockets", "masks"],
   "properties": {
     "schema": {"const": "motech.rig/1"},
     "joints": {
@@ -24,25 +24,36 @@
         }
       }
     },
-    "tags": {
+    "sockets": {
       "type": "array",
-      "minItems": 5,
-      "maxItems": 5,
-      "description": "Each of the five tags stands once",
+      "maxItems": 32,
+      "description": "The places the game asks for, each name once and no other",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["tag", "joint", "position", "rotation"],
+        "required": ["name", "joint", "position", "rotation"],
         "properties": {
-          "tag": {"enum": ["tag_weapon", "tag_muzzle", "tag_head", "tag_chest", "tag_flag"]},
+          "name": {"$ref": "#/$defs/name"},
           "joint": {"$ref": "#/$defs/name"},
           "position": {"$ref": "#/$defs/place"},
           "rotation": {"$ref": "#/$defs/turn"}
         }
       }
     },
-    "upper": {"type": "array", "items": {"$ref": "#/$defs/name"}, "description": "The joints of the upper body"},
-    "lower": {"type": "array", "items": {"$ref": "#/$defs/name"}, "description": "The joints of the lower body"}
+    "masks": {
+      "type": "array",
+      "maxItems": 32,
+      "description": "The sets of joints the game asks for, each name once and no other",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "joints"],
+        "properties": {
+          "name": {"$ref": "#/$defs/name"},
+          "joints": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+        }
+      }
+    }
   },
   "$defs": {
     "name": {"type": "string", "minLength": 1, "maxLength": 64},

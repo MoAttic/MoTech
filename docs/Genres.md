@@ -23,9 +23,10 @@ A title without such bodies leaves these out.
 | Header | Assumes |
 | --- | --- |
 | `character_blend.h`, `death_handoff.h` | A skeleton that dies into a ragdoll, with feet and hands |
-| `character_rig.h` | Five tags, one for a held weapon and one for its muzzle, and an upper and a lower half |
 | `character_pack.h`, `character_doll.h`, `select_exit.h` | A roster of characters |
 | `ragdoll_anatomy.h`, `ragdoll_profile.h` | Human joints |
+
+`motech.rig/1` requires no socket, joint mask or body half. A title names those it needs to `motech_rig_read`.
 
 `motech.pack/1` requires no list of a genre. A title names the lists of its own to `motech_character_pack_read`, which refuses any other.
 

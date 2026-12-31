@@ -2,16 +2,21 @@
 
 #include "check.h"
 
-/* A made up body of two joints with every tag on the head. */
+/* A made up body of two joints with two sockets and two masks, named as a game would. */
 #define AT "\"position\":[0,1,0],\"rotation\":[0,0,0,1]"
 #define JOINTS                                                                                     \
     "\"joints\":[{\"name\":\"hips\",\"parent\":-1," AT "},"                                        \
     "{\"name\":\"top\",\"parent\":0," AT "}]"
-#define TAG(name) "{\"tag\":\"" name "\",\"joint\":\"top\"," AT "}"
-#define FOUR_TAGS TAG("tag_muzzle") "," TAG("tag_head") "," TAG("tag_chest") "," TAG("tag_flag")
-#define TAGS "\"tags\":[" TAG("tag_weapon") "," FOUR_TAGS "]"
-#define HALVES "\"upper\":[\"top\"],\"lower\":[\"hips\"]"
-#define RIG "{\"schema\":\"motech.rig/1\"," JOINTS "," TAGS "," HALVES "}"
+#define SOCKET(name, joint) "{\"name\":\"" name "\",\"joint\":\"" joint "\"," AT "}"
+#define SOCKETS "\"sockets\":[" SOCKET("flag", "top") "," SOCKET("seat", "hips") "]"
+#define MASK(name, joints) "{\"name\":\"" name "\",\"joints\":[" joints "]}"
+#define MASKS "\"masks\":[" MASK("legs", "\"hips\"") "," MASK("all", "\"hips\",\"top\"") "]"
+#define DOC(joints, sockets, masks) "{\"schema\":\"motech.rig/1\"," joints "," sockets "," masks "}"
+#define RIG DOC(JOINTS, SOCKETS, MASKS)
+
+static const char *const SOCKET_NAMES[] = {"seat", "flag"};
+static const char *const MASK_NAMES[] = {"all", "legs"};
+static const MoTechRigNames NAMES = {SOCKET_NAMES, 2, MASK_NAMES, 2};
 
 /* Two clips over two joints: a named one of two frames and a numbered one of one frame. */
 #define ROW(name, frames, offset)                                                                  \
@@ -43,9 +48,13 @@ static Tracks made_tracks(void) {
 /* What the last read said, emptied before each one. */
 static MoTechPackFault told;
 
-static int read_rig(const char *text, MoTechRig *out) {
+static int read_named(const char *text, const MoTechRigNames *names, MoTechRig *out) {
     told = (MoTechPackFault){0};
-    return motech_rig_read(text, strlen(text), out, &told);
+    return motech_rig_read(text, strlen(text), names, out, &told);
+}
+
+static int read_rig(const char *text, MoTechRig *out) {
+    return read_named(text, &NAMES, out);
 }
 
 static int read_clips(const char *text, const Tracks *tracks, size_t size, const MoTechRig *rig,
@@ -62,43 +71,97 @@ static void test_rig(void) {
     CHECK_EQ(motech_rig_joint(&rig, "top"), 1);
     CHECK_EQ(motech_rig_joint(&rig, "tail"), -1);
     CHECK_EQ(rig.joints[1].parent, 0);
-    CHECK(rig.joints[1].half_upper);
-    CHECK(!rig.joints[0].half_upper);
-    CHECK_EQ(rig.tags[MOTECH_TAG_WEAPON].joint, 1u);
-    CHECK(rig.tags[MOTECH_TAG_FLAG].position.y == 1.0f);
+    /* The sockets and the bits follow the order of the asked names, not that of the file. */
+    CHECK_EQ(rig.socket_count, 2u);
+    CHECK_EQ(rig.sockets[0].joint, 0u);
+    CHECK_EQ(rig.sockets[1].joint, 1u);
+    CHECK(rig.sockets[1].position.y == 1.0f);
+    CHECK_EQ(rig.joints[0].masks, 3u);
+    CHECK_EQ(rig.joints[1].masks, 1u);
     motech_rig_free(&rig);
     CHECK_EQ(rig.joint_count, 0u);
     motech_rig_free(&rig);
 }
 
+static void test_turret_without_halves(void) {
+    static const char *const sockets[] = {"turret", "barrel"};
+    static const MoTechRigNames names = {sockets, 2, nullptr, 0};
+    static const char text[] =
+        DOC(JOINTS, "\"sockets\":[" SOCKET("turret", "hips") "," SOCKET("barrel", "top") "]",
+            "\"masks\":[]");
+    MoTechRig rig = {0};
+    CHECK_EQ(read_named(text, &names, &rig), MOTECH_OK);
+    CHECK_EQ(rig.socket_count, 2u);
+    CHECK_EQ(rig.sockets[1].joint, 1u);
+    CHECK_EQ(rig.joints[1].masks, 0u);
+    motech_rig_free(&rig);
+}
+
+static void test_missing_name_is_told(void) {
+    static const char *const sockets[] = {"seat", "flag", "barrel"};
+    static const char *const masks[] = {"all", "legs", "neck"};
+    const MoTechRigNames socket_more = {sockets, 3, MASK_NAMES, 2};
+    const MoTechRigNames mask_more = {SOCKET_NAMES, 2, masks, 3};
+    MoTechRig rig = {0};
+    CHECK_EQ(read_named(RIG, &socket_more, &rig), MOTECH_ERR_FORMAT);
+    CHECK_STR(told.text, "socket barrel is missing");
+    CHECK_EQ(read_named(RIG, &mask_more, &rig), MOTECH_ERR_FORMAT);
+    CHECK_STR(told.text, "mask neck is missing");
+    CHECK(rig.joints == nullptr);
+}
+
+static void test_bad_names_are_invalid(void) {
+    static const char *const twice[] = {"seat", "seat"};
+    static const char *const empty[] = {""};
+    static const char *const none[] = {nullptr};
+    static const char *const longer[] = {
+        "a0123456789012345678901234567890123456789012345678901234567890123"};
+    const MoTechRigNames bad[] = {
+        {twice, 2, nullptr, 0},
+        {nullptr, 0, twice, 2},
+        {empty, 1, nullptr, 0},
+        {none, 1, nullptr, 0},
+        {longer, 1, nullptr, 0},
+        {nullptr, 1, nullptr, 0},
+        {SOCKET_NAMES, MOTECH_RIG_SOCKETS_MAX + 1, nullptr, 0},
+        {nullptr, 0, MASK_NAMES, MOTECH_RIG_MASKS_MAX + 1},
+    };
+    MoTechRig rig = {0};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(read_named(RIG, &bad[i], &rig), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(read_named(RIG, nullptr, &rig), MOTECH_ERR_INVALID);
+}
+
 static void test_rig_refusals(void) {
-#define DOC(joints, tags, halves) "{\"schema\":\"motech.rig/1\"," joints "," tags "," halves "}"
     static const char *const bad[] = {
-        DOC("\"joints\":[]", TAGS, HALVES),
-        DOC("\"joints\":[{\"name\":\"top\",\"parent\":0," AT "}]", TAGS,
-            "\"upper\":[],\"lower\":[]"),
+        DOC("\"joints\":[]", SOCKETS, MASKS),
+        DOC("\"joints\":[{\"name\":\"top\",\"parent\":0," AT "}]", SOCKETS, MASKS),
         DOC("\"joints\":[{\"name\":\"top\",\"parent\":-1," AT "},{\"name\":\"top\",\"parent\":0," AT
             "}]",
-            TAGS, "\"upper\":[],\"lower\":[]"),
-        DOC(JOINTS, "\"tags\":[" FOUR_TAGS "]", HALVES),
-        DOC(JOINTS, "\"tags\":[" TAG("tag_head") "," FOUR_TAGS "]", HALVES),
-        DOC(JOINTS, "\"tags\":[" TAG("tag_tail") "," FOUR_TAGS "]", HALVES),
-        DOC(JOINTS, TAGS, "\"upper\":[\"tail\"],\"lower\":[]"),
-        DOC(JOINTS, TAGS, "\"upper\":[]"),
+            SOCKETS, MASKS),
+        DOC(JOINTS, "\"sockets\":[" SOCKET("flag", "top") "]", MASKS),
+        DOC(JOINTS, "\"sockets\":[" SOCKET("flag", "top") "," SOCKET("flag", "top") "]", MASKS),
+        DOC(JOINTS, "\"sockets\":[" SOCKET("tail", "top") "]", MASKS),
+        DOC(JOINTS, "\"sockets\":[" SOCKET("flag", "tail") "]", MASKS),
+        DOC(JOINTS, SOCKETS, "\"masks\":[" MASK("all", "\"tail\"") "]"),
+        DOC(JOINTS, SOCKETS, "\"masks\":{}"),
         DOC("\"joints\":[{\"name\":\"top\",\"parent\":-1,\"position\":[0,0,0],"
             "\"rotation\":[0,0,0,0.5]}]",
-            TAGS, "\"upper\":[],\"lower\":[]"),
-        "{\"schema\":\"motech.rig/1\"}",
+            SOCKETS, MASKS),
+        /* The members of the old form are refused. */
+        "{\"schema\":\"motech.rig/1\"," JOINTS ",\"tags\":[],\"upper\":[],\"lower\":[]}",
     };
     static const char *const why[] = {
         "needs 1 to 256 joints",
         "joint top comes before its parent",
         "top stands twice",
-        "tag_weapon is missing",
-        "tag_head stands twice",
-        "a tag is malformed or none of the five",
-        "upper names no joint at 0",
-        "not a motech.rig/1 document with its members and no other",
+        "socket seat is missing",
+        "flag stands twice",
+        "socket tail is none the game asks for",
+        "socket flag names no joint or its place is malformed",
+        "mask all names no joint at 0",
+        "masks is no list",
         "joint top has no place or no turn of unit length",
         "not a motech.rig/1 document with its members and no other",
     };
@@ -113,9 +176,9 @@ static void test_rig_refusals(void) {
     CHECK_EQ(read_rig("{\"schema\":\"motech.rig/2\"}", &rig), MOTECH_ERR_VERSION);
     CHECK_STR(told.text, "is motech.rig/2 and the game reads motech.rig/1, install the pack again");
     CHECK_EQ(read_rig("{", &rig), MOTECH_ERR_FORMAT);
-    CHECK_STR(told.text, why[7]);
-    CHECK_EQ(motech_rig_read(bad[1], strlen(bad[1]), &rig, nullptr), MOTECH_ERR_FORMAT);
-    CHECK_EQ(motech_rig_read(nullptr, 0, &rig, nullptr), MOTECH_ERR_INVALID);
+    CHECK_STR(told.text, why[10]);
+    CHECK_EQ(motech_rig_read(bad[1], strlen(bad[1]), &NAMES, &rig, nullptr), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_rig_read(nullptr, 0, &NAMES, &rig, nullptr), MOTECH_ERR_INVALID);
 }
 
 static void test_clips(void) {
@@ -192,6 +255,9 @@ static void test_clip_refusals(void) {
 int main(void) {
     test_begin();
     test_rig();
+    test_turret_without_halves();
+    test_missing_name_is_told();
+    test_bad_names_are_invalid();
     test_rig_refusals();
     test_clips();
     test_clip_refusals();

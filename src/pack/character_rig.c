@@ -24,7 +24,8 @@ static const char kPosition[] = "position";
 static const char kRotation[] = "rotation";
 static const char kJoint[] = "joint";
 static const char kJoints[] = "joints";
-static const char kTags[] = "tags";
+static const char kSockets[] = "sockets";
+static const char kMasks[] = "masks";
 static const char kName[] = "name";
 static const char kMagic[] = "MTCL";
 /* The reasons that more than one check gives. */
@@ -105,87 +106,124 @@ static int32_t named_joint(const MoTechJson *json, uint32_t node, const MoTechRi
     return motech_json_text(json, node, name, sizeof name) ? motech_rig_joint(rig, name) : -1;
 }
 
-static const char *const TAGS[MOTECH_TAG_COUNT] = {"tag_weapon", "tag_muzzle", "tag_head",
-                                                   "tag_chest", "tag_flag"};
-
-/** Finds the tag of a name, or MOTECH_TAG_COUNT. */
-static size_t tag_of(const char *name) {
-    size_t tag = 0;
-    while (tag < MOTECH_TAG_COUNT && strcmp(name, TAGS[tag]) != 0) {
-        tag++;
+/** Finds a name in a list, or gives the count of the list. */
+static size_t place_of(const char *name, const char *const *names, size_t count) {
+    size_t place = 0;
+    while (place < count && strcmp(name, names[place]) != 0) {
+        place++;
     }
-    return tag;
+    return place;
 }
 
-/** Reads one tag into its place and marks it as held. */
-static bool read_tag(const MoTechJson *json, uint32_t node, MoTechRig *rig, bool *held,
-                     MoTechPackFault *fault) {
-    static const char *const names[] = {"tag", kJoint, kPosition, kRotation};
-    static const MoTechJsonMembers members = {names, 4, 4};
+/** The names of one kind that the game asks for, and which of them the document had so far. */
+typedef struct {
+    const char *kind;
+    const char *member; /* the list of the document that holds them */
+    const char *const *names;
+    size_t count;
+    bool held[MOTECH_RIG_SOCKETS_MAX];
+} Asked;
+static_assert(MOTECH_RIG_MASKS_MAX <= MOTECH_RIG_SOCKETS_MAX);
+
+/** Reads the name of an entry and marks its place among the asked names. */
+static bool claim(const MoTechJson *json, uint32_t node, Asked *asked, size_t *place,
+                  MoTechPackFault *fault) {
     char name[MOTECH_RIG_NAME_MAX] = "";
-    const bool named =
-        motech_json_text(json, motech_json_member(json, node, "tag"), name, sizeof name);
-    const size_t tag = tag_of(name);
-    if (!named || tag == MOTECH_TAG_COUNT) {
-        return motech_pack_refuse(fault, "a tag is malformed or none of the five");
+    if (!motech_json_text(json, motech_json_member(json, node, kName), name, sizeof name)) {
+        return motech_pack_refuse(fault, "a %s is malformed", asked->kind);
     }
-    if (held[tag]) {
-        return motech_pack_refuse(fault, kTwice, TAGS[tag]);
+    *place = place_of(name, asked->names, asked->count);
+    if (*place == asked->count) {
+        return motech_pack_refuse(fault, "%s %s is none the game asks for", asked->kind, name);
     }
-    held[tag] = true;
+    if (asked->held[*place]) {
+        return motech_pack_refuse(fault, kTwice, name);
+    }
+    asked->held[*place] = true;
+    return true;
+}
+
+/** Tells whether the document had every asked name, and else says the first it lacks. */
+static bool all_held(const Asked *asked, MoTechPackFault *fault) {
+    for (size_t i = 0; i < asked->count; i++) {
+        if (!asked->held[i]) {
+            return motech_pack_refuse(fault, "%s %s is missing", asked->kind, asked->names[i]);
+        }
+    }
+    return true;
+}
+
+/** Reads one socket into the place of its name. */
+static bool read_socket(const MoTechJson *json, uint32_t node, MoTechRig *rig, Asked *asked,
+                        MoTechPackFault *fault) {
+    static const char *const names[] = {kName, kJoint, kPosition, kRotation};
+    static const MoTechJsonMembers members = {names, 4, 4};
+    size_t place = 0;
+    if (!claim(json, node, asked, &place, fault)) {
+        return false;
+    }
     const int32_t joint = named_joint(json, motech_json_member(json, node, kJoint), rig);
-    MoTechRigTag *out = &rig->tags[tag];
+    MoTechRigSocket *out = &rig->sockets[place];
     const bool placed = motech_json_has_only(json, node, &members) &&
                         motech_json_position(json, node, PLACE_MOST, &out->position) &&
                         motech_json_rotation(json, node, &out->rotation);
     if (joint < 0 || !placed) {
-        return motech_pack_refuse(fault, "%s names no joint or its place is malformed", TAGS[tag]);
+        return motech_pack_refuse(fault, "socket %s names no joint or its place is malformed",
+                                  asked->names[place]);
     }
     out->joint = (uint32_t)joint;
     return true;
 }
 
-/** Reads the tags, each of which stands once. */
-static bool read_tags(const MoTechJson *json, MoTechRig *rig, MoTechPackFault *fault) {
-    bool held[MOTECH_TAG_COUNT] = {false};
-    const uint32_t list = motech_json_member(json, 0, kTags);
-    if (!motech_json_is(json, list, MOTECH_JSON_ARRAY)) {
-        return motech_pack_refuse(fault, kNoList, kTags);
-    }
-    for (uint32_t i = 0; i < motech_json_count(json, list); i++) {
-        if (!read_tag(json, motech_json_item(json, list, i), rig, held, fault)) {
-            return false;
-        }
-    }
-    for (size_t tag = 0; tag < MOTECH_TAG_COUNT; tag++) {
-        if (!held[tag]) {
-            return motech_pack_refuse(fault, "%s is missing", TAGS[tag]);
-        }
-    }
-    return true;
-}
-
-/** Reads one of the two halves of the body. Only the upper one marks its joints. */
-static bool read_half(const MoTechJson *json, const char *half, bool upper, MoTechRig *rig,
+/** Reads one mask and sets its bit on each of its joints. */
+static bool read_mask(const MoTechJson *json, uint32_t node, MoTechRig *rig, Asked *asked,
                       MoTechPackFault *fault) {
-    const uint32_t list = motech_json_member(json, 0, half);
-    if (!motech_json_is(json, list, MOTECH_JSON_ARRAY)) {
-        return motech_pack_refuse(fault, kNoList, half);
+    static const char *const names[] = {kName, kJoints};
+    static const MoTechJsonMembers members = {names, 2, 2};
+    size_t place = 0;
+    if (!claim(json, node, asked, &place, fault)) {
+        return false;
+    }
+    const uint32_t list = motech_json_member(json, node, kJoints);
+    if (!motech_json_has_only(json, node, &members) ||
+        !motech_json_is(json, list, MOTECH_JSON_ARRAY)) {
+        return motech_pack_refuse(fault, "mask %s is malformed", asked->names[place]);
     }
     for (uint32_t i = 0; i < motech_json_count(json, list); i++) {
         const int32_t joint = named_joint(json, motech_json_item(json, list, i), rig);
         if (joint < 0) {
-            return motech_pack_refuse(fault, "%s names no joint at %u", half, (unsigned)i);
+            return motech_pack_refuse(fault, "mask %s names no joint at %u", asked->names[place],
+                                      (unsigned)i);
         }
-        rig->joints[joint].half_upper = rig->joints[joint].half_upper || upper;
+        rig->joints[joint].masks |= UINT32_C(1) << place;
     }
     return true;
 }
 
+/** Reads one entry of a list of sockets or masks. */
+typedef bool (*ReadEntry)(const MoTechJson *json, uint32_t node, MoTechRig *rig, Asked *asked,
+                          MoTechPackFault *fault);
+
+/** Reads a list whose entries are the asked names, each of which stands once. */
+static bool read_asked(const MoTechJson *json, ReadEntry read, MoTechRig *rig, Asked *asked,
+                       MoTechPackFault *fault) {
+    const uint32_t list = motech_json_member(json, 0, asked->member);
+    if (!motech_json_is(json, list, MOTECH_JSON_ARRAY)) {
+        return motech_pack_refuse(fault, kNoList, asked->member);
+    }
+    for (uint32_t i = 0; i < motech_json_count(json, list); i++) {
+        if (!read(json, motech_json_item(json, list, i), rig, asked, fault)) {
+            return false;
+        }
+    }
+    return all_held(asked, fault);
+}
+
 /** Reads the members of a rig. */
-static int read_rig(const MoTechJson *json, MoTechRig *rig, MoTechPackFault *fault) {
-    static const char *const names[] = {"schema", kJoints, kTags, "upper", "lower"};
-    static const MoTechJsonMembers members = {names, 5, 5};
+static int read_rig(const MoTechJson *json, const MoTechRigNames *asked, MoTechRig *rig,
+                    MoTechPackFault *fault) {
+    static const char *const names[] = {"schema", kJoints, kSockets, kMasks};
+    static const MoTechJsonMembers members = {names, 4, 4};
     if (!motech_json_has_only(json, 0, &members)) {
         (void)motech_pack_refuse(fault, kNoDocument, kRigSchema);
         return MOTECH_ERR_FORMAT;
@@ -194,13 +232,42 @@ static int read_rig(const MoTechJson *json, MoTechRig *rig, MoTechPackFault *fau
     if (status != MOTECH_OK) {
         return status;
     }
-    const bool halves =
-        read_half(json, "upper", true, rig, fault) && read_half(json, "lower", false, rig, fault);
-    return halves && read_tags(json, rig, fault) ? MOTECH_OK : MOTECH_ERR_FORMAT;
+    Asked sockets = {.kind = "socket",
+                     .member = kSockets,
+                     .names = asked->sockets,
+                     .count = asked->socket_count};
+    Asked masks = {
+        .kind = "mask", .member = kMasks, .names = asked->masks, .count = asked->mask_count};
+    rig->socket_count = asked->socket_count;
+    const bool held = read_asked(json, read_socket, rig, &sockets, fault) &&
+                      read_asked(json, read_mask, rig, &masks, fault);
+    return held ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
-int motech_rig_read(const void *bytes, size_t size, MoTechRig *out, MoTechPackFault *fault) {
-    if (bytes == nullptr || out == nullptr) {
+/** Tells whether each asked name of one kind can stand in a rig and stands once. */
+static bool names_valid(const char *const *names, size_t count, size_t most) {
+    const bool unnamed = count > 0 && names == nullptr;
+    if (count > most || unnamed) {
+        return false;
+    }
+    for (size_t i = 0; i < count; i++) {
+        const char *name = names[i];
+        const bool sized =
+            name != nullptr && name[0] != 0 && memchr(name, 0, MOTECH_RIG_NAME_MAX) != nullptr;
+        if (!sized || place_of(name, names, i) != i) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int motech_rig_read(const void *bytes, size_t size, const MoTechRigNames *names, MoTechRig *out,
+                    MoTechPackFault *fault) {
+    if (bytes == nullptr || out == nullptr || names == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (!names_valid(names->sockets, names->socket_count, MOTECH_RIG_SOCKETS_MAX) ||
+        !names_valid(names->masks, names->mask_count, MOTECH_RIG_MASKS_MAX)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechJsonFile file;
@@ -209,7 +276,7 @@ int motech_rig_read(const void *bytes, size_t size, MoTechRig *out, MoTechPackFa
         return status;
     }
     MoTechRig rig = {0};
-    status = read_rig(&file.json, &rig, fault);
+    status = read_rig(&file.json, names, &rig, fault);
     motech_json_close(&file);
     if (status == MOTECH_OK) {
         *out = rig;

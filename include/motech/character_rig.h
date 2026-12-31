@@ -18,71 +18,79 @@
 /* The most joints of a rig and clips of a character. */
 constexpr size_t MOTECH_RIG_JOINTS_MAX = 256;
 constexpr size_t MOTECH_CLIPS_MAX = 1024;
-/* The bytes of a joint or a clip name and of a path, the NUL included. */
+/* The most sockets and joint masks that a game asks for. A mask is one bit of a joint. */
+constexpr size_t MOTECH_RIG_SOCKETS_MAX = 32;
+constexpr size_t MOTECH_RIG_MASKS_MAX = 32;
+/* The bytes of a joint, socket, mask or clip name and of a path, the NUL included. */
 constexpr size_t MOTECH_RIG_NAME_MAX = 65;
 constexpr size_t MOTECH_RIG_PATH_MAX = 160;
 /* The floats of a key: the place x, y, z and the turn x, y, z, w. */
 constexpr size_t MOTECH_CLIP_KEY_FLOATS = 7;
 
 /**
- * The places on a body that a game asks for.
- * @behavior Names the tags of the format. Every rig has all of them.
- * @invariant The order is that of the names in the format.
- */
-typedef enum MoTechRigTagId {
-    MOTECH_TAG_WEAPON = 0, /* the right palm, +z along the barrel and +y up */
-    MOTECH_TAG_MUZZLE,
-    MOTECH_TAG_HEAD,
-    MOTECH_TAG_CHEST,
-    MOTECH_TAG_FLAG,
-    MOTECH_TAG_COUNT
-} MoTechRigTagId;
-
-/**
  * One joint as the character stands straight.
  * @behavior Holds the place and the turn of the joint in the space of its parent.
  * @invariant parent is -1 for a root and else below the index of the joint. rotation is a
- * quaternion x, y, z, w of unit length. half_upper is true for a joint of the upper body.
+ * quaternion x, y, z, w of unit length. Bit i of masks is set for a joint of the mask
+ * names->masks[i].
  */
 typedef struct MoTechRigJoint {
     char name[MOTECH_RIG_NAME_MAX];
     int32_t parent;
     MoTechVec3 position;
     MoTechQuat rotation;
-    bool half_upper;
+    uint32_t masks;
 } MoTechRigJoint;
 
 /**
- * One place on the body that a game asks for.
+ * One place on the rig that a game asks for.
  * @behavior Holds its place and its turn in the space of its joint.
  * @invariant joint is an index into the joints of the rig.
  */
-typedef struct MoTechRigTag {
+typedef struct MoTechRigSocket {
     uint32_t joint;
     MoTechVec3 position;
     MoTechQuat rotation;
-} MoTechRigTag;
+} MoTechRigSocket;
+
+/**
+ * The names a game asks a rig for.
+ * @behavior Names the sockets and the joint masks that the rig must have and no other.
+ * @invariant socket_count is at most MOTECH_RIG_SOCKETS_MAX and mask_count at most
+ * MOTECH_RIG_MASKS_MAX. Each name has 1 to MOTECH_RIG_NAME_MAX - 1 bytes and stands once in its
+ * list. A game that asks for none of a kind has a count of 0.
+ */
+typedef struct MoTechRigNames {
+    const char *const *sockets MOTECH_COUNTED_BY(socket_count);
+    size_t socket_count;
+    const char *const *masks MOTECH_COUNTED_BY(mask_count);
+    size_t mask_count;
+} MoTechRigNames;
 
 /**
  * The bones of a character.
- * @behavior Holds the joints, parents first, and the tags.
- * @invariant No two joints share a name. motech_rig_free releases the joints.
+ * @behavior Holds the joints, parents first, and the sockets in the order of the asked names.
+ * @invariant No two joints share a name. sockets[i] is the socket of names->sockets[i].
+ * motech_rig_free releases the joints.
  */
 typedef struct MoTechRig {
     MoTechRigJoint *joints MOTECH_COUNTED_BY(joint_count);
     size_t joint_count;
-    MoTechRigTag tags[MOTECH_TAG_COUNT];
+    MoTechRigSocket sockets[MOTECH_RIG_SOCKETS_MAX];
+    size_t socket_count;
 } MoTechRig;
 
 /**
  * Reads a rig.
- * @behavior Fills the rig from the bytes of a motech.rig/1 document.
- * @invariant Returns MOTECH_ERR_FORMAT for a document that breaks a rule of the format,
- * MOTECH_ERR_VERSION for one of another schema, MOTECH_ERR_NOMEM without memory and
- * MOTECH_ERR_INVALID for a null argument. A refused call leaves the rig as it was.
+ * @behavior Fills the rig from the bytes of a motech.rig/1 document with the sockets and the
+ * masks that the game names.
+ * @invariant Returns MOTECH_ERR_FORMAT for a document that breaks a rule of the format, such as
+ * one that lacks an asked name or has one the game did not ask for, MOTECH_ERR_VERSION for one of
+ * another schema, MOTECH_ERR_NOMEM without memory and MOTECH_ERR_INVALID for a null argument or
+ * names that break their rule. A refused call leaves the rig as it was. fault may be null.
  */
-[[nodiscard]] int motech_rig_read(const void *bytes, size_t size, MoTechRig *out,
-                                  MoTechPackFault *fault);
+[[nodiscard]] int motech_rig_read(const void *bytes, size_t size, const MoTechRigNames *names,
+                                  MoTechRig *out, MoTechPackFault *fault);
 
 /**
  * Releases a rig.
