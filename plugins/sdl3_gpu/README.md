@@ -1,6 +1,6 @@
 # SDL3 GPU device
 
-An optional GPU device behind `motech/gpu.h` for a game that draws its own scene with SDL3 GPU on Vulkan, Direct3D 12 or Metal. The game lends the finished picture as a borrowed target. The device shows it with its overlay, and no pixel passes through the CPU. A filter such as `plugins/oled_care` wraps the table as it wraps any other device.
+An optional GPU device behind `motech/gpu.h` for a game that draws its own scene with SDL3 GPU on Vulkan, Direct3D 12 or Metal. The game lends the finished picture as a borrowed target. The device shows it with its overlay, and no pixel passes through the CPU. The filters `plugins/crt` and `plugins/oled_care` wrap the table as they wrap any other device.
 
 ## Use
 
@@ -43,7 +43,7 @@ ctest --test-dir build-sdl3-gpu --output-on-failure
 
 The library links no SDL. A game that builds SDL3 in its own tree has the target `SDL3::Headers`, and the plugin takes the headers from there. A build alone uses the headers of SDL 3.2.28 in `vendor/SDL3`.
 
-The test runs on a fake SDL without a driver. To compare the pixels of a real driver with the software device, add `-DMOTECH_SDL3_GPU_BUILD_CHECK=ON` and run `sdl3_gpu_check`. It needs an installed SDL3. `MOTECH_SDL3_GPU_FILTER_DIR` names the folder of `plugins/oled_care` to check that filter around the device as well.
+The test runs on a fake SDL without a driver. To compare the pixels of a real driver with the software device, add `-DMOTECH_SDL3_GPU_BUILD_CHECK=ON` and run `sdl3_gpu_check`. It needs an installed SDL3. `MOTECH_SDL3_GPU_FILTER_DIR` names the folder that holds `crt` and `oled_care` to check both filters around the device as well.
 
 ## Shaders
 

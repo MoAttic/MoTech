@@ -5,7 +5,7 @@
 #include "motech_sdl3_gpu.h"
 
 #if MOTECH_SDL3_GPU_FILTERED
-#include <motech_oled_care.h>
+#include <crt_filters.h>
 #endif
 
 /*
@@ -15,10 +15,6 @@
 
 /** The odd sides of the window in pixels, and the counts of the runs. */
 enum { WINDOW_WIDTH = 427, WINDOW_HEIGHT = 243, PICTURES = 30, ERROR_BYTES = 256 };
-#if MOTECH_SDL3_GPU_FILTERED
-/** The overlay runs and quads that the filter has room for, and the number of its show. */
-enum { FILTER_RUNS = 8, FILTER_QUADS = 64, FILTER_SHOW = 9 };
-#endif
 
 static int g_failures;
 
@@ -94,49 +90,25 @@ static int set_output(void *user, int32_t width, int32_t height) {
 }
 
 #if MOTECH_SDL3_GPU_FILTERED
-/** The picture of one device through a filter that is Strong. */
-static bool filtered_picture(const MoTechGpuApi *inner, const MoTechGpuBorrowCommand *lent,
-                             uint32_t *pixels) {
-    MoTechOledHealthFilter *filter = nullptr;
-    MoTechOledCareConfig strong = {0};
-    if (motech_oled_care_create(inner, FILTER_RUNS, FILTER_QUADS, &filter) != MOTECH_OK ||
-        motech_oled_care_preset(MOTECH_OLED_CARE_STRONG, &strong) != MOTECH_OK ||
-        motech_oled_care_set_config(filter, &strong) != MOTECH_OK) {
-        motech_oled_care_destroy(filter);
-        return false;
-    }
-    const MoTechGpuApi *api = motech_oled_care_api(filter);
-    int status = MOTECH_ERR_IO;
-    const MoTechGpuReadback capture = {.rect = {0, 0, WINDOW_WIDTH, WINDOW_HEIGHT},
-                                       .pixels = pixels,
-                                       .pixel_count = (size_t)WINDOW_WIDTH * WINDOW_HEIGHT,
-                                       .done = gpu_loan_done,
-                                       .user = &status};
-    MoTechGpuShow show = gpu_loan_show(FILTER_SHOW, WINDOW_WIDTH, WINDOW_HEIGHT);
-    show.capture = &capture;
-    bool lends = gpu_loan_switch(api, lent, 0, true) == MOTECH_OK;
-    bool shows = lends && api->show(api->self, &show) == MOTECH_OK && status == MOTECH_OK;
-    bool good = shows && gpu_loan_switch(api, lent, 0, false) == MOTECH_OK;
-    motech_oled_care_destroy(filter);
-    return good;
-}
-
-/** The same filter around this device and around the software device. */
-static void check_filter(Title *title, MoTechSdl3Gpu *gpu) {
-    static uint32_t pixels[2][WINDOW_WIDTH * WINDOW_HEIGHT];
+/** The filters around this device and around the software device. */
+static void check_filters(Title *title, MoTechSdl3Gpu *gpu) {
     const MoTechGpuBorrowCommand held[GPU_LOAN_FIELDS] = {{.object = title->scene.pixels[0]},
                                                           {.object = title->scene.pixels[1]}};
     MoTechGpuSoft *soft = motech_gpu_soft_create();
-    if (expect(soft && motech_gpu_soft_set_output(soft, WINDOW_WIDTH, WINDOW_HEIGHT) == MOTECH_OK,
-               "the software device is created") &&
-        expect(set_output(gpu, WINDOW_WIDTH, WINDOW_HEIGHT) == MOTECH_OK, "the output is set")) {
-        (void)expect(filtered_picture(motech_sdl3_gpu_api(gpu), title->lent, pixels[0]),
-                     "the filter shows a loan on this device");
-        (void)expect(filtered_picture(motech_gpu_soft_api(soft), held, pixels[1]),
-                     "the filter shows a loan on the software device");
-        uint32_t worst = gpu_loan_worst(pixels[0], pixels[1], (size_t)WINDOW_WIDTH * WINDOW_HEIGHT);
-        (void)printf("filter: largest difference %u of 255\n", worst);
-        (void)expect(worst <= GPU_LOAN_STEP && pixels[0][0] != 0, "the filter gives equal pixels");
+    if (!expect(soft != nullptr, "the software device is created")) {
+        return;
+    }
+    const MoTechConformanceGpu devices[2] = {
+        {motech_sdl3_gpu_api(gpu), set_output, gpu},
+        {motech_gpu_soft_api(soft), gpu_loan_soft_output, soft}};
+    bool lends = gpu_loan_switch(devices[0].api, title->lent, 0, true) == MOTECH_OK &&
+                 gpu_loan_switch(devices[1].api, held, 0, true) == MOTECH_OK;
+    if (expect(lends, "both devices take the loans")) {
+        uint32_t failed = crt_check_filters(devices, print_failure);
+        (void)printf("filters: %u differences\n", failed);
+        (void)expect(failed == 0, "the filters show as on the software device");
+        (void)expect(gpu_loan_switch(devices[0].api, title->lent, 0, false) == MOTECH_OK,
+                     "the loans end");
     }
     motech_gpu_soft_destroy(soft);
 }
@@ -153,7 +125,7 @@ static void check_pixels(Title *title) {
     (void)printf("loans: %u differences\n", failed);
     (void)expect(failed == 0, "a loan shows as on the software device");
 #if MOTECH_SDL3_GPU_FILTERED
-    check_filter(title, gpu);
+    check_filters(title, gpu);
 #endif
     motech_sdl3_gpu_destroy(gpu);
 }
