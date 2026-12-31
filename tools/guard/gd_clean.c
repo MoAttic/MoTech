@@ -194,23 +194,22 @@ size_t gd_run_clean(const GdTree *tree, const GdConfig *cfg, const GdVec *regist
         const GdFile *file = gd_tree_at(tree, i);
         bool inside = gd_path_under(file->path, dirs);
         bool read = inside || gd_path_under(file->path, wide);
-        GdCleanFile shared = {.parsed = nullptr,
-                              .declared = &declared,
-                              .features = gd_cfg_list(cfg, GD_KEY_GAME_FEATURES),
-                              .genre_words = gd_cfg_list(cfg, GD_KEY_GENRE_WORDS),
-                              .port_prefixes = gd_cfg_list(cfg, GD_KEY_PORT_PREFIXES),
-                              .engine_prefixes = gd_cfg_list(cfg, GD_KEY_ENGINE_PREFIXES),
-                              .engine = gd_cfg_engine(cfg),
-                              .clones = &clones,
-                              .max_complexity = gd_cfg_count(cfg, GD_KEY_MAX_COMPLEXITY),
-                              .env_allowed =
-                                  gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_ENV_ALLOW)),
-                              .clean = inside && !gd_is_fixture(file->path),
-                              .cmake = gd_is_cmake(file->path),
-                              .schema = gd_ends_with(file->path, ".schema.json"),
-                              .optional_module = gd_in_genre_module(cfg, file->path),
-                              .utf8_owner = gd_list_has(gd_cfg_list(cfg, GD_KEY_UTF8_OWNER),
-                                                        file->path)};
+        GdCleanFile shared = {
+            .parsed = nullptr,
+            .declared = &declared,
+            .features = gd_cfg_list(cfg, GD_KEY_GAME_FEATURES),
+            .genre_words = gd_cfg_list(cfg, GD_KEY_GENRE_WORDS),
+            .port_prefixes = gd_cfg_list(cfg, GD_KEY_PORT_PREFIXES),
+            .engine_prefixes = gd_cfg_list(cfg, GD_KEY_ENGINE_PREFIXES),
+            .engine = gd_cfg_engine(cfg),
+            .clones = &clones,
+            .max_complexity = gd_cfg_count(cfg, GD_KEY_MAX_COMPLEXITY),
+            .env_allowed = gd_path_under(file->path, gd_cfg_list(cfg, GD_KEY_ENV_ALLOW)),
+            .clean = inside && !gd_is_fixture(file->path),
+            .cmake = gd_is_cmake(file->path),
+            .schema = gd_ends_with(file->path, ".schema.json"),
+            .optional_module = gd_in_genre_module(cfg, file->path),
+            .utf8_owner = gd_list_has(gd_cfg_list(cfg, GD_KEY_UTF8_OWNER), file->path)};
         bool parsed = read && gd_is_source_ext(file->path, cpp);
         bool text = read && gd_is_text_code(file->path);
         if (parsed) {
