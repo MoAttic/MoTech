@@ -9,6 +9,10 @@ struct MoTechNavMesh {
     MoTechNavLink *links;
     int poly_count;
     int link_count;
+    MoTechNavAgent agent;
 };
+
+/** Returns the mesh a closed polygon set was made for. */
+const MoTechNavMesh *motech_nav_blockers_of(const MoTechNavBlockers *blockers);
 
 #endif

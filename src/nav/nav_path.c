@@ -26,6 +26,15 @@ typedef struct Node {
     State state;
 } Node;
 
+/** One search: the mesh, the query, its node states and the cost of a metre of each area. */
+typedef struct Search {
+    const MoTechNavMesh *mesh;
+    const MoTechNavQuery *query;
+    Node *nodes;
+    float weight[MOTECH_NAV_AREA_LAST + 1];
+    float cheapest;
+} Search;
+
 /** The edge a path crosses, as seen in the direction of travel. */
 typedef struct Portal {
     MoTechVec3 side[SIDES];
@@ -111,7 +120,7 @@ static MoTechVec3 nearest(const MoTechNavPoly *poly, MoTechVec3 p) {
 static bool sound_snap(const MoTechNavSnap *query) {
     const MoTechNavReach *reach = &query->reach;
     bool reachable = reach->side >= 0.0F && reach->down >= 0.0F && reach->up >= 0.0F;
-    return (query->areas & (unsigned)MOTECH_NAV_ANY_AREA) != 0 && reachable;
+    return (query->areas & (unsigned)MOTECH_NAV_GROUND_AREAS) != 0 && reachable;
 }
 
 /** Tells whether a place that lies so far to the side and below is within the reach of a snap. */
@@ -175,38 +184,43 @@ static void require(bool sound) {
     }
 }
 
-/** Offers a polygon a cheaper way in, over an edge or a link. */
-static void offer(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint *goal, int to,
-                  const Node *step) {
-    require(within(mesh, to));
-    Node *n = &nodes[to];
+/** Offers a polygon a cheaper way in, over an edge or a link. A closed polygon takes none. */
+static void offer(const Search *s, int to, const Node *step) {
+    require(within(s->mesh, to));
+    if (motech_nav_blockers_closed(s->query->blockers, to)) {
+        return;
+    }
+    const MoTechNavPoint *goal = &s->query->to;
+    Node *n = &s->nodes[to];
     float cost = step->cost;
     MoTechVec3 position = step->position;
     if (to == goal->poly) {
-        cost += distance(position, goal->position);
+        cost += distance(position, goal->position) * s->weight[s->mesh->polys[to].area];
         position = goal->position;
     }
     bool cheaper_known = n->state == OPEN && n->cost <= cost;
     if (n->state == CLOSED || cheaper_known) {
         return;
     }
-    *n = (Node){position, cost, distance(position, goal->position), step->parent, step->via,
-                -1,       OPEN};
+    float rest = distance(position, goal->position) * s->cheapest;
+    *n = (Node){position, cost, rest, step->parent, step->via, -1, OPEN};
 }
 
 /** Offers every polygon one edge or link away from a polygon. */
-static void expand(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint *goal, int from) {
-    const Node *here = &nodes[from];
-    const MoTechNavPoly *poly = &mesh->polys[from];
+static void expand(const Search *s, int from) {
+    const Node *here = &s->nodes[from];
+    const MoTechNavPoly *poly = &s->mesh->polys[from];
+    float weight = s->weight[poly->area];
     for (int i = 0; i < poly->vert_count; i++) {
         if (poly->neighbours[i] >= 0) {
             MoTechVec3 mid = edge_middle(poly, i);
-            Node step = {mid, here->cost + distance(here->position, mid), 0.0F, from, -1, -1, OPEN};
-            offer(mesh, nodes, goal, poly->neighbours[i], &step);
+            float cost = here->cost + distance(here->position, mid) * weight;
+            Node step = {mid, cost, 0.0F, from, -1, -1, OPEN};
+            offer(s, poly->neighbours[i], &step);
         }
     }
-    for (int i = 0; i < mesh->link_count; i++) {
-        const MoTechNavLink *link = &mesh->links[i];
+    for (int i = 0; i < s->mesh->link_count; i++) {
+        const MoTechNavLink *link = &s->mesh->links[i];
         bool forward = link->start_poly == from;
         bool barred = link->end_poly != from || link->kind == MOTECH_NAV_LINK_DROP;
         if (!forward && barred) {
@@ -214,9 +228,10 @@ static void expand(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint 
         }
         MoTechVec3 near = forward ? link->start : link->end;
         MoTechVec3 far = forward ? link->end : link->start;
-        float cost = here->cost + distance(here->position, near) + distance(near, far);
+        float cost = here->cost + distance(here->position, near) * weight +
+                     distance(near, far) * s->weight[link->kind];
         Node step = {far, cost, 0.0F, from, i, -1, OPEN};
-        offer(mesh, nodes, goal, forward ? link->end_poly : link->start_poly, &step);
+        offer(s, forward ? link->end_poly : link->start_poly, &step);
     }
 }
 
@@ -225,29 +240,33 @@ static bool preferred(const Node *nodes, int i, int best) {
     return best < 0 || nodes[i].cost + nodes[i].rest < nodes[best].cost + nodes[best].rest;
 }
 
-/** Runs A* over the polygons and threads the next fields from the start to the goal. */
-static bool search(const MoTechNavMesh *mesh, Node *nodes, const MoTechNavPoint *from,
-                   const MoTechNavPoint *to) {
-    nodes[from->poly] = (Node){from->position, 0.0F, 0.0F, -1, -1, -1, OPEN};
-    for (;;) {
-        int best = -1;
-        for (int i = 0; i < mesh->poly_count; i++) {
-            if (nodes[i].state == OPEN && preferred(nodes, i, best)) {
-                best = i;
-            }
+/** Returns the open polygon with the lowest estimated total, or -1. */
+static int cheapest_open(const Search *s) {
+    int best = -1;
+    for (int i = 0; i < s->mesh->poly_count; i++) {
+        if (s->nodes[i].state == OPEN && preferred(s->nodes, i, best)) {
+            best = i;
         }
-        if (best < 0 || best == to->poly) {
-            break;
-        }
-        nodes[best].state = CLOSED;
-        expand(mesh, nodes, to, best);
     }
-    require(within(mesh, to->poly));
+    return best;
+}
+
+/** Runs A* over the polygons and threads the next fields from the start to the goal. */
+static bool search(const Search *s) {
+    const MoTechNavPoint *from = &s->query->from;
+    const MoTechNavPoint *to = &s->query->to;
+    Node *nodes = s->nodes;
+    nodes[from->poly] = (Node){from->position, 0.0F, 0.0F, -1, -1, -1, OPEN};
+    for (int best = from->poly; best >= 0 && best != to->poly; best = cheapest_open(s)) {
+        nodes[best].state = CLOSED;
+        expand(s, best);
+    }
+    require(within(s->mesh, to->poly));
     if (nodes[to->poly].state == UNSEEN) {
         return false;
     }
     for (int i = to->poly; i != from->poly; i = nodes[i].parent) {
-        require(within(mesh, i) && within(mesh, nodes[i].parent));
+        require(within(s->mesh, i) && within(s->mesh, nodes[i].parent));
         nodes[nodes[i].parent].next = i;
     }
     return true;
@@ -363,35 +382,99 @@ static void write_path(Writer *w, const MoTechNavMesh *mesh, const Node *nodes,
     emit(w, to->position, MOTECH_NAV_LINK_NONE, -1);
 }
 
-/** Tells whether a place names a polygon of the mesh. */
-static bool on_mesh(const MoTechNavMesh *mesh, const MoTechNavPoint *point) {
-    return mesh && point && within(mesh, point->poly);
+/** Tells whether a query names places, a size and a closed set that belong to the mesh. */
+static bool sound_query(const MoTechNavMesh *mesh, const MoTechNavQuery *query) {
+    const MoTechNavAgent *agent = &query->agent;
+    bool sized = agent->radius >= 0.0F && agent->height >= 0.0F;
+    bool own = !query->blockers || motech_nav_blockers_of(query->blockers) == mesh;
+    bool listed = query->cost_count == 0 || query->costs;
+    bool placed = within(mesh, query->from.poly) && within(mesh, query->to.poly);
+    bool described = sized && listed;
+    return described && own && placed;
 }
 
-int motech_nav_find_path(const MoTechNavMesh *mesh, const MoTechNavPoint *from,
-                         const MoTechNavPoint *to, MoTechNavPath *path) {
-    if (!path) {
-        return MOTECH_ERR_INVALID;
+/** Takes one cost of a query, refusing a bad number, a bad price and a second entry of an area. */
+static bool price(Search *s, const MoTechNavAreaCost *entry, uint32_t *named) {
+    if (entry->area < 1 || entry->area > MOTECH_NAV_AREA_LAST) {
+        return false;
     }
-    path->count = 0;
-    if (!path->points || !on_mesh(mesh, from) || !on_mesh(mesh, to)) {
-        return MOTECH_ERR_INVALID;
+    uint32_t bit = 1U << (unsigned)entry->area;
+    if (!isfinite(entry->cost) || entry->cost <= 0.0F || (*named & bit) != 0) {
+        return false;
     }
-    Node *nodes = calloc((size_t)mesh->poly_count, sizeof(*nodes));
-    Portal *portals = calloc((size_t)mesh->poly_count + 1, sizeof(*portals));
-    int status = nodes && portals ? MOTECH_OK : MOTECH_ERR_NOMEM;
-    if (status == MOTECH_OK && !search(mesh, nodes, from, to)) {
+    *named |= bit;
+    s->weight[entry->area] = entry->cost;
+    s->cheapest = fminf(s->cheapest, entry->cost);
+    return true;
+}
+
+/** Fills the cost of every area, 1 where the query names none. */
+static bool weigh(Search *s) {
+    uint32_t named = 0;
+    for (size_t i = 0; i <= MOTECH_NAV_AREA_LAST; i++) {
+        s->weight[i] = 1.0F;
+    }
+    s->cheapest = 1.0F;
+    for (size_t i = 0; i < s->query->cost_count; i++) {
+        if (!price(s, &s->query->costs[i], &named)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Tells whether the mesh was baked for an agent at least this wide and this tall. */
+static bool fits(const MoTechNavMesh *mesh, const MoTechNavAgent *agent) {
+    return agent->radius <= mesh->agent.radius && agent->height <= mesh->agent.height;
+}
+
+/** Searches a sound query and writes its waypoints. */
+static int plan(Search *s, MoTechNavPath *path) {
+    size_t count = (size_t)s->mesh->poly_count;
+    s->nodes = calloc(count, sizeof(*s->nodes));
+    Portal *portals = calloc(count + 1, sizeof(*portals));
+    int status = s->nodes && portals ? MOTECH_OK : MOTECH_ERR_NOMEM;
+    if (status == MOTECH_OK && !search(s)) {
         status = MOTECH_ERR_NOT_FOUND;
     }
     if (status == MOTECH_OK) {
-        Writer w = {path, portals, 0, from->position, MOTECH_NAV_WALK, false};
-        write_path(&w, mesh, nodes, from, to);
+        Writer w = {path, portals, 0, s->query->from.position, MOTECH_NAV_WALK, false};
+        write_path(&w, s->mesh, s->nodes, &s->query->from, &s->query->to);
         if (w.full) {
             path->count = 0;
             status = MOTECH_ERR_FULL;
         }
     }
-    free(nodes);
+    free(s->nodes);
     free(portals);
     return status;
+}
+
+int motech_nav_find_path_with(const MoTechNavMesh *mesh, const MoTechNavQuery *query,
+                              MoTechNavPath *path) {
+    if (!path) {
+        return MOTECH_ERR_INVALID;
+    }
+    path->count = 0;
+    bool unset = !path->points || !mesh || !query;
+    if (unset || !sound_query(mesh, query)) {
+        return MOTECH_ERR_INVALID;
+    }
+    Search s = {.mesh = mesh, .query = query};
+    if (!weigh(&s)) {
+        return MOTECH_ERR_INVALID;
+    }
+    return fits(mesh, &query->agent) ? plan(&s, path) : MOTECH_ERR_CONTRACT;
+}
+
+int motech_nav_find_path(const MoTechNavMesh *mesh, const MoTechNavPoint *from,
+                         const MoTechNavPoint *to, MoTechNavPath *path) {
+    if (!from || !to) {
+        if (path) {
+            path->count = 0;
+        }
+        return MOTECH_ERR_INVALID;
+    }
+    const MoTechNavQuery query = {.from = *from, .to = *to};
+    return motech_nav_find_path_with(mesh, &query, path);
 }

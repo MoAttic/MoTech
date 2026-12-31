@@ -240,6 +240,163 @@ static void test_corner(const MoTechNavMesh *mesh) {
     CHECK_EQ(motech_nav_find_path(mesh, &ends[0], &near, &path), MOTECH_ERR_INVALID);
 }
 
+/* Writes the agent size of the bake facts into the fixture. */
+static void put_agent(float radius, float height) {
+    uint32_t bits = 0;
+    memcpy(&bits, &radius, sizeof(bits));
+    put32(104, bits);
+    memcpy(&bits, &height, sizeof(bits));
+    put32(108, bits);
+}
+
+/* Loads the fixture as it now stands, baked for an agent. */
+static MoTechNavMesh *baked(float radius, float height) {
+    put_agent(radius, height);
+    MoTechNavMesh *mesh = nullptr;
+    CHECK_EQ(load_bytes(BYTES, &mesh), MOTECH_OK);
+    return mesh;
+}
+
+static void test_agent(void) {
+    build();
+    MoTechNavMesh *mesh = baked(0.5F, 2.0F);
+    const MoTechNavAgent *agent = motech_nav_agent(mesh);
+    CHECK(agent != nullptr && motech_nav_agent(nullptr) == nullptr);
+    CHECK_NEAR(agent->radius, 0.5, 0);
+    CHECK_NEAR(agent->height, 2, 0);
+    motech_nav_destroy(mesh);
+    put_agent(-1.0F, 2.0F);
+    mesh = nullptr;
+    CHECK_EQ(load_bytes(BYTES, &mesh), MOTECH_ERR_FORMAT);
+    CHECK(mesh == nullptr);
+}
+
+/* The narrow bake joins squares 1 and 2 through a gap. The wide bake has that gap closed. */
+static void test_wide_agent(void) {
+    MoTechNavWaypoint points[4];
+    MoTechNavPath path = {points, 4, 0};
+    build();
+    MoTechNavMesh *narrow = baked(0.5F, 2.0F);
+    MoTechNavQuery query = {.from = place(narrow, 1, 0, 3),
+                            .to = place(narrow, 5, 0, 7),
+                            .agent = {0.5F, 2.0F}};
+    CHECK_EQ(motech_nav_find_path_with(narrow, &query, &path), MOTECH_OK);
+    query.agent.radius = 1.5F;
+    CHECK_EQ(motech_nav_find_path_with(narrow, &query, &path), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(path.count, 0U);
+    query.agent = (MoTechNavAgent){0.5F, 3.0F};
+    CHECK_EQ(motech_nav_find_path_with(narrow, &query, &path), MOTECH_ERR_CONTRACT);
+    motech_nav_destroy(narrow);
+    put16(POLYS_AT + POLY + 16 + 2 * 2, 0);
+    put16(POLYS_AT + 2 * POLY + 16, 0);
+    MoTechNavMesh *wide = baked(1.5F, 2.0F);
+    query.agent = (MoTechNavAgent){1.5F, 2.0F};
+    CHECK_EQ(motech_nav_find_path_with(wide, &query, &path), MOTECH_ERR_NOT_FOUND);
+    motech_nav_destroy(wide);
+}
+
+/* Square 2 made a title area: it loads, snaps by its own bit and takes a cost. */
+static void test_title_areas(void) {
+    build();
+    put16(POLYS_AT + 2 * POLY + 28, 1U << 8U);
+    g_file[POLYS_AT + 2 * POLY + 31] = 9;
+    MoTechNavMesh *mesh = baked(0.0F, 0.0F);
+    MoTechNavSnap snap = {{5, 0, 7}, {0.5F, 1.0F, 0.5F}, 1U << 8U};
+    MoTechNavPoint to = {-1, {0, 0, 0}};
+    CHECK_EQ(motech_nav_snap(mesh, &snap, &to), MOTECH_OK);
+    CHECK_EQ(to.poly, 2);
+    snap.areas = MOTECH_NAV_ANY_AREA;
+    CHECK_EQ(motech_nav_snap(mesh, &snap, &to), MOTECH_ERR_NOT_FOUND);
+    MoTechNavWaypoint points[6];
+    MoTechNavPath path = {points, 6, 0};
+    MoTechNavAreaCost costs[] = {{9, 4.0F}, {9, 2.0F}};
+    MoTechNavQuery query = {.from = place(mesh, 1, 0, 3), .to = to, .costs = costs, .cost_count = 1};
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_OK);
+    CHECK(path.count > 0 && points[path.count - 1].area == 9);
+    query.cost_count = 2;
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_ERR_INVALID);
+    query.cost_count = 1;
+    costs[0].cost = 0.0F;
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_ERR_INVALID);
+    motech_nav_destroy(mesh);
+}
+
+/* A lift link laid from the dry side to the goal: the cost of a link kind picks which way is cheaper. */
+static void test_costs(void) {
+    build();
+    put3(CONS_AT + 2 * CON, 11, 0, 6);
+    put3(CONS_AT + 2 * CON + VERT, 21, 2, 6);
+    MoTechNavMesh *mesh = baked(0.0F, 0.0F);
+    MoTechNavWaypoint points[LONG_COUNT];
+    MoTechNavPath path = {points, LONG_COUNT, 0};
+    MoTechNavAreaCost costs[] = {{MOTECH_NAV_LINK_LIFT, 10.0F}};
+    MoTechNavQuery query = {.from = place(mesh, 6, 0, 6), .to = place(mesh, 21, 2, 6)};
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_OK);
+    CHECK(path.count > 2 && points[2].link == MOTECH_NAV_LINK_LIFT);
+    query.costs = costs;
+    query.cost_count = 1;
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_OK);
+    CHECK(path.count > 2 && points[2].link == MOTECH_NAV_LINK_DIVE);
+    motech_nav_destroy(mesh);
+}
+
+/* A default query writes the waypoints that motech_nav_find_path writes. */
+static void test_default_query(const MoTechNavMesh *mesh) {
+    MoTechNavWaypoint old_points[LONG_COUNT];
+    MoTechNavWaypoint new_points[LONG_COUNT];
+    MoTechNavPath old_path = {old_points, LONG_COUNT, 0};
+    MoTechNavPath new_path = {new_points, LONG_COUNT, 0};
+    const MoTechNavQuery query = {.from = place(mesh, 6, 0, 6), .to = place(mesh, 41, 3, 6)};
+    CHECK_EQ(motech_nav_find_path(mesh, &query.from, &query.to, &old_path), MOTECH_OK);
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &new_path), MOTECH_OK);
+    CHECK_EQ(new_path.count, old_path.count);
+    for (size_t i = 0; i < old_path.count; i++) {
+        CHECK_NEAR(new_points[i].position.x, old_points[i].position.x, 0);
+        CHECK_NEAR(new_points[i].position.z, old_points[i].position.z, 0);
+        CHECK(old_points[i].area == new_points[i].area && old_points[i].link == new_points[i].link);
+        CHECK_EQ(old_points[i].link_index, new_points[i].link_index);
+    }
+}
+
+/* Closing square 1 cuts the way, and a restore of the state opens it again. */
+static void test_blockers(const MoTechNavMesh *mesh) {
+    MoTechNavWaypoint points[4];
+    MoTechNavPath path = {points, 4, 0};
+    MoTechNavBlockers *blockers = nullptr;
+    CHECK_EQ(motech_nav_blockers_create(mesh, &blockers), MOTECH_OK);
+    MoTechStatePart part;
+    CHECK_EQ(motech_nav_blockers_state_part(blockers, &part), MOTECH_OK);
+    const MoTechStateSet set = {&part, 1, 0};
+    uint8_t saved[128];
+    size_t size = 0;
+    MoTechStateHash before;
+    MoTechStateHash after;
+    CHECK_EQ(motech_state_save(&set, saved, sizeof(saved), &size), MOTECH_OK);
+    CHECK_EQ(motech_state_hash(&set, &before), MOTECH_OK);
+    MoTechNavQuery query = {
+        .from = place(mesh, 1, 0, 3), .to = place(mesh, 5, 0, 7), .blockers = blockers};
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_OK);
+    CHECK_EQ(motech_nav_blockers_set(blockers, 1, true), MOTECH_OK);
+    CHECK(motech_nav_blockers_closed(blockers, 1));
+    CHECK_EQ(motech_state_hash(&set, &after), MOTECH_OK);
+    CHECK(after.total != before.total);
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_ERR_NOT_FOUND);
+    query.from = place(mesh, 5, 0, 1);
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_OK);
+    query.from = place(mesh, 1, 0, 3);
+    CHECK_EQ(motech_state_restore(&set, saved, size), MOTECH_OK);
+    CHECK(!motech_nav_blockers_closed(blockers, 1));
+    CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_OK);
+    CHECK_EQ(part.restore(part.self, saved, 1), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_nav_blockers_set(blockers, POLYS, true), MOTECH_ERR_INVALID);
+    build();
+    MoTechNavMesh *other = baked(0.0F, 0.0F);
+    CHECK_EQ(motech_nav_find_path_with(other, &query, &path), MOTECH_ERR_INVALID);
+    motech_nav_destroy(other);
+    motech_nav_blockers_destroy(blockers);
+    motech_nav_blockers_destroy(nullptr);
+}
+
 int main(void) {
     test_begin();
     test_refusals();
@@ -250,8 +407,14 @@ int main(void) {
         test_queries(mesh);
         test_links(mesh);
         test_corner(mesh);
+        test_default_query(mesh);
+        test_blockers(mesh);
     }
     motech_nav_destroy(mesh);
     motech_nav_destroy(nullptr);
+    test_agent();
+    test_wide_agent();
+    test_title_areas();
+    test_costs();
     return test_finish();
 }

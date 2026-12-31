@@ -47,10 +47,10 @@ The hull and the turret turn apart, so they are two facts.
 - Ramming and crushing: `contacts` lists every pair that touched in a step, always in the same order. `speed` tells how hard they met and `impulse` how much weight pushes. The title turns both into damage.
 - Breaking the level: give each part that can break a mesh of its own in `MoTechSceneGeometry` and hide it with `set_mesh_shown`. The rest keeps its baked light, which was baked with the part in place. Pieces that fly are instances, up to `limits.instances` of the renderer.
 - Netplay: `MoTechEntityClass` sends a turret angle as `MOTECH_FIELD_TURN`. A broken building is one entry of the world log, which a late peer gets in the baseline.
+- Navigation: bake one mesh for each agent size. Give `MoTechNavQuery` the size, the area costs and the polygons that a broken building closes. Save the closed set as a state part.
 
 ## Not in the contracts yet
 
 A title works around these today.
 
 - Every Physics plugin must offer ragdolls.
-- A navigation mesh has no agent size, no area besides floor and water, and does not change after it is loaded.

@@ -3,5 +3,6 @@
 
 # src/nav
 
-- [nav](../src/nav/nav.md): nav, 6 functions, 11 types
+- [nav](../src/nav/nav.md): nav, 13 functions, 15 types
+- [nav_blockers](../src/nav/nav_blockers.md): nav
 - [nav_path](../src/nav/nav_path.md): nav

@@ -16,6 +16,8 @@ enum {
     AT_VERSION = 4,
     AT_HEADER = 8,
     AT_DIGEST = 12,
+    AT_RADIUS = 104,
+    AT_HEIGHT = 108,
     AT_TILES = 132,
     AT_TILE = 140
 };
@@ -120,6 +122,16 @@ static int check_file(const MoTechNavSource *s, const uint8_t **tile, size_t *si
     return one && *size % ALIGN == 0 ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
+/** Reads the agent size of the bake facts, whose values must be finite and not negative. */
+static bool read_agent(const uint8_t *d, MoTechNavAgent *out) {
+    uint32_t radius = le32(d + AT_RADIUS);
+    uint32_t height = le32(d + AT_HEIGHT);
+    memcpy(&out->radius, &radius, sizeof(out->radius));
+    memcpy(&out->height, &height, sizeof(out->height));
+    bool finite = isfinite(out->radius) && isfinite(out->height);
+    return finite && out->radius >= 0.0F && out->height >= 0.0F;
+}
+
 /** Splits a tile into its sections, whose sizes must add up to the tile size. */
 static int split_tile(const uint8_t *d, size_t size, Tile *t) {
     if (size < TILE_HEADER || le32(d) != TILE_MAGIC) {
@@ -157,7 +169,7 @@ static int split_tile(const uint8_t *d, size_t size, Tile *t) {
 /** Reads the area of a polygon record whose type and flag bits must agree with it. */
 static uint32_t poly_area(const uint8_t *row, uint32_t type) {
     uint32_t area = row[AT_POLY_AREA] & AREA_MASK;
-    bool linked = area > 0 && area <= MOTECH_NAV_LINK_DIVE;
+    bool linked = area > 0 && area <= MOTECH_NAV_AREA_LAST;
     bool typed = (uint32_t)(row[AT_POLY_AREA] >> TYPE_SHIFT) == type;
     bool sound = linked && typed && le16(row + AT_POLY_FLAGS) == 1U << (area - 1);
     return sound ? area : 0;
@@ -168,7 +180,7 @@ static bool read_poly(const Tile *t, uint32_t index, MoTechNavPoly *p) {
     const uint8_t *row = t->polys + (size_t)index * POLY_BYTES;
     uint32_t area = poly_area(row, 0);
     uint32_t count = row[AT_POLY_COUNT];
-    bool unwalkable = area != MOTECH_NAV_WALK && area != MOTECH_NAV_SWIM;
+    bool unwalkable = area == 0 || (MOTECH_NAV_GROUND_AREAS & (1U << (area - 1U))) == 0;
     if (unwalkable || count < MIN_VERTS || count > MOTECH_NAV_MAX_VERTS) {
         return false;
     }
@@ -197,12 +209,13 @@ static bool read_link(const Tile *t, const MoTechNavMesh *mesh, uint32_t index, 
     }
     uint32_t kind = poly_area(t->polys + (size_t)poly * POLY_BYTES, 1);
     bool both = (con[AT_CON_FLAGS] & BOTH_WAYS) != 0;
-    bool misdirected = kind < MOTECH_NAV_LINK_JUMP || both == (kind == MOTECH_NAV_LINK_DROP);
+    bool unlinked = kind < MOTECH_NAV_LINK_JUMP || kind > MOTECH_NAV_LINK_DIVE;
+    bool misdirected = unlinked || both == (kind == MOTECH_NAV_LINK_DROP);
     if (misdirected || !read_vec3(con, &l->start) || !read_vec3(con + AT_CON_END, &l->end)) {
         return false;
     }
     l->kind = (MoTechNavLinkKind)kind;
-    MoTechNavSnap query = {l->start, LINK_REACH, MOTECH_NAV_ANY_AREA};
+    MoTechNavSnap query = {l->start, LINK_REACH, MOTECH_NAV_GROUND_AREAS};
     MoTechNavPoint a;
     MoTechNavPoint b;
     if (motech_nav_snap(mesh, &query, &a) != MOTECH_OK) {
@@ -261,7 +274,7 @@ int motech_nav_load(const MoTechNavSource *source, MoTechNavMesh **out) {
     if (!mesh) {
         return MOTECH_ERR_NOMEM;
     }
-    status = decode(&tile, mesh);
+    status = read_agent(source->nav, &mesh->agent) ? decode(&tile, mesh) : MOTECH_ERR_FORMAT;
     if (status != MOTECH_OK) {
         motech_nav_destroy(mesh);
         return status;
@@ -276,6 +289,10 @@ void motech_nav_destroy(MoTechNavMesh *mesh) {
         free(mesh->links);
         free(mesh);
     }
+}
+
+const MoTechNavAgent *motech_nav_agent(const MoTechNavMesh *mesh) {
+    return mesh ? &mesh->agent : nullptr;
 }
 
 const MoTechNavPoly *motech_nav_poly(const MoTechNavMesh *mesh, int index) {

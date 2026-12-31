@@ -48,4 +48,5 @@ The tick state: named parts behind one save, one restore and one hash. The engin
   - [shared_random](shared_random.md)
   - [tick](tick.md)
   - [input](../input/input.md)
+  - [nav](../nav/nav.md)
   - [physics_state](../physics/physics_state.md)

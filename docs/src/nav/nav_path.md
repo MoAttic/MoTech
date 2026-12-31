@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](nav.md) | [Up](../../Home.md) | [Next](../net/cookie.md)
+[Prev](nav_blockers.md) | [Up](../../Home.md) | [Next](../net/cookie.md)
 
 # nav_path
 

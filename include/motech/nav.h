@@ -4,13 +4,14 @@
 #include <stddef.h>
 
 #include "motech/safety.h"
+#include "motech/state.h"
 #include "motech/status.h"
 #include "motech/vec3.h"
 
 /**
  * @module Reads one baked navigation mesh file and answers snap and path queries over its walk and
- * swim polygons and its off mesh links. A path waypoint MUST tell a bot how to travel to the next.
- * Units are metres and y is up.
+ * swim polygons, its title areas and its off mesh links. A path waypoint MUST tell a bot how to
+ * travel to the next. Units are metres and y is up.
  */
 
 /** Corners of the largest polygon of a mesh. */
@@ -18,16 +19,20 @@ enum { MOTECH_NAV_MAX_VERTS = 6 };
 
 /**
  * What a polygon is made of.
- * @behavior Names walkable floor or a water surface, with the area numbers of the file.
- * @invariant The bit of area n in an area mask is bit n - 1.
+ * @behavior Names walkable floor or a water surface, with the area numbers of the file. A title may
+ * give its own ground the numbers MOTECH_NAV_AREA_TITLE to MOTECH_NAV_AREA_LAST.
+ * @invariant The bit of area n in an area mask is bit n - 1. A title area is travelled like floor.
  */
 typedef enum MoTechNavArea {
     MOTECH_NAV_WALK = 1,
     MOTECH_NAV_SWIM = 2,
 } MoTechNavArea;
 
-/** Area mask that accepts both floor and water. */
+/** Area mask that accepts both floor and water, and no title area. */
 enum { MOTECH_NAV_ANY_AREA = 3 };
+
+/** The first and last area number of a title, and the mask of every ground area. */
+enum { MOTECH_NAV_AREA_TITLE = 8, MOTECH_NAV_AREA_LAST = 16, MOTECH_NAV_GROUND_AREAS = 0xFF83 };
 
 /**
  * How two places that share no edge are joined.
@@ -74,6 +79,15 @@ typedef struct MoTechNavLink {
 typedef struct MoTechNavMesh MoTechNavMesh;
 
 /**
+ * The size of an agent.
+ * @behavior Holds the radius and the height of the upright cylinder that stands for it.
+ * @invariant No value is negative.
+ */
+typedef struct MoTechNavAgent {
+    float radius, height;
+} MoTechNavAgent;
+
+/**
  * The bytes a mesh is loaded from.
  * @behavior Holds the navigation file and the collision file it must have been baked for.
  * @invariant Loading only reads both buffers and keeps no pointer into them.
@@ -101,6 +115,15 @@ typedef struct MoTechNavSource {
  * @invariant A null mesh is ignored.
  */
 void motech_nav_destroy(MoTechNavMesh *mesh);
+
+/**
+ * Reads the agent size the mesh was baked for.
+ * @behavior Returns the radius and height that the file records, or null for a null mesh. A gap too
+ * narrow or too low for this agent is not part of the mesh.
+ * @invariant The pointer lives as long as the mesh. A size of 0 is one the file does not tell.
+ */
+MOTECH_NULLABLE(const MoTechNavAgent *)
+motech_nav_agent(const MoTechNavMesh *mesh MOTECH_BORROWED);
 
 /**
  * Reads one polygon.
@@ -190,5 +213,86 @@ typedef struct MoTechNavPath {
  */
 [[nodiscard]] int motech_nav_find_path(const MoTechNavMesh *mesh, const MoTechNavPoint *from,
                                        const MoTechNavPoint *to, MoTechNavPath *path);
+
+/**
+ * The closed polygons of one mesh.
+ * @behavior Holds for each polygon whether a path may enter it, such as under a fallen building.
+ * @invariant The mesh outlives the set. A new set has no closed polygon.
+ */
+typedef struct MoTechNavBlockers MoTechNavBlockers;
+
+/**
+ * Makes the closed polygon set of a mesh.
+ * @behavior Writes a set with every polygon open. Returns MOTECH_ERR_NOMEM and MOTECH_ERR_INVALID
+ * for a null argument.
+ * @invariant On failure *out is null.
+ */
+[[nodiscard]] int motech_nav_blockers_create(const MoTechNavMesh *mesh, MoTechNavBlockers **out);
+
+/**
+ * Frees a set.
+ * @behavior Releases all memory of the set.
+ * @invariant A null set is ignored.
+ */
+void motech_nav_blockers_destroy(MoTechNavBlockers *blockers);
+
+/**
+ * Closes or opens one polygon.
+ * @behavior The next path query with this set sees the change. Returns MOTECH_ERR_INVALID for a
+ * null set or an index outside the mesh.
+ * @invariant On failure no polygon changes.
+ */
+[[nodiscard]] int motech_nav_blockers_set(MoTechNavBlockers *blockers, int poly, bool closed);
+
+/**
+ * Tells whether a polygon is closed.
+ * @behavior Returns false for a null set and for an index outside the mesh.
+ * @invariant The set is not changed.
+ */
+[[nodiscard]] bool motech_nav_blockers_closed(const MoTechNavBlockers *blockers, int poly);
+
+/**
+ * Makes the state part of a set.
+ * @behavior Writes a part named nav_blockers that saves, restores and hashes the closed polygons.
+ * Returns MOTECH_ERR_INVALID for a null argument.
+ * @invariant The set outlives the part. A restore of bytes for another polygon count returns
+ * MOTECH_ERR_FORMAT and changes nothing.
+ */
+[[nodiscard]] int motech_nav_blockers_state_part(MoTechNavBlockers *blockers, MoTechStatePart *out);
+
+/**
+ * What a metre over one area or one link kind costs a path.
+ * @behavior Holds an area number or link kind and its cost. An area that no entry names costs 1.
+ * @invariant The area is 1 to MOTECH_NAV_AREA_LAST and the cost is finite and above 0.
+ */
+typedef struct MoTechNavAreaCost {
+    int area;
+    float cost;
+} MoTechNavAreaCost;
+
+/**
+ * A path query with an agent, costs and closed polygons.
+ * @behavior Holds both places, the size of the agent, the costs and the closed set. An agent of
+ * size 0 fits every mesh, no costs make every area cost 1 and a null set closes nothing.
+ * @invariant No area has two costs. The set is one of the queried mesh.
+ */
+typedef struct MoTechNavQuery {
+    MoTechNavPoint from, to;
+    MoTechNavAgent agent;
+    const MoTechNavAreaCost *costs MOTECH_COUNTED_BY(cost_count);
+    size_t cost_count;
+    const MoTechNavBlockers *blockers;
+} MoTechNavQuery;
+
+/**
+ * Plans the cheapest way for an agent.
+ * @behavior As motech_nav_find_path, over the costs of the query and never into a closed polygon,
+ * though a path may leave a closed polygon it starts in. Returns MOTECH_ERR_CONTRACT when the agent
+ * is wider or taller than the mesh was baked for.
+ * @invariant On failure the count is 0. A query with no agent, costs or set gives the path of
+ * motech_nav_find_path.
+ */
+[[nodiscard]] int motech_nav_find_path_with(const MoTechNavMesh *mesh, const MoTechNavQuery *query,
+                                            MoTechNavPath *path);
 
 #endif
