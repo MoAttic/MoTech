@@ -598,7 +598,7 @@ static void test_refusals(void) {
     const MoTechRay ray = {{2, 9, 0}, {0, -1, 0}, 9, 1};
     MoTechRayHit hit = {0};
     CHECK(g_api->raycast(world, &ray, &hit) == 1 && hit.body == beside && hit.surface == 0);
-    /* a rotation near the farthest from a unit that the contract allows, past what the engine takes */
+    /* a rotation that the contract allows and the engine alone would not take */
     MoTechBodyDesc leaning = box_of(motech_vec3(1, 1, 1), motech_vec3(20, 5, 0), 1);
     leaning.rotation.w = 1.0004f;
     const MoTechBodyId leant = add(world, &leaning);
