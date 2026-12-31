@@ -88,6 +88,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [touch](../../src/touch/touch.md)
   - [extract_screen](../../src/ui/extract_screen.md)
   - [font](../../src/ui/font.md)
+  - [support_splash](../../src/ui/support_splash.md)
   - [ui](../../src/ui/ui.md)
   - [ui_region](../../src/ui/ui_region.md)
   - [ui_screen](../../src/ui/ui_screen.md)

@@ -43,10 +43,15 @@ static void write_copy(const MoTechSupportSplashConfig *config, MoTechSupportSpl
 int motech_support_splash_open(const MoTechSupportSplashConfig *config, MoTechSupportSplashRun run,
                                uint32_t boot_count, MoTechSupportSplash *out, bool *opened) {
     bool given = config != nullptr && out != nullptr && opened != nullptr;
-    if (!given || boot_count == 0 || !printable(config->game_name) || !button_ok(config)) {
+    if (!given || boot_count == 0) {
         return MOTECH_ERR_INVALID;
     }
-    if (boot_count != MOTECH_SUPPORT_SPLASH_BOOT || run.headless || run.testbench) {
+    bool named = printable(config->game_name);
+    if (!named || !button_ok(config)) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool unseen = run.headless || run.testbench;
+    if (boot_count != MOTECH_SUPPORT_SPLASH_BOOT || unseen) {
         *out = (MoTechSupportSplash){0};
         *opened = false;
         return MOTECH_OK;

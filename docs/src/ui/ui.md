@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](font_data.md) | [Up](../../Home.md) | [Next](ui_region.md)
+[Prev](support_splash.md) | [Up](../../Home.md) | [Next](ui_region.md)
 
 # ui
 

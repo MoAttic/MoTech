@@ -3,7 +3,7 @@
 
 # extract_screen
 
-The opening extraction screen: white and grey on pure black, one large loading bar, one plain line under it, a centered list of the ROMs above it and the MoTech wordmark in the top right corner. The fonts of the game are extracted first, then the screen pauses and swaps the font. It holds no game data, reads no file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a call before it reads an output. One screen from the first picture to the press: there is no second loading screen. The font swap changes the font of the lines in place. The bar, the wordmark and the place, size, centering and color of every line stay as they were. A host MUST settle the size of its surface before the first picture and MUST NOT open, close or resize a window for the swap.
+The opening extraction screen: white and grey on pure black, a loading bar across the bottom, one small plain line under it, a centered list of the ROMs, the prompt in the middle and a small `POWERED BY` beside the MoTech wordmark in the top right corner. The fonts of the game are extracted first, then the screen pauses and swaps the font. It holds no game data, reads no file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a call before it reads an output. One screen from the first picture to the press: there is no second loading screen. The font swap changes the font of the lines in place. The bar, the wordmark and the place, size, centering and color of every line stay as they were. A host MUST settle the size of its surface before the first picture and MUST NOT open, close or resize a window for the swap.
 
 - Module: `ui`
 - Header: `include/motech/extract_screen.h`
@@ -32,7 +32,7 @@ The opening extraction screen: white and grey on pure black, one large loading b
 - `motech_extract_screen_complete`: Fills the bar, writes the summary under it and shows `Press any button`.
 - `motech_extract_screen_press`: On a complete screen it ends the screen at once in MOTECH_EXTRACT_DISMISSED, calls the sound of the game once and returns true.
 - `motech_extract_screen_advance`: Swaps the theme after MOTECH_EXTRACT_PAUSE_SECONDS.
-- `motech_extract_screen_frame`: Fills out with what the host draws now. The layout scales evenly and is centered, the wordmark hangs on the top right corner. A dismissed screen is the clear color alone.
+- `motech_extract_screen_frame`: Fills out with what the host draws now. Everything scales evenly. The list and the prompt are centered on the surface, the bar and the line under it hang on the bottom edge across the whole width, and `POWERED BY` and the wordmark hang on the top right corner. A dismissed screen is the clear color alone.
 
 ---
 

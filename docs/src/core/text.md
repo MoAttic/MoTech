@@ -39,3 +39,4 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
   - [achievement_profile](../pack/achievement_profile.md)
   - [catalog_boot](../pack/catalog_boot.md)
   - [extract_screen](../ui/extract_screen.md)
+  - [support_splash](../ui/support_splash.md)
