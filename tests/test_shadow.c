@@ -567,13 +567,17 @@ static void test_arrival(void) {
     }
 }
 
-/* A shadow is steady. With tiles of one size a camera that moves changes no bit of them. A body
- * that moves by small steps moves its shadow with it: the shaded floor never jumps in size and
- * never vanishes. */
-static void test_steady(void) {
-    const MoTechLight slanted = sun((MoTechVec3){0.4f, -1.0f, 0.3f});
-    MoTechShadowRequest request = request_of(&slanted, &BODY);
+/* The request of the steady parts: a slanted sun and tiles of one size. */
+static MoTechShadowRequest steady_request(const MoTechLight *slanted) {
+    MoTechShadowRequest request = request_of(slanted, &BODY);
     request.budget.tile_side_min = request.budget.tile_side_max;
+    return request;
+}
+
+/* A shadow is steady. With tiles of one size a camera that moves changes no bit of them. */
+static void check_steady_camera(void) {
+    const MoTechLight slanted = sun((MoTechVec3){0.4f, -1.0f, 0.3f});
+    MoTechShadowRequest request = steady_request(&slanted);
     CHECK_EQ(motech_shadow_plan(&request, &g_again), MOTECH_OK);
     for (uint32_t i = 0; i < 60; i++) {
         const MoTechVec3 eye = {sinf((float)i * 0.1f) * 3.0f, 2, cosf((float)i * 0.1f) * 3.0f};
@@ -581,10 +585,17 @@ static void test_steady(void) {
         CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
         CHECK(figure_same_bits(&g_plan, &g_again, sizeof(g_plan)));
     }
-    request.eyes = &EYE;
+}
+
+/* A body that moves by small steps moves its shadow with it: the shaded floor never jumps in size
+ * and never vanishes. Checks the steps from `first` to before `end`, and each change between two.
+ */
+static void check_steady_steps(uint32_t first, uint32_t end) {
+    const MoTechLight slanted = sun((MoTechVec3){0.4f, -1.0f, 0.3f});
+    MoTechShadowRequest request = steady_request(&slanted);
     g_side = MAP_SIDE;
     uint32_t before = 0;
-    for (uint32_t step = 0; step < 24; step++) {
+    for (uint32_t step = first; step < end; step++) {
         MoTechShadowCaster caster = BODY;
         caster.center.x += (float)step * 0.011f;
         g_body.count = 0;
@@ -600,9 +611,20 @@ static void test_steady(void) {
         }
         uint32_t change = dark > before ? dark - before : before - dark;
         CHECK(dark > 40);
-        CHECK(step == 0 || change * 6u < dark);
+        CHECK(step == first || change * 6u < dark);
         before = dark;
     }
+}
+
+/* The 24 steps are too long for one budget. The two halves share step 12, so no change between two
+ * steps is left out. */
+static void test_steady_early(void) {
+    check_steady_camera();
+    check_steady_steps(0, 13);
+}
+
+static void test_steady_late(void) {
+    check_steady_steps(12, 24);
 }
 
 static void test_refusals(void) {
@@ -810,9 +832,13 @@ static void test_planner(void) {
 }
 
 int main(int argc, char **argv) {
-    static const TestPart parts[] = {{"low_sun", test_low_sun},     {"high_sun", test_high_sun},
-                                     {"bulb", test_bulb},           {"spot", test_spot},
-                                     {"two_lamps", test_two_lamps}, {"steady", test_steady},
+    static const TestPart parts[] = {{"low_sun", test_low_sun},
+                                     {"high_sun", test_high_sun},
+                                     {"bulb", test_bulb},
+                                     {"spot", test_spot},
+                                     {"two_lamps", test_two_lamps},
+                                     {"steady_early", test_steady_early},
+                                     {"steady_late", test_steady_late},
                                      {"planner", test_planner}};
     test_begin();
     test_run_part(argc, argv, parts, sizeof parts / sizeof parts[0]);
