@@ -57,7 +57,8 @@ FetchContent_Declare(JoltPhysics
 FetchContent_MakeAvailable(JoltPhysics)
 
 add_library(motech_jolt STATIC src/plugin.cpp src/body.cpp src/mesh.cpp src/tie.cpp src/contacts.cpp src/ragdoll.cpp
-                               src/joint_limits.cpp src/query.cpp src/state.cpp src/engine_state.cpp)
+                               src/joint_limits.cpp src/query.cpp src/state.cpp src/engine_state.cpp
+                               src/capsule_pair.cpp)
 target_include_directories(motech_jolt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(motech_jolt PUBLIC motech_physics PRIVATE Jolt)
 motech_lint_profile(TARGET motech_jolt TIER 0)
@@ -100,6 +101,13 @@ if(MOTECH_JOLT_BUILD_TESTS)
   motech_lint_profile(TARGET test_turn_axis TIER 0)
   target_compile_options(test_turn_axis PRIVATE ${MOTECH_JOLT_MATH} ${MOTECH_JOLT_CXX})
   add_test(NAME test_turn_axis COMMAND test_turn_axis)
+  # This one looks at the engine types too.
+  add_executable(test_capsule_pair tests/test_capsule_pair.cpp)
+  target_include_directories(test_capsule_pair PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_link_libraries(test_capsule_pair PRIVATE motech_jolt Jolt)
+  motech_lint_profile(TARGET test_capsule_pair TIER 0)
+  target_compile_options(test_capsule_pair PRIVATE ${MOTECH_JOLT_MATH} ${MOTECH_JOLT_CXX})
+  add_test(NAME test_capsule_pair COMMAND test_capsule_pair)
   motech_lint_trap_proof(motech_jolt)
   # An emulator and the sanitizers run many times slower, so only a native build holds the budget.
   if(NOT CMAKE_CROSSCOMPILING AND NOT MOTECH_JOLT_SANITIZE)

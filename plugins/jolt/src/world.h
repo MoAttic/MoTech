@@ -11,6 +11,7 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterMask.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Constraints/ConstraintPart/SwingTwistConstraintPart.h>
 #include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -500,6 +501,20 @@ void fill_query_calls(MoTechPhysicsApi &api);
 /* ---- state.cpp ---- */
 
 void fill_state_calls(MoTechPhysicsApi &api);
+
+/* ---- capsule_pair.cpp ---- */
+
+/** Collides two capsules whose center lines touch, in closed form. False, with no hit, when the
+ * lines lie farther apart than the engine needs for its own cheap way. */
+bool collide_touching_capsules(const JPH::CapsuleShape &first, const JPH::CapsuleShape &second,
+                               JPH::Mat44Arg place_first, JPH::Mat44Arg place_second,
+                               const JPH::CollideShapeSettings &settings,
+                               JPH::CollideShapeCollector &collector);
+/** The collision of two bodies in a step: the closed form for capsules that it covers, else the
+ * collision of the engine. */
+void collide_bodies(const JPH::Body &first, const JPH::Body &second, JPH::Mat44Arg place_first,
+                    JPH::Mat44Arg place_second, JPH::CollideShapeSettings &settings,
+                    JPH::CollideShapeCollector &collector, const JPH::ShapeFilter &filter);
 
 /* ---- engine_state.cpp ---- */
 

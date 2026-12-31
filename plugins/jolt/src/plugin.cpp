@@ -198,6 +198,7 @@ MoTechPhysicsWorld::MoTechPhysicsWorld(const MoTechPhysicsConfig &settings)
     const JPH::uint count = settings.max_bodies;
     system.Init(count, 0, pair_limit(count), contact_limit(count), layers, broad, pairs);
     system.SetGravity(to_jolt(settings.gravity));
+    system.SetSimCollideBodyVsBody(&collide_bodies);
     JPH::PhysicsSettings physics = system.GetPhysicsSettings();
     physics.mPointVelocitySleepThreshold = settings.rest_speed;
     physics.mTimeBeforeSleep = settings.rest_seconds;
