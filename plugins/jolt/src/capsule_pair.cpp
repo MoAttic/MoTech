@@ -55,12 +55,12 @@ void nearest(const Line &a, const Line &b, float &on_a, float &on_b) {
     on_a = std::clamp(turn * on_b - from_a, -a.half, a.half);
 }
 
-/** A way out of length one, at right angles to both center lines where they allow it, from the first
- * capsule to the second where their middles tell. */
+/** A way out of length one, at right angles to both center lines where they allow it, from the
+ * first capsule to the second where their middles tell. */
 JPH::Vec3 way_apart(const Line &a, const Line &b) {
     const JPH::Vec3 across = a.along.Cross(b.along);
-    const JPH::Vec3 way = across.LengthSq() > PARALLEL ? across.Normalized()
-                                                       : a.along.GetNormalizedPerpendicular();
+    const JPH::Vec3 way =
+        across.LengthSq() > PARALLEL ? across.Normalized() : a.along.GetNormalizedPerpendicular();
     return way.Dot(b.middle - a.middle) < 0.0f ? -way : way;
 }
 

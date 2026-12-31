@@ -85,9 +85,8 @@ void check_apart(const JPH::CapsuleShape &shape) {
     for (int i = 0; i < 200; i++) {
         const auto n = static_cast<float>(i);
         const float gap = 0.001f + 0.002f * n;
-        const JPH::Mat44 two =
-            JPH::Mat44::sTranslation(JPH::Vec3(gap, 0.01f * std::sin(n), 0)) *
-            JPH::Mat44::sRotationX(0.13f * n);
+        const JPH::Mat44 two = JPH::Mat44::sTranslation(JPH::Vec3(gap, 0.01f * std::sin(n), 0)) *
+                               JPH::Mat44::sRotationX(0.13f * n);
         Hits hits;
         CHECK(!motech_jolt::collide_touching_capsules(shape, shape, still, two, step_settings(),
                                                       hits));
