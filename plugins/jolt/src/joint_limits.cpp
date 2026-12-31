@@ -3,6 +3,7 @@
 #include <Jolt/Math/Trigonometry.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 
 namespace motech_jolt {
@@ -235,9 +236,31 @@ struct Room {
     JPH::Vec3 out; /* the way out of it for the bone that would be pressed in the most, or 0 */
 };
 
-/** Looks for room. A bone may stay as deep in the level as it lies there now. */
+/** How deep the bones of a ragdoll lie in the level before a turn. No try of the turn moves them, so
+ * each is measured once for all of its tries. */
+struct Depths {
+    uint64_t known; /* a bit for each bone that was measured */
+    std::array<float, MOTECH_RAGDOLL_MAX_JOINTS> deep;
+};
+
+/** How deep a bone lies in the level now. */
+float depth_now(const MoTechPhysicsWorld &world, const RagdollSlot &slot, size_t bone,
+                Depths &depths) {
+    if (!in_limb(depths.known, bone)) {
+        const JPH::Body &body = slot_body(world, slot, bone);
+        const MoTechBodyDesc &desc = world.bodies[index_of(slot.bodies[bone])].desc;
+        depths.deep[bone] = way_out(world, body, desc, JPH::Vec3(body.GetCenterOfMassPosition()),
+                                    body.GetRotation())
+                                .Length();
+        depths.known |= uint64_t{1} << bone;
+    }
+    return depths.deep[bone];
+}
+
+/** Looks for room. A bone may stay as deep in the level as it lies there now. The search ends at the
+ * first bone whose way out is longer than the most that the level may push. */
 Room room_of(const MoTechPhysicsWorld &world, const RagdollSlot &slot, const Turn &turn,
-             uint64_t limb, const Setting &way) {
+             uint64_t limb, const Setting &way, float most, Depths &depths) {
     Room room = {false, JPH::Vec3::sZero()};
     for (size_t i = 0; i < slot.bodies.size() && !room.blocked; i++) {
         const JPH::Body &body = slot_body(world, slot, i);
@@ -247,10 +270,12 @@ Room room_of(const MoTechPhysicsWorld &world, const RagdollSlot &slot, const Tur
         const JPH::Vec3 out = way_out(world, body, desc, pose.place, pose.turn);
         const float deep = out.Length();
         if (deep > DEPTH_MOST) {
-            const float now = way_out(world, body, desc, place, body.GetRotation()).Length();
-            const float more = deep - JPH::max(now, DEPTH_MOST);
+            const float more = deep - JPH::max(depth_now(world, slot, i, depths), DEPTH_MOST);
             if (more > room.out.Length()) {
                 room.out = out * (more / deep);
+            }
+            if (room.out.Length() > most) {
+                return room;
             }
         }
         room.blocked = level_between(world, desc, place, pose.place);
@@ -261,12 +286,12 @@ Room room_of(const MoTechPhysicsWorld &world, const RagdollSlot &slot, const Tur
 /** Puts the bones where a setting has them, and the whole ragdoll out of the level by no more than
  * a distance. False when that is not enough. */
 bool set_bones(MoTechPhysicsWorld &world, const RagdollSlot &slot, const Turn &turn, uint64_t limb,
-               Setting way, float most) {
-    Room room = room_of(world, slot, turn, limb, way);
+               Setting way, float most, Depths &depths) {
+    Room room = room_of(world, slot, turn, limb, way, most, depths);
     const float need = room.out.Length();
     if (!room.blocked && need > 0.0f && need <= most) {
         way.to += room.out;
-        room = room_of(world, slot, turn, limb, way);
+        room = room_of(world, slot, turn, limb, way, 0.0f, depths);
     }
     if (room.blocked || room.out.LengthSq() > 0.0f) {
         return false;
@@ -285,7 +310,7 @@ bool set_bones(MoTechPhysicsWorld &world, const RagdollSlot &slot, const Turn &t
  * limb turns alone, or the rest of the body does, or the level pushes the body away a little. That
  * moves its place and gives it no speed. False when nothing of it has room. */
 bool set_back(MoTechPhysicsWorld &world, const RagdollSlot &slot, const Turn &turn, uint64_t limb,
-              const Piece &low, const Piece &all, float angle) {
+              const Piece &low, const Piece &all, float angle, Depths &depths) {
     const JPH::Quat by = JPH::Quat::sRotation(turn.axis, angle);
     const JPH::Vec3 arm = low.center - turn.pivot;
     const JPH::Vec3 push = low.mass * (by * arm - arm);
@@ -299,12 +324,12 @@ bool set_back(MoTechPhysicsWorld &world, const RagdollSlot &slot, const Turn &tu
     const Setting alone = {by, still, turn.pivot, turn.pivot};
     const Setting around = {by, by.Conjugated(), turn.pivot, turn.pivot};
     if (turn.angle > FOLDED) {
-        return set_bones(world, slot, turn, limb, alone, 0.0f);
+        return set_bones(world, slot, turn, limb, alone, 0.0f, depths);
     }
-    return set_bones(world, slot, turn, limb, both, 0.0f) ||
-           set_bones(world, slot, turn, limb, alone, 0.0f) ||
-           set_bones(world, slot, turn, limb, around, 0.0f) ||
-           set_bones(world, slot, turn, limb, both, PUSHED_MOST);
+    return set_bones(world, slot, turn, limb, both, 0.0f, depths) ||
+           set_bones(world, slot, turn, limb, alone, 0.0f, depths) ||
+           set_bones(world, slot, turn, limb, around, 0.0f, depths) ||
+           set_bones(world, slot, turn, limb, both, PUSHED_MOST, depths);
 }
 
 /** Stops a bone that leaves its range and turns it back with all that hangs on it. What it went
@@ -323,7 +348,9 @@ void turn_back(MoTechPhysicsWorld &world, const RagdollSlot &slot, const Turn &t
     stop_leaving(world, slot, turn, limb, low, top);
     const Piece all = joined(low, top);
     float angle = fresh + (past - fresh) * share;
-    for (int i = 0; i <= HALVINGS && !set_back(world, slot, turn, limb, low, all, angle); i++) {
+    Depths depths = {};
+    for (int i = 0; i <= HALVINGS && !set_back(world, slot, turn, limb, low, all, angle, depths);
+         i++) {
         angle *= 0.5f;
     }
 }
