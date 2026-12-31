@@ -13,7 +13,9 @@
  * The software device. Its core holds the surfaces, so the device adds only the output size and the
  * threads that its owner lends it. A pass and a show split their rows into bands, one for each part
  * of the work. A band runs the whole pass or show for its own rows, so the draws keep their order
- * at each pixel, no two threads write one pixel and no pixel depends on the number of bands.
+ * at each pixel, no two threads write one pixel and no pixel depends on the number of bands. A pass
+ * with more than one band first finds the rows of each draw, so a band walks only the draws that can
+ * touch its rows.
  */
 
 constexpr uint32_t BLACK = 0xff000000u;
@@ -23,17 +25,19 @@ constexpr size_t MAX_BYTES = (size_t)PTRDIFF_MAX;
 constexpr uint32_t BANDS_PER_THREAD = 4; /* a thread that is done early takes another one */
 constexpr int64_t BAND_PIXELS = 4096;    /* a smaller band costs more to hand over than to draw */
 
+/** Rows from first to one before last. */
+typedef struct Rows {
+    int32_t first, last;
+} Rows;
+
 /** The software device. */
 struct MoTechGpuSoft {
     MoTechGpuCore core;
     int32_t output_width, output_height;
     MoTechWorkers workers; /* threads is 0 without any */
+    Rows *spans;           /* the rows of each draw of the last pass with bands */
+    size_t span_capacity;
 };
-
-/** Rows from first to one before last. */
-typedef struct Rows {
-    int32_t first, last;
-} Rows;
 
 /** The rows of one part when a height is split evenly. */
 static Rows band_of(int32_t height, uint32_t part, uint32_t parts) {
@@ -160,6 +164,7 @@ static int soft_read([[maybe_unused]] void *device, const MoTechGpuSurface *targ
 typedef struct PassWork {
     const MoTechGpuSoft *soft;
     const MoTechGpuPass *pass;
+    const Rows *spans; /* of each draw, or nullptr for a pass of one band */
     uint32_t bands;
 } PassWork;
 
@@ -176,6 +181,58 @@ static void clear_band(const MoTechGpuPass *pass, Rows band) {
     }
 }
 
+/** Rounds a place down the target to a row from 0 to the height. */
+static int32_t row_within(double at, int32_t height) {
+    if (!(at > 0.0)) {
+        return 0;
+    }
+    return at < height ? (int32_t)at : height;
+}
+
+/** The rows that the triangles of a draw can touch. It places the vertices as the rasterizer does
+ * and leaves one row of margin on each side. A draw without a place has no rows. */
+static Rows rows_of_draw(const MoTechGpuPass *pass, const MoTechGpuDraw *draw) {
+    int32_t height = pass->color->height;
+    const MoTechGpuVertex *vertices = pass->list->vertices + draw->first_vertex;
+    bool clip = draw->pipeline.space == MOTECH_GPU_SPACE_CLIP;
+    double top = INFINITY;
+    double bottom = -INFINITY;
+    for (uint32_t i = 0; i < draw->vertex_count; i++) {
+        double y = (double)vertices[i].y;
+        if (clip) {
+            y = (0.5 - y * (1.0 / (double)vertices[i].w) * 0.5) * height;
+        }
+        top = fmin(top, y);
+        bottom = fmax(bottom, y);
+    }
+    return (Rows){row_within(top - 1.0, height), row_within(bottom + 2.0, height)};
+}
+
+/** Finds the rows of each draw of a pass once for all of its bands. False without memory. */
+static bool find_spans(MoTechGpuSoft *soft, const MoTechGpuPass *pass) {
+    size_t count = pass->command->draw_count;
+    if (count > soft->span_capacity) {
+        if (count > MAX_BYTES / sizeof(Rows)) {
+            return false;
+        }
+        Rows *spans = (Rows *)realloc(soft->spans, count * sizeof(Rows));
+        if (!spans) {
+            return false;
+        }
+        soft->spans = spans;
+        soft->span_capacity = count;
+    }
+    for (size_t i = 0; i < count; i++) {
+        soft->spans[i] = rows_of_draw(pass, &pass->command->draws[i]);
+    }
+    return true;
+}
+
+/** True when a draw of these rows leaves a band as it is. */
+static bool misses_band(Rows draw, Rows band) {
+    return draw.first >= band.last || draw.last <= band.first;
+}
+
 /** Runs the clears of a pass and then its draws in the rows of one band. */
 static void pass_band(void *context, uint32_t part) {
     const PassWork *work = (const PassWork *)context;
@@ -184,6 +241,9 @@ static void pass_band(void *context, uint32_t part) {
     Rows band = band_of(pass->color->height, part, work->bands);
     clear_band(pass, band);
     for (size_t i = 0; i < pass->command->draw_count; i++) {
+        if (work->spans && misses_band(work->spans[i], band)) {
+            continue;
+        }
         const MoTechGpuDraw *draw = &pass->command->draws[i];
         const MoTechGpuPipeline *p = &draw->pipeline;
         MoTechGpuRaster job = {.color = pass->color,
@@ -205,9 +265,17 @@ static void pass_band(void *context, uint32_t part) {
 
 /** Runs a pass on the lent threads and counts it. */
 static int soft_pass(void *device, const MoTechGpuPass *pass) {
-    const MoTechGpuSoft *soft = (const MoTechGpuSoft *)device;
+    MoTechGpuSoft *soft = (MoTechGpuSoft *)device;
     [[maybe_unused]] const MoTechGpuPassCommand *c = pass->command;
-    PassWork work = {soft, pass, band_count(soft, pass->color->width, pass->color->height)};
+    PassWork work = {.soft = soft,
+                     .pass = pass,
+                     .bands = band_count(soft, pass->color->width, pass->color->height)};
+    if (work.bands > 1 && c->draw_count > 0) {
+        if (!find_spans(soft, pass)) {
+            return motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the draw rows");
+        }
+        work.spans = soft->spans;
+    }
     share(soft, pass_band, &work, work.bands);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PASSES, 1);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_CLEARS, (c->clears_color != 0) + (c->clears_depth != 0));
@@ -550,6 +618,7 @@ MoTechGpuSoft *motech_gpu_soft_create(void) {
 void motech_gpu_soft_destroy(MoTechGpuSoft *soft) {
     if (soft) {
         motech_gpu_core_clear(&soft->core);
+        free(soft->spans);
         free(soft);
     }
 }
