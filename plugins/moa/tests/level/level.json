@@ -1,0 +1,32 @@
+{
+  "placed": [
+    { "module": "trigger", "behavior": "Trigger", "entity": 2 },
+    { "module": "lift", "behavior": "Lift", "entity": 3 },
+    { "module": "weapon", "behavior": "Weapon", "entity": 4 },
+    { "module": "weapon", "behavior": "Weapon", "entity": 5 },
+    { "module": "probe", "behavior": "Probe", "entity": 6 }
+  ],
+  "answers": [
+    { "module": "play::mechanism@1", "name": "zone", "form": "ffbuf", "values": [1, 0, 1, 2, 0.5] },
+    { "module": "play::mechanism@1", "name": "path", "form": "ffffff", "values": [4, 0, 0, 2, 0.5, 1] },
+    { "module": "play::weapon@1", "name": "modes", "form": "u", "values": [9] },
+    { "module": "play::weapon@1", "name": "mode", "form": "Bbffffiiiiu",
+      "values": [1, 1, 10, 0.25, 0, 0.5, 1, 1, 1, 4, 0] },
+    { "module": "play::weapon@1", "name": "reserve", "form": "pool", "values": [] }
+  ],
+  "effects": [
+    { "module": "play::mechanism@1", "name": "signal", "does": "link" },
+    { "module": "play::weapon@1", "name": "spend", "does": "spend" },
+    { "module": "play::weapon@1", "name": "fire", "does": "count" },
+    { "module": "play::damage@1", "name": "hurt", "does": "count" }
+  ],
+  "link": { "entity": 3, "module": "play::mechanism@1", "event": "signalled" },
+  "sent": [
+    { "tick": 2, "entity": 4, "module": "play::weapon@1", "event": "trigger", "form": "ub", "values": [0, 1] },
+    { "tick": 4, "entity": 2, "module": "engine::entity@1", "event": "touch", "form": "e", "values": [1] },
+    { "tick": 5, "entity": 2, "module": "engine::entity@1", "event": "touch", "form": "e", "values": [1] },
+    { "tick": 20, "entity": 5, "module": "play::weapon@1", "event": "trigger", "form": "ub", "values": [8, 1] }
+  ],
+  "fault": "moa: fault MOA6002 at weapon.moa:46 in Weapon, event trigger, entity 5, tick 20",
+  "shots": 6
+}

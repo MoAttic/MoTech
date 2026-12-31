@@ -24,6 +24,10 @@
         run: |
           for plugin in /work/plugins/*/; do
             name=$(basename "$plugin")
+            if [ "$name" = moa ] && ! GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code https://github.com/MoAttic/MoA.git HEAD > /dev/null 2>&1; then
+              echo "::warning::plugins/moa is not built here, because its source MoAttic/MoA is not public yet"
+              continue
+            fi
             cmake -S "$plugin" -B "/work/x86-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR=/work/engine -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
             cmake --build "/work/x86-$name"
             ctest --test-dir "/work/x86-$name" --output-on-failure --no-tests=error
@@ -32,6 +36,10 @@
         run: |
           for plugin in /work/plugins/*/; do
             name=$(basename "$plugin")
+            if [ "$name" = moa ] && ! GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code https://github.com/MoAttic/MoA.git HEAD > /dev/null 2>&1; then
+              echo "::warning::plugins/moa is not built here, because its source MoAttic/MoA is not public yet"
+              continue
+            fi
             cmake -S "$plugin" -B "/work/arm64-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR=/work/engine -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc-14 -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++-14 -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu'
             cmake --build "/work/arm64-$name"
             ctest --test-dir "/work/arm64-$name" --output-on-failure --no-tests=error

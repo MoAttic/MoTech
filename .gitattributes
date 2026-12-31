@@ -1,3 +1,5 @@
 # MoTech is pure ISO C23. Tell Linguist that every header is C.
 *.h linguist-language=C
 *.c linguist-language=C
+# The plugin compares this table byte for byte.
+plugins/moa/*.json text eol=lf

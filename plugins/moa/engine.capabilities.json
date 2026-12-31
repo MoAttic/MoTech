@@ -1,0 +1,113 @@
+{
+  "schema": "moa.capabilities/1",
+  "modules": [
+    {
+      "name": "engine::entity",
+      "version": 1,
+      "structs": [],
+      "functions": [
+        { "name": "is_player", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"]], "returns": "bool",
+          "doc": "True when a person controls the target." },
+        { "name": "may_act", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["actor", "Entity"], ["thing", "Entity"]], "returns": "bool",
+          "doc": "True when the host lets the actor use or command the thing, be it a person, a bot or a vehicle." },
+        { "name": "at_goal", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"]], "returns": "bool",
+          "doc": "True when the last travel of the target has ended." },
+        { "name": "travel", "kind": "Command", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["rise_m", "f32"], ["run_m", "f32"], ["heading_rad", "f32"], ["seconds", "f32"]],
+          "returns": null,
+          "doc": "Moves the target to an offset from its placed position in a time." },
+        { "name": "show", "kind": "Command", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["shown", "bool"]], "returns": null,
+          "doc": "Shows or hides the target. A hidden target gets no touch." }
+      ],
+      "events": [
+        { "name": "start", "params": [], "doc": "The host attached the behavior. Comes before every other event." },
+        { "name": "tick", "params": [["dt", "f32"]], "doc": "One fixed simulation step in seconds." },
+        { "name": "touch", "params": [["actor", "Entity"]], "doc": "Something touches the entity in this tick." }
+      ]
+    },
+    {
+      "name": "engine::light",
+      "version": 1,
+      "structs": [],
+      "functions": [
+        { "name": "level", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["group", "u32"]], "returns": "f32",
+          "doc": "The level of a light group of the world, alike under authentic and dynamic light." },
+        { "name": "flash", "kind": "Command", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["cue", "str"]], "returns": null,
+          "doc": "Plays a light cue at the target. The host has an authentic and a dynamic form of each cue." },
+        { "name": "set_group", "kind": "Command", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["group", "u32"], ["level", "f32"]], "returns": null,
+          "doc": "Sets the level of a live light group of the world. Group 0 is static and is refused." }
+      ],
+      "events": [
+        { "name": "light_group", "params": [["group", "u32"], ["level", "f32"]],
+          "doc": "A light group of the world has a new level. Comes alike under authentic and dynamic light." }
+      ]
+    },
+    {
+      "name": "engine::random",
+      "version": 1,
+      "structs": [],
+      "functions": [
+        { "name": "percent", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["salt", "u32"]], "returns": "u32",
+          "doc": "0 to 99, fixed by the seed, the tick, the target and the salt." }
+      ],
+      "events": []
+    },
+    {
+      "name": "engine::sound",
+      "version": 1,
+      "structs": [],
+      "functions": [
+        { "name": "play", "kind": "Command", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["cue", "str"]], "returns": null,
+          "doc": "Plays a sound cue at the target." }
+      ],
+      "events": []
+    },
+    {
+      "name": "engine::physics",
+      "version": 1,
+      "structs": [
+        { "name": "Vec3",
+          "fields": [["x", "f32"], ["y", "f32"], ["z", "f32"]],
+          "doc": "A place or a speed in the axes of the world, in metres and seconds." }
+      ],
+      "functions": [
+        { "name": "position", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"]], "returns": "Vec3",
+          "doc": "Where the body of the target is. A target without a body is a fault." },
+        { "name": "velocity", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"]], "returns": "Vec3",
+          "doc": "How fast the body of the target moves. A target without a body is a fault." },
+        { "name": "push", "kind": "Command", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["x", "f32"], ["y", "f32"], ["z", "f32"]], "returns": null,
+          "doc": "Applies an impulse at the center of the body of the target." }
+      ],
+      "events": []
+    },
+    {
+      "name": "engine::input",
+      "version": 1,
+      "structs": [],
+      "functions": [
+        { "name": "down", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["action", "str"]], "returns": "bool",
+          "doc": "True while the player who controls the target holds the action." },
+        { "name": "pressed", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["action", "str"]], "returns": "bool",
+          "doc": "True in the tick in which the action went down." },
+        { "name": "axis", "kind": "Query", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["axis", "str"]], "returns": "f32",
+          "doc": "The value of an axis, or 0 for a target that nobody controls." }
+      ],
+      "events": []
+    }
+  ]
+}

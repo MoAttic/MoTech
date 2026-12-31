@@ -16,6 +16,7 @@ MoTech is a shape forcing micro game engine framework.
 - Layered base and mod packs.
 - Versioned C23 [plugin ABI](docs/PluginAbi.md).
 - Default plugins for [physics](plugins/jolt/README.md), [animation](plugins/ozz/README.md) and [networking](plugins/netudp/README.md), each built on its own.
+- Optional [script plugin](plugins/moa/README.md) for sandboxed MoA behavior, covered by saves and rollback.
 - Default Linux [profiler plugin](plugins/profiler/README.md) for debug builds, compiled out of a release.
 - Executable [conformance suite](docs/GameModConformance.md).
 - Shared [fuzz harness](docs/Fuzzing.md) with a report of the code that no input reached.
