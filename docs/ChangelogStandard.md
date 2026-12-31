@@ -24,7 +24,7 @@ The headings MUST keep this order and this spelling.
 | Highlights | always | Three to seven changes that a player notices first |
 | Features | always | What the player can do now |
 | Performance | with an entry | What runs faster or smoother |
-| Balance | with an entry | Weapons, characters and modes that play differently |
+| Balance | with an entry | Equipment, characters and modes that play differently |
 | Bug Fixes | always | What went wrong before and how the game behaves now |
 | Breaking Changes | with an entry | What no longer works and what to do instead |
 

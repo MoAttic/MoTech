@@ -8,7 +8,12 @@
 #include "record.h"
 
 static const char kTitle[] = "title";
+static const char kContent[] = "content";
+/* The one list of the content that this reader knows itself. */
+static const char kCharacters[] = "characters";
 static constexpr size_t KIND_CAP = 16;
+/* The most bytes of a refused name that a reason shows. */
+static constexpr uint32_t NAME_SHOWN = 64;
 
 /* ---- one character ---- */
 
@@ -193,20 +198,14 @@ static const MoTechRecordField PACK_FIELDS[] = {
      .at = offsetof(MoTechCharacterPack, title),
      .cap = MOTECH_PACK_TITLE_MAX},
     {.name = "kind", .read = read_kind, .at = offsetof(MoTechCharacterPack, rompack)},
-    {.name = "characters"},
-    {.name = "arenas"},
-    {.name = "unlocks", .optional = true},
-    {.name = "earned_only", .optional = true},
+    {.name = kContent},
 };
 static const MoTechRecord PACK = {PACK_FIELDS, sizeof PACK_FIELDS / sizeof PACK_FIELDS[0]};
 
-/** Tells whether a name of the game is there and new beside the engine's and those before it. */
+/** Tells whether a name of the game is there and new beside the reader's and those before it. */
 static bool list_name_valid(const MoTechPackLists *lists, size_t index) {
     const char *name = lists->names[index];
-    bool fresh = name != nullptr;
-    for (size_t i = 0; fresh && i < PACK.count; i++) {
-        fresh = strcmp(name, PACK.fields[i].name) != 0;
-    }
+    bool fresh = name != nullptr && strcmp(name, kCharacters) != 0;
     for (size_t i = 0; fresh && i < index; i++) {
         fresh = strcmp(name, lists->names[i]) != 0;
     }
@@ -225,32 +224,73 @@ static bool lists_valid(const MoTechPackLists *lists) {
     return sound;
 }
 
-/** Tells whether the envelope has its members, lists that the game named and nothing else. */
-static bool members_known(const MoTechJson *json, const MoTechPackLists *lists) {
-    uint32_t own = 0;
-    for (size_t i = 0; i < lists->count; i++) {
-        const uint32_t node = motech_json_member(json, 0, lists->names[i]);
-        if (node == MOTECH_JSON_NONE) {
-            continue;
+/** Refuses a member of an object and names it as the document writes it. */
+static bool refuse_member(const MoTechJson *json, uint32_t name, const char *why,
+                          MoTechPackFault *fault) {
+    const MoTechJsonNode *node = &json->nodes[name];
+    const int shown = (int)(node->size < NAME_SHOWN ? node->size : NAME_SHOWN);
+    return motech_pack_refuse(fault, "%.*s %s", shown, json->text + node->at, why);
+}
+
+/** Tells whether the envelope has no member beside its own. */
+static bool envelope_known(const MoTechJson *json, MoTechPackFault *fault) {
+    const uint32_t count = motech_json_count(json, 0);
+    /* The value of a member follows the node of its name. */
+    uint32_t name = 1;
+    for (uint32_t i = 0; i < count; i++, name = json->nodes[name + 1].next) {
+        bool known = false;
+        for (size_t f = 0; !known && f < PACK.count; f++) {
+            known = motech_json_member(json, 0, PACK.fields[f].name) == name + 1;
         }
-        if (!motech_json_is(json, node, MOTECH_JSON_ARRAY)) {
-            return false;
+        if (!known) {
+            return refuse_member(json, name, "is not a member of the envelope", fault);
         }
-        own++;
     }
-    return motech_record_holds(json, 0, &PACK, own);
+    return true;
+}
+
+/** Tells whether a value of the content is the list of the characters or one of the game. */
+static bool list_known(const MoTechJson *json, uint32_t content, uint32_t value,
+                       const MoTechPackLists *lists) {
+    bool known = motech_json_member(json, content, kCharacters) == value;
+    for (size_t i = 0; !known && i < lists->count; i++) {
+        known = motech_json_member(json, content, lists->names[i]) == value;
+    }
+    return known;
+}
+
+/** Tells whether the content is an object of lists that the reader or the game knows. */
+static bool content_known(const MoTechJson *json, uint32_t content, const MoTechPackLists *lists,
+                          MoTechPackFault *fault) {
+    if (!motech_json_is(json, content, MOTECH_JSON_OBJECT)) {
+        return motech_pack_refuse(fault, "%s is no object", kContent);
+    }
+    const uint32_t count = motech_json_count(json, content);
+    uint32_t name = content + 1;
+    for (uint32_t i = 0; i < count; i++, name = json->nodes[name + 1].next) {
+        if (!list_known(json, content, name + 1, lists)) {
+            return refuse_member(json, name, "is a list that the game did not name", fault);
+        }
+        if (!motech_json_is(json, name + 1, MOTECH_JSON_ARRAY)) {
+            return refuse_member(json, name, "is no list", fault);
+        }
+    }
+    return true;
 }
 
 /** Reads the envelope and every character, and hides each one that breaks a rule. */
-static int read_pack(const MoTechJson *json, const MoTechPackLists *lists,
-                     MoTechCharacterPack *out) {
-    const uint32_t list = motech_json_member(json, 0, "characters");
-    const uint32_t count = motech_json_count(json, list);
-    const bool named =
-        members_known(json, lists) && motech_record_fill(json, 0, &PACK, out) == PACK.count;
-    if (!named || !motech_json_is(json, list, MOTECH_JSON_ARRAY)) {
+static int read_pack(const MoTechJson *json, const MoTechPackLists *lists, MoTechCharacterPack *out,
+                     MoTechPackFault *fault) {
+    if (!motech_json_is(json, 0, MOTECH_JSON_OBJECT) || !envelope_known(json, fault) ||
+        motech_record_fill(json, 0, &PACK, out) != PACK.count) {
         return MOTECH_ERR_FORMAT;
     }
+    const uint32_t content = motech_json_member(json, 0, kContent);
+    if (!content_known(json, content, lists, fault)) {
+        return MOTECH_ERR_FORMAT;
+    }
+    const uint32_t list = motech_json_member(json, content, kCharacters);
+    const uint32_t count = motech_json_count(json, list);
     if (count == 0) {
         return MOTECH_OK;
     }
@@ -278,12 +318,13 @@ int motech_character_pack_read(const void *bytes, size_t size, const MoTechPackL
         return status;
     }
     MoTechCharacterPack pack = {0};
-    status = read_pack(&file.json, lists, &pack);
+    status = read_pack(&file.json, lists, &pack, fault);
     motech_json_close(&file);
     if (status == MOTECH_OK) {
         *out = pack;
     } else if (status == MOTECH_ERR_FORMAT) {
-        (void)motech_pack_refuse(fault, "a member of the envelope is missing, wrong or not known");
+        /* A reason that names a member stands, and this one covers the rest. */
+        (void)motech_pack_refuse(fault, "a member of the envelope is missing or wrong");
     }
     return status;
 }

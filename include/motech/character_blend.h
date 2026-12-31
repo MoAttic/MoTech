@@ -15,9 +15,10 @@
 /**
  * @module Blends the animation of a character with its ragdoll and corrects the pose of a living
  * character with inverse kinematics. A death drives the ragdoll towards the running animation with
- * falling strength, a hit weakens one limb for a short time, and the IK plants feet, holds weapons
- * and turns the head or the back. Everything that a tick decides is in MoTechCharacterBlend, which
- * MUST be a part of the tick state. All results have equal bits on every processor.
+ * falling strength, a hit weakens one limb for a short time, and the IK plants feet, holds what the
+ * hands carry and turns the head or the back. Everything that a tick decides is in
+ * MoTechCharacterBlend, which MUST be a part of the tick state. All results have equal bits on
+ * every processor.
  *
  * One tick of a game runs in this order: kill and hit for what happened, apply for every character,
  * the physics step, then step for every character. An API that returns an int returns a negative
