@@ -187,7 +187,7 @@ static void test_doc_signature(void) {
 
 static void test_registry_rejects_duplicates(void) {
     GdVec registry = gd_registry_default();
-    CHECK(registry.count == 25);
+    CHECK(registry.count == 26);
     GdRule rule = {"clean.function-size", gd_judge_function_size, GD_REACH_CLEAN};
     CHECK(!gd_registry_add(&registry, rule));
     rule.id = "clean.custom";

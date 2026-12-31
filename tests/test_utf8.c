@@ -8,7 +8,7 @@
 #define VALID(text) motech_utf8_valid(text, sizeof(text) - 1)
 
 static void test_every_length_passes_at_its_ends(void) {
-    CHECK(VALID("Turok \x01\x7f"));
+    CHECK(VALID("Name \x01\x7f"));
     CHECK(VALID("\xc2\x80\xdf\xbf"));
     CHECK(VALID("\xe0\xa0\x80\xed\x9f\xbf\xee\x80\x80\xef\xbf\xbf"));
     CHECK(VALID("\xf0\x90\x80\x80\xf4\x8f\xbf\xbf"));

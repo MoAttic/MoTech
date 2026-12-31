@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../core/tick.md) | [Up](../../Home.md) | [Next](../decal/decal.md)
+[Prev](../core/utf8.md) | [Up](../../Home.md) | [Next](../decal/decal.md)
 
 # cursor
 

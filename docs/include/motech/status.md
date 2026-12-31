@@ -54,6 +54,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [step](../../src/core/step.md)
   - [text](../../src/core/text.md)
   - [tick](../../src/core/tick.md)
+  - [utf8](../../src/core/utf8.md)
   - [cursor](../../src/cursor/cursor.md)
   - [decal](../../src/decal/decal.md)
   - [frame_limit](../../src/frame_limit/frame_limit.md)
