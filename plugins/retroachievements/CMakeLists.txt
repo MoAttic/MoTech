@@ -49,6 +49,9 @@ target_include_directories(motech_retroachievements_rcheevos SYSTEM PUBLIC
 target_link_libraries(motech_retroachievements_rcheevos PUBLIC Threads::Threads)
 if(WIN32)
   target_compile_definitions(motech_retroachievements_rcheevos PUBLIC _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+else()
+  # value.c calls fmod. The library names libm itself, so the link line has it after the archive.
+  target_link_libraries(motech_retroachievements_rcheevos PUBLIC m)
 endif()
 if(MOTECH_SANITIZE_FLAGS)
   target_compile_options(motech_retroachievements_rcheevos PRIVATE ${MOTECH_SANITIZE_FLAGS})
