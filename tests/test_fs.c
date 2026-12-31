@@ -393,6 +393,23 @@ static void test_windows_names(const MoTechFs *fs) {
 }
 #endif
 
+/* A private file shuts out every other user, also when it replaces a file that did not. */
+static void test_private_file(const MoTechFs *fs) {
+    char p[256];
+    void *data = nullptr;
+    size_t size = 0;
+    put(fs, "private/sign_in", "open", 4);
+    CHECK_EQ(fs->write_private(fs->self, at(p, sizeof(p), "private/sign_in"), "shut", 4),
+             MOTECH_OK);
+    CHECK(test_host_private(p));
+    CHECK_EQ(fs->read(fs->self, p, 4, &data, &size), MOTECH_OK);
+    CHECK(data != nullptr && memcmp(data, "shut", 5) == 0);
+    free(data);
+    link_to("sign_in", "private/link", false);
+    CHECK_EQ(fs->write_private(fs->self, at(p, sizeof(p), "private/link"), "x", 1),
+             MOTECH_ERR_INVALID);
+}
+
 /* A slash after a link never leads through it, and odd entries neither block nor survive. */
 static void test_fs_edges(const MoTechFs *fs) {
     char p[256];
@@ -700,6 +717,7 @@ int main(void) {
     link_to("../outside", "cfg/out", true);
     link_to("../outside/target.cfg", "cfg/link.cfg", false);
 
+    test_private_file(fs);
     test_mkdirs_roots();
     test_climbing_paths();
     test_edge_names();

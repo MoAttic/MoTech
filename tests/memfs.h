@@ -192,8 +192,8 @@ static inline int memfs_remove_all(void *self, const char *path) {
 
 static inline void memfs_init(MemFs *m) {
     memset(m, 0, sizeof(*m));
-    m->api = (MoTechFs){m,           memfs_kind, memfs_read,      memfs_write,
-                        memfs_mkdir, memfs_list, memfs_remove_all};
+    m->api = (MoTechFs){m,           memfs_kind, memfs_read,       memfs_write,
+                        memfs_mkdir, memfs_list, memfs_remove_all, memfs_write};
 }
 
 static inline void memfs_free(MemFs *m) {

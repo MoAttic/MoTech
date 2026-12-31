@@ -22,6 +22,7 @@ constexpr char TMP_SUFFIX[] = ".tmp";
 constexpr size_t FIRST_READ = 4096;
 /* The access bits before the umask of the process takes some away. */
 constexpr mode_t FILE_ACCESS = 0666;
+constexpr mode_t PRIVATE_ACCESS = 0600;
 constexpr mode_t DIR_ACCESS = 0777;
 /* How many folders a removal holds open at once. */
 constexpr int REMOVE_OPEN_DIRS = 16;
@@ -163,9 +164,9 @@ static int abandon_write(const char *tmp) {
 }
 
 /** Writes a new temporary file and removes it again when a byte is lost. */
-static int write_new(const char *tmp, const void *data, size_t size) {
+static int write_new(const char *tmp, const void *data, size_t size, mode_t access) {
     (void)unlink(tmp); /* a stale temporary file never carries over, and a folder stays */
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, FILE_ACCESS);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, access);
     if (fd < 0) {
         return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_IO;
     }
@@ -180,8 +181,7 @@ static int write_new(const char *tmp, const void *data, size_t size) {
 }
 
 /** Replaces a file through a temporary file beside it and one rename. */
-static int posix_write([[maybe_unused]] void *self, const char *path, const void *data,
-                       size_t size) {
+static int replace_file(const char *path, const void *data, size_t size, mode_t access) {
     char tmp[PATH_CAP + sizeof(TMP_SUFFIX)];
     bool missing_data = data == nullptr && size > 0;
     if (!has_name(path) || missing_data) {
@@ -197,11 +197,23 @@ static int posix_write([[maybe_unused]] void *self, const char *path, const void
         posix_kind(nullptr, tmp) == MOTECH_FS_SYMLINK) {
         return MOTECH_ERR_INVALID;
     }
-    int rc = write_new(tmp, data, size);
+    int rc = write_new(tmp, data, size, access);
     if (rc != MOTECH_OK) {
         return rc;
     }
     return rename(tmp, path) == 0 ? MOTECH_OK : abandon_write(tmp);
+}
+
+/** Replaces a file that takes its access from the umask of the process. */
+static int posix_write([[maybe_unused]] void *self, const char *path, const void *data,
+                       size_t size) {
+    return replace_file(path, data, size, FILE_ACCESS);
+}
+
+/** Replaces a file that its owner alone can read. */
+static int posix_write_private([[maybe_unused]] void *self, const char *path, const void *data,
+                               size_t size) {
+    return replace_file(path, data, size, PRIVATE_ACCESS);
 }
 
 /** Creates one folder and accepts one that exists. */
@@ -278,7 +290,7 @@ static int posix_remove_all([[maybe_unused]] void *self, const char *path) {
 }
 
 const MoTechFs *motech_fs_host(void) {
-    static const MoTechFs table = {nullptr,     posix_kind, posix_read,      posix_write,
-                                   posix_mkdir, posix_list, posix_remove_all};
+    static const MoTechFs table = {nullptr,     posix_kind, posix_read,       posix_write,
+                                   posix_mkdir, posix_list, posix_remove_all, posix_write_private};
     return &table;
 }

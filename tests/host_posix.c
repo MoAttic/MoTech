@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -51,4 +52,9 @@ bool test_host_scratch_dir(char *name, size_t cap) {
 
 bool test_host_symlink(const char *target, const char *path, [[maybe_unused]] bool folder) {
     return symlink(target, path) == 0;
+}
+
+bool test_host_private(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && (st.st_mode & (S_IRWXG | S_IRWXO)) == 0;
 }

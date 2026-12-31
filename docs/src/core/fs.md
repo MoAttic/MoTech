@@ -30,6 +30,7 @@ The file system seam. Every disk access of the engine MUST go through one table.
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
+  - [achievement_observer](../../include/motech/achievement_observer.md)
   - [config](config.md)
   - [conformance](conformance.md)
   - [engine](engine.md)

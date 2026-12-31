@@ -14,6 +14,9 @@ static const char *const RULE_SCOPE = "plugin.own-folder";
 /** Rule id of an engine file that names a plugin. */
 static const char *const RULE_NAMED = "plugin.engine-names-plugin";
 
+/** Rule id of an engine file that names a service of a plugin. */
+static const char *const RULE_SERVICE = "plugin.engine-names-service";
+
 /** Rule id of a plugin folder that cannot build alone. */
 static const char *const RULE_ALONE = "plugin.builds-alone";
 
@@ -266,6 +269,30 @@ static void gd_engine_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
     free(code);
 }
 
+/** Checks one text of an engine file, its path or a line, for the names of services. */
+static void gd_service_text(const GdPlugins *p, GdSpan text, GdSite site, GdVec *out) {
+    const GdVec *names = gd_cfg_list(p->ctx->cfg, GD_KEY_SERVICE_NAMES);
+    for (size_t i = 0; i < names->count; i++) {
+        const char *name = *(const char *const *)gd_vec_at(names, i);
+        if (gd_find_part(text, name) < text.len) {
+            gd_report(out, site, "the engine must not name the service \"%s\"", name);
+        }
+    }
+}
+
+/** Checks the path and every line of an engine file, comments too, for the names of services. */
+static void gd_service_file(const GdPlugins *p, const GdFile *file, GdVec *out) {
+    GdSite site = {.rule = RULE_SERVICE, .path = file->path, .line = 1};
+    gd_service_text(p, gd_span_of(file->path), site, out);
+    size_t pos = 0;
+    GdSpan line;
+    site.line = 0;
+    while (gd_next_line(file->text, file->len, &pos, &line)) {
+        site.line++;
+        gd_service_text(p, line, site, out);
+    }
+}
+
 /** Checks that no code line of the engine build file names the plugin folder. */
 static void gd_engine_build(const GdPlugins *p, GdVec *out) {
     const char *name = gd_cfg_one(p->ctx->cfg, GD_KEY_CMAKE_FILE);
@@ -273,6 +300,7 @@ static void gd_engine_build(const GdPlugins *p, GdVec *out) {
     if (file == nullptr) {
         return;
     }
+    gd_service_file(p, file, out);
     size_t pos = 0;
     GdSpan line;
     GdSite site = {.rule = RULE_NAMED, .path = file->path, .line = 0};
@@ -307,6 +335,7 @@ void gd_check_plugins(const GdCtx *ctx, GdVec *out) {
         } else if (gd_path_under(file->path, gd_cfg_list(ctx->cfg, GD_KEY_HEADER_DIRS)) ||
                    gd_path_under(file->path, gd_cfg_list(ctx->cfg, GD_KEY_SOURCE_DIRS))) {
             gd_engine_file(&p, file, out);
+            gd_service_file(&p, file, out);
         }
     }
     gd_engine_build(&p, out);

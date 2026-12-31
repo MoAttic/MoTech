@@ -43,6 +43,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
+  - [achievement_observer](../../include/motech/achievement_observer.md)
   - [oled_care](../../include/motech/oled_care.md)
   - [sim](../../include/motech/sim.md)
   - [workers](../../include/motech/workers.md)

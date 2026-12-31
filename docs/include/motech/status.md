@@ -23,6 +23,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
 - Module: `contracts`
 - Uses: none
 - Used By:
+  - [achievement_observer](achievement_observer.md)
   - [sim](sim.md)
   - [animation](../../src/animation/animation.md)
   - [audio](../../src/audio/audio.md)

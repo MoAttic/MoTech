@@ -62,6 +62,7 @@ static const GdKeyInfo GD_KEYS[] = {
     {"abi_include", GD_KEY_ABI_INCLUDE, GD_MODE_RECORD, false},
     {"doc_pair", GD_KEY_DOC_PAIR, GD_MODE_RECORD, false},
     {"plugin_dir", GD_KEY_PLUGIN_DIR, GD_MODE_ONE, false},
+    {"service_names", GD_KEY_SERVICE_NAMES, GD_MODE_WORDS, false},
     {"colocated_dirs", GD_KEY_COLOCATED_DIRS, GD_MODE_WORDS, false},
     {"checks", GD_KEY_CHECKS, GD_MODE_WORDS, true},
     {"attribute_allow", GD_KEY_ATTRIBUTE_ALLOW, GD_MODE_WORDS, false},
@@ -94,7 +95,7 @@ static const GdKeyInfo *gd_key_lookup(GdSpan name) {
 
 /** Keys whose words are names that stand as parts of an identifier in any spelling. */
 static const GdKey GD_NAME_KEYS[] = {GD_KEY_GAME_NAMES, GD_KEY_GAME_FEATURES, GD_KEY_CONSOLE_NAMES,
-                                     GD_KEY_GENRE_WORDS};
+                                     GD_KEY_GENRE_WORDS, GD_KEY_SERVICE_NAMES};
 
 /** Number of keys that hold names. */
 static const size_t GD_NAME_KEY_ROWS = sizeof GD_NAME_KEYS / sizeof GD_NAME_KEYS[0];

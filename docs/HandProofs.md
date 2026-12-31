@@ -1,6 +1,6 @@
 # Hand proofs
 
-These six proofs need a real program: a compiler, CMake, Git or a shell script. A mocked unit test cannot prove them, so **no build proves them**. Run the one that matches your change, from the repository root, and report its result with the change.
+These proofs need a real program: a compiler, CMake, Git or a shell script. A mocked unit test cannot prove them, so **no build proves them**. Run the one that matches your change, from the repository root, and report its result with the change.
 
 ## Compile time safety checks
 
@@ -59,3 +59,7 @@ Run after a change of `cmake/motech_tidy.sh`. Run it over a small Git repository
 ## Real sockets of the Network plugin
 
 Run after a change of `plugins/netudp/src/socket_posix.c` or `socket_win32.c`. The unit tests replace these files. Build a game that hosts and joins on two machines of one LAN. Join over IPv4 and over IPv6, and find the host with a LAN search.
+
+## Real HTTPS of the achievement observer plugin
+
+Run after a change of `plugins/retroachievements/src/http_curl.c` or `http_winhttp.c`. The unit tests fill the HTTPS table themselves. Build the plugin alone and run `motech_retroachievements_https_proof` with an `https` address that answers. It prints the HTTP status and the size of the answer. It then cancels and prints that a later request is refused. An `http` address must fail.

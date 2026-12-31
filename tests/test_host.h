@@ -27,4 +27,7 @@ bool test_host_scratch_dir(char *name, size_t cap);
 /* Creates a symbolic link at `path`. `folder` tells whether the target is a folder. */
 bool test_host_symlink(const char *target, const char *path, bool folder);
 
+/* Tells whether the owner of a file and the system alone can open it. */
+bool test_host_private(const char *path);
+
 #endif

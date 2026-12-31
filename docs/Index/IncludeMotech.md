@@ -3,6 +3,7 @@
 
 # include/motech
 
+- [achievement_observer](../include/motech/achievement_observer.md): contracts, 0 functions, 9 types
 - [gamemode_hud](../include/motech/gamemode_hud.md): gamemode, 0 functions, 2 types
 - [gpu_draw](../include/motech/gpu_draw.md): gpu, 0 functions, 12 types
 - [oled_care](../include/motech/oled_care.md): gpu, 0 functions, 2 types

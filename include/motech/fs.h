@@ -58,6 +58,9 @@ typedef struct MoTechFs {
      * names the current folder or one above, such as "." or "a/..", or a root, such as "/" and on
      * Windows a drive, a volume or a share, returns MOTECH_ERR_INVALID and removes nothing. */
     int (*remove_all)(void *self, const char *path);
+    /* Writes as write does, into a file that only the user of the process can read, such as a sign
+     * in. A file that others could read before is replaced, never reused. */
+    int (*write_private)(void *self, const char *path, const void *data, size_t size);
 } MoTechFs;
 
 /**

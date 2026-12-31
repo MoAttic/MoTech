@@ -2,7 +2,8 @@
 # The bench of the engine with the Jolt and ozz plugins, built with Clang 23.
 #
 #   sh ci/bench smoke           a player build with the bounds traps, a few steps of every load
-#   sh ci/bench race            every load and the tests with threads under ThreadSanitizer
+#   sh ci/bench race            every load, the tests with threads and the achievement observer
+#                               plugin under ThreadSanitizer
 #   sh ci/bench report <file>   a player build, every load, and the JSON report in the file
 #
 # It writes to build/ alone, apart from the report. JOBS sets how many compilers run at once.
@@ -33,6 +34,10 @@ if [ "$mode" = race ]; then
   cmake -S . -B build/race -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_BUILD_GUARD=OFF "-DMOTECH_SANITIZE_FLAGS=$flags"
   cmake --build build/race -j "$jobs" --target test_look_mailbox test_tick_input_threads test_gpu_threads
   ctest --test-dir build/race --output-on-failure --no-tests=error -R '^test_(look_mailbox|tick_input_threads_.*|gpu_threads)$'
+  # The plugin with a worker thread of its own builds alone, as a game builds it.
+  cmake -S plugins/retroachievements -B build/race-observer -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DMOTECH_SOURCE_DIR=$PWD" "-DMOTECH_SANITIZE_FLAGS=$flags"
+  cmake --build build/race-observer -j "$jobs"
+  ctest --test-dir build/race-observer --output-on-failure --no-tests=error
   echo "ci/bench: ThreadSanitizer found no race"
   exit 0
 fi

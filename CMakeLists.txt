@@ -69,9 +69,12 @@ endif()
 if(WIN32)
   set(MOTECH_HOST_FS src/core/fs_win32.c)
   set(MOTECH_LIBM)
+  # The access list of a private file.
+  set(MOTECH_LIBACCESS advapi32)
 else()
   set(MOTECH_HOST_FS src/core/fs_posix.c)
   set(MOTECH_LIBM m)
+  set(MOTECH_LIBACCESS)
 endif()
 if(MINGW)
   set(MOTECH_LIBCLOCK -l:libwinpthread.a)
@@ -124,7 +127,7 @@ target_compile_options(motech_rng PRIVATE ${MOTECH_EXACT_FLOATS})
 motech_library(motech_core src/core/cvar.c src/core/console.c src/core/engine.c
                src/core/tick.c src/core/config.c src/core/fs.c ${MOTECH_HOST_FS})
 target_link_libraries(motech_core PUBLIC ${MOTECH_LIBM} motech_rng motech_contracts
-                                  PRIVATE ${MOTECH_LIBCLOCK})
+                                  PRIVATE ${MOTECH_LIBCLOCK} ${MOTECH_LIBACCESS})
 set(MOTECH_MODULES motech_rng motech_contracts motech_core)
 
 motech_library(motech_participant src/participant/participant.c src/participant/move_cmd.c

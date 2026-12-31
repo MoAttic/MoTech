@@ -9,7 +9,7 @@
 - `tools/motech_guard.cfg` is the one tracked config. It names the folders, the language profile, the boundary marker, the baseline file, and the module graph. No command line flag selects a tree.
 - `motech_guard <config>` checks. `motech_guard --baseline <config>` prints the baseline for the current debt. `motech_guard --generate-docs <config>` rewrites the generated docs. `--tidy` and `--tidy-baseline` read a clang-tidy report from standard input, see [C23SafetyAndTesting](C23SafetyAndTesting).
 - `motech_enable_guardrails(CONFIG <file>)` in `cmake/MoTechGuardrails.cmake` registers CTest `motech_guard`. A game that fetches MoTech passes its own tracked config.
-- An unreadable file or folder fails the run and is named.
+- An unreadable file or folder fails the run.
 - Profile `c23` bans `#pragma once` and compiler extensions. `cpp` allows `#pragma once` and reads `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp` and `.inl` files.
 - `checks` names what runs and what `--baseline` covers: `graph plugins c23 docblocks docs hygiene colocated timing`, the families `clean`, `safety`, `boundary`, [quality and cache](BuildRules) and [milestone](MilestoneGates), or a rule id. Without it, or with an unknown name, a config fails.
 
@@ -17,7 +17,7 @@
 
 Dependencies MUST flow downward only.
 
-- Contracts (`status.h`, `safety.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `workers.h`, `src/core/{plugin,state,step,picture_clock,frame_ring,profiler,fs,fs_posix,fs_win32,text}.c`): ISO C23 stdlib and contracts only.
+- Contracts (`status.h`, `safety.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `workers.h`, `achievement_observer.h` and their `src/core` files): ISO C23 stdlib and contracts only.
 - Input (`motech_input`): contracts and `-lm` only.
 - Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h` and their `src/core` files): contracts only. A game MAY link it without the engine.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
@@ -26,7 +26,7 @@ Dependencies MUST flow downward only.
 - Animation (`motech_animation`) and GPU (`motech_gpu`): contracts only.
 - Navigation (`motech_nav`): contracts and pack, for the SHA-256 of the file it was baked for.
 - `motech_character`: contracts, core, pack, physics. `_blend` adds animation.
-- Game modes (`motech_gamemode`: `gamemode.h`, `gamemode_hud.h`, `gamemode_state.h`, `src/core/{gamemode,gamemode_state}.c`): contracts and rng, for the keyed draws.
+- Game modes (`motech_gamemode`: `gamemode.h`, `gamemode_hud.h`, `gamemode_state.h` and their `src/core` files): contracts and rng, for the keyed draws.
 - Decals (`motech_decal`): contracts, physics and render.
 - Leaves: `interp` and `viewport` use contracts. `look` and `seat` use contracts and input, `mouse_to_stick` uses contracts, and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render.
 - Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, subsystems, netplay and leaves downward.
@@ -38,15 +38,16 @@ Dependencies MUST flow downward only.
 - Public headers `include/motech/<name>.h` MUST start with `#ifndef MOTECH_<NAME>_H`.
 - Non `static` functions in `src/` MUST start with `motech_`.
 - Library code in `src/` MUST NOT call the stdio calls of the config, and only the `stdio_allow` file MAY call `fprintf`.
-- Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `dlfcn.h`, `fcntl.h`, `dirent.h`, `ftw.h`, `windows.h`, `winsock2.h`, `sys/*`, `mach/*`, `android/*`) or platform `#ifdef` checks. The `os_allow` files `src/core/fs_posix.c` and `src/core/fs_win32.c` are the sole host adapters, one per target system.
+- Headers and `src/` MUST NOT include OS headers (`unistd.h`, `strings.h`, `pthread.h`, `dlfcn.h`, `fcntl.h`, `dirent.h`, `ftw.h`, `windows.h`, `winsock2.h`, `sys/*`, `mach/*`, `android/*`) or platform `#ifdef` checks. The `os_allow` files `src/core/fs_posix.c` and `src/core/fs_win32.c` are the sole host adapters.
 
 ## Plugins
 
-The `plugin_dir` of the config holds one folder for each default plugin.
+The `plugin_dir` holds one folder for each plugin.
 
 - `plugin.public-headers-only`: a plugin includes a `motech/` header only when the config declares it.
 - `plugin.own-folder`: a quoted include names a file of the same plugin and never climbs out. Others use angle brackets.
 - `plugin.engine-names-plugin`: no file in `include` or `src` includes a plugin header, and the engine build never names the folder.
+- `plugin.engine-names-service`: no line or path of `include`, `src` or the engine build holds a word of `service_names`.
 - `plugin.builds-alone`: each folder has a build file that takes `MOTECH_SOURCE_DIR` and never reaches `../`, and a public header `include/motech_<name>.h`.
 - `plugin.lint-profile`: the build file of each plugin calls `motech_lint_profile`, so the plugin has the bounds traps in a player build.
 

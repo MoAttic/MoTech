@@ -15,6 +15,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
 - Module: `contracts`
 - Uses: none
 - Used By:
+  - [achievement_observer](achievement_observer.md)
   - [sim](sim.md)
   - [animation](../../src/animation/animation.md)
   - [audio](../../src/audio/audio.md)

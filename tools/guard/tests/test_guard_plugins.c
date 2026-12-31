@@ -6,6 +6,7 @@ static const char *const CFG = FX_CFG_BASE "include_root = include\n"
                                            "cmake_file = CMakeLists.txt\n"
                                            "cmake_prefix = motech_\n"
                                            "plugin_dir = plugins\n"
+                                           "service_names = zqservice\n"
                                            "module = net\n"
                                            "header = motech/net.h net\n"
                                            "source = src/net.c net\n";
@@ -87,6 +88,18 @@ static void test_engine_names_no_plugin(void) {
     CHECK_EQ(count((Change){"src/net.c", "#include \"../plugins/udp/src/base.h\"\n"}, rule), 1);
 }
 
+/* No file of the engine names a service, in any spelling, in a comment or in its path. */
+static void test_engine_names_no_service(void) {
+    const char *const rule = "plugin.engine-names-service";
+    const char *const path = "src/net.c";
+    CHECK_EQ(count((Change){path, "/* for ZqService */\n"}, rule), 1);
+    CHECK_EQ(count((Change){path, "static int zq_service_id;\n"}, rule), 1);
+    CHECK_EQ(count((Change){"include/motech/zqservice.h", "\n"}, rule), 1);
+    CHECK_EQ(count((Change){"CMakeLists.txt", "# zqservice\n"}, rule), 1);
+    CHECK_EQ(count((Change){"plugins/udp/src/udp.c", "/* zqservice */\n"}, rule), 0);
+    CHECK_EQ(count((Change){path, "/* a service */\n"}, rule), 0);
+}
+
 static void test_builds_alone(void) {
     const char *const rule = "plugin.builds-alone";
     const char *const build = "plugins/udp/CMakeLists.txt";
@@ -138,6 +151,7 @@ int main(void) {
     test_public_headers_only();
     test_own_folder();
     test_engine_names_no_plugin();
+    test_engine_names_no_service();
     test_builds_alone();
     test_lint_profile();
     return test_finish();

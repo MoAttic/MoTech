@@ -74,3 +74,20 @@ bool test_host_symlink(const char *target, const char *path, bool folder) {
     }
     return true;
 }
+
+/* A private file has the two entries of its own list and takes none from its folder. */
+bool test_host_private(const char *path) {
+    alignas(ACL) unsigned char bytes[1024];
+    DWORD size = 0;
+    ACL *list = nullptr;
+    BOOL present = FALSE;
+    BOOL defaulted = FALSE;
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    if (GetFileSecurityA(path, DACL_SECURITY_INFORMATION, bytes, sizeof(bytes), &size) == 0 ||
+        GetSecurityDescriptorDacl(bytes, &present, &list, &defaulted) == 0 ||
+        GetSecurityDescriptorControl(bytes, &control, &revision) == 0) {
+        return false;
+    }
+    return present && list != nullptr && list->AceCount == 2 && (control & SE_DACL_PROTECTED) != 0;
+}

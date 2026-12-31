@@ -1,6 +1,6 @@
 # ci-blocks: generator MoTech ci/render@e81460b386ce  assembly ci/Assembly@10bf3be1d8b0
-# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@3772875b2fca Guardrails@05a4530905b7 ClangSanitize@829c2d2156bc ClangRelease@6ca05cb6d384 ClangTidy@e6faead0fd9e GccBuild@6c2f3df30930 GccX86@cacf8c7c1c16 GccArm64@b02966644d42 WindowsBuild@1006d0d05d7c Wasm@73f29a2d66c2 Plugins@66d8165b10c2 ClangFormat@8bfde84ea6f5
-# ci-blocks: body sha256 477047f1adb1  edit ci/Assembly or the block, never this file
+# ci-blocks: blocks CiHead@11459bdfcbd6 Hygiene@3772875b2fca Guardrails@05a4530905b7 ClangSanitize@829c2d2156bc ClangRelease@6ca05cb6d384 ClangTidy@e6faead0fd9e GccBuild@6c2f3df30930 GccX86@cacf8c7c1c16 GccArm64@b02966644d42 WindowsBuild@ec97ebd5546f Wasm@73f29a2d66c2 Plugins@66d8165b10c2 ClangFormat@8bfde84ea6f5
+# ci-blocks: body sha256 6d190a376667  edit ci/Assembly or the block, never this file
 name: ci
 
 on:
@@ -314,6 +314,11 @@ jobs:
           cmake --build build-moa --target test_moa -- -k 0 2>&1 | tee -a windows.log
       - name: Run the MoA plugin test, with the hash of every other platform
         run: ctest --test-dir build-moa --verbose --no-tests=error -R '^test_moa$' 2>&1 | tee -a windows.log
+      - name: Build the achievement observer plugin alone and run its tests with the threads of Windows
+        run: |
+          cmake -S plugins/retroachievements -B build-observer -G Ninja -DCMAKE_BUILD_TYPE=Release -DMOTECH_SOURCE_DIR="$(cygpath -m "$PWD")" -DCMAKE_C_COMPILER="$(cygpath -m "$RUNNER_TEMP/toolchain/mingw64/bin/gcc.exe")" 2>&1 | tee -a windows.log
+          cmake --build build-observer -- -k 0 2>&1 | tee -a windows.log
+          ctest --test-dir build-observer --verbose --no-tests=error 2>&1 | tee -a windows.log
       - name: Show the hashes on the page of the run
         run: |
           echo "::notice::$(grep -o 'determinism: .*' windows.log | tr -d '\r'), soak lines $(sha256sum < soak.log | cut -c1-64)"

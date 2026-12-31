@@ -7,6 +7,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <sddl.h>
 
 /**
  * @module The disk of Windows behind the file system seam. It MUST keep every rule of the table and
@@ -29,6 +30,8 @@ constexpr unsigned SIZE_WORD_BITS = 32;
 constexpr size_t DRIVE_LEN = 2;
 
 static const wchar_t TMP_SUFFIX[] = L".tmp";
+/* Full access for the owner and the system, and nothing that the folder hands down. */
+static const wchar_t PRIVATE_ACCESS[] = L"D:P(A;;FA;;;OW)(A;;FA;;;SY)";
 static const wchar_t DEVICE_PREFIX[] = L"\\\\.\\";
 static const wchar_t SHARE_PREFIX[] = L"\\\\";
 /* These two lift the path limit of 260 characters and keep the names exactly as written. */
@@ -338,8 +341,9 @@ static bool remove_one(const WidePath *path, DWORD attributes) {
 }
 
 /** Writes all bytes into a new file, which must not exist yet. */
-static bool write_new(const WidePath *path, const unsigned char *bytes, size_t size) {
-    HANDLE file = CreateFileW(path->text, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+static bool write_new(const WidePath *path, const unsigned char *bytes, size_t size,
+                      SECURITY_ATTRIBUTES *access) {
+    HANDLE file = CreateFileW(path->text, GENERIC_WRITE, 0, access, CREATE_NEW,
                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
         return false;
@@ -366,8 +370,8 @@ static bool clear_stale(const WidePath *tmp) {
 }
 
 /** Replaces a file through a temporary file beside it and one move. */
-static int win32_write([[maybe_unused]] void *self, const char *path, const void *data,
-                       size_t size) {
+static int replace_file(const char *path, const void *data, size_t size,
+                        SECURITY_ATTRIBUTES *access) {
     WidePath wide;
     bool missing_data = data == nullptr && size > 0;
     if (!has_name(path) || aliased(path) || missing_data) {
@@ -386,12 +390,31 @@ static int win32_write([[maybe_unused]] void *self, const char *path, const void
     if (!clear_stale(&tmp)) {
         return MOTECH_ERR_IO;
     }
-    if (!write_new(&tmp, (const unsigned char *)data, size) ||
+    if (!write_new(&tmp, (const unsigned char *)data, size, access) ||
         MoveFileExW(tmp.text, wide.text, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
         (void)DeleteFileW(tmp.text);
         return MOTECH_ERR_IO;
     }
     return MOTECH_OK;
+}
+
+/** Replaces a file that takes its access from its folder. */
+static int win32_write([[maybe_unused]] void *self, const char *path, const void *data,
+                       size_t size) {
+    return replace_file(path, data, size, nullptr);
+}
+
+/** Replaces a file that its owner and the system alone can read. */
+static int win32_write_private([[maybe_unused]] void *self, const char *path, const void *data,
+                               size_t size) {
+    SECURITY_ATTRIBUTES access = {.nLength = sizeof(access)};
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PRIVATE_ACCESS, SDDL_REVISION_1, &access.lpSecurityDescriptor, nullptr) == 0) {
+        return MOTECH_ERR_IO;
+    }
+    int rc = replace_file(path, data, size, &access);
+    (void)LocalFree(access.lpSecurityDescriptor);
+    return rc;
 }
 
 /** Tells whether a path names a server alone, which holds shares and is no folder to create. */
@@ -575,7 +598,7 @@ static int win32_remove_all([[maybe_unused]] void *self, const char *path) {
 }
 
 const MoTechFs *motech_fs_host(void) {
-    static const MoTechFs table = {nullptr,     win32_kind, win32_read,      win32_write,
-                                   win32_mkdir, win32_list, win32_remove_all};
+    static const MoTechFs table = {nullptr,     win32_kind, win32_read,       win32_write,
+                                   win32_mkdir, win32_list, win32_remove_all, win32_write_private};
     return &table;
 }
