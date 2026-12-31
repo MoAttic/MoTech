@@ -21,6 +21,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["id", "title", "order", "model", "moves"],
+            "dependentRequired": {"preview_clips": ["preview_model"]},
             "properties": {
               "id": {"$ref": "#/$defs/id"},
               "title": {"type": "string", "minLength": 1, "maxLength": 39},
@@ -38,6 +39,8 @@
                   "up": {"type": "number", "minimum": -0.5, "maximum": 0.5}
                 }
               },
+              "preview_model": {"type": "string", "maxLength": 159, "pattern": "^models/[a-z0-9_./-]+\\.glb$", "description": "A second model on the same rig that the menus show in place of model"},
+              "preview_clips": {"type": "string", "maxLength": 159, "pattern": "^data/[a-z0-9_./-]+\\.json$", "description": "The clips of preview_model as a motech.clips/1 document"},
               "boss": {"type": "boolean", "description": "True keeps the character out of every menu"}
             }
           }

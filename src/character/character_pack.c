@@ -37,6 +37,15 @@ static bool read_image(const MoTechJson *json, uint32_t node, const MoTechRecord
            motech_pack_classify(place) == MOTECH_ASSET_IMAGE;
 }
 
+/** Reads the path of a JSON document of the data folder into cap bytes. */
+static bool read_document(const MoTechJson *json, uint32_t node, const MoTechRecordField *field,
+                          void *place) {
+    static const char folder[] = "data/";
+    return motech_record_text(json, node, field, place) &&
+           motech_pack_classify(place) == MOTECH_ASSET_DATA &&
+           strncmp(place, folder, sizeof folder - 1) == 0;
+}
+
 /** Tells whether one of the first items of a list is this text. */
 static bool stands_before(const MoTechJson *json, uint32_t list, uint32_t end, const char *text) {
     for (uint32_t i = 0; i < end; i++) {
@@ -101,6 +110,8 @@ enum : size_t {
     CHARACTER_BOSS,
     CHARACTER_PORTRAIT,
     CHARACTER_PREVIEW,
+    CHARACTER_PREVIEW_MODEL,
+    CHARACTER_PREVIEW_CLIPS,
     CHARACTER_MEMBERS
 };
 static const MoTechRecordField CHARACTER_FIELDS[] = {
@@ -131,6 +142,16 @@ static const MoTechRecordField CHARACTER_FIELDS[] = {
                            .read = read_preview,
                            .at = offsetof(MoTechPackCharacter, preview),
                            .optional = true},
+    [CHARACTER_PREVIEW_MODEL] = {.name = "preview_model",
+                                 .read = motech_record_model,
+                                 .at = offsetof(MoTechPackCharacter, preview_model),
+                                 .cap = MOTECH_PACK_PATH_MAX,
+                                 .optional = true},
+    [CHARACTER_PREVIEW_CLIPS] = {.name = "preview_clips",
+                                 .read = read_document,
+                                 .at = offsetof(MoTechPackCharacter, preview_clips),
+                                 .cap = MOTECH_PACK_PATH_MAX,
+                                 .optional = true},
 };
 static const MoTechRecord CHARACTER = {CHARACTER_FIELDS, CHARACTER_MEMBERS};
 
@@ -144,8 +165,11 @@ static bool read_character(const MoTechJson *json, uint32_t node, MoTechPackChar
     if (!motech_record_holds(json, node, &CHARACTER, 0)) {
         return motech_pack_refuse(&out->fault, "it lacks a member or has one that is not known");
     }
-    return bad == CHARACTER_MEMBERS ||
-           motech_pack_refuse(&out->fault, "its %s is wrong", CHARACTER_FIELDS[bad].name);
+    if (bad != CHARACTER_MEMBERS) {
+        return motech_pack_refuse(&out->fault, "its %s is wrong", CHARACTER_FIELDS[bad].name);
+    }
+    return out->preview_clips[0] == 0 || out->preview_model[0] != 0 ||
+           motech_pack_refuse(&out->fault, "it has preview_clips and no preview_model");
 }
 
 /** Tells whether no sound character before this one has its id or its order. */

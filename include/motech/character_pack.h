@@ -31,16 +31,21 @@ typedef struct MoTechPackPreview {
 
 /**
  * One character of a pack.
- * @behavior Holds its entry in the envelope. A character without a portrait has an empty path.
+ * @behavior Holds its entry in the envelope. A path that the entry leaves out is empty.
+ * preview_model is a second model on the same rig, which the menus show in place of model, and
+ * preview_clips is a motech.clips/1 document for it. Without them the menus show model and its own
+ * clips.
  * @invariant hidden is true for an entry that breaks a rule or repeats an id or an order. Only its
  * id can then be read, and it may be empty, and fault says why. boss keeps a sound character out
- * of every menu.
+ * of every menu. preview_clips never stands without preview_model.
  */
 typedef struct MoTechPackCharacter {
     char id[MOTECH_PACK_ID_MAX];
     char title[MOTECH_PACK_ENTRY_TITLE_MAX];
     char model[MOTECH_PACK_PATH_MAX];
     char portrait[MOTECH_PACK_PATH_MAX];
+    char preview_model[MOTECH_PACK_PATH_MAX];
+    char preview_clips[MOTECH_PACK_PATH_MAX];
     MoTechPackPreview preview;
     uint16_t order;
     bool boss;

@@ -35,7 +35,9 @@ static void test_reads_pack(void) {
         "rompack",
         ENTRY("scout", "2", "") "," ENTRY("medic", "1",
                                           ",\"boss\":true,\"portrait\":\"images/fixture/m.png\","
-                                          "\"preview\":{\"yaw\":-10,\"zoom\":1.5}"),
+                                          "\"preview\":{\"yaw\":-10,\"zoom\":1.5},"
+                                          "\"preview_model\":\"models/fixture/m_high.glb\","
+                                          "\"preview_clips\":\"data/fixture/medic/show.json\""),
         "");
     MoTechCharacterPack pack = {0};
     CHECK_EQ(read_text(text, &pack), MOTECH_OK);
@@ -50,11 +52,16 @@ static void test_reads_pack(void) {
         CHECK_STR(scout->title, "A Scout");
         CHECK_STR(scout->model, "models/fixture/a.glb");
         CHECK_STR(scout->portrait, "");
+        CHECK_STR(scout->preview_model, "");
+        CHECK_STR(scout->preview_clips, "");
         CHECK(scout->preview.zoom == 1.0f);
         CHECK(!medic->hidden && medic->boss);
         CHECK_STR(medic->portrait, "images/fixture/m.png");
         CHECK(medic->preview.yaw == -10.0f && medic->preview.zoom == 1.5f);
         CHECK_EQ(medic->order, 1u);
+        CHECK_STR(medic->model, "models/fixture/a.glb");
+        CHECK_STR(medic->preview_model, "models/fixture/m_high.glb");
+        CHECK_STR(medic->preview_clips, "data/fixture/medic/show.json");
     }
     char path[64];
     CHECK_EQ(motech_character_pack_file(&pack, 1, "rig.json", path, sizeof path), MOTECH_OK);
@@ -112,6 +119,22 @@ static void test_refuses_lists(void) {
     "{\"id\":\"b\",\"title\":\"B\",\"order\":2,\"model\":\"models/fixture/a.glb\","                \
     "\"moves\":" moves "}"
 
+/* A pack whose second character has these members more. */
+#define SECOND(more) PACK("modpak", ENTRY("a", "1", "") "," ENTRY("b", "2", more), "")
+
+/* A model for the menus may stand alone, and its clips may not. */
+static void test_preview_model_alone(void) {
+    MoTechCharacterPack pack = {0};
+    CHECK_EQ(read_text(SECOND(",\"preview_model\":\"models/b.glb\""), &pack), MOTECH_OK);
+    CHECK_EQ(pack.character_count, 2u);
+    if (pack.character_count == 2) {
+        CHECK(!pack.characters[1].hidden);
+        CHECK_STR(pack.characters[1].preview_model, "models/b.glb");
+        CHECK_STR(pack.characters[1].preview_clips, "");
+    }
+    motech_character_pack_free(&pack);
+}
+
 /* The second entry is wrong in one way each time. The first one stays. */
 static void test_hides_one_entry(void) {
     static const char *const texts[] = {
@@ -129,6 +152,12 @@ static void test_hides_one_entry(void) {
         PACK("modpak", ENTRY("a", "1", "") "," MOVES("[\"run\",\"run\"]"), ""),
         PACK("modpak", ENTRY("a", "1", "") "," MOVES("[]"), ""),
         PACK("modpak", ENTRY("a", "1", "") "," MOVES("{\"run\":1}"), ""),
+        SECOND(",\"preview_model\":\"images/b.png\""),
+        SECOND(",\"preview_model\":\"\""),
+        SECOND(",\"preview_model\":\"models/b.glb\",\"preview_clips\":\"models/b.glb\""),
+        SECOND(",\"preview_model\":\"models/b.glb\",\"preview_clips\":\"data/b/clips.bin\""),
+        SECOND(",\"preview_model\":\"models/b.glb\",\"preview_clips\":\"levels/b/a.json\""),
+        SECOND(",\"preview_clips\":\"data/b/show.json\""),
     };
     static const char *const why[] = {
         "an entry before it has the same id",
@@ -144,6 +173,12 @@ static void test_hides_one_entry(void) {
         "its moves is wrong",
         "its moves is wrong",
         "its moves is wrong",
+        "its preview_model is wrong",
+        "its preview_model is wrong",
+        "its preview_clips is wrong",
+        "its preview_clips is wrong",
+        "its preview_clips is wrong",
+        "it has preview_clips and no preview_model",
     };
     static_assert(sizeof why == sizeof texts);
     for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
@@ -201,6 +236,7 @@ int main(void) {
     test_empty_modpak();
     test_own_lists();
     test_refuses_lists();
+    test_preview_model_alone();
     test_hides_one_entry();
     test_refuses_pack();
     return test_finish();

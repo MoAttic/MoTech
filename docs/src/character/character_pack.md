@@ -12,7 +12,7 @@ The characters of a pack. motech/pack_envelope.h reads the envelope, and this re
 ## Types
 
 - `MoTechPackPreview`: Turns, scales and moves the view of the head and the chest.
-- `MoTechPackCharacter`: Holds its entry in the envelope. A character without a portrait has an empty path.
+- `MoTechPackCharacter`: Holds its entry in the envelope. A path that the entry leaves out is empty. preview_model is a second model on the same rig, which the menus show in place of model, and preview_clips is a motech.clips/1 document for it. Without them the menus show model and its own clips.
 - `MoTechCharacterPack`: Holds the name of the pack and its characters in the order of the file.
 
 ## Functions
