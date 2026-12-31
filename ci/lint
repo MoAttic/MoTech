@@ -4,5 +4,7 @@
 # It holds the C and C++ sources to clang-format 23.
 set -eu
 cd "$(dirname -- "$0")/.."
+# A git that refuses this tree lists no file, so ask it once first: nothing checked is never a pass.
+git rev-parse --verify -q HEAD >/dev/null
 git ls-files -z -- include src tests tools plugins | grep -zvE '(^|/)vendor/' | grep -zE '\.(c|cpp|h|hh|hpp)$' |
     xargs -0 -r clang-format-23 --dry-run --Werror
