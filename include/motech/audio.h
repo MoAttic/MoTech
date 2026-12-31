@@ -65,8 +65,10 @@ typedef struct MoTechPlayDesc {
 /**
  * Audio plugin contract. Every callback is mandatory. A voice id is a positive
  * number that is never reused, so a stale id returns MOTECH_ERR_NOT_FOUND.
- * @behavior Plays, stops and scales voices and mixes them into stereo frames on request.
- * @invariant Every callback is set and a voice id is never reused.
+ * @behavior Plays, stops and scales voices and mixes them into stereo frames on request. A plugin
+ * with an audio device MUST stop it when a host calls mix_frames.
+ * @invariant Every callback is set, a voice id is never reused and mix_frames has one driver at a
+ * time.
  */
 typedef struct MoTechAudioApi {
     void *self;
@@ -82,6 +84,13 @@ typedef struct MoTechAudioApi {
      * Writes `frames` interleaved stereo frames (2 * frames samples) and advances
      * every voice. A pull model, so the host drives the clock. Returns the frame
      * count or a negative status.
+     *
+     * One self has one driver, which is its audio device or the host and never both.
+     * A plugin with an audio device MUST stop it when a host calls mix_frames: no
+     * device callback runs any more before the call writes its first frame, and none
+     * starts again while self lives. The device of a plugin mixes without this slot,
+     * so every call here is one of the host. A host MUST NOT call it on one self
+     * from two threads at once.
      */
     int (*mix_frames)(void *self, int16_t *out, size_t frames);
     /*
@@ -158,8 +167,14 @@ constexpr size_t MOTECH_AUDIO_MAX_VOICES = 32;
  * after MOTECH_ERR_INVALID for a gain that is not finite. mix_frames returns
  * MOTECH_ERR_INVALID for a null out with frames or frames above INT_MAX. When a live
  * song of motech/music.h fails, it writes every frame and returns that status.
+ *
+ * The mixer has no audio device. Its mix_frames returns MOTECH_ERR_CONTRACT while another one of
+ * the same mixer runs, and then writes nothing and advances no voice. That catches calls that
+ * overlap. Two drivers that happen to take turns are not seen, so the single driver rule of
+ * MoTechAudioApi still binds the caller. Two mixers are independent.
  * @behavior Mixes up to MOTECH_AUDIO_MAX_VOICES voices into 16 bit stereo.
- * @invariant The same calls produce the same bytes on every machine.
+ * @invariant The same calls produce the same bytes on every machine and two mix_frames calls of
+ * one mixer never mix at once.
  */
 typedef struct MoTechSoftMixer MoTechSoftMixer;
 

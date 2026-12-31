@@ -23,7 +23,7 @@ typedef enum MoTechStatus {
     MOTECH_ERR_FORMAT = -8,
     MOTECH_ERR_FULL = -9,
     MOTECH_ERR_READONLY = -10,
-    MOTECH_ERR_CONTRACT = -11, /* a mandatory callback or core contract is missing */
+    MOTECH_ERR_CONTRACT = -11, /* a mandatory callback or core contract is missing or broken */
     MOTECH_ERR_CONSOLE = -12   /* the demanded console is missing or incomplete */
 } MoTechStatus;
 

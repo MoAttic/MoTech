@@ -3,6 +3,7 @@
 #include <float.h>
 #include <limits.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -87,6 +88,7 @@ struct MoTechSoftMixer {
     MoTechMusic music;
     int next_id;
     bool gameplay_held;
+    atomic_bool mixing; /* set while a mix_frames call runs */
 };
 
 bool motech_audio_api_complete(const MoTechAudioApi *a) {
@@ -404,13 +406,8 @@ static void add_music(MoTechSoftMixer *m, int32_t *acc, size_t frames, int64_t g
     }
 }
 
-/** Writes the next stereo frames of every playing voice. */
-static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
-    MoTechSoftMixer *m = (MoTechSoftMixer *)self;
-    bool no_out = frames > 0 && !out;
-    if (!m || frames > (size_t)INT_MAX || no_out) {
-        return MOTECH_ERR_INVALID;
-    }
+/** Mixes the frames of one call that has the mixer to itself. */
+static int mix_blocks(MoTechSoftMixer *m, int16_t *out, size_t frames) {
     const Volumes volumes = read_volumes(m);
     int64_t music = volumes.master * volumes.classes[MOTECH_AUDIO_MUSIC] / UNITY;
     int status = MOTECH_OK;
@@ -428,6 +425,21 @@ static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
     }
     MOTECH_PROFILE_END(mix_zone);
     return status != MOTECH_OK ? status : (int)frames;
+}
+
+/** Writes the next stereo frames of every playing voice, for one driver at a time. */
+static int sm_mix_frames(void *self, int16_t *out, size_t frames) {
+    MoTechSoftMixer *m = (MoTechSoftMixer *)self;
+    bool no_out = frames > 0 && !out;
+    if (!m || frames > (size_t)INT_MAX || no_out) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (atomic_exchange_explicit(&m->mixing, true, memory_order_acquire)) {
+        return MOTECH_ERR_CONTRACT;
+    }
+    int status = mix_blocks(m, out, frames);
+    atomic_store_explicit(&m->mixing, false, memory_order_release);
+    return status;
 }
 
 /** Registers the archived volume cvars of the mixer, or returns false without memory. */

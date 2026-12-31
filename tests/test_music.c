@@ -728,6 +728,58 @@ static void mixer_plays_live(void) {
     motech_soft_mixer_destroy(mixer);
 }
 
+/* A live song that drives its own mixer again from inside a mix, as a second driver would. */
+typedef struct Intruder {
+    const MoTechAudioApi *mixing; /* the mixer that renders this song */
+    const MoTechAudioApi *other;  /* a mixer of its own */
+    int same_status;
+    int other_status;
+    int16_t same_out[2];
+} Intruder;
+
+static int intruder_render(void *self, const MoTechMusicBlock *block) {
+    Intruder *in = (Intruder *)self;
+    int16_t other_out[2];
+    in->same_status = in->mixing->mix_frames(in->mixing->self, in->same_out, 1);
+    in->other_status = in->other->mix_frames(in->other->self, other_out, 1);
+    for (size_t i = 0; i < block->frames; i++) {
+        block->stereo[i * 2] += 1234;
+        block->stereo[i * 2 + 1] += 1234;
+    }
+    return (int)block->frames;
+}
+
+/* An overlapping mix of one mixer is refused and touches nothing. The running one goes on. */
+static void mixer_has_one_driver(void) {
+    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr);
+    MoTechSoftMixer *other = motech_soft_mixer_create(RATE, nullptr);
+    CHECK(mixer != nullptr && other != nullptr);
+    if (mixer != nullptr && other != nullptr) {
+        const MoTechAudioApi *api = motech_soft_mixer_api(mixer);
+        Intruder in = {.mixing = api,
+                       .other = motech_soft_mixer_api(other),
+                       .same_status = 1,
+                       .same_out = {7, 7}};
+        MoTechMusicSource source = {.table = MOTECH_TABLE_HEADER(MoTechMusicSource),
+                                    .self = &in,
+                                    .render = intruder_render};
+        MoTechMusicTrack track = {.source = &source};
+        CHECK_EQ(motech_music_play(motech_soft_mixer_music(mixer), &track, 0), MOTECH_OK);
+        static int16_t out[BLOCK * 2];
+        CHECK_EQ(api->mix_frames(api->self, out, BLOCK), (int)BLOCK);
+        CHECK_EQ(in.same_status, MOTECH_ERR_CONTRACT);
+        CHECK_EQ(in.same_out[0], 7);
+        CHECK_EQ(in.same_out[1], 7);
+        CHECK_EQ(in.other_status, 1);
+        CHECK_EQ(out[BLOCK * 2 - 1], 1234);
+        /* the song was not advanced twice, and the next call is taken */
+        CHECK_EQ(motech_music_position(motech_soft_mixer_music(mixer)), BLOCK);
+        CHECK_EQ(api->mix_frames(api->self, out, BLOCK), (int)BLOCK);
+    }
+    motech_soft_mixer_destroy(mixer);
+    motech_soft_mixer_destroy(other);
+}
+
 static void live_refusals(void) {
     MoTechMusic music = started();
     Synth synth;
@@ -962,6 +1014,7 @@ int main(void) {
     drain_returns_sources();
     drain_refuses_when_full();
     mixer_plays_live();
+    mixer_has_one_driver();
     live_refusals();
     start_frame_restores();
     live_start_frame();

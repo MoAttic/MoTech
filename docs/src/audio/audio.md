@@ -14,7 +14,7 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader. 
 - `MoTechPcm`: Holds a block of samples with its frame count, channel count and sample rate.
 - `MoTechAudioClass`: Picks which volume cvars scale a voice.
 - `MoTechPlayDesc`: Names the pcm, the class, the gain, the pan, whether the voice loops, how long it fades once it is stopped or stolen and how much it matters when every voice is taken.
-- `MoTechAudioApi`: Plays, stops and scales voices and mixes them into stereo frames on request.
+- `MoTechAudioApi`: Plays, stops and scales voices and mixes them into stereo frames on request. A plugin with an audio device MUST stop it when a host calls mix_frames.
 - `MoTechAudioRank`: Holds the priority, the loudness and the start of one voice.
 - `MoTechSoftMixer`: Mixes up to MOTECH_AUDIO_MAX_VOICES voices into 16 bit stereo.
 - `MoTechAudioChannels`: Holds one counter for each channel, in the order of the bus: left first, then right.
