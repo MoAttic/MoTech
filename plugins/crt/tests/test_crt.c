@@ -65,7 +65,11 @@ typedef struct Under {
 } Under;
 
 /** What OLED Care does to a show: it moves dest and lowers the brightness. */
-static int hand_on(const Under *under, const MoTechGpuShow *show) {
+static int care_show(void *self, const MoTechGpuShow *show) {
+    const Under *under = self;
+    if (!show || !under->next) {
+        return MOTECH_ERR_INVALID;
+    }
     MoTechGpuShow cared = *show;
     cared.dest.x += 1;
     cared.dest.y -= 2;
@@ -76,9 +80,6 @@ static int hand_on(const Under *under, const MoTechGpuShow *show) {
 static int under_show(void *self, const MoTechGpuShow *show) {
     Under *under = self;
     under->shows++;
-    if (show && under->next) {
-        return hand_on(under, show);
-    }
     under->pointer = show;
     if (!show) {
         return MOTECH_ERR_INVALID;
@@ -125,7 +126,7 @@ static void under_init(Under *under, const MoTechGpuApi *next) {
     under->api = (MoTechGpuApi){.table = MOTECH_TABLE_HEADER(MoTechGpuApi),
                                 .self = under,
                                 .replay = under_replay,
-                                .show = under_show,
+                                .show = next ? care_show : under_show,
                                 .limits = under_limits,
                                 .gpu_time = under_gpu_time,
                                 .forget = under_forget,
@@ -453,8 +454,8 @@ static void check_software(Screen *screen, MoTechCrtFilter *filter) {
 
 /** A filter that moves and dims a show gives the same pixels above and below the lines. */
 static void check_orders(Screen *screen, const MoTechGpuApi *device) {
-    static Under below;
-    static Under above;
+    Under below;
+    Under above;
     under_init(&below, device);
     MoTechCrtFilter *outer = filter_around(&below.api);
     MoTechCrtFilter *inner = filter_around(device);
