@@ -122,7 +122,8 @@ static bool declares_filled(GdSpan code, size_t word) {
         return false;
     }
     while (gd_code_take(code, &at, "[")) {
-        while (at < code.len && code.ptr[at++] != ']') {
+        while (at < code.len && !gd_code_take(code, &at, "]")) {
+            at++;
         }
     }
     return gd_code_take(code, &at, "=") && filled_braces(code, at);
