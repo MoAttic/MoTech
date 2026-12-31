@@ -16,7 +16,7 @@
 
 extern const MoaFile level_files[];
 
-constexpr uint64_t LEVEL_HASH = 0;
+constexpr uint64_t LEVEL_HASH = 0xd54733c25b4e9a48;
 constexpr uint32_t TICKS = 160;
 constexpr uint32_t MIDDLE = 80;
 constexpr uint32_t GUESSED = 6; /* the wrong ticks before a rollback */
@@ -129,8 +129,9 @@ static double number(uint32_t node) {
     return value;
 }
 
-static double number_of(uint32_t object, const char *name) {
-    return number(member(object, name));
+static uint32_t number_of(uint32_t object, const char *name) {
+    const double value = number(member(object, name));
+    return (uint32_t)value;
 }
 
 static void text_of(uint32_t object, const char *name, char *out, size_t cap) {
@@ -296,7 +297,7 @@ static bool answer(void *user, const MoaValue *args, size_t count, MoaValue *res
 /* A command that causes an event sends it at once, and the plugin keeps it. */
 static void send_link(Level *level, MoaEntity actor) {
     const uint32_t link = member(0, "link");
-    const MoaEntity to = (MoaEntity)number_of(link, "entity");
+    const MoaEntity to = number_of(link, "entity");
     MoTechMoaEvent event = event_of(level, link);
     event.count = 1;
     event.args[0] = moa_entity(actor);
@@ -431,7 +432,7 @@ static void attach_all(Level *level) {
         char behavior[MOTECH_MOA_NAME_BYTES];
         text_of(node, "module", module, sizeof module);
         text_of(node, "behavior", behavior, sizeof behavior);
-        const MoaEntity entity = (MoaEntity)number_of(node, "entity");
+        const MoaEntity entity = number_of(node, "entity");
         CHECK(motech_moa_attach(level->moa, module, behavior, entity) == MOTECH_OK);
     }
 }
@@ -522,10 +523,10 @@ static void tick(void *self, double fixed_dt) {
     const uint32_t sent = member(0, "sent");
     for (uint32_t i = 0; i < motech_json_count(&g_json, sent); i++) {
         const uint32_t node = motech_json_item(&g_json, sent, i);
-        if ((uint32_t)number_of(node, "tick") == now(level)) {
+        if (number_of(node, "tick") == now(level)) {
             MoTechMoaEvent event = event_of(level, node);
             read_args(node, &event);
-            const MoaEntity entity = (MoaEntity)number_of(node, "entity");
+            const MoaEntity entity = number_of(node, "entity");
             CHECK(motech_moa_send(level->moa, entity, &event) == MOTECH_OK);
         }
     }
@@ -710,7 +711,7 @@ static void check_end(const Game *game) {
     CHECK(level->memory.trips[LIFT] == 2 && level->memory.height[LIFT] == 0);
     CHECK(field_bits(game, LIFT, "Lift", "phase") == 0);
     CHECK(level->memory.light == 0.5f);
-    CHECK(level->memory.counted[4] == (uint32_t)number_of(0, "shots"));
+    CHECK(level->memory.counted[4] == number_of(0, "shots"));
     CHECK(level->memory.pool[4] == 0 && level->memory.counted[5] == 0);
     CHECK(motech_moa_count(level->moa) == 5);
     CHECK(level->heard[FLASH] == level->memory.counted[4]);
@@ -846,8 +847,7 @@ static void check_bad_configs(Level *level) {
     }
     memcpy(table, config.capabilities, config.capabilities_bytes);
     config.capabilities = table;
-    config.capabilities_bytes--;
-    config.capabilities_bytes--;
+    config.capabilities_bytes -= 8; /* past the brackets and line ends that close it */
     CHECK(motech_moa_create(&config, &moa) == MOTECH_ERR_FORMAT);
     table[motech_moa_engine_table[0].size / 2] ^= 1;
     CHECK(motech_moa_create(&config, &moa) == MOTECH_ERR_VERSION);

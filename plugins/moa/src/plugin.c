@@ -54,15 +54,18 @@ static void report_fault(void *user, const MoaFault *fault) {
 static bool scene_whole(const MoTechMoaScene *scene) {
     const bool asks = scene->alive && scene->is_player && scene->may_act;
     const bool moves = scene->at_goal && scene->travel && scene->show;
-    const bool lights = scene->place && scene->light_level && scene->set_light;
-    return asks && moves && lights && scene->random != nullptr;
+    const bool lights = scene->light_level && scene->set_light;
+    const bool places = scene->place && scene->random != nullptr;
+    const bool acts = moves && lights;
+    return asks && acts && places;
 }
 
 /** True when the parts that a config offers name what they need. */
 static bool offers_whole(const MoTechMoaConfig *config) {
     const MoTechMoaCues *cues = &config->cues;
     const bool cues_fit = cues->find == nullptr || cues->sound_kind != cues->light_kind;
-    return cues_fit && (config->bodies.find == nullptr || config->bodies.physics != nullptr);
+    const bool bodies_fit = config->bodies.find == nullptr || config->bodies.physics != nullptr;
+    return cues_fit && bodies_fit;
 }
 
 /** The bytes of the engine table before the two brackets that end it. A joined table goes on there.
@@ -225,7 +228,8 @@ static bool is_loaded(const MoTechMoa *moa, const char *name, uint64_t digest) {
 /** True when a source has a name, bytes and a list for its grants. */
 static bool source_whole(const MoTechMoaSource *source) {
     const bool filled = source->name != nullptr && source->wasm != nullptr && source->size > 0;
-    return filled && (source->grants != nullptr || source->grant_count == 0);
+    const bool listed = source->grants != nullptr || source->grant_count == 0;
+    return filled && listed;
 }
 
 int motech_moa_load(MoTechMoa *moa, const MoTechMoaSource *source) {

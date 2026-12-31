@@ -32,9 +32,12 @@ typedef struct StateRecord {
     char behavior[MOTECH_MOA_NAME_BYTES];
 } StateRecord;
 
+/** The bytes of the numbers of both, without the name. */
+enum { HEADER_NUMBER_BYTES = 24, RECORD_NUMBER_BYTES = 32 };
+
 /* Neither has unset padding, or it would reach the saved bytes. */
-static_assert(sizeof(StateHeader) == 3 * sizeof(uint64_t));
-static_assert(sizeof(StateRecord) == 4 * sizeof(uint64_t) + MOTECH_MOA_NAME_BYTES);
+static_assert(sizeof(StateHeader) == HEADER_NUMBER_BYTES);
+static_assert(sizeof(StateRecord) == RECORD_NUMBER_BYTES + MOTECH_MOA_NAME_BYTES);
 
 /** Takes the saved form piece by piece: a save copies it and a hash digests it. */
 typedef struct StateWriter {

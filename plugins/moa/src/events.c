@@ -17,8 +17,8 @@ uint32_t motech_moa_slot_after(const MoTechMoa *moa, MoaEntity entity, uint64_t 
     while (low < high) {
         const uint32_t middle = low + (high - low) / 2;
         const MoaSlot *slot = &moa->slots[middle];
-        const bool same = slot->entity == entity;
-        if (slot->entity > entity || (same && slot->serial > serial)) {
+        const bool later = slot->entity == entity && slot->serial > serial;
+        if (slot->entity > entity || later) {
             high = middle;
         } else {
             low = middle + 1;
@@ -80,8 +80,11 @@ static MoaSlot *next_target(const MoTechMoa *moa, const MoaSlot *last, MoaEntity
     while (at < moa->count && moa->slots[at].serial >= end) {
         at++;
     }
-    const bool found = at < moa->count && (only == 0 || moa->slots[at].entity == only);
-    return found ? &moa->slots[at] : nullptr;
+    if (at == moa->count) {
+        return nullptr;
+    }
+    MoaSlot *slot = &moa->slots[at];
+    return only == 0 || slot->entity == only ? slot : nullptr;
 }
 
 /** Runs the handlers of one waiting event. False when none waits. */

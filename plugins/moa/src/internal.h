@@ -46,7 +46,7 @@ typedef struct MoaCue {
     uint32_t value;
 } MoaCue;
 
-/** The plugin. */
+/** The state of one plugin between two calls and during one. */
 struct MoTechMoa {
     MoTechMoaConfig config;
     MoaRuntime *runtime;
