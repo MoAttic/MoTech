@@ -13,10 +13,16 @@
  * software device. Then it fills a window. A missing driver fails the run.
  */
 
-enum { WINDOW_WIDTH = 427, WINDOW_HEIGHT = 240, PICTURES = 30 };
+/** The odd sides of the window in pixels, and the counts of the runs. */
+enum { WINDOW_WIDTH = 427, WINDOW_HEIGHT = 243, PICTURES = 30, ERROR_BYTES = 256 };
+#if MOTECH_SDL3_GPU_FILTERED
+/** The overlay runs and quads that the filter has room for, and the number of its show. */
+enum { FILTER_RUNS = 8, FILTER_QUADS = 64, FILTER_SHOW = 9 };
+#endif
 
 static int g_failures;
 
+/** Counts and prints a failure. */
 static bool expect(bool ok, const char *what) {
     if (!ok) {
         (void)fprintf(stderr, "failed: %s (%s)\n", what, SDL_GetError());
@@ -25,12 +31,13 @@ static bool expect(bool ok, const char *what) {
     return ok;
 }
 
+/** Prints a difference that the comparison found. */
 static void print_failure(void *user, const char *line) {
     (void)user;
     (void)fprintf(stderr, "%s\n", line);
 }
 
-/* The textures of the title. */
+/** The textures of the title. */
 typedef struct Title {
     SDL_GPUDevice *device;
     GpuLoanScene scene;
@@ -38,7 +45,7 @@ typedef struct Title {
     MoTechGpuBorrowCommand lent[GPU_LOAN_FIELDS];
 } Title;
 
-/* Makes the texture of one picture and sends its pixels, as a title without a scene of its own. */
+/** Makes the texture of one picture and sends its pixels, as a title without a scene of its own. */
 static bool send_picture(Title *title, size_t i) {
     constexpr uint32_t bytes = sizeof title->scene.pixels[0];
     const SDL_GPUTextureCreateInfo info = {.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
@@ -70,8 +77,9 @@ static bool send_picture(Title *title, size_t i) {
     return SDL_SubmitGPUCommandBuffer(buffer);
 }
 
+/** Creates the device on the SDL device of the title. */
 static MoTechSdl3Gpu *open_device(const Title *title, SDL_Window *window) {
-    char error[256] = {0};
+    char error[ERROR_BYTES] = {0};
     MoTechSdl3Gpu *gpu = nullptr;
     const MoTechSdl3GpuHost host = {
         .table = MOTECH_TABLE_HEADER(MoTechSdl3GpuHost), .device = title->device, .window = window};
@@ -80,17 +88,18 @@ static MoTechSdl3Gpu *open_device(const Title *title, SDL_Window *window) {
     return gpu;
 }
 
+/** Sets the output for the comparison. */
 static int set_output(void *user, int32_t width, int32_t height) {
     return motech_sdl3_gpu_set_output((MoTechSdl3Gpu *)user, width, height);
 }
 
 #if MOTECH_SDL3_GPU_FILTERED
-/* The picture of one device through a filter that is Strong. */
+/** The picture of one device through a filter that is Strong. */
 static bool filtered_picture(const MoTechGpuApi *inner, const MoTechGpuBorrowCommand *lent,
                              uint32_t *pixels) {
     MoTechOledHealthFilter *filter = nullptr;
     MoTechOledCareConfig strong = {0};
-    if (motech_oled_care_create(inner, 8, 64, &filter) != MOTECH_OK ||
+    if (motech_oled_care_create(inner, FILTER_RUNS, FILTER_QUADS, &filter) != MOTECH_OK ||
         motech_oled_care_preset(MOTECH_OLED_CARE_STRONG, &strong) != MOTECH_OK ||
         motech_oled_care_set_config(filter, &strong) != MOTECH_OK) {
         motech_oled_care_destroy(filter);
@@ -103,16 +112,16 @@ static bool filtered_picture(const MoTechGpuApi *inner, const MoTechGpuBorrowCom
                                        .pixel_count = (size_t)WINDOW_WIDTH * WINDOW_HEIGHT,
                                        .done = gpu_loan_done,
                                        .user = &status};
-    MoTechGpuShow show = gpu_loan_show(9, WINDOW_WIDTH, WINDOW_HEIGHT);
+    MoTechGpuShow show = gpu_loan_show(FILTER_SHOW, WINDOW_WIDTH, WINDOW_HEIGHT);
     show.capture = &capture;
-    bool good = gpu_loan_switch(api, lent, 0, true) == MOTECH_OK &&
-                api->show(api->self, &show) == MOTECH_OK && status == MOTECH_OK &&
-                gpu_loan_switch(api, lent, 0, false) == MOTECH_OK;
+    bool lends = gpu_loan_switch(api, lent, 0, true) == MOTECH_OK;
+    bool shows = lends && api->show(api->self, &show) == MOTECH_OK && status == MOTECH_OK;
+    bool good = shows && gpu_loan_switch(api, lent, 0, false) == MOTECH_OK;
     motech_oled_care_destroy(filter);
     return good;
 }
 
-/* The same filter around this device and around the software device. */
+/** The same filter around this device and around the software device. */
 static void check_filter(Title *title, MoTechSdl3Gpu *gpu) {
     static uint32_t pixels[2][WINDOW_WIDTH * WINDOW_HEIGHT];
     const MoTechGpuBorrowCommand held[GPU_LOAN_FIELDS] = {{.object = title->scene.pixels[0]},
@@ -133,7 +142,7 @@ static void check_filter(Title *title, MoTechSdl3Gpu *gpu) {
 }
 #endif
 
-/* Every case without a window, against the software device. */
+/** Every case without a window, against the software device. */
 static void check_pixels(Title *title) {
     MoTechSdl3Gpu *gpu = open_device(title, nullptr);
     if (!gpu) {
@@ -149,7 +158,7 @@ static void check_pixels(Title *title) {
     motech_sdl3_gpu_destroy(gpu);
 }
 
-/* Pictures in a window that changes its size on the way. */
+/** Pictures in a window that changes its size on the way. */
 static void check_window(Title *title) {
     SDL_Window *window = SDL_CreateWindow("sdl3_gpu_check", WINDOW_WIDTH, WINDOW_HEIGHT, 0);
     if (!expect(window != nullptr, "a window opens") ||
@@ -184,6 +193,7 @@ static void check_window(Title *title) {
     SDL_DestroyWindow(window);
 }
 
+/** Runs every check and returns 0 when all of them hold. */
 int main(int argc, char **argv) {
     (void)argc;
     (void)argv;

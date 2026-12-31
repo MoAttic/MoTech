@@ -47,4 +47,4 @@ The test runs on a fake SDL without a driver. To compare the pixels of a real dr
 
 ## Shaders
 
-`src/shaders` holds the GLSL and, beside it, the SPIR-V, the DXIL and the Metal source made from it. After a change run `cmake/compile_shaders.cmake`, which names its tools, and commit the result. A test fails while the two do not match. The Metal source has not run on a Mac yet.
+`src/shaders` holds the GLSL and, beside it, the SPIR-V, the DXIL and the Metal source made from it. After a change run `cmake/compile_shaders.cmake`, which names its tools, and commit the result. The build fails while the two do not match. The Metal source has not run on a Mac yet.

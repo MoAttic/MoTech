@@ -3,7 +3,7 @@
 #   cmake -DGLSLANG=<glslangValidator> -DSPIRV_CROSS=<spirv-cross> -DDXC=<dxc> -P compile_shaders.cmake
 #
 # Run it after a change of a shader and commit what it writes. The builds of the plugin have no shader
-# tools, and check_shaders.cmake fails them while the record does not match the sources.
+# tools, and embed_shaders.cmake fails them while the record does not match the sources.
 cmake_minimum_required(VERSION 3.25)
 include("${CMAKE_CURRENT_LIST_DIR}/shader_list.cmake")
 

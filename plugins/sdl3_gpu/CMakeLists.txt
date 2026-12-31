@@ -55,12 +55,13 @@ if(MOTECH_TARGET_X86_32)
   target_compile_options(motech_sdl3_gpu_flags INTERFACE -msse2 -mfpmath=sse)
 endif()
 
-# The compiled shaders lie beside their sources, so no build needs a shader tool.
+# The compiled shaders lie beside their sources, so no build needs a shader tool. The build fails
+# while they do not match.
 set(shader_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders")
 set(shader_codes "${CMAKE_CURRENT_BINARY_DIR}/shader_codes.c")
-set(shader_files)
+set(shader_files "${shader_dir}/picture.glsl" "${shader_dir}/sources.sha256")
 foreach(name show.vert show.frag overlay.vert overlay.frag)
-  list(APPEND shader_files "${shader_dir}/${name}.spirv.bin" "${shader_dir}/${name}.dxil.bin"
+  list(APPEND shader_files "${shader_dir}/${name}" "${shader_dir}/${name}.spirv.bin" "${shader_dir}/${name}.dxil.bin"
                            "${shader_dir}/${name}.metal")
 endforeach()
 add_custom_command(
@@ -83,14 +84,12 @@ if(MOTECH_SDL3_GPU_BUILD_TESTS)
   add_executable(test_sdl3_gpu tests/test_sdl3_gpu.c tests/fake_sdl.c)
   target_link_libraries(test_sdl3_gpu PRIVATE motech_sdl3_gpu motech_sdl3_gpu_flags)
   add_test(NAME test_sdl3_gpu COMMAND test_sdl3_gpu)
-  add_test(NAME test_sdl3_gpu_shaders
-           COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_shaders.cmake")
-  set_tests_properties(test_sdl3_gpu test_sdl3_gpu_shaders PROPERTIES TIMEOUT 10)
+  set_tests_properties(test_sdl3_gpu PROPERTIES TIMEOUT 10)
 endif()
 
 if(MOTECH_SDL3_GPU_BUILD_CHECK)
   # It needs a driver, so it is no unit test.
-  add_executable(sdl3_gpu_check tests/sdl3_gpu_check.c)
+  add_executable(sdl3_gpu_check check/sdl3_gpu_check.c)
   target_link_libraries(sdl3_gpu_check PRIVATE motech_sdl3_gpu motech_sdl3_gpu_flags SDL3::SDL3)
   # The pictures and the comparison are those of the check of the OpenGL device.
   target_include_directories(sdl3_gpu_check PRIVATE "${MOTECH_SOURCE_DIR}/tests")
