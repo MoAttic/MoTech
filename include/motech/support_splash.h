@@ -10,7 +10,7 @@
  * holds the trigger and the plain copy. It draws nothing, reads and writes no file, makes no
  * network call and has no timer: a host draws the rows in the menu of its game and closes them on
  * a press. A game gives its name and the link and label of each of its two optional buttons, the
- * donate button and the button to the other work of its author. A caller MUST check the status of
+ * support button and the button to the other work of its author. A caller MUST check the status of
  * a call before it reads an output.
  */
 
@@ -21,13 +21,13 @@
 
 /**
  * What a game shows on the screen.
- * @behavior Holds the name of the port, for the donate button the address of the link, the label
+ * @behavior Holds the name of the port, for the support button the address of the link, the label
  * of the button and the image a host shows on it, and for the other work button its label and
  * address.
  * @invariant game_name is printable ASCII and not empty. support_url and link_label are both null
- * for no donate button, else both printable ASCII and not empty. So are more_work_url and
+ * for no support button, else both printable ASCII and not empty. So are more_work_url and
  * more_work_label for the other work button. badge_asset is null for no image, else not empty and
- * only with a donate button. MoTech has no default for any of them. The texts outlive every splash
+ * only with a support button. MoTech has no default for any of them. The texts outlive every splash
  * made from them.
  */
 typedef struct MoTechSupportSplashConfig {
@@ -50,7 +50,7 @@ typedef struct MoTechSupportSplashRun {
 } MoTechSupportSplashRun;
 
 /**
- * The copy of an open screen: the heading, the donate button, the other work button, the button
+ * The copy of an open screen: the heading, the support button, the other work button, the button
  * that closes it and the small last line.
  * @behavior Holds the texts from the top of the screen to its bottom.
  * @invariant The label and the address of a button the game does not have are null. badge_asset is

@@ -5,10 +5,10 @@
 
 static const MoTechSupportSplashConfig k_config = {
     .game_name = "Test Game",
-    .support_url = "example.org/support",
-    .link_label = "Donations appreciated",
+    .support_url = "https://itsmo.me/support",
+    .link_label = "Support",
     .more_work_label = "Check out my other work",
-    .more_work_url = "example.org/work",
+    .more_work_url = "https://itsmo.me/attic",
 };
 
 static const MoTechSupportSplashRun k_window = {0};
@@ -44,10 +44,10 @@ static void writes_the_copy_of_the_game(void) {
     MoTechSupportSplash splash = {0};
     CHECK(open_on(&k_config, k_window, 3, &splash));
     CHECK_STR(splash.heading, "I hope you're enjoying Test Game!");
-    CHECK_STR(splash.link_label, "Donations appreciated");
-    CHECK_STR(splash.support_url, "example.org/support");
+    CHECK_STR(splash.link_label, "Support");
+    CHECK_STR(splash.support_url, "https://itsmo.me/support");
     CHECK_STR(splash.more_work_label, "Check out my other work");
-    CHECK_STR(splash.more_work_url, "example.org/work");
+    CHECK_STR(splash.more_work_url, "https://itsmo.me/attic");
     CHECK(splash.badge_asset == nullptr);
     CHECK_STR(splash.continue_label, "Continue");
     CHECK_STR(splash.footer, "This screen will not show again.");
@@ -62,13 +62,13 @@ static void passes_the_image_of_the_game(void) {
 }
 
 static void opens_with_either_button_or_none(void) {
-    MoTechSupportSplashConfig donate = k_config;
-    donate.more_work_label = nullptr;
-    donate.more_work_url = nullptr;
+    MoTechSupportSplashConfig support = k_config;
+    support.more_work_label = nullptr;
+    support.more_work_url = nullptr;
     MoTechSupportSplash splash = {0};
-    CHECK(open_on(&donate, k_window, 3, &splash));
+    CHECK(open_on(&support, k_window, 3, &splash));
     CHECK(splash.more_work_label == nullptr && splash.more_work_url == nullptr);
-    CHECK_STR(splash.link_label, "Donations appreciated");
+    CHECK_STR(splash.link_label, "Support");
     MoTechSupportSplashConfig more = k_config;
     more.link_label = nullptr;
     more.support_url = nullptr;

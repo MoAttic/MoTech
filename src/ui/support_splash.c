@@ -26,7 +26,7 @@ static bool button_ok(const char *label, const char *url) {
     return printable(label) && printable(url);
 }
 
-/** Tells whether an image is absent, or not empty and on a donate button. */
+/** Tells whether an image is absent, or not empty and on a support button. */
 static bool badge_ok(const MoTechSupportSplashConfig *config) {
     if (config->badge_asset == nullptr) {
         return true;
@@ -37,9 +37,9 @@ static bool badge_ok(const MoTechSupportSplashConfig *config) {
 /** Tells whether a config keeps the rules of its type. */
 static bool config_ok(const MoTechSupportSplashConfig *config) {
     bool named = printable(config->game_name);
-    bool donate = button_ok(config->link_label, config->support_url);
+    bool support = button_ok(config->link_label, config->support_url);
     bool more = button_ok(config->more_work_label, config->more_work_url);
-    bool buttons = donate && more;
+    bool buttons = support && more;
     return named && buttons && badge_ok(config);
 }
 
