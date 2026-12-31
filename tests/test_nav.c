@@ -277,9 +277,8 @@ static void test_wide_agent(void) {
     MoTechNavPath path = {points, 4, 0};
     build();
     MoTechNavMesh *narrow = baked(0.5F, 2.0F);
-    MoTechNavQuery query = {.from = place(narrow, 1, 0, 3),
-                            .to = place(narrow, 5, 0, 7),
-                            .agent = {0.5F, 2.0F}};
+    MoTechNavQuery query = {
+        .from = place(narrow, 1, 0, 3), .to = place(narrow, 5, 0, 7), .agent = {0.5F, 2.0F}};
     CHECK_EQ(motech_nav_find_path_with(narrow, &query, &path), MOTECH_OK);
     query.agent.radius = 1.5F;
     CHECK_EQ(motech_nav_find_path_with(narrow, &query, &path), MOTECH_ERR_CONTRACT);
@@ -310,7 +309,8 @@ static void test_title_areas(void) {
     MoTechNavWaypoint points[6];
     MoTechNavPath path = {points, 6, 0};
     MoTechNavAreaCost costs[] = {{9, 4.0F}, {9, 2.0F}};
-    MoTechNavQuery query = {.from = place(mesh, 1, 0, 3), .to = to, .costs = costs, .cost_count = 1};
+    MoTechNavQuery query = {
+        .from = place(mesh, 1, 0, 3), .to = to, .costs = costs, .cost_count = 1};
     CHECK_EQ(motech_nav_find_path_with(mesh, &query, &path), MOTECH_OK);
     CHECK(path.count > 0 && points[path.count - 1].area == 9);
     query.cost_count = 2;
@@ -321,7 +321,8 @@ static void test_title_areas(void) {
     motech_nav_destroy(mesh);
 }
 
-/* A lift link laid from the dry side to the goal: the cost of a link kind picks which way is cheaper. */
+/* A lift link laid from the dry side to the goal: the cost of a link kind picks which way is
+ * cheaper. */
 static void test_costs(void) {
     build();
     put3(CONS_AT + 2 * CON, 11, 0, 6);
