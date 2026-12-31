@@ -236,8 +236,8 @@ struct Room {
     JPH::Vec3 out; /* the way out of it for the bone that would be pressed in the most, or 0 */
 };
 
-/** How deep the bones of a ragdoll lie in the level before a turn. No try of the turn moves them, so
- * each is measured once for all of its tries. */
+/** How deep the bones of a ragdoll lie in the level before a turn. No try of the turn moves them,
+ * so each is measured once for all of its tries. */
 struct Depths {
     uint64_t known; /* a bit for each bone that was measured */
     std::array<float, MOTECH_RAGDOLL_MAX_JOINTS> deep;
@@ -257,8 +257,8 @@ float depth_now(const MoTechPhysicsWorld &world, const RagdollSlot &slot, size_t
     return depths.deep[bone];
 }
 
-/** Looks for room. A bone may stay as deep in the level as it lies there now. The search ends at the
- * first bone whose way out is longer than the most that the level may push. */
+/** Looks for room. A bone may stay as deep in the level as it lies there now. The search ends at
+ * the first bone whose way out is longer than the most that the level may push. */
 Room room_of(const MoTechPhysicsWorld &world, const RagdollSlot &slot, const Turn &turn,
              uint64_t limb, const Setting &way, float most, Depths &depths) {
     Room room = {false, JPH::Vec3::sZero()};

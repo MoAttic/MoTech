@@ -10,9 +10,10 @@
 /**
  * @module The opening extraction screen: white and grey on pure black, a loading bar across the
  * bottom, one small plain line under it, a centered list of the ROMs, the prompt in the middle and
- * a small `POWERED BY` beside the MoTech wordmark in the top right corner. The fonts of the game are extracted first, then the screen pauses and swaps the
- * font. It holds no game data, reads no file and draws nothing: a host draws the frame it returns.
- * A caller MUST check the status of a call before it reads an output.
+ * a small `POWERED BY` beside the MoTech wordmark in the top right corner. The fonts of the game
+ * are extracted first, then the screen pauses and swaps the font. It holds no game data, reads no
+ * file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a
+ * call before it reads an output.
  *
  * One screen from the first picture to the press: there is no second loading screen. The font swap
  * changes the font of the lines in place. The bar, the wordmark and the place, size, centering and

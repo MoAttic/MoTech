@@ -1,0 +1,8 @@
+#!/bin/sh
+# The lint of this repository, which Tree Send runs in place of ci/build. Its one argument lists the changed paths, or is -
+# for all files; every check here reads the whole tree either way.
+# It holds the C and C++ sources to clang-format 23.
+set -eu
+cd "$(dirname -- "$0")/.."
+git ls-files -z -- include src tests tools plugins | grep -zvE '(^|/)vendor/' | grep -zE '\.(c|cpp|h|hh|hpp)$' |
+    xargs -0 -r clang-format-23 --dry-run --Werror

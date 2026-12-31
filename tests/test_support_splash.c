@@ -141,16 +141,18 @@ static bool names(const char *text, const char *word) {
 }
 
 static void names_no_vendor_of_its_own(void) {
-    const MoTechSupportSplashConfig config = {.game_name = "g", .support_url = "u",
-                                              .link_label = "l", .more_work_label = "m",
+    const MoTechSupportSplashConfig config = {.game_name = "g",
+                                              .support_url = "u",
+                                              .link_label = "l",
+                                              .more_work_label = "m",
                                               .more_work_url = "w"};
     MoTechSupportSplash splash = {0};
     CHECK(open_on(&config, k_window, 3, &splash));
-    const char *const texts[] = {splash.heading, splash.link_label, splash.support_url,
-                                 splash.more_work_label, splash.more_work_url,
-                                 splash.continue_label, splash.footer};
-    const char *const vendors[] = {"ko-fi", "kofi", "coffee", "sponsor", "liberapay", "paypal",
-                                   "patreon"};
+    const char *const texts[] = {
+        splash.heading,       splash.link_label,     splash.support_url, splash.more_work_label,
+        splash.more_work_url, splash.continue_label, splash.footer};
+    const char *const vendors[] = {"ko-fi",     "kofi",   "coffee", "sponsor",
+                                   "liberapay", "paypal", "patreon"};
     for (size_t t = 0; t < sizeof texts / sizeof texts[0]; t++) {
         for (size_t v = 0; v < sizeof vendors / sizeof vendors[0]; v++) {
             CHECK(!names(texts[t], vendors[v]));
