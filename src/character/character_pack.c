@@ -186,8 +186,10 @@ static int read_characters(const MoTechJson *json, uint32_t list, MoTechCharacte
 
 /** Tells whether the lists of a game leave room for the characters. */
 static bool lists_fit(const MoTechPackLists *lists) {
-    return lists != nullptr && lists->count < MOTECH_PACK_LISTS_MAX &&
-           (lists->count == 0 || lists->names != nullptr);
+    if (lists == nullptr || lists->count >= MOTECH_PACK_LISTS_MAX) {
+        return false;
+    }
+    return lists->count == 0 || lists->names != nullptr;
 }
 
 int motech_character_pack_read(const void *bytes, size_t size, const MoTechPackLists *lists,

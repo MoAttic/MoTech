@@ -105,10 +105,9 @@ int motech_pack_envelope_read(const void *bytes, size_t size, const MoTechPackLi
         return status;
     }
     MoTechPackEnvelope envelope = {.json = file.json, .held = file.nodes};
-    const bool sound = motech_json_is(&file.json, 0, MOTECH_JSON_OBJECT) &&
-                       root_known(&file.json, fault) && read_head(&file.json, &envelope) &&
-                       content_known(&file.json, envelope.content, lists, fault);
-    if (!sound) {
+    const bool root = motech_json_is(&file.json, 0, MOTECH_JSON_OBJECT);
+    const bool head = root && root_known(&file.json, fault) && read_head(&file.json, &envelope);
+    if (!head || !content_known(&file.json, envelope.content, lists, fault)) {
         motech_json_close(&file);
         /* A reason that names a member stands, and this one covers the rest. */
         (void)motech_pack_refuse(fault, "a member of the envelope is missing or wrong");

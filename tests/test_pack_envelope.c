@@ -9,6 +9,11 @@
     "{\"schema\":\"motech.pack/1\",\"id\":\"fixture\",\"kind\":\"rompack\",\"title\":\"A Pack\","  \
     "\"content\":" content "}"
 
+/* An id that starts with no letter or digit. */
+#define BAD_ID                                                                                     \
+    "{\"schema\":\"motech.pack/1\",\"id\":\"_a\",\"kind\":\"modpak\",\"title\":\"A\","             \
+    "\"content\":{}}"
+
 static const char *const OWN[] = {"vehicles", "tracks"};
 static const MoTechPackLists NAMED = {OWN, 2};
 
@@ -40,13 +45,9 @@ static void test_reads_vehicle_pack(void) {
 
 static void test_refuses_by_name(void) {
     static const char *const bad[] = {
-        ENVELOPE("{\"characters\":[]}"),
-        ENVELOPE("{\"tracks\":[],\"boats\":[]}"),
-        ENVELOPE("{\"vehicles\":{}}"),
-        ENVELOPE("[]"),
-        ENVELOPE("{},\"extra\":1"),
-        "{\"schema\":\"motech.pack/1\",\"id\":\"_a\",\"kind\":\"modpak\",\"title\":\"A\","
-        "\"content\":{}}",
+        ENVELOPE("{\"characters\":[]}"), ENVELOPE("{\"tracks\":[],\"boats\":[]}"),
+        ENVELOPE("{\"vehicles\":{}}"),   ENVELOPE("[]"),
+        ENVELOPE("{},\"extra\":1"),      BAD_ID,
     };
     static const char *const why[] = {
         "characters is a list that the game did not name",

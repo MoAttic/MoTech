@@ -55,6 +55,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [mesh_reader](../../src/pack/mesh_reader.md)
   - [pack_archive](../../src/pack/pack_archive.md)
   - [pack_cues](../../src/pack/pack_cues.md)
+  - [pack_envelope](../../src/pack/pack_envelope.md)
   - [pack_switch](../../src/pack/pack_switch.md)
   - [vfs](../../src/pack/vfs.md)
   - [participant](../../src/participant/participant.md)
