@@ -14,8 +14,8 @@
  * threads that its owner lends it. A pass and a show split their rows into bands, one for each part
  * of the work. A band runs the whole pass or show for its own rows, so the draws keep their order
  * at each pixel, no two threads write one pixel and no pixel depends on the number of bands. A pass
- * with more than one band first finds the rows of each draw, so a band walks only the draws that can
- * touch its rows.
+ * with more than one band first finds the rows of each draw, so a band walks only the draws that
+ * can touch its rows.
  */
 
 constexpr uint32_t BLACK = 0xff000000u;
