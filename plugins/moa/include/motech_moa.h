@@ -15,8 +15,9 @@
 
 /**
  * @module The MoA script plugin. It runs sandboxed MoA modules inside the fixed tick, serves the
- * engine modules for scene, light, random numbers, sound, physics and input, and is one part of the
- * tick state. A game brings its play modules, its values and its limits.
+ * engine modules for scene, light, random numbers, sound, physics and input, holds the sound cues
+ * that repeat and is one part of the tick state. A game brings its play modules, its values and its
+ * limits.
  */
 
 /* The largest name of a module, a behavior, a cue, an action or an axis in bytes, with its end. */
@@ -69,6 +70,7 @@ typedef struct MoTechMoaScene {
  * @behavior A cue leaves the tick as a MoTechTickEvent of the kind, so on_event of the GameMod gets
  * it once, whatever a rollback runs again. find turns the name of a cue into the value of the
  * event.
+ * A cue that repeats sends no event: motech_moa_loops lists it for as long as it plays.
  * @invariant The two kinds differ and serve this plugin alone. A name that find refuses is logged
  * and plays nothing. The entity of the event is the low 32 bits of the id.
  */
@@ -116,6 +118,7 @@ typedef struct MoTechMoaConfig {
     MoaLimits limits;
     uint32_t max_instances;
     uint32_t max_events; /* the most events that the commands of one call may cause */
+    uint32_t max_loops;  /* the most sound cues that repeat at one time */
     MoTechMoaScene scene;
     MoTechMoaCues cues;
     MoTechMoaBodies bodies;
@@ -198,10 +201,11 @@ void motech_moa_destroy(MoTechMoa *moa);
 [[nodiscard]] int motech_moa_attach(MoTechMoa *moa, const char *module, const char *behavior,
                                     MoaEntity entity);
 /**
- * Ends every instance of an entity. A game calls it when it removes the entity.
+ * Ends every instance and every repeating cue of an entity. A game calls it when it removes the
+ * entity.
  * @behavior The instances get no event any more, not even one that waits.
  * @invariant Returns MOTECH_ERR_INVALID for a null plugin and MOTECH_ERR_NOT_FOUND for an entity
- * without an instance.
+ * without an instance and without a repeating cue.
  */
 int motech_moa_detach(MoTechMoa *moa, MoaEntity entity);
 
@@ -260,10 +264,29 @@ typedef struct MoTechMoaField {
 [[nodiscard]] uint32_t motech_moa_count(const MoTechMoa *moa);
 
 /**
+ * A sound cue that repeats at an entity, from play_loop until stop.
+ * @behavior Holds the entity and the value that find of the cues gave for the name.
+ * @invariant An entity has each value once. A stopped instance leaves the cues of its entity.
+ */
+typedef struct MoTechMoaLoop {
+    MoaEntity entity;
+    uint32_t value;
+} MoTechMoaLoop;
+
+/**
+ * Lists the sound cues that repeat now. A game reads it after its ticks and after a restore, starts
+ * a voice for each new cue and ends the voice of each cue that is gone.
+ * @behavior Returns the cues by entity and then by value, and writes their number.
+ * @invariant The list is valid until the next call that changes the plugin and holds at most
+ * max_loops. A null plugin or count gives a null list, and a null plugin the number 0.
+ */
+[[nodiscard]] const MoTechMoaLoop *motech_moa_loops(const MoTechMoa *moa, uint32_t *count);
+
+/**
  * Makes the part "moa" of the tick state.
  * @behavior Fills a part that saves, restores and hashes every instance: its entity, its module and
- * behavior, its fields and whether a fault stopped it. A restore attaches and detaches as needed
- * and sends no event.
+ * behavior, its fields and whether a fault stopped it. It covers every repeating cue too. A restore
+ * attaches and detaches as needed and sends no event.
  * @invariant The plugin outlives the part and has the same modules loaded at a save and at its
  * restore, by their bytes. Bytes of another form return MOTECH_ERR_FORMAT and change nothing. A
  * call inside a handler returns MOTECH_ERR_CONTRACT. A null argument returns MOTECH_ERR_INVALID.

@@ -90,34 +90,72 @@ static bool cue_serial(MoTechMoa *moa, const MoTechTickEvent *event, uint32_t *s
     return true;
 }
 
+/** Logs why a cue does not play. */
+static void refuse_cue(const MoTechMoa *moa, const char *name, const char *why) {
+    char line[MOA_LINE_BYTES];
+    motech_text_message(line, sizeof line, "moa: the cue \"%s\" %s", name, why);
+    motech_moa_log(moa, MOTECH_LOG_WARN, line);
+}
+
+/** A cue that a script names. */
+typedef struct Cue {
+    char name[MOTECH_MOA_NAME_BYTES];
+    uint32_t value;
+} Cue;
+
+/** Asks the game for the value of a cue, or logs that it has none. */
+static bool find_cue(const MoTechMoa *moa, uint32_t kind, const MoaValue *text, Cue *out) {
+    const MoTechMoaCues *cues = &moa->config.cues;
+    const bool known = motech_moa_name(out->name, text->bytes, text->size) &&
+                       cues->find(cues->self, kind, out->name, &out->value);
+    if (!known) {
+        refuse_cue(moa, out->name, "is unknown");
+    }
+    return known;
+}
+
 /** Sends a cue out of the tick, or logs why it does not play. */
 static void play_cue(MoTechMoa *moa, uint32_t kind, const MoaValue *args) {
     const MoTechMoaConfig *config = &moa->config;
     const MoaEntity entity = args[0].as.entity;
-    char name[MOTECH_MOA_NAME_BYTES] = "";
     MoTechTickEvent event = {.tick = config->host->tick(config->host),
                              .kind = kind,
                              .entity = (uint32_t)entity,
                              .position = config->scene.place(config->scene.self, entity)};
-    const bool known = motech_moa_name(name, args[1].bytes, args[1].size) &&
-                       config->cues.find(config->cues.self, kind, name, &event.value);
-    const char *why = "is unknown";
-    if (known) {
-        const bool counted = cue_serial(moa, &event, &event.serial);
-        if (counted && config->host->emit(config->host, &event) == MOTECH_OK) {
-            return;
-        }
-        why = "came outside a tick or past the events of one";
+    Cue cue = {};
+    if (!find_cue(moa, kind, &args[1], &cue)) {
+        return;
     }
-    char line[MOA_LINE_BYTES];
-    motech_text_message(line, sizeof line, "moa: the cue \"%s\" %s", name, why);
-    motech_moa_log(moa, MOTECH_LOG_WARN, line);
+    event.value = cue.value;
+    const bool counted = cue_serial(moa, &event, &event.serial);
+    if (!counted || config->host->emit(config->host, &event) != MOTECH_OK) {
+        refuse_cue(moa, cue.name, "came outside a tick or past the events of one");
+    }
 }
 
 /** Plays a sound cue at the target. */
 static void play_sound(void *user, const MoaValue *args, size_t) {
     MoTechMoa *moa = user;
     play_cue(moa, moa->config.cues.sound_kind, args);
+}
+
+/** Repeats a sound cue at the target. */
+static void play_loop(void *user, const MoaValue *args, size_t) {
+    MoTechMoa *moa = user;
+    Cue cue = {};
+    if (find_cue(moa, moa->config.cues.sound_kind, &args[1], &cue) &&
+        !motech_moa_loop_start(moa, args[0].as.entity, cue.value)) {
+        refuse_cue(moa, cue.name, "does not repeat past max_loops");
+    }
+}
+
+/** Ends a repeating sound cue of the target. */
+static void stop_loop(void *user, const MoaValue *args, size_t) {
+    MoTechMoa *moa = user;
+    Cue cue = {};
+    if (find_cue(moa, moa->config.cues.sound_kind, &args[1], &cue)) {
+        motech_moa_loop_stop(moa, args[0].as.entity, cue.value);
+    }
 }
 
 /** Plays a light cue at the target. */
@@ -308,7 +346,8 @@ bool motech_moa_bind_engine(MoTechMoa *moa, MoaError *error) {
     static const CommandRow COMMANDS[] = {
         {ENTITY, "travel", travel, OFFER_SCENE},      {ENTITY, "show", show, OFFER_SCENE},
         {LIGHT, "set_group", set_group, OFFER_SCENE}, {LIGHT, "flash", flash, OFFER_CUES},
-        {SOUND, "play", play_sound, OFFER_CUES},      {PHYSICS, "push", push, OFFER_BODIES}};
+        {SOUND, "play", play_sound, OFFER_CUES},      {SOUND, "play_loop", play_loop, OFFER_CUES},
+        {SOUND, "stop", stop_loop, OFFER_CUES},       {PHYSICS, "push", push, OFFER_BODIES}};
     bool bound = true;
     for (size_t i = 0; bound && i < sizeof QUERIES / sizeof *QUERIES; i++) {
         const QueryRow *row = &QUERIES[i];

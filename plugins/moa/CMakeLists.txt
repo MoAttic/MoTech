@@ -87,7 +87,7 @@ if(MOTECH_TARGET_X86_32)
   target_compile_options(moa_runtime PRIVATE -msse2 -mfpmath=sse)
 endif()
 
-add_library(motech_moa STATIC src/plugin.c src/events.c src/state.c src/engine_modules.c
+add_library(motech_moa STATIC src/plugin.c src/events.c src/state.c src/engine_modules.c src/loops.c
                               "${engine_table}")
 target_include_directories(motech_moa PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
                                       PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

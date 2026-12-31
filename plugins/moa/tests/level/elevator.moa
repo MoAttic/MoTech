@@ -1,0 +1,33 @@
+// A lift that hums while it moves, under a lamp that buzzes all the time. It asks for each cue twice.
+use engine::entity
+use engine::sound
+
+entity Elevator {
+    state {
+        moving: bool = false
+        left_s: f32 = 1.0
+    }
+
+    on start() {
+        sound::play_loop(self, "lamp_buzz")
+    }
+
+    on tick(dt: f32) {
+        if self.moving {
+            if entity::at_goal(self) {
+                self.moving = false
+                self.left_s = 1.0
+                sound::stop(self, "lift_move")
+                sound::stop(self, "lift_move")
+            }
+        } else {
+            self.left_s -= dt
+            if self.left_s <= 0.0 {
+                self.moving = true
+                entity::travel(self, 4.0, 0.0, 0.0, 1.0)
+                sound::play_loop(self, "lift_move")
+                sound::play_loop(self, "lift_move")
+            }
+        }
+    }
+}

@@ -231,12 +231,10 @@ int motech_moa_detach(MoTechMoa *moa, MoaEntity entity) {
         moa->unstarted -= moa->slots[end].started ? 0 : 1;
         moa_detach(moa->slots[end].instance);
     }
-    if (end == from) {
-        return MOTECH_ERR_NOT_FOUND;
-    }
     memmove(&moa->slots[from], &moa->slots[end], (moa->count - end) * sizeof *moa->slots);
     moa->count -= end - from;
-    return MOTECH_OK;
+    const bool looped = motech_moa_loop_drop(moa, entity);
+    return end > from || looped ? MOTECH_OK : MOTECH_ERR_NOT_FOUND;
 }
 
 int motech_moa_field(const MoTechMoa *moa, const MoTechMoaField *field, MoaValue *out) {

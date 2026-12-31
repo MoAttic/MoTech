@@ -8,15 +8,15 @@
 #include "motech/text.h"
 
 /*
- * A GameMod runs a small level in a real engine: a trigger zone, a lift, two carried things that
- * fire and a probe of the physics and the controls. tests/level/level.json says what stands in the
- * level, what the game answers and what happens. One of the two carried things gets a bad press and
- * faults. The hash at the end is the same on every processor.
+ * A GameMod runs a small level in a real engine: a trigger zone, a lift, an elevator that hums, two
+ * carried things that fire and a probe of the physics and the controls. tests/level/level.json says
+ * what stands in the level, what the game answers and what happens. One of the two carried things
+ * gets a bad press and faults. The hash at the end is the same on every processor.
  */
 
 extern const MoaFile level_files[];
 
-constexpr uint64_t LEVEL_HASH = 0xd54733c25b4e9a48;
+constexpr uint64_t LEVEL_HASH = 0x2a870da5b0e79d81;
 constexpr uint32_t TICKS = 160;
 constexpr uint32_t MIDDLE = 80;
 constexpr uint32_t GUESSED = 6; /* the wrong ticks before a rollback */
@@ -30,7 +30,9 @@ enum {
     LIFT = 3,
     PROBE = 6,
     EXTRA = 7,
-    ENTITIES = 8,
+    ELEVATOR = 8,
+    ENTITIES = 9,
+    LEG_TICKS = 16, /* the elevator waits one second and moves one second */
     NODES = 1024,
     FORM_MAX = 12,
     ANSWER_BYTES = 64,
@@ -103,6 +105,8 @@ struct Level {
     uint32_t heard[3]; /* by the kind of the event */
     uint32_t faults;
     uint32_t refused_cues;
+    uint32_t refused_loops;
+    uint32_t max_loops;
     char fault[LINE_BYTES];
 };
 
@@ -380,6 +384,7 @@ static MoTechMoaConfig config_of(Level *level) {
                    .steps_per_event = 20000},
         .max_instances = ENTITIES,
         .max_events = MAX_EVENTS,
+        .max_loops = level->max_loops,
         .scene = {.self = level,
                   .alive = alive,
                   .is_player = is_player,
@@ -503,6 +508,7 @@ static void shutdown(void *self) {
 static void wreck(Level *level) {
     (void)motech_moa_detach(level->moa, LIFT);
     (void)motech_moa_attach(level->moa, "lift", "Lift", EXTRA);
+    (void)motech_moa_detach(level->moa, ELEVATOR);
     (void)motech_moa_detach(level->moa, PROBE);
     (void)motech_moa_attach(level->moa, "probe", "Probe", PROBE);
 }
@@ -574,6 +580,8 @@ static void take_log(void *user, int severity, const char *message) {
         motech_text_message(level->fault, sizeof level->fault, "%s", message);
     }
     level->refused_cues += strcmp(message, "moa: the cue \"lift_stop\" is unknown") == 0 ? 1 : 0;
+    static const char PAST[] = "moa: the cue \"lift_move\" does not repeat past max_loops";
+    level->refused_loops += strcmp(message, PAST) == 0 ? 1 : 0;
 }
 
 /* ---- the runs ---- */
@@ -586,12 +594,13 @@ typedef struct Game {
     MoTechStateSet set;
 } Game;
 
-static Game *open_game(MoTechTickRate rate, bool flood) {
+static Game *open_game_of(MoTechTickRate rate, bool flood, uint32_t max_loops) {
     Game *game = calloc(1, sizeof *game);
     if (game == nullptr) {
         exit(EXIT_FAILURE);
     }
     game->level.flood = flood;
+    game->level.max_loops = max_loops;
     game->mod = (MoTechGameModApi){.table = MOTECH_TABLE_HEADER(MoTechGameModApi),
                                    .self = &game->level,
                                    .init = init,
@@ -625,6 +634,10 @@ static Game *open_game(MoTechTickRate rate, bool flood) {
     }
     CHECK(motech_engine_state(game->engine, &game->set) == MOTECH_OK);
     return game;
+}
+
+static Game *open_game(MoTechTickRate rate, bool flood) {
+    return open_game_of(rate, flood, ENTITIES);
 }
 
 static void close_game(Game *game) {
@@ -699,6 +712,31 @@ static float field_real(const Game *game, MoaEntity entity, const char *behavior
 
 static constexpr MoTechTickRate RATE = {16, MOTECH_NS_PER_SECOND};
 
+static uint32_t cue_of(const char *name) {
+    return (uint32_t)motech_state_mix(MOTECH_STATE_HASH_START, name, strlen(name));
+}
+
+/* True when the elevator hums after the tick with this index. */
+static bool moves_after(uint32_t tick) {
+    return (tick + 1) / LEG_TICKS % 2 == 1;
+}
+
+/* The lamp buzzes all the time and the lift hums while it moves. Nothing else repeats. */
+static void check_loops(const Game *game, bool moving) {
+    uint32_t count = 0;
+    const MoTechMoaLoop *loops = motech_moa_loops(game->level.moa, &count);
+    CHECK(count == (moving ? 2 : 1));
+    uint32_t buzz = 0;
+    uint32_t hum = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        CHECK(loops[i].entity == ELEVATOR);
+        CHECK(i == 0 || loops[i - 1].value < loops[i].value);
+        buzz += loops[i].value == cue_of("lamp_buzz") ? 1 : 0;
+        hum += loops[i].value == cue_of("lift_move") ? 1 : 0;
+    }
+    CHECK(buzz == 1 && hum == (moving ? 1 : 0));
+}
+
 /* What the level looks like after its last tick. */
 static void check_end(const Game *game) {
     const Level *level = &game->level;
@@ -713,7 +751,7 @@ static void check_end(const Game *game) {
     CHECK(level->memory.light == 0.5f);
     CHECK(level->memory.counted[4] == number_of(0, "shots"));
     CHECK(level->memory.pool[4] == 0 && level->memory.counted[5] == 0);
-    CHECK(motech_moa_count(level->moa) == 5);
+    CHECK(motech_moa_count(level->moa) == 6);
     CHECK(level->heard[FLASH] == level->memory.counted[4]);
 }
 
@@ -738,6 +776,7 @@ static void check_first_run(uint64_t hashes[TICKS], uint8_t *middle, size_t *siz
         }
         run_tick(game);
         hashes[i] = hash_of(game);
+        check_loops(game, moves_after(i));
         if (i == 4) {
             /* the signal reached the lift after the handler of the zone and before the tick */
             CHECK(field_bits(game, LIFT, "Lift", "phase") == 1);
@@ -764,6 +803,7 @@ static void check_rollback(const uint64_t hashes[TICKS], const uint32_t heard[3]
         }
         run_tick(game);
         CHECK(hash_of(game) == hashes[i]);
+        check_loops(game, moves_after(i));
     }
     check_end(game);
     CHECK(memcmp(heard, game->level.heard, sizeof game->level.heard) == 0);
@@ -775,9 +815,11 @@ static void check_load(const uint64_t hashes[TICKS], const uint8_t *middle, size
     Game *game = open_game(RATE, false);
     CHECK(motech_state_restore(&game->set, middle, size) == MOTECH_OK);
     CHECK(hash_of(game) == hashes[MIDDLE - 1]);
+    check_loops(game, moves_after(MIDDLE - 1));
     for (uint32_t i = MIDDLE; i < TICKS; i++) {
         run_tick(game);
         CHECK(hash_of(game) == hashes[i]);
+        check_loops(game, moves_after(i));
     }
     close_game(game);
 }
@@ -799,7 +841,8 @@ static void check_rate_and_flood(void) {
 /* Bytes that are no saved state are refused and change nothing. */
 static void check_bad_states(Game *game) {
     enum { AT_UNIT = 24 + 16, AT_STOPPED = 24 + 24, AT_BYTES = 24 + 28, AT_COUNT = 16 };
-    static const size_t PLACES[] = {0, 4, AT_COUNT, AT_UNIT, AT_STOPPED, AT_BYTES};
+    enum { AT_LOOPS = 20, LOOP_BYTES = 16, AT_ZERO = 12 };
+    static const size_t PLACES[] = {0, 4, AT_COUNT, AT_LOOPS, AT_UNIT, AT_STOPPED, AT_BYTES};
     const MoTechStatePart *part = &game->level.parts[0];
     uint8_t *block = calloc(1, part->max_bytes);
     if (block == nullptr) {
@@ -816,6 +859,10 @@ static void check_bad_states(Game *game) {
         CHECK(part->restore(part->self, block, size) == MOTECH_ERR_FORMAT);
         block[PLACES[i]] ^= 0x40;
     }
+    /* the last record is a repeating cue: its filling holds no bits */
+    block[size - LOOP_BYTES + AT_ZERO] ^= 0x40;
+    CHECK(part->restore(part->self, block, size) == MOTECH_ERR_FORMAT);
+    block[size - LOOP_BYTES + AT_ZERO] ^= 0x40;
     for (size_t cut = 0; cut < size; cut += 8) {
         CHECK(part->restore(part->self, block, cut) == MOTECH_ERR_FORMAT);
     }
@@ -823,6 +870,41 @@ static void check_bad_states(Game *game) {
     CHECK(part->restore(part->self, block, size) == MOTECH_OK);
     CHECK(part->hash(part->self, &after) == MOTECH_OK && before == after);
     free(block);
+}
+
+/* An entity that goes takes its cues along, and a restore brings both back. */
+static void check_teardown(void) {
+    static uint8_t block[SAVE_BYTES];
+    Game *game = open_game(RATE, false);
+    for (uint32_t i = 0; i < LEG_TICKS; i++) {
+        run_tick(game);
+    }
+    check_loops(game, true);
+    size_t size = 0;
+    const uint64_t humming = hash_of(game);
+    CHECK(motech_state_save(&game->set, block, SAVE_BYTES, &size) == MOTECH_OK);
+    CHECK(motech_moa_detach(game->level.moa, ELEVATOR) == MOTECH_OK);
+    uint32_t count = 1;
+    (void)motech_moa_loops(game->level.moa, &count);
+    CHECK(count == 0 && hash_of(game) != humming);
+    CHECK(motech_moa_detach(game->level.moa, ELEVATOR) == MOTECH_ERR_NOT_FOUND);
+    CHECK(motech_state_restore(&game->set, block, size) == MOTECH_OK);
+    check_loops(game, true);
+    CHECK(hash_of(game) == humming);
+    CHECK(motech_moa_loops(game->level.moa, nullptr) == nullptr);
+    CHECK(motech_moa_loops(nullptr, &count) == nullptr && count == 0);
+    close_game(game);
+}
+
+/* A cue past max_loops is logged and does not repeat. */
+static void check_full_loops(void) {
+    Game *game = open_game_of(RATE, false, 1);
+    for (uint32_t i = 0; i < LEG_TICKS; i++) {
+        run_tick(game);
+    }
+    check_loops(game, false);
+    CHECK(game->level.refused_loops == 2);
+    close_game(game);
 }
 
 static void check_bad_configs(Level *level) {
@@ -833,6 +915,9 @@ static void check_bad_configs(Level *level) {
     config = config_of(level);
     config.scene.travel = nullptr;
     CHECK(motech_moa_create(&config, &moa) == MOTECH_ERR_CONTRACT);
+    config = config_of(level);
+    config.max_loops = 0;
+    CHECK(motech_moa_create(&config, &moa) == MOTECH_ERR_INVALID);
     config = config_of(level);
     config.limits.state_bytes = UINT32_MAX;
     CHECK(motech_moa_create(&config, &moa) == MOTECH_ERR_INVALID);
@@ -917,6 +1002,8 @@ int main(void) {
     check_rollback(hashes, heard, block);
     check_load(hashes, middle, size);
     check_rate_and_flood();
+    check_teardown();
+    check_full_loops();
     check_refusals();
     if (g_failures > 0) {
         (void)fprintf(stderr, "%d checks failed\n", g_failures);

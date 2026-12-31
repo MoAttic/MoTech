@@ -92,7 +92,8 @@ static int check_config(const MoTechMoaConfig *config) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    const bool counted = config->max_instances > 0 && config->max_events > 0;
+    const bool counted =
+        config->max_instances > 0 && config->max_events > 0 && config->max_loops > 0;
     if (config->host == nullptr || config->capabilities == nullptr || !counted) {
         return MOTECH_ERR_INVALID;
     }
@@ -143,7 +144,9 @@ int motech_moa_create(const MoTechMoaConfig *config, MoTechMoa **out) {
     moa->slots = calloc(config->max_instances, sizeof *moa->slots);
     moa->spare = calloc(config->max_instances, sizeof *moa->spare);
     moa->waiting = calloc(config->max_events, sizeof *moa->waiting);
-    const bool room = moa->slots && moa->spare && moa->waiting;
+    moa->loops = calloc(config->max_loops, sizeof *moa->loops);
+    const bool listed = moa->slots && moa->spare;
+    const bool room = listed && moa->waiting && moa->loops;
     MoTechStatePart part = {};
     rc = room ? motech_moa_state_part(moa, &part) : MOTECH_ERR_NOMEM;
     if (rc == MOTECH_OK) {
@@ -171,6 +174,7 @@ void motech_moa_destroy(MoTechMoa *moa) {
     free(moa->slots);
     free(moa->spare);
     free(moa->waiting);
+    free(moa->loops);
     free(moa);
 }
 

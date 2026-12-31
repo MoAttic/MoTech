@@ -59,6 +59,8 @@ struct MoTechMoa {
     MoaWaiting *waiting; /* max_events */
     uint32_t waiting_count;
     uint32_t waiting_next;
+    MoTechMoaLoop *loops; /* max_loops, sorted by entity and then by value */
+    uint32_t loop_count;
     bool active;           /* a handler or a waiting event runs */
     bool refused;          /* the arguments of an event did not fit in this call */
     const MoaUnit *source; /* the module of the running handler, for a fault */
@@ -76,6 +78,12 @@ enum { MOA_LINE_BYTES = 400 };
 void motech_moa_log(const MoTechMoa *moa, int level, const char *line);
 /** Copies a text of `size` bytes with its end. False when it is empty or too long. */
 bool motech_moa_name(char out[MOTECH_MOA_NAME_BYTES], const char *text, size_t size);
+/** Repeats a cue at an entity. False when max_loops cues repeat already and this is not one. */
+bool motech_moa_loop_start(MoTechMoa *moa, MoaEntity entity, uint32_t value);
+/** Ends a cue of an entity, if it repeats. */
+void motech_moa_loop_stop(MoTechMoa *moa, MoaEntity entity, uint32_t value);
+/** Ends every cue of an entity. False when it had none. */
+bool motech_moa_loop_drop(MoTechMoa *moa, MoaEntity entity);
 /** Binds the engine modules that the config offers. */
 bool motech_moa_bind_engine(MoTechMoa *moa, MoaError *error);
 /** The index of the first slot after an entity and a serial, or the count of slots. */

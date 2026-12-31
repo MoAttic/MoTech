@@ -4,13 +4,13 @@
 #include <string.h>
 
 /*
- * A saved form is a header and one record for each instance, in the order of the slots. The fields
- * of an instance follow its record and fill up to 8 bytes. MoA runs on little endian machines
- * alone, so the numbers stand in memory order.
+ * A saved form is a header, one record for each instance in the order of the slots and one for each
+ * repeating cue in the order of the list. The fields of an instance follow its record and fill up
+ * to 8 bytes. MoA runs on little endian machines alone, so the numbers stand in memory order.
  */
 
 constexpr uint32_t STATE_MAGIC = 0x4d54414du; /* "MATM" */
-constexpr uint32_t STATE_FORMAT = 1;
+constexpr uint32_t STATE_FORMAT = 2;
 constexpr size_t FIELD_ALIGN = 8;
 
 /** The first bytes of a saved form. */
@@ -19,7 +19,7 @@ typedef struct StateHeader {
     uint32_t format;
     uint64_t next_serial;
     uint32_t count;
-    uint32_t reserved;
+    uint32_t loop_count;
 } StateHeader;
 
 /** One instance, before its fields. */
@@ -32,12 +32,20 @@ typedef struct StateRecord {
     char behavior[MOTECH_MOA_NAME_BYTES];
 } StateRecord;
 
-/** The bytes of the numbers of both, without the name. */
-enum { HEADER_NUMBER_BYTES = 24, RECORD_NUMBER_BYTES = 32 };
+/** One repeating cue. */
+typedef struct StateLoop {
+    uint64_t entity;
+    uint32_t value;
+    uint32_t zero;
+} StateLoop;
 
-/* Neither has unset padding, or it would reach the saved bytes. */
+/** The bytes of the numbers of each, without the name. */
+enum { HEADER_NUMBER_BYTES = 24, RECORD_NUMBER_BYTES = 32, LOOP_NUMBER_BYTES = 16 };
+
+/* None has unset padding, or it would reach the saved bytes. */
 static_assert(sizeof(StateHeader) == HEADER_NUMBER_BYTES);
 static_assert(sizeof(StateRecord) == RECORD_NUMBER_BYTES + MOTECH_MOA_NAME_BYTES);
+static_assert(sizeof(StateLoop) == LOOP_NUMBER_BYTES);
 
 /** Takes the saved form piece by piece: a save copies it and a hash digests it. */
 typedef struct StateWriter {
@@ -72,7 +80,7 @@ static bool put(StateWriter *writer, const void *bytes, size_t size) {
     return true;
 }
 
-/** Writes every instance. */
+/** Writes every instance and every repeating cue. */
 static int write_all(const MoTechMoa *moa, StateWriter *writer) {
     if (moa->active) {
         return MOTECH_ERR_CONTRACT;
@@ -80,7 +88,8 @@ static int write_all(const MoTechMoa *moa, StateWriter *writer) {
     const StateHeader header = {.magic = STATE_MAGIC,
                                 .format = STATE_FORMAT,
                                 .next_serial = moa->next_serial,
-                                .count = moa->count};
+                                .count = moa->count,
+                                .loop_count = moa->loop_count};
     bool fits = put(writer, &header, sizeof header);
     for (uint32_t i = 0; fits && i < moa->count; i++) {
         const MoaSlot *slot = &moa->slots[i];
@@ -94,10 +103,14 @@ static int write_all(const MoTechMoa *moa, StateWriter *writer) {
         memcpy(record.behavior, slot->behavior, sizeof record.behavior);
         fits = put(writer, &record, sizeof record) && put(writer, fields, size);
     }
+    for (uint32_t i = 0; fits && i < moa->loop_count; i++) {
+        const StateLoop loop = {.entity = moa->loops[i].entity, .value = moa->loops[i].value};
+        fits = put(writer, &loop, sizeof loop);
+    }
     return fits ? MOTECH_OK : MOTECH_ERR_FULL;
 }
 
-/** Saves every instance. */
+/** Saves the whole state. */
 static int save(void *self, void *bytes, size_t capacity, size_t *size) {
     StateWriter writer = {.out = bytes, .room = capacity};
     const int rc = write_all(self, &writer);
@@ -202,8 +215,33 @@ static bool fields_fit(const StateRecord *record, const MoaSlot *slot) {
     return size == record->field_bytes;
 }
 
-/** Builds the slots of a saved form in the spare list. Returns how many have an instance. */
-static uint32_t build(MoTechMoa *moa, StateReader reader, const StateHeader *header, bool *whole) {
+/** True when the rest of a saved form is its repeating cues, each once and in their order. */
+static bool loops_fit(StateReader reader, uint32_t count) {
+    StateLoop last = {};
+    bool fits = reader.size - reader.at == (size_t)count * sizeof(StateLoop);
+    for (uint32_t i = 0; fits && i < count; i++) {
+        StateLoop loop = {};
+        fits = take(&reader, &loop, sizeof loop) && loop.zero == 0 && loop.entity != 0;
+        const bool later = loop.entity == last.entity && loop.value > last.value;
+        const bool ordered = loop.entity > last.entity || later;
+        fits = fits && ordered; /* the entity of a cue is never 0, so the first one passes */
+        last = loop;
+    }
+    return fits;
+}
+
+/** Takes the repeating cues of a saved form that loops_fit passed. */
+static void take_loops(MoTechMoa *moa, StateReader reader, uint32_t count) {
+    moa->loop_count = 0;
+    StateLoop loop = {};
+    while (moa->loop_count < count && take(&reader, &loop, sizeof loop)) {
+        moa->loops[moa->loop_count++] = (MoTechMoaLoop){.entity = loop.entity, .value = loop.value};
+    }
+}
+
+/** Builds the slots of a saved form in the spare list and moves the reader past their records.
+ * Returns how many have an instance. */
+static uint32_t build(MoTechMoa *moa, StateReader *reader, const StateHeader *header, bool *whole) {
     MoaSlot last = {};
     uint32_t built = 0;
     bool fits = true;
@@ -211,7 +249,7 @@ static uint32_t build(MoTechMoa *moa, StateReader reader, const StateHeader *hea
         StateRecord record;
         const uint8_t *fields = nullptr;
         MoaSlot *slot = &moa->spare[built];
-        fits = take_record(&reader, &record, &fields) && record_fits(header, &record, &last);
+        fits = take_record(reader, &record, &fields) && record_fits(header, &record, &last);
         if (!fits || !fill_slot(moa, &record, slot)) {
             fits = false;
             break;
@@ -220,7 +258,7 @@ static uint32_t build(MoTechMoa *moa, StateReader reader, const StateHeader *hea
         fits = fields_fit(&record, slot);
         last = *slot;
     }
-    *whole = fits && reader.at == reader.size;
+    *whole = fits && loops_fit(*reader, header->loop_count);
     return built;
 }
 
@@ -243,7 +281,7 @@ static void swap_lists(MoTechMoa *moa, uint32_t count) {
     drop_others(moa, old, old_count);
 }
 
-/** Restores every instance. */
+/** Restores the whole state. */
 static int restore(void *self, const void *bytes, size_t size) {
     MoTechMoa *moa = self;
     StateReader reader = {.bytes = bytes, .size = size};
@@ -252,16 +290,20 @@ static int restore(void *self, const void *bytes, size_t size) {
         return MOTECH_ERR_CONTRACT;
     }
     const bool headed = take(&reader, &header, sizeof header) && header.magic == STATE_MAGIC;
-    if (!headed || header.format != STATE_FORMAT || header.count > moa->config.max_instances) {
+    const bool counted = headed && header.count <= moa->config.max_instances &&
+                         header.loop_count <= moa->config.max_loops;
+    if (!counted || header.format != STATE_FORMAT) {
         return MOTECH_ERR_FORMAT;
     }
     bool whole = false;
-    const uint32_t built = build(moa, reader, &header, &whole);
+    StateReader ahead = reader;
+    const uint32_t built = build(moa, &ahead, &header, &whole);
     if (!whole) {
         drop_others(moa, moa->spare, built);
         return MOTECH_ERR_FORMAT;
     }
     swap_lists(moa, built);
+    take_loops(moa, ahead, header.loop_count);
     for (uint32_t i = 0; i < built; i++) {
         StateRecord record;
         const uint8_t *fields = nullptr;
@@ -283,8 +325,9 @@ int motech_moa_state_part(MoTechMoa *moa, MoTechStatePart *out) {
     }
     const uint64_t fields =
         ((uint64_t)moa->config.limits.state_bytes + FIELD_ALIGN - 1) / FIELD_ALIGN * FIELD_ALIGN;
-    const uint64_t most =
-        sizeof(StateHeader) + moa->config.max_instances * (sizeof(StateRecord) + fields);
+    const uint64_t most = sizeof(StateHeader) +
+                          moa->config.max_instances * (sizeof(StateRecord) + fields) +
+                          (uint64_t)moa->config.max_loops * sizeof(StateLoop);
     if (most > MOTECH_STATE_PART_MAX_BYTES) {
         return MOTECH_ERR_INVALID;
     }

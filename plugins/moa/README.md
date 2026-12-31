@@ -20,7 +20,7 @@ rc = motech_moa_load(moa, &lift);
 rc = motech_moa_attach(moa, "lift", "Lift", entity);
 ```
 
-3. Call `motech_moa_tick` once in each tick, send other events with `motech_moa_send` and call `motech_moa_detach` when an entity goes.
+3. Call `motech_moa_tick` once in each tick, match the voices of the game to `motech_moa_loops`, send other events with `motech_moa_send` and call `motech_moa_detach` when an entity goes.
 4. List the part of `motech_moa_state_part` in `state` of the GameMod.
 
 [motech_moa.h](include/motech_moa.h) holds the whole contract. [test_moa.c](tests/test_moa.c) is a complete GameMod.
@@ -32,7 +32,7 @@ rc = motech_moa_attach(moa, "lift", "Lift", entity);
 - `engine::entity`: ways, visibility, players and the events `start`, `tick` and `touch`. The game always gives `scene`.
 - `engine::light`: light groups from `scene`, and light cues from `cues`.
 - `engine::random`: draws that the seed, the tick, the target and a salt fix, from the shared random record in `scene`.
-- `engine::sound`: sound cues from `cues`.
+- `engine::sound`: sound cues from `cues`: `play` once, `play_loop` until `stop`.
 - `engine::physics`: place, speed and a push, from `bodies`.
 - `engine::input`: actions and axes of the player who controls the target, from `controls`.
 
@@ -44,7 +44,8 @@ Only `scene` is mandatory. A part that the game leaves out is not offered. A scr
 - No handler runs inside another. An event that a command sends waits until the handler ended.
 - `max_events` limits what the commands of one call may cause, so two scripts that signal each other cannot hang a tick.
 - A sound and a light cue leave the tick as a tick event. `on_event` gets each once, also after a rollback.
-- The state part covers every instance: its fields, whether a fault stopped it and which instances there are. A restore attaches and detaches as needed.
+- A cue of `play_loop` is tick state and no event. `motech_moa_loops` lists it until `stop` or `motech_moa_detach` ends it, and a rollback or a load brings the list of that tick back. `max_loops` limits the list.
+- The state part covers every repeating cue and every instance: its fields, whether a fault stopped it and which instances there are. A restore attaches and detaches as needed.
 - A save names a module by its bytes, so it loads only with the same build of the scripts.
 
 ## Faults

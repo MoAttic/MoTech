@@ -4,7 +4,8 @@
     { "module": "lift", "behavior": "Lift", "entity": 3 },
     { "module": "weapon", "behavior": "Weapon", "entity": 4 },
     { "module": "weapon", "behavior": "Weapon", "entity": 5 },
-    { "module": "probe", "behavior": "Probe", "entity": 6 }
+    { "module": "probe", "behavior": "Probe", "entity": 6 },
+    { "module": "elevator", "behavior": "Elevator", "entity": 8 }
   ],
   "answers": [
     { "module": "play::mechanism@1", "name": "zone", "form": "ffbuf", "values": [1, 0, 1, 2, 0.5] },

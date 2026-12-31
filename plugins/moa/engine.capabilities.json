@@ -67,7 +67,13 @@
       "functions": [
         { "name": "play", "kind": "Command", "cost": 4, "accepts_dead": false,
           "params": [["target", "Entity"], ["cue", "str"]], "returns": null,
-          "doc": "Plays a sound cue at the target." }
+          "doc": "Plays a sound cue at the target." },
+        { "name": "play_loop", "kind": "Command", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["cue", "str"]], "returns": null,
+          "doc": "Repeats a sound cue at the target until stop. A cue that repeats already goes on." },
+        { "name": "stop", "kind": "Command", "cost": 4, "accepts_dead": false,
+          "params": [["target", "Entity"], ["cue", "str"]], "returns": null,
+          "doc": "Ends a repeated sound cue of the target. Does nothing when it does not play." }
       ],
       "events": []
     },
