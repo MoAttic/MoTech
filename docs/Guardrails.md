@@ -2,7 +2,7 @@
 
 # Guardrails
 
-All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers. The guard is pure ISO C23, no scripts. It builds like the engine, runs under the sanitizers and passes its own rules.
+`motech_guard`, CMake and CI enforce these rules with zero waivers. The guard is pure ISO C23, no scripts. It builds and sanitizes like the engine and passes its own rules.
 
 ## How the Guard Runs
 
@@ -11,7 +11,7 @@ All rules below are enforced by `motech_guard`, CMake, and CI with zero waivers.
 - `motech_enable_guardrails(CONFIG <file>)` in `cmake/MoTechGuardrails.cmake` registers CTest `motech_guard`. A game that fetches MoTech passes its own tracked config.
 - An unreadable file or folder fails the run and is named.
 - Profile `c23` bans `#pragma once` and compiler extensions. `cpp` allows `#pragma once` and reads `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp` and `.inl` files.
-- `checks` names what runs and what `--baseline` covers: `graph plugins c23 docblocks docs hygiene colocated timing`, the families `clean`, `safety`, `boundary` and [quality and cache](BuildRules), or a rule id. A config without it, or with an unknown name, fails.
+- `checks` names what runs and what `--baseline` covers: `graph plugins c23 docblocks docs hygiene colocated timing`, the families `clean`, `safety`, `boundary`, [quality and cache](BuildRules) and [milestone](MilestoneGates), or a rule id. Without it, or with an unknown name, a config fails.
 
 ## Module Dependency Graph
 
@@ -19,7 +19,7 @@ Dependencies MUST flow downward only.
 
 - Contracts (`status.h`, `safety.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `workers.h`, `src/core/{plugin,state,step,picture_clock,frame_ring,profiler,fs,fs_posix,fs_win32,text}.c`): ISO C23 stdlib and contracts only.
 - Input (`motech_input`): contracts and `-lm` only.
-- Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h`, `src/core/{rng,shared_random}.c`): contracts only. A game MAY link it without the engine.
+- Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h` and their `src/core` files): contracts only. A game MAY link it without the engine.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
 - Subsystems (`motech_pack`, `motech_ui`, `motech_render`, `motech_audio`, `motech_physics`, `motech_net`): contracts, core, and sole peer edge `motech_render -> motech_ui`.
 - Netplay: `participant` uses contracts. `sim` uses contracts, participant and pack. `rollback` uses contracts, rng, core, participant and sim. `session` uses contracts, core, pack, net, participant and sim. `net` also uses rng for the loopback faults.

@@ -37,7 +37,8 @@ static const size_t GD_CHECK_ROWS = sizeof GD_CHECKS / sizeof GD_CHECKS[0];
 static const char *const GD_TIMING = "timing";
 
 /** The check and rule families. The name of one selects every id that starts with it. */
-static const char *const GD_FAMILIES[] = {"clean", "safety", "boundary", "quality", "cache"};
+static const char *const GD_FAMILIES[] = {"clean",   "safety", "boundary",
+                                          "quality", "cache",  "milestone"};
 
 /** Makes the registry of the clean, safety and boundary rules the config runs. */
 static GdVec gd_selected_rules(const GdConfig *cfg) {
@@ -59,6 +60,8 @@ GdVec gd_check_names(void) {
         gd_list_add(&names, GD_CHECKS[i].name);
     }
     gd_list_add(&names, GD_TIMING);
+    gd_list_add(&names, GD_CHECK_RNG_GATE);
+    gd_list_add(&names, GD_CHECK_TIMING_GATE);
     for (size_t i = 0; i < sizeof GD_FAMILIES / sizeof GD_FAMILIES[0]; i++) {
         gd_list_add(&names, GD_FAMILIES[i]);
     }
@@ -93,6 +96,9 @@ void gd_check_all(const GdCtx *ctx, GdVec *out, GdStats *stats) {
     }
     if (gd_cfg_runs(ctx->cfg, GD_TIMING)) {
         stats->files_linted = gd_check_timing(ctx, out);
+    }
+    if (gd_cfg_runs(ctx->cfg, GD_CHECK_RNG_GATE) || gd_cfg_runs(ctx->cfg, GD_CHECK_TIMING_GATE)) {
+        gd_check_milestones(ctx, out);
     }
     stats->modules = gd_cfg_list(ctx->cfg, GD_KEY_MODULE)->count;
     stats->headers = gd_cfg_list(ctx->cfg, GD_KEY_HEADER)->count;

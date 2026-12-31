@@ -50,8 +50,22 @@ typedef enum GdKey {
     GD_KEY_ATTRIBUTE_ALLOW,
     GD_KEY_MAX_COMPLEXITY,
     GD_KEY_DUPLICATE_MIN_TOKENS,
+    GD_KEY_MILESTONE_DIRS,
+    GD_KEY_RNG_OWNER,
+    GD_KEY_RNG_SEED,
+    GD_KEY_RNG_GENERATOR,
+    GD_KEY_RNG_TEST,
+    GD_KEY_TIMING_OWNER,
+    GD_KEY_TIMING_PACERS,
+    GD_KEY_TIMING_MENU,
+    GD_KEY_TIMING_GAMEPLAY,
+    GD_KEY_TIMING_TEST,
     GD_KEY_COUNT
 } GdKey;
+
+/** The two milestone gates of a port. The timing gate runs the random seam gate too. */
+#define GD_CHECK_RNG_GATE "milestone.rng"
+#define GD_CHECK_TIMING_GATE "milestone.timing"
 
 /** A parsed guard config: the file it came from and one value list per key. */
 typedef struct GdConfig {

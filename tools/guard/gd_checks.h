@@ -75,6 +75,12 @@ void gd_check_revision(const GdCtx *ctx, GdVec *out);
 /** Checks that fetched dependencies never touch the network. */
 void gd_check_offline(const GdCtx *ctx, GdVec *out);
 
+/**
+ * Checks the milestone gates of a port: the seedable random seam, then the one timing module when
+ * the config runs that gate.
+ */
+void gd_check_milestones(const GdCtx *ctx, GdVec *out);
+
 /** Makes the list of every name the checks key of a config accepts, which needs at least one. */
 GdVec gd_check_names(void);
 

@@ -67,6 +67,16 @@ static const GdKeyInfo GD_KEYS[] = {
     {"attribute_allow", GD_KEY_ATTRIBUTE_ALLOW, GD_MODE_WORDS, false},
     {"max_complexity", GD_KEY_MAX_COMPLEXITY, GD_MODE_ONE, false},
     {"duplicate_min_tokens", GD_KEY_DUPLICATE_MIN_TOKENS, GD_MODE_ONE, false},
+    {"milestone_dirs", GD_KEY_MILESTONE_DIRS, GD_MODE_WORDS, false},
+    {"rng_owner", GD_KEY_RNG_OWNER, GD_MODE_ONE, false},
+    {"rng_seed", GD_KEY_RNG_SEED, GD_MODE_ONE, false},
+    {"rng_generator", GD_KEY_RNG_GENERATOR, GD_MODE_WORDS, false},
+    {"rng_test", GD_KEY_RNG_TEST, GD_MODE_ONE, false},
+    {"timing_owner", GD_KEY_TIMING_OWNER, GD_MODE_ONE, false},
+    {"timing_pacers", GD_KEY_TIMING_PACERS, GD_MODE_WORDS, false},
+    {"timing_menu", GD_KEY_TIMING_MENU, GD_MODE_ONE, false},
+    {"timing_gameplay", GD_KEY_TIMING_GAMEPLAY, GD_MODE_ONE, false},
+    {"timing_test", GD_KEY_TIMING_TEST, GD_MODE_ONE, false},
 };
 
 /** Number of rows in the key table. */
@@ -204,10 +214,12 @@ static bool gd_check_needs(const GdConfig *cfg, GdVec *out) {
 
 /** Keys whose values are matched against tree paths as they are written. */
 static const GdKey GD_PATH_KEYS[] = {
-    GD_KEY_HEADER_DIRS,     GD_KEY_SOURCE_DIRS,    GD_KEY_SUPPRESS_DIRS, GD_KEY_CLEAN_DIRS,
-    GD_KEY_HYGIENE_DIRS,    GD_KEY_COLOCATED_DIRS, GD_KEY_DOCS_DIR,      GD_KEY_INCLUDE_ROOT,
-    GD_KEY_PLUGIN_DIR,      GD_KEY_ENV_ALLOW,      GD_KEY_HYGIENE_FILES, GD_KEY_CMAKE_FILE,
-    GD_KEY_ATTRIBUTE_ALLOW, GD_KEY_CONSOLE_EXEMPT,
+    GD_KEY_HEADER_DIRS,     GD_KEY_SOURCE_DIRS,    GD_KEY_SUPPRESS_DIRS,  GD_KEY_CLEAN_DIRS,
+    GD_KEY_HYGIENE_DIRS,    GD_KEY_COLOCATED_DIRS, GD_KEY_DOCS_DIR,       GD_KEY_INCLUDE_ROOT,
+    GD_KEY_PLUGIN_DIR,      GD_KEY_ENV_ALLOW,      GD_KEY_HYGIENE_FILES,  GD_KEY_CMAKE_FILE,
+    GD_KEY_ATTRIBUTE_ALLOW, GD_KEY_CONSOLE_EXEMPT, GD_KEY_MILESTONE_DIRS, GD_KEY_RNG_OWNER,
+    GD_KEY_RNG_TEST,        GD_KEY_TIMING_OWNER,   GD_KEY_TIMING_MENU,    GD_KEY_TIMING_GAMEPLAY,
+    GD_KEY_TIMING_TEST,
 };
 
 /** True when a value is written the way tree paths are, so it can match one. */
@@ -373,6 +385,69 @@ static bool gd_check_limits(const GdConfig *cfg, GdVec *out) {
     return ok;
 }
 
+/** A key that a milestone gate reads. A gate has no default for any of them. */
+typedef struct GdGateKey {
+    const char *gate;
+    GdKey key;
+} GdGateKey;
+
+static const GdGateKey GD_GATE_KEYS[] = {
+    {GD_CHECK_RNG_GATE, GD_KEY_MILESTONE_DIRS},     {GD_CHECK_RNG_GATE, GD_KEY_RNG_OWNER},
+    {GD_CHECK_RNG_GATE, GD_KEY_RNG_SEED},           {GD_CHECK_RNG_GATE, GD_KEY_RNG_GENERATOR},
+    {GD_CHECK_RNG_GATE, GD_KEY_RNG_TEST},           {GD_CHECK_TIMING_GATE, GD_KEY_TIMING_OWNER},
+    {GD_CHECK_TIMING_GATE, GD_KEY_TIMING_PACERS},   {GD_CHECK_TIMING_GATE, GD_KEY_TIMING_MENU},
+    {GD_CHECK_TIMING_GATE, GD_KEY_TIMING_GAMEPLAY}, {GD_CHECK_TIMING_GATE, GD_KEY_TIMING_TEST},
+};
+
+/** Keys whose words are C symbols. */
+static const GdKey GD_SYMBOL_KEYS[] = {GD_KEY_RNG_SEED, GD_KEY_RNG_GENERATOR, GD_KEY_TIMING_PACERS};
+
+/** True when the word is spelled as a C identifier. */
+static bool gd_is_symbol(const char *word) {
+    size_t i = 0;
+    while (gd_is_word(word[i])) {
+        i++;
+    }
+    return i > 0 && word[i] == '\0' && !gd_is_digit(word[0]);
+}
+
+/** Reports every word of a symbol key that is no C name. */
+static bool gd_check_symbols(const GdConfig *cfg, GdKey key, GdVec *out) {
+    bool ok = true;
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    const GdVec *words = &cfg->lists[key];
+    for (size_t w = 0; w < words->count; w++) {
+        if (!gd_is_symbol(gd_list_get(words, w))) {
+            gd_report(out, site, "%s needs C symbols, not %s", GD_KEYS[key].name,
+                      gd_list_get(words, w));
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+/** Reports every gate key that a selected gate lacks and every symbol that is no C name. The
+ * timing gate runs the random seam gate, so it needs the keys of both. */
+static bool gd_check_gates(const GdConfig *cfg, GdVec *out) {
+    bool ok = true;
+    GdSite site = {.rule = GD_CONFIG_RULE, .path = cfg->path, .line = 0};
+    bool timing = gd_cfg_runs(cfg, GD_CHECK_TIMING_GATE);
+    bool rng = timing || gd_cfg_runs(cfg, GD_CHECK_RNG_GATE);
+    for (size_t i = 0; i < sizeof GD_GATE_KEYS / sizeof GD_GATE_KEYS[0]; i++) {
+        const GdGateKey *need = &GD_GATE_KEYS[i];
+        bool runs = strcmp(need->gate, GD_CHECK_RNG_GATE) == 0 ? rng : timing;
+        if (runs && cfg->lists[need->key].count == 0) {
+            gd_report(out, site, "a config that runs %s also needs %s", need->gate,
+                      GD_KEYS[need->key].name);
+            ok = false;
+        }
+    }
+    for (size_t i = 0; i < sizeof GD_SYMBOL_KEYS / sizeof GD_SYMBOL_KEYS[0]; i++) {
+        ok = gd_check_symbols(cfg, GD_SYMBOL_KEYS[i], out) && ok;
+    }
+    return ok;
+}
+
 /** Reports every required key that no line set. */
 static bool gd_check_required(const GdConfig *cfg, GdVec *out) {
     bool ok = gd_check_needs(cfg, out);
@@ -388,7 +463,7 @@ static bool gd_check_required(const GdConfig *cfg, GdVec *out) {
         gd_report(out, site, "profile must be c23 or cpp, not %s", profile);
         ok = false;
     }
-    return ok;
+    return gd_check_gates(cfg, out) && ok;
 }
 
 bool gd_config_parse(GdConfig *cfg, const char *path, const char *text, GdVec *out) {
