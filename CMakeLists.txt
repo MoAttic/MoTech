@@ -187,6 +187,7 @@ if(MOTECH_BUILD_AUDIO)
   motech_library(motech_audio src/audio/audio.c src/audio/audio_options.c
                  src/audio/audio_spatial.c src/audio/music.c)
   target_link_libraries(motech_audio PUBLIC motech_core)
+  target_compile_options(motech_audio PRIVATE ${MOTECH_EXACT_FLOATS})
   list(APPEND MOTECH_MODULES motech_audio)
 endif()
 if(MOTECH_BUILD_INPUT)

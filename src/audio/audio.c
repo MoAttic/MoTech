@@ -86,6 +86,7 @@ struct MoTechSoftMixer {
     uint32_t cut_left;
     uint32_t cut_frames; /* of the whole ramp */
     MoTechMusic music;
+    MoTechAudioLimiter limiter; /* the end of the mix, over its two sides */
     int next_id;
     bool gameplay_held;
     atomic_bool mixing; /* set while a mix_frames call runs */
@@ -322,7 +323,7 @@ static int sm_set_gain(void *self, int voice, float gain) {
     return MOTECH_OK;
 }
 
-/** Holds a mixed sample in the 16 bit range. */
+/** Holds a sample in the 16 bit range. */
 static int16_t clip16(int32_t v) {
     if (v > INT16_MAX) {
         return INT16_MAX;
@@ -406,6 +407,19 @@ static void add_music(MoTechSoftMixer *m, int32_t *acc, size_t frames, int64_t g
     }
 }
 
+/** Turns one block of the sum into 16 bit through the limiter, as its single bus. */
+static int limit_block(MoTechSoftMixer *m, const int32_t *acc, int16_t *out, size_t frames) {
+    float bus[MIX_BLOCK_FRAMES * 2u];
+    for (size_t i = 0; i < frames * 2u; i++) {
+        bus[i] = (float)acc[i] / PCM16_SCALE; /* exact: every voice at full scale is below 2^24 */
+    }
+    const float *const buses[] = {bus};
+    const MoTechAudioMix mix = {buses, 1, bus, frames};
+    MoTechAudioStats stats = {0};
+    int limited = motech_audio_limit(&m->limiter, &mix, &stats);
+    return limited < 0 ? limited : motech_audio_to_pcm16(bus, out, frames * 2u);
+}
+
 /** Mixes the frames of one call that has the mixer to itself. */
 static int mix_blocks(MoTechSoftMixer *m, int16_t *out, size_t frames) {
     const Volumes volumes = read_volumes(m);
@@ -418,9 +432,8 @@ static int mix_blocks(MoTechSoftMixer *m, int16_t *out, size_t frames) {
         memset(acc, 0, sizeof(acc));
         add_voices(m, acc, block, &volumes);
         add_music(m, acc, block, music, &status);
-        for (size_t i = 0; i < block * 2u; i++) {
-            out[done * 2u + i] = clip16(acc[i]);
-        }
+        int written = limit_block(m, acc, out + done * 2u, block);
+        status = written < 0 ? written : status;
         done += block;
     }
     MOTECH_PROFILE_END(mix_zone);
@@ -454,7 +467,8 @@ static bool register_volumes(MoTechSoftMixer *m, MoTechCvarRegistry *cvars) {
     return registered;
 }
 
-MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegistry *cvars) {
+MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegistry *cvars,
+                                          float ceiling) {
     if (sample_rate < MIN_RATE_HZ || sample_rate > MAX_RATE_HZ) {
         return nullptr;
     }
@@ -464,7 +478,10 @@ MoTechSoftMixer *motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegist
     }
     m->rate = sample_rate;
     m->cut_frames = motech_audio_release_frames(MOTECH_AUDIO_RELEASE_US, sample_rate);
-    bool started = motech_music_init(&m->music, sample_rate) == MOTECH_OK;
+    const MoTechAudioLimiterDesc end = {
+        .channels = 2, .sample_rate = sample_rate, .ceiling = ceiling, .bus_gain = 1.0f};
+    bool started = motech_music_init(&m->music, sample_rate) == MOTECH_OK &&
+                   motech_audio_limiter_init(&m->limiter, &end) == MOTECH_OK;
     bool unregistered = cvars && !register_volumes(m, cvars);
     if (!started || unregistered) {
         free(m);
@@ -495,19 +512,30 @@ size_t motech_soft_mixer_active_voices(const MoTechSoftMixer *m) {
     return n;
 }
 
-int motech_audio_limiter_init(MoTechAudioLimiter *limiter, uint32_t channels,
-                              uint32_t sample_rate) {
-    bool shaped = channels > 0 && channels <= MOTECH_AUDIO_MAX_CHANNELS;
-    bool rated = sample_rate >= MIN_RATE_HZ && sample_rate <= MAX_RATE_HZ;
-    if (!limiter || !shaped || !rated) {
+/** True for a level or gain above 0 and at most 1. False for a value that is no number. */
+static bool within_unity(float value) {
+    return value > 0.0f && value <= FULL_SCALE;
+}
+
+int motech_audio_limiter_init(MoTechAudioLimiter *limiter, const MoTechAudioLimiterDesc *desc) {
+    if (!limiter || !desc) {
         return MOTECH_ERR_INVALID;
     }
-    float back = (float)sample_rate * (float)MOTECH_AUDIO_LIMIT_RECOVER_MS / (float)MS_PER_SECOND;
+    bool shaped = desc->channels > 0 && desc->channels <= MOTECH_AUDIO_MAX_CHANNELS;
+    bool rated = desc->sample_rate >= MIN_RATE_HZ && desc->sample_rate <= MAX_RATE_HZ;
+    bool levelled = within_unity(desc->ceiling) && within_unity(desc->bus_gain);
+    if (!shaped || !rated || !levelled) {
+        return MOTECH_ERR_INVALID;
+    }
+    float back =
+        (float)desc->sample_rate * (float)MOTECH_AUDIO_LIMIT_RECOVER_MS / (float)MS_PER_SECOND;
     *limiter =
-        (MoTechAudioLimiter){.channels = channels,
-                             .hold = sample_rate * MOTECH_AUDIO_LIMIT_HOLD_MS / MS_PER_SECOND,
+        (MoTechAudioLimiter){.channels = desc->channels,
+                             .hold = desc->sample_rate * MOTECH_AUDIO_LIMIT_HOLD_MS / MS_PER_SECOND,
                              .recover = 1.0f / back,
-                             .gain = 1.0f};
+                             .gain = 1.0f,
+                             .ceiling = desc->ceiling,
+                             .bus_gain = desc->bus_gain};
     return MOTECH_OK;
 }
 
@@ -531,14 +559,14 @@ static bool mix_valid(const MoTechAudioMix *mix, size_t channels) {
     return true;
 }
 
-/** Sums one sample of every bus under the headroom. */
-static float sum_buses(const MoTechAudioMix *mix, size_t at, size_t channel,
+/** Sums one sample of every bus, each at the bus gain. */
+static float sum_buses(const MoTechAudioMix *mix, size_t at, size_t channel, float bus_gain,
                        MoTechAudioStats *stats) {
     /* A float running sum of huge samples leaves the range and can end with the wrong sign. */
-    double wide = 0.0;
+    double wide = -0.0; /* the one start that keeps the sign of a sum of -0 */
     for (size_t b = 0; b < mix->bus_count; b++) {
         count_clipped(&stats->bus_clipped[b], channel, mix->buses[b][at]);
-        wide += (double)mix->buses[b][at] * (double)MOTECH_AUDIO_BUS_HEADROOM;
+        wide += (double)mix->buses[b][at] * (double)bus_gain;
     }
     /* Bounded before it narrows, far above full scale, so the limiter still sees it. */
     return (float)fmax(-(double)FLT_MAX, fmin(wide, (double)FLT_MAX));
@@ -546,7 +574,7 @@ static float sum_buses(const MoTechAudioMix *mix, size_t at, size_t channel,
 
 /** Moves the gain for a frame whose loudest channel stands at a peak. */
 static void follow_peak(MoTechAudioLimiter *l, float peak) {
-    float need = peak > MOTECH_AUDIO_CEILING ? MOTECH_AUDIO_CEILING / peak : 1.0f;
+    float need = peak > l->ceiling ? l->ceiling / peak : 1.0f;
     if (need < 1.0f && need <= l->gain) {
         l->gain = need;
         l->hold_left = l->hold;
@@ -564,13 +592,13 @@ static void limit_frame(MoTechAudioLimiter *l, const float *sum, float *out,
     float peak = 0.0f;
     for (size_t ch = 0; ch < l->channels; ch++) {
         peak = fmaxf(peak, fabsf(sum[ch]));
-        stats->limiter_touches += fabsf(sum[ch]) > MOTECH_AUDIO_CEILING ? 1u : 0u;
+        stats->limiter_touches += fabsf(sum[ch]) > l->ceiling ? 1u : 0u;
     }
     stats->sum_peak = fmaxf(stats->sum_peak, peak);
     follow_peak(l, peak);
     for (size_t ch = 0; ch < l->channels; ch++) {
         /* The product can round to one step above the ceiling. */
-        float held = fminf(fabsf(sum[ch] * l->gain), MOTECH_AUDIO_CEILING);
+        float held = fminf(fabsf(sum[ch] * l->gain), l->ceiling);
         out[ch] = copysignf(held, sum[ch]);
         count_clipped(&stats->mix_clipped, ch, out[ch]);
     }
@@ -587,7 +615,7 @@ int motech_audio_limit(MoTechAudioLimiter *limiter, const MoTechAudioMix *mix,
         float sum[MOTECH_AUDIO_MAX_CHANNELS];
         size_t at = f * limiter->channels;
         for (size_t ch = 0; ch < limiter->channels; ch++) {
-            sum[ch] = sum_buses(mix, at + ch, ch, stats);
+            sum[ch] = sum_buses(mix, at + ch, ch, limiter->bus_gain, stats);
         }
         limit_frame(limiter, sum, mix->out + at, stats);
     }

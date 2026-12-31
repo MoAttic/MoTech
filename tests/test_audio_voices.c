@@ -16,9 +16,9 @@ static const MoTechPcm g_soft_pcm = {g_soft, 1, 1, RATE};
 static MoTechSoftMixer *g_mixer;
 static const MoTechAudioApi *g_api;
 
-static void open_mixer(MoTechCvarRegistry *cvars) {
+static void open_mixer(MoTechCvarRegistry *cvars, float ceiling) {
     motech_soft_mixer_destroy(g_mixer);
-    g_mixer = motech_soft_mixer_create(RATE, cvars);
+    g_mixer = motech_soft_mixer_create(RATE, cvars, ceiling);
     CHECK(g_mixer != nullptr);
     g_api = motech_soft_mixer_api(g_mixer);
 }
@@ -57,7 +57,7 @@ static void test_release_frames(void) {
 
 /* A stopped loop falls in a straight line over its release, however the host cuts its pulls. */
 static void check_release(uint32_t release_us, size_t frames) {
-    open_mixer(nullptr);
+    open_mixer(nullptr, MOTECH_AUDIO_CEILING);
     MoTechPlayDesc desc = looped(&g_loud_pcm);
     desc.release_us = release_us;
     int voice = play(desc);
@@ -86,7 +86,7 @@ static void test_release_of_one_shot(void) {
         tone[i] = LEVEL;
     }
     const MoTechPcm pcm = {tone, 10, 1, RATE};
-    open_mixer(nullptr);
+    open_mixer(nullptr, MOTECH_AUDIO_CEILING);
     MoTechPlayDesc desc = looped(&pcm);
     desc.loop = false;
     int voice = play(desc);
@@ -100,7 +100,7 @@ static void test_release_of_one_shot(void) {
 
 /* A release keeps its place through a hold. A voice stopped while it is held is over at once. */
 static void test_release_and_hold(void) {
-    open_mixer(nullptr);
+    open_mixer(nullptr, MOTECH_AUDIO_CEILING);
     int first = play(looped(&g_loud_pcm));
     int second = play(looped(&g_soft_pcm));
     (void)pull(1);
@@ -141,7 +141,7 @@ static void test_steal_choice(void) {
 
 /* The mixer gives up the lowest priority first, then the quietest, and never a higher one. */
 static void test_mixer_steals(void) {
-    open_mixer(nullptr);
+    open_mixer(nullptr, MOTECH_AUDIO_CEILING);
     int ids[MOTECH_AUDIO_MAX_VOICES];
     MoTechPlayDesc desc = looped(&g_soft_pcm);
     for (size_t i = 0; i < MOTECH_AUDIO_MAX_VOICES; i++) {
@@ -173,7 +173,7 @@ static void test_mixer_steals(void) {
 /* The volume of the class counts, so a full song voice under a low music volume goes first. */
 static void test_steal_hears_class_volume(void) {
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
-    open_mixer(cvars);
+    open_mixer(cvars, MOTECH_AUDIO_CEILING);
     CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_S_MUSICVOLUME, "0.25"), MOTECH_OK);
     MoTechPlayDesc desc = looped(&g_soft_pcm);
     desc.gain = 0.5f;
@@ -198,7 +198,7 @@ static void test_steal_hears_class_volume(void) {
  * down like the 32 others and no frame drops.
  */
 static void test_steals_beyond_the_tails(void) {
-    open_mixer(nullptr);
+    open_mixer(nullptr, 1.0f); /* the ramp reaches 32500 */
     constexpr int VOICES = (int)MOTECH_AUDIO_MAX_VOICES;
     for (int i = 0; i < VOICES; i++) {
         CHECK(play(looped(&g_soft_pcm)) > 0);

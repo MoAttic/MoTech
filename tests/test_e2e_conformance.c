@@ -28,7 +28,8 @@ static void test_audio_check(void) {
         "0.50000000000000000000000000000000000000000000000000000000000000000000000001";
     MoTechCvarRegistry *cvars = motech_cvar_registry_create();
     CHECK(cvars != nullptr);
-    MoTechSoftMixer *mixer = cvars ? motech_soft_mixer_create(48000, cvars) : nullptr;
+    MoTechSoftMixer *mixer =
+        cvars ? motech_soft_mixer_create(48000, cvars, MOTECH_AUDIO_CEILING) : nullptr;
     CHECK(mixer != nullptr);
     if (mixer) {
         CHECK_EQ(motech_cvar_set(cvars, MOTECH_CVAR_S_VOLUME, long_volume), MOTECH_OK);

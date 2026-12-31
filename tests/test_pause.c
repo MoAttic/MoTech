@@ -190,7 +190,7 @@ static int next_left(const MoTechAudioApi *api) {
 static void test_audio_hold(void) {
     int16_t ramp[PCM_FRAMES] = {LEVEL, 2 * LEVEL, 3 * LEVEL, 4 * LEVEL};
     const MoTechPcm pcm = {ramp, PCM_FRAMES, 1, RATE};
-    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr);
+    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr, MOTECH_AUDIO_CEILING);
     const MoTechAudioApi *api = motech_soft_mixer_api(mixer);
     CHECK(api != nullptr);
     const int loop = play(api, &pcm, MOTECH_AUDIO_SFX, true);

@@ -200,7 +200,7 @@ static void hold_keeps_the_place(void) {
 
 /* The mixer plays its transport under the music volume, through a gameplay hold. */
 static void mixer_plays_it(void) {
-    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr);
+    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr, MOTECH_AUDIO_CEILING);
     CHECK(mixer != nullptr);
     if (mixer == nullptr) {
         return;
@@ -706,7 +706,7 @@ static void drain_refuses_when_full(void) {
 
 /* A gameplay hold leaves a live song playing, and its failure comes out of the mixer. */
 static void mixer_plays_live(void) {
-    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr);
+    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr, MOTECH_AUDIO_CEILING);
     CHECK(mixer != nullptr);
     if (mixer == nullptr) {
         return;
@@ -751,8 +751,8 @@ static int intruder_render(void *self, const MoTechMusicBlock *block) {
 
 /* An overlapping mix of one mixer is refused and touches nothing. The running one goes on. */
 static void mixer_has_one_driver(void) {
-    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr);
-    MoTechSoftMixer *other = motech_soft_mixer_create(RATE, nullptr);
+    MoTechSoftMixer *mixer = motech_soft_mixer_create(RATE, nullptr, MOTECH_AUDIO_CEILING);
+    MoTechSoftMixer *other = motech_soft_mixer_create(RATE, nullptr, MOTECH_AUDIO_CEILING);
     CHECK(mixer != nullptr && other != nullptr);
     if (mixer != nullptr && other != nullptr) {
         const MoTechAudioApi *api = motech_soft_mixer_api(mixer);

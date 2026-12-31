@@ -144,10 +144,10 @@ typedef struct MoTechAudioRank {
 constexpr size_t MOTECH_AUDIO_MAX_VOICES = 32;
 
 /**
- * Deterministic software mixer, the reference Audio plugin. All mixing is
- * integer math: each output frame takes the source frame at or before its
- * position (a 32.32 step, rounded down), gains are Q12, the sum is clipped to
- * 16 bit. The same calls produce the same bytes everywhere.
+ * Deterministic software mixer, the reference Audio plugin. The voices mix in integer math: each
+ * output frame takes the source frame at or before its position (a 32.32 step, rounded down) and
+ * gains are Q12. The sum is one bus of motech_audio_limit at a bus_gain of 1 under the ceiling of
+ * the mixer, so a sum within it passes bit for bit. The same calls give the same bytes everywhere.
  *
  * It registers s_volume, s_sfxvolume, s_musicvolume and s_voicevolume (archived)
  * in `cvars` and reads them at every mix, so a change is heard at once. All are
@@ -180,12 +180,12 @@ typedef struct MoTechSoftMixer MoTechSoftMixer;
 
 /**
  * Creates a mixer.
- * @behavior Returns a mixer for the sample rate, or nullptr on failure.
- * @invariant A sample rate outside 8000 through 192000 gives nullptr. The cvars registry, when
- * set, holds the four volume cvars afterwards and must outlive the mixer.
+ * @behavior Returns a mixer for the sample rate whose output stays within the ceiling, or nullptr.
+ * @invariant A sample rate outside 8000 through 192000 gives nullptr, as does a ceiling not above 0
+ * and at most 1. The cvars registry, when set, holds the four volume cvars and must outlive it.
  */
 [[nodiscard]] MOTECH_NULLABLE(MoTechSoftMixer *)
-    motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegistry *cvars);
+    motech_soft_mixer_create(uint32_t sample_rate, MoTechCvarRegistry *cvars, float ceiling);
 /**
  * Destroys a mixer.
  * @behavior Frees the mixer and its voices.
@@ -207,20 +207,15 @@ size_t motech_soft_mixer_active_voices(const MoTechSoftMixer *mixer);
 
 /*
  * The final stage of a game mix and its exit stats. Samples here are interleaved floats where 1.0
- * is full scale, stereo where a call names no channel count. No call of this part allocates.
- *
- * Every bus stays in float and unclamped up to the limiter, also behind the crossfeed of
- * motech/audio_spatial.h. The limiter is the last stage that changes a level, and only its output
- * becomes 16 bit.
+ * is full scale, stereo where a call names no channel count. No call of this part allocates. Every
+ * bus stays in float and unclamped up to the limiter, the last stage that changes a level.
  */
 
 /* The most buses that the final limiter sums and the most channels of one. */
 constexpr size_t MOTECH_AUDIO_MAX_BUSES = 8;
 constexpr size_t MOTECH_AUDIO_MAX_CHANNELS = 8;
-/* The linear gain of every bus before the sum, which is 6 dB of headroom. */
-constexpr float MOTECH_AUDIO_BUS_HEADROOM = 0.5f;
-/* The level that the limiter holds the mix under, -0.3 dB, so a later encode has room. */
-constexpr float MOTECH_AUDIO_CEILING = 31655.0f / 32768.0f;
+/* -1.5 dBFS of sample peak, which leaves room between the samples for an AAC encode. */
+constexpr float MOTECH_AUDIO_CEILING = 27570.0f / 32768.0f;
 /*
  * How long a lowered gain stays after the last peak that needed it. A steady wave from 25 Hz up
  * meets its next peak inside it, so its shape does not move.
@@ -253,7 +248,7 @@ typedef struct MoTechAudioStats {
     /* written by motech_audio_limit */
     MoTechAudioChannels bus_clipped[MOTECH_AUDIO_MAX_BUSES]; /* bus samples beyond full scale */
     MoTechAudioChannels mix_clipped; /* output samples beyond full scale, which stays 0 */
-    uint64_t limiter_touches;        /* samples of the sum beyond MOTECH_AUDIO_CEILING */
+    uint64_t limiter_touches;        /* samples of the sum beyond the ceiling */
     float sum_peak;                  /* the loudest sample of the sum before the limiter */
     /* written by motech_audio_stats_pull */
     uint64_t pulls;
@@ -276,16 +271,32 @@ typedef struct MoTechAudioLimiter {
     uint32_t hold_left; /* frames of it that are left */
     float recover;      /* the share of the lost gain that comes back in a frame */
     float gain;
+    float ceiling;  /* of MoTechAudioLimiterDesc */
+    float bus_gain; /* of MoTechAudioLimiterDesc */
 } MoTechAudioLimiter;
 
 /**
- * Starts a limiter for one stream.
- * @behavior Sets the channel count and the times for the rate, at a gain of 1.
- * @invariant Returns MOTECH_ERR_INVALID and leaves the limiter unchanged on a null limiter, a
- * channel count of 0 or above MOTECH_AUDIO_MAX_CHANNELS or a rate outside 8000 through 192000.
+ * What one limiter is started with. Every member is named, none has a default.
+ * @behavior Names the channel count, the sample rate, the ceiling and the gain of every bus.
+ * @invariant Both levels are above 0 and at most 1. A bus_gain of 0.5 is 6 dB of headroom.
  */
-[[nodiscard]] int motech_audio_limiter_init(MoTechAudioLimiter *limiter, uint32_t channels,
-                                            uint32_t sample_rate);
+typedef struct MoTechAudioLimiterDesc {
+    uint32_t channels;
+    uint32_t sample_rate;
+    float ceiling;  /* the level that the limiter holds the mix under, linear */
+    float bus_gain; /* the linear gain of every bus before the sum */
+} MoTechAudioLimiterDesc;
+
+/**
+ * Starts a limiter for one stream.
+ * @behavior Takes the channel count, ceiling and bus_gain of the desc and sets the times for its
+ * rate, at a gain of 1.
+ * @invariant Returns MOTECH_ERR_INVALID and leaves the limiter unchanged on a null argument, a
+ * channel count of 0 or above MOTECH_AUDIO_MAX_CHANNELS, a rate outside 8000 through 192000 or a
+ * ceiling or bus_gain that is not above 0 and at most 1.
+ */
+[[nodiscard]] int motech_audio_limiter_init(MoTechAudioLimiter *limiter,
+                                            const MoTechAudioLimiterDesc *desc);
 
 /**
  * One run of frames of every bus and where their sum goes.
@@ -302,15 +313,15 @@ typedef struct MoTechAudioMix {
 
 /**
  * Sums the buses into the final mix through the one limiter.
- * @behavior Scales every bus by MOTECH_AUDIO_BUS_HEADROOM and sums them. A sum beyond
- * MOTECH_AUDIO_CEILING turns the gain of all channels down in that very frame, so the wave keeps
+ * @behavior Scales every bus by the bus_gain of the limiter and sums them. A sum beyond its
+ * ceiling turns the gain of all channels down in that very frame, so the wave keeps
  * its shape and the sound its place. The gain stays for MOTECH_AUDIO_LIMIT_HOLD_MS and then comes
  * back over MOTECH_AUDIO_LIMIT_RECOVER_MS. A mix that needs no limit passes bit for bit. Returns
  * the frame count.
- * @invariant No output sample is beyond MOTECH_AUDIO_CEILING. Finite samples of any size give a
- * finite output with the sign of their sum. Returns MOTECH_ERR_INVALID and changes nothing on a
- * null argument, an unstarted limiter, a bus count of 0 or above MOTECH_AUDIO_MAX_BUSES, frames
- * above INT_MAX or a sample that is not finite.
+ * @invariant No output sample is beyond the ceiling of the limiter. Finite samples of any size
+ * give a finite output with the sign of their sum. Returns MOTECH_ERR_INVALID and changes nothing
+ * on a null argument, an unstarted limiter, a bus count of 0 or above MOTECH_AUDIO_MAX_BUSES,
+ * frames above INT_MAX or a sample that is not finite.
  */
 int motech_audio_limit(MoTechAudioLimiter *limiter, const MoTechAudioMix *mix,
                        MoTechAudioStats *stats);

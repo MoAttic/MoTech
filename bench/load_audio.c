@@ -35,7 +35,7 @@ static void close_sound(void *state) {
 
 /** Plays a loop on every voice of the mixer. */
 static bool fill_voices(Sound *s) {
-    s->mixer = motech_soft_mixer_create(RATE, nullptr);
+    s->mixer = motech_soft_mixer_create(RATE, nullptr, MOTECH_AUDIO_CEILING);
     if (!s->mixer) {
         return false;
     }
@@ -68,7 +68,9 @@ static void *open_sound(const BenchLoad *) {
         const float noise = (float)drawn / 8388608.0f - 1.0f;
         s->bus[i % BUSES][i / BUSES] = noise * 1.5f;
     }
-    if (!fill_voices(s) || motech_audio_limiter_init(&s->limiter, SIDES, RATE) != MOTECH_OK) {
+    const MoTechAudioLimiterDesc end = {
+        .channels = SIDES, .sample_rate = RATE, .ceiling = MOTECH_AUDIO_CEILING, .bus_gain = 0.5f};
+    if (!fill_voices(s) || motech_audio_limiter_init(&s->limiter, &end) != MOTECH_OK) {
         close_sound(s);
         return nullptr;
     }

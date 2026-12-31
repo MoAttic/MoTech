@@ -62,7 +62,7 @@ static void test_directions(void) {
 
 /* The placement goes into the voices of the software mixer as it is. */
 static void test_plays_on_the_mixer(void) {
-    MoTechSoftMixer *mixer = motech_soft_mixer_create(8000, nullptr);
+    MoTechSoftMixer *mixer = motech_soft_mixer_create(8000, nullptr, MOTECH_AUDIO_CEILING);
     const MoTechAudioApi *api = motech_soft_mixer_api(mixer);
     CHECK(api != nullptr);
     if (api == nullptr) {

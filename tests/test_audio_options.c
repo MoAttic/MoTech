@@ -179,7 +179,7 @@ static void reset(void) {
     g_game = (Game){.reverb = 0.5f};
     g_refusals = (Refusals){0};
     g_cvars = motech_cvar_registry_create();
-    g_mixer = motech_soft_mixer_create(8000, g_cvars);
+    g_mixer = motech_soft_mixer_create(8000, g_cvars, MOTECH_AUDIO_CEILING);
 }
 
 static void open_table(void) {

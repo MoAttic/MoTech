@@ -371,7 +371,8 @@ static inline MoTechEngine *build(Env *env, const Setup *setup) {
 
     /* the software reference renderer and mixer, as ordinary plugins */
     env->gfx = motech_soft_renderer_create();
-    env->mixer = motech_soft_mixer_create(48000, motech_engine_cvars(env->engine));
+    env->mixer =
+        motech_soft_mixer_create(48000, motech_engine_cvars(env->engine), MOTECH_AUDIO_CEILING);
     CHECK(env->gfx != nullptr && env->mixer != nullptr);
     env->gfx_info = plugin(MOTECH_PLUGIN_RENDERER, "soft-render",
                            motech_soft_renderer_api(env->gfx), sizeof(MoTechRendererApi));

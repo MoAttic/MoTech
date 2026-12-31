@@ -958,7 +958,8 @@ static void run_audio(MoTechConformance *r, MoTechEngine *engine) {
         return;
     }
     MoTechCvarRegistry *own = motech_cvar_registry_create();
-    MoTechSoftMixer *soft = own ? motech_soft_mixer_create(SOFT_MIXER_RATE_HZ, own) : nullptr;
+    MoTechSoftMixer *soft =
+        own ? motech_soft_mixer_create(SOFT_MIXER_RATE_HZ, own, MOTECH_AUDIO_CEILING) : nullptr;
     EXPECT(r, soft != nullptr);
     if (soft) {
         (void)motech_conformance_audio(r, motech_soft_mixer_api(soft), own);

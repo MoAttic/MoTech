@@ -12,13 +12,23 @@ constexpr double TURN = 6.283185307179586;
 constexpr size_t PERIOD = 800; /* frames of a 60 Hz wave */
 constexpr size_t WAVE = PERIOD * 3;
 
+/* The bus gain of these tests where buses share a mix: 6 dB of headroom. */
+constexpr float HALF = 0.5f;
+
+static int start(MoTechAudioLimiter *limiter, uint32_t channels, uint32_t rate, float ceiling,
+                 float bus_gain) {
+    const MoTechAudioLimiterDesc desc = {
+        .channels = channels, .sample_rate = rate, .ceiling = ceiling, .bus_gain = bus_gain};
+    return motech_audio_limiter_init(limiter, &desc);
+}
+
 static MoTechAudioLimiter started(uint32_t channels) {
     MoTechAudioLimiter limiter = {0};
-    CHECK_EQ(motech_audio_limiter_init(&limiter, channels, RATE), MOTECH_OK);
+    CHECK_EQ(start(&limiter, channels, RATE, MOTECH_AUDIO_CEILING, HALF), MOTECH_OK);
     return limiter;
 }
 
-/* Limits frames of one bus, whose samples count half, and returns the counters. */
+/* Limits frames of one bus through a limiter and returns the counters. */
 static void limit_one(MoTechAudioLimiter *limiter, const float *bus, float *out, size_t frames,
                       MoTechAudioStats *stats) {
     const float *buses[] = {bus};
@@ -27,19 +37,19 @@ static void limit_one(MoTechAudioLimiter *limiter, const float *bus, float *out,
 }
 
 static void test_quiet_passes(void) {
-    const float first[] = {0.5f, 1.0f, -0.75f, -0.25f};
+    const float first[] = {0.5f, 1.0f, -0.5f, -0.25f};
     const float second[] = {0.25f, 0.5f, -1.0f, 0.125f};
     const float *buses[] = {first, second};
     float out[4];
     MoTechAudioLimiter limiter = started(2);
     MoTechAudioStats stats = {0};
     CHECK_EQ(motech_audio_limit(&limiter, &(MoTechAudioMix){buses, 2, out, 2}, &stats), 2);
-    const float expected[] = {0.375f, 0.75f, -0.875f, -0.0625f};
+    const float expected[] = {0.375f, 0.75f, -0.75f, -0.0625f};
     for (size_t i = 0; i < 4; i++) {
         CHECK_EQ(out[i], expected[i]);
     }
     CHECK_EQ(stats.limiter_touches, 0u);
-    CHECK_EQ(stats.sum_peak, 0.875f);
+    CHECK_EQ(stats.sum_peak, 0.75f);
 }
 
 /* A peak lowers both sides at once, the gain holds, then it comes back and quiet sound is exact. */
@@ -99,7 +109,7 @@ static void test_wave_keeps_its_shape(void) {
     static float wave[2 * WAVE], sum[2 * WAVE], whole[2 * WAVE], cut[2 * WAVE];
     fill_wave(wave, 3.0);
     for (size_t i = 0; i < 2 * WAVE; i++) {
-        sum[i] = wave[i] * MOTECH_AUDIO_BUS_HEADROOM;
+        sum[i] = wave[i] * HALF;
     }
     MoTechAudioLimiter limiter = started(2);
     MoTechAudioStats stats = {0};
@@ -158,14 +168,52 @@ static void test_huge_sum(void) {
 static void test_limiter_init(void) {
     MoTechAudioLimiter limiter = started(2);
     CHECK_EQ(limiter.hold, HOLD);
-    CHECK_EQ(motech_audio_limiter_init(&limiter, 8, 8000), MOTECH_OK);
+    CHECK_EQ(start(&limiter, 8, 8000, 1.0f, 1.0f), MOTECH_OK);
     CHECK_EQ(limiter.hold, 160u);
-    CHECK_EQ(motech_audio_limiter_init(nullptr, 2, RATE), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limiter_init(&limiter, 0, RATE), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limiter_init(&limiter, 9, RATE), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limiter_init(&limiter, 2, 7999), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_audio_limiter_init(&limiter, 2, 192001), MOTECH_ERR_INVALID);
+    CHECK_EQ(start(nullptr, 2, RATE, 1.0f, 1.0f), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_audio_limiter_init(&limiter, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(start(&limiter, 0, RATE, 1.0f, 1.0f), MOTECH_ERR_INVALID);
+    CHECK_EQ(start(&limiter, 9, RATE, 1.0f, 1.0f), MOTECH_ERR_INVALID);
+    CHECK_EQ(start(&limiter, 2, 7999, 1.0f, 1.0f), MOTECH_ERR_INVALID);
+    CHECK_EQ(start(&limiter, 2, 192001, 1.0f, 1.0f), MOTECH_ERR_INVALID);
+    const float refused[] = {0.0f, -0.5f, 1.5f, NAN, INFINITY};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        CHECK_EQ(start(&limiter, 2, RATE, refused[i], 1.0f), MOTECH_ERR_INVALID);
+        CHECK_EQ(start(&limiter, 2, RATE, 1.0f, refused[i]), MOTECH_ERR_INVALID);
+    }
     CHECK_EQ(limiter.channels, 8u);
+}
+
+/* One bus at a bus gain of 1 passes bit for bit up to and including the default ceiling. */
+static void test_single_bus_headroom(void) {
+    const float bus[] = {MOTECH_AUDIO_CEILING, -MOTECH_AUDIO_CEILING, 0.75f, -0.0f, FLT_TRUE_MIN,
+                         1.0f / 3.0f};
+    float out[6];
+    MoTechAudioLimiter limiter = {0};
+    MoTechAudioStats stats = {0};
+    CHECK_EQ(start(&limiter, 2, RATE, MOTECH_AUDIO_CEILING, 1.0f), MOTECH_OK);
+    limit_one(&limiter, bus, out, 3, &stats);
+    CHECK_EQ(memcmp(out, bus, sizeof(bus)), 0);
+    CHECK_EQ(stats.limiter_touches, 0u);
+    CHECK_EQ(stats.sum_peak, MOTECH_AUDIO_CEILING);
+}
+
+/* The ceiling is that of the limiter: the same bus passes under one and is held by a lower one. */
+static void test_ceiling_is_configured(void) {
+    const float bus[] = {0.9f, -0.45f};
+    const float ceilings[] = {1.0f, MOTECH_AUDIO_CEILING, 0.5f};
+    const float left[] = {0.9f, MOTECH_AUDIO_CEILING, 0.5f};
+    const uint64_t touches[] = {0, 1, 1};
+    for (size_t i = 0; i < 3; i++) {
+        float out[2];
+        MoTechAudioLimiter limiter = {0};
+        MoTechAudioStats stats = {0};
+        CHECK_EQ(start(&limiter, 2, RATE, ceilings[i], 1.0f), MOTECH_OK);
+        limit_one(&limiter, bus, out, 1, &stats);
+        CHECK_NEAR(out[0], left[i], 1e-6);
+        CHECK_NEAR(out[1], -0.5f * left[i], 1e-6);
+        CHECK_EQ(stats.limiter_touches, touches[i]);
+    }
 }
 
 static void test_limiter_refusals(void) {
@@ -211,7 +259,7 @@ static void test_limiter_refusals(void) {
 static void test_pcm16(void) {
     const float mix[] = {0.0f,  1.0f / 32768.0f,      -0.6f / 32768.0f,     1.0f, -1.0f, 2.0f,
                          -3.0f, MOTECH_AUDIO_CEILING, -MOTECH_AUDIO_CEILING};
-    const int16_t expected[] = {0, 1, -1, 32767, -32768, 32767, -32768, 31655, -31655};
+    const int16_t expected[] = {0, 1, -1, 32767, -32768, 32767, -32768, 27570, -27570};
     constexpr size_t COUNT = sizeof(expected) / sizeof(expected[0]);
     int16_t out[COUNT];
     CHECK_EQ(motech_audio_to_pcm16(mix, out, COUNT), (int)COUNT);
@@ -244,7 +292,7 @@ static void test_crossfeed_never_clips(void) {
     float peak = 0.0f;
     for (size_t i = 0; i < 2 * WAVE; i++) {
         peak = fmaxf(peak, fabsf(placed[i]));
-        sum[i] = (placed[i] + music[i]) * MOTECH_AUDIO_BUS_HEADROOM;
+        sum[i] = (placed[i] + music[i]) * HALF;
     }
     CHECK(peak > 1.07f && peak < 1.0801f);
 
@@ -262,7 +310,7 @@ static void test_crossfeed_never_clips(void) {
         int size = device[i] < 0 ? -device[i] : device[i];
         highest = size > highest ? size : highest;
     }
-    CHECK_EQ(highest, 31655);
+    CHECK_EQ(highest, 27570);
 }
 
 int main(void) {
@@ -273,6 +321,8 @@ int main(void) {
     test_surround();
     test_huge_sum();
     test_limiter_init();
+    test_single_bus_headroom();
+    test_ceiling_is_configured();
     test_limiter_refusals();
     test_pcm16();
     test_crossfeed_never_clips();

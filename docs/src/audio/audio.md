@@ -20,6 +20,7 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader. 
 - `MoTechAudioChannels`: Holds one counter for each channel, in the order of the bus: left first, then right.
 - `MoTechAudioStats`: Counts clipped samples of every bus and of the final mix, limiter touches, reported pulls, underruns and silent frames, and holds the loudest sample of the sum, the open and the longest silent hole in frames and the lowest ring fill in frames.
 - `MoTechAudioLimiter`: Remembers the gain and how long it stays, so the result does not depend on how the stream is cut into blocks.
+- `MoTechAudioLimiterDesc`: Names the channel count, the sample rate, the ceiling and the gain of every bus.
 - `MoTechAudioMix`: Names the buses, their count, the output and the frame count.
 - `MoTechAudioDryFade`: Remembers the fade position and the last frame written, so a fade carries across blocks of any size.
 
@@ -28,12 +29,12 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader. 
 - `motech_audio_api_complete`: Returns true when every callback of the table is set.
 - `motech_audio_release_frames`: Returns the frames that release_us lasts at the rate, rounded up, and those of MOTECH_AUDIO_RELEASE_US for 0. A release is a straight line: with n frames in all and k of them left the voice plays at k / n.
 - `motech_audio_steal`: Returns the index of the quietest voice of the lowest priority, the oldest of equal ones. A new voice of a lower priority than that one, or of the same and quieter, does not play: the call returns MOTECH_ERR_FULL.
-- `motech_soft_mixer_create`: Returns a mixer for the sample rate, or nullptr on failure.
+- `motech_soft_mixer_create`: Returns a mixer for the sample rate whose output stays within the ceiling, or nullptr.
 - `motech_soft_mixer_destroy`: Frees the mixer and its voices.
 - `motech_soft_mixer_api`: Returns the table that drives the mixer.
 - `motech_soft_mixer_active_voices`: Returns the number of voices with a live id. A voice in its release has none.
-- `motech_audio_limiter_init`: Sets the channel count and the times for the rate, at a gain of 1.
-- `motech_audio_limit`: Scales every bus by MOTECH_AUDIO_BUS_HEADROOM and sums them. A sum beyond MOTECH_AUDIO_CEILING turns the gain of all channels down in that very frame, so the wave keeps its shape and the sound its place. The gain stays for MOTECH_AUDIO_LIMIT_HOLD_MS and then comes back over MOTECH_AUDIO_LIMIT_RECOVER_MS. A mix that needs no limit passes bit for bit. Returns the frame count.
+- `motech_audio_limiter_init`: Takes the channel count, ceiling and bus_gain of the desc and sets the times for its rate, at a gain of 1.
+- `motech_audio_limit`: Scales every bus by the bus_gain of the limiter and sums them. A sum beyond its ceiling turns the gain of all channels down in that very frame, so the wave keeps its shape and the sound its place. The gain stays for MOTECH_AUDIO_LIMIT_HOLD_MS and then comes back over MOTECH_AUDIO_LIMIT_RECOVER_MS. A mix that needs no limit passes bit for bit. Returns the frame count.
 - `motech_audio_to_pcm16`: Rounds each sample to the nearest step, holds it within 16 bit and returns the sample count. The output of motech_audio_limit is never cut here.
 - `motech_audio_stats_pull`: Counts the pull, an underrun when the ring ran dry, the silent frames and the longest silent hole across pulls, and keeps the lowest ring fill seen.
 - `motech_audio_dry_fade_init`: Sets a fade of MOTECH_AUDIO_DRY_FADE_MS, so the first audio fades in.

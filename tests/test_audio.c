@@ -14,7 +14,7 @@ static void fresh(uint32_t rate, const char *volume, const char *music) {
     motech_soft_mixer_destroy(g_mixer);
     motech_cvar_registry_destroy(g_cvars);
     g_cvars = motech_cvar_registry_create();
-    g_mixer = motech_soft_mixer_create(rate, g_cvars);
+    g_mixer = motech_soft_mixer_create(rate, g_cvars, MOTECH_AUDIO_CEILING);
     g_api = motech_soft_mixer_api(g_mixer);
     CHECK_EQ(motech_cvar_set(g_cvars, MOTECH_CVAR_S_VOLUME, volume), MOTECH_OK);
     CHECK_EQ(motech_cvar_set(g_cvars, MOTECH_CVAR_S_MUSICVOLUME, music), MOTECH_OK);
@@ -34,7 +34,7 @@ static void test_cvars(void) {
     motech_cvar_registry_destroy(g_cvars);
     motech_soft_mixer_destroy(g_mixer);
     g_cvars = motech_cvar_registry_create();
-    g_mixer = motech_soft_mixer_create(48000, g_cvars);
+    g_mixer = motech_soft_mixer_create(48000, g_cvars, MOTECH_AUDIO_CEILING);
     g_api = motech_soft_mixer_api(g_mixer);
     const MoTechCvar *vol = motech_cvar_find(g_cvars, "s_volume");
     const MoTechCvar *mus = motech_cvar_find(g_cvars, "s_musicvolume");
@@ -49,10 +49,10 @@ static void test_cvars(void) {
     CHECK(motech_audio_api_complete(g_api));
 
     /* bad rates, no registry means full volume */
-    CHECK(motech_soft_mixer_create(100, g_cvars) == nullptr);
-    CHECK(motech_soft_mixer_create(500000, g_cvars) == nullptr);
+    CHECK(motech_soft_mixer_create(100, g_cvars, MOTECH_AUDIO_CEILING) == nullptr);
+    CHECK(motech_soft_mixer_create(500000, g_cvars, MOTECH_AUDIO_CEILING) == nullptr);
     CHECK(motech_soft_mixer_api(nullptr) == nullptr);
-    MoTechSoftMixer *bare = motech_soft_mixer_create(8000, nullptr);
+    MoTechSoftMixer *bare = motech_soft_mixer_create(8000, nullptr, MOTECH_AUDIO_CEILING);
     int16_t one[] = {1000};
     MoTechPcm pcm = {one, 1, 1, 8000};
     MoTechPlayDesc d = {.pcm = &pcm, .audio_class = MOTECH_AUDIO_MUSIC, .gain = 1.0f};
@@ -134,7 +134,7 @@ static void test_mixing_math(void) {
     CHECK_EQ(out[2], 200);
     CHECK_EQ(out[3], -200);
 
-    /* the sum clips to 16 bit */
+    /* a sum beyond the ceiling is limited to it, not cut at 16 bit */
     int16_t loud[] = {30000};
     int16_t quiet[] = {-30000};
     MoTechPcm hi = {loud, 1, 1, 8000};
@@ -143,12 +143,12 @@ static void test_mixing_math(void) {
     CHECK(play(&hi, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
     CHECK(play(&hi, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
     mix(out, 1);
-    CHECK_EQ(out[0], 32767);
+    CHECK_EQ(out[0], 27570);
     fresh(8000, "1", "1");
     CHECK(play(&lo, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
     CHECK(play(&lo, MOTECH_AUDIO_SFX, 1.0f, 0.0f, true) > 0);
     mix(out, 1);
-    CHECK_EQ(out[0], -32768);
+    CHECK_EQ(out[0], -27570);
 }
 
 static void test_resampling_and_loop(void) {
@@ -259,7 +259,7 @@ static void test_determinism(void) {
         mix(dst + 2000, 3000);
     }
     CHECK_EQ(memcmp(first, second, sizeof(first)), 0);
-    /* pinned: the mixer is integer only, so every compiler must give these bytes */
+    /* pinned: these voices stay within the ceiling, so every compiler gives these bytes */
     uint64_t h = 0xcbf29ce484222325ull;
     const uint8_t *bytes = (const uint8_t *)first;
     for (size_t i = 0; i < (size_t)2 * 4000 * sizeof(int16_t); i++) {
@@ -267,6 +267,51 @@ static void test_determinism(void) {
         h *= 0x100000001b3ull;
     }
     CHECK_EQ(h, 0x3b72f72eb7c02e92ull);
+}
+
+/* Every level within the ceiling reaches the device unchanged, both signs and the edge itself. */
+static void test_quiet_is_bit_exact(void) {
+    enum : size_t { FRAMES = 2 * 27570 + 1 };
+    static int16_t ramp[FRAMES], out[2 * FRAMES];
+    for (size_t i = 0; i < FRAMES; i++) {
+        ramp[i] = (int16_t)((int)i - 27570);
+    }
+    const MoTechPcm pcm = {ramp, FRAMES, 1, 8000};
+    fresh(8000, "1", "1");
+    CHECK(play(&pcm, MOTECH_AUDIO_SFX, 1.0f, 0.0f, false) > 0);
+    mix(out, FRAMES);
+    size_t wrong = 0;
+    for (size_t i = 0; i < FRAMES; i++) {
+        wrong += out[i * 2] != ramp[i] || out[i * 2 + 1] != ramp[i] ? 1u : 0u;
+    }
+    CHECK_EQ(wrong, 0u);
+}
+
+/* The mixer holds its output under the ceiling it was created with and refuses a bad one. */
+static void test_mixer_ceiling(void) {
+    const float refused[] = {0.0f, -0.5f, 1.5f, NAN, INFINITY};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        CHECK(motech_soft_mixer_create(8000, nullptr, refused[i]) == nullptr);
+    }
+    int16_t loud[] = {30000};
+    const MoTechPcm pcm = {loud, 1, 1, 8000};
+    const MoTechPlayDesc d = {.pcm = &pcm, .audio_class = MOTECH_AUDIO_SFX, .gain = 1.0f};
+    const float ceilings[] = {0.25f, 1.0f};
+    const int16_t heard[] = {8192, 30000};
+    for (size_t i = 0; i < 2; i++) {
+        MoTechSoftMixer *m = motech_soft_mixer_create(8000, nullptr, ceilings[i]);
+        const MoTechAudioApi *api = motech_soft_mixer_api(m);
+        CHECK(api != nullptr);
+        if (api == nullptr) {
+            return;
+        }
+        int16_t out[2];
+        CHECK(api->play_pcm(api->self, &d) > 0);
+        CHECK_EQ(api->mix_frames(api->self, out, 1), 1);
+        CHECK_EQ(out[0], heard[i]);
+        CHECK_EQ(out[1], heard[i]);
+        motech_soft_mixer_destroy(m);
+    }
 }
 
 /* WAV loader. */
@@ -418,10 +463,10 @@ static void test_hostile_mixer(void) {
     const uint32_t refused[] = {0, 37, 984, 7999, 192001, UINT32_MAX};
     MoTechAudioDryFade fade;
     for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
-        CHECK(motech_soft_mixer_create(refused[i], nullptr) == nullptr);
+        CHECK(motech_soft_mixer_create(refused[i], nullptr, MOTECH_AUDIO_CEILING) == nullptr);
         CHECK_EQ(motech_audio_dry_fade_init(&fade, refused[i]), MOTECH_ERR_INVALID);
     }
-    MoTechSoftMixer *fastest = motech_soft_mixer_create(192000, nullptr);
+    MoTechSoftMixer *fastest = motech_soft_mixer_create(192000, nullptr, MOTECH_AUDIO_CEILING);
     CHECK(fastest != nullptr);
     motech_soft_mixer_destroy(fastest);
     motech_soft_mixer_destroy(nullptr);
@@ -750,6 +795,8 @@ int main(void) {
     test_odd_pulls(984);
     test_cvars();
     test_mixing_math();
+    test_quiet_is_bit_exact();
+    test_mixer_ceiling();
     test_resampling_and_loop();
     test_voices();
     test_determinism();
