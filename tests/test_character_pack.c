@@ -9,14 +9,23 @@
 #define PACK(kind, characters, more)                                                               \
     "{\"schema\":\"motech.pack/1\",\"id\":\"fixture\",\"kind\":\"" kind                            \
     "\",\"title\":\"A Pack\",\"characters\":[" characters                                          \
-    "],\"arenas\":[],\"weapons\":[],\"ammo_pools\":[]" more "}"
+    "],\"arenas\":[]" more "}"
 
 /* What the last read said of the envelope, emptied before each one. */
 static MoTechPackFault told;
 
-static int read_text(const char *text, MoTechCharacterPack *out) {
+/* The lists of a game without people who fight. */
+static const char *const OWN[] = {"vehicles", "tracks"};
+static const MoTechPackLists NONE = {nullptr, 0};
+static const MoTechPackLists NAMED = {OWN, 2};
+
+static int read_lists(const char *text, const MoTechPackLists *lists, MoTechCharacterPack *out) {
     told = (MoTechPackFault){0};
-    return motech_character_pack_read(text, strlen(text), out, &told);
+    return motech_character_pack_read(text, strlen(text), lists, out, &told);
+}
+
+static int read_text(const char *text, MoTechCharacterPack *out) {
+    return read_lists(text, &NONE, out);
 }
 
 static void test_reads_pack(void) {
@@ -65,6 +74,46 @@ static void test_empty_modpak(void) {
     motech_character_pack_free(&pack);
 }
 
+/* A pack of a racer loads with no list of its own and with those that the game names. */
+static void test_own_lists(void) {
+    static const char bare[] = PACK("modpak", ENTRY("a", "1", ""), "");
+    static const char full[] =
+        PACK("modpak", "", ",\"vehicles\":[{\"id\":\"buggy\"}],\"tracks\":[]");
+    static const char one[] = PACK("modpak", "", ",\"tracks\":[]");
+    static const char wrong[] = PACK("modpak", "", ",\"vehicles\":{}");
+    MoTechCharacterPack pack = {0};
+    CHECK_EQ(read_lists(bare, &NONE, &pack), MOTECH_OK);
+    CHECK_EQ(pack.character_count, 1u);
+    motech_character_pack_free(&pack);
+    CHECK_EQ(read_lists(full, &NAMED, &pack), MOTECH_OK);
+    motech_character_pack_free(&pack);
+    CHECK_EQ(read_lists(one, &NAMED, &pack), MOTECH_OK);
+    motech_character_pack_free(&pack);
+    CHECK_EQ(read_lists(full, &NONE, &pack), MOTECH_ERR_FORMAT);
+    CHECK_EQ(read_lists(wrong, &NAMED, &pack), MOTECH_ERR_FORMAT);
+    CHECK(pack.characters == nullptr);
+}
+
+/* Names that break the rule of the lists are refused before the pack is read. */
+static void test_refuses_lists(void) {
+    static const char *const twice[] = {"tracks", "tracks"};
+    static const char *const engine[] = {"arenas"};
+    static const char *const missing[] = {nullptr};
+    static const MoTechPackLists bad[] = {
+        {twice, 2},
+        {engine, 1},
+        {missing, 1},
+        {nullptr, 1},
+        {OWN, MOTECH_PACK_LISTS_MAX + 1},
+    };
+    static const char text[] = PACK("modpak", "", "");
+    MoTechCharacterPack pack = {0};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(read_lists(text, &bad[i], &pack), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(read_lists(text, nullptr, &pack), MOTECH_ERR_INVALID);
+}
+
 /* The second entry is wrong in one way each time. The first one stays. */
 static void test_hides_one_entry(void) {
     static const char *const texts[] = {
@@ -110,7 +159,7 @@ static void test_hides_one_entry(void) {
 /* An envelope whose characters are an object in place of a list. */
 #define NO_LIST                                                                                    \
     "{\"schema\":\"motech.pack/1\",\"id\":\"fixture\",\"kind\":\"modpak\",\"title\":\"A\","        \
-    "\"characters\":{},\"arenas\":[],\"weapons\":[],\"ammo_pools\":[]}"
+    "\"characters\":{},\"arenas\":[]}"
 
 static void test_refuses_pack(void) {
     static const char *const bad[] = {
@@ -127,13 +176,15 @@ static void test_refuses_pack(void) {
         CHECK(told.text[0] != 0);
     }
     CHECK_EQ(read_text("{\"schema\":\"motech.pack/2\"}", &pack), MOTECH_ERR_VERSION);
-    CHECK_EQ(motech_character_pack_read(nullptr, 0, &pack, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_character_pack_read(nullptr, 0, &NONE, &pack, nullptr), MOTECH_ERR_INVALID);
 }
 
 int main(void) {
     test_begin();
     test_reads_pack();
     test_empty_modpak();
+    test_own_lists();
+    test_refuses_lists();
     test_hides_one_entry();
     test_refuses_pack();
     return test_finish();

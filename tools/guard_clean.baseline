@@ -1,10 +1,10 @@
 boundary.genre-word include/motech/character_pack.h 1
 boundary.genre-word include/motech/character_rig.h 2
-boundary.genre-word schemas/motech.pack.1.schema.json 3
-boundary.genre-word src/pack/character_pack.c 4
+boundary.genre-word schemas/motech.pack.1.schema.json 1
+boundary.genre-word src/pack/character_pack.c 2
 boundary.genre-word src/pack/character_rig.c 2
 boundary.genre-word tests/fake_modes.h 2
 boundary.genre-word tests/light_proof.c 2
-boundary.genre-word tests/test_character_pack.c 3
+boundary.genre-word tests/test_character_pack.c 1
 boundary.genre-word tests/test_character_rig.c 3
 boundary.genre-word tests/test_gamemode_match.c 1

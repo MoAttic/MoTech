@@ -10,7 +10,8 @@
 
 /**
  * @module The envelope of a pack, motech.pack/1, and the characters it lists. The other lists of
- * the envelope hold rules of one game, so a game reads those with motech/json.h itself.
+ * the envelope hold rules of one game. The game names those it knows and reads them with
+ * motech/json.h itself.
  */
 
 /* The bytes of an id, of the title of an entry and of a pack and of a path, the NUL included. */
@@ -18,6 +19,20 @@ constexpr size_t MOTECH_PACK_ID_MAX = 65;
 constexpr size_t MOTECH_PACK_ENTRY_TITLE_MAX = 40;
 constexpr size_t MOTECH_PACK_TITLE_MAX = 72;
 constexpr size_t MOTECH_PACK_PATH_MAX = 160;
+
+/* The most lists of its own that a game names. */
+constexpr size_t MOTECH_PACK_LISTS_MAX = 16;
+
+/**
+ * The lists of an envelope that belong to the rules of a game.
+ * @behavior Names the members that a pack may have beside those of the engine.
+ * @invariant count is at most MOTECH_PACK_LISTS_MAX. No name is null, stands twice or is one of
+ * a member of the engine. A game without lists of its own has a count of 0.
+ */
+typedef struct MoTechPackLists {
+    const char *const *names MOTECH_COUNTED_BY(count);
+    size_t count;
+} MoTechPackLists;
 
 /**
  * How character select shows a character.
@@ -65,13 +80,15 @@ typedef struct MoTechCharacterPack {
 /**
  * Reads an envelope.
  * @behavior Fills the pack from the bytes of a motech.pack/1 document. A character that breaks a
- * rule is hidden alone.
- * @invariant Returns MOTECH_ERR_FORMAT for an envelope that breaks a rule of the format,
- * MOTECH_ERR_VERSION for one of another schema, MOTECH_ERR_NOMEM without memory and
- * MOTECH_ERR_INVALID for a null argument. A refused call leaves the pack as it was. fault may be
- * null.
+ * rule is hidden alone. A list that the game names may be left out, and the game says whether it
+ * needs it.
+ * @invariant Returns MOTECH_ERR_FORMAT for an envelope that breaks a rule of the format, such as
+ * a list that the game did not name or a named one that is no array, MOTECH_ERR_VERSION for one
+ * of another schema, MOTECH_ERR_NOMEM without memory and MOTECH_ERR_INVALID for a null argument
+ * or lists that break their rule. A refused call leaves the pack as it was. fault may be null.
  */
 [[nodiscard]] int motech_character_pack_read(const void *bytes, size_t size,
+                                             const MoTechPackLists *lists,
                                              MoTechCharacterPack *out, MoTechPackFault *fault);
 
 /**

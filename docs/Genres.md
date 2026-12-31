@@ -27,7 +27,7 @@ A title without such bodies leaves these out.
 | `character_pack.h`, `character_doll.h`, `select_exit.h` | A roster of characters |
 | `ragdoll_anatomy.h`, `ragdoll_profile.h` | Human joints |
 
-`motech.pack/1` requires the lists `weapons` and `ammo_pools`. A title without them writes empty lists.
+`motech.pack/1` requires no list of a genre. A title names the lists of its own to `motech_character_pack_read`, which refuses any other.
 
 ## Values of a title
 

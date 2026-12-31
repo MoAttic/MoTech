@@ -175,14 +175,60 @@ static int read_characters(const MoTechJson *json, MoTechCharacterPack *out) {
     return MOTECH_OK;
 }
 
-/** Reads the name of the pack and checks that every list is there. */
-static bool read_head(const MoTechJson *json, MoTechCharacterPack *out) {
-    static const char *const names[] = {"schema",     "id",         kTitle,    "kind",
-                                        "characters", "arenas",     "weapons", "ammo_pools",
-                                        "unlocks",    "earned_only"};
-    static const MoTechJsonMembers members = {names, 10, 8};
+/* The members of the envelope that the engine knows, those a pack must have first. */
+static const char *const kHead[] = {"schema",     "id",     kTitle,    "kind",
+                                    "characters", "arenas", "unlocks", "earned_only"};
+static constexpr size_t HEAD_COUNT = sizeof kHead / sizeof kHead[0];
+static constexpr size_t HEAD_REQUIRED = 6;
+
+/** Tells whether a name stands in a list of names. */
+static bool named(const char *name, const char *const *names, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(name, names[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Tells whether each name of the game is there and none stands twice beside those of the engine. */
+static bool lists_valid(const MoTechPackLists *lists) {
+    if (lists == nullptr || lists->count > MOTECH_PACK_LISTS_MAX) {
+        return false;
+    }
+    const bool unnamed = lists->count > 0 && lists->names == nullptr;
+    if (unnamed) {
+        return false;
+    }
+    for (size_t i = 0; i < lists->count; i++) {
+        const char *name = lists->names[i];
+        if (name == nullptr || named(name, kHead, HEAD_COUNT) || named(name, lists->names, i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Tells whether the envelope has no unknown member and each list of the game is an array. */
+static bool members_valid(const MoTechJson *json, const MoTechPackLists *lists) {
+    const char *names[HEAD_COUNT + MOTECH_PACK_LISTS_MAX];
+    memcpy(names, kHead, sizeof kHead);
+    for (size_t i = 0; i < lists->count; i++) {
+        const uint32_t node = motech_json_member(json, 0, lists->names[i]);
+        if (node != MOTECH_JSON_NONE && !motech_json_is(json, node, MOTECH_JSON_ARRAY)) {
+            return false;
+        }
+        names[HEAD_COUNT + i] = lists->names[i];
+    }
+    const MoTechJsonMembers members = {names, HEAD_COUNT + lists->count, HEAD_REQUIRED};
+    return motech_json_has_only(json, 0, &members);
+}
+
+/** Reads the name of the pack and holds the envelope to its members. */
+static bool read_head(const MoTechJson *json, const MoTechPackLists *lists,
+                      MoTechCharacterPack *out) {
     char kind[KIND_CAP];
-    if (!motech_json_has_only(json, 0, &members) || !read_id(json, 0, out->id)) {
+    if (!members_valid(json, lists) || !read_id(json, 0, out->id)) {
         return false;
     }
     if (!read_text(json, 0, kTitle, out->title, sizeof out->title) ||
@@ -193,9 +239,9 @@ static bool read_head(const MoTechJson *json, MoTechCharacterPack *out) {
     return out->rompack || strcmp(kind, "modpak") == 0;
 }
 
-int motech_character_pack_read(const void *bytes, size_t size, MoTechCharacterPack *out,
-                               MoTechPackFault *fault) {
-    if (bytes == nullptr || out == nullptr) {
+int motech_character_pack_read(const void *bytes, size_t size, const MoTechPackLists *lists,
+                               MoTechCharacterPack *out, MoTechPackFault *fault) {
+    if (bytes == nullptr || out == nullptr || !lists_valid(lists)) {
         return MOTECH_ERR_INVALID;
     }
     MoTechJsonFile file;
@@ -204,7 +250,8 @@ int motech_character_pack_read(const void *bytes, size_t size, MoTechCharacterPa
         return status;
     }
     MoTechCharacterPack pack = {0};
-    status = read_head(&file.json, &pack) ? read_characters(&file.json, &pack) : MOTECH_ERR_FORMAT;
+    status = read_head(&file.json, lists, &pack) ? read_characters(&file.json, &pack)
+                                                 : MOTECH_ERR_FORMAT;
     motech_json_close(&file);
     if (status == MOTECH_OK) {
         *out = pack;

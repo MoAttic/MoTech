@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "motech.pack/1",
-  "description": "The envelope of a pack, whose arenas, weapons, ammo_pools and unlocks follow the rules of the game",
+  "description": "The envelope of a pack. Its arenas, its unlocks and every list beside the members named here follow the rules of the game, and the reader refuses a list that the game did not name",
   "type": "object",
-  "additionalProperties": false,
-  "required": ["schema", "id", "kind", "title", "characters", "arenas", "weapons", "ammo_pools"],
+  "additionalProperties": {"type": "array"},
+  "required": ["schema", "id", "kind", "title", "characters", "arenas"],
   "properties": {
     "schema": {"const": "motech.pack/1"},
     "id": {"$ref": "#/$defs/id"},
@@ -39,10 +39,8 @@
       }
     },
     "arenas": {"type": "array"},
-    "weapons": {"type": "array"},
-    "ammo_pools": {"type": "array"},
     "unlocks": {"type": "array"},
-    "earned_only": {"type": "array", "uniqueItems": true, "items": {"enum": ["characters", "arenas", "weapons"]}}
+    "earned_only": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}

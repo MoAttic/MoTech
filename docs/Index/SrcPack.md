@@ -9,7 +9,7 @@
 - [catalog_boot](../src/pack/catalog_boot.md): pack
 - [character_doll](../src/pack/character_doll.md): pack, 1 functions, 2 types
 - [character_model](../src/pack/character_model.md): pack, 3 functions, 7 types
-- [character_pack](../src/pack/character_pack.md): pack, 3 functions, 3 types
+- [character_pack](../src/pack/character_pack.md): pack, 3 functions, 4 types
 - [character_rig](../src/pack/character_rig.md): pack, 7 functions, 7 types
 - [glb](../src/pack/glb.md): pack
 - [json](../src/pack/json.md): pack, 9 functions, 5 types
