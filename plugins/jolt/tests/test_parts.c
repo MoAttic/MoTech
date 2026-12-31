@@ -590,6 +590,12 @@ static void test_refusals(void) {
     const MoTechRay ray = {{2, 9, 0}, {0, -1, 0}, 9, 1};
     MoTechRayHit hit = {0};
     CHECK(g_api->raycast(world, &ray, &hit) == 1 && hit.body == beside && hit.surface == 0);
+    /* a rotation as far from a unit as the contract allows, which the engine alone would not take */
+    MoTechBodyDesc leaning = box_of(motech_vec3(1, 1, 1), motech_vec3(20, 5, 0), 1);
+    leaning.rotation.w = 1.0004f;
+    const MoTechBodyId leant = add(world, &leaning);
+    run(world, 1);
+    CHECK(fabsf(state_of(world, leant).rotation.w - 1.0f) < 1.0e-5f);
     body.mesh = id + 1;
     MoTechBodyId none = 0;
     CHECK(g_api->body_create(world, &body, &none) == MOTECH_ERR_NOT_FOUND);
