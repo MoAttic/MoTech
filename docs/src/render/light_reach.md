@@ -1,0 +1,29 @@
+<!-- motech:generated, do not edit by hand -->
+[Prev](light.md) | [Up](../../Home.md) | [Next](light_style.md)
+
+# light_reach
+
+Which lights and shadow tiles can change a pixel of one draw. A renderer hands its shader those alone, so no pixel steps through the lights of the whole level. Every answer errs toward true: what is left out gives each point of the box exactly nothing, and the picture stays the same.
+
+- Module: `render`
+- Header: `include/motech/light_reach.h`
+- Source: `src/render/light_reach.c`
+
+## Types
+
+- `MoTechLightBox`: Bounds what the draw covers.
+
+## Functions
+
+- `motech_light_row_reaches`: Returns false for a lamp whose range or whose cone ends before the box. A directional light reaches every box.
+- `motech_shadow_tile_reaches`: Returns false when the ball or one side of the tile keeps the whole box out, or when the tile has no strength. It counts the step that a receiver takes along its normal.
+- `motech_light_row_shades`: Asks motech_shadow_tile_reaches for each tile of the light. tiles are those that the row was packed with, tile_count in all.
+
+---
+
+## Related
+
+- Module: `render`
+- Uses:
+  - [shadow](shadow.md)
+- Used By: none

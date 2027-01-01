@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](combiner.md) | [Up](../../Home.md) | [Next](light_style.md)
+[Prev](combiner.md) | [Up](../../Home.md) | [Next](light_reach.md)
 
 # light
 
