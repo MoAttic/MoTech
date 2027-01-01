@@ -31,7 +31,6 @@ The 4x4 matrix that places a mesh in a scene. Matrices are column major and affi
 - Uses:
   - [vec3](../../include/motech/vec3.md)
 - Used By:
-  - [gpu_draw](../../include/motech/gpu_draw.md)
   - [combiner](combiner.md)
   - [scene](scene.md)
   - [world](world.md)

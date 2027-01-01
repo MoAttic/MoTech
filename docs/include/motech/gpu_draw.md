@@ -31,7 +31,6 @@ What one GPU draw is made of: the vertex, the blend, the sampler and the pipelin
 - Module: `gpu`
 - Uses:
   - [safety](safety.md)
-  - [mat4](../../src/render/mat4.md)
 - Used By:
   - [gpu_overlay](gpu_overlay.md)
   - [gpu](../../src/gpu/gpu.md)
