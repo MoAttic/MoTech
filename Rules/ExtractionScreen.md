@@ -4,7 +4,7 @@ The contract is `include/motech/extract_screen.h`. The design is MoTech/OpeningE
 
 - The screen is pure black (#000000). It has no boxes, panels or input badges.
 - Every color is white or a neutral grey. No game gives a color.
-- Sizes are for a 1280 by 720 screen and scale evenly.
+- Sizes are for a 1280 by 720 screen and scale evenly. A screen taller than wide takes them from 720 by 1280, so a turned phone keeps its sizes. A line too wide for the screen is smaller.
 - The loading bar is a flat #3A3A3A track with a #FFFFFF fill, 14 pixels high. It spans the whole width near the bottom edge, 40 pixels from each side and with its top 84 above the bottom.
 - The status line is small and centered under the bar, size 18 with its baseline 38 pixels above the bottom. It is #D7D7D7 during the work and #FFFFFF when complete. It changes with each live step and says Reading, Unpacking, Writing, Checking, Building index or Complete, with the file and a count or a rate. No flavour text.
 - The top right corner shows the chamfer `motech` wordmark of the README, 40 pixels from the right edge and from the top. The stylized `m` is a darker grey than the other letters. A small grey `POWERED BY`, size 15, stands left of it on the same baseline. It is right aligned and ends 10 pixels before the letters of the wordmark, so a narrower font never widens the gap.

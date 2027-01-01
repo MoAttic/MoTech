@@ -9,7 +9,8 @@
 #include "motech/text.h"
 #include "powered_by.h"
 
-/* The design surface. All places below are pixels on it, and one scale moves them to a surface. */
+/* The design surface. All places below are pixels on it, and one scale moves them to a surface. A
+ * surface taller than wide has the same design surface turned, so a turned phone keeps its sizes. */
 constexpr float DESIGN_W = 1280.0f;
 constexpr float DESIGN_H = 720.0f;
 
@@ -292,11 +293,30 @@ static void capitalize(char *text) {
 typedef struct LineSpec {
     const char *text;
     const char *ending; /* after the text, or null */
+    const char *room;   /* what the line keeps room for after the text, or null */
     float x, baseline_y, size;
     MoTechExtractAlign align;
     bool checked;
     MoTechExtractColor color;
 } LineSpec;
+
+/**
+ * Returns the size at which a line stays on the surface, between the margins of the bar. It measures
+ * the capitals of the built in font, the widest it draws, so the size is the same in every font.
+ */
+static float fitted_size(const Place *place, const LineSpec *spec) {
+    float size = spec->size * place->scale;
+    char widest[MOTECH_EXTRACT_TEXT_CAP + sizeof k_dots];
+    motech_text_message(widest, sizeof widest, "%s%s", spec->text,
+                        spec->room != nullptr ? spec->room : "");
+    capitalize(widest);
+    float room = place->width - 2.0f * BAR_MARGIN_X * place->scale;
+    float wide = 0.0f;
+    if (motech_font_measure(widest, size, &wide) == MOTECH_OK && wide > room) {
+        size *= room / wide;
+    }
+    return size;
+}
 
 /** Places a line and appends it to the frame. */
 static void add_line(MoTechExtractFrame *frame, const Place *place, const LineSpec *spec,
@@ -304,7 +324,7 @@ static void add_line(MoTechExtractFrame *frame, const Place *place, const LineSp
     MoTechExtractLine *line = &frame->lines[frame->line_count++];
     line->x = spec->x;
     line->baseline_y = spec->baseline_y;
-    line->size = spec->size * place->scale;
+    line->size = fitted_size(place, spec);
     line->align = spec->align;
     line->checked = spec->checked;
     line->color = spec->color;
@@ -334,6 +354,7 @@ static void add_rows(const MoTechExtractScreen *screen, const Place *place,
         LineSpec spec = {
             .text = screen->roms[i],
             .ending = ending,
+            .room = k_dots, /* a check mark is as wide, so a row keeps its size when it ends */
             .x = at_x(place, CENTER_X),
             .baseline_y = at_y(place, ROW_LAST_BASELINE - pitch * (float)(below - i)),
             .size = size,
@@ -414,7 +435,8 @@ int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, 
     if (screen->phase == MOTECH_EXTRACT_DISMISSED) {
         return MOTECH_OK;
     }
-    float scale = fminf(width / DESIGN_W, height / DESIGN_H);
+    bool tall = height > width;
+    float scale = fminf(width / (tall ? DESIGN_H : DESIGN_W), height / (tall ? DESIGN_W : DESIGN_H));
     Place place = {
         .scale = scale,
         .left = (width - DESIGN_W * scale) / 2.0f,

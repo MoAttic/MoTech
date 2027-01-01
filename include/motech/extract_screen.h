@@ -325,11 +325,12 @@ typedef struct MoTechExtractFrame {
 
 /**
  * Lays out the picture of a screen on a surface.
- * @behavior Fills out with what the host draws now. Everything scales evenly. The list and the
- * prompt are centered on the surface, the bar and the line under it hang on the bottom edge across
- * the whole width, and the wordmark hangs on the top right corner. `POWERED BY` ends 10 design
- * pixels left of the letters of the wordmark in every font. A dismissed screen is the clear color
- * alone.
+ * @behavior Fills out with what the host draws now. Everything scales evenly from a design surface
+ * of 1280 by 720, or 720 by 1280 on a surface taller than wide. The list and the prompt are
+ * centered on the surface, the bar and the line under it hang on the bottom edge across the whole
+ * width, and the wordmark hangs on the top right corner. A line too wide for the surface in the
+ * built in font is smaller. `POWERED BY` ends 10 design pixels left of the letters of the wordmark
+ * in every font. A dismissed screen is the clear color alone.
  * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for a null or unset screen, a
  * null out, or a width or a height that is not finite and positive. No row moves or leaves the
  * list: a list of many slots stands closer and smaller.

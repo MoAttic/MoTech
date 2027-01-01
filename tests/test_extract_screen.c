@@ -325,7 +325,8 @@ static void spans_the_bottom_and_centers_the_prompt_on_any_shape(void) {
     for (size_t i = 0; i < sizeof shapes / sizeof shapes[0]; i++) {
         float width = shapes[i][0];
         float height = shapes[i][1];
-        float scale = fminf(width / W, height / H);
+        bool tall = height > width;
+        float scale = fminf(width / (tall ? H : W), height / (tall ? W : H));
         MoTechExtractFrame frame = {0};
         CHECK_EQ(motech_extract_screen_frame(&screen, width, height, &frame), MOTECH_OK);
         CHECK_NEAR(frame.track.x, 40.0f * scale, 1e-3);
@@ -752,8 +753,94 @@ static void refuses_a_failure_it_cannot_show(void) {
     CHECK_EQ(motech_extract_screen_add_failure(&screen, &good), MOTECH_ERR_INVALID);
 }
 
+/* Tells whether a rectangle lies on a surface. */
+static bool on_surface(MoTechRect r, float width, float height) {
+    return r.x >= 0.0f && r.y >= 0.0f && r.x + r.w <= width && r.y + r.h <= height;
+}
+
+/* Checks that nothing of a frame leaves the surface, with each line as wide as the built in font. */
+static void check_unclipped(const MoTechExtractFrame *frame, float width, float height) {
+    for (size_t i = 0; i < frame->line_count; i++) {
+        const MoTechExtractLine *line = &frame->lines[i];
+        float text = 0.0f;
+        MoTechExtractPlacement placed = {0};
+        CHECK_EQ(motech_font_measure(line->text, line->size, &text), MOTECH_OK);
+        CHECK_EQ(motech_extract_line_place(line, text, &placed), MOTECH_OK);
+        CHECK(placed.pen_x >= 0.0f && placed.pen_x + text <= width);
+        CHECK(line->baseline_y - line->size >= 0.0f && line->baseline_y <= height);
+    }
+    CHECK(on_surface(frame->track, width, height) && on_surface(frame->fill, width, height));
+    for (size_t i = 0; i < MOTECH_EXTRACT_WORDMARK_PARTS; i++) {
+        CHECK(on_surface(frame->wordmark[i].dst, width, height));
+    }
+}
+
+static void check_same_picture(const MoTechExtractFrame *a, const MoTechExtractFrame *b) {
+    CHECK_EQ(a->line_count, b->line_count);
+    for (size_t i = 0; i < a->line_count; i++) {
+        CHECK_STR(a->lines[i].text, b->lines[i].text);
+        CHECK(a->lines[i].x == b->lines[i].x && a->lines[i].size == b->lines[i].size);
+        CHECK(a->lines[i].baseline_y == b->lines[i].baseline_y);
+    }
+    check_same_box(a->track, b->track);
+    check_same_box(a->fill, b->fill);
+    for (size_t i = 0; i < MOTECH_EXTRACT_WORDMARK_PARTS; i++) {
+        check_same_box(a->wordmark[i].dst, b->wordmark[i].dst);
+    }
+}
+
+/* A phone turned from portrait to landscape, to reverse landscape, to reverse portrait and back.
+ * A half turn keeps the size of the surface. */
+static const float k_turns[][2] = {{1080, 2400}, {2400, 1080}, {2400, 1080},
+                                   {1080, 2400}, {2400, 1080}, {1080, 2400}};
+
+static void turns_in_the_middle_of_an_extraction(void) {
+    MoTechExtractScreen turned = fresh();
+    MoTechExtractScreen still = fresh();
+    to_roms(&turned);
+    to_roms(&still);
+    CHECK_EQ(motech_extract_screen_add_rom(&turned, "USA"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_rom(&still, "USA"), MOTECH_OK);
+    /* wider than a portrait screen at the size of its row */
+    const char *wide = "Europe, the limited edition with every extra disc, revision two";
+    CHECK_EQ(motech_extract_screen_add_rom(&turned, wide), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_rom(&still, wide), MOTECH_OK);
+    for (size_t i = 0; i < sizeof k_turns / sizeof k_turns[0]; i++) {
+        float width = k_turns[i][0];
+        float height = k_turns[i][1];
+        const MoTechExtractProgress step = {.activity = MOTECH_EXTRACT_UNPACKING,
+                                            .file = "data/levels.bin",
+                                            .done = (uint32_t)i + 1,
+                                            .total = 6,
+                                            .fraction = (float)(i + 1) / 6.0f};
+        CHECK_EQ(motech_extract_screen_progress(&turned, &step), MOTECH_OK);
+        CHECK_EQ(motech_extract_screen_progress(&still, &step), MOTECH_OK);
+        MoTechExtractFrame after = {0};
+        MoTechExtractFrame only = {0};
+        CHECK_EQ(motech_extract_screen_frame(&turned, width, height, &after), MOTECH_OK);
+        /* the other screen is drawn at this size alone, so no earlier size can be left over */
+        CHECK_EQ(motech_extract_screen_frame(&still, width, height, &only), MOTECH_OK);
+        check_same_picture(&after, &only);
+        check_unclipped(&after, width, height);
+        /* 1.5 either way up: the row, the line under the bar and its height do not change */
+        CHECK_EQ(after.lines[0].size, 60.0f);
+        CHECK(after.lines[1].size < 60.0f || width > height);
+        CHECK_EQ(after.track.h, 21.0f);
+        CHECK_NEAR(after.fill.w, after.track.w * step.fraction, 1e-3);
+    }
+    CHECK_EQ(motech_extract_screen_complete(&turned, &k_summary), MOTECH_OK);
+    for (size_t i = 0; i < sizeof k_turns / sizeof k_turns[0]; i++) {
+        MoTechExtractFrame done = {0};
+        CHECK_EQ(motech_extract_screen_frame(&turned, k_turns[i][0], k_turns[i][1], &done),
+                 MOTECH_OK);
+        check_unclipped(&done, k_turns[i][0], k_turns[i][1]);
+        CHECK(shows(&done, "Press any button"));
+    }
+}
+
 int main(void) {
     test_begin();
+    turns_in_the_middle_of_an_extraction();
     refuses_a_missing_sound_and_an_unset_screen();
     starts_black_with_a_white_bar_and_no_line();
     swaps_the_font_after_the_pause();

@@ -590,6 +590,97 @@ static void the_pointer_moves_scrolls_and_never_hits_an_old_picture(void) {
     motech_installer_destroy(installer);
 }
 
+/* A phone turned from portrait to landscape, to reverse landscape, to reverse portrait and back.
+ * A half turn keeps the size of the surface. */
+static const float k_turns[][2] = {{1080, 2400}, {2400, 1080}, {2400, 1080},
+                                   {1080, 2400}, {2400, 1080}, {1080, 2400}};
+enum { TURNS = sizeof k_turns / sizeof k_turns[0] };
+
+static bool inside(MoTechRect r, float width, float height) {
+    return r.x >= 0.0f && r.y >= 0.0f && r.x + r.w <= width && r.y + r.h <= height;
+}
+
+/* Draws at a size and checks that nothing leaves the surface. */
+static MoTechInsetFrame *turned_to(MoTechInstaller *installer, size_t turn) {
+    static MoTechInsetFrame frame;
+    float width = k_turns[turn][0];
+    float height = k_turns[turn][1];
+    CHECK_EQ(motech_installer_frame(installer, width, height, &frame), MOTECH_OK);
+    CHECK(frame.fills[0].rect.w == width && frame.fills[0].rect.h == height);
+    CHECK(inside(frame.panel, width, height));
+    for (size_t i = 0; i < frame.fill_count; i++) {
+        CHECK(inside(frame.fills[i].rect, width, height));
+    }
+    for (size_t i = 0; i < frame.hit_count; i++) {
+        CHECK(inside(frame.hits[i].rect, width, height));
+    }
+    for (size_t i = 0; i < frame.line_count; i++) {
+        const MoTechExtractLine *line = &frame.lines[i];
+        float text = 0.0f;
+        MoTechExtractPlacement placed = {0};
+        CHECK_EQ(motech_font_measure(line->text, line->size, &text), MOTECH_OK);
+        CHECK_EQ(motech_extract_line_place(line, text, &placed), MOTECH_OK);
+        CHECK(placed.pen_x >= frame.panel.x && placed.pen_x + text <= frame.panel.x + frame.panel.w);
+        CHECK(line->baseline_y - line->size >= 0.0f && line->baseline_y <= height);
+    }
+    for (size_t i = 0; i < MOTECH_EXTRACT_WORDMARK_PARTS; i++) {
+        CHECK(inside(frame.wordmark[i].dst, width, height));
+    }
+    return &frame;
+}
+
+static MoTechRect row_place(const MoTechInsetFrame *frame, size_t index) {
+    for (size_t i = 0; i < frame->hit_count; i++) {
+        if (frame->hits[i].target.part == MOTECH_INSET_ROW &&
+            frame->hits[i].target.index == index) {
+            return frame->hits[i].rect;
+        }
+    }
+    CHECK(false);
+    return (MoTechRect){0};
+}
+
+static void turns_in_the_middle_of_browsing(void) {
+    const MoTechInstallerConfig config = fresh();
+    for (int i = 0; i < 12; i++) {
+        char name[MEMFS_PATH];
+        test_format(name, sizeof name, "c%02d-a-rom-with-a-very-long-file-name-to-cut.rom", i);
+        put_rom(name, "x");
+    }
+    MoTechInstaller *installer = opened(&config);
+    (void)turned_to(installer, 0);
+    const MoTechInstallerPointer wheel = {MOTECH_INSTALLER_WHEEL, 0.0f, 0.0f, 3};
+    CHECK_EQ(motech_installer_pointer(installer, wheel), MOTECH_OK);
+    for (size_t turn = 0; turn < TURNS; turn++) {
+        const MoTechInsetFrame *frame = turned_to(installer, turn);
+        /* the scroll stays, and the row under the pointer is the one this picture shows */
+        MoTechRect row = row_place(frame, 5);
+        const MoTechInstallerPointer press_row = {MOTECH_INSTALLER_PRESS, row.x + row.w / 2.0f,
+                                                  row.y + row.h / 2.0f, 0};
+        size_t marked = motech_installer_rom_count(installer);
+        CHECK_EQ(motech_installer_pointer(installer, press_row), MOTECH_OK);
+        CHECK_EQ(motech_installer_rom_count(installer), marked == 0 ? 1u : 0u);
+    }
+    motech_installer_destroy(installer);
+}
+
+static void turns_in_the_middle_of_an_install(void) {
+    const MoTechInstallerConfig config = fresh();
+    MoTechInstaller *installer = opened(&config);
+    mark(installer, "b-us.rom");
+    check_marked(installer);
+    click(installer, 0);
+    CHECK_EQ(motech_installer_step(installer), MOTECH_OK);
+    for (size_t turn = 0; turn < TURNS; turn++) {
+        (void)turned_to(installer, turn);
+        CHECK_EQ(motech_installer_phase(installer), MOTECH_INSTALLER_RUN);
+        CHECK(g_lent == 1 && g_working == 1); /* a turn restarts nothing */
+    }
+    work(installer);
+    CHECK_EQ(motech_installer_totals(installer).added, 1u);
+    motech_installer_destroy(installer);
+}
+
 static void refuses_a_broken_contract(void) {
     const MoTechInstallerConfig sound = fresh();
     MoTechInstaller *installer = nullptr;
@@ -631,6 +722,8 @@ int main(void) {
     reads_a_rom_in_pieces();
     a_destroy_in_the_middle_leaves_nothing();
     the_pointer_moves_scrolls_and_never_hits_an_old_picture();
+    turns_in_the_middle_of_browsing();
+    turns_in_the_middle_of_an_install();
     refuses_a_broken_contract();
     memfs_free(&g_fs);
     return test_finish();
