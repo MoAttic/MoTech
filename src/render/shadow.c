@@ -23,6 +23,10 @@ constexpr float NO_CONE_COSINE = -2.0f;
 constexpr float FULL_STRENGTH_RATIO = 1.25f;
 /** The widest view of a box: the slope from the view axis to its outermost corner. */
 constexpr float MAX_BOX_SLOPE = 4.0f;
+/** The share of its throw over which a shadow fades out, as light_surface.glsl has it. */
+constexpr float FADE_RATIO = 0.25f;
+/** How much wider than its tile a ball is, so the rounding of a pixel never meets its edge. */
+constexpr float BALL_SPARE_RATIO = 1.001f;
 
 /** A light and a caster that share a tile. */
 typedef struct Pair {
@@ -441,6 +445,57 @@ static void put_matrix(float m[MAT4_CELLS], const TileView *v, bool lamp) {
     put_row(m, w_row, w_axis, lamp ? -at : 1.0f);
 }
 
+/** One axis of a tile: a row of its matrix without the offset. */
+static MoTechVec3 tile_axis(const MoTechShadowTile *tile, size_t row) {
+    const float *m = tile->world_to_clip;
+    return motech_vec3(m[row], m[MAT4_SIDE_CELLS + row], m[2u * MAT4_SIDE_CELLS + row]);
+}
+
+/** True for the tile of a lamp, whose clip w grows with the distance. */
+static bool tile_of_lamp(const MoTechShadowTile *tile) {
+    const MoTechVec3 away = tile_axis(tile, MAT4_SIDE_CELLS - 1u);
+    return motech_vec3_dot(away, away) > 0.0f;
+}
+
+/**
+ * Puts the ball around the volume of a tile: a cut pyramid for a lamp and a box for a sun. A
+ * receiver is looked up a little off its place, so the ball is larger by that.
+ */
+static void put_ball(MoTechShadowTile *tile) {
+    const float *m = tile->world_to_clip;
+    const bool lamp = tile_of_lamp(tile);
+    const MoTechVec3 right = tile_axis(tile, 0), up = tile_axis(tile, 1),
+                     ahead = tile_axis(tile, 2);
+    /* The rows stand square to each other, so each gives the place of the origin along its own
+     * axis. */
+    const float right_square = motech_vec3_dot(right, right), up_square = motech_vec3_dot(up, up);
+    const float ahead_square = motech_vec3_dot(ahead, ahead);
+    const float half = 1.0f / sqrtf(right_square);
+    const MoTechVec3 forward = motech_vec3_scale(ahead, 1.0f / sqrtf(ahead_square));
+    const float from = tile->near_plane, to = tile->far_plane;
+    /* A lamp sees wider the farther it looks. */
+    const float near_wide = lamp ? from : 1.0f;
+    const float far_wide = lamp ? to : 1.0f;
+    const float near_half = half * near_wide, far_half = half * far_wide;
+    const float near_corner = 2.0f * near_half * near_half, far_corner = 2.0f * far_half * far_half;
+    const float span = to - from;
+    /* The middle lies as far from the near corners as from the far ones, or on the far side. */
+    const float middle =
+        clampf((span * span + far_corner - near_corner) / (2.0f * span), 0.0f, span);
+    const float square =
+        fmaxf(middle * middle + near_corner, (span - middle) * (span - middle) + far_corner);
+    const float radius = (sqrtf(square) + tile->normal_offset * far_wide) * BALL_SPARE_RATIO;
+    /* The point of the axis at the near plane, where the three rows are 0. */
+    MoTechVec3 at = motech_vec3_scale(ahead, -m[CELL_XT + 2u] / ahead_square);
+    at = motech_vec3_add(at, motech_vec3_scale(right, -m[CELL_XT] / right_square));
+    at = motech_vec3_add(at, motech_vec3_scale(up, -m[CELL_YT] / up_square));
+    at = motech_vec3_add(at, motech_vec3_scale(forward, middle));
+    tile->ball[0] = at.x;
+    tile->ball[1] = at.y;
+    tile->ball[2] = at.z;
+    tile->ball_square = radius * radius;
+}
+
 /** Builds the tile of a placed pair. */
 static MoTechShadowTile build_tile(const MoTechShadowRequest *r, const Pair *pair) {
     const MoTechLight *light = &r->lights[pair->light];
@@ -474,7 +529,28 @@ static MoTechShadowTile build_tile(const MoTechShadowRequest *r, const Pair *pai
         .softness = clampf(light->source_radius * reach / width, 1.0f, MAX_SOFTNESS_TEXELS),
         .throw_length = b->throw_length};
     put_matrix(tile.world_to_clip, &v, lamp);
+    put_ball(&tile);
     return tile;
+}
+
+int motech_shadow_tile_end(MoTechShadowTile *tile, float end, float fade) {
+    const bool ends = isfinite(end) && end > 0.0f;
+    const bool fades = isfinite(fade) && fade > 0.0f;
+    if (!tile || !ends || !fades) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (tile_of_lamp(tile)) {
+        return MOTECH_ERR_INVALID;
+    }
+    const float scale = tile->far_plane / end;
+    for (size_t column = 0; column < MAT4_SIDE_CELLS; column++) {
+        tile->world_to_clip[column * MAT4_SIDE_CELLS + 2u] *= scale;
+    }
+    tile->depth_bias *= scale;
+    tile->far_plane = end;
+    tile->throw_length = fade / FADE_RATIO;
+    put_ball(tile);
+    return MOTECH_OK;
 }
 
 int motech_shadow_plan(const MoTechShadowRequest *request, MoTechShadowPlan *out) {

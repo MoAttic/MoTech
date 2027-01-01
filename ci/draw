@@ -1,0 +1,36 @@
+#!/bin/sh
+# The draw bench on the software Vulkan driver, built with Clang 23.
+#
+#   sh ci/draw [<shader folder>]      every case of the folder, or of the shaders of this tree
+#   sh ci/draw pictures <folder>      the same and the picture of each case in the folder
+#
+# It writes to build/ alone, apart from the pictures. JOBS sets how many compilers and threads run.
+set -eu
+unset CDPATH
+pictures=
+shaders=
+case ${1-} in
+  pictures) pictures=$(mkdir -p "$2" && cd "$2" && pwd) ;;
+  '') ;;
+  *) shaders=$(cd "$1" && pwd) ;;
+esac
+cd "$(dirname -- "$0")/.."
+jobs=${JOBS:-4}
+export CC=clang-23
+export SDL_VIDEO_DRIVER=offscreen LP_NUM_THREADS="$jobs"
+export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
+# A kept pipeline would hide what a first run costs.
+export MESA_SHADER_CACHE_DISABLE=true
+cmake -S bench/draw -B build/draw -G Ninja -DCMAKE_BUILD_TYPE=Release >build/draw.log 2>&1 || {
+  cat build/draw.log >&2
+  exit 1
+}
+cmake --build build/draw -j "$jobs" >build/draw.log 2>&1 || {
+  cat build/draw.log >&2
+  exit 1
+}
+shaders=${shaders:-$PWD/build/draw/shaders}
+grep -v '^#' "$shaders/cases.txt" | while read -r name rest; do
+  [ -n "$rest" ] || continue
+  build/draw/draw_bench "$shaders" "$name" ${pictures:+"$pictures/$name.ppm"}
+done

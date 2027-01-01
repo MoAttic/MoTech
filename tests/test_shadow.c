@@ -333,6 +333,85 @@ static void test_throw(void) {
     CHECK(!motech_shadow_project(nullptr, up, up, &at));
 }
 
+/* Looks a tile up at the points of a grid around a place. Each point inside the tile lies in its
+ * ball, and the ball is no wider than it has to be: points outside the tile lie outside of it too.
+ */
+static void check_ball(const MoTechShadowTile *tile, MoTechVec3 around) {
+    constexpr int STEPS = 24;
+    constexpr float REACH = 9.0f;
+    const MoTechVec3 middle = {tile->ball[0], tile->ball[1], tile->ball[2]};
+    const MoTechVec3 normals[3] = {{0, 1, 0}, {0, -1, 0}, {0.6f, 0, -0.8f}};
+    uint32_t inside = 0, lost = 0, outside = 0;
+    for (int i = 0; i < STEPS * STEPS * STEPS; i++) {
+        const MoTechVec3 share = {(float)(i % STEPS), (float)(i / STEPS % STEPS),
+                                  (float)(i / STEPS / STEPS)};
+        const MoTechVec3 off =
+            motech_vec3_sub(motech_vec3_scale(share, 2.0f * REACH / (float)(STEPS - 1)),
+                            (MoTechVec3){REACH, REACH, REACH});
+        const MoTechVec3 at = motech_vec3_add(around, off);
+        const MoTechVec3 away = motech_vec3_sub(at, middle);
+        const bool held = motech_vec3_dot(away, away) < tile->ball_square;
+        outside += held ? 0u : 1u;
+        for (size_t n = 0; n < 3; n++) {
+            MoTechVec3 read = {0};
+            const bool shaded = motech_shadow_project(tile, at, normals[n], &read);
+            inside += shaded ? 1u : 0u;
+            lost += shaded && !held ? 1u : 0u;
+        }
+    }
+    CHECK(inside > 20);
+    CHECK(outside > inside);
+    CHECK_EQ(lost, 0u);
+}
+
+/* The ball of a tile holds all that the tile shades, for a sun, a lamp close by, a far one and a
+ * box. */
+static void test_ball(void) {
+    const MoTechLight lights[4] = {
+        sun((MoTechVec3){0.4f, -1.0f, 0.3f}), lamp((MoTechVec3){-1.5f, 3.2f, -1.5f}, 20.0f),
+        lamp((MoTechVec3){5.0f, 7.0f, 1.0f}, 30.0f), lamp((MoTechVec3){0.5f, 2.9f, 0.2f}, 5.0f)};
+    const MoTechShadowCaster bodies[2] = {{{0, 1, 0}, 1.1f, 1, {0, 0, 0}},
+                                          {{0, 1, 0}, 1.3f, 2, {0.9f, 0.2f, 0.9f}}};
+    for (size_t i = 0; i < 8; i++) {
+        MoTechShadowRequest request = request_of(&lights[i % 4u], &bodies[i / 4u]);
+        request.budget.throw_length = 3.0f;
+        CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+        CHECK_EQ(g_plan.tile_count, 1u);
+        check_ball(&g_plan.tiles[0], bodies[i / 4u].center);
+    }
+}
+
+/* The tile of a sun ends where a game says, its shadow fades out there and its ball follows. */
+static void test_tile_end(void) {
+    const MoTechVec3 up = {0, 1, 0};
+    const MoTechLight down = sun((MoTechVec3){0, -1, 0});
+    const MoTechLight bulb = lamp((MoTechVec3){0, 9, 0}, 20.0f);
+    const MoTechShadowCaster ball = {{0, 4, 0}, 1.0f, 1, {0, 0, 0}};
+    MoTechShadowRequest request = request_of(&down, &ball);
+    request.budget.throw_length = 1.0f;
+    CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+    MoTechShadowTile tile = g_plan.tiles[0];
+    MoTechVec3 near = {0}, far = {0};
+    CHECK(motech_shadow_project(&tile, (MoTechVec3){0, 3, 0}, up, &near));
+    CHECK(!motech_shadow_project(&tile, (MoTechVec3){0, 0, 0}, up, &far));
+    CHECK_EQ(motech_shadow_tile_end(&tile, 6.0f, 0.5f), MOTECH_OK);
+    CHECK_NEAR(tile.far_plane, 6.0, 0.0);
+    CHECK_NEAR(tile.throw_length, 2.0, 1e-6);
+    CHECK(motech_shadow_project(&tile, (MoTechVec3){0, 0, 0}, up, &far));
+    CHECK_NEAR(far.z, 5.0 / 6.0, 0.02);
+    CHECK(!motech_shadow_project(&tile, (MoTechVec3){0, -1.5f, 0}, up, &far));
+    check_ball(&tile, (MoTechVec3){0, 2, 0});
+    const MoTechShadowTile kept = tile;
+    CHECK_EQ(motech_shadow_tile_end(nullptr, 6.0f, 0.5f), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shadow_tile_end(&tile, 0.0f, 0.5f), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shadow_tile_end(&tile, INFINITY, 0.5f), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shadow_tile_end(&tile, 6.0f, NAN), MOTECH_ERR_INVALID);
+    CHECK(figure_same_bits(&tile, &kept, sizeof tile));
+    request.lights = &bulb;
+    CHECK_EQ(motech_shadow_plan(&request, &g_plan), MOTECH_OK);
+    CHECK_EQ(motech_shadow_tile_end(&g_plan.tiles[0], 6.0f, 0.5f), MOTECH_ERR_INVALID);
+}
+
 /* A caster that moves by less than a texel leaves the grid of its tile where it was. */
 static void test_snap(void) {
     const MoTechLight slanted = sun((MoTechVec3){0.4f, -1.0f, 0.3f});
@@ -817,6 +896,8 @@ static void test_wide_deck(void) {
 static void test_planner(void) {
     test_wide_deck();
     test_throw();
+    test_ball();
+    test_tile_end();
     test_snap();
     test_lamp_inside();
     test_no_tile();

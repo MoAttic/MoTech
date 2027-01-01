@@ -1,0 +1,20 @@
+# name scene shader block lights tiles layers
+depth_cutout_16 depth depth_cutout level 16 16 0
+depth_cutout_64 depth depth_cutout level 16 64 0
+depth_solid_64 depth depth_solid level 16 64 0
+plain surface plain level 0 0 1
+combiner surface plain_combiner level 0 0 1
+wall_0 surface wall level 0 0 1
+wall_1 surface wall level 1 4 1
+wall_4 surface wall level 4 16 1
+wall_16 surface wall level 16 64 1
+wall_16_open surface wall level 16 0 1
+wall_68 surface wall level 68 64 1
+wall_68_open surface wall level 68 0 1
+wall_combiner_4 surface wall_combiner level 4 16 1
+body_4 surface body level 4 16 1
+body_combiner_4 surface body_combiner level 4 16 1
+held_4 surface held level 4 16 1
+held_combiner_4 surface held_combiner level 4 16 1
+over_solid_4 surface wall level 4 16 4
+over_cutout_4 surface wall_cutout level 4 16 4

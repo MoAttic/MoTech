@@ -78,18 +78,20 @@ typedef struct MoTechShadowRequest {
 } MoTechShadowRequest;
 
 /* The vec4 rows of one tile and of one light. */
-constexpr size_t MOTECH_SHADOW_TILE_ROWS = 7;
+constexpr size_t MOTECH_SHADOW_TILE_ROWS = 8;
 constexpr size_t MOTECH_LIGHT_ROW_ROWS = 4;
 
 /**
- * One tile of the atlas, seven vec4 as the shader reads it.
+ * One tile of the atlas, eight vec4 as the shader reads it.
  * @behavior Holds how the depth pass writes and how a receiver reads one light and one caster. The
  * shadow takes strength times the light of its own light and nothing of any other, so the shadows
  * of several lights on one body are each as dark as their light is bright.
  * @invariant The side in pixels is scale times the atlas side and its corner is offset times the
  * atlas side, both exact. near_plane and far_plane count from a lamp, or from the front of the
  * caster for a sun. strength is from 0 to 1. A game may lower it, as for a body that a wall keeps
- * half in the dark.
+ * half in the dark. The ball holds every point that motech_shadow_project finds inside the tile, so
+ * a receiver outside of it reads nothing else of the tile. A game changes no other field but by
+ * motech_shadow_tile_end.
  */
 typedef struct MoTechShadowTile {
     float world_to_clip[MOTECH_MATRIX_FLOATS];
@@ -100,10 +102,12 @@ typedef struct MoTechShadowTile {
     float normal_offset; /* world units along the normal, times clip w */
     float near_plane;
     float far_plane;
-    float light;        /* index into the lights of the request */
-    float caster;       /* id of the caster */
-    float softness;     /* spread of the outer taps in texels */
-    float throw_length; /* the shadow fades out over the last quarter of it */
+    float light;                    /* index into the lights of the request */
+    float caster;                   /* id of the caster */
+    float softness;                 /* spread of the outer taps in texels */
+    float throw_length;             /* the shadow fades out over the last quarter of it */
+    float ball[MOTECH_VEC3_FLOATS]; /* the middle of the ball around all that the tile shades */
+    float ball_square;              /* its radius, squared */
 } MoTechShadowTile;
 static_assert(sizeof(MoTechShadowTile) ==
               sizeof(float[MOTECH_SHADOW_TILE_ROWS * MOTECH_VEC4_FLOATS]));
@@ -176,6 +180,16 @@ static_assert(offsetof(MoTechLightRow, inner_cosine) ==
  * tile_side_min before any pair is left out.
  */
 [[nodiscard]] int motech_shadow_plan(const MoTechShadowRequest *request, MoTechShadowPlan *out);
+/**
+ * Ends the tile of a directional light at another depth, as for a platform whose shadow ends on the
+ * floor below it.
+ * @behavior Moves the far plane to `end` from the front of the caster, fades the shadow out over
+ * the last `fade` of that way and fits the depth, the bias and the ball to it. Returns
+ * MOTECH_ERR_INVALID for a null tile, the tile of a lamp, or an end or a fade that is not finite
+ * and greater than 0.
+ * @invariant A refused call writes nothing.
+ */
+[[nodiscard]] int motech_shadow_tile_end(MoTechShadowTile *tile, float end, float fade);
 /**
  * Finds where a receiver reads a tile.
  * @behavior Fills the atlas uv in x and y and the depth to compare in z, and returns true. It
