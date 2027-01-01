@@ -149,6 +149,22 @@ typedef struct MoTechGpuSampler {
 } MoTechGpuSampler;
 
 /**
+ * Where a draw of a static mesh puts it.
+ * @behavior The device takes clip = to_clip * (x, y, z, w) of each vertex, with to_clip column
+ * major and clip in the CLIP space, and multiplies the vertex color by `color`, channel by channel.
+ * Every other field of the vertex stays.
+ * @invariant mesh names a static mesh of the device. Every value of to_clip is finite. Every value
+ * of color is finite and 0 or more, and 1, 1, 1, 1 leaves the colors as they are. Several draws MAY
+ * share one placement. It is borrowed for the
+ * call only.
+ */
+typedef struct MoTechGpuPlacement {
+    uint32_t mesh;
+    float to_clip[MOTECH_MATRIX_FLOATS];
+    float color[MOTECH_GPU_COLOR_CHANNELS];
+} MoTechGpuPlacement;
+
+/**
  * Everything one run of triangles is drawn with.
  * @behavior The order is texture, fog, alpha test, forced alpha, depth test, blend, mask. `one` is
  * the stored value that counts as 1 in vertex colors and texel alpha. It is 1 for a usual title and
@@ -161,7 +177,8 @@ typedef struct MoTechGpuSampler {
  * scissor with a side of 0 is the whole target, and one that reaches past the target is clipped. No
  * color space conversion happens anywhere. The sampler is read only when textured is set and the
  * lightmap only when lightmapped is set. The function of a lightmap is MODULATE and its
- * alpha_from_texture is 0, or the list returns MOTECH_ERR_INVALID.
+ * alpha_from_texture is 0, or the list returns MOTECH_ERR_INVALID. A pipeline with a placement has
+ * the CLIP space.
  */
 typedef struct MoTechGpuPipeline {
     uint32_t space; /* MoTechGpuSpace */
@@ -182,6 +199,7 @@ typedef struct MoTechGpuPipeline {
     float fog_color[MOTECH_GPU_FOG_CHANNELS];
     uint32_t force_alpha; /* stores alpha 1, after the alpha test */
     MoTechGpuRect scissor;
+    MOTECH_NULLABLE(const MoTechGpuPlacement *) placement; /* nullptr draws the list */
 } MoTechGpuPipeline;
 
 /**
@@ -203,34 +221,17 @@ static_assert(sizeof(MoTechGpuVertex) == sizeof(float[MOTECH_GPU_VERTEX_FLOATS])
               "a GPU vertex is 14 floats without padding");
 
 /**
- * Where a draw of a static mesh puts it.
- * @behavior The device takes clip = to_clip * (x, y, z, w) of each vertex, with to_clip column
- * major and clip in the CLIP space, and multiplies the vertex color by `color`, channel by channel.
- * Every other field of the vertex stays.
- * @invariant mesh names a static mesh of the device. Every value of to_clip is finite. Every value
- * of color is finite and 0 or more, and 1, 1, 1, 1 leaves the colors as they are. Several draws MAY
- * share one placement.
- */
-typedef struct MoTechGpuPlacement {
-    uint32_t mesh;
-    float to_clip[MOTECH_MATRIX_FLOATS];
-    float color[MOTECH_GPU_COLOR_CHANNELS];
-} MoTechGpuPlacement;
-
-/**
  * Triangles with one pipeline.
- * @behavior Without a placement it draws the vertices of its list three at a time, in order. With
- * one it draws the mesh of the placement: first_vertex and vertex_count then count in the indices
- * of that mesh.
+ * @behavior Without a placement in the pipeline it draws the vertices of its list three at a time, in
+ * order. With one it draws the mesh of the placement: first_vertex and vertex_count then count in
+ * the indices of that mesh.
  * @invariant vertex_count is a multiple of 3 and the range stays inside the list, or inside the
- * indices of the mesh. A draw with a placement has the CLIP space. The placement is borrowed for the
- * call only.
+ * indices of the mesh.
  */
 typedef struct MoTechGpuDraw {
     MoTechGpuPipeline pipeline;
     uint32_t first_vertex;
     uint32_t vertex_count;
-    MOTECH_NULLABLE(const MoTechGpuPlacement *) placement; /* nullptr draws the list */
 } MoTechGpuDraw;
 
 #endif

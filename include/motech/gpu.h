@@ -93,7 +93,7 @@ typedef struct MoTechGpuTextureCommand {
 /**
  * CREATE_MESH, COLOR_MESH and DESTROY_MESH: a triangle list that stays on the device.
  * @behavior CREATE_MESH copies the vertices and the indices. A draw reaches them by a
- * MoTechGpuPlacement and uploads none of them. COLOR_MESH replaces the colors of `vertex_count`
+ * MoTechGpuPlacement in its pipeline and uploads none of them. COLOR_MESH replaces the colors of `vertex_count`
  * vertices from `first_vertex` with four floats a vertex, such as for the light of a room.
  * DESTROY_MESH frees the mesh.
  * @invariant The title picks the names, which meshes do not share with targets or textures. The
