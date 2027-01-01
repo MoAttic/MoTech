@@ -48,6 +48,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
 - `motech_vfs_resolve`: Resolves a pack path to the file of the topmost layer that holds it.
 - `motech_vfs_exists`: Returns true when some layer holds the path.
 - `motech_vfs_read`: Refuses a path that motech_pack_validate_path refuses, reads at most motech_pack_max_bytes of the kind, then refuses bytes that motech_pack_validate_data refuses with MOTECH_ERR_FORMAT. A symbolic link below a layer is never followed.
+- `motech_vfs_read_layer`: Does what motech_vfs_read does with the file of that layer alone, whether or not a higher layer has one too.
 - `motech_vfs_free`: Releases the buffer.
 - `motech_vfs_list`: Calls the visitor for every visible path under the prefix.
 - `motech_vfs_validate`: Checks each visible file and calls the report for each failure.
@@ -64,6 +65,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
   - [status](../../include/motech/status.md)
   - [fs](../core/fs.md)
 - Used By:
+  - [music_catalog](../audio/music_catalog.md)
   - [character_pack](../character/character_pack.md)
   - [record](../character/record.md)
   - [conformance](../core/conformance.md)

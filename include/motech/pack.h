@@ -18,7 +18,7 @@ constexpr size_t MOTECH_PACK_ID_MAX = 65;
 
 /*
  * Canonical editable pack layout. Every file is plain, editable data:
- *   images (png)   audio (wav)   music (mid)   data (json)   models (glb)
+ *   images (png)   audio (wav)   music (ogg, wav, mid)   data (json)   models (glb)
  * Paths are relative, lowercase, use '/' and the characters a-z 0-9 '_' '-' '.'.
  * A game is the directory "base" plus ordered directories "mods/<name>".
  */
@@ -33,8 +33,8 @@ constexpr size_t MOTECH_PACK_ID_MAX = 65;
 typedef enum MoTechAssetKind {
     MOTECH_ASSET_UNKNOWN = 0,
     MOTECH_ASSET_IMAGE, /* png files in the images, textures or fonts folder */
-    MOTECH_ASSET_SOUND,
-    MOTECH_ASSET_MUSIC,
+    MOTECH_ASSET_SOUND, /* wav files in the audio folder */
+    MOTECH_ASSET_MUSIC, /* ogg, wav and mid files in music, ogg and mid files in audio */
     MOTECH_ASSET_DATA,
     MOTECH_ASSET_MODEL, /* glb files in the models or levels folder */
     MOTECH_ASSET_TEXT,  /* utf-8 text index and cfg script files in images, textures or data */
@@ -281,9 +281,18 @@ bool motech_vfs_exists(const MoTechVfs *vfs, const char *path);
  */
 int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t *size);
 /**
- * Frees a buffer from motech_vfs_read.
+ * Reads the file of one layer, for a document that the layers add to instead of replacing it.
+ * @behavior Does what motech_vfs_read does with the file of that layer alone, whether or not a
+ * higher layer has one too.
+ * @invariant A layer without the file returns MOTECH_ERR_NOT_FOUND. A null argument, a path that
+ * fails motech_pack_path_valid and a layer past the last one return MOTECH_ERR_INVALID.
+ */
+[[nodiscard]] int motech_vfs_read_layer(const MoTechVfs *vfs, size_t layer, const char *path,
+                                        void **data, size_t *size);
+/**
+ * Frees a buffer from motech_vfs_read or motech_vfs_read_layer.
  * @behavior Releases the buffer.
- * @invariant Only buffers from motech_vfs_read are valid input.
+ * @invariant Only buffers from these two calls are valid input.
  */
 void motech_vfs_free(void *data);
 

@@ -19,6 +19,7 @@ The reason why a reader refuses a document of a pack, in words for the person wh
 - Module: `pack`
 - Uses: none
 - Used By:
+  - [music_catalog](../../src/audio/music_catalog.md)
   - [character_clips](../../src/character/character_clips.md)
   - [character_doll](../../src/character/character_doll.md)
   - [character_pack](../../src/character/character_pack.md)

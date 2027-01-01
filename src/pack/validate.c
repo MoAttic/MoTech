@@ -14,6 +14,9 @@
 
 static const char kExtPng[] = ".png";
 static const char kExtTxt[] = ".txt";
+static const char kExtWav[] = ".wav";
+static const char kDirAudio[] = "audio";
+static const char kDirMusic[] = "music";
 static const char kDirData[] = "data";
 static const char kDirLevels[] = "levels";
 
@@ -25,12 +28,14 @@ static const struct {
 } kLayout[] = {
     {MOTECH_ASSET_IMAGE, "images", kExtPng},   {MOTECH_ASSET_TEXT, "images", kExtTxt},
     {MOTECH_ASSET_IMAGE, "textures", kExtPng}, {MOTECH_ASSET_TEXT, "textures", kExtTxt},
-    {MOTECH_ASSET_IMAGE, "fonts", kExtPng},    {MOTECH_ASSET_SOUND, "audio", ".wav"},
-    {MOTECH_ASSET_MUSIC, "music", ".mid"},     {MOTECH_ASSET_MUSIC, "audio", ".mid"},
-    {MOTECH_ASSET_DATA, kDirData, ".json"},    {MOTECH_ASSET_DATA, kDirLevels, ".json"},
-    {MOTECH_ASSET_TEXT, kDirData, kExtTxt},    {MOTECH_ASSET_BINARY, kDirData, ".bin"},
-    {MOTECH_ASSET_BINARY, kDirLevels, ".bin"}, {MOTECH_ASSET_TEXT, kDirData, ".cfg"},
-    {MOTECH_ASSET_MODEL, "models", ".glb"},    {MOTECH_ASSET_MODEL, kDirLevels, ".glb"},
+    {MOTECH_ASSET_IMAGE, "fonts", kExtPng},    {MOTECH_ASSET_SOUND, kDirAudio, kExtWav},
+    {MOTECH_ASSET_MUSIC, kDirMusic, ".ogg"},   {MOTECH_ASSET_MUSIC, kDirAudio, ".ogg"},
+    {MOTECH_ASSET_MUSIC, kDirMusic, ".mid"},   {MOTECH_ASSET_MUSIC, kDirAudio, ".mid"},
+    {MOTECH_ASSET_MUSIC, kDirMusic, kExtWav},  {MOTECH_ASSET_DATA, kDirData, ".json"},
+    {MOTECH_ASSET_DATA, kDirLevels, ".json"},  {MOTECH_ASSET_TEXT, kDirData, kExtTxt},
+    {MOTECH_ASSET_BINARY, kDirData, ".bin"},   {MOTECH_ASSET_BINARY, kDirLevels, ".bin"},
+    {MOTECH_ASSET_TEXT, kDirData, ".cfg"},     {MOTECH_ASSET_MODEL, "models", ".glb"},
+    {MOTECH_ASSET_MODEL, kDirLevels, ".glb"},
 };
 
 /** Tells whether c may appear in a pack or segment name. */
@@ -127,7 +132,7 @@ int motech_pack_validate_path(const char *path) {
 constexpr size_t MIB_BYTES = (size_t)1 << 20;
 constexpr size_t IMAGE_MAX_BYTES = 32 * MIB_BYTES;
 constexpr size_t SOUND_MAX_BYTES = 64 * MIB_BYTES;
-constexpr size_t MUSIC_MAX_BYTES = 4 * MIB_BYTES;
+constexpr size_t MUSIC_MAX_BYTES = 64 * MIB_BYTES;
 constexpr size_t DATA_MAX_BYTES = 8 * MIB_BYTES;
 constexpr size_t MODEL_MAX_BYTES = 64 * MIB_BYTES;
 constexpr size_t TEXT_MAX_BYTES = MIB_BYTES;
@@ -202,11 +207,15 @@ constexpr size_t WAV_FMT_BODY_OFF = WAV_FMT_LEN_OFF + U32_BYTES;
 constexpr size_t WAV_FMT_MIN_BYTES = 16;
 constexpr size_t WAV_MIN_BYTES = WAV_FMT_BODY_OFF + WAV_FMT_MIN_BYTES;
 
+/** Tells whether a file has both tags of a WAV file and room for a format chunk. */
+static bool is_wav(const unsigned char *d, size_t n) {
+    return n >= WAV_MIN_BYTES && memcmp(d, "RIFF", TAG_BYTES) == 0 &&
+           memcmp(d + WAV_FORM_OFF, "WAVE", TAG_BYTES) == 0;
+}
+
 /** Checks that the format chunk comes first, holds its minimum size and ends inside the file. */
 static int check_wav(const unsigned char *d, size_t n) {
-    bool not_riff = n < WAV_MIN_BYTES || memcmp(d, "RIFF", TAG_BYTES) != 0;
-    if (not_riff || memcmp(d + WAV_FORM_OFF, "WAVE", TAG_BYTES) != 0 ||
-        memcmp(d + WAV_FMT_TAG_OFF, "fmt ", TAG_BYTES) != 0) {
+    if (!is_wav(d, n) || memcmp(d + WAV_FMT_TAG_OFF, "fmt ", TAG_BYTES) != 0) {
         return MOTECH_ERR_FORMAT;
     }
     uint32_t chunk = le32(d + WAV_FMT_LEN_OFF);
@@ -225,6 +234,30 @@ static int check_mid(const unsigned char *d, size_t n) {
                    be32(d + MID_LEN_OFF) == MID_HEADER_BODY_BYTES
                ? MOTECH_OK
                : MOTECH_ERR_FORMAT;
+}
+
+/* Ogg: the tag, a version of 0, flags, then at the end of the header the count of segment sizes. */
+constexpr size_t OGG_VERSION_OFF = TAG_BYTES;
+constexpr size_t OGG_FLAGS_OFF = OGG_VERSION_OFF + 1;
+constexpr size_t OGG_SEGMENTS_OFF = 26;
+constexpr size_t OGG_HEADER_BYTES = OGG_SEGMENTS_OFF + 1;
+constexpr unsigned char OGG_FIRST_PAGE = 2;
+
+/** Checks that a file starts with the first page of an Ogg stream and its segment sizes. */
+static bool is_ogg(const unsigned char *d, size_t n) {
+    if (n < OGG_HEADER_BYTES || memcmp(d, "OggS", TAG_BYTES) != 0) {
+        return false;
+    }
+    bool first = d[OGG_VERSION_OFF] == 0 && (d[OGG_FLAGS_OFF] & OGG_FIRST_PAGE) != 0;
+    return first && d[OGG_SEGMENTS_OFF] <= n - OGG_HEADER_BYTES;
+}
+
+/**
+ * Checks the header of a song by its own tag, whatever the ending of its name. A WAV song may have
+ * other chunks before its format, as music programs write them.
+ */
+static int check_music(const unsigned char *d, size_t n) {
+    return is_ogg(d, n) || is_wav(d, n) ? MOTECH_OK : check_mid(d, n);
 }
 
 /* Binary glTF: tag, version and file size, then the length and tag of the first chunk. */
@@ -455,7 +488,7 @@ int motech_pack_validate_data(MoTechAssetKind kind, const void *data, size_t siz
     case MOTECH_ASSET_SOUND:
         return check_wav(d, size);
     case MOTECH_ASSET_MUSIC:
-        return check_mid(d, size);
+        return check_music(d, size);
     case MOTECH_ASSET_DATA:
         return check_json(d, size);
     case MOTECH_ASSET_MODEL:

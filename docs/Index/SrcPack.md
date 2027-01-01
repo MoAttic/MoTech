@@ -20,4 +20,4 @@
 - [pack_install](../src/pack/pack_install.md): pack, 7 functions, 6 types
 - [pack_switch](../src/pack/pack_switch.md): pack, 4 functions, 0 types
 - [validate](../src/pack/validate.md): pack
-- [vfs](../src/pack/vfs.md): pack, 33 functions, 6 types
+- [vfs](../src/pack/vfs.md): pack, 34 functions, 6 types

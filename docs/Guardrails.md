@@ -26,7 +26,8 @@ Dependencies MUST flow downward only.
 - Animation (`motech_animation`) and GPU (`motech_gpu`): contracts only.
 - Navigation (`motech_nav`): contracts and pack, for SHA-256.
 - `motech_character`: contracts, core, pack, physics. `_blend` adds animation.
-- Game modes (`motech_gamemode`: `gamemode.h`, `gamemode_hud.h`, `gamemode_state.h` and their `src/core` files): contracts and rng.
+- Game modes (`motech_gamemode`): contracts and rng.
+- Music cues (`motech_music_catalog`): contracts, core, rng, pack and audio.
 - Decals (`motech_decal`): contracts, physics and render.
 - Leaves: `interp` and `viewport` use contracts. `look` and `seat` use contracts and input, `gyro` adds look, `mouse_to_stick` uses contracts, and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render. `installer` uses core, pack and ui.
 - Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, subsystems, netplay and leaves downward.

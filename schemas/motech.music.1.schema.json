@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "motech.music/1",
+  "description": "The music cues of one layer, where a cue replaces the whole cue of that name in a lower layer",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "cues"],
+  "properties": {
+    "schema": {"const": "motech.music/1"},
+    "cues": {
+      "type": "object",
+      "description": "Each cue by its name, which belongs to the game",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tracks", "pick", "loop", "transition", "fade_ms", "gain"],
+        "properties": {
+          "tracks": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/track"}, "description": "May be empty only with a fallback"},
+          "pick": {"enum": ["first", "random", "shuffle", "sequence"], "description": "A shuffle plays each song once before one comes again"},
+          "loop": {"type": "boolean", "description": "Is false for a stinger that plays once"},
+          "loop_start": {"$ref": "#/$defs/frame", "description": "The first frame of the loop, or 0 when left out"},
+          "loop_end": {"$ref": "#/$defs/frame", "description": "The first frame after the loop, or the end of the song when left out"},
+          "transition": {"enum": ["crossfade", "after_fade_out"]},
+          "fade_ms": {"type": "integer", "minimum": 0, "maximum": 60000},
+          "gain": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+          "fallback": {"$ref": "#/$defs/name", "description": "The cue that plays when no song of this one is there"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9_-]+(/[a-z0-9_-]+)*$"},
+    "track": {"type": "string", "maxLength": 255, "pattern": "^(music|audio)/[a-z0-9_./-]+\\.(ogg|wav|mid)$"},
+    "frame": {"type": "integer", "minimum": 0, "maximum": 4294967295}
+  }
+}

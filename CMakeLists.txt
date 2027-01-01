@@ -190,7 +190,8 @@ if(MOTECH_BUILD_GPU)
 endif()
 if(MOTECH_BUILD_AUDIO)
   motech_library(motech_audio src/audio/audio.c src/audio/audio_options.c
-                 src/audio/audio_spatial.c src/audio/music.c)
+                 src/audio/audio_spatial.c src/audio/music.c
+                 src/audio/music_meta.c src/audio/music_stack.c)
   target_link_libraries(motech_audio PUBLIC motech_core)
   target_compile_options(motech_audio PRIVATE ${MOTECH_EXACT_FLOATS})
   list(APPEND MOTECH_MODULES motech_audio)
@@ -355,6 +356,15 @@ if(MOTECH_BUILD_GAMEMODE)
   list(APPEND MOTECH_MODULES motech_gamemode)
 endif()
 
+# The music cues of the packs. A game without packs or without audio leaves it out.
+option(MOTECH_BUILD_MUSIC_CATALOG "Build motech_music_catalog" ON)
+if(MOTECH_BUILD_MUSIC_CATALOG AND TARGET motech_pack AND TARGET motech_audio)
+  motech_library(motech_music_catalog src/audio/music_catalog.c)
+  target_include_directories(motech_music_catalog PRIVATE ${PROJECT_SOURCE_DIR}/src/pack)
+  target_link_libraries(motech_music_catalog PUBLIC motech_rng motech_pack motech_audio)
+  list(APPEND MOTECH_MODULES motech_music_catalog)
+endif()
+
 # Marks projected onto level triangles, in equal bits everywhere.
 motech_leaf_module(decal DEPS motech_physics motech_render)
 if(TARGET motech_decal)
@@ -407,7 +417,7 @@ if(PROJECT_IS_TOP_LEVEL AND TARGET motech_guard)
   if(NOT MOTECH_FUZZ)
     add_library(motech_fuzz_tidy OBJECT EXCLUDE_FROM_ALL
       tests/fuzz/fuzz_archive.c tests/fuzz/fuzz_json.c tests/fuzz/fuzz_menu.c
-      tests/fuzz/fuzz_tick_input.c)
+      tests/fuzz/fuzz_music_meta.c tests/fuzz/fuzz_tick_input.c)
     target_include_directories(motech_fuzz_tidy PRIVATE include)
     target_link_libraries(motech_fuzz_tidy PRIVATE motech_flags motech_fuzz)
   endif()

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](audio_spatial.md) | [Up](../../Home.md) | [Next](../character/character_clips.md)
+[Prev](audio_spatial.md) | [Up](../../Home.md) | [Next](music_catalog.md)
 
 # music
 
@@ -52,3 +52,4 @@ The music transport: one current track, never two songs that both play on. A new
   - [plugin](../core/plugin.md)
 - Used By:
   - [audio](audio.md)
+  - [music_catalog](music_catalog.md)

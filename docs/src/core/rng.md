@@ -36,6 +36,7 @@ Deterministic random numbers: one generator, its keys and the distribution helpe
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
 - Used By:
+  - [music_catalog](../audio/music_catalog.md)
   - [conformance_rng](conformance_rng.md)
   - [engine](engine.md)
   - [shared_random](shared_random.md)

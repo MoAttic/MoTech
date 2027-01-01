@@ -133,6 +133,12 @@ static void test_names_and_paths(void) {
     CHECK_EQ(motech_pack_classify("audio/x/y.wav"), MOTECH_ASSET_SOUND);
     CHECK_EQ(motech_pack_classify("music/t.mid"), MOTECH_ASSET_MUSIC);
     CHECK_EQ(motech_pack_classify("audio/music/0050.mid"), MOTECH_ASSET_MUSIC);
+    CHECK_EQ(motech_pack_classify("music/level/t.ogg"), MOTECH_ASSET_MUSIC);
+    CHECK_EQ(motech_pack_classify("music/t.wav"), MOTECH_ASSET_MUSIC);
+    CHECK_EQ(motech_pack_classify("audio/t.ogg"), MOTECH_ASSET_MUSIC);
+    CHECK_EQ(motech_pack_classify("music/t.mp3"), MOTECH_ASSET_UNKNOWN);
+    CHECK_EQ(motech_pack_classify("images/t.ogg"), MOTECH_ASSET_UNKNOWN);
+    CHECK_EQ(motech_pack_max_bytes(MOTECH_ASSET_MUSIC), motech_pack_max_bytes(MOTECH_ASSET_SOUND));
     CHECK_EQ(motech_pack_classify("data/c.json"), MOTECH_ASSET_DATA);
     CHECK_EQ(motech_pack_classify("levels/0000/level.json"), MOTECH_ASSET_DATA);
     CHECK_EQ(motech_pack_classify("data/index.txt"), MOTECH_ASSET_TEXT);
@@ -159,6 +165,35 @@ static void test_names_and_paths(void) {
 
 static int json_ok(const char *text) {
     return motech_pack_validate_data(MOTECH_ASSET_DATA, text, strlen(text)) == MOTECH_OK;
+}
+
+/* A song is known by its tag. Each cut and each wrong byte of a header is refused. */
+static void test_song_headers(void) {
+    unsigned char ogg[29] = {'O', 'g', 'g', 'S', 0, 2};
+    ogg[26] = 1; /* one segment of one byte */
+    ogg[27] = 1;
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, ogg, sizeof(ogg)), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_SOUND, ogg, sizeof(ogg)), MOTECH_ERR_FORMAT);
+    for (size_t size = 0; size < 28; size++) {
+        CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, ogg, size), MOTECH_ERR_FORMAT);
+    }
+    static const size_t places[] = {0, 3, 4, 5, 26};
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        unsigned char bad[29];
+        memcpy(bad, ogg, sizeof(bad));
+        bad[places[i]] ^= 0x42;
+        CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, bad, sizeof(bad)),
+                 MOTECH_ERR_FORMAT);
+    }
+
+    /* A music program may write a chunk of its own before the format */
+    unsigned char wav[36] = {'R', 'I', 'F', 'F', 28,  0,   0,   0, 'W',
+                             'A', 'V', 'E', 'J', 'U', 'N', 'K', 16};
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, wav, sizeof(wav)), MOTECH_OK);
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_SOUND, wav, sizeof(wav)), MOTECH_ERR_FORMAT);
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, wav, 35), MOTECH_ERR_FORMAT);
+    wav[8] = 'X';
+    CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, wav, sizeof(wav)), MOTECH_ERR_FORMAT);
 }
 
 static void test_content(void) {
@@ -221,6 +256,7 @@ static void test_content(void) {
     mid[7] = 7;
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, mid, sizeof(mid)), MOTECH_ERR_FORMAT);
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_MUSIC, mid, 4), MOTECH_ERR_FORMAT);
+    test_song_headers();
 
     const char *txt = "0001 images/world/0001.png\n";
     CHECK_EQ(motech_pack_validate_data(MOTECH_ASSET_TEXT, txt, strlen(txt)), MOTECH_OK);
@@ -296,6 +332,21 @@ static void test_vfs(void) {
     motech_vfs_free(data);
     CHECK_EQ(motech_vfs_read(vfs, "music/none.mid", &data, &size), MOTECH_ERR_NOT_FOUND);
     CHECK_EQ(motech_vfs_read(vfs, "music/theme.mid", nullptr, &size), MOTECH_ERR_INVALID);
+
+    /* one layer alone, also under a layer that has the file too */
+    const char *config = "data/config.json";
+    CHECK_EQ(motech_vfs_read_layer(vfs, 0, config, &data, &size), MOTECH_OK);
+    CHECK_STR((const char *)data, "{\"from\":\"base\"}");
+    motech_vfs_free(data);
+    CHECK_EQ(motech_vfs_read_layer(vfs, 1, config, &data, &size), MOTECH_OK);
+    CHECK_STR((const char *)data, "{\"from\":\"alpha\"}");
+    motech_vfs_free(data);
+    CHECK_EQ(motech_vfs_read_layer(vfs, 1, "data/only_base.json", &data, &size),
+             MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(motech_vfs_read_layer(vfs, 9, config, &data, &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_vfs_read_layer(nullptr, 0, config, &data, &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_vfs_read_layer(vfs, 0, "../x.json", &data, &size), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_vfs_read_layer(vfs, 0, config, nullptr, &size), MOTECH_ERR_INVALID);
 
     /* a file bigger than the first read buffer */
     char *big = (char *)malloc(10001);

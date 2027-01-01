@@ -34,7 +34,7 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 
 - One way in: a controller changes the world through its command and nothing else. A bot MAY read the world and MUST NOT write it.
 - No branch: `MoTechSimInput` names no controller, so a match needs no special path for multiplayer, bots or demos.
-- Handover: any kind takes over from any other at a tick boundary, as when a bot replaces a friend who dropped.
+- Handover: any kind takes over from any other at a tick boundary.
 - Self play: an attract demo or bot match drives AI, physics, camera, controls, picture, sound and rollback without hands, and replays bit for bit.
 - Any genre: the command holds buttons, axes, view angles and title bytes. The title gives them meaning, and the engine names no genre.
 - Proof: every title with participants MUST pass `motech_conformance_controllers`. See [GameModConformance](GameModConformance).
@@ -43,10 +43,10 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 
 - Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `utf8.h`, `workers.h`. `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the step and picture clocks, the frame timing ring and, with `MOTECH_PROFILE`, the profiler seam. `motech_core` builds `fs.h`.
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
-- Random: `motech_rng` (`rng.h`, `shared_random.h`).
+- Random: `motech_rng`.
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
 - GPU: `motech_gpu` holds the device contract with software and OpenGL backends. It includes and links nothing of GL.
-- Navigation: `motech_nav`.
+- Navigation: `motech_nav`. Music cues: `motech_music_catalog`, see [Music](Music).
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
 - Screen and input leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_gyro`, `motech_mouse_to_stick`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_installer`, `motech_seat`, `motech_prompt`, `motech_pause`, `motech_mailbox`.
 - Conformance: `motech_conformance`. Umbrella target: `motech`.
@@ -73,7 +73,7 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 - Additive mods: `MOTECH_MOD_ADDITIVE` lets mods extend base with new files and catalog entries. A collision is refused: the boot gate masks the mod and `motech_catalog_merge` refuses the merge. See [GameModConformance](GameModConformance).
 - Overrides are explicit opt in. A catalog entry needs `MOTECH_MOD_OVERRIDE` on the game and `MOTECH_ENTRY_OVERRIDE` on the mod entry. Replacing a pack file needs `MOTECH_MOD_ASSETS_OVERRIDE`, and a file the boot catalog lists also needs `allow_mod_override`. The boot gate holds every file of a mod to the open folders, unlisted files under `MOTECH_MOD_ASSETS_OVERRIDE` included.
 - The boot gate mounts no mod for a game that declares neither `MOTECH_MOD_ADDITIVE` nor `MOTECH_MOD_ASSETS_OVERRIDE`. A mod name is 1 to 64 bytes of `a` to `z`, `0` to `9`, `_` and `-`. Any other name refuses the gate.
-- Asset kinds by folder: `images/` and `textures/` `.png` `.txt`, `fonts/` `.png`, `audio/` `.wav` `.mid`, `music/` `.mid`, `models/` `.glb`, `data/` `.json` `.txt` `.cfg` `.bin`, `levels/` `.json` `.glb` `.bin`.
+- Asset kinds by folder: `images/` and `textures/` `.png` `.txt`, `fonts/` `.png`, `audio/` `.wav` `.ogg` `.mid`, `music/` `.ogg` `.wav` `.mid`, `models/` `.glb`, `data/` `.json` `.txt` `.cfg` `.bin`, `levels/` `.json` `.glb` `.bin`.
 - Boot asset catalog: a game declares a `MoTechModpackDecl` with its capabilities, its allowed folders and one `MoTechEditionCatalog` per recognized ROM edition. Each catalog lists the exact files, formats and geometry rules. See [catalog](src/pack/catalog.md).
 - Integrity gate: `MoTechBootGate` detects the edition from the pack manifest and checks as many catalog files per step as the caller asks. A host worker or a headless test drives the scan. An unknown edition is fatal. A bad base file blocks Continue when its catalog entry sets `fatal_if_missing`. A bad mod is never fatal: a bad file, a non canonical path or a folder that cannot be listed masks that whole mod back to base on Continue. Re-extract runs the game callback and scans again without a restart.
 - HD overrides: a `MoTechAssetRule` states a design size in logical units. An image passes when it keeps the aspect ratio, is at least `min_scale` times the design size and fits in `max_dim`, if set. A font grid also divides evenly into its columns and rows. The game declares `MOTECH_MOD_HD_TEXTURES` or `MOTECH_MOD_HD_FONTS` to accept oversized overrides.

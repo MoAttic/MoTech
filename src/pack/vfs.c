@@ -298,16 +298,10 @@ bool motech_vfs_exists(const MoTechVfs *vfs, const char *path) {
     return motech_vfs_resolve(vfs, path, nullptr, 0, nullptr) == MOTECH_OK;
 }
 
-int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t *size) {
-    if (!data || !size) {
-        return MOTECH_ERR_INVALID;
-    }
-    char full[FULL_PATH_MAX];
-    int rc = motech_vfs_resolve(vfs, path, full, sizeof(full), nullptr);
-    if (rc != MOTECH_OK) {
-        return rc;
-    }
-    rc = motech_pack_validate_path(path);
+/** Reads the file that full names and checks it as the asset that path names. */
+static int read_asset(const MoTechVfs *vfs, const char *full, const char *path, void **data,
+                      size_t *size) {
+    int rc = motech_pack_validate_path(path);
     if (rc != MOTECH_OK) {
         return rc;
     }
@@ -326,6 +320,30 @@ int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t 
     *data = bytes;
     *size = len;
     return MOTECH_OK;
+}
+
+int motech_vfs_read(const MoTechVfs *vfs, const char *path, void **data, size_t *size) {
+    if (!data || !size) {
+        return MOTECH_ERR_INVALID;
+    }
+    char full[FULL_PATH_MAX];
+    int rc = motech_vfs_resolve(vfs, path, full, sizeof(full), nullptr);
+    return rc == MOTECH_OK ? read_asset(vfs, full, path, data, size) : rc;
+}
+
+int motech_vfs_read_layer(const MoTechVfs *vfs, size_t layer, const char *path, void **data,
+                          size_t *size) {
+    bool given = data && size && motech_pack_path_valid(path);
+    if (!given || layer >= motech_vfs_layer_count(vfs)) {
+        return MOTECH_ERR_INVALID;
+    }
+    char full[FULL_PATH_MAX];
+    const char *dir = vfs->layers[layer].dir;
+    if (!join_path(full, dir, path)) {
+        return MOTECH_ERR_INVALID;
+    }
+    return layer_holds(vfs->fs, dir, full, path) ? read_asset(vfs, full, path, data, size)
+                                                 : MOTECH_ERR_NOT_FOUND;
 }
 
 void motech_vfs_free(void *data) {

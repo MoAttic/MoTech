@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../audio/music.md) | [Up](../../Home.md) | [Next](character_doll.md)
+[Prev](../audio/music_stack.md) | [Up](../../Home.md) | [Next](character_doll.md)
 
 # character_clips
 

@@ -9,6 +9,7 @@ endfunction()
 
 motech_engine_fuzz(json COVERS motech_pack MOST_BYTES 4096)
 motech_engine_fuzz(archive COVERS motech_pack MOST_BYTES 4096)
+motech_engine_fuzz(music_meta COVERS motech_audio MOST_BYTES 4096)
 motech_engine_fuzz(menu COVERS motech_ui MOST_BYTES 4096)
 # Enough steps to fill a window of the tick input.
 motech_engine_fuzz(tick_input COVERS motech_input MOST_BYTES 16384)
