@@ -200,7 +200,9 @@ typedef struct MoTechInsetFrame {
 /**
  * Lays out the picture on a surface.
  * @behavior Fills out with what the host draws now. Everything scales evenly and the panel stands
- * in the middle of the surface.
+ * in the middle of the surface. Sizes are for a 1280 by 720 surface. A surface taller than wide
+ * takes them from 720 by 1280, as motech/extract_screen.h does: the panel is then narrow and high,
+ * each note stands under its label and the buttons stand in the middle.
  * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for a null argument, a view that
  * breaks the rules of its type or a width or a height that is not finite and positive.
  */

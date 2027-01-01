@@ -7,7 +7,7 @@ How a game lets a player add ROMs from its own menu, also while a match is pause
 ## Parts
 
 - `motech/installer.h` is what a game opens. It holds the list of files, the marks, the reading, the choice, the installs and the outcomes.
-- `motech/inset_screen.h` is the panel: black over the dimmed picture of the game, with the badge of MoTech at its top right. It knows nothing of ROMs.
+- `motech/inset_screen.h` is the panel: black over the dimmed picture of the game, with the badge of MoTech at its top right. It knows nothing of ROMs. A surface taller than wide gets a narrow, high panel with the text sizes of a landscape one, so a turned phone keeps its sizes.
 - `motech/pack_install.h` is the staged install of one edition. A setup program MAY use it without the panel.
 
 ## Rules

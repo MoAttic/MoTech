@@ -105,6 +105,10 @@ static void keeps_wide_texts_apart(void) {
     const MoTechInsetFrame frame = frame_of(&inset, &view);
     CHECK_EQ(frame.line_count, (size_t)MOTECH_INSET_MAX_LINES);
     check_lines_apart(&frame);
+    static MoTechInsetFrame tall;
+    CHECK_EQ(motech_inset_frame(&inset, &view, H, W, &tall), MOTECH_OK);
+    CHECK_EQ(tall.line_count, (size_t)MOTECH_INSET_MAX_LINES);
+    check_lines_apart(&tall);
 }
 
 static void keeps_everything_in_the_panel_on_every_surface(void) {

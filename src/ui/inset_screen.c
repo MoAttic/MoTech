@@ -6,46 +6,84 @@
 #include "motech/font.h"
 #include "powered_by.h"
 
-/* The design surface and the panel in its middle. Places in the panel count from its top left. */
-constexpr float DESIGN_W = 1280.0f;
-constexpr float DESIGN_H = 720.0f;
-constexpr float PANEL_W = 1060.0f;
-constexpr float PANEL_H = 610.0f;
 constexpr float OUTLINE = 2.0f;
-constexpr float MARGIN = 32.0f;
-constexpr float INNER_W = PANEL_W - 2 * MARGIN;
 constexpr float DIM_ALPHA = 0.6f;
 constexpr float BADGE_SCALE = 0.75f; /* of the badge on the opening screen */
 
 constexpr float TITLE_SIZE = 32.0f;
-constexpr float TITLE_BASELINE = 61.0f; /* that of the badge */
-constexpr float TITLE_W = 620.0f;       /* ends before the badge */
 constexpr float PLACE_SIZE = 16.0f;
-constexpr float PLACE_BASELINE = 90.0f;
-
-constexpr float LIST_TOP = 108.0f;
-constexpr float ROW_H = 45.0f;
-constexpr float ROW_BASELINE = 29.0f;
 constexpr float ROW_PAD = 14.0f;
 constexpr float LABEL_SIZE = 20.0f;
 constexpr float NOTE_SIZE = 16.0f;
-constexpr float NOTE_W = 380.0f;
-constexpr float ROW_GAP = 16.0f; /* between the label and the note */
+constexpr float ROW_GAP = 16.0f; /* between the label and a note beside it */
 constexpr float MARK_BOX = 18.0f;
 constexpr float MARK_LINE = 2.0f;
 constexpr float MARK_INSET = 5.0f;
 constexpr float SCROLL_W = 6.0f;
-
 constexpr float STATUS_SIZE = 16.0f;
-constexpr float STATUS_BASELINE = 498.0f;
-constexpr float BAR_TOP = 512.0f;
 constexpr float BAR_H = 8.0f;
-constexpr float BUTTON_TOP = 536.0f;
-constexpr float BUTTON_H = 44.0f;
-constexpr float BUTTON_W = 240.0f;
-constexpr float BUTTON_GAP = 16.0f;
-constexpr float BUTTON_BASELINE = 29.0f;
 constexpr float BUTTON_SIZE = 20.0f;
+
+/**
+ * A design surface and the places of the panel in its middle, counted from the top left of the
+ * panel. Both shapes share every text size and scale as the opening screen does, so a turned phone
+ * keeps its sizes. A stacked panel has each note under its label and its buttons in the middle.
+ */
+typedef struct Layout {
+    float design_w, design_h;
+    float panel_w, panel_h, margin;
+    float title_baseline, title_w, place_baseline;
+    float list_top, row_h, label_baseline, note_baseline, note_w;
+    float status_baseline, bar_top;
+    float button_top, button_h, button_w, button_gap, button_baseline;
+    bool stacked;
+} Layout;
+
+static const Layout k_wide = {
+    .design_w = 1280.0f,
+    .design_h = 720.0f,
+    .panel_w = 1060.0f,
+    .panel_h = 610.0f,
+    .margin = 32.0f,
+    .title_baseline = 61.0f, /* that of the badge */
+    .title_w = 620.0f,       /* ends before the badge */
+    .place_baseline = 90.0f,
+    .list_top = 108.0f,
+    .row_h = 45.0f,
+    .label_baseline = 29.0f,
+    .note_baseline = 29.0f,
+    .note_w = 380.0f,
+    .status_baseline = 498.0f,
+    .bar_top = 512.0f,
+    .button_top = 536.0f,
+    .button_h = 44.0f,
+    .button_w = 240.0f,
+    .button_gap = 16.0f,
+    .button_baseline = 29.0f,
+};
+
+static const Layout k_tall = {
+    .design_w = 720.0f,
+    .design_h = 1280.0f,
+    .panel_w = 696.0f,
+    .panel_h = 1024.0f,
+    .margin = 20.0f,
+    .title_baseline = 128.0f, /* under the badge */
+    .title_w = 656.0f,
+    .place_baseline = 160.0f,
+    .list_top = 184.0f,
+    .row_h = 84.0f,
+    .label_baseline = 36.0f,
+    .note_baseline = 66.0f,
+    .status_baseline = 894.0f,
+    .bar_top = 910.0f,
+    .button_top = 936.0f,
+    .button_h = 64.0f,
+    .button_w = 210.0f,
+    .button_gap = 13.0f,
+    .button_baseline = 39.0f,
+    .stacked = true,
+};
 
 /* The longest text that is read, far more than a line shows. */
 constexpr size_t SOURCE_CAP = 1024;
@@ -211,8 +249,9 @@ int motech_inset_scroll(MoTechInset *inset, const MoTechInsetView *view, int row
     return MOTECH_OK;
 }
 
-/** Where the panel lies on a surface, and the frame that is filled. */
+/** Where the panel lies on a surface, its layout and the frame that is filled. */
 typedef struct Canvas {
+    const Layout *layout;
     float scale, left, top;
     MoTechInsetFrame *frame;
 } Canvas;
@@ -330,26 +369,32 @@ static void add_line(const Canvas *canvas, const LineSpec *spec) {
     fit_text(spec, line->text);
 }
 
+/** Returns the width between the margins of the panel. */
+static float inner_w(const Layout *layout) {
+    return layout->panel_w - 2 * layout->margin;
+}
+
 /** Draws the panel, its title and the place under it. */
 static void add_head(const Canvas *canvas, const MoTechInsetView *view) {
-    const MoTechRect panel = {0.0f, 0.0f, PANEL_W, PANEL_H};
+    const Layout *layout = canvas->layout;
+    const MoTechRect panel = {0.0f, 0.0f, layout->panel_w, layout->panel_h};
     add_fill(canvas, panel, k_dark);
     add_fill(canvas, shrink(panel, OUTLINE), k_black);
     add_line(canvas, &(LineSpec){
                          .text = view->title,
-                         .x = MARGIN,
-                         .baseline_y = TITLE_BASELINE,
+                         .x = layout->margin,
+                         .baseline_y = layout->title_baseline,
                          .size = TITLE_SIZE,
-                         .width = TITLE_W,
+                         .width = layout->title_w,
                          .align = MOTECH_EXTRACT_ALIGN_LEFT,
                          .color = k_white,
                      });
     add_line(canvas, &(LineSpec){
                          .text = view->place,
-                         .x = MARGIN,
-                         .baseline_y = PLACE_BASELINE,
+                         .x = layout->margin,
+                         .baseline_y = layout->place_baseline,
                          .size = PLACE_SIZE,
-                         .width = INNER_W,
+                         .width = inner_w(layout),
                          .align = MOTECH_EXTRACT_ALIGN_LEFT,
                          .color = k_grey,
                          .keep_end = true,
@@ -370,36 +415,44 @@ static float add_mark(const Canvas *canvas, MoTechRect row, MoTechInsetMark mark
     return MARK_BOX + ROW_PAD;
 }
 
+/** Draws the label and the note of a row, side by side or one under the other. */
+static void add_texts(const Canvas *canvas, const MoTechInsetRow *row, MoTechRect rect,
+                      float indent) {
+    const Layout *layout = canvas->layout;
+    bool stacked = layout->stacked;
+    float beside = !stacked && row->note[0] != '\0' ? layout->note_w + ROW_GAP : 0.0f;
+    add_line(canvas, &(LineSpec){
+                         .text = row->label,
+                         .x = rect.x + indent,
+                         .baseline_y = rect.y + layout->label_baseline,
+                         .size = LABEL_SIZE,
+                         .width = rect.w - indent - beside - ROW_PAD,
+                         .align = MOTECH_EXTRACT_ALIGN_LEFT,
+                         .color = row->quiet ? k_grey : k_white,
+                     });
+    add_line(canvas, &(LineSpec){
+                         .text = row->note,
+                         .x = stacked ? rect.x + indent : rect.x + rect.w - ROW_PAD,
+                         .baseline_y = rect.y + layout->note_baseline,
+                         .size = NOTE_SIZE,
+                         .width = stacked ? rect.w - indent - ROW_PAD : layout->note_w,
+                         .align = stacked ? MOTECH_EXTRACT_ALIGN_LEFT : MOTECH_EXTRACT_ALIGN_RIGHT,
+                         .color = row->quiet ? k_grey : k_light,
+                     });
+}
+
 /** Draws one row at a place of the list. */
 static void add_row(const Canvas *canvas, const MoTechInsetView *view, size_t index, size_t slot,
                     bool focused) {
-    const MoTechRect rect = {MARGIN, LIST_TOP + ROW_H * (float)slot, INNER_W - SCROLL_W - ROW_PAD,
-                             ROW_H};
+    const Layout *layout = canvas->layout;
+    const MoTechRect rect = {layout->margin, layout->list_top + layout->row_h * (float)slot,
+                             inner_w(layout) - SCROLL_W - ROW_PAD, layout->row_h};
     MoTechInsetRow row = {0};
     view->row(view->self, index, &row);
     if (focused) {
         add_fill(canvas, rect, k_dark);
     }
-    float indent = ROW_PAD + add_mark(canvas, rect, row.mark);
-    float note = row.note[0] != '\0' ? NOTE_W + ROW_GAP : 0.0f;
-    add_line(canvas, &(LineSpec){
-                         .text = row.label,
-                         .x = rect.x + indent,
-                         .baseline_y = rect.y + ROW_BASELINE,
-                         .size = LABEL_SIZE,
-                         .width = rect.w - indent - note - ROW_PAD,
-                         .align = MOTECH_EXTRACT_ALIGN_LEFT,
-                         .color = row.quiet ? k_grey : k_white,
-                     });
-    add_line(canvas, &(LineSpec){
-                         .text = row.note,
-                         .x = rect.x + rect.w - ROW_PAD,
-                         .baseline_y = rect.y + ROW_BASELINE,
-                         .size = NOTE_SIZE,
-                         .width = NOTE_W,
-                         .align = MOTECH_EXTRACT_ALIGN_RIGHT,
-                         .color = row.quiet ? k_grey : k_light,
-                     });
+    add_texts(canvas, &row, rect, ROW_PAD + add_mark(canvas, rect, row.mark));
     add_hit(canvas, rect, (MoTechInsetTarget){MOTECH_INSET_ROW, index});
 }
 
@@ -416,29 +469,43 @@ static void add_list(const Canvas *canvas, const MoTechInset *inset, const MoTec
     if (view->row_count <= MOTECH_INSET_MAX_ROWS) {
         return;
     }
-    float list_h = ROW_H * (float)MOTECH_INSET_MAX_ROWS;
+    const Layout *layout = canvas->layout;
+    float list_h = layout->row_h * (float)MOTECH_INSET_MAX_ROWS;
     float per_row = list_h / (float)view->row_count;
-    MoTechRect track = {MARGIN + INNER_W - SCROLL_W, LIST_TOP, SCROLL_W, list_h};
+    MoTechRect track = {layout->margin + inner_w(layout) - SCROLL_W, layout->list_top, SCROLL_W,
+                        list_h};
     add_fill(canvas, track, k_dark);
     track.y += per_row * (float)inset->first;
     track.h = per_row * (float)MOTECH_INSET_MAX_ROWS;
     add_fill(canvas, track, k_grey);
 }
 
+/** Returns where the first of the buttons starts. */
+static float buttons_left(const Layout *layout, size_t count) {
+    if (!layout->stacked) {
+        return layout->margin;
+    }
+    float taken = layout->button_w * (float)count + layout->button_gap * (float)(count - 1);
+    return (layout->panel_w - taken) / 2;
+}
+
 /** Draws one button. */
-static void add_button(const Canvas *canvas, const char *label, size_t index, bool focused) {
-    float x = MARGIN + (BUTTON_W + BUTTON_GAP) * (float)index;
-    const MoTechRect rect = {x, BUTTON_TOP, BUTTON_W, BUTTON_H};
+static void add_button(const Canvas *canvas, const MoTechInsetView *view, size_t index,
+                       bool focused) {
+    const Layout *layout = canvas->layout;
+    float x = buttons_left(layout, view->button_count) +
+              (layout->button_w + layout->button_gap) * (float)index;
+    const MoTechRect rect = {x, layout->button_top, layout->button_w, layout->button_h};
     add_fill(canvas, rect, focused ? k_white : k_dark);
     if (!focused) {
         add_fill(canvas, shrink(rect, OUTLINE), k_black);
     }
     add_line(canvas, &(LineSpec){
-                         .text = label,
-                         .x = x + BUTTON_W / 2,
-                         .baseline_y = BUTTON_TOP + BUTTON_BASELINE,
+                         .text = view->buttons[index],
+                         .x = x + layout->button_w / 2,
+                         .baseline_y = layout->button_top + layout->button_baseline,
                          .size = BUTTON_SIZE,
-                         .width = BUTTON_W - 2 * ROW_PAD,
+                         .width = layout->button_w - 2 * ROW_PAD,
                          .color = focused ? k_black : k_white,
                      });
     add_hit(canvas, rect, (MoTechInsetTarget){MOTECH_INSET_BUTTON, index});
@@ -446,24 +513,25 @@ static void add_button(const Canvas *canvas, const char *label, size_t index, bo
 
 /** Draws the line over the buttons, the bar and the buttons. */
 static void add_foot(const Canvas *canvas, const MoTechInset *inset, const MoTechInsetView *view) {
+    const Layout *layout = canvas->layout;
     add_line(canvas, &(LineSpec){
                          .text = view->status,
-                         .x = MARGIN,
-                         .baseline_y = STATUS_BASELINE,
+                         .x = layout->margin,
+                         .baseline_y = layout->status_baseline,
                          .size = STATUS_SIZE,
-                         .width = INNER_W,
+                         .width = inner_w(layout),
                          .align = MOTECH_EXTRACT_ALIGN_LEFT,
                          .color = k_light,
                      });
     if (view->fraction >= 0.0f) {
-        MoTechRect bar = {MARGIN, BAR_TOP, INNER_W, BAR_H};
+        MoTechRect bar = {layout->margin, layout->bar_top, inner_w(layout), BAR_H};
         add_fill(canvas, bar, k_dark);
         bar.w *= view->fraction;
         add_fill(canvas, bar, k_white);
     }
     for (size_t i = 0; i < view->button_count; i++) {
         bool focused = inset->focus.part == MOTECH_INSET_BUTTON && inset->focus.index == i;
-        add_button(canvas, view->buttons[i], i, focused);
+        add_button(canvas, view, i, focused);
     }
 }
 
@@ -484,17 +552,19 @@ int motech_inset_frame(const MoTechInset *inset, const MoTechInsetView *view, fl
         return status;
     }
     *out = (MoTechInsetFrame){0};
-    float scale = fminf(width / DESIGN_W, height / DESIGN_H);
+    const Layout *layout = height > width ? &k_tall : &k_wide;
+    float scale = fminf(width / layout->design_w, height / layout->design_h);
     const Canvas canvas = {
+        .layout = layout,
         .scale = scale,
-        .left = (width - PANEL_W * scale) / 2,
-        .top = (height - PANEL_H * scale) / 2,
+        .left = (width - layout->panel_w * scale) / 2,
+        .top = (height - layout->panel_h * scale) / 2,
         .frame = out,
     };
     MoTechExtractColor dim = k_black;
     dim.a = DIM_ALPHA;
     out->fills[out->fill_count++] = (MoTechInsetFill){{0.0f, 0.0f, width, height}, dim};
-    out->panel = on_surface(&canvas, (MoTechRect){0.0f, 0.0f, PANEL_W, PANEL_H});
+    out->panel = on_surface(&canvas, (MoTechRect){0.0f, 0.0f, layout->panel_w, layout->panel_h});
     add_head(&canvas, view);
     add_list(&canvas, &shown, view);
     add_foot(&canvas, &shown, view);

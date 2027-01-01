@@ -600,7 +600,38 @@ static bool inside(MoTechRect r, float width, float height) {
     return r.x >= 0.0f && r.y >= 0.0f && r.x + r.w <= width && r.y + r.h <= height;
 }
 
-/* Draws at a size and checks that nothing leaves the surface. */
+static bool apart(MoTechRect a, MoTechRect b) {
+    bool beside = a.x + a.w <= b.x || b.x + b.w <= a.x;
+    return beside || a.y + a.h <= b.y || b.y + b.h <= a.y;
+}
+
+/* Where a line stands on the surface. */
+static MoTechRect box_of(const MoTechExtractLine *line) {
+    float text = 0.0f;
+    MoTechExtractPlacement placed = {0};
+    CHECK_EQ(motech_font_measure(line->text, line->size, &text), MOTECH_OK);
+    CHECK_EQ(motech_extract_line_place(line, text, &placed), MOTECH_OK);
+    return (MoTechRect){placed.pen_x, line->baseline_y - line->size, text, line->size};
+}
+
+static bool within(MoTechRect outer, MoTechRect r) {
+    bool across = r.x >= outer.x - 0.01f && r.x + r.w <= outer.x + outer.w + 0.01f;
+    return across && r.y >= outer.y - 0.01f && r.y + r.h <= outer.y + outer.h + 0.01f;
+}
+
+static const MoTechExtractLine *line_of(const MoTechInsetFrame *frame, const char *text) {
+    for (size_t i = 0; i < frame->line_count; i++) {
+        if (test_same_text(frame->lines[i].text, text)) {
+            return &frame->lines[i];
+        }
+    }
+    return nullptr;
+}
+
+/* Every size of a turn has a short side of 1080, which is 1.5 times the 720 of the design. */
+constexpr float TURN_SCALE = 1.5f;
+
+/* Draws at a size and checks that nothing is cut off, overlaps or stays at an old size. */
 static MoTechInsetFrame *turned_to(MoTechInstaller *installer, size_t turn) {
     static MoTechInsetFrame frame;
     float width = k_turns[turn][0];
@@ -608,26 +639,42 @@ static MoTechInsetFrame *turned_to(MoTechInstaller *installer, size_t turn) {
     CHECK_EQ(motech_installer_frame(installer, width, height, &frame), MOTECH_OK);
     CHECK(frame.fills[0].rect.w == width && frame.fills[0].rect.h == height);
     CHECK(inside(frame.panel, width, height));
-    for (size_t i = 0; i < frame.fill_count; i++) {
-        CHECK(inside(frame.fills[i].rect, width, height));
+    CHECK_NEAR(frame.panel.x * 2 + frame.panel.w, width, 0.01);
+    CHECK_NEAR(frame.panel.y * 2 + frame.panel.h, height, 0.01);
+    for (size_t i = 1; i < frame.fill_count; i++) {
+        CHECK(within(frame.panel, frame.fills[i].rect));
     }
     for (size_t i = 0; i < frame.hit_count; i++) {
-        CHECK(inside(frame.hits[i].rect, width, height));
+        CHECK(within(frame.panel, frame.hits[i].rect));
+        for (size_t k = 0; k < i; k++) {
+            CHECK(apart(frame.hits[i].rect, frame.hits[k].rect));
+        }
     }
     for (size_t i = 0; i < frame.line_count; i++) {
-        const MoTechExtractLine *line = &frame.lines[i];
-        float text = 0.0f;
-        MoTechExtractPlacement placed = {0};
-        CHECK_EQ(motech_font_measure(line->text, line->size, &text), MOTECH_OK);
-        CHECK_EQ(motech_extract_line_place(line, text, &placed), MOTECH_OK);
-        CHECK(placed.pen_x >= frame.panel.x &&
-              placed.pen_x + text <= frame.panel.x + frame.panel.w);
-        CHECK(line->baseline_y - line->size >= 0.0f && line->baseline_y <= height);
+        MoTechRect box = box_of(&frame.lines[i]);
+        CHECK(within(frame.panel, box));
+        for (size_t k = 0; k < i; k++) {
+            CHECK(apart(box, box_of(&frame.lines[k])));
+        }
     }
     for (size_t i = 0; i < MOTECH_EXTRACT_WORDMARK_PARTS; i++) {
-        CHECK(inside(frame.wordmark[i].dst, width, height));
+        CHECK(within(frame.panel, frame.wordmark[i].dst));
     }
     return &frame;
+}
+
+/* Turns through every size. The words stand whole and at one size in each of them. */
+static void check_turns(MoTechInstaller *installer, const char *title, const char *button) {
+    for (size_t turn = 0; turn < TURNS; turn++) {
+        const MoTechInsetFrame *frame = turned_to(installer, turn);
+        const MoTechExtractLine *head = line_of(frame, title);
+        const MoTechExtractLine *word = line_of(frame, button);
+        CHECK(head != nullptr && word != nullptr);
+        if (head != nullptr && word != nullptr) {
+            CHECK_NEAR(head->size, 32.0f * TURN_SCALE, 0.01);
+            CHECK_NEAR(word->size, 20.0f * TURN_SCALE, 0.01);
+        }
+    }
 }
 
 static MoTechRect row_place(const MoTechInsetFrame *frame, size_t index) {
@@ -652,6 +699,7 @@ static void turns_in_the_middle_of_browsing(void) {
     (void)turned_to(installer, 0);
     const MoTechInstallerPointer wheel = {MOTECH_INSTALLER_WHEEL, 0.0f, 0.0f, 3};
     CHECK_EQ(motech_installer_pointer(installer, wheel), MOTECH_OK);
+    check_turns(installer, "Add Content", "Check marked files");
     for (size_t turn = 0; turn < TURNS; turn++) {
         const MoTechInsetFrame *frame = turned_to(installer, turn);
         /* the scroll stays, and the row under the pointer is the one this picture shows */
@@ -665,13 +713,33 @@ static void turns_in_the_middle_of_browsing(void) {
     motech_installer_destroy(installer);
 }
 
+/* A press where a button was before a turn hits nothing after it. */
+static void a_turn_leaves_no_old_place(void) {
+    const MoTechInstallerConfig config = fresh();
+    MoTechInstaller *installer = opened(&config);
+    mark(installer, "b-us.rom");
+    const MoTechInsetFrame *frame = turned_to(installer, 0);
+    CHECK(frame->hit_count > 0);
+    MoTechRect old = frame->hits[frame->hit_count - 1].rect;
+    float x = old.x + old.w / 2.0f;
+    float y = old.y + old.h / 2.0f;
+    frame = turned_to(installer, 1);
+    CHECK_EQ(motech_inset_hit(frame, x, y).part, MOTECH_INSET_NOTHING);
+    const MoTechInstallerPointer stale = {MOTECH_INSTALLER_PRESS, x, y, 0};
+    CHECK_EQ(motech_installer_pointer(installer, stale), MOTECH_OK);
+    CHECK_EQ(motech_installer_phase(installer), MOTECH_INSTALLER_BROWSE);
+    motech_installer_destroy(installer);
+}
+
 static void turns_in_the_middle_of_an_install(void) {
     const MoTechInstallerConfig config = fresh();
     MoTechInstaller *installer = opened(&config);
     mark(installer, "b-us.rom");
     check_marked(installer);
+    check_turns(installer, "Choose What to Install", "Install");
     click(installer, 0);
     CHECK_EQ(motech_installer_step(installer), MOTECH_OK);
+    check_turns(installer, "Installing", "Cancel");
     for (size_t turn = 0; turn < TURNS; turn++) {
         (void)turned_to(installer, turn);
         CHECK_EQ(motech_installer_phase(installer), MOTECH_INSTALLER_RUN);
@@ -679,6 +747,7 @@ static void turns_in_the_middle_of_an_install(void) {
     }
     work(installer);
     CHECK_EQ(motech_installer_totals(installer).added, 1u);
+    check_turns(installer, "Done", "Add more");
     motech_installer_destroy(installer);
 }
 
@@ -724,6 +793,7 @@ int main(void) {
     a_destroy_in_the_middle_leaves_nothing();
     the_pointer_moves_scrolls_and_never_hits_an_old_picture();
     turns_in_the_middle_of_browsing();
+    a_turn_leaves_no_old_place();
     turns_in_the_middle_of_an_install();
     refuses_a_broken_contract();
     memfs_free(&g_fs);
