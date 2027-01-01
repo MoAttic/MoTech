@@ -1427,7 +1427,8 @@ static void test_static_mesh(void) {
     draw_pass(api, draws, 2);
     CHECK_EQ(g_fake.draws, 2u);
     CHECK_EQ(g_fake.element_start, 3u * sizeof(uint32_t));
-    CHECK_EQ(g_fake.vertex_uploads, 0u);
+    /* the two passes uploaded the vertices of their lists and none of the mesh */
+    CHECK_EQ(g_fake.vertex_uploads, 2u);
 
     MoTechGpuCommand recolor = {.kind = MOTECH_GPU_COLOR_MESH};
     recolor.as.mesh =

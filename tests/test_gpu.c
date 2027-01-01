@@ -677,7 +677,7 @@ static void test_hostile_surfaces(void) {
     CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
     c.kind = MOTECH_GPU_DESTROY_TEXTURE;
     CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
-    static const uint32_t kinds[] = {0, MOTECH_GPU_BORROW_TARGET + 1, UINT32_MAX};
+    static const uint32_t kinds[] = {0, MOTECH_GPU_DESTROY_MESH + 1, UINT32_MAX};
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
         c.kind = kinds[i];
         CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
