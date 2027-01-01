@@ -10,6 +10,8 @@ sh ci/bench race                # every load and the tests with threads under Th
 
 The report and the smoke run measure a player build: Clang 23, Release and the bounds traps on.
 
+The draws of a GPU have a bench of their own in [draw](draw/README.md).
+
 ## Loads
 
 The Tiny target has no GPU. Its loads draw on the processor alone:

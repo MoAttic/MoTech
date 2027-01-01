@@ -1,0 +1,29 @@
+# What a draw may cost. sh ci/draw gate holds the cases and the shaders to it.
+#
+# case <name> <times> <than> <KiB>: the processor time of a case over that of another one, which changes
+# little between machines, and the memory that the driver takes for its pipeline.
+case plain 1 plain 6144
+case combiner 4 plain 6144
+case wall_0 8 plain 9216
+case wall_4 5 wall_0 7168
+case wall_16 18 wall_0 7168
+case wall_combiner_4 5.5 wall_0 7168
+case body_4 5 wall_0 7168
+case body_combiner_4 5.5 wall_0 7168
+# mali <shader> <arithmetic> <load and store> <texture>: the most cycles of a pixel on a Mali-G78 and on an
+# Immortalis-G715 by the offline compiler of Arm, with each loop counted once. No shader may use the
+# stack, whether for a spilled value or for an array.
+mali plain 1 0 0.5
+mali plain_combiner 4 0 0.5
+mali wall 8.5 16.5 3.5
+mali wall_cutout 8.5 16.5 3.5
+mali wall_combiner 11 16.5 3.5
+mali wall_combiner_cutout 11 16.5 3.5
+mali body 9 16.5 3
+mali body_cutout 9 16.5 3
+mali body_combiner 11.5 16.5 3
+mali body_combiner_cutout 11.5 16.5 3
+mali held 9 16.5 3
+mali held_cutout 9 16.5 3
+mali held_combiner 11.5 16.5 3
+mali held_combiner_cutout 11.5 16.5 3

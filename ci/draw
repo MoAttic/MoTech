@@ -1,18 +1,32 @@
 #!/bin/sh
 # The draw bench on the software Vulkan driver, built with Clang 23.
 #
-#   sh ci/draw [<shader folder>]      every case of the folder, or of the shaders of this tree
-#   sh ci/draw pictures <folder>      the same and the picture of each case in the folder
+#   sh ci/draw                      every case
+#   sh ci/draw pictures <folder>    every case, and its picture in the folder
+#   sh ci/draw shaders <folder>     every case of a folder with the shaders of a game
+#   sh ci/draw gate [<malioc>]      the limits of bench/draw/limits.txt, those of Mali with the
+#                                   offline compiler of Arm
 #
 # It writes to build/ alone, apart from the pictures. JOBS sets how many compilers and threads run.
+# It needs the SDL3 development files, glslangValidator and a software Vulkan driver.
 set -eu
 unset CDPATH
+mode=${1:-all}
 pictures=
 shaders=
-case ${1-} in
-  pictures) pictures=$(mkdir -p "$2" && cd "$2" && pwd) ;;
-  '') ;;
-  *) shaders=$(cd "$1" && pwd) ;;
+malioc=
+case $#:$mode in
+  0:all | 1:gate) ;;
+  2:pictures)
+    mkdir -p "$2"
+    pictures=$(cd "$2" && pwd)
+    ;;
+  2:shaders) shaders=$(cd "$2" && pwd) ;;
+  2:gate) malioc=$(cd "$(dirname -- "$2")" && pwd)/$(basename -- "$2") ;;
+  *)
+    echo "usage: sh ci/draw [pictures <folder> | shaders <folder> | gate [<malioc>]]" >&2
+    exit 2
+    ;;
 esac
 cd "$(dirname -- "$0")/.."
 jobs=${JOBS:-4}
@@ -21,16 +35,68 @@ export SDL_VIDEO_DRIVER=offscreen LP_NUM_THREADS="$jobs"
 export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
 # A kept pipeline would hide what a first run costs.
 export MESA_SHADER_CACHE_DISABLE=true
-cmake -S bench/draw -B build/draw -G Ninja -DCMAKE_BUILD_TYPE=Release >build/draw.log 2>&1 || {
+
+mkdir -p build
+if ! { cmake -S bench/draw -B build/draw -G Ninja -DCMAKE_BUILD_TYPE=Release &&
+  cmake --build build/draw -j "$jobs"; } > build/draw.log 2>&1; then
   cat build/draw.log >&2
   exit 1
-}
-cmake --build build/draw -j "$jobs" >build/draw.log 2>&1 || {
-  cat build/draw.log >&2
-  exit 1
-}
+fi
 shaders=${shaders:-$PWD/build/draw/shaders}
-grep -v '^#' "$shaders/cases.txt" | while read -r name rest; do
-  [ -n "$rest" ] || continue
-  build/draw/draw_bench "$shaders" "$name" ${pictures:+"$pictures/$name.ppm"}
+limits=bench/draw/limits.txt
+
+if [ "$mode" != gate ]; then
+  grep -v '^#' "$shaders/cases.txt" | while read -r name rest; do
+    [ -z "$rest" ] || build/draw/draw_bench "$shaders" "$name" ${pictures:+"$pictures/$name.ppm"}
+  done
+  exit 0
+fi
+
+# A run of a case is over its limit only when two are, so a busy machine fails no change.
+measured=build/draw/measured.txt
+: > "$measured"
+for turn in 1 2; do
+  awk '$1 == "case" { print $2 }' "$limits" | while read -r name; do
+    build/draw/draw_bench "$shaders" "$name" >> "$measured"
+  done
 done
+awk '
+  function least(of, name, value) { if (!((name) in of) || value < of[name]) of[name] = value }
+  FNR == NR {
+    for (i = 2; i < NF; i++) {
+      if ($i == "cpu") least(cpu, $1, $(i + 2) + 0)
+      if ($i == "held") least(held, $1, $(i + 1) + 0)
+    }
+    next
+  }
+  $1 == "case" {
+    times = cpu[$2] / cpu[$4]
+    bad = times > $3 || held[$2] > $5
+    over += bad
+    printf "%-6s %-18s %6.2f of %5.1f times %-8s %6d of %6d KiB\n", bad ? "OVER" : "ok", $2, times, $3, $4, held[$2], $5
+  }
+  END { exit over > 0 }
+' "$measured" "$limits" || { echo "ci/draw: a case is over its limit" >&2; exit 1; }
+
+[ -n "$malioc" ] || { echo "ci/draw: no offline compiler named, so Mali was NOT checked"; exit 0; }
+costs=build/draw/mali.txt
+: > "$costs"
+awk '$1 == "mali"' "$limits" | while read -r _ name arithmetic load texture; do
+  for core in Mali-G78 Immortalis-G715; do
+    "$malioc" --vulkan --spirv --fragment -c "$core" "$shaders/$name.spv" > build/draw/malioc.log
+    printf '%s %s %s %s %s ' "$core" "$name" "$arithmetic" "$load" "$texture" >> "$costs"
+    awk '
+      /^Stack use:/ { stack = $3 }
+      /^Total instruction cycles:/ { print stack, $4, $5, $7; found = 1 }
+      END { exit !found }
+    ' build/draw/malioc.log >> "$costs"
+  done
+done
+awk '
+  {
+    bad = $6 != "false" || $7 > $3 || $8 > $4 || $9 > $5
+    over += bad
+    printf "%-6s %-16s %-22s stack %-5s arithmetic %5.2f load and store %5.2f texture %4.2f\n", bad ? "OVER" : "ok", $1, $2, $6, $7, $8, $9
+  }
+  END { exit over > 0 || NR == 0 }
+' "$costs" || { echo "ci/draw: a shader is over its limit on Mali" >&2; exit 1; }

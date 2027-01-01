@@ -161,7 +161,8 @@ vec3 motech_light_shade(vec3 normal, vec3 toward, vec3 to_eye, vec3 albedo, floa
 }
 
 /* The light of `count` lights from number `first` on a surface, each with its own shadow. normal
- * and to_eye have unit length. shadow_tint is what is left of a sun that a caster holds off. */
+ * and to_eye have unit length. shadow_tint is what is left of a sun that a caster holds off. What a
+ * light gives is complete before its shadow is read, so little waits in a register beside the lookup. */
 vec3 motech_light_surface(int first, int count, vec3 world, vec3 normal, vec3 to_eye, vec3 albedo,
                           float roughness, float metallic, vec3 shadow_tint) {
     vec3 sum = vec3(0.0);
@@ -170,11 +171,11 @@ vec3 motech_light_surface(int first, int count, vec3 world, vec3 normal, vec3 to
         vec3 reach = motech_light_reach(light, world, toward);
         /* A point that no light reaches reads no tile. */
         if (dot(normal, toward) <= 0.0 || max(reach.r, max(reach.g, reach.b)) <= 0.0) continue;
-        reach *= motech_light_visibility(light);
-        float visible = motech_shadow(light, world, normal);
         float sun = step(motech_light_at(light * MOTECH_LIGHT_ROWS).w, 0.0);
-        reach = reach * visible + shadow_tint * (sun * (1.0 - visible));
-        sum += reach * motech_light_shade(normal, toward, to_eye, albedo, roughness, metallic);
+        vec3 shade = motech_light_shade(normal, toward, to_eye, albedo, roughness, metallic);
+        vec3 whole = reach * motech_light_visibility(light) * shade;
+        vec3 left = shadow_tint * sun * shade;
+        sum += mix(left, whole, motech_shadow(light, world, normal));
     }
     return sum;
 }

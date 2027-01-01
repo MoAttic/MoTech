@@ -17,7 +17,9 @@ Take the flags of one `.c` file from `compile_commands.json` of a Clang 23 build
 
 ## Light shader
 
-Run after a change of `src/render/light_surface.glsl`.
+Run after a change of `src/render/light_surface.glsl` or `src/render/combiner.glsl`.
+
+Run `sh ci/draw pictures <folder>` before and after the change and compare the pictures with `draw_bench compare`. Then run `sh ci/draw gate <malioc>`. It names each case and each shader that is over its limit. `malioc` is the offline compiler of Arm Performance Studio.
 
 Compile the body with `glslangValidator` as GLSL ES 3.00 and as GLSL 450 for SPIR-V, with 1, 4 and 9 shadow taps and with highlights on and off. The host shader declares the samplers `light_rows`, `tile_rows` and `atlas` and the functions the body calls. All twelve compile.
 

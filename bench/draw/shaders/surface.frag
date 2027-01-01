@@ -50,8 +50,11 @@ vec4 motech_light_at(int row) { return lights.data[row]; }
 vec4 motech_tile_at(int row) { return tiles.data[row]; }
 float motech_shadow_depth(ivec2 texel) { return texelFetch(shadow_atlas, texel, 0).r; }
 int motech_shadow_side() { return textureSize(shadow_atlas, 0).x; }
-vec4 wall_visibility = vec4(1.0);
-float motech_light_visibility(int light) { return wall_visibility[light & 3]; }
+mediump vec4 wall_visibility = vec4(1.0);
+/* A changing index into a vector would lie in memory on a phone GPU. */
+float motech_light_visibility(int light) {
+    return dot(wall_visibility, vec4(equal(ivec4(light & 3), ivec4(0, 1, 2, 3))));
+}
 #include "light_surface.glsl"
 
 /* The normal of the map. The tangents follow the texture on the screen. */
@@ -72,14 +75,14 @@ vec3 surface_normal(vec3 normal) {
 
 /* All light on the surface. Its color multiplies every part of it. */
 vec3 surface_light() {
-    vec3 normal = surface_normal(normalize(vertex_normal));
-    vec3 to_eye = normalize(material.eye.xyz - vertex_world);
+    mediump vec3 normal = surface_normal(normalize(vertex_normal));
+    mediump vec3 to_eye = normalize(material.eye.xyz - vertex_world);
 #if DRAW_ROLE == DRAW_WALL
     vec3 stored = textureLod(bake_light, vertex_color.rg, 0.0).rgb;
-    vec3 around = stored * stored * material.level.z;
+    mediump vec3 around = stored * stored * material.level.z;
     wall_visibility = textureLod(bake_visibility, vertex_color.rg, 0.0);
 #else
-    vec3 around = motech_light_ambient(normal, material.sky.rgb, material.ground.rgb);
+    mediump vec3 around = motech_light_ambient(normal, material.sky.rgb, material.ground.rgb);
 #endif
 #if DRAW_ROLE == DRAW_BODY
     around += motech_light_rim(normal, to_eye, material.rim.rgb, material.rim_way.xyz);
