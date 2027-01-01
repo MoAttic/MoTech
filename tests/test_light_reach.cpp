@@ -17,9 +17,12 @@ namespace {
 
 struct vec3 {
     float x, y, z;
-    vec3() : x(0), y(0), z(0) {}
-    explicit vec3(double v) : x(float(v)), y(float(v)), z(float(v)) {}
-    vec3(float a, float b, float c) : x(a), y(b), z(c) {}
+    vec3() : x(0), y(0), z(0) {
+    }
+    explicit vec3(double v) : x(float(v)), y(float(v)), z(float(v)) {
+    }
+    vec3(float a, float b, float c) : x(a), y(b), z(c) {
+    }
 };
 
 struct vec4 {
@@ -27,13 +30,27 @@ struct vec4 {
     float x, w;
 };
 
-vec3 operator-(vec3 a) { return {-a.x, -a.y, -a.z}; }
-vec3 operator-(vec3 a, vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-vec3 operator*(vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
-float dot(vec3 a, vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-float inversesqrt(float v) { return 1.0f / std::sqrt(v); }
-float max(float a, float b) { return a > b ? a : b; }
-float clamp(float v, float low, float high) { return v < low ? low : (v > high ? high : v); }
+vec3 operator-(vec3 a) {
+    return {-a.x, -a.y, -a.z};
+}
+vec3 operator-(vec3 a, vec3 b) {
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+vec3 operator*(vec3 a, float s) {
+    return {a.x * s, a.y * s, a.z * s};
+}
+float dot(vec3 a, vec3 b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+float inversesqrt(float v) {
+    return 1.0f / std::sqrt(v);
+}
+float max(float a, float b) {
+    return a > b ? a : b;
+}
+float clamp(float v, float low, float high) {
+    return v < low ? low : (v > high ? high : v);
+}
 
 constexpr int MOTECH_LIGHT_ROWS = MOTECH_LIGHT_ROW_ROWS;
 constexpr int MOTECH_ROW_CONSTANT_FALLOFF = MOTECH_LIGHT_ROW_CONSTANT_FALLOFF;
@@ -44,7 +61,9 @@ int g_loads[8];
 int g_load_count;
 
 vec4 motech_light_at(int row) {
-    if (g_load_count < 8) g_loads[g_load_count] = row;
+    if (g_load_count < 8) {
+        g_loads[g_load_count] = row;
+    }
     g_load_count++;
     float v[4];
     std::memcpy(v, reinterpret_cast<const unsigned char *>(g_rows) + sizeof(v) * size_t(row),
