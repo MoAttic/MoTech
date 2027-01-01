@@ -758,7 +758,8 @@ static bool on_surface(MoTechRect r, float width, float height) {
     return r.x >= 0.0f && r.y >= 0.0f && r.x + r.w <= width && r.y + r.h <= height;
 }
 
-/* Checks that nothing of a frame leaves the surface, with each line as wide as the built in font. */
+/* Checks that nothing of a frame leaves the surface, with each line as wide as the built in font.
+ */
 static void check_unclipped(const MoTechExtractFrame *frame, float width, float height) {
     for (size_t i = 0; i < frame->line_count; i++) {
         const MoTechExtractLine *line = &frame->lines[i];

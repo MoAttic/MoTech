@@ -620,7 +620,8 @@ static MoTechInsetFrame *turned_to(MoTechInstaller *installer, size_t turn) {
         MoTechExtractPlacement placed = {0};
         CHECK_EQ(motech_font_measure(line->text, line->size, &text), MOTECH_OK);
         CHECK_EQ(motech_extract_line_place(line, text, &placed), MOTECH_OK);
-        CHECK(placed.pen_x >= frame.panel.x && placed.pen_x + text <= frame.panel.x + frame.panel.w);
+        CHECK(placed.pen_x >= frame.panel.x &&
+              placed.pen_x + text <= frame.panel.x + frame.panel.w);
         CHECK(line->baseline_y - line->size >= 0.0f && line->baseline_y <= height);
     }
     for (size_t i = 0; i < MOTECH_EXTRACT_WORDMARK_PARTS; i++) {

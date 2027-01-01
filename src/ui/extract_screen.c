@@ -10,7 +10,8 @@
 #include "powered_by.h"
 
 /* The design surface. All places below are pixels on it, and one scale moves them to a surface. A
- * surface taller than wide has the same design surface turned, so a turned phone keeps its sizes. */
+ * surface taller than wide has the same design surface turned, so a turned phone keeps its sizes.
+ */
 constexpr float DESIGN_W = 1280.0f;
 constexpr float DESIGN_H = 720.0f;
 
@@ -301,8 +302,9 @@ typedef struct LineSpec {
 } LineSpec;
 
 /**
- * Returns the size at which a line stays on the surface, between the margins of the bar. It measures
- * the capitals of the built in font, the widest it draws, so the size is the same in every font.
+ * Returns the size at which a line stays on the surface, between the margins of the bar. It
+ * measures the capitals of the built in font, the widest it draws, so the size is the same in every
+ * font.
  */
 static float fitted_size(const Place *place, const LineSpec *spec) {
     float size = spec->size * place->scale;
@@ -436,7 +438,8 @@ int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, 
         return MOTECH_OK;
     }
     bool tall = height > width;
-    float scale = fminf(width / (tall ? DESIGN_H : DESIGN_W), height / (tall ? DESIGN_W : DESIGN_H));
+    float scale =
+        fminf(width / (tall ? DESIGN_H : DESIGN_W), height / (tall ? DESIGN_W : DESIGN_H));
     Place place = {
         .scale = scale,
         .left = (width - DESIGN_W * scale) / 2.0f,
