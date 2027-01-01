@@ -204,6 +204,9 @@ static void test_other_marks(void) {
     api->stack(api->self, &site);
     api->arena(api->self, &site, 10, 20);
     api->gpu_time(api->self, 5000);
+    api->send(api->self, &site);
+    api->take(api->self, &site, &site);
+    api->gpu_pass(api->self, &site, 1, 5000);
     api->count(api->self, MOTECH_PROFILE_COUNTER_COUNT, 1);
     api->count(api->self, UINT32_MAX, 1);
     api->zone_end(api->self, &site);
@@ -234,6 +237,41 @@ static void test_seam(void) {
     motech_frame_meter_destroy(meter);
 }
 
+/** Compiles a pipeline for some time on the clock of the test. */
+static void compile_for(uint64_t ns, uint32_t bits) {
+    MOTECH_PROFILE_COMPILE_BEGIN(compile_zone, "Pipeline Compile", MOTECH_PROFILE_TAG_GPU);
+    g_wall += ns;
+    MOTECH_PROFILE_COMPILE_END(compile_zone, bits);
+}
+
+/* A budget lets a warm compile into play and holds a cold one by its count and by its time. */
+static void test_compiles(void) {
+    MoTechFrameCost budget = motech_frame_budget_unlimited();
+    budget.of[MOTECH_PROFILE_COLD_COMPILES] = 0;
+    budget.of[MOTECH_PROFILE_COLD_COMPILE_NS] = 1000;
+    budget.of[MOTECH_PROFILE_WARM_COMPILE_NS] = 50;
+    char text[256];
+    MoTechFrameReport report;
+    MoTechFrameMeter *meter = meter_of(budget);
+    g_wall = 1; /* a clock at 0 would say that no profiler heard the start */
+    CHECK_EQ(motech_profile_bind(motech_frame_meter_api(meter)), MOTECH_OK);
+    compile_for(31000, MOTECH_PROFILE_PIPELINE); /* before play, as a loading screen does */
+    motech_frame_meter_play(meter, true);
+    compile_for(50, MOTECH_PROFILE_PIPELINE | MOTECH_PROFILE_WARM);
+    MOTECH_PROFILE_FRAME_END();
+    CHECK_EQ(motech_frame_meter_result(meter, &report), MOTECH_OK);
+    CHECK_EQ(report.peak.of[MOTECH_PROFILE_WARM_COMPILES], 1u);
+    CHECK_EQ(report.peak.of[MOTECH_PROFILE_WARM_COMPILE_NS], 50u);
+    compile_for(31000, MOTECH_PROFILE_PIPELINE);
+    MOTECH_PROFILE_FRAME_END();
+    CHECK_EQ(motech_frame_meter_result(meter, &report), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_frame_report_text(&report, text, sizeof text), MOTECH_OK);
+    CHECK_STR(text, "1 of 2 frames over the budget, first frame 1: cold compiles 1 (limit 0), "
+                    "cold compile ns 31000 (limit 1000)");
+    CHECK_EQ(motech_profile_unbind(motech_frame_meter_api(meter)), MOTECH_OK);
+    motech_frame_meter_destroy(meter);
+}
+
 #endif
 
 int main(void) {
@@ -247,6 +285,7 @@ int main(void) {
     test_other_marks();
 #if MOTECH_PROFILE
     test_seam();
+    test_compiles();
 #endif
     return test_finish();
 }

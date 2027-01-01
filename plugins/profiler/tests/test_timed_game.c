@@ -74,7 +74,8 @@ static char *read_whole(const char *path, size_t *size) {
 
 /** True for a name that a release may not hold. */
 static bool is_profiler_name(const char *name) {
-    static const char *const STARTS[] = {"__cyg_profile", "__wrap_", "motech_profile", "mp_"};
+    static const char *const STARTS[] = {"__cyg_profile", "__wrap_", "motech_profile",
+                                         "motech_vulkan_", "mp_"};
     for (size_t i = 0; i < sizeof STARTS / sizeof STARTS[0]; i++) {
         if (strncmp(name, STARTS[i], strlen(STARTS[i])) == 0) {
             return true;

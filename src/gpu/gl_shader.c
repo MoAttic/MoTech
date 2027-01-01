@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "motech/profiler.h"
+
 /**
  * @module The shader sources of the GL device and the code that builds its three programs. A
  * program MUST build for OpenGL ES 3.0 and for OpenGL 3.3 core.
@@ -247,8 +249,11 @@ static uint32_t compile(const MoTechGlFns *fns, uint32_t kind, const char *const
     uint32_t shader = fns->create_shader(kind);
     int32_t good = 0;
     fns->shader_source(shader, PARTS, parts, nullptr);
+    /* A driver may compile late, and the question for the status then waits for it. */
+    MOTECH_PROFILE_COMPILE_BEGIN(shader_zone, "Shader Compile", MOTECH_PROFILE_TAG_GPU);
     fns->compile_shader(shader);
     fns->get_shader_iv(shader, GLV_COMPILE_STATUS, &good);
+    MOTECH_PROFILE_COMPILE_END(shader_zone, MOTECH_PROFILE_SHADER);
     if (!good) {
         fns->get_shader_info_log(shader, (int32_t)log_bytes, nullptr, log);
         fns->delete_shader(shader);
@@ -264,8 +269,10 @@ static uint32_t link(const MoTechGlFns *fns, uint32_t vertex, uint32_t fragment,
     int32_t good = 0;
     fns->attach_shader(program, vertex);
     fns->attach_shader(program, fragment);
+    MOTECH_PROFILE_COMPILE_BEGIN(program_zone, "Program Link", MOTECH_PROFILE_TAG_GPU);
     fns->link_program(program);
     fns->get_program_iv(program, GLV_LINK_STATUS, &good);
+    MOTECH_PROFILE_COMPILE_END(program_zone, MOTECH_PROFILE_PIPELINE);
     if (!good) {
         fns->get_program_info_log(program, (int32_t)log_bytes, nullptr, log);
         fns->delete_program(program);

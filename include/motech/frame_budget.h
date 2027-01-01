@@ -35,7 +35,8 @@ typedef enum MoTechFrameMeasure : uint32_t {
  * One amount for each measure.
  * @behavior Holds what a frame cost, or as a budget the most that a frame may cost.
  * @invariant A place is a MoTechProfileCounter or a MoTechFrameMeasure. A limit of 0 allows none,
- * such as no pipeline that is created in play.
+ * such as no pipeline that is created in play. MOTECH_PROFILE_COLD_COMPILES and
+ * MOTECH_PROFILE_COLD_COMPILE_NS hold the compiles that no cache answered and their time.
  */
 typedef struct MoTechFrameCost {
     uint64_t of[MOTECH_FRAME_MEASURE_COUNT];

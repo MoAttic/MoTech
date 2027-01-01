@@ -14,6 +14,7 @@ enum {
     MP_DEPTH = 1024,    /* open zones and functions of one stack */
     MP_STACKS = 256,    /* stacks beside the own ones of the threads */
     MP_SITES = 512,     /* zones and arenas of the program, a power of 2 */
+    MP_LOCKS = 1024,    /* locks that a thread waited for, and keys of handoffs */
     MP_FRAMES = 1024,   /* closed frames that wait for the writer */
     MP_BUCKETS = 10,    /* bounds of a duration histogram */
     MP_THREAD_NAME = 16 /* the bytes of a thread name in Linux, with its end */
@@ -22,14 +23,27 @@ enum {
 /** The first bound of a duration histogram. Each later bound is twice the one before. */
 constexpr uint64_t MP_FIRST_BOUND_NS = 125000;
 
-/** One finished zone or function call. */
+/** The track of the GPU in the trace, past every thread and every stack. */
+constexpr uint32_t MP_GPU_TRACK = MOTECH_PROFILER_THREADS_MAX + MP_STACKS;
+
+/** What a span tells. */
+typedef enum MpSpanKind : uint32_t {
+    MP_FUNCTION = 0,
+    MP_ZONE,
+    MP_HANDOFF, /* from the thread that gave something to the one that got it */
+    MP_GPU_PASS
+} MpSpanKind;
+
+/** One finished zone, function call, handoff or pass of the GPU. */
 typedef struct MpSpan {
     const void *what; /* the site of a zone or the code address of a function */
     uint64_t frame, id, parent, start_ns, end_ns, wall_ns, cpu_ns;
     uint32_t thread;
     uint32_t track; /* the thread, or a number past every thread for a stack of its own */
     uint32_t tag;   /* the owner of the zone, or of the zone around the function */
-    bool zone, has_cpu;
+    uint32_t from;  /* the thread that a handoff came from */
+    MpSpanKind kind;
+    bool has_cpu;
 } MpSpan;
 
 /** The spans of one thread. The thread moves the head and the writer the tail. */
@@ -94,7 +108,17 @@ typedef struct MpSiteTotals {
     _Atomic uint64_t count, wall_ns, self_ns, cpu_ns, max_ns;
     _Atomic uint64_t buckets[MP_BUCKETS + 1];
     _Atomic uint64_t reports, used, peak, capacity;
+    _Atomic uint64_t passes, gpu_ns, gpu_max_ns; /* of a pass on the GPU */
 } MpSiteTotals;
+
+/** One lock that a thread waited for, or the key of a handoff. */
+typedef struct MpLock {
+    _Atomic(const void *) at; /* null for an empty row */
+    _Atomic(const MoTechProfileSite *) site;
+    _Atomic uint32_t waiting; /* threads, now */
+    _Atomic uint64_t sent;    /* the stamp of the last thread that gave it back */
+    _Atomic uint64_t waits, wait_ns, max_ns, handoffs, handoff_ns;
+} MpLock;
 
 /* ---- plugin.c ---- */
 
@@ -104,6 +128,12 @@ uint64_t mp_now_ns(void);
 uint64_t mp_thread_cpu_ns(void);
 /** Replaces both clocks for a test. Null brings the system clocks back. */
 void mp_set_clocks(uint64_t (*wall)(void), uint64_t (*cpu)(void));
+/** True while a run is open. */
+bool mp_running(void);
+/** The number of the run. */
+uint32_t mp_epoch(void);
+/** Raises a total to a value. */
+void mp_raise_to(_Atomic uint64_t *total, uint64_t value);
 /** Keeps the first failure of the run. */
 void mp_fail(int status);
 /** Counts a sample that found no room and keeps the failure. */
@@ -130,6 +160,16 @@ void mp_exclude_thread(void);
 uint32_t mp_current_tag(void);
 /** Books an allocation to the frame and the innermost call. Runs as mp_current_tag. */
 void mp_book_allocation(size_t bytes);
+/** Counts a lock that was free. */
+void mp_count_lock(void);
+/** The locks that were free, over every thread. */
+uint64_t mp_free_locks(void);
+/** The time and the number of the calling thread in one value, or 0 when nothing listens. */
+uint64_t mp_stamp(void);
+/** The time of a stamp. */
+uint64_t mp_stamp_ns(uint64_t stamp);
+/** Writes the span from a stamp to now and gives its length. */
+uint64_t mp_handoff(const MoTechProfileSite *site, uint64_t stamp);
 /** Opens a function on the stack of the calling thread. Where it runs tells the calls that an
  * exception or a long jump left. */
 void mp_function_begin(const void *function, MpPlace place);
@@ -151,11 +191,25 @@ MpCall *mp_call_below(uint32_t thread, MpCall *outer, const void *what, bool zon
 /** Every tree of the run. */
 MpTree *mp_trees(uint32_t *count);
 
+/* ---- locks.c ---- */
+
+/** Empties the table of the locks. */
+void mp_locks_start(void);
+/** The table of the locks, MP_LOCKS rows with null addresses in between. */
+MpLock *mp_locks(void);
+/** The row of an address, or null. A claim takes a free row for an address without one. */
+MpLock *mp_lock_row(const void *at, bool claim);
+/** Ends a handoff at the calling thread and books it to its row. */
+void mp_book_handoff(MpLock *row, const MoTechProfileSite *site, uint64_t stamp);
+/** The threads that wait for a lock now. */
+uint32_t mp_lock_waiting(const void *at);
+
 /* ---- report.c ---- */
 
 /** Writes the trees for a reader, and below them the calls with the most time of their own. */
 void mp_write_report(FILE *out, const char *product, uint64_t run_ns);
-/** Writes each call of each tree as a line, and each function and zone once with its sums. */
+/** Writes each call of each tree as a line, each function and zone once with its sums, and each
+ * lock and pass of the GPU once. */
 void mp_write_calls(FILE *out, const char *product);
 
 /* ---- names.c ---- */
@@ -163,6 +217,9 @@ void mp_write_calls(FILE *out, const char *product);
 /** The name of a function. One without a symbol is the file, a plus and the offset, which
  * llvm-symbolizer reads. It stays readable until the next call. One thread at a time may ask. */
 const char *mp_function_name(const void *function);
+/** The name of a variable, with an offset for a place inside it. One without a symbol, such as a
+ * block of the heap, is its address. It stays readable as the name of a function does. */
+const char *mp_object_name(const void *object);
 /** The name of a zone or of a function. */
 const char *mp_call_name(const void *what, bool zone);
 /** Frees the symbols. */

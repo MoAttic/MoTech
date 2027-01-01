@@ -21,7 +21,10 @@ static const char *const FILE_NAMES[FILE_COUNT] = {"spans.jsonl", "metrics.txt",
 /** The names of the owners, in the order of MoTechProfileTag. */
 static const char *const TAG_NAMES[MOTECH_PROFILE_TAG_COUNT] = {
     "none",      "engine", "game", "render", "gpu", "physics",
-    "animation", "audio",  "net",  "pack",   "ui"};
+    "animation", "audio",  "net",  "pack",   "ui",  "sync"};
+
+/** What the lines call each kind of span, in the order of MpSpanKind. */
+static const char *const SOURCES[] = {"Function", "Zone", "Handoff", "GpuPass"};
 
 /** Everything the writer owns. Only its thread touches it while the thread runs. */
 typedef struct Writer {
@@ -33,7 +36,7 @@ typedef struct Writer {
     MpRing *rings;
     MpSpan *held; /* the spans of frames that are still open */
     size_t held_count, held_capacity;
-    bool traced;
+    bool traced, gpu_traced;
     pthread_t thread;
     _Atomic bool ending;
     MpFrame frames[MP_FRAMES];
@@ -76,12 +79,18 @@ static void write_duration(FILE *out, uint64_t ns) {
     (void)fprintf(out, ",\"DurationNanoseconds\":%" PRIu64, ns);
 }
 
-/** Writes one finished zone or function as a line. */
+/** True when a span has a place on the clock. A pass of the GPU has none when the driver gives no
+ * clock to compare, or when it began before the run. */
+static bool is_placed(const MpSpan *s) {
+    return s->start_ns >= g_writer.started_ns;
+}
+
+/** Writes one span as a line. */
 static void write_span(const MpSpan *s) {
     FILE *out = g_writer.files[SPANS_FILE];
     begin_line(out, "Span");
-    (void)fprintf(out, ",\"Source\":\"%s\",\"Action\":\"", s->zone ? "Zone" : "Function");
-    mp_write_text(out, mp_call_name(s->what, s->zone));
+    (void)fprintf(out, ",\"Source\":\"%s\",\"Action\":\"", SOURCES[s->kind]);
+    mp_write_text(out, mp_call_name(s->what, s->kind != MP_FUNCTION));
     (void)fprintf(out,
                   "\",\"Owner\":\"%s\",\"Frame\":%" PRIu64 ",\"SpanID\":\"%016" PRIx64
                   "\",\"ParentSpanID\":\"",
@@ -89,8 +98,13 @@ static void write_span(const MpSpan *s) {
     if (s->parent != 0) {
         (void)fprintf(out, "%016" PRIx64, s->parent);
     }
-    (void)fprintf(out, "\",\"Thread\":%" PRIu32 ",\"StartedNanoseconds\":%" PRIu64, s->thread,
-                  s->start_ns - g_writer.started_ns);
+    (void)fprintf(out, "\",\"Thread\":%" PRIu32, s->thread);
+    if (s->kind == MP_HANDOFF) {
+        (void)fprintf(out, ",\"FromThread\":%" PRIu32, s->from);
+    }
+    if (is_placed(s)) {
+        (void)fprintf(out, ",\"StartedNanoseconds\":%" PRIu64, s->start_ns - g_writer.started_ns);
+    }
     write_duration(out, s->wall_ns);
     if (s->has_cpu) {
         (void)fprintf(out, ",\"CpuNanoseconds\":%" PRIu64, s->cpu_ns);
@@ -98,22 +112,76 @@ static void write_span(const MpSpan *s) {
     (void)fputs("}\n", out);
 }
 
+/** Opens an event of the Chrome trace with its name. */
+static void begin_event(const char *name) {
+    FILE *out = g_writer.files[TRACE_FILE];
+    (void)fputs(g_writer.traced ? ",\n{\"name\":\"" : "\n{\"name\":\"", out);
+    mp_write_text(out, name);
+    g_writer.traced = true;
+}
+
+/** Writes one end of the arrow that a handoff draws from a thread to another one. */
+static void write_arrow(const MpSpan *s, const char *end, uint64_t at_ns, uint32_t track) {
+    begin_event(mp_call_name(s->what, true));
+    (void)fprintf(g_writer.files[TRACE_FILE],
+                  "\",\"cat\":\"handoff\",%s,\"id\":%" PRIu64
+                  ",\"ts\":%.3f,\"pid\":1,\"tid\":%" PRIu32 "}",
+                  end, s->id, (double)(at_ns - g_writer.started_ns) / NS_PER_US, track);
+}
+
 /**
- * Writes one finished zone or function as an event of the Chrome trace. The viewer nests events by
- * their place on the clock, so an event lasts by the clock, with the work of the plugin in it. Its
- * argument names the time without that work.
+ * Writes one finished zone, function or pass of the GPU as an event of the Chrome trace. The viewer
+ * nests events by their place on the clock, so an event lasts by the clock, with the work of the
+ * plugin in it. Its argument names the time without that work.
  */
 static void write_event(const MpSpan *s) {
     FILE *out = g_writer.files[TRACE_FILE];
-    (void)fputs(g_writer.traced ? ",\n{\"name\":\"" : "\n{\"name\":\"", out);
-    mp_write_text(out, mp_call_name(s->what, s->zone));
+    begin_event(mp_call_name(s->what, s->kind != MP_FUNCTION));
     (void)fprintf(
         out,
         "\",\"cat\":\"%s\",\"ph\":\"X\",\"ts\":%.3f,\"dur\":%.3f,\"pid\":1,\"tid\":%" PRIu32
         ",\"args\":{\"us\":%.3f}}",
         mp_tag_name(s->tag), (double)(s->start_ns - g_writer.started_ns) / NS_PER_US,
         (double)(s->end_ns - s->start_ns) / NS_PER_US, s->track, (double)s->wall_ns / NS_PER_US);
-    g_writer.traced = true;
+    g_writer.gpu_traced = g_writer.gpu_traced || s->kind == MP_GPU_PASS;
+}
+
+/** Writes a span into the trace, when it has a place there. */
+static void trace_span(const MpSpan *s) {
+    if (!is_placed(s)) {
+        return;
+    }
+    if (s->kind == MP_HANDOFF) {
+        write_arrow(s, "\"ph\":\"s\"", s->start_ns, s->from);
+        write_arrow(s, "\"ph\":\"f\",\"bp\":\"e\"", s->end_ns, s->track);
+        return;
+    }
+    write_event(s);
+}
+
+/** Names a track of the trace. */
+static void name_track(uint32_t track, const char *name) {
+    FILE *out = g_writer.files[TRACE_FILE];
+    begin_event("thread_name");
+    (void)fprintf(out, "\",\"ph\":\"M\",\"pid\":1,\"tid\":%" PRIu32 ",\"args\":{\"name\":\"",
+                  track);
+    mp_write_text(out, name);
+    (void)fputs("\"}}", out);
+}
+
+/** Names the tracks of the threads and of the GPU, and ends the trace. */
+static void end_trace(void) {
+    uint32_t threads = 0;
+    const MpTree *trees = mp_trees(&threads);
+    for (uint32_t t = 0; t < threads; t++) {
+        if (trees[t].name[0] != 0) {
+            name_track(t, trees[t].name);
+        }
+    }
+    if (g_writer.gpu_traced) {
+        name_track(MP_GPU_TRACK, "GPU");
+    }
+    (void)fputs("\n]\n", g_writer.files[TRACE_FILE]);
 }
 
 /** The time of a frame that is neither waiting nor the work of the plugin. */
@@ -138,18 +206,26 @@ static void write_frame(const MpFrame *f) {
     (void)fprintf(out,
                   ",\"Allocations\":%" PRIu64 ",\"AllocatedBytes\":%" PRIu64 ",\"Draws\":%" PRIu64
                   ",\"Vertices\":%" PRIu64 ",\"Passes\":%" PRIu64 ",\"PipelineChanges\":%" PRIu64
-                  ",\"TextureBytes\":%" PRIu64 "}\n",
+                  ",\"TextureBytes\":%" PRIu64,
                   f->allocations, f->allocated_bytes, f->counters[MOTECH_PROFILE_DRAWS],
                   f->counters[MOTECH_PROFILE_VERTICES], f->counters[MOTECH_PROFILE_PASSES],
                   f->counters[MOTECH_PROFILE_PIPELINE_CHANGES],
                   f->counters[MOTECH_PROFILE_TEXTURE_BYTES]);
+    (void)fprintf(
+        out,
+        ",\"PipelineCreates\":%" PRIu64 ",\"ShaderCreates\":%" PRIu64 ",\"ColdCompiles\":%" PRIu64
+        ",\"WarmCompiles\":%" PRIu64 ",\"ColdCompileNanoseconds\":%" PRIu64
+        ",\"WarmCompileNanoseconds\":%" PRIu64 "}\n",
+        f->counters[MOTECH_PROFILE_PIPELINE_CREATES], f->counters[MOTECH_PROFILE_SHADER_CREATES],
+        f->counters[MOTECH_PROFILE_COLD_COMPILES], f->counters[MOTECH_PROFILE_WARM_COMPILES],
+        f->counters[MOTECH_PROFILE_COLD_COMPILE_NS], f->counters[MOTECH_PROFILE_WARM_COMPILE_NS]);
 }
 
 /** Sends a span to the trace and to the lines, or keeps it until its frame closes. */
 static void take_span(const MpSpan *span) {
     Writer *w = &g_writer;
     if (span->frame >= w->trace_first && span->frame - w->trace_first < w->trace_frames) {
-        write_event(span);
+        trace_span(span);
     }
     if (w->verbosity == MOTECH_PROFILER_DETAILED) {
         write_span(span);
@@ -333,7 +409,7 @@ void mp_writer_stop(void) {
                   mp_lost());
     mp_write_metrics(w->files[METRICS_FILE], w->product);
     if (w->files[TRACE_FILE]) {
-        (void)fputs("\n]\n", w->files[TRACE_FILE]);
+        end_trace();
     }
     close_files(false);
 }

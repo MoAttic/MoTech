@@ -1,11 +1,14 @@
 #!/bin/sh
 # The build and the lint of a checkout: every library, tool and test with GCC 14 and warnings as
 # errors, then the guard over the whole tree, the generated docs and the 100 ms CPU time gate of
-# every unit test, which runs each one alone. Last it builds the tree again
+# every unit test, which runs each one alone. Then it builds and tests the profiler plugin with the
+# seam and without it, with GCC and, where it is installed, with Clang 23. The pass times of a Vulkan
+# device are part of that where the headers and the software driver of Mesa are installed, and it says
+# so when they are not. Last it builds the tree again
 # under AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer and runs every test there.
 # That takes Clang 23 when its sanitizer runtime works and GCC 14 otherwise. With neither runtime it
 # says that no sanitizer ran. It runs no fuzz program, see docs/Fuzzing.md. It writes to build/ alone
-# and needs CMake, Ninja for the sanitizers and gcc-14. JOBS sets how many compilers and tests run at once.
+# and needs CMake, Ninja for the sanitizers, gcc-14 and g++-14. JOBS sets how many compilers and tests run at once.
 #
 #   sh ci/build
 
@@ -37,6 +40,35 @@ if [ -n "$changed" ]; then
 fi
 
 sh ci/unit-duration-gate.sh build/ci
+
+# Builds and tests the profiler plugin: as a release, which must hold nothing of it, and as a profile.
+profiler() {
+  for kind in release profile; do
+    case $kind in
+      release) set -- "$1" "$2" -DCMAKE_BUILD_TYPE=Release ;;
+      profile) set -- "$1" "$2" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_PROFILE=ON "-DMOTECH_PROFILER_VULKAN=$vulkan" ;;
+    esac
+    tree=build/profiler-$1-$kind
+    CC=$1 CXX=$2 cmake -S plugins/profiler -B "$tree" "-DMOTECH_SOURCE_DIR=$PWD" "$3" ${4:+"$4"} ${5:+"$5"}
+    cmake --build "$tree" -j "${JOBS:-2}"
+    ctest --test-dir "$tree" --output-on-failure --no-tests=error
+  done
+  echo "ci/build: the profiler plugin passed with $1, pass times of Vulkan $vulkan"
+}
+
+vulkan=ON
+for file in /usr/include/vulkan/vulkan_core.h /usr/share/vulkan/icd.d/lvp_icd*.json; do
+  if [ ! -e "$file" ]; then
+    echo "ci/build: $file is not installed, so the pass times of Vulkan are NOT tested"
+    vulkan=OFF
+  fi
+done
+profiler gcc-14 g++-14
+if command -v clang++-23 > /dev/null; then
+  profiler clang-23 clang++-23
+else
+  echo "ci/build: clang++-23 is not installed, so the profiler plugin is NOT tested with Clang"
+fi
 
 printf 'int main(void) { return 0; }\n' > build/probe.c
 if sanitizes clang-23; then

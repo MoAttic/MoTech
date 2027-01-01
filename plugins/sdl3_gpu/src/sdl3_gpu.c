@@ -501,7 +501,9 @@ static int submit_shot(MoTechSdl3Gpu *gpu, SDL_GPUCommandBuffer *buffer, const S
     if (!fence) {
         return sdl_fail(gpu, "the capture is not submitted");
     }
+    MOTECH_PROFILE_BEGIN(fence_zone, "Fence Wait", MOTECH_PROFILE_TAG_GPU, MOTECH_PROFILE_WAIT);
     bool ready = SDL_WaitForGPUFences(gpu->device, true, &fence, 1);
+    MOTECH_PROFILE_END(fence_zone);
     SDL_ReleaseGPUFence(gpu->device, fence);
     const void *mapped =
         ready ? SDL_MapGPUTransferBuffer(gpu->device, shot->buffer, false) : nullptr;

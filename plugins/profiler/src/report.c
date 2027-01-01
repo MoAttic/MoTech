@@ -2,6 +2,7 @@
 
 #include <inttypes.h>
 #include <stdlib.h>
+#include <string.h>
 
 /*
  * The calls for a reader. The trees go from the outermost call inward, the longest first, and the
@@ -220,6 +221,83 @@ static void write_list(FILE *out, const Rows *rows, uint64_t whole_ns) {
     free(sums);
 }
 
+/** Orders locks by the time that the threads waited, longest first. */
+static int by_wait(const void *left, const void *right) {
+    const MpLock *a = (const MpLock *)left;
+    const MpLock *b = (const MpLock *)right;
+    const int waits = order(atomic_load(&b->wait_ns), atomic_load(&a->wait_ns));
+    return waits != 0 ? waits : order(atomic_load(&b->handoff_ns), atomic_load(&a->handoff_ns));
+}
+
+/** True for a lock that was waited for and for a key that was taken. */
+static bool is_used(const MpLock *lock) {
+    return atomic_load(&lock->waits) + atomic_load(&lock->handoffs) > 0;
+}
+
+/** Moves the used rows to the front, the longest waits first, and counts them. The run is over, so
+ * no thread looks for a row any more. */
+static size_t gather_locks(MpLock *locks) {
+    size_t count = 0;
+    for (size_t i = 0; i < MP_LOCKS; i++) {
+        const MpLock lock = locks[i];
+        memset(&locks[i], 0, sizeof locks[i]);
+        if (is_used(&lock)) {
+            locks[count++] = lock;
+        }
+    }
+    qsort(locks, count, sizeof *locks, by_wait);
+    return count;
+}
+
+/** Writes the locks that the threads waited for. */
+static void write_locks(FILE *out) {
+    MpLock *locks = mp_locks();
+    const size_t count = gather_locks(locks);
+    (void)fprintf(out, "\nWaits for another thread, %" PRIu64 " locks were free\n",
+                  mp_free_locks());
+    (void)fprintf(out, "%12s %12s %12s %12s %12s  what\n", "wait ms", "longest ms", "waits",
+                  "handoffs", "handoff ms");
+    for (size_t i = 0; i < count; i++) {
+        const MpLock *lock = &locks[i];
+        (void)fprintf(out, "%12.3f %12.3f %12" PRIu64 " %12" PRIu64 " %12.3f  %s ",
+                      (double)atomic_load(&lock->wait_ns) / NS_PER_MS,
+                      (double)atomic_load(&lock->max_ns) / NS_PER_MS, atomic_load(&lock->waits),
+                      atomic_load(&lock->handoffs),
+                      (double)atomic_load(&lock->handoff_ns) / NS_PER_MS,
+                      atomic_load(&lock->site)->name);
+        (void)fprintf(out, "%s\n", mp_object_name(atomic_load(&lock->at)));
+    }
+}
+
+/** Writes the shaders and pipelines that were made, and what the cold ones cost. */
+static void write_compiles(FILE *out) {
+    (void)fprintf(out,
+                  "\nCompiles of %" PRIu64 " pipelines and %" PRIu64 " shaders\n"
+                  "%12s %12s\n%12.3f %12" PRIu64 "  cold\n%12.3f %12" PRIu64 "  warm\n",
+                  mp_counter(MOTECH_PROFILE_PIPELINE_CREATES),
+                  mp_counter(MOTECH_PROFILE_SHADER_CREATES), "total ms", "compiles",
+                  (double)mp_counter(MOTECH_PROFILE_COLD_COMPILE_NS) / NS_PER_MS,
+                  mp_counter(MOTECH_PROFILE_COLD_COMPILES),
+                  (double)mp_counter(MOTECH_PROFILE_WARM_COMPILE_NS) / NS_PER_MS,
+                  mp_counter(MOTECH_PROFILE_WARM_COMPILES));
+}
+
+/** Writes the passes that the GPU timed. */
+static void write_passes(FILE *out) {
+    const MpSiteTotals *rows = mp_sites();
+    (void)fprintf(out, "\nPasses of the GPU\n%12s %12s %12s  pass\n", "total ms", "longest ms",
+                  "passes");
+    for (size_t i = 0; i < MP_SITES; i++) {
+        if (atomic_load(&rows[i].passes) > 0) {
+            (void)fprintf(out, "%12.3f %12.3f %12" PRIu64 "  ",
+                          (double)atomic_load(&rows[i].gpu_ns) / NS_PER_MS,
+                          (double)atomic_load(&rows[i].gpu_max_ns) / NS_PER_MS,
+                          atomic_load(&rows[i].passes));
+            write_name(out, atomic_load(&rows[i].site), true);
+        }
+    }
+}
+
 void mp_write_report(FILE *out, const char *product, uint64_t run_ns) {
     Rows rows = collect();
     if (!rows.calls) {
@@ -238,6 +316,9 @@ void mp_write_report(FILE *out, const char *product, uint64_t run_ns) {
         }
     }
     write_list(out, &rows, whole);
+    write_locks(out);
+    write_compiles(out);
+    write_passes(out);
     free((void *)rows.calls);
 }
 
@@ -278,6 +359,48 @@ static void write_thread_calls(FILE *out, const char *product, uint32_t thread, 
     }
 }
 
+/** Opens a line with its kind, the product and the name of a site. */
+static void begin_total(FILE *out, const char *kind, const char *product,
+                        const MoTechProfileSite *site) {
+    (void)fprintf(out, "{\"Kind\":\"%s\",\"Product\":\"", kind);
+    mp_write_text(out, product);
+    (void)fputs("\",\"Action\":\"", out);
+    mp_write_text(out, site->name);
+    (void)fputc('"', out);
+}
+
+/** Writes each lock that was waited for as a line. */
+static void write_lock_lines(FILE *out, const char *product) {
+    const MpLock *locks = mp_locks();
+    for (size_t i = 0; i < MP_LOCKS && is_used(&locks[i]); i++) {
+        begin_total(out, "Wait", product, atomic_load(&locks[i].site));
+        (void)fputs(",\"Object\":\"", out);
+        mp_write_text(out, mp_object_name(atomic_load(&locks[i].at)));
+        (void)fprintf(out,
+                      "\",\"Waits\":%" PRIu64 ",\"DurationNanoseconds\":%" PRIu64
+                      ",\"LongestNanoseconds\":%" PRIu64 ",\"Handoffs\":%" PRIu64
+                      ",\"HandoffNanoseconds\":%" PRIu64 "}\n",
+                      atomic_load(&locks[i].waits), atomic_load(&locks[i].wait_ns),
+                      atomic_load(&locks[i].max_ns), atomic_load(&locks[i].handoffs),
+                      atomic_load(&locks[i].handoff_ns));
+    }
+}
+
+/** Writes each pass of the GPU as a line. */
+static void write_pass_lines(FILE *out, const char *product) {
+    const MpSiteTotals *sites = mp_sites();
+    for (size_t i = 0; i < MP_SITES; i++) {
+        if (atomic_load(&sites[i].passes) > 0) {
+            begin_total(out, "GpuPass", product, atomic_load(&sites[i].site));
+            (void)fprintf(out,
+                          ",\"Passes\":%" PRIu64 ",\"DurationNanoseconds\":%" PRIu64
+                          ",\"LongestNanoseconds\":%" PRIu64 "}\n",
+                          atomic_load(&sites[i].passes), atomic_load(&sites[i].gpu_ns),
+                          atomic_load(&sites[i].gpu_max_ns));
+        }
+    }
+}
+
 void mp_write_calls(FILE *out, const char *product) {
     Rows rows = collect();
     if (!rows.calls) {
@@ -298,4 +421,6 @@ void mp_write_calls(FILE *out, const char *product) {
     }
     free(sums);
     free((void *)rows.calls);
+    write_lock_lines(out, product);
+    write_pass_lines(out, product);
 }

@@ -40,6 +40,7 @@ typedef struct Slot {
     bool fresh;
     Stack *own, *current;
     uint64_t wait_ns, overhead_ns;
+    uint64_t free_locks;   /* over every thread that had the slot */
     uint64_t frame_cpu_ns; /* the CPU clock of the thread when its frame began */
 } Slot;
 
@@ -110,6 +111,14 @@ void mp_set_clocks(uint64_t (*wall)(void), uint64_t (*cpu)(void)) {
 
 /* Failures and totals. */
 
+bool mp_running(void) {
+    return atomic_load_explicit(&g_open, memory_order_acquire);
+}
+
+uint32_t mp_epoch(void) {
+    return atomic_load(&g_epoch);
+}
+
 void mp_fail(int status) {
     int none = MOTECH_OK;
     (void)atomic_compare_exchange_strong(&g_failure, &none, status);
@@ -141,8 +150,7 @@ static void add(_Atomic uint64_t *total, uint64_t amount) {
     atomic_fetch_add_explicit(total, amount, memory_order_relaxed);
 }
 
-/** Raises a total to a value. */
-static void raise_to(_Atomic uint64_t *total, uint64_t value) {
+void mp_raise_to(_Atomic uint64_t *total, uint64_t value) {
     uint64_t seen = atomic_load_explicit(total, memory_order_relaxed);
     while (seen < value && !atomic_compare_exchange_weak_explicit(
                                total, &seen, value, memory_order_relaxed, memory_order_relaxed)) {
@@ -370,7 +378,7 @@ static void write_closed(Stack *stack, uint64_t now, uint64_t wall_ns) {
                    .thread = stack->thread,
                    .track = track_of(stack),
                    .tag = stack_tag(stack),
-                   .zone = site != nullptr,
+                   .kind = site ? MP_ZONE : MP_FUNCTION,
                    .has_cpu = open->has_cpu};
     if (stack->depth > 1) {
         span.parent = id_of(&stack->open[stack->depth - 2]);
@@ -429,7 +437,7 @@ static void book_zone(const Open *zone, uint64_t wall_ns) {
     add(&row->self_ns, wall_ns - zone->inner_zones_ns);
     add(&row->cpu_ns, zone->has_cpu ? zone->cpu_ns : 0);
     add(&row->buckets[bucket], 1);
-    raise_to(&row->max_ns, wall_ns);
+    mp_raise_to(&row->max_ns, wall_ns);
 }
 
 /** True when a zone around the innermost one already waits. */
@@ -628,6 +636,91 @@ static void on_stack([[maybe_unused]] void *self, const void *key) {
     mp_leave();
 }
 
+/* Other threads. */
+
+void mp_count_lock(void) {
+    if (mp_enter()) {
+        this_slot()->free_locks++;
+        mp_leave();
+    }
+}
+
+uint64_t mp_free_locks(void) {
+    uint64_t total = 0;
+    for (uint32_t i = 0; i < g_threads; i++) {
+        total += g_slots[i].free_locks;
+    }
+    return total;
+}
+
+/* A stamp is the time with the number of the thread in its last digit, so one atomic holds both. */
+
+uint64_t mp_stamp(void) {
+    if (!mp_enter()) {
+        return 0;
+    }
+    const uint64_t stamp = mp_now_ns() * MOTECH_PROFILER_THREADS_MAX + thread_number();
+    mp_leave();
+    return stamp;
+}
+
+uint64_t mp_stamp_ns(uint64_t stamp) {
+    return stamp / MOTECH_PROFILER_THREADS_MAX;
+}
+
+uint64_t mp_handoff(const MoTechProfileSite *site, uint64_t stamp) {
+    if (!mp_enter()) {
+        return 0;
+    }
+    const uint64_t now = mp_now_ns();
+    const uint64_t sent = mp_stamp_ns(stamp);
+    const uint64_t ns = now > sent ? now - sent : 0;
+    Stack *stack = this_slot()->current;
+    MpSpan span = {.what = site,
+                   .frame = mp_frame_count(),
+                   .id = atomic_fetch_add_explicit(&g_span_ids, 1, memory_order_relaxed) + 1,
+                   .start_ns = sent,
+                   .end_ns = now,
+                   .wall_ns = ns,
+                   .thread = thread_number(),
+                   .track = track_of(stack),
+                   .tag = site->tag,
+                   .from = (uint32_t)(stamp % MOTECH_PROFILER_THREADS_MAX),
+                   .kind = MP_HANDOFF};
+    if (stack->depth > 0) {
+        span.parent = id_of(&stack->open[stack->depth - 1]);
+    }
+    push_span(&span);
+    finish(stack, now);
+    mp_leave();
+    return ns;
+}
+
+/** Reads the clock for the marks that time themselves. */
+static uint64_t on_now([[maybe_unused]] void *self) {
+    return mp_now_ns();
+}
+
+/** Leaves a stamp for the thread that takes the key. */
+static void on_send([[maybe_unused]] void *self, const void *key) {
+    const uint64_t stamp = key ? mp_stamp() : 0;
+    MpLock *row = stamp != 0 ? mp_lock_row(key, true) : nullptr;
+    if (row) {
+        atomic_store(&row->sent, stamp);
+    }
+}
+
+/** Ends a handoff at the thread that got it. A key that nobody sent counts nothing. */
+static void on_take([[maybe_unused]] void *self, const MoTechProfileSite *site, const void *key) {
+    const bool heard = site_named(site) && key && mp_running();
+    MpLock *row = heard ? mp_lock_row(key, false) : nullptr;
+    const uint64_t stamp = row ? atomic_exchange(&row->sent, 0) : 0;
+    if (stamp != 0) {
+        atomic_store_explicit(&row->site, site, memory_order_relaxed);
+        mp_book_handoff(row, site, stamp);
+    }
+}
+
 /* Sums. */
 
 /** Adds to one of the counters. */
@@ -649,7 +742,7 @@ static void on_arena([[maybe_unused]] void *self, const MoTechProfileSite *site,
         add(&row->reports, 1);
         atomic_store_explicit(&row->used, used, memory_order_relaxed);
         atomic_store_explicit(&row->capacity, capacity, memory_order_relaxed);
-        raise_to(&row->peak, used);
+        mp_raise_to(&row->peak, used);
     }
     mp_leave();
 }
@@ -660,6 +753,32 @@ static void on_gpu_time([[maybe_unused]] void *self, uint64_t ns) {
         add(&g_gpu_ns, ns);
         mp_leave();
     }
+}
+
+/** Books a pass of the GPU to its site, and gives it a span on the track of the GPU. */
+static void on_gpu_pass([[maybe_unused]] void *self, const MoTechProfileSite *site,
+                        uint64_t start_ns, uint64_t ns) {
+    if (!site_named(site) || !mp_enter()) {
+        return;
+    }
+    MpSiteTotals *row = site_row(site);
+    if (row) {
+        add(&row->passes, 1);
+        add(&row->gpu_ns, ns);
+        mp_raise_to(&row->gpu_max_ns, ns);
+    }
+    const MpSpan span = {.what = site,
+                         .frame = mp_frame_count(),
+                         .id = atomic_fetch_add_explicit(&g_span_ids, 1, memory_order_relaxed) + 1,
+                         .start_ns = start_ns,
+                         .end_ns = start_ns + ns,
+                         .wall_ns = ns,
+                         .thread = thread_number(),
+                         .track = MP_GPU_TRACK,
+                         .tag = site->tag,
+                         .kind = MP_GPU_PASS};
+    push_span(&span);
+    mp_leave();
 }
 
 uint32_t mp_current_tag(void) {
@@ -721,7 +840,11 @@ static const MoTechProfilerApi API = {.table = MOTECH_TABLE_HEADER(MoTechProfile
                                       .arena = on_arena,
                                       .gpu_time = on_gpu_time,
                                       .frame_end = on_frame_end,
-                                      .stack = on_stack};
+                                      .stack = on_stack,
+                                      .now = on_now,
+                                      .send = on_send,
+                                      .take = on_take,
+                                      .gpu_pass = on_gpu_pass};
 
 /* Life of a run. */
 
@@ -787,6 +910,7 @@ static bool reserve_memory(const MoTechProfilerConfig *config) {
     memset(g_slots, 0, sizeof g_slots);
     memset(g_stack_keys, 0, sizeof g_stack_keys);
     memset(g_sites, 0, sizeof g_sites);
+    mp_locks_start();
     memset(g_counters, 0, sizeof g_counters);
     atomic_store(&g_span_ids, 0);
     atomic_store(&g_gpu_ns, 0);

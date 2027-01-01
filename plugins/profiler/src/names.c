@@ -19,12 +19,19 @@ constexpr int HEX_BASE = 16;
 /** The bits of a symbol that hold its kind. */
 constexpr unsigned KIND_BITS = 0xf;
 
-/** One function of a file. */
+/** One function or variable of a file. */
 typedef struct Symbol {
-    uintptr_t at;     /* in the file */
+    uintptr_t at; /* in the file */
+    size_t bytes;
     const char *name; /* in the texts of the module */
     char *readable;   /* of C++, made when it is asked for first */
 } Symbol;
+
+/** The symbols of one kind, by their address. */
+typedef struct Symbols {
+    Symbol *rows;
+    size_t count;
+} Symbols;
 
 /** One loaded file with code: the program or a library. */
 typedef struct Module {
@@ -35,8 +42,7 @@ typedef struct Module {
     uint64_t start;      /* where it begins inside the file, as a library in a package does */
     char *path;
     char *texts;
-    Symbol *symbols;
-    size_t count;
+    Symbols functions, objects;
 } Module;
 
 /** One section of a file with its table of texts. */
@@ -106,22 +112,25 @@ static int by_address(const void *left, const void *right) {
     return (a->at > b->at) - (a->at < b->at);
 }
 
-/** Keeps the functions of a symbol table. */
-static void keep_functions(Module *module, const ElfW(Sym) * rows, const Table *table) {
+/** Keeps the symbols of one kind, a function or a variable, of a symbol table. */
+static Symbols keep_kind(const Module *module, const ElfW(Sym) * rows, const Table *table,
+                         unsigned kind) {
     const size_t count = (size_t)table->symbols.sh_size / sizeof *rows;
-    module->symbols = (Symbol *)calloc(count + 1, sizeof(Symbol));
-    for (size_t i = 0; module->symbols && i < count; i++) {
-        const bool function = (rows[i].st_info & KIND_BITS) == STT_FUNC;
+    Symbols kept = {.rows = (Symbol *)calloc(count + 1, sizeof(Symbol))};
+    for (size_t i = 0; kept.rows && i < count; i++) {
+        const bool wanted = (rows[i].st_info & KIND_BITS) == kind;
         const bool named = rows[i].st_name != 0 && rows[i].st_name < table->texts.sh_size;
-        if (function && named && rows[i].st_value != 0) {
-            module->symbols[module->count++] =
-                (Symbol){.at = code_address((uintptr_t)rows[i].st_value),
-                         .name = module->texts + rows[i].st_name};
+        if (wanted && named && rows[i].st_value != 0) {
+            const uintptr_t at = (uintptr_t)rows[i].st_value;
+            kept.rows[kept.count++] = (Symbol){.at = kind == STT_FUNC ? code_address(at) : at,
+                                               .bytes = (size_t)rows[i].st_size,
+                                               .name = module->texts + rows[i].st_name};
         }
     }
-    if (module->count > 0) {
-        qsort(module->symbols, module->count, sizeof(Symbol), by_address);
+    if (kept.count > 0) {
+        qsort(kept.rows, kept.count, sizeof(Symbol), by_address);
     }
+    return kept;
 }
 
 /** Reads the symbols of a module. One whose file cannot be read stays without names. */
@@ -135,7 +144,9 @@ static void read_symbols(Module *module) {
         module->texts = read_block(file, module, &table.texts);
         char *rows = read_block(file, module, &table.symbols);
         if (module->texts && rows) {
-            keep_functions(module, (const ElfW(Sym) *)(const void *)rows, &table);
+            const ElfW(Sym) *symbols = (const ElfW(Sym) *)(const void *)rows;
+            module->functions = keep_kind(module, symbols, &table, STT_FUNC);
+            module->objects = keep_kind(module, symbols, &table, STT_OBJECT);
         }
         free(rows);
     }
@@ -242,9 +253,26 @@ static Module *module_of(uintptr_t address) {
 /** The symbol that begins at an address of a module, or null. */
 static Symbol *symbol_at(const Module *module, uintptr_t at) {
     const Symbol key = {.at = at};
-    return module->count > 0
-               ? (Symbol *)bsearch(&key, module->symbols, module->count, sizeof key, by_address)
-               : nullptr;
+    const Symbols *all = &module->functions;
+    return all->count > 0 ? (Symbol *)bsearch(&key, all->rows, all->count, sizeof key, by_address)
+                          : nullptr;
+}
+
+/** The variable of a module that holds an address, or null. */
+static Symbol *object_around(const Module *module, uintptr_t at) {
+    const Symbols *all = &module->objects;
+    size_t low = 0;
+    size_t high = all->count;
+    while (low < high) { /* ends at the first variable past the address */
+        const size_t middle = low + (high - low) / 2;
+        if (all->rows[middle].at <= at) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    Symbol *last = low > 0 ? &all->rows[low - 1] : nullptr;
+    return last && at - last->at < last->bytes ? last : nullptr;
 }
 
 /** The name of a symbol as its source spells it. */
@@ -271,16 +299,37 @@ const char *mp_function_name(const void *function) {
     return length > 0 ? g_offset_name : file;
 }
 
+const char *mp_object_name(const void *object) {
+    const uintptr_t address = (uintptr_t)object;
+    const Module *module = module_of(address);
+    const uintptr_t at = address - (module ? module->bias : 0);
+    Symbol *symbol = module ? object_around(module, at) : nullptr;
+    if (symbol && symbol->at == at) {
+        return readable(symbol);
+    }
+    const int length = symbol
+                           ? snprintf(g_offset_name, sizeof g_offset_name, "%s+0x%" PRIxPTR,
+                                      readable(symbol), at - symbol->at)
+                           : snprintf(g_offset_name, sizeof g_offset_name, "0x%" PRIxPTR, address);
+    return length > 0 ? g_offset_name : "unknown";
+}
+
 const char *mp_call_name(const void *what, bool zone) {
     return zone ? ((const MoTechProfileSite *)what)->name : mp_function_name(what);
 }
 
+/** Frees the symbols of one kind. */
+static void free_symbols(const Symbols *symbols) {
+    for (size_t i = 0; i < symbols->count; i++) {
+        free(symbols->rows[i].readable);
+    }
+    free(symbols->rows);
+}
+
 /** Frees one module. */
 static void free_module(Module *module) {
-    for (size_t i = 0; i < module->count; i++) {
-        free(module->symbols[i].readable);
-    }
-    free(module->symbols);
+    free_symbols(&module->functions);
+    free_symbols(&module->objects);
     free(module->texts);
     free(module->path);
     free(module);

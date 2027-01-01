@@ -1,6 +1,6 @@
 # Profiler plugin
 
-The default profiler of MoTech for debug and profile builds. It answers which code takes the time, which owner holds the memory and what the renderer sends to the driver. A release build holds none of it.
+The default profiler of MoTech for debug and profile builds. It answers which code takes the time, which thread waits for which, what a cold compile costs, how long the GPU works on a pass, which owner holds the memory and what the renderer sends to the driver. A release build holds none of it.
 
 It times every function and every zone by itself, as one tree of nested calls. No game adds a timing log to find out where the time goes.
 
@@ -63,7 +63,62 @@ Thread 0 my_game
 - A function that an exception or `longjmp` left ends when the next function is called.
 - A branch below 0.1% of its thread is in `spans.jsonl` alone.
 
+## Waits for another thread
+
+The linker sends every lock, condition, semaphore and join of the program to the plugin, as it does for the allocator. No game marks one.
+
+- A lock that is free costs one try and is only counted.
+- A lock that is held opens a zone with the owner `sync`, such as `Mutex Wait`, in the tree of the thread that waits. Its time is taken out of the work of the frame.
+- The thread that gives the lock back leaves its number and the time. The wait then ends in a `Handoff` span that names both threads, and the trace draws an arrow between them.
+
+`calls.txt` lists the locks by the time that threads waited for them, with the name of the variable:
+
+```
+Waits for another thread, 48211 locks were free
+     wait ms   longest ms        waits     handoffs   handoff ms  what
+     412.118       31.002          960          951        4.120  Mutex Wait g_world_lock
+```
+
+`handoff ms` is the time from the thread that gave the lock back to the one that went on. A long wait with a short handoff names a lock that is held too long. A long handoff names a system that wakes threads late.
+
+It hears `pthread` mutexes, conditions, read write locks and joins, semaphores and the threads of C. `std::mutex` is one of these. `std::condition_variable` and `std::thread::join` call from inside the C++ library, so a game links that statically to have them too. A lock that is an atomic of the game is invisible, so mark its wait as a zone with `MOTECH_PROFILE_WAIT`. A queue without a lock marks both ends of a handoff with the address of the job:
+
+```c
+MOTECH_PROFILE_SEND(job); /* before the other thread can see it */
+MOTECH_PROFILE_TAKE("Job Take", MOTECH_PROFILE_TAG_GAME, job);
+```
+
+The renderers mark `Picture Swap`, `Fence Wait` and `Readback Wait` the same way. No hook takes a lock: a thread that the system stops inside one stops no other, which `test_locks` proves.
+
+## Compiles of shaders and pipelines
+
+The GL and the SDL3 devices time each shader and pipeline that they make. A game that makes its own marks it:
+
+```c
+MOTECH_PROFILE_COMPILE_BEGIN(zone, "Pipeline Compile", MOTECH_PROFILE_TAG_RENDER);
+/* make the pipeline */
+MOTECH_PROFILE_COMPILE_END(zone, MOTECH_PROFILE_PIPELINE);
+```
+
+A compile is cold. Add `MOTECH_PROFILE_WARM` only with a proof that a cache had the result, such as the creation feedback of Vulkan, which `motech_vulkan_compile_bits` reads. GL and SDL3 do not tell, so theirs are cold. The zone shows in the tree who asked for the compile and how much memory it took. `calls.txt`, each frame line and `metrics.txt` have the counts and times of both kinds.
+
+## Passes of the GPU
+
+`motech_profiler_vulkan` times the passes of a Vulkan device with timestamps. Configure with `-DMOTECH_PROFILER_VULKAN=ON`, link the target beside the plugin, make one timer and name the passes:
+
+```c
+rc = motech_vulkan_passes_frame(timer, commands); /* once a frame, outside a render pass */
+MOTECH_VULKAN_PASS_BEGIN(timer, commands, shadows, "Shadow Draw");
+/* record the pass */
+MOTECH_VULKAN_PASS_END(timer, commands, shadows);
+```
+
+No call waits for the GPU. The times arrive when the place of the frame is used again, so call `motech_vulkan_passes_collect` on an idle device before the run ends. `calls.txt` sums each pass and the trace has a track `GPU`. With `VK_EXT_calibrated_timestamps` the passes stand on the clock of the CPU, and the distance from the submit to the pass is the lag of the GPU. Without it a pass has its time but no place in the trace. `test_vulkan` runs on lavapipe, the software driver of Mesa.
+
+A device of another API sends its own times with `motech_profile_gpu_pass`.
+
 ## Own runs
+
 
 The switch uses fixed sizes. A game that wants its own starts a run itself:
 
@@ -82,7 +137,7 @@ A debug key calls `motech_profiler_start(folder)` and `motech_profiler_stop()`, 
 ## Output
 
 - `calls.txt`: the call trees for a reader.
-- `spans.jsonl`: one line for each frame and the spans that the verbosity asks for. At the end a `Call` line for each row of each tree, with its `ParentCall`, and a `Function` line with the sums of each function and zone, longest self time first.
+- `spans.jsonl`: one line for each frame and the spans that the verbosity asks for. At the end a `Call` line for each row of each tree, with its `ParentCall`, a `Function` line with the sums of each function and zone, longest self time first, a `Wait` line for each lock and a `GpuPass` line for each pass.
 - `metrics.txt`: OpenMetrics text with zone histograms, heap and arena bytes by owner and render counters.
 - `trace.json`: a Chrome trace of the frames that the configuration names. Perfetto opens it and shows the nesting over time.
 
@@ -125,13 +180,14 @@ The linker sends each allocator call of the program to the audit, and the innerm
 
 ## Budgets in a test
 
-`motech/frame_budget.h` holds each frame of play to a most of draws, passes, readbacks, pipeline creates, texture binds, wall time and CPU time. Its meter is bound in place of this plugin.
+`motech/frame_budget.h` holds each frame of play to a most of draws, passes, readbacks, pipeline creates, texture binds, cold and warm compiles, compile time, wall time and CPU time. Its meter is bound in place of this plugin.
 
 ```c
 MoTechFrameCost budget = motech_frame_budget_unlimited();
 budget.of[MOTECH_PROFILE_DRAWS] = 900;
 budget.of[MOTECH_PROFILE_READBACKS] = 0;
-budget.of[MOTECH_PROFILE_PIPELINE_CREATES] = 0;
+budget.of[MOTECH_PROFILE_COLD_COMPILES] = 0;
+budget.of[MOTECH_PROFILE_COLD_COMPILE_NS] = 0;
 /* create the meter, bind motech_frame_meter_api(meter), load the level */
 motech_frame_meter_play(meter, true);
 /* play */
@@ -142,7 +198,7 @@ CHECK_EQ(motech_frame_meter_result(meter, &report), MOTECH_OK);
 
 ## Without the seam
 
-With `MOTECH_PROFILE` at 0 a program that links this plugin gets no symbol, text or linker option of it. `test_release_holds_nothing` is such a program and looks for each unit of the plugin in itself. A program that still starts a run does not link.
+With `MOTECH_PROFILE` at 0 a program that links this plugin gets no symbol, text or linker option of it. `test_release_holds_nothing` is such a program and looks for each unit of the plugin in itself. It also compares the code of a function with every mark with the same function without one, and both are equal byte for byte. A program that still starts a run does not link.
 
 ## Build
 

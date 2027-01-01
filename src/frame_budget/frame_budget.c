@@ -27,6 +27,11 @@ static const char *const NAMES[MOTECH_FRAME_MEASURE_COUNT] = {
     [MOTECH_PROFILE_UNIFORM_BYTES] = "uniform bytes",
     [MOTECH_PROFILE_VERTEX_BYTES] = "vertex bytes",
     [MOTECH_PROFILE_TEXTURE_BYTES] = "texture bytes",
+    [MOTECH_PROFILE_SHADER_CREATES] = "shader creates",
+    [MOTECH_PROFILE_COLD_COMPILES] = "cold compiles",
+    [MOTECH_PROFILE_WARM_COMPILES] = "warm compiles",
+    [MOTECH_PROFILE_COLD_COMPILE_NS] = "cold compile ns",
+    [MOTECH_PROFILE_WARM_COMPILE_NS] = "warm compile ns",
     [MOTECH_FRAME_WALL_NS] = "wall ns",
     [MOTECH_FRAME_CPU_NS] = "cpu ns"};
 
@@ -76,6 +81,26 @@ static void on_gpu_time([[maybe_unused]] void *self, [[maybe_unused]] uint64_t n
 
 /** Hears a change of stacks, which moves no count to another frame. */
 static void on_stack([[maybe_unused]] void *self, [[maybe_unused]] const void *stack) {
+}
+
+/** Gives the clock of the meter, which times a compile. */
+static uint64_t on_now(void *self) {
+    const MoTechFrameMeter *meter = (const MoTechFrameMeter *)self;
+    return meter->wall_ns();
+}
+
+/** Hears that a thread hands something on, which no budget limits. */
+static void on_send([[maybe_unused]] void *self, [[maybe_unused]] const void *key) {
+}
+
+/** Hears that a thread got something, which no budget limits. */
+static void on_take([[maybe_unused]] void *self, [[maybe_unused]] const MoTechProfileSite *site,
+                    [[maybe_unused]] const void *key) {
+}
+
+/** Hears the time of a pass, which comes frames after its draws as the time of the GPU does. */
+static void on_gpu_pass([[maybe_unused]] void *self, [[maybe_unused]] const MoTechProfileSite *site,
+                        [[maybe_unused]] uint64_t start_ns, [[maybe_unused]] uint64_t ns) {
 }
 
 /** Adds to the sum of a counter. */
@@ -145,7 +170,11 @@ int motech_frame_meter_create(const MoTechFrameMeterConfig *config, MoTechFrameM
                                      .arena = on_arena,
                                      .gpu_time = on_gpu_time,
                                      .frame_end = on_frame_end,
-                                     .stack = on_stack};
+                                     .stack = on_stack,
+                                     .now = on_now,
+                                     .send = on_send,
+                                     .take = on_take,
+                                     .gpu_pass = on_gpu_pass};
     meter->wall_ns = config->wall_ns;
     meter->cpu_ns = config->cpu_ns;
     meter->report.budget = config->budget;

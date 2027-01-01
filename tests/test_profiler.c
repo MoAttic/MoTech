@@ -27,6 +27,8 @@ typedef struct Heard {
     uint64_t counters[MOTECH_PROFILE_COUNTER_COUNT];
     uint64_t arena_used, arena_capacity, gpu_ns, frames;
     const void *stack;
+    const void *sent, *taken;
+    uint64_t pass_start, pass_ns;
 } Heard;
 
 static Heard g_heard;
@@ -95,6 +97,27 @@ static void on_stack(void *self, const void *stack) {
     g_heard.stack = stack;
 }
 
+static uint64_t on_now(void *self) {
+    CHECK(self == &g_heard);
+    return g_heard.now;
+}
+
+static void on_send(void *self, const void *key) {
+    CHECK(self == &g_heard);
+    g_heard.sent = key;
+}
+
+static void on_take(void *self, const MoTechProfileSite *site, const void *key) {
+    CHECK(self == &g_heard && strcmp(site->name, "Job Take") == 0);
+    g_heard.taken = key;
+}
+
+static void on_gpu_pass(void *self, const MoTechProfileSite *site, uint64_t start_ns, uint64_t ns) {
+    CHECK(self == &g_heard && strcmp(site->name, "Shadow Pass") == 0);
+    g_heard.pass_start = start_ns;
+    g_heard.pass_ns = ns;
+}
+
 static const MoTechProfilerApi HEARING = {.table = MOTECH_TABLE_HEADER(MoTechProfilerApi),
                                           .self = &g_heard,
                                           .zone_begin = on_begin,
@@ -103,11 +126,15 @@ static const MoTechProfilerApi HEARING = {.table = MOTECH_TABLE_HEADER(MoTechPro
                                           .arena = on_arena,
                                           .gpu_time = on_gpu_time,
                                           .frame_end = on_frame_end,
-                                          .stack = on_stack};
+                                          .stack = on_stack,
+                                          .now = on_now,
+                                          .send = on_send,
+                                          .take = on_take,
+                                          .gpu_pass = on_gpu_pass};
 
 /* Each callback is mandatory on its own. */
 static void test_every_callback(void) {
-    MoTechProfilerApi bad[7];
+    MoTechProfilerApi bad[11];
     constexpr size_t count = sizeof(bad) / sizeof(bad[0]);
     for (size_t i = 0; i < count; i++) {
         bad[i] = HEARING;
@@ -119,6 +146,10 @@ static void test_every_callback(void) {
     bad[4].gpu_time = nullptr;
     bad[5].frame_end = nullptr;
     bad[6].stack = nullptr;
+    bad[7].now = nullptr;
+    bad[8].send = nullptr;
+    bad[9].take = nullptr;
+    bad[10].gpu_pass = nullptr;
     for (size_t i = 0; i < count; i++) {
         CHECK_EQ(motech_profile_api_check(&bad[i]), MOTECH_ERR_CONTRACT);
     }
@@ -131,6 +162,8 @@ static void test_rebind(void) {
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_INDICES, 1);
     MOTECH_PROFILE_GPU_TIME(1);
     MOTECH_PROFILE_STACK(nullptr);
+    compile_for(5, MOTECH_PROFILE_SHADER);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_SHADER_CREATES], 2u);
     CHECK_EQ(g_heard.counters[MOTECH_PROFILE_INDICES], 0u);
     CHECK_EQ(g_heard.gpu_ns, 77u);
     CHECK(g_heard.stack == &g_heard);
@@ -146,7 +179,7 @@ static void test_rebind(void) {
 static void test_binding(void) {
     MoTechProfilerApi bad = HEARING;
     CHECK_EQ(motech_profile_api_check(nullptr), MOTECH_ERR_INVALID);
-    bad.table.struct_size = (uint32_t)offsetof(MoTechProfilerApi, stack);
+    bad.table.struct_size = (uint32_t)offsetof(MoTechProfilerApi, gpu_pass);
     CHECK_EQ(motech_profile_bind(&bad), MOTECH_ERR_CONTRACT);
     bad = HEARING;
     bad.frame_end = nullptr;
@@ -283,6 +316,42 @@ static void test_render_counts(void) {
     CHECK_EQ(g_heard.counters[MOTECH_PROFILE_TEXTURE_BYTES], sizeof pixels);
 }
 
+/** Compiles one thing that takes some time. */
+static void compile_for(uint64_t ns, uint32_t bits) {
+    MOTECH_PROFILE_COMPILE_BEGIN(compile_zone, "Pipeline Compile", MOTECH_PROFILE_TAG_GPU);
+    g_heard.now += ns;
+    MOTECH_PROFILE_COMPILE_END(compile_zone, bits);
+}
+
+/* A compile counts what it made, whether a cache had it, and its time. */
+static void test_compiles(void) {
+    compile_for(900, MOTECH_PROFILE_PIPELINE);
+    compile_for(30, MOTECH_PROFILE_PIPELINE | MOTECH_PROFILE_WARM);
+    compile_for(200, MOTECH_PROFILE_SHADER);
+    compile_for(7, MOTECH_PROFILE_SHADER | MOTECH_PROFILE_WARM);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_PIPELINE_CREATES], 2u);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_SHADER_CREATES], 2u);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_COLD_COMPILES], 2u);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_WARM_COMPILES], 2u);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_COLD_COMPILE_NS], 1100u);
+    CHECK_EQ(g_heard.counters[MOTECH_PROFILE_WARM_COMPILE_NS], 37u);
+    CHECK_EQ(zone_named("Pipeline Compile")->count, 4u);
+    CHECK_EQ(zone_named("Pipeline Compile")->ns, 1137u);
+}
+
+/* A handoff and a pass of the GPU arrive with what they were given. */
+static void test_handoff_and_pass(void) {
+    static const MoTechProfileSite pass = {"Shadow Pass",          "src/a.c",           1,
+                                           MOTECH_PROFILE_TAG_GPU, MOTECH_PROFILE_WALL, 0};
+    MOTECH_PROFILE_SEND(&pass);
+    CHECK(g_heard.sent == &pass && g_heard.taken == nullptr);
+    MOTECH_PROFILE_TAKE("Job Take", MOTECH_PROFILE_TAG_GAME, &pass);
+    CHECK(g_heard.taken == &pass);
+    motech_profile_gpu_pass(&pass, 40, 2);
+    CHECK_EQ(g_heard.pass_start, 40u);
+    CHECK_EQ(g_heard.pass_ns, 2u);
+}
+
 static void test_other_marks(void) {
     MOTECH_PROFILE_ARENA("Pack Arena", MOTECH_PROFILE_TAG_PACK, 100, 4096);
     MOTECH_PROFILE_ARENA("Pack Arena", MOTECH_PROFILE_TAG_PACK, 28, 4096);
@@ -303,6 +372,8 @@ int main(void) {
     test_binding();
     test_engine_zones();
     test_render_counts();
+    test_compiles();
+    test_handoff_and_pass();
     test_other_marks();
     test_rebind();
     return test_finish();
@@ -323,11 +394,19 @@ int main(void) {
     CHECK_STR(EXPANDED(MOTECH_PROFILE_GPU_TIME(1)), nothing);
     CHECK_STR(EXPANDED(MOTECH_PROFILE_FRAME_END()), nothing);
     CHECK_STR(EXPANDED(MOTECH_PROFILE_STACK(nullptr)), nothing);
+    CHECK_STR(EXPANDED(MOTECH_PROFILE_COMPILE_BEGIN(zone, "Shader Compile", 1)), nothing);
+    CHECK_STR(EXPANDED(MOTECH_PROFILE_COMPILE_END(zone, 1)), nothing);
+    CHECK_STR(EXPANDED(MOTECH_PROFILE_SEND(nullptr)), nothing);
+    CHECK_STR(EXPANDED(MOTECH_PROFILE_TAKE("Job Take", 1, nullptr)), nothing);
     /* an argument that would not even compile proves that no macro evaluates one */
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, no_such_name++);
     MOTECH_PROFILE_ARENA(no_such_name, no_such_name, no_such_name, no_such_name);
     MOTECH_PROFILE_GPU_TIME(no_such_name);
     MOTECH_PROFILE_STACK(no_such_name);
+    MOTECH_PROFILE_COMPILE_BEGIN(no_such_name, no_such_name, no_such_name);
+    MOTECH_PROFILE_COMPILE_END(no_such_name, no_such_name);
+    MOTECH_PROFILE_SEND(no_such_name);
+    MOTECH_PROFILE_TAKE(no_such_name, no_such_name, no_such_name);
     return test_finish();
 }
 

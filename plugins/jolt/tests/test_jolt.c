@@ -2294,6 +2294,30 @@ static void step_stack(void *self, const void *stack) {
     (void)stack;
 }
 
+static uint64_t step_now(void *self) {
+    (void)self;
+    return 1;
+}
+
+static void step_send(void *self, const void *key) {
+    (void)self;
+    (void)key;
+}
+
+static void step_take(void *self, const MoTechProfileSite *site, const void *key) {
+    (void)self;
+    (void)site;
+    (void)key;
+}
+
+static void step_gpu_pass(void *self, const MoTechProfileSite *site, uint64_t start_ns,
+                          uint64_t ns) {
+    (void)self;
+    (void)site;
+    (void)start_ns;
+    (void)ns;
+}
+
 /* A bound profiler hears one zone for each step and none for a refused one. */
 static void test_step_zone(void) {
     StepHeard heard = {0};
@@ -2305,7 +2329,11 @@ static void test_step_zone(void) {
                                     .arena = step_arena,
                                     .gpu_time = step_gpu_time,
                                     .frame_end = step_frame_end,
-                                    .stack = step_stack};
+                                    .stack = step_stack,
+                                    .now = step_now,
+                                    .send = step_send,
+                                    .take = step_take,
+                                    .gpu_pass = step_gpu_pass};
     MoTechPhysicsWorld *world = open_world(1);
     add_level(world);
     CHECK(motech_profile_bind(&fake) == MOTECH_OK);

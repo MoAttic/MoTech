@@ -26,13 +26,15 @@ int motech_profile_api_check(const MoTechProfilerApi *api) {
     if (!api) {
         return MOTECH_ERR_INVALID;
     }
-    int rc = motech_table_check(&api->table, MOTECH_TABLE_BYTES_THROUGH(MoTechProfilerApi, stack));
+    int rc =
+        motech_table_check(&api->table, MOTECH_TABLE_BYTES_THROUGH(MoTechProfilerApi, gpu_pass));
     if (rc != MOTECH_OK) {
         return rc;
     }
     bool zones = api->zone_begin && api->zone_end && api->stack;
     bool sums = api->count && api->arena && api->gpu_time;
-    return zones && sums && api->frame_end ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    bool times = api->now && api->send && api->take && api->gpu_pass;
+    return zones && sums && times && api->frame_end ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
 int motech_profile_bind(const MoTechProfilerApi *api) {
@@ -98,5 +100,53 @@ UNTIMED void motech_profile_stack(const void *stack) {
     const MoTechProfilerApi *api = receiver();
     if (api) {
         api->stack(api->self, stack);
+    }
+}
+
+UNTIMED uint64_t motech_profile_compile_begin(const MoTechProfileSite *site) {
+    const MoTechProfilerApi *api = receiver();
+    if (!api) {
+        return 0;
+    }
+    api->zone_begin(api->self, site);
+    return api->now(api->self);
+}
+
+UNTIMED void motech_profile_compile_end(const MoTechProfileSite *site, uint64_t began_ns,
+                                        uint32_t bits) {
+    const MoTechProfilerApi *api = receiver();
+    if (!api || began_ns == 0) {
+        return;
+    }
+    const uint64_t ns = api->now(api->self) - began_ns;
+    const bool pipeline = (bits & MOTECH_PROFILE_PIPELINE) != 0;
+    const bool warm = (bits & MOTECH_PROFILE_WARM) != 0;
+    api->count(api->self,
+               pipeline ? MOTECH_PROFILE_PIPELINE_CREATES : MOTECH_PROFILE_SHADER_CREATES, 1);
+    api->count(api->self, warm ? MOTECH_PROFILE_WARM_COMPILES : MOTECH_PROFILE_COLD_COMPILES, 1);
+    api->count(api->self, warm ? MOTECH_PROFILE_WARM_COMPILE_NS : MOTECH_PROFILE_COLD_COMPILE_NS,
+               ns);
+    api->zone_end(api->self, site);
+}
+
+UNTIMED void motech_profile_send(const void *key) {
+    const MoTechProfilerApi *api = receiver();
+    if (api) {
+        api->send(api->self, key);
+    }
+}
+
+UNTIMED void motech_profile_take(const MoTechProfileSite *site, const void *key) {
+    const MoTechProfilerApi *api = receiver();
+    if (api) {
+        api->take(api->self, site, key);
+    }
+}
+
+UNTIMED void motech_profile_gpu_pass(const MoTechProfileSite *site, uint64_t start_ns,
+                                     uint64_t ns) {
+    const MoTechProfilerApi *api = receiver();
+    if (api) {
+        api->gpu_pass(api->self, site, start_ns, ns);
     }
 }

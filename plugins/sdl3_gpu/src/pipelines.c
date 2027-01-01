@@ -1,6 +1,7 @@
 #include "internal.h"
 
 #include "motech/gpu_backend.h"
+#include "motech/profiler.h"
 
 /**
  * @module The shaders and pipelines of the SDL3 GPU device. A pipeline belongs to one format of the
@@ -59,7 +60,10 @@ bool motech_sdl3_make_shaders(SDL_GPUDevice *device, SDL_GPUShader *out[MOTECH_S
                                         .stage = SHADERS[i].stage,
                                         .num_samplers = SHADERS[i].samplers,
                                         .num_uniform_buffers = SHADERS[i].uniforms};
+        /* SDL does not say whether a cache of the driver had the code, so it counts as cold */
+        MOTECH_PROFILE_COMPILE_BEGIN(shader_zone, "Shader Compile", MOTECH_PROFILE_TAG_GPU);
         out[i] = SDL_CreateGPUShader(device, &info);
+        MOTECH_PROFILE_COMPILE_END(shader_zone, MOTECH_PROFILE_SHADER);
         if (!out[i]) {
             return false;
         }
@@ -119,7 +123,10 @@ static SDL_GPUGraphicsPipeline *make_pipeline(SDL_GPUDevice *device,
             .vertex_attributes = attributes,
             .num_vertex_attributes = sizeof attributes / sizeof attributes[0]};
     }
-    return SDL_CreateGPUGraphicsPipeline(device, &info);
+    MOTECH_PROFILE_COMPILE_BEGIN(pipeline_zone, "Pipeline Compile", MOTECH_PROFILE_TAG_GPU);
+    SDL_GPUGraphicsPipeline *pipeline = SDL_CreateGPUGraphicsPipeline(device, &info);
+    MOTECH_PROFILE_COMPILE_END(pipeline_zone, MOTECH_PROFILE_PIPELINE);
+    return pipeline;
 }
 
 void motech_sdl3_drop_pipelines(SDL_GPUDevice *device, MoTechSdl3Pipelines *set) {

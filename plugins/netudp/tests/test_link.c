@@ -141,6 +141,30 @@ static void pump_stack(void *self, const void *stack) {
     (void)stack;
 }
 
+static uint64_t pump_now(void *self) {
+    (void)self;
+    return 1;
+}
+
+static void pump_send(void *self, const void *key) {
+    (void)self;
+    (void)key;
+}
+
+static void pump_take(void *self, const MoTechProfileSite *site, const void *key) {
+    (void)self;
+    (void)site;
+    (void)key;
+}
+
+static void pump_gpu_pass(void *self, const MoTechProfileSite *site, uint64_t start_ns,
+                          uint64_t ns) {
+    (void)self;
+    (void)site;
+    (void)start_ns;
+    (void)ns;
+}
+
 /** A bound profiler hears one zone for each poll of an open transport and none for a closed one. */
 static void test_pump_zone(void) {
     PumpHeard heard = {0};
@@ -152,7 +176,11 @@ static void test_pump_zone(void) {
                                     .arena = pump_arena,
                                     .gpu_time = pump_gpu_time,
                                     .frame_end = pump_frame_end,
-                                    .stack = pump_stack};
+                                    .stack = pump_stack,
+                                    .now = pump_now,
+                                    .send = pump_send,
+                                    .take = pump_take,
+                                    .gpu_pass = pump_gpu_pass};
     MoTechNetUdp *transport = nullptr;
     MoTechNetApi api;
     CHECK(motech_netudp_create(&transport) == MOTECH_OK);

@@ -337,8 +337,11 @@ static int gl_read(void *device, const MoTechGpuSurface *target,
     const MoTechGpuRect *r = &readback->rect;
     forget_state(gl);
     gl->fn.bind_framebuffer(GLV_FRAMEBUFFER, target->gl_frame);
+    /* the read returns once the GPU has drawn everything before it */
+    MOTECH_PROFILE_BEGIN(read_zone, "Readback Wait", MOTECH_PROFILE_TAG_GPU, MOTECH_PROFILE_WAIT);
     gl->fn.read_pixels(r->x, r->y, r->width, r->height, GLV_RGBA, GLV_UNSIGNED_BYTE,
                        readback->pixels);
+    MOTECH_PROFILE_END(read_zone);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_READBACKS, 1);
     return check_gl(gl);

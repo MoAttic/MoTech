@@ -546,6 +546,30 @@ static void sample_stack(void *self, const void *stack) {
     (void)stack;
 }
 
+static uint64_t sample_now(void *self) {
+    (void)self;
+    return 1;
+}
+
+static void sample_send(void *self, const void *key) {
+    (void)self;
+    (void)key;
+}
+
+static void sample_take(void *self, const MoTechProfileSite *site, const void *key) {
+    (void)self;
+    (void)site;
+    (void)key;
+}
+
+static void sample_gpu_pass(void *self, const MoTechProfileSite *site, uint64_t start_ns,
+                            uint64_t ns) {
+    (void)self;
+    (void)site;
+    (void)start_ns;
+    (void)ns;
+}
+
 /* A bound profiler hears one zone for each sample and none for a refused one. */
 static void test_sample_zone(const MoTechAnimationApi *api) {
     SampleHeard heard = {0};
@@ -557,7 +581,11 @@ static void test_sample_zone(const MoTechAnimationApi *api) {
                                     .arena = sample_arena,
                                     .gpu_time = sample_gpu_time,
                                     .frame_end = sample_frame_end,
-                                    .stack = sample_stack};
+                                    .stack = sample_stack,
+                                    .now = sample_now,
+                                    .send = sample_send,
+                                    .take = sample_take,
+                                    .gpu_pass = sample_gpu_pass};
     MoTechSkeletonId chain = make_chain(api);
     const MoTechClipTrack tracks[CHAIN] = {0};
     const MoTechClipDesc desc = {chain, 1.0f, tracks, CHAIN};

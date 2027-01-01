@@ -37,6 +37,7 @@ typedef enum MoTechProfileTag : uint32_t {
     MOTECH_PROFILE_TAG_NET,
     MOTECH_PROFILE_TAG_PACK,
     MOTECH_PROFILE_TAG_UI,
+    MOTECH_PROFILE_TAG_SYNC, /* waits for another thread */
     MOTECH_PROFILE_TAG_COUNT
 } MoTechProfileTag;
 
@@ -60,8 +61,26 @@ typedef enum MoTechProfileCounter : uint32_t {
     MOTECH_PROFILE_UNIFORM_BYTES,
     MOTECH_PROFILE_VERTEX_BYTES,
     MOTECH_PROFILE_TEXTURE_BYTES,
+    MOTECH_PROFILE_SHADER_CREATES,
+    MOTECH_PROFILE_COLD_COMPILES,
+    MOTECH_PROFILE_WARM_COMPILES,
+    MOTECH_PROFILE_COLD_COMPILE_NS,
+    MOTECH_PROFILE_WARM_COMPILE_NS,
     MOTECH_PROFILE_COUNTER_COUNT
 } MoTechProfileCounter;
+
+/**
+ * What a compile made, and where the code came from.
+ * @behavior A compile makes a shader, or with PIPELINE a pipeline or a linked program. It is cold,
+ * or with WARM a cache had the result.
+ * @invariant WARM needs a proof, such as the creation feedback of Vulkan or a loaded binary. A
+ * compile that only might have hit a cache of the driver is cold.
+ */
+typedef enum MoTechProfileCompile : uint32_t {
+    MOTECH_PROFILE_SHADER = 0,
+    MOTECH_PROFILE_PIPELINE = 1,
+    MOTECH_PROFILE_WARM = 2
+} MoTechProfileCompile;
 
 /**
  * How a zone is measured.
@@ -95,7 +114,10 @@ typedef struct MoTechProfileSite {
  * reports the bytes in use and the size of one arena. gpu_time takes the GPU time of a finished
  * picture. frame_end closes the frame of the simulation thread. stack says that the calling thread
  * is about to run on another stack, where null is its own one. Zones then nest on that stack, and
- * the time away counts for no zone of the stack it left.
+ * the time away counts for no zone of the stack it left. now reads the wall clock of the profiler
+ * in nanoseconds. send says that the calling thread hands the thing at an address to another
+ * thread, and take that the calling thread got it. gpu_pass takes the time of one pass on the GPU
+ * and its start on the clock of now, where 0 is a start that nobody knows.
  * @invariant No callback blocks or writes a file, and none returns a status. A failure is kept and
  * comes back from the close of the plugin. Every callback but frame_end is safe from any thread. A
  * stack other than the own one stays on one thread.
@@ -110,6 +132,10 @@ typedef struct MoTechProfilerApi {
     void (*gpu_time)(void *self, uint64_t ns);
     void (*frame_end)(void *self);
     void (*stack)(void *self, const void *stack);
+    uint64_t (*now)(void *self);
+    void (*send)(void *self, const void *key);
+    void (*take)(void *self, const MoTechProfileSite *site, const void *key);
+    void (*gpu_pass)(void *self, const MoTechProfileSite *site, uint64_t start_ns, uint64_t ns);
 } MoTechProfilerApi;
 
 #if MOTECH_PROFILE
@@ -170,6 +196,35 @@ void motech_profile_frame_end(void);
  * @behavior Sends stack to the bound profiler and does nothing without one.
  */
 void motech_profile_stack(const void *stack);
+/**
+ * Opens the zone of a compile.
+ * @behavior Sends zone_begin to the bound profiler and returns its clock, or 0 without one.
+ */
+[[nodiscard]] uint64_t motech_profile_compile_begin(const MoTechProfileSite *site);
+/**
+ * Closes the zone of a compile and counts it.
+ * @behavior Counts one shader or pipeline, one cold or warm compile and its time, then sends
+ * zone_end. The bits are those of MoTechProfileCompile.
+ * @invariant A compile that began without a profiler counts nothing.
+ */
+void motech_profile_compile_end(const MoTechProfileSite *site, uint64_t began_ns, uint32_t bits);
+/**
+ * Hands a thing to another thread.
+ * @behavior Sends send to the bound profiler and does nothing without one.
+ * @invariant Runs before the other thread can see the thing. A later send of the same key that
+ * nobody took replaces the one before.
+ */
+void motech_profile_send(const void *key);
+/**
+ * Takes a thing from another thread.
+ * @behavior Sends take to the bound profiler and does nothing without one.
+ */
+void motech_profile_take(const MoTechProfileSite *site, const void *key);
+/**
+ * Reports the time of one pass on the GPU.
+ * @behavior Sends gpu_pass to the bound profiler and does nothing without one.
+ */
+void motech_profile_gpu_pass(const MoTechProfileSite *site, uint64_t start_ns, uint64_t ns);
 
 #define MOTECH_PROFILE_SITE(id, label, owner, bits)                                                \
     static const MoTechProfileSite id = {.name = (label),                                          \
@@ -193,6 +248,18 @@ void motech_profile_stack(const void *stack);
 #define MOTECH_PROFILE_GPU_TIME(ns) motech_profile_gpu_time(ns)
 #define MOTECH_PROFILE_FRAME_END() motech_profile_frame_end()
 #define MOTECH_PROFILE_STACK(stack) motech_profile_stack(stack)
+/* Opens the zone `id` around a compile. Every path out MUST reach MOTECH_PROFILE_COMPILE_END. */
+#define MOTECH_PROFILE_COMPILE_BEGIN(id, label, owner)                                             \
+    MOTECH_PROFILE_SITE(id, label, owner, MOTECH_PROFILE_CPU);                                     \
+    const uint64_t id##_began = motech_profile_compile_begin(&(id))
+#define MOTECH_PROFILE_COMPILE_END(id, bits)                                                       \
+    motech_profile_compile_end(&(id), id##_began, (uint32_t)(bits))
+#define MOTECH_PROFILE_SEND(key) motech_profile_send(key)
+#define MOTECH_PROFILE_TAKE(label, owner, key)                                                     \
+    do {                                                                                           \
+        MOTECH_PROFILE_SITE(motech_take_site, label, owner, MOTECH_PROFILE_WALL);                  \
+        motech_profile_take(&motech_take_site, (key));                                             \
+    } while (0)
 
 #else
 
@@ -203,6 +270,10 @@ void motech_profile_stack(const void *stack);
 #define MOTECH_PROFILE_GPU_TIME(ns) ((void)0)
 #define MOTECH_PROFILE_FRAME_END() ((void)0)
 #define MOTECH_PROFILE_STACK(stack) ((void)0)
+#define MOTECH_PROFILE_COMPILE_BEGIN(id, label, owner) ((void)0)
+#define MOTECH_PROFILE_COMPILE_END(id, bits) ((void)0)
+#define MOTECH_PROFILE_SEND(key) ((void)0)
+#define MOTECH_PROFILE_TAKE(label, owner, key) ((void)0)
 
 #endif
 

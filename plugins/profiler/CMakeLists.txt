@@ -6,9 +6,10 @@
 #
 #   motech_profiler_time(my_game)
 #
-# A build with MOTECH_PROFILE then times every function of them and of the engine.
+# A build with MOTECH_PROFILE then times every function of them and of the engine. With
+# MOTECH_PROFILER_VULKAN it also builds motech_profiler_vulkan, the pass times of a Vulkan device.
 cmake_minimum_required(VERSION 3.25)
-project(MoTechProfiler VERSION 4.0.0 LANGUAGES C)
+project(MoTechProfiler VERSION 5.0.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -33,6 +34,11 @@ if("${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${folder_options}" MATCHES "-finstrument
                       "motech_profiler_time(<target>).")
 endif()
 option(MOTECH_PROFILER_BUILD_TESTS "Build the plugin tests" ${PROJECT_IS_TOP_LEVEL})
+option(MOTECH_PROFILER_VULKAN "Build the pass times of a Vulkan device, which needs the headers of Vulkan 1.3" OFF)
+# The plugin is C. One of its tests is a game in C++.
+if(MOTECH_PROFILER_BUILD_TESTS)
+  enable_language(CXX)
+endif()
 
 # A game that already builds the engine has its targets. Alone, the seam is on in every build that
 # may carry it. A Release build drives the table of the plugin without the seam.
@@ -50,7 +56,8 @@ endif()
 
 find_package(Threads REQUIRED)
 add_library(motech_profiler STATIC src/plugin.c src/calls.c src/hooks.c src/names.c src/report.c
-                                   src/switch.c src/writer.c src/metrics.c src/heap.c)
+                                   src/switch.c src/writer.c src/metrics.c src/heap.c
+                                   src/locks.c)
 target_include_directories(motech_profiler PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(motech_profiler PUBLIC motech_contracts PRIVATE Threads::Threads)
 if(ANDROID)
@@ -61,11 +68,29 @@ motech_lint_profile(TARGET motech_profiler TIER 0)
 # The wrappers call the allocator that they stand in for, so the compiler must not know its names.
 set_source_files_properties(src/heap.c PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
+if(MOTECH_PROFILER_VULKAN)
+  find_package(Vulkan 1.3 REQUIRED)
+  add_library(motech_profiler_vulkan STATIC src/vulkan.c)
+  target_include_directories(motech_profiler_vulkan PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  target_link_libraries(motech_profiler_vulkan PUBLIC motech_contracts Vulkan::Headers)
+  motech_lint_profile(TARGET motech_profiler_vulkan TIER 0)
+endif()
+
 # The program takes the hooks and the switch even when only a library beside it is timed.
 set(run_links "LINKER:-u,__cyg_profile_func_enter" "LINKER:-u,motech_profiler_start")
 # The program that links the plugin sends its allocator calls through the audit. The new and delete of
 # a C++ library that is linked statically end in the same calls.
 foreach(symbol malloc calloc realloc reallocarray free aligned_alloc posix_memalign)
+  list(APPEND run_links "LINKER:--wrap=${symbol}")
+endforeach()
+# So do its calls that wait for another thread, and those that end such a wait.
+foreach(symbol mutex_lock mutex_timedlock mutex_clocklock mutex_unlock
+               cond_wait cond_timedwait cond_clockwait cond_signal cond_broadcast
+               rwlock_rdlock rwlock_wrlock rwlock_unlock join)
+  list(APPEND run_links "LINKER:--wrap=pthread_${symbol}")
+endforeach()
+foreach(symbol sem_wait sem_timedwait sem_post mtx_lock mtx_timedlock mtx_unlock
+               cnd_wait cnd_timedwait cnd_signal cnd_broadcast thrd_join)
   list(APPEND run_links "LINKER:--wrap=${symbol}")
 endforeach()
 # Only a program whose seam is on gets these options. Without the seam the plugin leaves nothing in
@@ -80,13 +105,14 @@ endforeach()
 
 # The option that makes the compiler call the hooks. Clang leaves out what it puts into the caller,
 # so a small function costs nothing. GCC has no such form and times those too, but skips the headers
-# of the C++ library. The frame pointer tells the calls that an exception left.
+# of the C++ library. Its threads and its configuration lie in the folder of the processor, which has
+# another path. The frame pointer tells the calls that an exception left.
 if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
   set(timed_option -finstrument-functions-after-inlining)
   set(timed_cxx_option)
 else()
   set(timed_option -finstrument-functions)
-  set(timed_cxx_option -finstrument-functions-exclude-file-list=/include/c++/)
+  set(timed_cxx_option -finstrument-functions-exclude-file-list=/include/c++/,/bits/gthr,/bits/c++config)
 endif()
 set(MOTECH_PROFILER_TIMED "$<$<AND:${seam},$<COMPILE_LANGUAGE:C,CXX>>:${timed_option}>"
                           "$<$<AND:${seam},$<COMPILE_LANGUAGE:C,CXX>>:-fno-omit-frame-pointer>"
@@ -141,6 +167,29 @@ if(MOTECH_PROFILER_BUILD_TESTS)
            COMMAND test_motech_profiler "${CMAKE_CURRENT_BINARY_DIR}")
   set_tests_properties(test_motech_profiler PROPERTIES TIMEOUT 20)
 
+  # Threads that wait for each other, the handoffs between them and the passes of the GPU.
+  add_executable(test_locks tests/test_locks.c)
+  target_include_directories(test_locks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_link_libraries(test_locks PRIVATE motech_profiler Threads::Threads)
+  foreach(option IN LISTS run_links)
+    target_link_options(test_locks PRIVATE "$<$<NOT:${seam}>:${option}>")
+  endforeach()
+  target_compile_definitions(test_locks PRIVATE _GNU_SOURCE)
+  motech_lint_profile(TARGET test_locks TIER 0)
+  add_test(NAME test_locks COMMAND test_locks "${CMAKE_CURRENT_BINARY_DIR}")
+  set_tests_properties(test_locks PROPERTIES TIMEOUT 20)
+
+  # A game in C++, with its headers, exceptions and the locks of its library.
+  add_executable(test_timed_cpp tests/test_timed_cpp.cpp)
+  set_target_properties(test_timed_cpp PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+                                                  CXX_EXTENSIONS OFF)
+  target_link_libraries(test_timed_cpp PRIVATE Threads::Threads)
+  motech_lint_profile(TARGET test_timed_cpp TIER 0)
+  motech_profiler_time(test_timed_cpp)
+  add_test(NAME test_timed_cpp COMMAND test_timed_cpp "${CMAKE_CURRENT_BINARY_DIR}/timed_cpp_runs")
+  set_tests_properties(test_timed_cpp PROPERTIES TIMEOUT 20
+                       ENVIRONMENT "MOTECH_PROFILE_DIR=${CMAKE_CURRENT_BINARY_DIR}/timed_cpp_runs")
+
   # A game as a port builds it: its own code and a library, each named once. One source is left out.
   add_library(timed_library STATIC tests/timed_library.c tests/timed_leaf.c)
   motech_lint_profile(TARGET timed_library TIER 0)
@@ -165,11 +214,35 @@ if(MOTECH_PROFILER_BUILD_TESTS)
     motech_profiler_time(test_calls)
     add_test(NAME test_calls COMMAND test_calls "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(test_calls PROPERTIES TIMEOUT 20)
+
+    # Prints what a hook costs. Its test only shows that it runs.
+    add_executable(bench_hooks tests/bench_hooks.c)
+    target_compile_definitions(bench_hooks PRIVATE _GNU_SOURCE)
+    motech_lint_profile(TARGET bench_hooks TIER 0)
+    target_link_libraries(bench_hooks PRIVATE Threads::Threads)
+    motech_profiler_time(bench_hooks)
+    add_test(NAME bench_hooks COMMAND bench_hooks "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(bench_hooks PROPERTIES TIMEOUT 60)
+
+    if(MOTECH_PROFILER_VULKAN)
+      # The test draws on the software driver of Mesa, so every machine gives the same device.
+      find_file(MOTECH_PROFILER_SOFTWARE_DRIVER NAMES lvp_icd.json lvp_icd.${CMAKE_SYSTEM_PROCESSOR}.json
+                PATHS /usr/share/vulkan/icd.d NO_DEFAULT_PATH REQUIRED)
+      add_executable(test_vulkan tests/test_vulkan.c)
+      target_compile_definitions(test_vulkan PRIVATE _GNU_SOURCE)
+      motech_lint_profile(TARGET test_vulkan TIER 0)
+      target_link_libraries(test_vulkan PRIVATE motech_profiler_vulkan Vulkan::Vulkan)
+      motech_profiler_time(test_vulkan)
+      add_test(NAME test_vulkan COMMAND test_vulkan "${CMAKE_CURRENT_BINARY_DIR}")
+      set_tests_properties(test_vulkan PROPERTIES TIMEOUT 60
+                           ENVIRONMENT "VK_DRIVER_FILES=${MOTECH_PROFILER_SOFTWARE_DRIVER}")
+    endif()
   endif()
   # A game without the seam that links the plugin must hold no unit of it.
   if(NOT MOTECH_PROFILE)
     add_executable(test_release_holds_nothing tests/test_release_holds_nothing.c)
     target_include_directories(test_release_holds_nothing PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(test_release_holds_nothing PRIVATE _GNU_SOURCE)
     target_link_libraries(test_release_holds_nothing PRIVATE motech_profiler)
     motech_lint_profile(TARGET test_release_holds_nothing TIER 0)
     add_test(NAME test_release_holds_nothing COMMAND test_release_holds_nothing)

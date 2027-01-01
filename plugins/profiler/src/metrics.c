@@ -7,11 +7,25 @@ constexpr uint64_t NS_PER_SECOND = 1000000000;
 
 /** The names of the counters, in the order of MoTechProfileCounter. */
 static const char *const COUNTER_NAMES[MOTECH_PROFILE_COUNTER_COUNT] = {
-    "motech_gpu_draws",         "motech_gpu_vertices",         "motech_gpu_indices",
-    "motech_gpu_passes",        "motech_gpu_clears",           "motech_gpu_copies",
-    "motech_gpu_readbacks",     "motech_gpu_pipeline_changes", "motech_gpu_pipeline_creates",
-    "motech_gpu_texture_binds", "motech_gpu_target_binds",     "motech_gpu_uniform_bytes",
-    "motech_gpu_vertex_bytes",  "motech_gpu_texture_bytes"};
+    "motech_gpu_draws",
+    "motech_gpu_vertices",
+    "motech_gpu_indices",
+    "motech_gpu_passes",
+    "motech_gpu_clears",
+    "motech_gpu_copies",
+    "motech_gpu_readbacks",
+    "motech_gpu_pipeline_changes",
+    "motech_gpu_pipeline_creates",
+    "motech_gpu_texture_binds",
+    "motech_gpu_target_binds",
+    "motech_gpu_uniform_bytes",
+    "motech_gpu_vertex_bytes",
+    "motech_gpu_texture_bytes",
+    "motech_gpu_shader_creates",
+    "motech_gpu_cold_compiles",
+    "motech_gpu_warm_compiles",
+    "motech_gpu_cold_compile_nanoseconds",
+    "motech_gpu_warm_compile_nanoseconds"};
 
 /** Ends a sample with nanoseconds as exact seconds. */
 static void write_seconds(FILE *out, uint64_t ns) {
@@ -73,6 +87,9 @@ static void fold(MpSiteTotals *into, const MpSiteTotals *from) {
     larger_into(&into->used, &from->used);
     larger_into(&into->peak, &from->peak);
     larger_into(&into->capacity, &from->capacity);
+    sum_into(&into->passes, &from->passes);
+    sum_into(&into->gpu_ns, &from->gpu_ns);
+    larger_into(&into->gpu_max_ns, &from->gpu_max_ns);
 }
 
 /** Builds the series from the rows of the run, in the order of the rows. */
@@ -101,20 +118,33 @@ typedef struct ZoneMetric {
     const char *family;
     const char *sample;
     const char *type;
+    size_t count; /* the total that is 0 for a site without this metric */
     size_t offset;
 } ZoneMetric;
 
 /** The metric type of a total that only rises. */
 static const char COUNTER_TYPE[] = "counter";
+/** The metric type of a value that stands for itself. */
+static const char GAUGE_TYPE[] = "gauge";
 
 /** The duration totals, each in a family of its own. */
 static const ZoneMetric ZONE_METRICS[] = {
     {"motech_zone_self_seconds", "motech_zone_self_seconds_total", COUNTER_TYPE,
-     offsetof(MpSiteTotals, self_ns)},
+     offsetof(MpSiteTotals, count), offsetof(MpSiteTotals, self_ns)},
     {"motech_zone_cpu_seconds", "motech_zone_cpu_seconds_total", COUNTER_TYPE,
-     offsetof(MpSiteTotals, cpu_ns)},
-    {"motech_zone_max_seconds", "motech_zone_max_seconds", "gauge",
-     offsetof(MpSiteTotals, max_ns)}};
+     offsetof(MpSiteTotals, count), offsetof(MpSiteTotals, cpu_ns)},
+    {"motech_zone_max_seconds", "motech_zone_max_seconds", GAUGE_TYPE,
+     offsetof(MpSiteTotals, count), offsetof(MpSiteTotals, max_ns)},
+    {"motech_gpu_pass_seconds", "motech_gpu_pass_seconds_total", COUNTER_TYPE,
+     offsetof(MpSiteTotals, passes), offsetof(MpSiteTotals, gpu_ns)},
+    {"motech_gpu_pass_max_seconds", "motech_gpu_pass_max_seconds", GAUGE_TYPE,
+     offsetof(MpSiteTotals, passes), offsetof(MpSiteTotals, gpu_max_ns)}};
+
+/** Reads one total of a row. */
+static uint64_t total_at(const MpSiteTotals *row, size_t offset) {
+    const char *bytes = (const char *)row;
+    return atomic_load((const _Atomic uint64_t *)(const void *)(bytes + offset));
+}
 
 /** Writes the histogram of one zone. */
 static void write_histogram(FILE *out, const MoTechProfileSite *site, const MpSiteTotals *row) {
@@ -149,13 +179,10 @@ static void write_zones(FILE *out) {
         (void)fprintf(out, "# TYPE %s %s\n", metric->family, metric->type);
         for (uint32_t i = 0; i < MP_SITES; i++) {
             const MoTechProfileSite *site = atomic_load(&rows[i].site);
-            if (site && atomic_load(&rows[i].count) > 0) {
-                const char *row = (const char *)&rows[i];
+            if (site && total_at(&rows[i], metric->count) > 0) {
                 begin_site(out, metric->sample, site);
                 (void)fputc('}', out);
-                write_seconds(
-                    out,
-                    atomic_load((const _Atomic uint64_t *)(const void *)(row + metric->offset)));
+                write_seconds(out, total_at(&rows[i], metric->offset));
             }
         }
     }
@@ -168,10 +195,8 @@ static void write_arenas(FILE *out, const char *name, size_t offset) {
     for (uint32_t i = 0; i < MP_SITES; i++) {
         const MoTechProfileSite *site = atomic_load(&rows[i].site);
         if (site && atomic_load(&rows[i].reports) > 0) {
-            const char *row = (const char *)&rows[i];
             begin_site(out, name, site);
-            (void)fprintf(out, "} %" PRIu64 "\n",
-                          atomic_load((const _Atomic uint64_t *)(const void *)(row + offset)));
+            (void)fprintf(out, "} %" PRIu64 "\n", total_at(&rows[i], offset));
         }
     }
 }
@@ -193,6 +218,20 @@ static void write_counter(FILE *out, const char *family, uint64_t value) {
     (void)fprintf(out, "# TYPE %s counter\n%s_total %" PRIu64 "\n", family, family, value);
 }
 
+/** Writes what the threads waited for each other. */
+static void write_lock_counters(FILE *out) {
+    const MpLock *rows = mp_locks();
+    uint64_t waits = 0;
+    uint64_t handoffs = 0;
+    for (uint32_t i = 0; i < MP_LOCKS; i++) {
+        waits += atomic_load(&rows[i].waits);
+        handoffs += atomic_load(&rows[i].handoffs);
+    }
+    write_counter(out, "motech_lock_free", mp_free_locks());
+    write_counter(out, "motech_lock_waits", waits);
+    write_counter(out, "motech_handoffs", handoffs);
+}
+
 void mp_write_metrics(FILE *out, const char *product) {
     const MpHeapTotals *heap = mp_heap_totals();
     (void)fputs("# TYPE target info\ntarget_info{service_name=\"", out);
@@ -202,6 +241,7 @@ void mp_write_metrics(FILE *out, const char *product) {
     for (uint32_t i = 0; i < MOTECH_PROFILE_COUNTER_COUNT; i++) {
         write_counter(out, COUNTER_NAMES[i], mp_counter(i));
     }
+    write_lock_counters(out);
     merge_sites();
     write_zones(out);
     write_arenas(out, "motech_arena_used_bytes", offsetof(MpSiteTotals, used));
