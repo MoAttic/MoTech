@@ -11,8 +11,8 @@
 
 /* SHA-256 as in FIPS 180-4, with a streaming context for the manifest. */
 
-constexpr size_t SHA_STATE_WORDS = 8;
-constexpr size_t SHA_BLOCK_BYTES = 64;
+constexpr size_t SHA_STATE_WORDS = MOTECH_DIGEST_STATE_WORDS;
+constexpr size_t SHA_BLOCK_BYTES = MOTECH_DIGEST_BLOCK_BYTES;
 constexpr size_t SHA_BLOCK_WORDS = 16;
 constexpr size_t SHA_ROUNDS = 64;
 constexpr size_t SHA_WORD_BYTES = 4;
@@ -48,14 +48,6 @@ constexpr unsigned ROUND1_ROTATE_C = 25;
 /** The places of the eight working words of a block, in the order of the standard. */
 enum { WORK_A, WORK_B, WORK_C, WORK_D, WORK_E, WORK_F, WORK_G, WORK_H };
 
-/** A SHA-256 stream: the state, the part block and the bytes taken so far. */
-typedef struct Sha {
-    uint32_t h[SHA_STATE_WORDS];
-    uint8_t block[SHA_BLOCK_BYTES];
-    size_t used;
-    uint64_t total;
-} Sha;
-
 static const uint32_t kRound[SHA_ROUNDS] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -71,8 +63,7 @@ static uint32_t rotr(uint32_t x, unsigned n) {
     return (x >> n) | (x << (WORD_BITS - n));
 }
 
-/** Sets the stream to the start values of the standard. */
-static void sha_init(Sha *s) {
+void motech_pack_digest_start(MoTechDigestStream *s) {
     static const uint32_t start[SHA_STATE_WORDS] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                                                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     memcpy(s->h, start, sizeof(start));
@@ -114,7 +105,7 @@ static void sha_round(uint32_t v[SHA_STATE_WORDS], uint32_t key_and_word) {
 }
 
 /** Folds one full block into the state. */
-static void sha_block(Sha *s, const uint8_t *p) {
+static void sha_block(MoTechDigestStream *s, const uint8_t *p) {
     uint32_t w[SHA_ROUNDS];
     sha_schedule(w, p);
     uint32_t v[SHA_STATE_WORDS];
@@ -127,8 +118,7 @@ static void sha_block(Sha *s, const uint8_t *p) {
     }
 }
 
-/** Adds bytes to the stream and compresses every block that fills. */
-static void sha_update(Sha *s, const void *data, size_t size) {
+void motech_pack_digest_add(MoTechDigestStream *s, const void *data, size_t size) {
     const uint8_t *p = (const uint8_t *)data;
     s->total += size;
     while (size > 0) {
@@ -145,20 +135,19 @@ static void sha_update(Sha *s, const void *data, size_t size) {
     }
 }
 
-/** Pads the stream with its bit length and writes the digest. */
-static void sha_final(Sha *s, MoTechDigest *out) {
+void motech_pack_digest_end(MoTechDigestStream *s, MoTechDigest *out) {
     uint64_t bits = s->total * BYTE_BITS;
     static const uint8_t pad = SHA_PAD_BYTE;
     static const uint8_t zero = 0;
-    sha_update(s, &pad, 1);
+    motech_pack_digest_add(s, &pad, 1);
     while (s->used != SHA_LENGTH_OFFSET) {
-        sha_update(s, &zero, 1);
+        motech_pack_digest_add(s, &zero, 1);
     }
     uint8_t len[SHA_LENGTH_BYTES];
     for (size_t i = 0; i < SHA_LENGTH_BYTES; i++) {
         len[i] = (uint8_t)(bits >> (BYTE_BITS * (SHA_LENGTH_BYTES - 1 - i)));
     }
-    sha_update(s, len, sizeof(len));
+    motech_pack_digest_add(s, len, sizeof(len));
     for (size_t i = 0; i < sizeof(out->bytes); i++) {
         size_t shift = BYTE_BITS * (SHA_WORD_BYTES - 1 - i % SHA_WORD_BYTES);
         out->bytes[i] = (uint8_t)(s->h[i / SHA_WORD_BYTES] >> shift);
@@ -169,12 +158,12 @@ void motech_pack_sha256(const void *data, size_t size, MoTechDigest *out) {
     if (!out) {
         return;
     }
-    Sha s;
-    sha_init(&s);
+    MoTechDigestStream s;
+    motech_pack_digest_start(&s);
     if (data && size > 0) {
-        sha_update(&s, data, size);
+        motech_pack_digest_add(&s, data, size);
     }
-    sha_final(&s, out);
+    motech_pack_digest_end(&s, out);
 }
 
 void motech_pack_digest_hex(const MoTechDigest *digest, char out[DIGEST_HEX_BYTES]) {
@@ -203,7 +192,7 @@ bool motech_pack_digest_equal(const MoTechDigest *a, const MoTechDigest *b) {
 /** The running digest of a VFS and the first error it met. */
 typedef struct Manifest {
     const MoTechVfs *vfs;
-    Sha sha;
+    MoTechDigestStream sha;
     int status;
 } Manifest;
 
@@ -224,9 +213,9 @@ static void manifest_entry(void *user, const char *path, size_t layer) {
     motech_pack_sha256(data, size, &file);
     motech_vfs_free(data);
     static const uint8_t zero = 0;
-    sha_update(&m->sha, path, strlen(path));
-    sha_update(&m->sha, &zero, 1);
-    sha_update(&m->sha, file.bytes, sizeof(file.bytes));
+    motech_pack_digest_add(&m->sha, path, strlen(path));
+    motech_pack_digest_add(&m->sha, &zero, 1);
+    motech_pack_digest_add(&m->sha, file.bytes, sizeof(file.bytes));
 }
 
 int motech_vfs_manifest(const MoTechVfs *vfs, MoTechDigest *out) {
@@ -234,7 +223,7 @@ int motech_vfs_manifest(const MoTechVfs *vfs, MoTechDigest *out) {
         return MOTECH_ERR_INVALID;
     }
     Manifest m = {.vfs = vfs, .status = MOTECH_OK};
-    sha_init(&m.sha);
+    motech_pack_digest_start(&m.sha);
     int rc = motech_vfs_list(vfs, nullptr, manifest_entry, &m);
     if (rc != MOTECH_OK) {
         return rc;
@@ -242,6 +231,6 @@ int motech_vfs_manifest(const MoTechVfs *vfs, MoTechDigest *out) {
     if (m.status != MOTECH_OK) {
         return m.status;
     }
-    sha_final(&m.sha, out);
+    motech_pack_digest_end(&m.sha, out);
     return MOTECH_OK;
 }

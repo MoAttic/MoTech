@@ -141,7 +141,8 @@ if(MOTECH_BUILD_PACK)
                  src/pack/validate.c src/pack/vfs.c src/pack/manifest.c
                  src/pack/catalog.c src/pack/catalog_boot.c src/pack/json.c
                  src/pack/json_place.c src/pack/pack_envelope.c src/pack/pack_archive.c src/pack/pack_cues.c
-                 src/pack/pack_switch.c src/pack/pack_audit.c src/pack/glb.c src/pack/mesh_reader.c)
+                 src/pack/pack_switch.c src/pack/pack_audit.c
+                 src/pack/pack_install.c src/pack/glb.c src/pack/mesh_reader.c)
   target_link_libraries(motech_pack PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_pack)
 endif()
@@ -159,7 +160,7 @@ if(MOTECH_BUILD_UI)
   motech_library(motech_ui src/ui/ui.c src/ui/ui_region.c src/ui/ui_screen.c src/ui/font.c
                  src/ui/font_data.c
                  src/ui/extract_screen.c src/ui/extract_packs.c src/ui/wordmark.c
-                 src/ui/support_splash.c)
+                 src/ui/support_splash.c src/ui/powered_by.c src/ui/inset_screen.c)
   target_link_libraries(motech_ui PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_ui)
 endif()
@@ -287,6 +288,11 @@ motech_leaf_module(touch DEPS motech_input motech_viewport)
 motech_leaf_module(light_scene DEPS motech_contracts motech_render)
 if(TARGET motech_light_scene)
   target_sources(motech_light_scene PRIVATE src/light_scene/codec.c src/light_scene/file.c)
+endif()
+motech_leaf_module(installer DEPS motech_core motech_pack motech_ui)
+if(TARGET motech_installer)
+  target_sources(motech_installer PRIVATE src/installer/browse.c src/installer/check.c
+                                          src/installer/run.c)
 endif()
 motech_leaf_module(seat)
 motech_leaf_module(prompt DEPS motech_seat)

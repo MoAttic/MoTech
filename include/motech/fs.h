@@ -46,7 +46,8 @@ typedef struct MoTechFs {
      */
     int (*read)(void *self, const char *path, size_t max, void **data, size_t *size);
     /* Replaces a file in one step. The parent folder must exist. A symbolic link at the path
-     * or at the temporary file is refused with MOTECH_ERR_INVALID. */
+     * or at the temporary file is refused with MOTECH_ERR_INVALID. MOTECH_ERR_FULL tells that the
+     * disk has no room left, and the old file stays. */
     int (*write)(void *self, const char *path, const void *data, size_t size);
     /* Creates one folder. The parent must exist. An existing folder is success. */
     int (*mkdir)(void *self, const char *path);
@@ -61,6 +62,12 @@ typedef struct MoTechFs {
     /* Writes as write does, into a file that only the user of the process can read, such as a sign
      * in. A file that others could read before is replaced, never reused. */
     int (*write_private)(void *self, const char *path, const void *data, size_t size);
+    /* Moves a file to another path in one step and replaces the file there, so no moment has
+     * neither and a reader that holds the old one open keeps it. Both paths lie on one volume and
+     * the folder of `to` must exist. MOTECH_ERR_NOT_FOUND when `from` is no file,
+     * MOTECH_ERR_INVALID for a symbolic link at either path and MOTECH_ERR_IO when the system
+     * refuses, such as Windows for a file that is open. A refused call changes nothing. */
+    int (*move)(void *self, const char *from, const char *to);
 } MoTechFs;
 
 /**

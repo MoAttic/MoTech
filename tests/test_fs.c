@@ -556,6 +556,43 @@ static void test_fs_content(const MoTechFs *fs) {
     CHECK_EQ(fs->remove_all(fs->self, path), MOTECH_OK);
 }
 
+/* A move replaces a file in one step, and a reader that has the old one open keeps it. */
+static void test_fs_move(const MoTechFs *fs) {
+    char from[256];
+    char to[256];
+    char p[256];
+    void *data = nullptr;
+    size_t size = 0;
+    put(fs, "move/new", "new", 3);
+    put(fs, "move/old", "old", 3);
+    (void)at(from, sizeof(from), "move/new");
+    (void)at(to, sizeof(to), "move/old");
+#ifndef _WIN32
+    char kept[4] = {0};
+    FILE *reader = fopen(to, "rb");
+    CHECK(reader != nullptr);
+#endif
+    CHECK_EQ(fs->move(fs->self, from, to), MOTECH_OK);
+#ifndef _WIN32
+    if (reader != nullptr) {
+        CHECK_EQ(fread(kept, 1, 3, reader), 3u);
+        CHECK_EQ(fclose(reader), 0);
+    }
+    CHECK_STR(kept, "old");
+#endif
+    CHECK_EQ(fs->kind(fs->self, from), MOTECH_FS_MISSING);
+    CHECK_EQ(fs->read(fs->self, to, 3, &data, &size), MOTECH_OK);
+    CHECK(data != nullptr && memcmp(data, "new", 4) == 0);
+    free(data);
+    CHECK_EQ(fs->move(fs->self, from, to), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(fs->move(fs->self, at(p, sizeof(p), "move"), to), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(fs->move(fs->self, to, at(p, sizeof(p), "move/none/file")), MOTECH_ERR_IO);
+    link_to("old", "move/link", false);
+    CHECK_EQ(fs->move(fs->self, at(p, sizeof(p), "move/link"), from), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->move(fs->self, to, at(p, sizeof(p), "move/link")), MOTECH_ERR_INVALID);
+    CHECK_EQ(fs->kind(fs->self, to), MOTECH_FS_FILE);
+}
+
 /*
  * A name the disk refuses is a failure and says so. The open call of the Node file system of
  * Emscripten cuts each part of a path to 255 bytes, so no name is refused there.
@@ -737,6 +774,7 @@ int main(void) {
 #endif
     test_fs_links(fs);
     test_fs_content(fs);
+    test_fs_move(fs);
     test_fs_long_names(fs);
     test_fs_failures(fs);
     test_vfs_links(fs);

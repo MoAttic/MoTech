@@ -17,6 +17,7 @@ What a game does with its packs and the ROM of a player at start. Call reference
 ## Audit
 
 - A game MUST run `motech_pack_audit` at start, before it mounts a pack. It looks at every expected file of every installed pack.
+- A game with a [ContentInstaller](ContentInstaller) calls `motech_install_recover` before the audit, so an install that a crash stopped is whole first.
 - `check` MUST look at the files of the pack alone and never at the merged view. A mod that replaces a texture then neither fails the audit nor hides a lost file. `motech_pack_check_vfs` and `motech_pack_check_archive` fit it.
 - `covered` MAY tell that a mod which is on brings a lost file. The file then counts as there.
 - A pack with a lost or broken file is extracted again when its ROM is found, and then looked at once more.

@@ -14,6 +14,7 @@ MoTech is a shape forcing micro game engine framework.
 
 - Console and cvars.
 - Layered base and mod packs, with an [integrity audit](docs/PackIntegrity.md) at start.
+- An in-game [content installer](docs/ContentInstaller.md) that adds ROMs of the player to a pack.
 - Versioned C23 [plugin ABI](docs/PluginAbi.md).
 - Default plugins for [physics](plugins/jolt/README.md), [animation](plugins/ozz/README.md) and [networking](plugins/netudp/README.md), each built on its own.
 - Optional [SDL3 GPU presentation plugin](plugins/sdl3_gpu/README.md) that shows the finished picture of a game without a copy.

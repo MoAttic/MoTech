@@ -107,6 +107,9 @@ size_t motech_pack_max_bytes(MoTechAssetKind kind);
 
 /* The bytes of a SHA-256 digest. */
 constexpr size_t MOTECH_DIGEST_BYTES = 32;
+/* The words of the state and the bytes of a block of a running digest. */
+constexpr size_t MOTECH_DIGEST_STATE_WORDS = 8;
+constexpr size_t MOTECH_DIGEST_BLOCK_BYTES = 64;
 
 /**
  * A SHA-256 digest.
@@ -123,6 +126,36 @@ typedef struct MoTechDigest {
  * @invariant A zero size is valid and gives the digest of the empty input.
  */
 void motech_pack_sha256(const void *data, size_t size, MoTechDigest *out);
+/**
+ * A SHA-256 digest of bytes that come in pieces, such as a disc image that no memory holds whole.
+ * @behavior Holds the state, the part of a block that is not full yet and the bytes taken so far.
+ * @invariant motech_pack_digest_start comes first. A value is a plain copy that owns nothing.
+ */
+typedef struct MoTechDigestStream {
+    uint32_t h[MOTECH_DIGEST_STATE_WORDS];
+    uint8_t block[MOTECH_DIGEST_BLOCK_BYTES];
+    size_t used;
+    uint64_t total;
+} MoTechDigestStream;
+
+/**
+ * Starts a running digest.
+ * @behavior Sets the stream to the digest of no bytes.
+ * @invariant Nothing of an earlier use of the stream stays.
+ */
+void motech_pack_digest_start(MoTechDigestStream *stream);
+/**
+ * Adds bytes to a running digest.
+ * @behavior Takes the bytes after the ones that came before.
+ * @invariant The pieces may have any size. The digest is that of all bytes in one piece.
+ */
+void motech_pack_digest_add(MoTechDigestStream *stream, const void *data, size_t size);
+/**
+ * Ends a running digest.
+ * @behavior Writes the SHA-256 digest of every byte that was added.
+ * @invariant The stream is spent afterwards and needs a new start.
+ */
+void motech_pack_digest_end(MoTechDigestStream *stream, MoTechDigest *out);
 /**
  * Prints a digest.
  * @behavior Writes 64 lowercase hex digits and a NUL byte, so `out` holds 65 bytes.

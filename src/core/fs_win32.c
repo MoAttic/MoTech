@@ -340,24 +340,31 @@ static bool remove_one(const WidePath *path, DWORD attributes) {
                                                         : DeleteFileW(path->text) != 0;
 }
 
-/** Writes all bytes into a new file, which must not exist yet. */
-static bool write_new(const WidePath *path, const unsigned char *bytes, size_t size,
-                      SECURITY_ATTRIBUTES *access) {
+/** Writes all bytes into a new file, which must not exist yet, and returns why it could not. */
+static DWORD write_new(const WidePath *path, const unsigned char *bytes, size_t size,
+                       SECURITY_ATTRIBUTES *access) {
     HANDLE file = CreateFileW(path->text, GENERIC_WRITE, 0, access, CREATE_NEW,
                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
-        return false;
+        return GetLastError();
     }
-    bool ok = true;
+    DWORD error = ERROR_SUCCESS;
     size_t done = 0;
-    while (ok && done < size) {
+    while (error == ERROR_SUCCESS && done < size) {
         size_t left = size - done;
         DWORD want = left < CHUNK_BYTES ? (DWORD)left : CHUNK_BYTES;
         DWORD put = 0;
-        ok = WriteFile(file, bytes + done, want, &put, nullptr) != 0 && put > 0;
+        if (WriteFile(file, bytes + done, want, &put, nullptr) == 0) {
+            error = GetLastError();
+        } else if (put == 0) {
+            error = ERROR_WRITE_FAULT;
+        }
         done += put;
     }
-    return CloseHandle(file) != 0 && ok;
+    if (CloseHandle(file) == 0 && error == ERROR_SUCCESS) {
+        error = GetLastError();
+    }
+    return error;
 }
 
 /** Clears the place of a temporary file. A stale one never carries over, and a folder stays. */
@@ -367,6 +374,12 @@ static bool clear_stale(const WidePath *tmp) {
         return true;
     }
     return (stale & FILE_ATTRIBUTE_DIRECTORY) == 0 && remove_one(tmp, stale);
+}
+
+/** Moves a file in one step and replaces the one at the target. */
+static bool move_over(const WidePath *from, const WidePath *to) {
+    return MoveFileExW(from->text, to->text, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) !=
+           0;
 }
 
 /** Replaces a file through a temporary file beside it and one move. */
@@ -390,12 +403,36 @@ static int replace_file(const char *path, const void *data, size_t size,
     if (!clear_stale(&tmp)) {
         return MOTECH_ERR_IO;
     }
-    if (!write_new(&tmp, (const unsigned char *)data, size, access) ||
-        MoveFileExW(tmp.text, wide.text, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-        (void)DeleteFileW(tmp.text);
-        return MOTECH_ERR_IO;
+    DWORD error = write_new(&tmp, (const unsigned char *)data, size, access);
+    if (error == ERROR_SUCCESS && !move_over(&tmp, &wide)) {
+        error = GetLastError();
     }
-    return MOTECH_OK;
+    if (error == ERROR_SUCCESS) {
+        return MOTECH_OK;
+    }
+    (void)DeleteFileW(tmp.text);
+    return error == ERROR_DISK_FULL || error == ERROR_HANDLE_DISK_FULL ? MOTECH_ERR_FULL
+                                                                       : MOTECH_ERR_IO;
+}
+
+/** Moves a file over another one of the same volume. */
+static int win32_move([[maybe_unused]] void *self, const char *from, const char *to) {
+    WidePath source;
+    WidePath target;
+    if (widen(from, &source) != ERROR_SUCCESS) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (!has_name(to) || widen(to, &target) != ERROR_SUCCESS) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechFsKind kind = kind_of(&source);
+    if (kind == MOTECH_FS_SYMLINK || kind_of(&target) == MOTECH_FS_SYMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (kind != MOTECH_FS_FILE) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    return move_over(&source, &target) ? MOTECH_OK : MOTECH_ERR_IO;
 }
 
 /** Replaces a file that takes its access from its folder. */
@@ -598,7 +635,15 @@ static int win32_remove_all([[maybe_unused]] void *self, const char *path) {
 }
 
 const MoTechFs *motech_fs_host(void) {
-    static const MoTechFs table = {nullptr,     win32_kind, win32_read,       win32_write,
-                                   win32_mkdir, win32_list, win32_remove_all, win32_write_private};
+    static const MoTechFs table = {
+        .kind = win32_kind,
+        .read = win32_read,
+        .write = win32_write,
+        .mkdir = win32_mkdir,
+        .list = win32_list,
+        .remove_all = win32_remove_all,
+        .write_private = win32_write_private,
+        .move = win32_move,
+    };
     return &table;
 }

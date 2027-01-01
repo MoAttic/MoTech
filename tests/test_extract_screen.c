@@ -503,6 +503,13 @@ static void refuses_to_fail_what_is_not_active(void) {
     CHECK_EQ(screen.rows[1], MOTECH_EXTRACT_ROW_OK);
 }
 
+static void places_a_line_from_its_left_end(void) {
+    const MoTechExtractLine line = {
+        .x = 64.0f, .baseline_y = 30.0f, .size = 20.0f, .align = MOTECH_EXTRACT_ALIGN_LEFT};
+    CHECK_EQ(placed(&line, 10.0f).pen_x, 64.0f);
+    CHECK_EQ(placed(&line, 500.0f).pen_x, 64.0f);
+}
+
 static void refuses_a_line_it_cannot_place(void) {
     const MoTechExtractLine line = {.x = 640.0f, .baseline_y = 300.0f, .size = 40.0f};
     MoTechExtractPlacement out = {.pen_x = 7.0f};
@@ -514,6 +521,9 @@ static void refuses_a_line_it_cannot_place(void) {
     }
     MoTechExtractLine lost = line;
     lost.x = NAN;
+    CHECK_EQ(motech_extract_line_place(&lost, 1.0f, &out), MOTECH_ERR_INVALID);
+    lost = line;
+    lost.align = (MoTechExtractAlign)(MOTECH_EXTRACT_ALIGN_LEFT + 1);
     CHECK_EQ(motech_extract_line_place(&lost, 1.0f, &out), MOTECH_ERR_INVALID);
     lost = line;
     lost.checked = true;
@@ -765,6 +775,7 @@ int main(void) {
     never_checks_a_failed_row();
     completes_with_a_failed_last_row();
     refuses_to_fail_what_is_not_active();
+    places_a_line_from_its_left_end();
     refuses_a_line_it_cannot_place();
     stops_on_an_essential_pack();
     keeps_the_built_in_font_without_the_pack_that_has_one();

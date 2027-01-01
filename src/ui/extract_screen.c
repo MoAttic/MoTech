@@ -7,7 +7,7 @@
 
 #include "extract_internal.h"
 #include "motech/text.h"
-#include "motech/wordmark.h"
+#include "powered_by.h"
 
 /* The design surface. All places below are pixels on it, and one scale moves them to a surface. */
 constexpr float DESIGN_W = 1280.0f;
@@ -30,18 +30,6 @@ constexpr float BAR_H = 14.0f;
 constexpr float STATUS_FROM_BOTTOM = 38.0f; /* to the baseline */
 constexpr float STATUS_SIZE = 18.0f;
 
-/* The letters of the wordmark and how far they stand from the top right corner. */
-constexpr float MARK_INK_W = 200.0f;
-constexpr float MARK_MARGIN_RIGHT = 40.0f;
-constexpr float MARK_MARGIN_TOP = 40.0f;
-
-/* The label beside the wordmark: its right end, which no font moves, and its baseline from the top.
- */
-constexpr float LABEL_GAP = 10.0f; /* to the letters of the wordmark */
-constexpr float LABEL_FROM_RIGHT = MARK_MARGIN_RIGHT + MARK_INK_W + LABEL_GAP;
-constexpr float LABEL_BASELINE = 81.0f;
-constexpr float LABEL_SIZE = 15.0f;
-
 /* From a text to its check mark, in parts of the font size. With the check mark it is as wide as
  * three dots of the built in font, so a row stays in place when it finishes. */
 constexpr float CHECK_GAP = 0.223f;
@@ -57,15 +45,12 @@ static const MoTechExtractColor k_done = {150.0f / 255.0f, 150.0f / 255.0f, 150.
 static const MoTechExtractColor k_status = {215.0f / 255.0f, 215.0f / 255.0f, 215.0f / 255.0f,
                                             1.0f};
 static const MoTechExtractColor k_track = {58.0f / 255.0f, 58.0f / 255.0f, 58.0f / 255.0f, 1.0f};
-static const MoTechExtractColor k_wordmark_m = {0.33f, 0.33f, 0.33f, 1.0f};
-static const MoTechExtractColor k_wordmark_rest = {1.0f, 1.0f, 1.0f, 0.55f};
 
 static const char k_extracting[] = "Extracting ";
 static const char k_prompt[] = "Press any button";
 static const char k_prompt_continue[] = "Press any button to continue";
 static const char k_prompt_exit[] = "Press any button to exit";
 static const char k_dots[] = "...";
-static const char k_label[] = "POWERED BY";
 
 static const char *const k_verbs[MOTECH_EXTRACT_ACTIVITY_COUNT] = {
     [MOTECH_EXTRACT_READING] = "Reading",         [MOTECH_EXTRACT_UNPACKING] = "Unpacking",
@@ -406,44 +391,12 @@ static void add_bar(const MoTechExtractScreen *screen, const Place *place,
     frame->fill_color = k_white;
 }
 
-/** Writes the label against the left side of the wordmark. */
-static void add_label(const MoTechExtractScreen *screen, const Place *place,
-                      MoTechExtractFrame *frame) {
-    LineSpec label = {
-        .text = k_label,
-        .x = place->width - LABEL_FROM_RIGHT * place->scale,
-        .baseline_y = LABEL_BASELINE * place->scale,
-        .size = LABEL_SIZE,
-        .align = MOTECH_EXTRACT_ALIGN_RIGHT,
-        .color = k_done,
-    };
-    add_line(frame, place, &label, screen->theme.capitals_only);
-}
-
-/** Writes the two parts of the wordmark against the top right corner of the surface. */
-static void add_wordmark(const Place *place, MoTechExtractFrame *frame) {
-    float ink = (float)(MOTECH_WORDMARK_ATLAS_W - 2 * MOTECH_WORDMARK_SPREAD);
-    float pixel = MARK_INK_W * place->scale / ink; /* surface units per atlas pixel */
-    float pad = (float)MOTECH_WORDMARK_SPREAD * pixel;
-    float right = place->width - MARK_MARGIN_RIGHT * place->scale + pad;
-    float top = MARK_MARGIN_TOP * place->scale - pad;
-    float left = right - (float)MOTECH_WORDMARK_ATLAS_W * pixel;
-    float bottom = top + (float)MOTECH_WORDMARK_ATLAS_H * pixel;
-    float split = (float)MOTECH_WORDMARK_SPLIT * pixel;
-    float u = (float)MOTECH_WORDMARK_SPLIT / (float)MOTECH_WORDMARK_ATLAS_W;
-    frame->wordmark[0] = (MoTechExtractQuad){
-        .dst = {left, top, split, bottom - top},
-        .u1 = u,
-        .v1 = 1.0f,
-        .color = k_wordmark_m,
-    };
-    frame->wordmark[1] = (MoTechExtractQuad){
-        .dst = {left + split, top, right - left - split, bottom - top},
-        .u0 = u,
-        .u1 = 1.0f,
-        .v1 = 1.0f,
-        .color = k_wordmark_rest,
-    };
+/** Writes the badge against the top right corner of the surface. */
+static void add_badge(const Place *place, MoTechExtractFrame *frame) {
+    MoTechPoweredBy badge;
+    motech_powered_by_place(place->width, 0.0f, place->scale, &badge);
+    frame->lines[frame->line_count++] = badge.label;
+    memcpy(frame->wordmark, badge.wordmark, sizeof frame->wordmark);
 }
 
 /** Tells whether a surface side is finite and above 0. */
@@ -472,8 +425,7 @@ int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, 
     add_rows(screen, &place, out);
     add_footer(screen, &place, out);
     add_bar(screen, &place, out);
-    add_label(screen, &place, out);
-    add_wordmark(&place, out);
+    add_badge(&place, out);
     return MOTECH_OK;
 }
 
@@ -483,8 +435,8 @@ int motech_extract_line_place(const MoTechExtractLine *line, float text_width,
     if (line == nullptr || out == nullptr || !measured) {
         return MOTECH_ERR_INVALID;
     }
-    bool right = line->align == MOTECH_EXTRACT_ALIGN_RIGHT;
-    if (!right && line->align != MOTECH_EXTRACT_ALIGN_CENTER) {
+    int align = (int)line->align;
+    if (align < 0 || align > (int)MOTECH_EXTRACT_ALIGN_LEFT) {
         return MOTECH_ERR_INVALID;
     }
     float gap = CHECK_GAP * line->size;
@@ -492,8 +444,9 @@ int motech_extract_line_place(const MoTechExtractLine *line, float text_width,
     if (line->checked) {
         width += gap + CHECK_WIDTH * line->size;
     }
-    float before = right ? width : width / 2.0f; /* the part of the line left of x */
-    MoTechExtractPlacement placed = {.pen_x = line->x - before};
+    /* the part of the line left of x, by alignment */
+    const float before[] = {width / 2.0f, width, 0.0f};
+    MoTechExtractPlacement placed = {.pen_x = line->x - before[align]};
     if (!isfinite(placed.pen_x)) {
         return MOTECH_ERR_INVALID;
     }

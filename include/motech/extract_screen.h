@@ -178,12 +178,13 @@ typedef struct MoTechExtractScreen {
 
 /**
  * What the x of a line means.
- * @behavior Names the part of the line that stands on x: its center or its right end.
+ * @behavior Names the part of the line that stands on x: its center, its right end or its left end.
  * @invariant MOTECH_EXTRACT_ALIGN_CENTER is 0.
  */
 typedef enum MoTechExtractAlign {
     MOTECH_EXTRACT_ALIGN_CENTER = 0,
-    MOTECH_EXTRACT_ALIGN_RIGHT
+    MOTECH_EXTRACT_ALIGN_RIGHT,
+    MOTECH_EXTRACT_ALIGN_LEFT
 } MoTechExtractAlign;
 
 /**

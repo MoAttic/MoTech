@@ -21,6 +21,9 @@ typedef struct MemFs {
     size_t count;
     int writes;
     int fail_writes; /* when nonzero, every write fails with MOTECH_ERR_IO */
+    int full_from;   /* the write from which on the disk is full, 0 for never */
+    int moves;
+    int stuck_from; /* the move from which on every one fails with MOTECH_ERR_IO, 0 for never */
 } MemFs;
 
 static inline MemEntry *memfs_find(MemFs *m, const char *path) {
@@ -119,6 +122,9 @@ static inline int memfs_write(void *self, const char *path, const void *data, si
     if (m->fail_writes != 0) {
         return MOTECH_ERR_IO;
     }
+    if (m->full_from != 0 && m->writes >= m->full_from) {
+        return MOTECH_ERR_FULL;
+    }
     return memfs_put(m, path, data, size, false);
 }
 
@@ -190,10 +196,39 @@ static inline int memfs_remove_all(void *self, const char *path) {
     return MOTECH_OK;
 }
 
+static inline int memfs_move(void *self, const char *from, const char *to) {
+    MemFs *m = (MemFs *)self;
+    m->moves++;
+    if (m->stuck_from != 0 && m->moves >= m->stuck_from) {
+        return MOTECH_ERR_IO;
+    }
+    if (memfs_kind(m, from) != MOTECH_FS_FILE) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (memfs_kind(m, to) == MOTECH_FS_DIR || !memfs_parent_ok(m, to)) {
+        return MOTECH_ERR_IO;
+    }
+    if (strcmp(from, to) != 0) {
+        (void)memfs_remove_all(m, to);
+        MemEntry *e = memfs_find(m, from);
+        test_format(e->path, sizeof(e->path), "%s", to);
+    }
+    return MOTECH_OK;
+}
+
 static inline void memfs_init(MemFs *m) {
     memset(m, 0, sizeof(*m));
-    m->api = (MoTechFs){m,           memfs_kind, memfs_read,       memfs_write,
-                        memfs_mkdir, memfs_list, memfs_remove_all, memfs_write};
+    m->api = (MoTechFs){
+        .self = m,
+        .kind = memfs_kind,
+        .read = memfs_read,
+        .write = memfs_write,
+        .mkdir = memfs_mkdir,
+        .list = memfs_list,
+        .remove_all = memfs_remove_all,
+        .write_private = memfs_write,
+        .move = memfs_move,
+    };
 }
 
 static inline void memfs_free(MemFs *m) {

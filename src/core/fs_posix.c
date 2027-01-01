@@ -158,9 +158,14 @@ static bool has_name(const char *path) {
     return last[0] != 0 && strcmp(last, ".") != 0 && strcmp(last, "..") != 0;
 }
 
+/** Names why a write failed: no room on the disk, or anything else. */
+static int write_status(int error) {
+    return error == ENOSPC || error == EDQUOT ? MOTECH_ERR_FULL : MOTECH_ERR_IO;
+}
+
 /** Ends a failed write: removes the temporary file and reports one that stayed behind. */
-static int abandon_write(const char *tmp) {
-    return remove(tmp) == 0 ? MOTECH_ERR_IO : MOTECH_ERR_EXISTS;
+static int abandon_write(const char *tmp, int error) {
+    return remove(tmp) == 0 ? write_status(error) : MOTECH_ERR_EXISTS;
 }
 
 /** Writes a new temporary file and removes it again when a byte is lost. */
@@ -168,16 +173,20 @@ static int write_new(const char *tmp, const void *data, size_t size, mode_t acce
     (void)unlink(tmp); /* a stale temporary file never carries over, and a folder stays */
     int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, access);
     if (fd < 0) {
-        return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : MOTECH_ERR_IO;
+        return errno == ELOOP || errno == EMLINK ? MOTECH_ERR_INVALID : write_status(errno);
     }
     FILE *f = fdopen(fd, "wb");
     if (f == nullptr) {
         (void)close(fd);
-        return abandon_write(tmp);
+        return abandon_write(tmp, 0);
     }
     bool ok = size == 0 || fwrite(data, 1, size, f) == size;
-    ok = (fclose(f) == 0) && ok;
-    return ok ? MOTECH_OK : abandon_write(tmp);
+    int error = ok ? 0 : errno;
+    if (fclose(f) != 0 && ok) {
+        ok = false;
+        error = errno;
+    }
+    return ok ? MOTECH_OK : abandon_write(tmp, error);
 }
 
 /** Replaces a file through a temporary file beside it and one rename. */
@@ -201,7 +210,19 @@ static int replace_file(const char *path, const void *data, size_t size, mode_t 
     if (rc != MOTECH_OK) {
         return rc;
     }
-    return rename(tmp, path) == 0 ? MOTECH_OK : abandon_write(tmp);
+    return rename(tmp, path) == 0 ? MOTECH_OK : abandon_write(tmp, errno);
+}
+
+/** Moves a file over another one of the same disk. */
+static int posix_move([[maybe_unused]] void *self, const char *from, const char *to) {
+    MoTechFsKind source = posix_kind(nullptr, from);
+    if (source == MOTECH_FS_SYMLINK || posix_kind(nullptr, to) == MOTECH_FS_SYMLINK) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (source != MOTECH_FS_FILE) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    return rename(from, to) == 0 ? MOTECH_OK : MOTECH_ERR_IO;
 }
 
 /** Replaces a file that takes its access from the umask of the process. */
@@ -290,7 +311,15 @@ static int posix_remove_all([[maybe_unused]] void *self, const char *path) {
 }
 
 const MoTechFs *motech_fs_host(void) {
-    static const MoTechFs table = {nullptr,     posix_kind, posix_read,       posix_write,
-                                   posix_mkdir, posix_list, posix_remove_all, posix_write_private};
+    static const MoTechFs table = {
+        .kind = posix_kind,
+        .read = posix_read,
+        .write = posix_write,
+        .mkdir = posix_mkdir,
+        .list = posix_list,
+        .remove_all = posix_remove_all,
+        .write_private = posix_write_private,
+        .move = posix_move,
+    };
     return &table;
 }

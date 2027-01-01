@@ -833,6 +833,28 @@ static void manifest_hex(const MoTechVfs *vfs, char out[65]) {
     motech_pack_digest_hex(&d, out);
 }
 
+/* Pieces of any size give the digest of the whole. */
+static void test_digest_in_pieces(void) {
+    unsigned char bytes[300];
+    for (size_t i = 0; i < sizeof(bytes); i++) {
+        bytes[i] = (unsigned char)(i * 7);
+    }
+    MoTechDigest whole;
+    motech_pack_sha256(bytes, sizeof(bytes), &whole);
+    static const size_t sizes[] = {1, 63, 64, 65, 299, 300};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        MoTechDigestStream stream;
+        MoTechDigest pieces;
+        motech_pack_digest_start(&stream);
+        for (size_t at = 0; at < sizeof(bytes); at += sizes[i]) {
+            size_t left = sizeof(bytes) - at;
+            motech_pack_digest_add(&stream, bytes + at, left < sizes[i] ? left : sizes[i]);
+        }
+        motech_pack_digest_end(&stream, &pieces);
+        CHECK(motech_pack_digest_equal(&whole, &pieces));
+    }
+}
+
 static void test_manifest(void) {
     check_sha("", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     check_sha("abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -904,6 +926,7 @@ int main(void) {
     test_live_remount();
     test_deep_mod_stack();
     test_manifest();
+    test_digest_in_pieces();
     test_models();
     test_textures_fonts();
     test_prefixes();
