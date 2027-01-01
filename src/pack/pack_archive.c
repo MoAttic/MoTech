@@ -487,19 +487,8 @@ static int content_place(const MoTechArchive *archive, const Entry *entry, uint6
     return inside(archive, *out, entry->size) ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
-int motech_archive_read_unchecked(const MoTechArchive *archive, const char *path, size_t most,
-                                  void **data, size_t *size) {
-    const bool asked = archive != nullptr && path != nullptr;
-    if (!asked || data == nullptr || size == nullptr) {
-        return MOTECH_ERR_INVALID;
-    }
-    const Entry *entry = find(archive, path, strlen(path));
-    if (entry == nullptr) {
-        return MOTECH_ERR_NOT_FOUND;
-    }
-    if (entry->size > most) {
-        return MOTECH_ERR_FULL;
-    }
+/** Writes a new buffer with the content of an entry and one NUL byte after it. */
+static int load(const MoTechArchive *archive, const Entry *entry, uint8_t **out) {
     uint64_t at = 0;
     int status = content_place(archive, entry, &at);
     if (status != MOTECH_OK) {
@@ -515,6 +504,40 @@ int motech_archive_read_unchecked(const MoTechArchive *archive, const char *path
         return status;
     }
     bytes[entry->size] = 0;
+    *out = bytes;
+    return MOTECH_OK;
+}
+
+/** One read: the file, the most bytes the caller takes and whether its checksum is tested. */
+typedef struct {
+    const char *path;
+    size_t most;
+    bool check;
+} Wanted;
+
+/** Hands out the content of a file, or leaves data and size as they were. */
+static int read_wanted(const MoTechArchive *archive, const Wanted *wanted, void **data,
+                       size_t *size) {
+    const bool asked = archive != nullptr && wanted->path != nullptr;
+    if (!asked || data == nullptr || size == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    const Entry *entry = find(archive, wanted->path, strlen(wanted->path));
+    if (entry == nullptr) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    if (entry->size > wanted->most) {
+        return MOTECH_ERR_FULL;
+    }
+    uint8_t *bytes = nullptr;
+    const int status = load(archive, entry, &bytes);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    if (wanted->check && motech_crc32(0, bytes, entry->size) != entry->check) {
+        free(bytes);
+        return MOTECH_ERR_FORMAT;
+    }
     *data = bytes;
     *size = entry->size;
     return MOTECH_OK;
@@ -522,22 +545,14 @@ int motech_archive_read_unchecked(const MoTechArchive *archive, const char *path
 
 int motech_archive_read(const MoTechArchive *archive, const char *path, size_t most, void **data,
                         size_t *size) {
-    if (data == nullptr || size == nullptr) {
-        return MOTECH_ERR_INVALID;
-    }
-    void *bytes = nullptr;
-    size_t length = 0;
-    const int status = motech_archive_read_unchecked(archive, path, most, &bytes, &length);
-    if (status != MOTECH_OK) {
-        return status;
-    }
-    if (motech_crc32(0, bytes, length) != find(archive, path, strlen(path))->check) {
-        free(bytes);
-        return MOTECH_ERR_FORMAT;
-    }
-    *data = bytes;
-    *size = length;
-    return MOTECH_OK;
+    const Wanted wanted = {.path = path, .most = most, .check = true};
+    return read_wanted(archive, &wanted, data, size);
+}
+
+int motech_archive_read_unchecked(const MoTechArchive *archive, const char *path, size_t most,
+                                  void **data, size_t *size) {
+    const Wanted wanted = {.path = path, .most = most, .check = false};
+    return read_wanted(archive, &wanted, data, size);
 }
 
 /** Sums a file that is not mapped, part by part through a scratch buffer. */
