@@ -39,4 +39,5 @@ Camera look at the rate of the input, and the relative capture decision, with no
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
 - Used By:
+  - [gyro](../gyro/gyro.md)
   - [look_mailbox](look_mailbox.md)

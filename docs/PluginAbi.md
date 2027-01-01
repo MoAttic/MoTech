@@ -6,7 +6,7 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 1.0, the first of the release.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 1.1. It adds the motion sensors of `MoTechInputApi` to 1.0, the first of the release.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.
@@ -37,7 +37,7 @@ The engine takes the rate in `MoTechEngineConfig.tick_rate`, changes it with `mo
 `MoTechPluginInfo` holds the prefix and four fields.
 
 - `kind` is a `MoTechPluginKind` value.
-- `api_size` is the size of the function table at the build of the plugin and is never 0.
+- `api_size` is the size of the function table at the build of the plugin and is never 0. It tells which members a table without a prefix has, as `motech_input_sensors` asks for those of 1.1.
 - `name` is a stable plugin name.
 - `api` points to the kind specific function table. It MUST outlive its registration.
 
@@ -87,6 +87,7 @@ A GameMod MUST supply each of those eight. Boot refuses a missing one with `MOTE
 - The default plugins live in `plugins/<name>`: `jolt` for Physics, `ozz` for Animation, `netudp` for Net and `profiler` for the profiler seam. Each builds alone with `MOTECH_SOURCE_DIR` as its only input and includes only public headers, so the folder can move to a repository of its own. The guard enforces it, see [Guardrails](Guardrails).
 - `plugins/moa` is an optional host of [MoA](https://github.com/MoAttic/MoA) scripts and no kind of the registry, since the GameMod calls it inside its tick. Its state part covers every script. See `plugins/moa/README.md`.
 - `plugins/sdl3_gpu` is an optional GPU device over SDL3 GPU, for Vulkan, Direct3D 12 and Metal. It shows the borrowed targets of a title that draws its own scene. It is written against [gpu_backend.h](src/gpu/gpu_backend.md). See `plugins/sdl3_gpu/README.md`.
+- `plugins/sdl_input` is an optional Input plugin over SDL3 with pads, rumble and motion sensors. See `plugins/sdl_input/README.md`.
 - `plugins/oled_care` is an optional filter that wraps a GPU device table. See `plugins/oled_care/README.md` and [oled_care.h](include/motech/oled_care.md).
 - `plugins/crt` is an optional filter that draws the lines of an old television. It wraps a GPU device table and chains with `plugins/oled_care`. See `plugins/crt/README.md` and [crt.h](include/motech/crt.md).
 - `plugins/retroachievements` is an optional achievement service behind [achievement_observer.h](include/motech/achievement_observer.md) and no kind of the registry. It judges the memory of the game itself, beside the own achievements of [achievement.h](src/pack/achievement.md). See `plugins/retroachievements/README.md`.

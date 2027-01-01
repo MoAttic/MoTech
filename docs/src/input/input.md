@@ -1,9 +1,9 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../gpu/gpu_texture.md) | [Up](../../Home.md) | [Next](tick_input.md)
+[Prev](../gyro/gyro.md) | [Up](../../Home.md) | [Next](tick_input.md)
 
 # input
 
-Native input: the Input plugin contract and the action and axis map. A backend MUST report motion as raw device deltas.
+Native input: the Input plugin contract and the action and axis map. A backend MUST report motion as raw device deltas and sensors as raw readings with the time of the hardware.
 
 - Module: `input`
 - Header: `include/motech/input.h`
@@ -12,14 +12,16 @@ Native input: the Input plugin contract and the action and axis map. A backend M
 ## Types
 
 - `MoTechInputDevice`: Names the device that raised an event.
-- `MoTechInputEventType`: Names whether an event is a button, an axis or a motion.
+- `MoTechInputEventType`: Names whether an event is a button, an axis, a motion or the reading of a sensor.
 - `MoTechInputEvent`: Carries the type, the device, the code and the value or the deltas.
-- `MoTechInputApi`: Hands out the pending events one at a time through poll.
+- `MoTechSensorEvent`: Carries the time of the hardware, the device that a seat holds, MOTECH_INPUT_GYRO or MOTECH_INPUT_ACCEL as its type and the value of the three axes. A gyro turns counter clockwise around each axis for a positive rate. An accelerometer at rest reads gravity as 9.8 upward.
+- `MoTechInputApi`: Hands out the pending events one at a time through poll, and the pending readings of the sensors, oldest first, through poll_sensor. Sensors start disabled to save the battery.
 - `MoTechInputSource`: Names a control by device, event type and code.
 - `MoTechInputMap`: Turns events from sources into the state of named actions and axes.
 
 ## Functions
 
+- `motech_input_sensors`: Returns the table of the plugin when it has poll_sensor and set_sensor_enabled.
 - `motech_input_create`: Returns an empty input map, or nullptr on failure.
 - `motech_input_destroy`: Frees the map.
 - `motech_input_define_action`: Adds a named digital action.
@@ -48,10 +50,13 @@ Native input: the Input plugin contract and the action and axis map. A backend M
 - Uses:
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
+  - [vec3](../../include/motech/vec3.md)
+  - [plugin](../core/plugin.md)
   - [state](../core/state.md)
 - Used By:
   - [config](../core/config.md)
   - [console](../core/console.md)
   - [engine](../core/engine.md)
   - [tick](../core/tick.md)
+  - [gyro](../gyro/gyro.md)
   - [touch](../touch/touch.md)

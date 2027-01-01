@@ -4,13 +4,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/plugin.h"
 #include "motech/safety.h"
 #include "motech/state.h"
 #include "motech/status.h"
+#include "motech/vec3.h"
 
 /**
  * @module Native input: the Input plugin contract and the action and axis map. A backend MUST
- * report motion as raw device deltas.
+ * report motion as raw device deltas and sensors as raw readings with the time of the hardware.
  */
 
 /**
@@ -27,13 +29,16 @@ typedef enum MoTechInputDevice {
 
 /**
  * An input event type.
- * @behavior Names whether an event is a button, an axis or a motion.
- * @invariant Motion deltas are raw device deltas and are never smoothed.
+ * @behavior Names whether an event is a button, an axis, a motion or the reading of a sensor.
+ * @invariant Motion deltas are raw device deltas and are never smoothed. Only a MoTechSensorEvent
+ * has the type of a sensor, and no action or axis binds one.
  */
 typedef enum MoTechInputEventType {
     MOTECH_INPUT_BUTTON = 1, /* value 0 released, 1 pressed, an action holds from 0.5 */
     MOTECH_INPUT_AXIS,       /* value is the analog position, usually -1 to 1 */
-    MOTECH_INPUT_MOTION      /* dx, dy are raw device deltas, never smoothed */
+    MOTECH_INPUT_MOTION,     /* dx, dy are raw device deltas, never smoothed */
+    MOTECH_INPUT_GYRO,       /* turn rates in radians per second */
+    MOTECH_INPUT_ACCEL       /* acceleration in meters per second squared */
 } MoTechInputEventType;
 
 /**
@@ -58,15 +63,49 @@ typedef struct MoTechInputEvent {
 } MoTechInputEvent;
 
 /**
+ * One reading of a motion sensor. The axes are those of a pad held in front of the player: x to the
+ * right, y up and z toward the player, right handed.
+ * @behavior Carries the time of the hardware, the device that a seat holds, MOTECH_INPUT_GYRO or
+ * MOTECH_INPUT_ACCEL as its type and the value of the three axes. A gyro turns counter clockwise
+ * around each axis for a positive rate. An accelerometer at rest reads gravity as 9.8 upward.
+ * @invariant Readings are never smoothed or corrected. The time only compares with other times of
+ * the same device and type.
+ */
+typedef struct MoTechSensorEvent {
+    uint64_t timestamp_ns;
+    uint32_t device_id; /* defined by the Input plugin */
+    uint32_t type;
+    MoTechVec3 value;
+} MoTechSensorEvent;
+
+/**
  * Input plugin contract: a backend that turns hardware into events.
- * @behavior Hands out the pending events one at a time through poll.
- * @invariant Poll returns 1 when it wrote an event and 0 when drained.
+ * @behavior Hands out the pending events one at a time through poll, and the pending readings of
+ * the sensors, oldest first, through poll_sensor. Sensors start disabled to save the battery.
+ * @invariant Poll returns 1 when it wrote an event and 0 when drained. The table has no size
+ * prefix, so a reader takes the members of ABI 1.1 through motech_input_sensors alone.
  */
 typedef struct MoTechInputApi {
     void *self;
     /* Writes the next pending event. Returns 1 when written, 0 when drained. */
     int (*poll)(void *self, MoTechInputEvent *event);
+    /* ABI 1.1, both or neither. */
+    /* Writes the next pending reading. Returns 1 when written, 0 when drained. */
+    int (*poll_sensor)(void *self, MoTechSensorEvent *event);
+    /* Starts or stops the gyro of a device, and its accelerometer when it has one. Returns
+     * MOTECH_ERR_NOT_FOUND without the device and MOTECH_ERR_UNSUPPORTED without a gyro. */
+    int (*set_sensor_enabled)(void *self, uint32_t device_id, bool enabled);
 } MoTechInputApi;
+
+/**
+ * Reads the sensor part of an Input plugin. A game polls it on the thread that turns the look. The
+ * readings never enter a tick, which gets the turned view like that of a mouse.
+ * @behavior Returns the table of the plugin when it has poll_sensor and set_sensor_enabled.
+ * @invariant Returns nullptr for a null info, another kind of plugin, a table built for ABI 1.0 and
+ * a table that leaves one of the two out.
+ */
+[[nodiscard]] MOTECH_NULLABLE(const MoTechInputApi *)
+    motech_input_sensors(const MoTechPluginInfo *info MOTECH_BORROWED);
 
 /**
  * Identifies one physical control.

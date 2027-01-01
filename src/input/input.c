@@ -47,6 +47,17 @@ struct MoTechInputMap {
     Axis axes[MOTECH_INPUT_MAX_AXES];
 };
 
+const MoTechInputApi *motech_input_sensors(const MoTechPluginInfo *info) {
+    if (!info || info->kind != MOTECH_PLUGIN_INPUT || !info->api) {
+        return nullptr;
+    }
+    if (info->api_size < MOTECH_TABLE_BYTES_THROUGH(MoTechInputApi, set_sensor_enabled)) {
+        return nullptr;
+    }
+    const MoTechInputApi *api = (const MoTechInputApi *)info->api;
+    return api->poll_sensor && api->set_sensor_enabled ? api : nullptr;
+}
+
 MoTechInputMap *motech_input_create(void) {
     return (MoTechInputMap *)calloc(1, sizeof(MoTechInputMap));
 }

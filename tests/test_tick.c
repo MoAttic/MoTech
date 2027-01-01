@@ -182,7 +182,7 @@ static void rig_open(Rig *r, uint64_t entropy, int expected) {
                                 .on_view_input = game_view,
                                 .state = game_state,
                                 .on_event = game_event};
-    r->input = (MoTechInputApi){&r->feed, feed_poll};
+    r->input = (MoTechInputApi){.self = &r->feed, .poll = feed_poll};
     const MoTechPluginInfo infos[] = {{.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
                                        .kind = MOTECH_PLUGIN_GAMEMOD,
                                        .api_size = sizeof(r->mod),

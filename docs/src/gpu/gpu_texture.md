@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gpu_soft.md) | [Up](../../Home.md) | [Next](../input/input.md)
+[Prev](gpu_soft.md) | [Up](../../Home.md) | [Next](../gyro/gyro.md)
 
 # gpu_texture
 

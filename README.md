@@ -18,6 +18,7 @@ MoTech is a shape forcing micro game engine framework.
 - Versioned C23 [plugin ABI](docs/PluginAbi.md).
 - Default plugins for [physics](plugins/jolt/README.md), [animation](plugins/ozz/README.md) and [networking](plugins/netudp/README.md), each built on its own.
 - Optional [SDL3 GPU presentation plugin](plugins/sdl3_gpu/README.md) that shows the finished picture of a game without a copy.
+- Optional [SDL3 input plugin](plugins/sdl_input/README.md) with keyboard, mouse, gamepads, rumble and motion sensors, and a [gyro aim module](docs/src/gyro/gyro.md) in the engine.
 - Optional [script plugin](plugins/moa/README.md) for sandboxed MoA behavior, covered by saves and rollback.
 - Optional [achievement service plugin](plugins/retroachievements/README.md), kept out of the engine and of every game.
 - Default Linux [profiler plugin](plugins/profiler/README.md) for debug builds, compiled out of a release.

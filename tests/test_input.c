@@ -571,8 +571,57 @@ static void test_repeated_source_restore(void) {
     motech_input_destroy(m);
 }
 
+static int no_event(void *, MoTechInputEvent *) {
+    return 0;
+}
+static int no_reading(void *, MoTechSensorEvent *) {
+    return 0;
+}
+static int no_switch(void *, uint32_t, bool) {
+    return MOTECH_ERR_NOT_FOUND;
+}
+
+/* Only a whole table of ABI 1.1 has sensors. One of 1.0 ends after poll. */
+static void test_sensor_table(void) {
+    MoTechInputApi api = {
+        .poll = no_event, .poll_sensor = no_reading, .set_sensor_enabled = no_switch};
+    MoTechPluginInfo info = {.table = MOTECH_TABLE_HEADER(MoTechPluginInfo),
+                             .kind = MOTECH_PLUGIN_INPUT,
+                             .api_size = sizeof(api),
+                             .name = "sensors",
+                             .api = &api};
+    CHECK(motech_input_sensors(nullptr) == nullptr);
+    CHECK(motech_input_sensors(&info) == &api);
+    info.kind = MOTECH_PLUGIN_AUDIO;
+    CHECK(motech_input_sensors(&info) == nullptr);
+    info.kind = MOTECH_PLUGIN_INPUT;
+    info.api_size = offsetof(MoTechInputApi, poll_sensor);
+    CHECK(motech_input_sensors(&info) == nullptr);
+    info.api_size = offsetof(MoTechInputApi, set_sensor_enabled);
+    CHECK(motech_input_sensors(&info) == nullptr);
+    info.api_size = sizeof(api);
+    info.api = nullptr;
+    CHECK(motech_input_sensors(&info) == nullptr);
+    info.api = &api;
+    api.poll_sensor = nullptr;
+    CHECK(motech_input_sensors(&info) == nullptr);
+    api.poll_sensor = no_reading;
+    api.set_sensor_enabled = nullptr;
+    CHECK(motech_input_sensors(&info) == nullptr);
+
+    /* a sensor is no source of an action or an axis */
+    MoTechInputMap *m = motech_input_create();
+    const int act = motech_input_define_action(m, "act");
+    const int axis = motech_input_define_axis(m, "axis", 0);
+    const MoTechInputSource gyro = {MOTECH_DEVICE_GAMEPAD, MOTECH_INPUT_GYRO, 0};
+    CHECK_EQ(motech_input_bind_action(m, act, gyro), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_input_bind_axis(m, axis, gyro, 1.0f, 0.0f), MOTECH_ERR_INVALID);
+    motech_input_destroy(m);
+}
+
 int main(void) {
     test_begin();
+    test_sensor_table();
     test_repeated_source_restore();
     test_state_part();
     test_actions();

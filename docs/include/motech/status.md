@@ -59,6 +59,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [decal](../../src/decal/decal.md)
   - [frame_limit](../../src/frame_limit/frame_limit.md)
   - [gpu](../../src/gpu/gpu.md)
+  - [gyro](../../src/gyro/gyro.md)
   - [input](../../src/input/input.md)
   - [tick_input](../../src/input/tick_input.md)
   - [installer](../../src/installer/installer.md)

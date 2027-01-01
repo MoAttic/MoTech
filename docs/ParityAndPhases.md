@@ -61,6 +61,7 @@ Display interrupt timing and a stick emulated mouse cause jitter. [CakeUnbake Ph
 - The tick clock alone starts a tick. A VI or VBlank interrupt MUST NOT start a tick, a picture or an audio refill.
 - Recompiled code that still waits for a display interrupt gets it as an event of the tick. The interrupt never drives the clock.
 - Each input poll passes raw mouse counts to `motech_look_mouse`. A tick takes the turn with `motech_look_consume`. See [look](src/look/look.md).
+- Each reading of a gyro passes through `motech_gyro_integrate` into `motech_look_turn`, beside the mouse and the stick. See [gyro](src/gyro/gyro.md).
 - `motech_mouse_to_stick` is a bridge for a port that cannot set its view angles yet. It MUST be gone at Stable first light.
 
 ## Order of work

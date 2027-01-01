@@ -386,7 +386,7 @@ static void test_plugin_seams(void) {
     Feed feed;
     memset(&feed, 0, sizeof(feed));
     feed.count = 1;
-    MoTechInputApi input = {&feed, feed_poll};
+    MoTechInputApi input = {.self = &feed, .poll = feed_poll};
     MoTechPluginInfo iinfo =
         plugin_of(MOTECH_PLUGIN_INPUT, "short", &input, offsetof(MoTechInputApi, poll));
     CHECK_EQ(motech_engine_register_plugin(e, &iinfo), MOTECH_OK);
@@ -782,7 +782,7 @@ int main(void) {
         feed.events[i].code = 10 + i;
         feed.events[i].value = 1.0f;
     }
-    MoTechInputApi input = {&feed, feed_poll};
+    MoTechInputApi input = {.self = &feed, .poll = feed_poll};
     MoTechPluginInfo iinfo = plugin_of(MOTECH_PLUGIN_INPUT, "feed", &input, sizeof(input));
     CHECK_EQ(motech_engine_register_plugin(e, &iinfo), MOTECH_OK);
     mod.inputs = 0;
