@@ -216,7 +216,7 @@ if(MOTECH_PROFILER_BUILD_TESTS)
     set_tests_properties(test_calls PROPERTIES TIMEOUT 20)
 
     # Prints what a hook costs. Its test only shows that it runs.
-    add_executable(bench_hooks tests/bench_hooks.c)
+    add_executable(bench_hooks bench/bench_hooks.c)
     target_compile_definitions(bench_hooks PRIVATE _GNU_SOURCE)
     motech_lint_profile(TARGET bench_hooks TIER 0)
     target_link_libraries(bench_hooks PRIVATE Threads::Threads)
@@ -225,16 +225,23 @@ if(MOTECH_PROFILER_BUILD_TESTS)
     set_tests_properties(bench_hooks PROPERTIES TIMEOUT 60)
 
     if(MOTECH_PROFILER_VULKAN)
-      # The test draws on the software driver of Mesa, so every machine gives the same device.
+      add_executable(test_vulkan_passes tests/test_vulkan_passes.c)
+      motech_lint_profile(TARGET test_vulkan_passes TIER 0)
+      target_link_libraries(test_vulkan_passes PRIVATE motech_profiler_vulkan)
+      motech_profiler_time(test_vulkan_passes)
+      add_test(NAME test_vulkan_passes COMMAND test_vulkan_passes)
+      set_tests_properties(test_vulkan_passes PROPERTIES TIMEOUT 20)
+
+      # The check draws on the software driver of Mesa, so every machine gives the same device.
       find_file(MOTECH_PROFILER_SOFTWARE_DRIVER NAMES lvp_icd.json lvp_icd.${CMAKE_SYSTEM_PROCESSOR}.json
                 PATHS /usr/share/vulkan/icd.d NO_DEFAULT_PATH REQUIRED)
-      add_executable(test_vulkan tests/test_vulkan.c)
-      target_compile_definitions(test_vulkan PRIVATE _GNU_SOURCE)
-      motech_lint_profile(TARGET test_vulkan TIER 0)
-      target_link_libraries(test_vulkan PRIVATE motech_profiler_vulkan Vulkan::Vulkan)
-      motech_profiler_time(test_vulkan)
-      add_test(NAME test_vulkan COMMAND test_vulkan "${CMAKE_CURRENT_BINARY_DIR}")
-      set_tests_properties(test_vulkan PROPERTIES TIMEOUT 60
+      add_executable(vulkan_check check/vulkan_check.c)
+      target_compile_definitions(vulkan_check PRIVATE _GNU_SOURCE)
+      motech_lint_profile(TARGET vulkan_check TIER 0)
+      target_link_libraries(vulkan_check PRIVATE motech_profiler_vulkan Vulkan::Vulkan)
+      motech_profiler_time(vulkan_check)
+      add_test(NAME vulkan_check COMMAND vulkan_check "${CMAKE_CURRENT_BINARY_DIR}")
+      set_tests_properties(vulkan_check PROPERTIES TIMEOUT 60
                            ENVIRONMENT "VK_DRIVER_FILES=${MOTECH_PROFILER_SOFTWARE_DRIVER}")
     endif()
   endif()

@@ -7,9 +7,9 @@
 #include <time.h>
 
 /*
- * The pass times on a real driver. CTest names the software driver of Mesa, so the test needs no
- * graphics card. Two passes fill a large and a small buffer, and a compute pipeline is made twice.
- * The argument is a folder to work in.
+ * The pass times on a real driver, so this is no unit test. CTest names the software driver of
+ * Mesa, and no graphics card is needed. Two passes fill a large and a small buffer, and a compute
+ * pipeline is made twice. The argument is a folder to work in.
  */
 
 static_assert(MOTECH_PROFILE == 1, "the pass times are a part of the seam");
@@ -245,34 +245,8 @@ static const MoTechProfilerApi HEARING = {.table = MOTECH_TABLE_HEADER(MoTechPro
                                           .take = hear_take,
                                           .gpu_pass = hear_pass};
 
-static void test_refusals(const Gpu *gpu) {
-    MoTechVulkanPasses *passes = nullptr;
-    const MoTechVulkanPassesConfig good = config_of(gpu);
-    MoTechVulkanPassesConfig bad = good;
-    CHECK(motech_vulkan_passes_create(nullptr, &passes) == MOTECH_ERR_INVALID);
-    CHECK(motech_vulkan_passes_create(&good, nullptr) == MOTECH_ERR_INVALID);
-    bad.table.abi_version = 0;
-    CHECK(motech_vulkan_passes_create(&bad, &passes) == MOTECH_ERR_VERSION);
-    bad = good;
-    bad.loader = nullptr;
-    CHECK(motech_vulkan_passes_create(&bad, &passes) == MOTECH_ERR_INVALID);
-    bad = good;
-    bad.frames = 0;
-    CHECK(motech_vulkan_passes_create(&bad, &passes) == MOTECH_ERR_INVALID);
-    bad = good;
-    bad.passes = 0;
-    CHECK(motech_vulkan_passes_create(&bad, &passes) == MOTECH_ERR_INVALID);
-    bad = good;
-    bad.queue_family = UINT32_MAX;
-    CHECK(motech_vulkan_passes_create(&bad, &passes) == MOTECH_ERR_UNSUPPORTED);
-    CHECK(passes == nullptr);
-    CHECK(motech_vulkan_passes_frame(nullptr, gpu->commands) == MOTECH_ERR_INVALID);
-    CHECK(motech_vulkan_passes_collect(nullptr) == MOTECH_ERR_INVALID);
-    motech_vulkan_passes_destroy(nullptr);
-}
-
 /** Each pass has a time, and its place on the clock of the CPU is inside the frame that drew it. */
-static void test_times(const Gpu *gpu) {
+static void check_times(const Gpu *gpu) {
     const MoTechVulkanPassesConfig config = config_of(gpu);
     MoTechVulkanPasses *passes = nullptr;
     CHECK(motech_profile_bind(&HEARING) == MOTECH_OK);
@@ -302,38 +276,6 @@ static void test_times(const Gpu *gpu) {
     CHECK(g_heard.passes == 3 * PASSES);
     motech_vulkan_passes_destroy(passes);
     CHECK(motech_profile_unbind(&HEARING) == MOTECH_OK);
-}
-
-/** A pass without room is lost alone and said once, and one without a shared clock has no place. */
-static void test_full_and_uncalibrated(const Gpu *gpu) {
-    MoTechVulkanPassesConfig config = config_of(gpu);
-    config.passes = 1;
-    config.calibrated = false;
-    MoTechVulkanPasses *passes = nullptr;
-    g_heard = (Heard){0};
-    CHECK(motech_profile_bind(&HEARING) == MOTECH_OK);
-    CHECK(motech_vulkan_passes_create(&config, &passes) == MOTECH_OK);
-    need(passes != nullptr, "timer");
-    CHECK(draw_frame(gpu, passes) == MOTECH_OK);
-    CHECK(motech_vulkan_passes_collect(passes) == MOTECH_ERR_FULL);
-    CHECK(motech_vulkan_passes_collect(passes) == MOTECH_OK);
-    CHECK(g_heard.passes == 1 && g_heard.times[0] > 0 && g_heard.starts[0] == 0);
-    motech_vulkan_passes_destroy(passes);
-    CHECK(motech_profile_unbind(&HEARING) == MOTECH_OK);
-}
-
-/** Only a proven hit in the cache of the application is warm. */
-static void test_compile_bits(void) {
-    const VkPipelineCreationFeedbackFlags valid = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT;
-    const VkPipelineCreationFeedbackFlags hit =
-        VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
-    const VkPipelineCreationFeedback warm = {.flags = valid | hit};
-    const VkPipelineCreationFeedback cold = {.flags = valid};
-    const VkPipelineCreationFeedback unknown = {.flags = hit};
-    CHECK(motech_vulkan_compile_bits(&warm) == MOTECH_PROFILE_WARM);
-    CHECK(motech_vulkan_compile_bits(&cold) == 0);
-    CHECK(motech_vulkan_compile_bits(&unknown) == 0);
-    CHECK(motech_vulkan_compile_bits(nullptr) == 0);
 }
 
 /** Makes one compute pipeline through a cache, inside the compile hook. */
@@ -393,7 +335,7 @@ static char *read_file(const char *folder, const char *name) {
 }
 
 /** The plugin writes the passes and the compiles of a real device into every file. */
-static void test_run(const Gpu *gpu, const char *parent) {
+static void check_files(const Gpu *gpu, const char *parent) {
     char folder[2048];
     const int length = snprintf(folder, sizeof folder, "%s/vulkan-XXXXXX", parent);
     need(length > 0 && (size_t)length < sizeof folder && mkdtemp(folder) != nullptr, "folder");
@@ -452,11 +394,8 @@ int main(int argc, char **argv) {
         return 2;
     }
     const Gpu gpu = open_gpu();
-    test_refusals(&gpu);
-    test_times(&gpu);
-    test_full_and_uncalibrated(&gpu);
-    test_compile_bits();
-    test_run(&gpu, argv[1]);
+    check_times(&gpu);
+    check_files(&gpu, argv[1]);
     close_gpu(&gpu);
     if (g_failures != 0) {
         (void)fprintf(stderr, "%d check(s) failed\n", g_failures);

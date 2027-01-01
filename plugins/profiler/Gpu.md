@@ -46,6 +46,6 @@ MOTECH_VULKAN_PASS_END(timer, commands, shadows);
 
 No call waits for the GPU. The times arrive when the place of the frame is used again, so call `motech_vulkan_passes_collect` on an idle device before the run ends. `calls.txt` sums each pass and the trace has a track `GPU`.
 
-With `VK_EXT_calibrated_timestamps` the passes stand on the clock of the CPU, and the distance from the submit to the pass is the lag of the GPU. Without it a pass has its time but no place in the trace. `test_vulkan` runs on lavapipe, the software driver of Mesa.
+With `VK_EXT_calibrated_timestamps` the passes stand on the clock of the CPU, and the distance from the submit to the pass is the lag of the GPU. Without it a pass has its time but no place in the trace. `test_vulkan_passes` holds the times to the tick on a driver that it plays, and `vulkan_check` runs on lavapipe, the software driver of Mesa.
 
 A device of another API sends its own times with `motech_profile_gpu_pass`.
