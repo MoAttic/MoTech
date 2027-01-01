@@ -17,6 +17,8 @@ static_assert(MOTECH_PROFILE == 1, "a build without the seam has no hook to time
 
 constexpr unsigned CALLS = 200000;
 constexpr int ROUNDS = 7;
+/** The bytes of a path. */
+enum { PATH_BYTES = 2048 };
 constexpr double NS_PER_SECOND = 1e9;
 
 #define UNTIMED [[gnu::no_instrument_function]]
@@ -34,18 +36,21 @@ UNTIMED [[gnu::noinline]] static void plain(unsigned value) {
     g_sink = value;
 }
 
+/** Calls the function with hooks. */
 UNTIMED static void call_timed(unsigned count) {
     for (unsigned i = 0; i < count; i++) {
         timed(i);
     }
 }
 
+/** Calls the function without hooks. */
 UNTIMED static void call_plain(unsigned count) {
     for (unsigned i = 0; i < count; i++) {
         plain(i);
     }
 }
 
+/** Opens and closes a zone. */
 UNTIMED static void mark_zones(unsigned count) {
     for (unsigned i = 0; i < count; i++) {
         MOTECH_PROFILE_BEGIN(zone, "Bench Zone", MOTECH_PROFILE_TAG_GAME, MOTECH_PROFILE_WALL);
@@ -54,6 +59,7 @@ UNTIMED static void mark_zones(unsigned count) {
     }
 }
 
+/** Takes a mutex that nobody holds and gives it back. */
 UNTIMED static void take_locks(unsigned count) {
     for (unsigned i = 0; i < count; i++) {
         if (pthread_mutex_lock(&g_mutex) != 0) {
@@ -116,13 +122,14 @@ UNTIMED static MoTechProfiler *begin(const char *folder) {
     return run;
 }
 
+/** Measures every case without a run and in one, and prints the table. */
 UNTIMED int main(int argc, char **argv) {
     static Case cases[] = {{"function without hooks", call_plain, 0, 0},
                            {"function with hooks", call_timed, 0, 0},
                            {"zone", mark_zones, 0, 0},
                            {"free mutex, lock and unlock", take_locks, 0, 0}};
     constexpr size_t count = sizeof cases / sizeof cases[0];
-    char folder[2048];
+    char folder[PATH_BYTES];
     const int length = argc == 2 ? snprintf(folder, sizeof folder, "%s/bench-XXXXXX", argv[1]) : -1;
     if (length < 0 || (size_t)length >= sizeof folder || !mkdtemp(folder)) {
         (void)fprintf(stderr, "usage: %s folder\n", argv[0]);

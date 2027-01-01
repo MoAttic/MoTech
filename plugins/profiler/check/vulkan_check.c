@@ -14,7 +14,17 @@
 
 static_assert(MOTECH_PROFILE == 1, "the pass times are a part of the seam");
 
-enum { LARGE = 32 << 20, SMALL = 4096, HEARD_MAX = 16, FRAMES = 2, PASSES = 2 };
+/** The sizes of the buffers in bytes, and of the timer. */
+enum {
+    LARGE = 32 << 20,
+    SMALL = 4096,
+    HEARD_MAX = 16,
+    FRAMES = 2,
+    PASSES = 2,
+    DRAWN = 3, /* frames, one more than are in flight */
+    PATH_BYTES = 4096
+};
+constexpr double NS_PER_MS = 1e6;
 constexpr uint64_t NS_PER_SECOND = 1000000000;
 constexpr uint64_t CLOCK_SLACK_NS = 1000000;
 
@@ -191,6 +201,7 @@ typedef struct Heard {
 
 static Heard g_heard;
 
+/** Keeps a pass of the GPU. */
 static void hear_pass([[maybe_unused]] void *self, const MoTechProfileSite *site, uint64_t start_ns,
                       uint64_t ns) {
     need(g_heard.passes < HEARD_MAX, "room for a pass");
@@ -200,27 +211,34 @@ static void hear_pass([[maybe_unused]] void *self, const MoTechProfileSite *site
     g_heard.passes++;
 }
 
+/** Keeps the time of the last frame. */
 static void hear_gpu_time([[maybe_unused]] void *self, uint64_t ns) {
     g_heard.gpu_ns = ns;
 }
 
+/** Hears a zone, which the check does not look at. */
 static void hear_site([[maybe_unused]] void *self, [[maybe_unused]] const MoTechProfileSite *site) {
 }
 
+/** Hears a counter, which the check does not look at. */
 static void hear_count([[maybe_unused]] void *self, [[maybe_unused]] uint32_t counter,
                        [[maybe_unused]] uint64_t amount) {
 }
 
+/** Hears an arena, which the check does not look at. */
 static void hear_arena([[maybe_unused]] void *self, [[maybe_unused]] const MoTechProfileSite *site,
                        [[maybe_unused]] uint64_t used, [[maybe_unused]] uint64_t capacity) {
 }
 
+/** Hears the end of a frame, which the check does not look at. */
 static void hear_frame_end([[maybe_unused]] void *self) {
 }
 
+/** Hears a stack or a handoff, which the check does not look at. */
 static void hear_address([[maybe_unused]] void *self, [[maybe_unused]] const void *address) {
 }
 
+/** Hears the end of a handoff, which the check does not look at. */
 static void hear_take([[maybe_unused]] void *self, [[maybe_unused]] const MoTechProfileSite *site,
                       [[maybe_unused]] const void *key) {
 }
@@ -268,12 +286,12 @@ static void check_times(const Gpu *gpu) {
     CHECK(g_heard.starts[1] + CLOCK_SLACK_NS >= g_heard.starts[0] + g_heard.times[0]);
     CHECK(g_heard.gpu_ns >= g_heard.times[0] + g_heard.times[1]);
     (void)printf("Large Fill %.3f ms, Small Fill %.3f ms, frame %.3f ms\n",
-                 (double)g_heard.times[0] / 1e6, (double)g_heard.times[1] / 1e6,
-                 (double)g_heard.gpu_ns / 1e6);
+                 (double)g_heard.times[0] / NS_PER_MS, (double)g_heard.times[1] / NS_PER_MS,
+                 (double)g_heard.gpu_ns / NS_PER_MS);
     CHECK(motech_vulkan_passes_collect(passes) == MOTECH_OK);
-    CHECK(g_heard.passes == 3 * PASSES);
+    CHECK(g_heard.passes == DRAWN * PASSES);
     CHECK(motech_vulkan_passes_collect(passes) == MOTECH_OK);
-    CHECK(g_heard.passes == 3 * PASSES);
+    CHECK(g_heard.passes == DRAWN * PASSES);
     motech_vulkan_passes_destroy(passes);
     CHECK(motech_profile_unbind(&HEARING) == MOTECH_OK);
 }
@@ -324,7 +342,7 @@ static void compile_pipeline(const Gpu *gpu, VkPipelineCache cache) {
 /** Reads a file of a run. */
 static char *read_file(const char *folder, const char *name) {
     enum { ROOM = 1 << 20 };
-    char path[4096];
+    char path[PATH_BYTES];
     const int length = snprintf(path, sizeof path, "%s/%s", folder, name);
     FILE *file = length > 0 && (size_t)length < sizeof path ? fopen(path, "r") : nullptr;
     char *text = (char *)calloc(ROOM, 1);
@@ -336,7 +354,7 @@ static char *read_file(const char *folder, const char *name) {
 
 /** The plugin writes the passes and the compiles of a real device into every file. */
 static void check_files(const Gpu *gpu, const char *parent) {
-    char folder[2048];
+    char folder[PATH_BYTES / 2]; /* a file name still fits behind it */
     const int length = snprintf(folder, sizeof folder, "%s/vulkan-XXXXXX", parent);
     need(length > 0 && (size_t)length < sizeof folder && mkdtemp(folder) != nullptr, "folder");
     const MoTechProfilerConfig config = {.table = MOTECH_TABLE_HEADER(MoTechProfilerConfig),
@@ -388,6 +406,7 @@ static void check_files(const Gpu *gpu, const char *parent) {
     free(lines);
 }
 
+/** Opens the software device and checks the times and the files. */
 int main(int argc, char **argv) {
     if (argc != 2) {
         (void)fprintf(stderr, "usage: %s folder\n", argv[0]);
