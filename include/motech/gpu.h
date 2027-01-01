@@ -13,14 +13,15 @@
 
 /**
  * @module The GPU device contract: recorded lists of textured, blended and depth tested triangles,
- * render targets and shows. A show places one target on the output with an overlay. A software and
+ * render targets, static meshes and shows. A show places one target on the output with an overlay.
+ * A static mesh is uploaded once and drawn with a matrix in any number of passes. A software and
  * an OpenGL backend implement it. A title that draws its own scene lends the texture of it as a
  * borrowed target and shows that. Every call MUST come from one thread, and the module starts no
  * thread and holds no lock. A title that records on another thread owns the queue between the two.
  * The software device draws on the threads of a MoTechWorkers when its owner lends one.
  */
 
-/* The name no target and no texture has. */
+/* The name no target, no texture and no mesh has. */
 #define MOTECH_GPU_NO_NAME 0u
 
 /**
@@ -38,7 +39,10 @@ typedef enum MoTechGpuCommandKind : uint32_t {
     MOTECH_GPU_COPY_TARGET,
     MOTECH_GPU_PASS,
     MOTECH_GPU_READBACK,
-    MOTECH_GPU_BORROW_TARGET
+    MOTECH_GPU_BORROW_TARGET,
+    MOTECH_GPU_CREATE_MESH,
+    MOTECH_GPU_COLOR_MESH,
+    MOTECH_GPU_DESTROY_MESH
 } MoTechGpuCommandKind;
 
 /**
@@ -85,6 +89,29 @@ typedef struct MoTechGpuTextureCommand {
     int32_t width, height;
     uint32_t levels;
 } MoTechGpuTextureCommand;
+
+/**
+ * CREATE_MESH, COLOR_MESH and DESTROY_MESH: a triangle list that stays on the device.
+ * @behavior CREATE_MESH copies the vertices and the indices. A draw reaches them by a
+ * MoTechGpuPlacement and uploads none of them. COLOR_MESH replaces the colors of `vertex_count`
+ * vertices from `first_vertex` with four floats a vertex, such as for the light of a room.
+ * DESTROY_MESH frees the mesh.
+ * @invariant The title picks the names, which meshes do not share with targets or textures. The
+ * refusals of the name are those of the target commands. CREATE_MESH takes vertex_count of 1 or more
+ * and index_count of 3 or more, a multiple of 3, with every index below vertex_count and every
+ * vertex as a list takes it. A count past INT32_MAX returns MOTECH_ERR_FULL. COLOR_MESH takes a
+ * range of 1 or more vertices inside the mesh and finite colors. CREATE_MESH reads no first_vertex
+ * and no colors, COLOR_MESH reads no vertices and no indices and DESTROY_MESH reads the name alone.
+ */
+typedef struct MoTechGpuMeshCommand {
+    uint32_t mesh;
+    uint32_t first_vertex;
+    const MoTechGpuVertex *vertices; /* vertex_count of them */
+    const uint32_t *indices MOTECH_COUNTED_BY_OR_NULL(index_count);
+    const float *colors; /* 4 * vertex_count of them */
+    uint32_t vertex_count;
+    uint32_t index_count;
+} MoTechGpuMeshCommand;
 
 /**
  * UPLOAD_TEXTURE and UPLOAD_TARGET. Pixels are 0xAABBGGRR, top row first.
@@ -164,6 +191,7 @@ typedef struct MoTechGpuCommand {
         MoTechGpuPassCommand pass;
         MoTechGpuReadback readback;
         MoTechGpuBorrowCommand borrow;
+        MoTechGpuMeshCommand mesh;
     } as;
 } MoTechGpuCommand;
 

@@ -3,10 +3,14 @@
 
 #include <stdint.h>
 
+#include "motech/mat4.h"
+#include "motech/safety.h"
+
 /**
  * @module What one GPU draw is made of: the vertex, the blend, the sampler and the pipeline. A
  * title includes motech/gpu.h, which includes this header. Every vertex field MUST be finite and w
- * MUST be above 0.
+ * MUST be above 0. A draw takes its vertices from its list, or from a static mesh of the device that
+ * a matrix places.
  */
 
 /* The corners of one triangle. */
@@ -184,7 +188,8 @@ typedef struct MoTechGpuPipeline {
  * One corner of a triangle.
  * @behavior Attributes are interpolated with perspective from w. In `TARGET` space w is 1.
  * @invariant Every field is finite and w is above 0, or the list returns MOTECH_ERR_INVALID. The
- * title clips at the near plane before it records.
+ * title clips at the near plane before it records. A vertex of a static mesh holds a position of the
+ * mesh instead, and the device clips what the matrix puts behind the near plane.
  */
 typedef struct MoTechGpuVertex {
     float x, y, z, w;
@@ -198,14 +203,34 @@ static_assert(sizeof(MoTechGpuVertex) == sizeof(float[MOTECH_GPU_VERTEX_FLOATS])
               "a GPU vertex is 14 floats without padding");
 
 /**
+ * Where a draw of a static mesh puts it.
+ * @behavior The device takes clip = to_clip * (x, y, z, w) of each vertex, with to_clip column
+ * major and clip in the CLIP space, and multiplies the vertex color by `color`, channel by channel.
+ * Every other field of the vertex stays.
+ * @invariant mesh names a static mesh of the device. Every value of to_clip is finite. Every value
+ * of color is finite and 0 or more, and 1, 1, 1, 1 leaves the colors as they are. Several draws MAY
+ * share one placement.
+ */
+typedef struct MoTechGpuPlacement {
+    uint32_t mesh;
+    float to_clip[MOTECH_MATRIX_FLOATS];
+    float color[MOTECH_GPU_COLOR_CHANNELS];
+} MoTechGpuPlacement;
+
+/**
  * Triangles with one pipeline.
- * @behavior Draws the vertices of its list three at a time, in order.
- * @invariant vertex_count is a multiple of 3 and stays inside the list.
+ * @behavior Without a placement it draws the vertices of its list three at a time, in order. With
+ * one it draws the mesh of the placement: first_vertex and vertex_count then count in the indices
+ * of that mesh.
+ * @invariant vertex_count is a multiple of 3 and the range stays inside the list, or inside the
+ * indices of the mesh. A draw with a placement has the CLIP space. The placement is borrowed for the
+ * call only.
  */
 typedef struct MoTechGpuDraw {
     MoTechGpuPipeline pipeline;
     uint32_t first_vertex;
     uint32_t vertex_count;
+    MOTECH_NULLABLE(const MoTechGpuPlacement *) placement; /* nullptr draws the list */
 } MoTechGpuDraw;
 
 #endif

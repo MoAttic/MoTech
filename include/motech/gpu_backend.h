@@ -21,7 +21,7 @@ enum { MOTECH_GPU_REASON_BYTES = 160, MOTECH_GPU_ERROR_BYTES = 224 };
 enum { MOTECH_GPU_RECENT_ROWS = 256 };
 
 /**
- * One target, texture or overlay texture.
+ * One target, texture, overlay texture or static mesh.
  * @behavior Holds what the core knows of it and the storage that the backend gave it.
  * @invariant A backend writes only its own members of the storage. The core drops no storage of a
  * borrowed target.
@@ -39,6 +39,15 @@ typedef struct MoTechGpuSurface {
     uint32_t gl_depth; /* OpenGL: the depth texture, or 0 */
     uint32_t gl_frame; /* OpenGL: the framebuffer over both, or 0 for a texture */
     void *object;      /* a backend outside the engine: its texture */
+    /* A static mesh has these and no sides. */
+    uint32_t vertex_count;
+    uint32_t index_count;
+    MoTechGpuVertex *vertices; /* software: the copy of the vertices */
+    uint32_t *indices;         /* software: the copy of the indices */
+    uint32_t gl_array;         /* OpenGL: the vertex array over the three buffers */
+    uint32_t gl_vertices;      /* OpenGL: the vertex buffer */
+    uint32_t gl_colors;        /* OpenGL: the color buffer */
+    uint32_t gl_indices;       /* OpenGL: the index buffer */
 } MoTechGpuSurface;
 
 /**
@@ -83,18 +92,24 @@ typedef struct MoTechGpuFrame {
  * What a backend does for the core.
  * @behavior begin takes the vertices of a list before its first command. make gives a surface
  * zeroed storage, or leaves it without any. borrow takes the texture of the title that a command
- * names. drop frees what make gave. keep copies the top left overlap of a target into a fresh one.
+ * names. make_mesh gives a static mesh its storage from a command and color_mesh replaces colors of
+ * it. drop frees what make and make_mesh gave. keep copies the top left overlap of a target into a
+ * fresh one.
  * output_size writes the size of the output in pixels. forget runs when the context is gone, and
  * later calls of drop make no GPU call.
  * @invariant Arguments are checked before the call. Every call that returns a status gives its
  * reason through motech_gpu_fail. With shows_only the core refuses every command but BORROW_TARGET
- * and DESTROY_TARGET with MOTECH_ERR_UNSUPPORTED, and keep, copy, pass and read may be nullptr.
+ * and DESTROY_TARGET with MOTECH_ERR_UNSUPPORTED, and make_mesh, color_mesh, keep, copy, pass and
+ * read may be nullptr.
  */
 typedef struct MoTechGpuBackend {
     bool shows_only;
     int (*begin)(void *device, const MoTechGpuList *list);
     int (*make)(void *device, MoTechGpuSurface *surface, bool is_target);
     int (*borrow)(void *device, MoTechGpuSurface *surface, const MoTechGpuBorrowCommand *command);
+    int (*make_mesh)(void *device, MoTechGpuSurface *mesh, const MoTechGpuMeshCommand *command);
+    int (*color_mesh)(void *device, const MoTechGpuSurface *mesh,
+                      const MoTechGpuMeshCommand *command);
     void (*drop)(void *device, MoTechGpuSurface *surface);
     int (*keep)(void *device, const MoTechGpuSurface *old, const MoTechGpuSurface *fresh);
     int (*upload)(void *device, const MoTechGpuSurface *surface, const MoTechGpuUploadCommand *up,
@@ -111,7 +126,8 @@ typedef struct MoTechGpuBackend {
 
 /**
  * The part that every device shares.
- * @behavior Holds the table of the device, its backend, the surfaces by name and the last failure.
+ * @behavior Holds the table of the device, its backend, the surfaces and meshes by name and the last
+ * failure.
  * Overlay textures are named by their key.
  */
 typedef struct MoTechGpuCore {
@@ -121,6 +137,7 @@ typedef struct MoTechGpuCore {
     MoTechGpuSurfaces targets;
     MoTechGpuSurfaces textures;
     MoTechGpuSurfaces overlays;
+    MoTechGpuSurfaces meshes;
     int32_t surface_side;
     int32_t output_side;
     char reason[MOTECH_GPU_REASON_BYTES];
