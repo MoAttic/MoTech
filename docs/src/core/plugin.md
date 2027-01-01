@@ -56,6 +56,7 @@ The versioned plugin ABI, the size prefix of every growable table, the exact tic
   - [picture_clock](picture_clock.md)
   - [profiler](profiler.md)
   - [step](step.md)
+  - [frame_budget](../frame_budget/frame_budget.md)
   - [gpu](../gpu/gpu.md)
   - [input](../input/input.md)
   - [tick_input](../input/tick_input.md)

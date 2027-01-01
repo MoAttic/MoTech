@@ -61,6 +61,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [utf8](../../src/core/utf8.md)
   - [cursor](../../src/cursor/cursor.md)
   - [decal](../../src/decal/decal.md)
+  - [frame_budget](../../src/frame_budget/frame_budget.md)
   - [frame_limit](../../src/frame_limit/frame_limit.md)
   - [gpu](../../src/gpu/gpu.md)
   - [gyro](../../src/gyro/gyro.md)

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../decal/decal.md) | [Up](../../Home.md) | [Next](../gpu/gl_api.md)
+[Prev](../frame_budget/frame_budget.md) | [Up](../../Home.md) | [Next](../gpu/gl_api.md)
 
 # frame_limit
 

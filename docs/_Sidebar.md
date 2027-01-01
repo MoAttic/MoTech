@@ -17,6 +17,7 @@
   * [core](Index/SrcCore.md)
   * [cursor](Index/SrcCursor.md)
   * [decal](Index/SrcDecal.md)
+  * [frame_budget](Index/SrcFrameBudget.md)
   * [frame_limit](Index/SrcFrameLimit.md)
   * [gpu](Index/SrcGpu.md)
   * [gyro](Index/SrcGyro.md)

@@ -42,6 +42,7 @@ The profiler seam of debug and profile builds. Code marks zones, frames, arenas 
   - [audio](../audio/audio.md)
   - [engine](engine.md)
   - [tick](tick.md)
+  - [frame_budget](../frame_budget/frame_budget.md)
   - [gpu](../gpu/gpu.md)
   - [gpu_gl](../gpu/gpu_gl.md)
   - [gpu_soft](../gpu/gpu_soft.md)

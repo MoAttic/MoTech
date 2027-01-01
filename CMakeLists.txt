@@ -279,6 +279,7 @@ endfunction()
 # undefined symbols. Each list is a subset of its module line in tools/motech_guard.cfg.
 motech_leaf_module(mailbox DEPS motech_contracts)
 motech_leaf_module(pause DEPS motech_contracts)
+motech_leaf_module(frame_budget DEPS motech_contracts)
 motech_leaf_module(look DEPS motech_contracts motech_mailbox)
 if(TARGET motech_look)
   target_sources(motech_look PRIVATE src/look/look_mailbox.c)
