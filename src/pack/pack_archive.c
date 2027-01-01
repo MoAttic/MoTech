@@ -406,7 +406,7 @@ static size_t first_below(const MoTechArchive *archive, const char *dir, size_t 
         const char *name = archive->entries[middle].name;
         int order = strncmp(name, dir, length);
         if (order == 0) {
-            order = (uint8_t)name[length] - '/';
+            order = (uint8_t)name[length] < '/' ? -1 : 1;
         }
         if (order < 0) {
             low = middle + 1;
