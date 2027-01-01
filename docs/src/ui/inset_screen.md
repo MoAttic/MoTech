@@ -28,7 +28,7 @@ The inset screen: a black panel over the dimmed picture of a game, with the badg
 - `motech_inset_settle`: Moves a focus that is past the end to the last row or button, and one on a list that is empty to the first button.
 - `motech_inset_move`: Up and down go through the rows and from the last one to the buttons and back. Left and right go along the buttons. A page goes as many rows as stand in the panel.
 - `motech_inset_scroll`: Moves the first row in sight down for a number above 0. A focused row that leaves the panel takes the focus to the nearest one in sight.
-- `motech_inset_frame`: Fills out with what the host draws now. Everything scales evenly and the panel stands in the middle of the surface.
+- `motech_inset_frame`: Fills out with what the host draws now. Everything scales evenly and the panel stands in the middle of the surface. Sizes are for a 1280 by 720 surface. A surface taller than wide takes them from 720 by 1280, as motech/extract_screen.h does: the panel is then narrow and high, each note stands under its label and the buttons stand in the middle.
 - `motech_inset_hit`: Returns the row or the button at a point of the surface.
 
 ---

@@ -430,15 +430,21 @@ static void add_texts(const Canvas *canvas, const MoTechInsetRow *row, MoTechRec
                          .align = MOTECH_EXTRACT_ALIGN_LEFT,
                          .color = row->quiet ? k_grey : k_white,
                      });
-    add_line(canvas, &(LineSpec){
-                         .text = row->note,
-                         .x = stacked ? rect.x + indent : rect.x + rect.w - ROW_PAD,
-                         .baseline_y = rect.y + layout->note_baseline,
-                         .size = NOTE_SIZE,
-                         .width = stacked ? rect.w - indent - ROW_PAD : layout->note_w,
-                         .align = stacked ? MOTECH_EXTRACT_ALIGN_LEFT : MOTECH_EXTRACT_ALIGN_RIGHT,
-                         .color = row->quiet ? k_grey : k_light,
-                     });
+    LineSpec note = {
+        .text = row->note,
+        .x = rect.x + rect.w - ROW_PAD,
+        .baseline_y = rect.y + layout->note_baseline,
+        .size = NOTE_SIZE,
+        .width = layout->note_w,
+        .align = MOTECH_EXTRACT_ALIGN_RIGHT,
+        .color = row->quiet ? k_grey : k_light,
+    };
+    if (stacked) {
+        note.x = rect.x + indent;
+        note.width = rect.w - indent - ROW_PAD;
+        note.align = MOTECH_EXTRACT_ALIGN_LEFT;
+    }
+    add_line(canvas, &note);
 }
 
 /** Draws one row at a place of the list. */
