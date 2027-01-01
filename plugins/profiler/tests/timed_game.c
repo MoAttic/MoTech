@@ -6,11 +6,13 @@
  * check_timed_game.cmake reads the call tree of the one and the symbols of the other.
  */
 
+/* Clang leaves a function that it puts into its caller out of the tree, so these stay apart. */
+
 /** The frames that the game plays. */
 enum { FRAMES = 20, NUMBERS = 1000, SUM = 499500 };
 
 /** Works inside a zone of its own, as the physics of a game does. */
-static int step_world(void) {
+[[gnu::noinline]] static int step_world(void) {
     MOTECH_PROFILE_BEGIN(zone, "World Step", MOTECH_PROFILE_TAG_PHYSICS, MOTECH_PROFILE_WALL);
     const int sum = library_sum(NUMBERS);
     MOTECH_PROFILE_END(zone);
@@ -18,7 +20,7 @@ static int step_world(void) {
 }
 
 /** Plays one frame. */
-static int play_frame(void) {
+[[gnu::noinline]] static int play_frame(void) {
     const int sum = step_world();
     MOTECH_PROFILE_FRAME_END();
     return sum;

@@ -12,7 +12,7 @@ typedef struct Open {
     const MoTechProfileSite *site; /* null for a function */
     const void *function;
     MpCall *call;             /* the row in the tree, the one of the outer call in a full tree */
-    uintptr_t frame;          /* the stack frame of a function */
+    MpPlace place;            /* of a function */
     uint64_t start_ns;        /* by the clock */
     uint64_t wall_ns, cpu_ns; /* by the clocks of the stack, which stand still while it is away */
     uint64_t inner_ns, inner_zones_ns;
@@ -359,7 +359,8 @@ static void write_closed(Stack *stack, uint64_t now, uint64_t wall_ns) {
         return;
     }
     const void *site = open->site;
-    MpSpan span = {.what = site ? site : open->function,
+    const void *what = site ? site : open->function;
+    MpSpan span = {.what = what,
                    .frame = mp_frame_count(),
                    .id = id_of(open),
                    .start_ns = open->start_ns,
@@ -507,34 +508,51 @@ static void on_zone_end([[maybe_unused]] void *self, const MoTechProfileSite *si
 }
 
 /**
- * Closes the functions that an exception or a long jump left. A stack grows down, so a function
- * whose frame lies below the one of a new call has ended.
+ * True when an open function is around a new one. Its frame is then the one around the new frame.
+ * GCC also times a function inside its caller, where both have one frame and one return address.
  */
-static void pop_left(Stack *stack, uintptr_t frame, uint64_t now) {
-    uint32_t kept = stack->depth;
-    for (uint32_t at = stack->depth; at > 0; at--) {
+static bool is_around(const MpPlace *open, const MpPlace *place) {
+    const bool within = open->frame == place->frame && open->caller == place->caller;
+#if defined(__clang__)
+    return open->frame == place->outer_frame; /* `within` is an ended call from the same line */
+#else
+    return within || open->frame == place->outer_frame;
+#endif
+}
+
+/**
+ * Closes the functions that an exception or a long jump left before a new one begins. They are the
+ * ones above the function around it. Code that is not timed may stand between, and then only a
+ * function whose frame lies below the new one has surely ended, since a stack grows down.
+ */
+static void pop_left(Stack *stack, const MpPlace *place, uint64_t now) {
+    uint32_t inside = stack->depth; /* the lowest function above the one around the new one */
+    uint32_t below = stack->depth;  /* the lowest function whose frame lies below */
+    bool around = false;
+    for (uint32_t at = stack->depth; at > 0 && !around; at--) {
         const Open *open = &stack->open[at - 1];
         if (open->site) {
             continue; /* a zone has no frame, so the function around it decides */
         }
-        if (open->frame >= frame) {
-            break;
+        around = is_around(&open->place, place);
+        if (!around) {
+            inside = at - 1;
+            below = open->place.frame <= place->frame ? at - 1 : below;
         }
-        kept = at - 1;
     }
-    pop_to(stack, kept, now);
+    pop_to(stack, around ? inside : below, now);
 }
 
-void mp_function_begin(const void *function, uintptr_t frame) {
+void mp_function_begin(const void *function, MpPlace place) {
     if (!mp_enter()) {
         return;
     }
     uint64_t now = mp_now_ns();
     Stack *stack = this_slot()->current;
-    pop_left(stack, frame, now);
+    pop_left(stack, &place, now);
     Open *open = push(stack, function, false, now);
     if (open) {
-        open->frame = frame;
+        open->place = place;
     }
     finish(stack, now);
     mp_leave();

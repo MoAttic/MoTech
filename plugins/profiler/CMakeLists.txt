@@ -80,7 +80,7 @@ endforeach()
 
 # The option that makes the compiler call the hooks. Clang leaves out what it puts into the caller,
 # so a small function costs nothing. GCC has no such form and times those too, but skips the headers
-# of the C++ library.
+# of the C++ library. The frame pointer tells the calls that an exception left.
 if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
   set(timed_option -finstrument-functions-after-inlining)
   set(timed_cxx_option)
@@ -89,6 +89,7 @@ else()
   set(timed_cxx_option -finstrument-functions-exclude-file-list=/include/c++/)
 endif()
 set(MOTECH_PROFILER_TIMED "$<$<AND:${seam},$<COMPILE_LANGUAGE:C,CXX>>:${timed_option}>"
+                          "$<$<AND:${seam},$<COMPILE_LANGUAGE:C,CXX>>:-fno-omit-frame-pointer>"
                           "$<$<AND:${seam},$<COMPILE_LANGUAGE:CXX>>:${timed_cxx_option}>"
     CACHE INTERNAL "What motech_profiler_time puts into a target")
 
@@ -155,6 +156,7 @@ if(MOTECH_PROFILER_BUILD_TESTS)
     target_include_directories(test_calls PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(test_calls PRIVATE _GNU_SOURCE)
     motech_lint_profile(TARGET test_calls TIER 0)
+    target_compile_options(test_calls PRIVATE -fno-builtin) # it counts allocations too
     target_link_libraries(test_calls PRIVATE Threads::Threads)
     motech_profiler_time(test_calls)
     add_test(NAME test_calls COMMAND test_calls "${CMAKE_CURRENT_BINARY_DIR}")

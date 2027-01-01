@@ -47,6 +47,8 @@ typedef struct Switched {
 
 static Switched g_switch = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
+static const char GOES_TO[] = "goes to";
+
 /** Tells the developer what the switch did. */
 static void tell(const char *what, int status) {
 #if defined(__ANDROID__)
@@ -95,6 +97,7 @@ static int begin_run(const char *folder) {
     Switched *s = &g_switch;
     int rc = make_run_folder(folder);
     if (rc != MOTECH_OK) {
+        tell(GOES_TO, rc);
         return rc;
     }
     char product[PRODUCT_ROOM];
@@ -114,9 +117,15 @@ static int begin_run(const char *folder) {
     MoTechProfiler *run = nullptr;
     rc = motech_profiler_create(&config, &run);
     if (rc != MOTECH_OK) {
+        tell(GOES_TO, rc);
         return rc;
     }
+    const bool quiet = mp_enter(); /* the seam is timed code too, and this call is no work */
     rc = motech_profile_bind(motech_profiler_api(run));
+    tell(GOES_TO, rc);
+    if (quiet) {
+        mp_leave();
+    }
     if (rc == MOTECH_OK) {
         s->run = run;
         return rc;
@@ -131,7 +140,11 @@ static int end_run(void) {
     if (!s->run) {
         return MOTECH_ERR_NOT_FOUND;
     }
+    const bool quiet = mp_enter();
     const int unbound = motech_profile_unbind(motech_profiler_api(s->run));
+    if (quiet) {
+        mp_leave();
+    }
     const int closed = motech_profiler_close(s->run);
     s->run = nullptr;
     const int rc = closed == MOTECH_OK ? unbound : closed;
@@ -162,7 +175,6 @@ int motech_profiler_start(const char *folder) {
     int rc = MOTECH_ERR_EXISTS;
     if (!taken) {
         rc = begin_run(folder);
-        tell("goes to", rc);
     }
     unlock();
     return rc;

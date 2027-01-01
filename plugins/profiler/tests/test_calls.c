@@ -6,7 +6,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <threads.h>
 #include <unistd.h>
 
 /*
@@ -69,13 +68,17 @@ UNTIMED static MoTechProfiler *begin(uint32_t calls, uint64_t call_min_ns) {
     if (rc != MOTECH_OK) {
         exit(1);
     }
+    CHECK(mp_enter()); /* keeps the seam, which is timed too, out of the tree */
     CHECK(motech_profile_bind(motech_profiler_api(run)) == MOTECH_OK);
+    mp_leave();
     return run;
 }
 
 /** Ends a run and gives one of its files. */
 UNTIMED static char *end(MoTechProfiler *run, int wanted, const char *name) {
+    CHECK(mp_enter());
     CHECK(motech_profile_unbind(motech_profiler_api(run)) == MOTECH_OK);
+    mp_leave();
     CHECK(motech_profiler_close(run) == wanted);
     char path[4096];
     const int need = snprintf(path, sizeof path, "%s/%s", g_run_folder, name);
@@ -149,13 +152,13 @@ UNTIMED static void test_lines(void) {
     char *lines = end(run, MOTECH_OK, "spans.jsonl");
     CHECK_ONCE(lines, "{\"Kind\":\"Call\",\"Product\":\"test\",\"Source\":\"Function\","
                       "\"Action\":\"middle\",\"Call\":1,\"ParentCall\":0,\"Depth\":0,\"Thread\":0,"
-                      "\"ThreadName\":\"test_calls\",\"Calls\":1,\"SelfNanoseconds\":2000000,"
+                      "\"ThreadName\":\"Main\",\"Calls\":1,\"SelfNanoseconds\":2000000,"
                       "\"DurationNanoseconds\":7000000,\"LongestNanoseconds\":7000000,"
                       "\"Allocations\":0,\"AllocatedBytes\":0}\n");
     CHECK_ONCE(lines, "\"Source\":\"Zone\",\"Action\":\"Leaf Run\",\"Call\":2,\"ParentCall\":1,"
                       "\"Depth\":1,");
     CHECK_ONCE(lines, "\"Action\":\"leaf\",\"Call\":3,\"ParentCall\":2,\"Depth\":2,\"Thread\":0,"
-                      "\"ThreadName\":\"test_calls\",\"Calls\":2,\"SelfNanoseconds\":2000000,"
+                      "\"ThreadName\":\"Main\",\"Calls\":2,\"SelfNanoseconds\":2000000,"
                       "\"DurationNanoseconds\":2000000,\"LongestNanoseconds\":1000000,"
                       "\"Allocations\":2,\"AllocatedBytes\":128}\n");
     /* the zone opened first, then the first leaf asked for a number, and middle closed last */
@@ -267,21 +270,21 @@ UNTIMED static void test_running(void) {
 }
 
 /** Names its thread as a game does, after the thread was seen first. */
-TIMED static int timed_thread([[maybe_unused]] void *unused) {
+TIMED static void *timed_thread([[maybe_unused]] void *unused) {
     CHECK(pthread_setname_np(pthread_self(), "Mixer") == 0);
     leaf();
-    return 0;
+    return nullptr;
 }
 
 /** Each thread has a tree of its own, under its name. */
 UNTIMED static void test_thread_trees(void) {
     MoTechProfiler *run = begin(64, 1);
     leaf();
-    thrd_t thread;
-    CHECK(thrd_create(&thread, timed_thread, nullptr) == thrd_success);
-    CHECK(thrd_join(thread, nullptr) == thrd_success);
+    pthread_t thread; /* thrd_create is a timed function of its header on Android before API 30 */
+    CHECK(pthread_create(&thread, nullptr, timed_thread, nullptr) == 0);
+    CHECK(pthread_join(thread, nullptr) == 0);
     char *calls = end(run, MOTECH_OK, "calls.txt");
-    CHECK_ONCE(calls, "\nThread 0 test_calls\n");
+    CHECK_ONCE(calls, "\nThread 0 Main\n");
     CHECK_ONCE(calls, "\nThread 1 Mixer\n"
                       "    total ms      self ms      %        calls  call\n"
                       "       1.000        0.000  100.0            1  timed_thread\n"
@@ -329,6 +332,7 @@ UNTIMED int main(int argc, char **argv) {
     }
     g_folder = argv[1];
     mp_set_clocks(test_wall, test_cpu);
+    CHECK(pthread_setname_np(pthread_self(), "Main") == 0); /* an emulator gives its own name */
     test_tree();
     test_lines();
     test_short_calls();

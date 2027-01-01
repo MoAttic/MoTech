@@ -39,6 +39,12 @@ typedef struct MpRing {
     _Atomic uint64_t head, tail;
 } MpRing;
 
+/** Where a function runs: its stack frame, the one of its caller and the code that called it. */
+typedef struct MpPlace {
+    uintptr_t frame, outer_frame;
+    const void *caller;
+} MpPlace;
+
 /** One closed frame. */
 typedef struct MpFrame {
     uint64_t frame, start_ns, wall_ns, cpu_ns, wait_ns, overhead_ns, gpu_ns;
@@ -124,9 +130,9 @@ void mp_exclude_thread(void);
 uint32_t mp_current_tag(void);
 /** Books an allocation to the frame and the innermost call. Runs as mp_current_tag. */
 void mp_book_allocation(size_t bytes);
-/** Opens a function on the stack of the calling thread. The frame is the address of its stack
- * frame, which tells the calls that an exception or a long jump left. */
-void mp_function_begin(const void *function, uintptr_t frame);
+/** Opens a function on the stack of the calling thread. Where it runs tells the calls that an
+ * exception or a long jump left. */
+void mp_function_begin(const void *function, MpPlace place);
 /** Closes a function and everything that is still open inside it. */
 void mp_function_end(const void *function);
 
