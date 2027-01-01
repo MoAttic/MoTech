@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <threads.h>
@@ -32,7 +33,7 @@ typedef struct Writer {
     MpSpan *held; /* the spans of frames that are still open */
     size_t held_count, held_capacity;
     bool traced;
-    thrd_t thread;
+    pthread_t thread;
     _Atomic bool ending;
     MpFrame frames[MP_FRAMES];
     _Atomic uint64_t head, tail;
@@ -191,15 +192,18 @@ static void drain(void) {
     }
 }
 
-/** The writer thread. */
-static int run([[maybe_unused]] void *unused) {
-    mp_exclude_thread(true);
+/**
+ * The writer thread. It is a POSIX one, since thrd_create of Android before API 30 is a header
+ * function whose new thread frees a block. The audit must not see that block.
+ */
+static void *run([[maybe_unused]] void *unused) {
+    mp_exclude_thread();
     while (!atomic_load(&g_writer.ending)) {
         drain();
         (void)thrd_sleep(&PAUSE, nullptr);
     }
     drain();
-    return 0;
+    return nullptr;
 }
 
 void mp_writer_frame(const MpFrame *frame) {
@@ -235,11 +239,12 @@ static void close_files(bool remove_them) {
     g_writer.held = nullptr;
 }
 
-/** Opens one file that must not exist yet. */
+/** Opens one file that must not exist yet. A folder may end in a slash, as SDL_GetPrefPath does. */
 static int open_file(int which, const char *folder) {
     Writer *w = &g_writer;
+    const char *gap = folder[strlen(folder) - 1] == '/' ? "" : "/";
     int length =
-        snprintf(w->paths[which], sizeof w->paths[which], "%s/%s", folder, FILE_NAMES[which]);
+        snprintf(w->paths[which], sizeof w->paths[which], "%s%s%s", folder, gap, FILE_NAMES[which]);
     if (length < 0 || (size_t)length >= sizeof w->paths[which]) {
         return MOTECH_ERR_INVALID;
     }
@@ -293,7 +298,7 @@ int mp_writer_start(const MoTechProfilerConfig *config, MpRing *rings) {
     int rc = w->product && roomy ? open_files(config) : MOTECH_ERR_NOMEM;
     if (rc == MOTECH_OK) {
         write_started(config);
-        rc = thrd_create(&w->thread, run, nullptr) == thrd_success ? MOTECH_OK : MOTECH_ERR_NOMEM;
+        rc = pthread_create(&w->thread, nullptr, run, nullptr) == 0 ? MOTECH_OK : MOTECH_ERR_NOMEM;
     }
     if (rc != MOTECH_OK) {
         close_files(true);
@@ -304,7 +309,7 @@ int mp_writer_start(const MoTechProfilerConfig *config, MpRing *rings) {
 /** Ends the writer thread after a last look at the rings. */
 static void join(void) {
     atomic_store(&g_writer.ending, true);
-    if (thrd_join(g_writer.thread, nullptr) != thrd_success) {
+    if (pthread_join(g_writer.thread, nullptr) != 0) {
         mp_fail(MOTECH_ERR_IO);
     }
 }

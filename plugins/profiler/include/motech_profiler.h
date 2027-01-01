@@ -7,8 +7,9 @@
 #include "motech/safety.h"
 
 /**
- * @module The default profiler plugin. It needs Linux on x86_64 or arm64, and Clang 23 for the
- * function times. It writes JSON lines, OpenMetrics text and a Chrome trace that Perfetto opens.
+ * @module The default profiler plugin. It needs Linux on x86_64 or arm64, or Android. The
+ * function times need Clang 23 and Linux. It writes JSON lines, OpenMetrics text and a Chrome trace
+ * that Perfetto opens.
  */
 
 /**
@@ -36,7 +37,8 @@ typedef struct MoTechProfilerConfig {
     MoTechTableHeader table;
     const char *product; /* the game, on every line */
     const char *commit;  /* the commit of the build, on the first line */
-    const char *out_dir; /* an existing folder without files of an earlier run */
+    const char *out_dir; /* an existing folder without files of an earlier run, with or without a
+                            slash at its end */
     MOTECH_NULLABLE(const char *) function_map; /* the output of llvm-xray extract --symbolize */
     uint64_t budget_ns;                         /* the frame budget */
     uint32_t verbosity;                         /* MoTechProfilerVerbosity */

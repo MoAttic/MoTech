@@ -47,7 +47,8 @@ int mp_heap_start(uint32_t blocks) {
     while (g_places < (size_t)blocks / SHARDS * 2 + 2) {
         g_places *= 2;
     }
-    g_blocks = (Block *)__real_calloc(g_places * SHARDS, sizeof(Block));
+    /* calloc refuses a product that a 32 bit size cannot hold */
+    g_blocks = (Block *)__real_calloc(g_places, sizeof(Block) * SHARDS);
     if (!g_blocks) {
         return MOTECH_ERR_NOMEM;
     }
@@ -243,12 +244,14 @@ void *__wrap_reallocarray(void *block, size_t count, size_t bytes) {
     return __wrap_realloc(block, total);
 }
 
+#if MP_ALIGNED_ALLOC
 /** Takes the place of aligned_alloc and books the block. */
 void *__wrap_aligned_alloc(size_t alignment, size_t bytes) {
     void *block = __real_aligned_alloc(alignment, bytes);
     mp_heap_take(block, bytes);
     return block;
 }
+#endif
 
 /** Takes the place of posix_memalign and books the block. */
 int __wrap_posix_memalign(void **out, size_t alignment, size_t bytes) {

@@ -66,12 +66,17 @@ static _Atomic uint64_t g_gpu_ns, g_allocations, g_allocated_bytes;
 static _Atomic uint64_t g_frame;
 static MpFrame g_last; /* the totals at the end of the last frame, and its end as start_ns */
 
-static thread_local Slot *t_slot;
-static thread_local uint32_t t_epoch;
-static thread_local bool t_inside, t_excluded;
-static tss_t g_exit_key;
-static once_flag g_exit_once = ONCE_FLAG_INIT;
-static bool g_exit_ready;
+/*
+ * What a thread keeps is one number under this key: the run and the slot, or EXCLUDED. It is never
+ * thread_local. Android before API 29 takes the memory of a thread_local from malloc, and the audit
+ * stands inside malloc, so the first allocation of a thread would call itself without end.
+ */
+static tss_t g_thread_key;
+static once_flag g_thread_once = ONCE_FLAG_INIT;
+static bool g_thread_ready;
+/** The number of a thread whose work stays out of the run. The numbers of a run are larger. */
+constexpr uintptr_t EXCLUDED = 1;
+static_assert(MOTECH_PROFILER_THREADS_MAX > EXCLUDED, "no number of a run is EXCLUDED");
 
 static uint64_t (*g_wall_clock)(void);
 static uint64_t (*g_cpu_clock)(void);
@@ -156,17 +161,33 @@ static MpSiteTotals *site_row(const MoTechProfileSite *site) {
 
 /* Threads. */
 
+/** The number that the calling thread keeps, 0 for none. */
+static uintptr_t kept_number(void) {
+    const void *number = tss_get(g_thread_key);
+    return (uintptr_t)number;
+}
+
+/** The slot of the calling thread, between mp_enter and mp_leave. */
+static Slot *this_slot(void) {
+    return &g_slots[kept_number() % MOTECH_PROFILER_THREADS_MAX];
+}
+
 /** Gives the slot of a thread back when the thread ends. */
-static void leave_slot(void *slot) {
-    if (slot == t_slot && t_epoch == atomic_load(&g_epoch)) {
-        atomic_store(&t_slot->used, 0);
+static void leave_slot(void *number) {
+    const uintptr_t kept = (uintptr_t)number;
+    if (kept != EXCLUDED && kept / MOTECH_PROFILER_THREADS_MAX == atomic_load(&g_epoch)) {
+        atomic_store(&g_slots[kept % MOTECH_PROFILER_THREADS_MAX].used, 0);
     }
-    t_slot = nullptr;
 }
 
 /** Makes the key whose destructor runs at the end of a thread. */
-static void make_exit_key(void) {
-    g_exit_ready = tss_create(&g_exit_key, leave_slot) == thrd_success;
+static void make_thread_key(void) {
+    g_thread_ready = tss_create(&g_thread_key, leave_slot) == thrd_success;
+}
+
+/** Keeps a number for the calling thread. */
+static bool keep_number(uintptr_t number) {
+    return tss_set(g_thread_key, (void *)number) == thrd_success;
 }
 
 /** Takes a free slot for the calling thread. */
@@ -174,11 +195,12 @@ static bool claim_slot(uint32_t epoch) {
     for (uint32_t i = 0; i < g_threads; i++) {
         uint32_t nobody = 0;
         if (atomic_compare_exchange_strong(&g_slots[i].used, &nobody, 1)) {
-            t_slot = &g_slots[i];
-            t_epoch = epoch;
-            t_slot->fresh = true;
-            (void)tss_set(g_exit_key, t_slot);
-            return true;
+            if (keep_number((uintptr_t)epoch * MOTECH_PROFILER_THREADS_MAX + i)) {
+                g_slots[i].fresh = true;
+                return true;
+            }
+            atomic_store(&g_slots[i].used, 0);
+            break;
         }
     }
     mp_lose();
@@ -203,39 +225,47 @@ static void reset_slot(Slot *slot) {
 }
 
 bool mp_enter(void) {
-    if (t_inside || t_excluded || !atomic_load_explicit(&g_open, memory_order_relaxed)) {
+    if (!atomic_load_explicit(&g_open, memory_order_acquire)) { /* the key may not exist yet */
         return false;
     }
-    uint32_t epoch = atomic_load(&g_epoch);
-    bool stale = !t_slot || t_epoch != epoch;
+    const uint32_t epoch = atomic_load(&g_epoch);
+    const uintptr_t kept = kept_number();
+    if (kept == EXCLUDED) {
+        return false;
+    }
+    const bool stale = kept / MOTECH_PROFILER_THREADS_MAX != epoch;
     if (stale && !claim_slot(epoch)) {
         return false;
     }
-    t_inside = true;
+    Slot *slot = this_slot();
+    if (atomic_load_explicit(&slot->busy, memory_order_relaxed)) { /* the plugin calls itself */
+        return false;
+    }
     /* The close clears g_open and then waits for busy, so one of the two sees the other. */
-    atomic_store(&t_slot->busy, true);
+    atomic_store(&slot->busy, true);
     if (!atomic_load(&g_open) || atomic_load(&g_epoch) != epoch) {
         mp_leave();
         return false;
     }
-    if (t_slot->fresh) {
-        reset_slot(t_slot);
+    if (slot->fresh) {
+        reset_slot(slot);
     }
     return true;
 }
 
 void mp_leave(void) {
-    atomic_store_explicit(&t_slot->busy, false, memory_order_release);
-    t_inside = false;
+    atomic_store_explicit(&this_slot()->busy, false, memory_order_release);
 }
 
-void mp_exclude_thread(bool excluded) {
-    t_excluded = excluded;
+void mp_exclude_thread(void) {
+    if (!keep_number(EXCLUDED)) {
+        mp_fail(MOTECH_ERR_NOMEM);
+    }
 }
 
 /** The number of the calling thread in this run. */
 static uint32_t thread_number(void) {
-    return (uint32_t)(t_slot - g_slots);
+    return (uint32_t)(this_slot() - g_slots);
 }
 
 /* Zones and functions. */
@@ -247,7 +277,7 @@ static uint32_t thread_number(void) {
 static void finish(Stack *stack, uint64_t begun) {
     uint64_t spent = mp_now_ns() - begun;
     stack->skipped_wall_ns += spent;
-    t_slot->overhead_ns += spent;
+    this_slot()->overhead_ns += spent;
 }
 
 /** Opens a zone or a function, or null when the stack is full. */
@@ -324,7 +354,7 @@ static void on_zone_begin([[maybe_unused]] void *self, const MoTechProfileSite *
         return;
     }
     uint64_t now = mp_now_ns();
-    Stack *stack = t_slot->current;
+    Stack *stack = this_slot()->current;
     Open *open = push(stack, now);
     if (open) {
         open->site = site;
@@ -361,7 +391,7 @@ static void close_zone(Stack *stack, uint32_t zone, uint64_t now) {
         span.parent = outer->id;
     }
     if ((open.site->flags & MOTECH_PROFILE_WAIT) && !waits_outside(stack)) {
-        t_slot->wait_ns += span.wall_ns;
+        this_slot()->wait_ns += span.wall_ns;
     }
     book_zone(&span, span.wall_ns - open.inner_zones_ns);
     push_span(&span);
@@ -373,7 +403,7 @@ static void on_zone_end([[maybe_unused]] void *self, const MoTechProfileSite *si
         return;
     }
     uint64_t now = mp_now_ns();
-    Stack *stack = t_slot->current;
+    Stack *stack = this_slot()->current;
     if (stack->deeper > 0) {
         stack->deeper--;
     } else {
@@ -394,7 +424,7 @@ void mp_function_begin(int32_t function) {
         return;
     }
     uint64_t now = mp_now_ns();
-    Stack *stack = t_slot->current;
+    Stack *stack = this_slot()->current;
     Open *open = push(stack, now);
     if (open) {
         open->function = function;
@@ -426,7 +456,7 @@ void mp_function_end(int32_t function) {
         return;
     }
     uint64_t now = mp_now_ns();
-    Stack *stack = t_slot->current;
+    Stack *stack = this_slot()->current;
     if (stack->deeper > 0) {
         stack->deeper--;
     } else {
@@ -488,8 +518,9 @@ static void on_stack([[maybe_unused]] void *self, const void *key) {
         return;
     }
     uint64_t now = mp_now_ns();
-    Stack *from = t_slot->current;
-    Stack *to = key ? stack_of(key) : t_slot->own;
+    Slot *slot = this_slot();
+    Stack *from = slot->current;
+    Stack *to = key ? stack_of(key) : slot->own;
     if (to && to != from) {
         uint64_t cpu = mp_thread_cpu_ns();
         from->left_wall_ns = now;
@@ -500,9 +531,9 @@ static void on_stack([[maybe_unused]] void *self, const void *key) {
             to->skipped_cpu_ns += cpu - to->left_cpu_ns;
             to->away = false;
         }
-        t_slot->current = to;
+        slot->current = to;
     }
-    finish(t_slot->current, now);
+    finish(slot->current, now);
     mp_leave();
 }
 
@@ -541,7 +572,7 @@ static void on_gpu_time([[maybe_unused]] void *self, uint64_t ns) {
 }
 
 uint32_t mp_current_tag(void) {
-    const Stack *stack = t_slot->current;
+    const Stack *stack = this_slot()->current;
     uint32_t tag = stack->zone != 0 ? stack->open[stack->zone - 1].site->tag : 0;
     return tag < MOTECH_PROFILE_TAG_COUNT ? tag : MOTECH_PROFILE_TAG_NONE;
 }
@@ -549,7 +580,7 @@ uint32_t mp_current_tag(void) {
 void mp_book_allocation(size_t bytes) {
     add(&g_allocations, 1);
     add(&g_allocated_bytes, bytes);
-    const Stack *stack = t_slot->current;
+    const Stack *stack = this_slot()->current;
     uint32_t depth = stack->depth;
     while (depth > 0 && stack->open[depth - 1].function == A_ZONE) {
         depth--;
@@ -569,6 +600,7 @@ static void on_frame_end([[maybe_unused]] void *self) {
     }
     uint64_t now = mp_now_ns();
     uint64_t cpu = mp_thread_cpu_ns();
+    Slot *slot = this_slot();
     MpFrame total = {.frame = mp_frame_count(),
                      .start_ns = now,
                      .gpu_ns = atomic_load(&g_gpu_ns),
@@ -577,9 +609,9 @@ static void on_frame_end([[maybe_unused]] void *self) {
     MpFrame frame = {.frame = total.frame,
                      .start_ns = g_last.start_ns,
                      .wall_ns = now - g_last.start_ns,
-                     .cpu_ns = cpu - t_slot->frame_cpu_ns,
-                     .wait_ns = t_slot->wait_ns,
-                     .overhead_ns = t_slot->overhead_ns,
+                     .cpu_ns = cpu - slot->frame_cpu_ns,
+                     .wait_ns = slot->wait_ns,
+                     .overhead_ns = slot->overhead_ns,
                      .gpu_ns = total.gpu_ns - g_last.gpu_ns,
                      .allocations = total.allocations - g_last.allocations,
                      .allocated_bytes = total.allocated_bytes - g_last.allocated_bytes};
@@ -588,12 +620,12 @@ static void on_frame_end([[maybe_unused]] void *self) {
         frame.counters[i] = total.counters[i] - g_last.counters[i];
     }
     g_last = total;
-    t_slot->wait_ns = 0;
-    t_slot->overhead_ns = 0;
-    t_slot->frame_cpu_ns = cpu;
+    slot->wait_ns = 0;
+    slot->overhead_ns = 0;
+    slot->frame_cpu_ns = cpu;
     atomic_fetch_add(&g_frame, 1);
     mp_writer_frame(&frame);
-    finish(t_slot->current, now);
+    finish(slot->current, now);
     mp_leave();
 }
 
@@ -705,8 +737,8 @@ int motech_profiler_create(const MoTechProfilerConfig *config, MoTechProfiler **
     if (rc != MOTECH_OK) {
         return rc;
     }
-    call_once(&g_exit_once, make_exit_key);
-    if (!g_exit_ready) {
+    call_once(&g_thread_once, make_thread_key);
+    if (!g_thread_ready) {
         return MOTECH_ERR_NOMEM;
     }
     if (atomic_flag_test_and_set(&g_exists)) {

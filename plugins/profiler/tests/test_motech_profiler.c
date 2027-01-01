@@ -1,3 +1,4 @@
+#include "heap_wrap.h"
 #include "internal.h"
 
 #include <stdarg.h>
@@ -150,6 +151,33 @@ static void test_refusals(void) {
     CHECK(motech_profiler_close(run) == MOTECH_OK);
     CHECK(motech_profiler_close(run) == MOTECH_ERR_INVALID);
     CHECK(motech_profiler_create(&good, &run) == MOTECH_ERR_EXISTS); /* the files of the first */
+}
+
+/** A folder that ends in a slash, as an app gets its storage folder, gives the same files. */
+static void test_folder_with_slash(void) {
+    char folder[2048];
+    char slashed[2050];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    test_format(slashed, sizeof slashed, "%s/", folder);
+    config.out_dir = slashed;
+    config.trace_frames = 1;
+    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
+    CHECK(motech_profiler_close(run) == MOTECH_OK);
+    CHECK(file_exists(folder, "spans.jsonl") && file_exists(folder, "metrics.txt"));
+    CHECK(file_exists(folder, "trace.json"));
+}
+
+/** A block table that a 32 bit size cannot hold is refused and leaves no file. */
+static void test_too_many_blocks(void) {
+    char folder[2048];
+    MoTechProfiler *run = nullptr;
+    MoTechProfilerConfig config = config_in(folder, sizeof folder);
+    config.allocations = UINT32_MAX;
+    if (sizeof(size_t) < sizeof(uint64_t)) { /* a 64 bit system may lend memory it does not have */
+        CHECK(motech_profiler_create(&config, &run) == MOTECH_ERR_NOMEM);
+        CHECK(!file_exists(folder, "spans.jsonl") && !file_exists(folder, "metrics.txt"));
+    }
 }
 
 /** One frame: 700 us of work, of which 300 us are the world step, and 200 us of waiting. */
@@ -425,7 +453,11 @@ static void test_reallocarray(void) {
     CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
     const MoTechProfilerApi *api = motech_profiler_api(run);
     /* a call that the compiler cannot see through, so it may not judge what a refusal keeps */
+#if defined(__ANDROID__) && __ANDROID_API__ < 29
+    void *(*volatile resize)(void *, size_t, size_t) = __wrap_reallocarray; /* libc has none */
+#else
     void *(*volatile resize)(void *, size_t, size_t) = reallocarray;
+#endif
     api->zone_begin(api->self, &STEP);
     void *block = resize(nullptr, 4, 8);
     block = resize(block, 8, 8);
@@ -711,6 +743,8 @@ int main(int argc, char **argv) {
     g_folder = argv[1];
     mp_set_clocks(test_wall, test_cpu);
     test_refusals();
+    test_folder_with_slash();
+    test_too_many_blocks();
     test_exact_totals();
     test_stacks();
     test_budget();

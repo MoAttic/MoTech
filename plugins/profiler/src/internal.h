@@ -97,8 +97,8 @@ uint64_t mp_frame_count(void);
 bool mp_enter(void);
 /** Ends the work that mp_enter began. */
 void mp_leave(void);
-/** Keeps the work of this thread out of the run for good, or lets it back in. */
-void mp_exclude_thread(bool excluded);
+/** Keeps the work of this thread out of the run for good. */
+void mp_exclude_thread(void);
 /** The owner of the innermost open zone. Runs between mp_enter and mp_leave. */
 uint32_t mp_current_tag(void);
 /** Books an allocation to the frame and the innermost function. Runs as mp_current_tag. */
