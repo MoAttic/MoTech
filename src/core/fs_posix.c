@@ -1,3 +1,4 @@
+#include "motech/file_view.h"
 #include "motech/fs.h"
 
 #include <dirent.h>
@@ -8,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -322,4 +324,85 @@ const MoTechFs *motech_fs_host(void) {
         .move = posix_move,
     };
     return &table;
+}
+
+struct MoTechFileView {
+    int fd;
+    uint64_t size;
+    void *bytes; /* the mapping, or nullptr */
+};
+
+/** Takes the facts of an open descriptor and maps it where asked. */
+static int fill_view(MoTechFileView *view, bool map) {
+    struct stat st;
+    if (fstat(view->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return MOTECH_ERR_IO;
+    }
+    view->size = (uint64_t)st.st_size;
+    if (map && view->size > 0 && view->size <= SIZE_MAX) {
+        void *bytes = mmap(nullptr, (size_t)view->size, PROT_READ, MAP_PRIVATE, view->fd, 0);
+        view->bytes = bytes == MAP_FAILED ? nullptr : bytes;
+    }
+    return MOTECH_OK;
+}
+
+int motech_file_view_open(const char *path, bool map, MoTechFileView **out) {
+    if (path == nullptr || out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechFileView *view = (MoTechFileView *)calloc(1, sizeof *view);
+    if (view == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    /* a pipe with no writer would hold a blocking open for ever */
+    view->fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (view->fd < 0) {
+        int error = errno;
+        free(view);
+        return error == ENOENT || error == ENOTDIR ? MOTECH_ERR_NOT_FOUND : MOTECH_ERR_IO;
+    }
+    int status = fill_view(view, map);
+    if (status == MOTECH_OK) {
+        *out = view;
+    } else {
+        motech_file_view_close(view);
+    }
+    return status;
+}
+
+void motech_file_view_close(MoTechFileView *view) {
+    if (view == nullptr) {
+        return;
+    }
+    if (view->bytes != nullptr) {
+        (void)munmap(view->bytes, (size_t)view->size);
+    }
+    (void)close(view->fd);
+    free(view);
+}
+
+uint64_t motech_file_view_size(const MoTechFileView *view) {
+    return view->size;
+}
+
+const uint8_t *motech_file_view_bytes(const MoTechFileView *view) {
+    return (const uint8_t *)view->bytes;
+}
+
+int motech_file_view_read(const MoTechFileView *view, uint64_t at, void *out, size_t size) {
+    if (view == nullptr || at > view->size || size > view->size - at) {
+        return MOTECH_ERR_INVALID;
+    }
+    uint8_t *to = (uint8_t *)out;
+    for (size_t done = 0; done < size;) {
+        ssize_t got = pread(view->fd, to + done, size - done, (off_t)(at + done));
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            return MOTECH_ERR_IO;
+        }
+        done += (size_t)got;
+    }
+    return MOTECH_OK;
 }

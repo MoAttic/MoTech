@@ -1,3 +1,4 @@
+#include "motech/file_view.h"
 #include "motech/fs.h"
 
 #include <stdint.h>
@@ -663,4 +664,73 @@ const MoTechFs *motech_fs_host(void) {
         .move = win32_move,
     };
     return &table;
+}
+
+struct MoTechFileView {
+    HANDLE file;
+    uint64_t size;
+};
+
+int motech_file_view_open(const char *path, [[maybe_unused]] bool map, MoTechFileView **out) {
+    if (path == nullptr || out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    WidePath wide;
+    DWORD error = widen(path, &wide);
+    if (error != ERROR_SUCCESS) {
+        return open_status(error);
+    }
+    MoTechFileView *view = (MoTechFileView *)calloc(1, sizeof *view);
+    if (view == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    view->file = CreateFileW(wide.text, GENERIC_READ,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    LARGE_INTEGER size;
+    if (view->file == INVALID_HANDLE_VALUE || !GetFileSizeEx(view->file, &size)) {
+        int status = open_status(GetLastError());
+        motech_file_view_close(view);
+        return status;
+    }
+    view->size = (uint64_t)size.QuadPart;
+    *out = view;
+    return MOTECH_OK;
+}
+
+void motech_file_view_close(MoTechFileView *view) {
+    if (view == nullptr) {
+        return;
+    }
+    if (view->file != INVALID_HANDLE_VALUE) {
+        (void)CloseHandle(view->file);
+    }
+    free(view);
+}
+
+uint64_t motech_file_view_size(const MoTechFileView *view) {
+    return view->size;
+}
+
+/* Windows reads every range from the disk and maps nothing. */
+const uint8_t *motech_file_view_bytes([[maybe_unused]] const MoTechFileView *view) {
+    return nullptr;
+}
+
+int motech_file_view_read(const MoTechFileView *view, uint64_t at, void *out, size_t size) {
+    if (view == nullptr || at > view->size || size > view->size - at) {
+        return MOTECH_ERR_INVALID;
+    }
+    uint8_t *to = (uint8_t *)out;
+    for (size_t done = 0; done < size;) {
+        uint64_t from = at + done;
+        OVERLAPPED place = {.Offset = (DWORD)from, .OffsetHigh = (DWORD)(from >> SIZE_WORD_BITS)};
+        DWORD part = size - done > CHUNK_BYTES ? CHUNK_BYTES : (DWORD)(size - done);
+        DWORD got = 0;
+        if (!ReadFile(view->file, to + done, part, &got, &place) || got == 0) {
+            return MOTECH_ERR_IO;
+        }
+        done += got;
+    }
+    return MOTECH_OK;
 }

@@ -67,6 +67,9 @@ static const char *parse(const uint8_t *bytes, size_t size) {
     for (size_t i = 0; broken == nullptr && i < count; i++) {
         broken = broken_file(archive, i);
     }
+    if (status == MOTECH_OK) {
+        (void)motech_archive_verify(archive, nullptr);
+    }
     motech_archive_close(archive);
     return source.overrun ? "no read goes past the archive" : broken;
 }
