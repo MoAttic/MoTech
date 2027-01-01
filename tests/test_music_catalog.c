@@ -370,7 +370,8 @@ static void test_plays_and_comes_back(void) {
     CHECK_EQ(motech_music_stack_push(&stack, &first, 0), MOTECH_OK);
     (void)play_frames(&music, 400);
     CHECK_EQ(motech_music_choice_play(&level, &music, &song), MOTECH_OK); /* asks every frame */
-    CHECK_NEAR(play_frames(&music, 405), 4000, 8); /* the gain of the cue is a half */
+    const int32_t half = play_frames(&music, 405);
+    CHECK_NEAR(half, 4000, 8); /* the gain of the cue is a half */
     const size_t left = motech_music_position(&music);
 
     const MoTechMusicChoice victory = pick("victory");
@@ -426,7 +427,8 @@ static void test_plays_live_song(void) {
     CHECK_EQ(motech_music_init(&music, 8000), MOTECH_OK);
     CHECK_EQ(motech_music_choice_play(&choice, &music, &track), MOTECH_OK);
     CHECK(motech_music_current_source(&music) == &source);
-    CHECK_NEAR(play_frames(&music, 1600), 500, 2);
+    const int32_t heard = play_frames(&music, 1600);
+    CHECK_NEAR(heard, 500, 2);
     stop();
 }
 
