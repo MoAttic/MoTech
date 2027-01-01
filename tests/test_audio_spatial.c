@@ -1,5 +1,6 @@
 #include <float.h>
 #include <limits.h>
+#include <stdint.h>
 
 #include "check.h"
 #include "motech/audio.h"
@@ -130,19 +131,26 @@ static void test_linear_fade(void) {
     CHECK(p.attenuation == 0.5f);
 }
 
+/* The scene of the seats that listen now. */
+static MoTechSpatialScene seat_scene(const MoTechSpatialSeats *seats) {
+    return (MoTechSpatialScene){motech_spatial_seats_listeners(seats),
+                                motech_spatial_seats_count(seats), nullptr};
+}
+
 /* Four seats play, then a match with one: the places of the other three are gone. */
 static void test_seats(void) {
-    MoTechSpatialSeats seats = {0};
+    MoTechSpatialSeats *seats = nullptr;
+    CHECK_EQ(motech_spatial_seats_create(4, &seats), MOTECH_OK);
     const uint32_t order[] = {2, 0, 3, 1};
     for (size_t i = 0; i < 4; i++) {
         MoTechSpatialListener ear = AT_ORIGIN;
         ear.position.x = (float)order[i] * 100.0f;
-        CHECK_EQ(motech_spatial_seat_set(&seats, order[i], &ear), MOTECH_OK);
+        CHECK_EQ(motech_spatial_seat_set(seats, order[i], &ear), MOTECH_OK);
     }
-    CHECK_EQ(seats.count, 4u);
+    CHECK_EQ(motech_spatial_seats_count(seats), 4u);
     for (uint32_t i = 0; i < 4; i++) {
-        CHECK_EQ(seats.seats[i], i);
-        CHECK(seats.listeners[i].position.x == (float)i * 100.0f);
+        CHECK_EQ(motech_spatial_seats_indices(seats)[i], i);
+        CHECK(motech_spatial_seats_listeners(seats)[i].position.x == (float)i * 100.0f);
     }
     MoTechSpatialEmitter e = {.position = {301, 0, 0},
                               .gain = 1.0f,
@@ -150,39 +158,89 @@ static void test_seats(void) {
                               .distance = 50.0f,
                               .power = 1.0f};
     MoTechSpatialPlacement p = {0};
-    MoTechSpatialScene scene = {seats.listeners, seats.count, nullptr};
+    MoTechSpatialScene scene = seat_scene(seats);
     CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
-    CHECK_EQ(seats.seats[p.listener], 3u);
+    CHECK_EQ(motech_spatial_seats_indices(seats)[p.listener], 3u);
     CHECK(p.gain > 0.9f);
 
-    motech_spatial_seats_clear(&seats);
-    CHECK_EQ(seats.count, 0u);
-    scene.count = seats.count;
+    motech_spatial_seats_clear(seats);
+    CHECK_EQ(motech_spatial_seats_count(seats), 0u);
+    scene = seat_scene(seats);
     CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_spatial_seat_set(&seats, 1, &AT_ORIGIN), MOTECH_OK);
-    scene.count = seats.count;
+    CHECK_EQ(motech_spatial_seat_set(seats, 1, &AT_ORIGIN), MOTECH_OK);
+    scene = seat_scene(seats);
     CHECK_EQ(scene.count, 1u);
     CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
-    CHECK_EQ(seats.seats[p.listener], 1u);
+    CHECK_EQ(motech_spatial_seats_indices(seats)[p.listener], 1u);
     CHECK(p.gain == 0.0f);
 
     /* a seat moves in place, and a refused listener leaves the old one */
     MoTechSpatialListener moved = AT_ORIGIN;
     moved.position.y = 7.0f;
-    CHECK_EQ(motech_spatial_seat_set(&seats, 1, &moved), MOTECH_OK);
+    CHECK_EQ(motech_spatial_seat_set(seats, 1, &moved), MOTECH_OK);
     moved.forward = moved.up;
-    CHECK_EQ(motech_spatial_seat_set(&seats, 1, &moved), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_spatial_seat_set(&seats, MOTECH_SPATIAL_MAX_SEATS, &AT_ORIGIN),
-             MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_spatial_seat_set(&seats, 0, nullptr), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_spatial_seat_set(nullptr, 0, &AT_ORIGIN), MOTECH_ERR_INVALID);
-    CHECK_EQ(seats.count, 1u);
-    CHECK(seats.listeners[0].position.y == 7.0f);
-    for (uint32_t i = 0; i < MOTECH_SPATIAL_MAX_SEATS; i++) {
-        CHECK_EQ(motech_spatial_seat_set(&seats, i, &AT_ORIGIN), MOTECH_OK);
+    CHECK_EQ(motech_spatial_seat_set(seats, 1, &moved), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seat_set(seats, 0, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seats_count(seats), 1u);
+    CHECK(motech_spatial_seats_listeners(seats)[0].position.y == 7.0f);
+    motech_spatial_seats_destroy(seats);
+}
+
+/* A set takes every seat below its capacity, the last one first, and refuses the next one. */
+static void fill_seats(uint32_t capacity) {
+    MoTechSpatialSeats *seats = nullptr;
+    CHECK_EQ(motech_spatial_seats_create(capacity, &seats), MOTECH_OK);
+    for (uint32_t seat = capacity; seat > 0; seat--) {
+        MoTechSpatialListener ear = AT_ORIGIN;
+        ear.position.x = (float)(seat - 1u) * 100.0f;
+        CHECK_EQ(motech_spatial_seat_set(seats, seat - 1u, &ear), MOTECH_OK);
     }
-    CHECK_EQ(seats.count, MOTECH_SPATIAL_MAX_SEATS);
+    CHECK_EQ(motech_spatial_seat_set(seats, capacity, &AT_ORIGIN), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seat_set(seats, UINT32_MAX, &AT_ORIGIN), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seats_count(seats), capacity);
+    for (uint32_t i = 0; i < capacity; i++) {
+        CHECK_EQ(motech_spatial_seats_indices(seats)[i], i);
+        CHECK(motech_spatial_seats_listeners(seats)[i].position.x == (float)i * 100.0f);
+    }
+    MoTechSpatialEmitter e = {.position = {(float)(capacity - 1u) * 100.0f, 0, 0}, .gain = 1.0f};
+    MoTechSpatialPlacement p = {0};
+    MoTechSpatialScene scene = seat_scene(seats);
+    CHECK_EQ(motech_spatial_place(&scene, &e, &p), MOTECH_OK);
+    CHECK_EQ(p.listener, capacity - 1u);
+    motech_spatial_seats_destroy(seats);
+}
+
+static void test_seat_capacities(void) {
+    const uint32_t capacities[] = {1, 16, 32, 33, 64, 1000};
+    for (size_t i = 0; i < sizeof(capacities) / sizeof(capacities[0]); i++) {
+        fill_seats(capacities[i]);
+    }
+}
+
+static void refuse_capacity(size_t capacity, int status) {
+    MoTechSpatialSeats *kept = nullptr;
+    CHECK_EQ(motech_spatial_seats_create(1, &kept), MOTECH_OK);
+    MoTechSpatialSeats *out = kept;
+    CHECK_EQ(motech_spatial_seats_create(capacity, &out), status);
+    CHECK(out == nullptr);
+    motech_spatial_seats_destroy(kept);
+}
+
+static void test_seat_set_refusals(void) {
+    CHECK_EQ(motech_spatial_seats_create(4, nullptr), MOTECH_ERR_INVALID);
+    refuse_capacity(0, MOTECH_ERR_INVALID);
+    refuse_capacity(SIZE_MAX, MOTECH_ERR_INVALID);
+    refuse_capacity(SIZE_MAX / sizeof(MoTechSpatialListener), MOTECH_ERR_INVALID);
+#ifndef __EMSCRIPTEN__ /* its allocator aborts on a size like this */
+    /* The bytes fit a size_t and no machine has them. */
+    refuse_capacity(SIZE_MAX / 64u, MOTECH_ERR_NOMEM);
+#endif
+    CHECK_EQ(motech_spatial_seat_set(nullptr, 0, &AT_ORIGIN), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_spatial_seats_count(nullptr), 0u);
+    CHECK(motech_spatial_seats_listeners(nullptr) == nullptr);
+    CHECK(motech_spatial_seats_indices(nullptr) == nullptr);
     motech_spatial_seats_clear(nullptr);
+    motech_spatial_seats_destroy(nullptr);
 }
 
 static void test_fades(void) {
@@ -664,6 +722,8 @@ int main(void) {
     test_fades();
     test_linear_fade();
     test_seats();
+    test_seat_capacities();
+    test_seat_set_refusals();
     test_nearest_listener();
     test_place_refusals();
     test_occlusion();

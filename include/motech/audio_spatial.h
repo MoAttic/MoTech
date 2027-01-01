@@ -36,26 +36,33 @@ typedef struct MoTechSpatialListener {
     MoTechVec3 up;
 } MoTechSpatialListener;
 
-/* The most seats that listen at once. */
-constexpr size_t MOTECH_SPATIAL_MAX_SEATS = 16;
-
 /**
  * The listeners of the seats that play now.
  * @behavior Holds them without gaps in the order of their seats, ready for a MoTechSpatialScene.
- * seats[i] is the seat of listeners[i].
- * @invariant A zeroed value has no listener. Only the seat calls change it.
+ * Its capacity is the one the game asked for, so no number of players is built in.
+ * @invariant Only the seat calls change it.
  */
-typedef struct MoTechSpatialSeats {
-    MoTechSpatialListener listeners[MOTECH_SPATIAL_MAX_SEATS];
-    uint32_t seats[MOTECH_SPATIAL_MAX_SEATS];
-    size_t count;
-} MoTechSpatialSeats;
+typedef struct MoTechSpatialSeats MoTechSpatialSeats;
 
+/**
+ * Creates a set for the seats 0 to capacity - 1.
+ * @behavior Allocates room for a listener of each of them. The set has no listener yet.
+ * @invariant Returns MOTECH_ERR_INVALID for a missing out, a capacity of 0 or one whose size in
+ * bytes does not fit a size_t, and MOTECH_ERR_NOMEM without memory. out is nullptr after a
+ * failure.
+ */
+[[nodiscard]] int motech_spatial_seats_create(size_t capacity, MoTechSpatialSeats **out);
+/**
+ * Destroys a set of seats.
+ * @behavior Frees the set and its listeners.
+ * @invariant A null set is ignored.
+ */
+void motech_spatial_seats_destroy(MoTechSpatialSeats *seats);
 /**
  * Moves the listener of a seat.
  * @behavior Adds the seat when it has no listener yet, else replaces its listener.
  * @invariant Returns MOTECH_ERR_INVALID and changes nothing on a null argument, a seat at or above
- * MOTECH_SPATIAL_MAX_SEATS or a listener that breaks the rule of MoTechSpatialListener.
+ * the capacity or a listener that breaks the rule of MoTechSpatialListener. It allocates nothing.
  */
 [[nodiscard]] int motech_spatial_seat_set(MoTechSpatialSeats *seats, uint32_t seat,
                                           const MoTechSpatialListener *listener);
@@ -64,9 +71,27 @@ typedef struct MoTechSpatialSeats {
  * @behavior Leaves no seat, so a match with fewer seats has none of the one before. Call it when a
  * match resets, before the seats of the next one are set.
  * @invariant A null argument is ignored. A scene without a listener is refused by
- * motech_spatial_place, so a game plays no positioned sound while count is 0.
+ * motech_spatial_place, so a game plays no positioned sound while the count is 0.
  */
 void motech_spatial_seats_clear(MoTechSpatialSeats *seats);
+/**
+ * Counts the seats that have a listener.
+ * @behavior Returns the length of motech_spatial_seats_listeners and motech_spatial_seats_indices.
+ * @invariant A null set has 0.
+ */
+size_t motech_spatial_seats_count(const MoTechSpatialSeats *seats);
+/**
+ * The listeners, for MoTechSpatialScene.listeners.
+ * @behavior Returns them in the order of their seats.
+ * @invariant A null set has nullptr. The address holds until the set is destroyed.
+ */
+const MoTechSpatialListener *motech_spatial_seats_listeners(const MoTechSpatialSeats *seats);
+/**
+ * The seat of each listener.
+ * @behavior Entry i is the seat of listener i, so MoTechSpatialPlacement.listener finds its seat.
+ * @invariant A null set has nullptr. The address holds until the set is destroyed.
+ */
+const uint32_t *motech_spatial_seats_indices(const MoTechSpatialSeats *seats);
 
 /**
  * How a sound fades with distance d.

@@ -12,7 +12,7 @@ The spatial sound contract in three parts: where a sound sits for its listener, 
 ## Types
 
 - `MoTechSpatialListener`: Holds the place of the head, where it looks and which way is up.
-- `MoTechSpatialSeats`: Holds them without gaps in the order of their seats, ready for a MoTechSpatialScene. seats[i] is the seat of listeners[i].
+- `MoTechSpatialSeats`: Holds them without gaps in the order of their seats, ready for a MoTechSpatialScene. Its capacity is the one the game asked for, so no number of players is built in.
 - `MoTechSpatialCurve`: NONE keeps the gain at 1. RANGE is (1 - (d / distance)^2)^power and silent from `distance` on. INVERSE is 1 up to `distance` and then distance / (distance + power * (d - distance)), so power 1 halves the gain with each doubling. LINEAR is a straight line from 1 at the source to `floor` at `distance` and stays there, so with a floor above 0 it is never silent.
 - `MoTechSpatialEmitter`: Names its place, its size, its gain at the source and its fade. Within `radius` of the axis through the head of the listener the sound narrows to the middle, so a sound on top of its listener does not jump between the sides.
 - `MoTechSpatialOcclusion`: Scales the sound and names the cutoff of its low pass.
@@ -25,8 +25,13 @@ The spatial sound contract in three parts: where a sound sits for its listener, 
 
 ## Functions
 
+- `motech_spatial_seats_create`: Allocates room for a listener of each of them. The set has no listener yet.
+- `motech_spatial_seats_destroy`: Frees the set and its listeners.
 - `motech_spatial_seat_set`: Adds the seat when it has no listener yet, else replaces its listener.
 - `motech_spatial_seats_clear`: Leaves no seat, so a match with fewer seats has none of the one before. Call it when a match resets, before the seats of the next one are set.
+- `motech_spatial_seats_count`: Returns the length of motech_spatial_seats_listeners and motech_spatial_seats_indices.
+- `motech_spatial_seats_listeners`: Returns them in the order of their seats.
+- `motech_spatial_seats_indices`: Entry i is the seat of listener i, so MoTechSpatialPlacement.listener finds its seat.
 - `motech_spatial_place`: Writes the distance, the direction, the fade and the split of the sound.
 - `motech_spatial_voice_render`: Filters the block at the cutoff, glides to the gains of the placement and adds the result. Two channels get it through hrtf when the hooks have it, else through left and right. Surround speakers get it from the two of them that stand around its azimuth, so a sound behind the listener comes from behind, and from all of them alike as its focus goes to 0. The bass channel is silent. Returns the frame count.
 - `motech_spatial_output_create`: HEADPHONES feeds each ear the far channel too, later and duller, as the head does. STEREO passes the bus on. SURROUND51 and SURROUND71 spread it over the speakers in the order front left, front right, centre, bass, rear left, rear right, side left, side right. The bass channel is silent.

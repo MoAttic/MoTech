@@ -3,6 +3,7 @@
 #include <float.h>
 #include <limits.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 #include "internal.h"
@@ -91,6 +92,19 @@ struct MoTechSpatialOutput {
     float delay[];
 };
 
+/** The seat set. One block holds the listeners and behind them their seats. */
+struct MoTechSpatialSeats {
+    size_t capacity;
+    size_t count;
+    uint32_t *seats;
+    MoTechSpatialListener listeners[];
+};
+
+/* The bytes that one seat of capacity takes. */
+constexpr size_t SEAT_BYTES = sizeof(MoTechSpatialListener) + sizeof(uint32_t);
+static_assert(alignof(MoTechSpatialListener) >= alignof(uint32_t),
+              "the seats start right behind the listeners");
+
 /** The axes of a head, each of unit length. */
 typedef struct HeadFrame {
     MoTechVec3 right;
@@ -151,9 +165,32 @@ static bool listener_valid(const MoTechSpatialListener *listener) {
     return is_place(listener->position) && head_frame(listener, &frame);
 }
 
+int motech_spatial_seats_create(size_t capacity, MoTechSpatialSeats **out) {
+    if (!out) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = nullptr;
+    if (capacity == 0 || capacity > (SIZE_MAX - sizeof(MoTechSpatialSeats)) / SEAT_BYTES) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechSpatialSeats *made =
+        (MoTechSpatialSeats *)calloc(1, sizeof(MoTechSpatialSeats) + capacity * SEAT_BYTES);
+    if (!made) {
+        return MOTECH_ERR_NOMEM;
+    }
+    made->capacity = capacity;
+    made->seats = (uint32_t *)(made->listeners + capacity);
+    *out = made;
+    return MOTECH_OK;
+}
+
+void motech_spatial_seats_destroy(MoTechSpatialSeats *seats) {
+    free(seats);
+}
+
 int motech_spatial_seat_set(MoTechSpatialSeats *seats, uint32_t seat,
                             const MoTechSpatialListener *listener) {
-    bool given = seats && listener && seat < MOTECH_SPATIAL_MAX_SEATS;
+    bool given = seats && listener && seat < seats->capacity;
     if (!given || !listener_valid(listener)) {
         return MOTECH_ERR_INVALID;
     }
@@ -175,8 +212,20 @@ int motech_spatial_seat_set(MoTechSpatialSeats *seats, uint32_t seat,
 
 void motech_spatial_seats_clear(MoTechSpatialSeats *seats) {
     if (seats) {
-        *seats = (MoTechSpatialSeats){0};
+        seats->count = 0;
     }
+}
+
+size_t motech_spatial_seats_count(const MoTechSpatialSeats *seats) {
+    return seats ? seats->count : 0;
+}
+
+const MoTechSpatialListener *motech_spatial_seats_listeners(const MoTechSpatialSeats *seats) {
+    return seats ? seats->listeners : nullptr;
+}
+
+const uint32_t *motech_spatial_seats_indices(const MoTechSpatialSeats *seats) {
+    return seats ? seats->seats : nullptr;
 }
 
 /** True when the members that shape the fade of an emitter are in range. */
