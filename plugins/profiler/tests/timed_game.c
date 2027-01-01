@@ -3,7 +3,7 @@
 
 /*
  * A game without one line about a run. The same program is built with and without the seam:
- * check_timed_game.cmake reads the call tree of the one and the symbols of the other.
+ * test_timed_game.c reads the call tree of the one and the symbols of the other.
  */
 
 /* Clang leaves a function that it puts into its caller out of the tree, so these stay apart. */

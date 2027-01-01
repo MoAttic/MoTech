@@ -162,12 +162,15 @@ if(MOTECH_PROFILER_BUILD_TESTS)
     add_test(NAME test_calls COMMAND test_calls "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(test_calls PROPERTIES TIMEOUT 20)
   endif()
-  # The switch without a line of code, or the symbols of a release that used every one of them.
+  # The switch without a line of code, or the symbols of a release that used every one of them. It
+  # starts the game, which an emulator of another system does not pass on.
   if(NOT CMAKE_CROSSCOMPILING)
+    add_executable(test_timed_game tests/test_timed_game.c)
+    target_compile_definitions(test_timed_game PRIVATE _GNU_SOURCE)
+    target_link_libraries(test_timed_game PRIVATE motech_contracts)
+    motech_lint_profile(TARGET test_timed_game TIER 0)
     add_test(NAME test_timed_game
-             COMMAND "${CMAKE_COMMAND}" "-DGAME=$<TARGET_FILE:timed_game>" "-DNM=${CMAKE_NM}"
-                     "-DTIMED=${seam}" "-DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/timed_game.runs"
-                     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_timed_game.cmake")
+             COMMAND test_timed_game "$<TARGET_FILE:timed_game>" "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(test_timed_game PROPERTIES TIMEOUT 20)
   endif()
 
