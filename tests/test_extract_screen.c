@@ -444,6 +444,64 @@ static void checks_a_finished_row_without_moving_it(void) {
     }
 }
 
+static void never_checks_a_failed_row(void) {
+    MoTechExtractScreen screen = fresh();
+    to_roms(&screen);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "USA"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, nullptr), MOTECH_OK);
+    MoTechExtractFrame frame = frame_of(&screen);
+    CHECK_STR(frame.lines[0].text, "Failed USA");
+    CHECK(!frame.lines[0].checked);
+    CHECK_EQ(frame.lines[0].color.r, 1.0f);
+
+    /* neither the next ROM nor the end of the work checks it */
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "Mod"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, "wrong base ROM"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "EUR"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_OK);
+    frame = frame_of(&screen);
+    CHECK_STR(frame.lines[0].text, "Failed USA");
+    CHECK_STR(frame.lines[1].text, "Failed Mod: wrong base ROM");
+    CHECK_STR(frame.lines[2].text, "Extracting EUR");
+    CHECK(!frame.lines[0].checked && !frame.lines[1].checked);
+    CHECK(frame.lines[2].checked);
+    MoTechExtractPlacement place = placed(&frame.lines[1], built_in_width(&frame.lines[1]));
+    CHECK_EQ(place.check.x1 - place.check.x0, 0.0f);
+    check_monochrome(&frame);
+}
+
+static void completes_with_a_failed_last_row(void) {
+    MoTechExtractScreen screen = fresh();
+    to_roms(&screen);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "Mod"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, "refused"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_OK);
+    MoTechExtractFrame frame = frame_of(&screen);
+    CHECK_STR(frame.lines[0].text, "Failed Mod: refused");
+    CHECK(!frame.lines[0].checked);
+}
+
+static void refuses_to_fail_what_is_not_active(void) {
+    MoTechExtractScreen unset = {0};
+    CHECK_EQ(motech_extract_screen_fail_rom(nullptr, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_fail_rom(&unset, nullptr), MOTECH_ERR_INVALID);
+    MoTechExtractScreen screen = fresh();
+    to_roms(&screen);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "USA"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, ""), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, "\xc3\xa9"), MOTECH_ERR_INVALID);
+    CHECK_STR(screen.roms[0], "Extracting USA");
+    CHECK_EQ(screen.rows[0], MOTECH_EXTRACT_ROW_ACTIVE);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, "first"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, "again"), MOTECH_ERR_INVALID);
+    CHECK_STR(screen.roms[0], "Failed USA: first");
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "EUR"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_fail_rom(&screen, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(screen.rows[1], MOTECH_EXTRACT_ROW_OK);
+}
+
 static void refuses_a_line_it_cannot_place(void) {
     const MoTechExtractLine line = {.x = 640.0f, .baseline_y = 300.0f, .size = 40.0f};
     MoTechExtractPlacement out = {.pen_x = 7.0f};
@@ -480,6 +538,9 @@ int main(void) {
     keeps_the_wordmark_top_right_of_any_shape();
     holds_powered_by_against_the_wordmark_in_every_font();
     checks_a_finished_row_without_moving_it();
+    never_checks_a_failed_row();
+    completes_with_a_failed_last_row();
+    refuses_to_fail_what_is_not_active();
     refuses_a_line_it_cannot_place();
     return test_finish();
 }

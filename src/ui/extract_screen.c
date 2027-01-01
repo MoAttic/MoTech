@@ -59,6 +59,7 @@ static const MoTechExtractColor k_track = {58.0f / 255.0f, 58.0f / 255.0f, 58.0f
 static const MoTechExtractColor k_wordmark_m = {0.33f, 0.33f, 0.33f, 1.0f};
 static const MoTechExtractColor k_wordmark_rest = {1.0f, 1.0f, 1.0f, 0.55f};
 
+static const char k_extracting[] = "Extracting ";
 static const char k_prompt[] = "Press any button";
 static const char k_label[] = "POWERED BY";
 
@@ -181,6 +182,19 @@ int motech_extract_screen_fonts_ready(MoTechExtractScreen *screen,
     return MOTECH_OK;
 }
 
+/** Tells whether the last row is there and still at work. */
+static bool row_active(const MoTechExtractScreen *screen) {
+    return screen->rom_count > 0 &&
+           screen->rows[screen->rom_count - 1] == MOTECH_EXTRACT_ROW_ACTIVE;
+}
+
+/** Ends an active last row as done. A failed row stays failed. */
+static void finish_row(MoTechExtractScreen *screen) {
+    if (row_active(screen)) {
+        screen->rows[screen->rom_count - 1] = MOTECH_EXTRACT_ROW_OK;
+    }
+}
+
 int motech_extract_screen_add_rom(MoTechExtractScreen *screen, const char *name) {
     if (!live(screen) || screen->phase >= MOTECH_EXTRACT_COMPLETE || !printable(name)) {
         return MOTECH_ERR_INVALID;
@@ -188,9 +202,30 @@ int motech_extract_screen_add_rom(MoTechExtractScreen *screen, const char *name)
     if (screen->rom_count >= screen->rom_slots) {
         return MOTECH_ERR_FULL;
     }
-    motech_text_message(screen->roms[screen->rom_count], MOTECH_EXTRACT_TEXT_CAP, "Extracting %s",
-                        name);
+    finish_row(screen);
+    motech_text_message(screen->roms[screen->rom_count], MOTECH_EXTRACT_TEXT_CAP, "%s%s",
+                        k_extracting, name);
     screen->rom_count++;
+    return MOTECH_OK;
+}
+
+int motech_extract_screen_fail_rom(MoTechExtractScreen *screen, const char *reason) {
+    if (!live(screen) || screen->phase >= MOTECH_EXTRACT_COMPLETE || !row_active(screen)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (reason != nullptr && !printable(reason)) {
+        return MOTECH_ERR_INVALID;
+    }
+    size_t last = screen->rom_count - 1;
+    const char *name = screen->roms[last] + sizeof k_extracting - 1;
+    char row[MOTECH_EXTRACT_TEXT_CAP];
+    if (reason == nullptr) {
+        motech_text_message(row, sizeof row, "Failed %s", name);
+    } else {
+        motech_text_message(row, sizeof row, "Failed %s: %s", name, reason);
+    }
+    memcpy(screen->roms[last], row, sizeof row);
+    screen->rows[last] = MOTECH_EXTRACT_ROW_FAILED;
     return MOTECH_OK;
 }
 
@@ -209,6 +244,7 @@ int motech_extract_screen_complete(MoTechExtractScreen *screen,
     motech_text_message(screen->status, MOTECH_EXTRACT_TEXT_CAP,
                         "Complete. %" PRIu32 " assets, %.1f MB, %.1f s", summary->assets,
                         (double)summary->bytes / BYTES_PER_MB, summary->seconds);
+    finish_row(screen);
     screen->fraction = 1.0f;
     screen->phase = MOTECH_EXTRACT_COMPLETE;
     return MOTECH_OK;
@@ -290,8 +326,8 @@ static void add_rows(const MoTechExtractScreen *screen, const Place *place,
     float pitch = below > 0 ? fminf(ROW_PITCH, ROW_BAND / (float)below) : ROW_PITCH;
     float size = fminf(ROW_SIZE, pitch * ROW_SIZE_PER_PITCH);
     for (size_t i = 0; i < screen->rom_count; i++) {
-        bool done = i + 1 < screen->rom_count || screen->phase >= MOTECH_EXTRACT_COMPLETE;
-        const char *ending = done ? "" : "...";
+        bool done = screen->rows[i] == MOTECH_EXTRACT_ROW_OK;
+        const char *ending = screen->rows[i] == MOTECH_EXTRACT_ROW_ACTIVE ? "..." : "";
         LineSpec spec = {
             .text = screen->roms[i],
             .ending = ending,

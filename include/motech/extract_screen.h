@@ -122,10 +122,21 @@ typedef struct MoTechExtractSummary {
 } MoTechExtractSummary;
 
 /**
+ * Where a ROM row stands.
+ * @behavior Names the outcome: still at work, done, or failed and refused.
+ * @invariant MOTECH_EXTRACT_ROW_ACTIVE is 0. Only an OK row has a check mark.
+ */
+typedef enum MoTechExtractRow {
+    MOTECH_EXTRACT_ROW_ACTIVE = 0,
+    MOTECH_EXTRACT_ROW_OK,
+    MOTECH_EXTRACT_ROW_FAILED
+} MoTechExtractRow;
+
+/**
  * The state of one screen.
  * @behavior Holds the phase, the theme on screen, the theme that waits for the swap, the sound of
- * the game, the slots and the rows of the ROMs, the line under the bar, the bar and the clock of
- * the pause.
+ * the game, the slots, the rows of the ROMs and their outcomes, the line under the bar, the bar and
+ * the clock of the pause.
  * @invariant Only the calls of this header change it. A row is never replaced or removed.
  */
 typedef struct MoTechExtractScreen {
@@ -134,6 +145,7 @@ typedef struct MoTechExtractScreen {
     MoTechExtractSounds sounds;
     size_t rom_slots, rom_count;
     char roms[MOTECH_EXTRACT_MAX_ROMS][MOTECH_EXTRACT_TEXT_CAP];
+    MoTechExtractRow rows[MOTECH_EXTRACT_MAX_ROMS];
     char status[MOTECH_EXTRACT_TEXT_CAP];
     float fraction;
     double paused;
@@ -235,8 +247,9 @@ typedef struct MoTechExtractFrame {
 
 /**
  * Appends a ROM to the list.
- * @behavior Writes `Extracting <name>...` in the next slot. The rows above it are then finished: a
- * finished row shows `Extracting <name>` and a check mark in place of the three dots.
+ * @behavior Writes `Extracting <name>...` in the next slot. An active row above it is then OK: it
+ * shows `Extracting <name>` and a check mark in place of the three dots. A failed row stays
+ * failed.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_FULL with every slot taken,
  * MOTECH_ERR_INVALID once the screen is complete and for a name that is null, empty or not
  * printable ASCII.
@@ -244,9 +257,20 @@ typedef struct MoTechExtractFrame {
 [[nodiscard]] int motech_extract_screen_add_rom(MoTechExtractScreen *screen, const char *name);
 
 /**
+ * Marks the active ROM as failed or refused.
+ * @behavior The last row reads `Failed <name>`, or `Failed <name>: <reason>` with a reason. It has
+ * no check mark and no three dots. A null reason gives no reason. A host SHOULD keep a reason
+ * short: no row is fitted to the width of the screen.
+ * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID for a null or unset screen,
+ * once the screen is complete, with no active row and for a reason that is empty or not printable
+ * ASCII. A row that does not fit ends in three dots.
+ */
+[[nodiscard]] int motech_extract_screen_fail_rom(MoTechExtractScreen *screen, const char *reason);
+
+/**
  * Ends the extraction.
- * @behavior Fills the bar, finishes the last row, writes the summary under the bar and shows
- * `Press any button`.
+ * @behavior Fills the bar, finishes an active last row as OK, writes the summary under the bar and
+ * shows `Press any button`.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID outside ROMS, with no
  * ROM in the list, for a null argument or seconds that are negative or not finite.
  */

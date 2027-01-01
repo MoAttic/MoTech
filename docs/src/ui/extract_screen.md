@@ -18,7 +18,8 @@ The opening extraction screen: white and grey on pure black, a loading bar acros
 - `MoTechExtractActivity`: Names the word the line under the bar starts with.
 - `MoTechExtractProgress`: Holds the activity, the file, the count, the write rate in MB a second and the part of the whole work that is done.
 - `MoTechExtractSummary`: Holds the number of assets, their bytes and the seconds it took.
-- `MoTechExtractScreen`: Holds the phase, the theme on screen, the theme that waits for the swap, the sound of the game, the slots and the rows of the ROMs, the line under the bar, the bar and the clock of the pause.
+- `MoTechExtractRow`: Names the outcome: still at work, done, or failed and refused.
+- `MoTechExtractScreen`: Holds the phase, the theme on screen, the theme that waits for the swap, the sound of the game, the slots, the rows of the ROMs and their outcomes, the line under the bar, the bar and the clock of the pause.
 - `MoTechExtractAlign`: Names the part of the line that stands on x: its center or its right end.
 - `MoTechExtractLine`: Holds the anchor x, the baseline, the font size, the alignment, whether a check mark follows the text, the color and the text.
 - `MoTechExtractPlacement`: Holds the x of the pen for the text and the quad of the check mark.
@@ -30,8 +31,9 @@ The opening extraction screen: white and grey on pure black, a loading bar acros
 - `motech_extract_screen_init`: Sets every field of the screen. rom_slots is the number of ROMs the list keeps a place for.
 - `motech_extract_screen_progress`: Writes the line under the bar and moves the bar.
 - `motech_extract_screen_fonts_ready`: Ends the font step and starts the pause. motech_extract_screen_advance swaps the font when the pause is over.
-- `motech_extract_screen_add_rom`: Writes `Extracting <name>...` in the next slot. The rows above it are then finished: a finished row shows `Extracting <name>` and a check mark in place of the three dots.
-- `motech_extract_screen_complete`: Fills the bar, finishes the last row, writes the summary under the bar and shows `Press any button`.
+- `motech_extract_screen_add_rom`: Writes `Extracting <name>...` in the next slot. An active row above it is then OK: it shows `Extracting <name>` and a check mark in place of the three dots. A failed row stays failed.
+- `motech_extract_screen_fail_rom`: The last row reads `Failed <name>`, or `Failed <name>: <reason>` with a reason. It has no check mark and no three dots. A null reason gives no reason. A host SHOULD keep a reason short: no row is fitted to the width of the screen.
+- `motech_extract_screen_complete`: Fills the bar, finishes an active last row as OK, writes the summary under the bar and shows `Press any button`.
 - `motech_extract_screen_press`: On a complete screen it ends the screen at once in MOTECH_EXTRACT_DISMISSED, calls the sound of the game once and returns true.
 - `motech_extract_screen_advance`: Swaps the theme after MOTECH_EXTRACT_PAUSE_SECONDS.
 - `motech_extract_screen_frame`: Fills out with what the host draws now. Everything scales evenly. The list and the prompt are centered on the surface, the bar and the line under it hang on the bottom edge across the whole width, and the wordmark hangs on the top right corner. `POWERED BY` ends 10 design pixels left of the letters of the wordmark in every font. A dismissed screen is the clear color alone.
