@@ -574,9 +574,8 @@ static bool snapshot_fit(Snapshot *snapshot, size_t count) {
     return true;
 }
 
-int motech_world_publish(MoTechWorld *world,
-                         MOTECH_NULLABLE(const MoTechWorldInstance *) instances, size_t count,
-                         uint64_t tick) {
+int motech_world_publish(MoTechWorld *world, MOTECH_NULLABLE(const MoTechWorldInstance *) instances,
+                         size_t count, uint64_t tick) {
     if (!world || !instances_valid(instances, count)) {
         return MOTECH_ERR_INVALID;
     }

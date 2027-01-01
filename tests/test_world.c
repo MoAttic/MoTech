@@ -153,20 +153,13 @@ static void level_of(Level *out) {
     out->pieces[2] = piece_of(&out->quads[2], 0, HIGH_GROUP, 0);
     for (uint32_t i = 0; i < LIGHTS; i++) {
         /* a lamp far away that reaches nothing, but for one that stands at the first quad */
-        out->lights[i] = (MoTechLightRow){.position = {500.0f, 500.0f, 500.0f},
-                                          .inverse_range = 1.0f,
-                                          .outer_cosine = -2.0f};
+        out->lights[i] = (MoTechLightRow){
+            .position = {500.0f, 500.0f, 500.0f}, .inverse_range = 1.0f, .outer_cosine = -2.0f};
     }
-    out->lights[NEAR_LIGHT] = (MoTechLightRow){.position = {0.9f, 0.5f, 0.6f},
-                                               .inverse_range = 2.0f,
-                                               .outer_cosine = -2.0f};
-    out->level = (MoTechWorldLevel){MOTECH_TABLE_HEADER(MoTechWorldLevel),
-                                    out->pieces,
-                                    out->lights,
-                                    PIECES,
-                                    LIGHTS,
-                                    GROUPS,
-                                    0};
+    out->lights[NEAR_LIGHT] = (MoTechLightRow){
+        .position = {0.9f, 0.5f, 0.6f}, .inverse_range = 2.0f, .outer_cosine = -2.0f};
+    out->level = (MoTechWorldLevel){
+        MOTECH_TABLE_HEADER(MoTechWorldLevel), out->pieces, out->lights, PIECES, LIGHTS, GROUPS, 0};
 }
 
 /* The identity sees x and y from -1 to 1 and z from 0 to 1. */
@@ -178,10 +171,8 @@ static MoTechWorldView view_of(size_t index) {
 }
 
 static MoTechWorldInstance instance_at(float x, uint64_t tag) {
-    MoTechWorldInstance instance = {.mesh = INSTANCE_MESH,
-                                    .index_count = 3,
-                                    .radius = 0.1f,
-                                    .tag = tag};
+    MoTechWorldInstance instance = {
+        .mesh = INSTANCE_MESH, .index_count = 3, .radius = 0.1f, .tag = tag};
     instance.now = motech_mat4_translation((MoTechVec3){x, 0.0f, 0.5f});
     instance.before = instance.now;
     return instance;

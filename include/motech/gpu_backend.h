@@ -126,9 +126,8 @@ typedef struct MoTechGpuBackend {
 
 /**
  * The part that every device shares.
- * @behavior Holds the table of the device, its backend, the surfaces and meshes by name and the last
- * failure.
- * Overlay textures are named by their key.
+ * @behavior Holds the table of the device, its backend, the surfaces and meshes by name and the
+ * last failure. Overlay textures are named by their key.
  */
 typedef struct MoTechGpuCore {
     MoTechGpuApi api;

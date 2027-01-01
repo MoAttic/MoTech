@@ -11,12 +11,12 @@
 #include "motech/status.h"
 
 /**
- * @module MoTech World: a level as static chunks, a stream of moving things and any number of views.
- * motech_world_create builds the chunks of a level and uploads all their vertices in one call of the
- * device. Every view draws ranges of that one mesh, so a view costs no vertex upload and the number
- * of views has no limit of its own. The game publishes its moving things once a tick and the picture
- * latches the newest whole snapshot, so a picture never waits for the game. World holds no GPU code.
- * The title fills MoTechWorldDevice with its own device.
+ * @module MoTech World: a level as static chunks, a stream of moving things and any number of
+ * views. motech_world_create builds the chunks of a level and uploads all their vertices in one
+ * call of the device. Every view draws ranges of that one mesh, so a view costs no vertex upload
+ * and the number of views has no limit of its own. The game publishes its moving things once a tick
+ * and the picture latches the newest whole snapshot, so a picture never waits for the game. World
+ * holds no GPU code. The title fills MoTechWorldDevice with its own device.
  *
  * Threads: motech_world_publish belongs to one thread, the game. Every other call belongs to one
  * thread, the picture. Both MAY be the same. motech_world_create and motech_world_destroy MUST NOT
@@ -32,8 +32,9 @@
 
 /**
  * One piece of a level as the title has it, such as the walls of one room with one material.
- * @behavior Holds triangles in world space, their material and the group that a view shows or hides.
- * With recolor 1 the vertices stay one for one, so motech_world_color may change their colors.
+ * @behavior Holds triangles in world space, their material and the group that a view shows or
+ * hides. With recolor 1 the vertices stay one for one, so motech_world_color may change their
+ * colors.
  * @invariant The vertices and indices are borrowed for motech_world_create only. vertex_count is at
  * least 1, index_count is a multiple of 3 and at least 3, every index is below vertex_count, group
  * is below the group count of the level and recolor is 0 or 1. Every vertex value is finite.
@@ -50,10 +51,11 @@ typedef struct MoTechWorldPiece {
 
 /**
  * A level as World takes it at load.
- * @behavior Holds the pieces, the static lights as the shader reads them and the room for instances.
- * @invariant Everything is borrowed for motech_world_create only. piece_count and group_count are at
- * least 1. instance_room is how many instances the snapshots hold before they first grow, and MAY
- * be 0. All vertices of all pieces number at most UINT32_MAX, and so do all indices.
+ * @behavior Holds the pieces, the static lights as the shader reads them and the room for
+ * instances.
+ * @invariant Everything is borrowed for motech_world_create only. piece_count and group_count are
+ * at least 1. instance_room is how many instances the snapshots hold before they first grow, and
+ * MAY be 0. All vertices of all pieces number at most UINT32_MAX, and so do all indices.
  */
 typedef struct MoTechWorldLevel {
     MoTechTableHeader table;
@@ -104,8 +106,8 @@ typedef struct MoTechWorldChunk {
  * One view of a picture.
  * @behavior Holds the matrix of the camera and which groups it may see.
  * @invariant Every value of world_to_clip is finite. groups is null to show every group, or holds
- * (group_count + 31) / 32 words where bit g of word g / 32 shows group g. World reads tag never. The
- * device may use it to know the view.
+ * (group_count + 31) / 32 words where bit g of word g / 32 shows group g. World reads tag never.
+ * The device may use it to know the view.
  */
 typedef struct MoTechWorldView {
     float world_to_clip[MOTECH_MATRIX_FLOATS];
@@ -137,8 +139,8 @@ typedef struct MoTechWorldInstance {
 
 /**
  * One range for the device to draw in the view that it is in.
- * @behavior A range of a static chunk has the identity as its model, the light bits of the chunk and
- * a tag of 0. A range of an instance has its blended pose, no light bits and its tag.
+ * @behavior A range of a static chunk has the identity as its model, the light bits of the chunk
+ * and a tag of 0. A range of an instance has its blended pose, no light bits and its tag.
  * @invariant Borrowed for the call of draw only.
  */
 typedef struct MoTechWorldDraw {
@@ -156,8 +158,8 @@ typedef struct MoTechWorldDraw {
  * The device that World draws with. Every callback is mandatory.
  * @behavior create_mesh uploads a static mesh and writes a handle that is not 0. recolor replaces
  * the colors of `count` vertices of that mesh from `first_vertex`, with four floats a vertex.
- * begin_view starts view `index` of a picture and the draws that follow belong to it. draw draws one
- * range. destroy_mesh frees a mesh.
+ * begin_view starts view `index` of a picture and the draws that follow belong to it. draw draws
+ * one range. destroy_mesh frees a mesh.
  * @invariant A callback that fails returns a MoTechStatus below 0, and World hands it on at once.
  * A failed create_mesh leaves nothing behind. Borrowed data is not kept.
  */
@@ -183,8 +185,8 @@ typedef struct MoTechWorld MoTechWorld;
 /**
  * Loads a level.
  * @behavior Sorts the pieces by material and group, welds vertices that are equal in every bit
- * inside a chunk, except those of recolor pieces, finds the box, the ball and the light bits of each
- * chunk and uploads the mesh in one call of create_mesh.
+ * inside a chunk, except those of recolor pieces, finds the box, the ball and the light bits of
+ * each chunk and uploads the mesh in one call of create_mesh.
  * @invariant On a refusal nothing stays and out is unchanged. Returns MOTECH_ERR_INVALID for a
  * broken level or a null pointer, the refusals of motech_table_check for either table,
  * MOTECH_ERR_CONTRACT for a missing callback or a handle of 0, MOTECH_ERR_FULL for more vertices or
@@ -215,16 +217,17 @@ motech_world_chunk(MOTECH_NONNULL(const MoTechWorld *) world MOTECH_BORROWED, si
 /**
  * Gives one recolor piece new vertex colors, such as the light of a room animation.
  * @behavior Calls recolor once for the vertices of the piece, in the order of the piece.
- * @invariant Returns MOTECH_ERR_INVALID for a null pointer, a count that is not that of the piece or
- * a color that is not finite, is negative or has an alpha above 1, MOTECH_ERR_NOT_FOUND for a piece
- * past the count and MOTECH_ERR_READONLY for a piece without recolor. Nothing is sent on a refusal.
+ * @invariant Returns MOTECH_ERR_INVALID for a null pointer, a count that is not that of the piece
+ * or a color that is not finite, is negative or has an alpha above 1, MOTECH_ERR_NOT_FOUND for a
+ * piece past the count and MOTECH_ERR_READONLY for a piece without recolor. Nothing is sent on a
+ * refusal.
  */
 [[nodiscard]] int motech_world_color(MoTechWorld *world, uint32_t piece, const float *rgba,
                                      uint32_t vertex_count);
 /**
  * Publishes the moving things of one finished tick.
- * @behavior Copies the instances and hands them over whole. A later publish replaces a snapshot that
- * no latch has taken.
+ * @behavior Copies the instances and hands them over whole. A later publish replaces a snapshot
+ * that no latch has taken.
  * @invariant Any count is taken. Returns MOTECH_ERR_INVALID for a null world, a null list with a
  * count or a broken instance, and MOTECH_ERR_NOMEM. A refused publish hands nothing over.
  */
@@ -235,8 +238,8 @@ motech_world_chunk(MOTECH_NONNULL(const MoTechWorld *) world MOTECH_BORROWED, si
  * Takes the newest published snapshot for the draws that follow.
  * @behavior Writes the tick of that snapshot, so the caller can find how far its picture is between
  * two ticks. Without a newer publish the snapshot and the tick stay.
- * @invariant Returns MOTECH_ERR_INVALID for a null pointer and MOTECH_ERR_NOT_FOUND before the first
- * publish, and leaves tick unchanged.
+ * @invariant Returns MOTECH_ERR_INVALID for a null pointer and MOTECH_ERR_NOT_FOUND before the
+ * first publish, and leaves tick unchanged.
  */
 [[nodiscard]] int motech_world_latch(MoTechWorld *world, uint64_t *tick);
 /**
@@ -246,8 +249,8 @@ motech_world_chunk(MOTECH_NONNULL(const MoTechWorld *) world MOTECH_BORROWED, si
  * stands `alpha` of the way from its pose before to its pose now, each of the 16 values of the
  * matrix on its own. Without a latched snapshot there are no instances.
  * @invariant Returns MOTECH_ERR_INVALID and calls nothing for a null world, a null list with a
- * count, an alpha outside 0 to 1 or a matrix that is not finite. The status of a callback that fails
- * ends the picture and is returned.
+ * count, an alpha outside 0 to 1 or a matrix that is not finite. The status of a callback that
+ * fails ends the picture and is returned.
  */
 [[nodiscard]] int motech_world_draw(MoTechWorld *world,
                                     MOTECH_NULLABLE(const MoTechWorldView *) views,

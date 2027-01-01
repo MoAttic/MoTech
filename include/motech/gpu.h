@@ -93,12 +93,12 @@ typedef struct MoTechGpuTextureCommand {
 /**
  * CREATE_MESH, COLOR_MESH and DESTROY_MESH: a triangle list that stays on the device.
  * @behavior CREATE_MESH copies the vertices and the indices. A draw reaches them by a
- * MoTechGpuPlacement in its pipeline and uploads none of them. COLOR_MESH replaces the colors of `vertex_count`
- * vertices from `first_vertex` with four floats a vertex, such as for the light of a room.
- * DESTROY_MESH frees the mesh.
+ * MoTechGpuPlacement in its pipeline and uploads none of them. COLOR_MESH replaces the colors of
+ * `vertex_count` vertices from `first_vertex` with four floats a vertex, such as for the light of a
+ * room. DESTROY_MESH frees the mesh.
  * @invariant The title picks the names, which meshes do not share with targets or textures. The
- * refusals of the name are those of the target commands. CREATE_MESH takes vertex_count of 1 or more
- * and index_count of 3 or more, a multiple of 3, with every index below vertex_count and every
+ * refusals of the name are those of the target commands. CREATE_MESH takes vertex_count of 1 or
+ * more and index_count of 3 or more, a multiple of 3, with every index below vertex_count and every
  * vertex as a list takes it. A count past INT32_MAX returns MOTECH_ERR_FULL. COLOR_MESH takes a
  * range of 1 or more vertices inside the mesh and finite colors. CREATE_MESH reads no first_vertex
  * and no colors, COLOR_MESH reads no vertices and no indices and DESTROY_MESH reads the name alone.
