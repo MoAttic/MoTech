@@ -666,6 +666,7 @@ const MoTechFs *motech_fs_host(void) {
     return &table;
 }
 
+/** An open file: its handle and its size. */
 struct MoTechFileView {
     HANDLE file;
     uint64_t size;

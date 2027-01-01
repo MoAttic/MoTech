@@ -5,7 +5,7 @@
 
 A file of the disk opened for reading at any place, mapped into memory where asked and the system allows it. It is for a file too large to read whole.
 
-- Module: `unclassified`
+- Module: `contracts`
 - Header: `include/motech/file_view.h`
 
 ## Types
@@ -24,7 +24,7 @@ A file of the disk opened for reading at any place, mapped into memory where ask
 
 ## Related
 
-- Module: `unclassified`
+- Module: `contracts`
 - Uses:
   - [safety](safety.md)
   - [status](status.md)

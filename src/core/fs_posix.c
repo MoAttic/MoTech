@@ -326,6 +326,7 @@ const MoTechFs *motech_fs_host(void) {
     return &table;
 }
 
+/** An open file: its descriptor, its size and its mapping. */
 struct MoTechFileView {
     int fd;
     uint64_t size;

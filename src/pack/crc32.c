@@ -1,6 +1,9 @@
 /* The CRC-32 of a ZIP archive. */
 #include "crc32.h"
 
+/** The bytes of one step, the bytes of the sum that a step carries and the bits of a byte. */
+enum : uint32_t { STEP_BYTES = 8, SUM_BYTES = 4, BYTE_BITS = 8, BYTE_MASK = 0xff };
+
 /* The checksum of a byte is the sum of the checksums of its bits, so each table is spelled as the
  * values of its eight single bits and the compiler works out the rest. */
 #define ENTRY(i, b0, b1, b2, b3, b4, b5, b6, b7)                                                   \
@@ -21,7 +24,7 @@
      BY64(192u, __VA_ARGS__)}
 
 /* Table k is for a byte with k more bytes behind it in the step. */
-static const uint32_t TABLES[8][256] = {
+static const uint32_t TABLES[STEP_BYTES][BYTE_MASK + 1] = {
     TABLE(0x77073096u, 0xee0e612cu, 0x076dc419u, 0x0edb8832u, 0x1db71064u, 0x3b6e20c8u, 0x76dc4190u,
           0xedb88320u),
     TABLE(0x191b3141u, 0x32366282u, 0x646cc504u, 0xc8d98a08u, 0x4ac21251u, 0x958424a2u, 0xf0794f05u,
@@ -42,15 +45,16 @@ static const uint32_t TABLES[8][256] = {
 
 uint32_t motech_crc32(uint32_t sum, const uint8_t *bytes, size_t size) {
     sum = ~sum;
-    for (; size >= 8; size -= 8, bytes += 8) {
-        const uint32_t low = sum ^ ((uint32_t)bytes[0] | (uint32_t)bytes[1] << 8u |
-                                    (uint32_t)bytes[2] << 16u | (uint32_t)bytes[3] << 24u);
-        sum = TABLES[7][low & 0xffu] ^ TABLES[6][low >> 8u & 0xffu] ^
-              TABLES[5][low >> 16u & 0xffu] ^ TABLES[4][low >> 24u] ^ TABLES[3][bytes[4]] ^
-              TABLES[2][bytes[5]] ^ TABLES[1][bytes[6]] ^ TABLES[0][bytes[7]];
+    for (; size >= STEP_BYTES; size -= STEP_BYTES, bytes += STEP_BYTES) {
+        uint32_t next = 0;
+        for (uint32_t i = 0; i < STEP_BYTES; i++) {
+            const uint32_t carried = i < SUM_BYTES ? sum >> (i * BYTE_BITS) : 0;
+            next ^= TABLES[STEP_BYTES - 1 - i][(bytes[i] ^ carried) & BYTE_MASK];
+        }
+        sum = next;
     }
     for (; size > 0; size--, bytes++) {
-        sum = TABLES[0][(sum ^ *bytes) & 0xffu] ^ sum >> 8u;
+        sum = TABLES[0][(sum ^ *bytes) & BYTE_MASK] ^ sum >> BYTE_BITS;
     }
     return ~sum;
 }

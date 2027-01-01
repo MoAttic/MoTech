@@ -422,8 +422,11 @@ static bool below(const MoTechArchive *archive, size_t index, const char *dir, s
     if (index >= archive->count) {
         return false;
     }
+    if (length == 0) {
+        return true;
+    }
     const char *name = archive->entries[index].name;
-    return length == 0 || (strncmp(name, dir, length) == 0 && name[length] == '/');
+    return strncmp(name, dir, length) == 0 && name[length] == '/';
 }
 
 bool motech_archive_holds_dir(const MoTechArchive *archive, const char *dir) {
@@ -484,9 +487,8 @@ static int content_place(const MoTechArchive *archive, const Entry *entry, uint6
     return inside(archive, *out, entry->size) ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
-/** Writes a new buffer with the content of a file, and tests its checksum when asked. */
-static int read_entry(const MoTechArchive *archive, const char *path, size_t most, bool check,
-                      void **data, size_t *size) {
+int motech_archive_read_unchecked(const MoTechArchive *archive, const char *path, size_t most,
+                                  void **data, size_t *size) {
     const bool asked = archive != nullptr && path != nullptr;
     if (!asked || data == nullptr || size == nullptr) {
         return MOTECH_ERR_INVALID;
@@ -508,9 +510,6 @@ static int read_entry(const MoTechArchive *archive, const char *path, size_t mos
         return MOTECH_ERR_NOMEM;
     }
     status = copy(archive, at, bytes, entry->size);
-    if (status == MOTECH_OK && check && motech_crc32(0, bytes, entry->size) != entry->check) {
-        status = MOTECH_ERR_FORMAT;
-    }
     if (status != MOTECH_OK) {
         free(bytes);
         return status;
@@ -523,12 +522,22 @@ static int read_entry(const MoTechArchive *archive, const char *path, size_t mos
 
 int motech_archive_read(const MoTechArchive *archive, const char *path, size_t most, void **data,
                         size_t *size) {
-    return read_entry(archive, path, most, true, data, size);
-}
-
-int motech_archive_read_unchecked(const MoTechArchive *archive, const char *path, size_t most,
-                                  void **data, size_t *size) {
-    return read_entry(archive, path, most, false, data, size);
+    if (data == nullptr || size == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    void *bytes = nullptr;
+    size_t length = 0;
+    const int status = motech_archive_read_unchecked(archive, path, most, &bytes, &length);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    if (motech_crc32(0, bytes, length) != find(archive, path, strlen(path))->check) {
+        free(bytes);
+        return MOTECH_ERR_FORMAT;
+    }
+    *data = bytes;
+    *size = length;
+    return MOTECH_OK;
 }
 
 /** Sums a file that is not mapped, part by part through a scratch buffer. */
