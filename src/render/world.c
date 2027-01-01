@@ -1,0 +1,701 @@
+#include "motech/world.h"
+
+#include <math.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "scene_const.h"
+
+/* Static chunks in one mesh, three snapshots of the moving things and the views drawn from them. */
+
+/** The snapshots: one that the game fills, one that waits and one that the picture holds. */
+enum : uint32_t { SNAPSHOTS = 3, SNAPSHOT_INDEX = 3, SNAPSHOT_FRESH = 4 };
+/** The sides of a view: two for x, two for y, the near one and the far one. */
+constexpr size_t FRUSTUM_SIDES = 6;
+constexpr size_t SIDE_NEAR = 4;
+constexpr size_t SIDE_FAR = 5;
+constexpr uint32_t MASK_BITS = 32;
+constexpr uint32_t RGBA = 4;
+/** The last row of a column, which an affine pose holds as 0 0 0 1. */
+constexpr size_t ROW_W = 3;
+constexpr size_t FLOATS_PER_VERTEX = sizeof(MoTechSceneVertex) / sizeof(float);
+static_assert(sizeof(MoTechSceneVertex) == FLOATS_PER_VERTEX * sizeof(float),
+              "welding compares the bytes of a vertex, so it holds no padding");
+
+/** Where the vertices of one piece went. */
+typedef struct Piece {
+    uint32_t first_vertex;
+    uint32_t vertex_count;
+    uint32_t recolor;
+} Piece;
+
+/** A piece in the order of the chunks. */
+typedef struct Order {
+    uint32_t material, group, piece;
+} Order;
+
+/** The buffers that only the load needs. */
+typedef struct Build {
+    const MoTechWorldLevel *level;
+    Order *order;
+    MoTechSceneVertex *vertices;
+    uint32_t *indices;
+    uint32_t *slots; /* open addressing over the vertices of one chunk, index plus 1 */
+    uint32_t *remap; /* from a vertex of a piece to one of the mesh */
+    size_t slot_count;
+    uint32_t vertex_count;
+    uint32_t index_count;
+} Build;
+
+/** One snapshot of the moving things. */
+typedef struct Snapshot {
+    MoTechWorldInstance *items;
+    size_t room, count;
+    uint64_t tick;
+} Snapshot;
+
+struct MoTechWorld {
+    MoTechWorldDevice device;
+    uint32_t mesh;
+    MoTechWorldChunk *chunks;
+    size_t chunk_count;
+    uint32_t *masks;
+    Piece *pieces;
+    uint32_t piece_count;
+    Snapshot snapshots[SNAPSHOTS];
+    _Atomic uint32_t waiting; /* the index of the waiting snapshot, with SNAPSHOT_FRESH */
+    uint32_t back;            /* of the game thread */
+    uint32_t front;           /* of the picture thread */
+    bool latched;
+};
+
+/** The four rows of a matrix that bound a view, each as a plane that is 0 or more inside. */
+typedef struct Frustum {
+    float planes[FRUSTUM_SIDES][MOTECH_VEC4_FLOATS];
+} Frustum;
+
+static bool finite_floats(const float *values, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (!isfinite(values[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool indices_valid(const MoTechWorldPiece *piece) {
+    for (uint32_t i = 0; i < piece->index_count; i++) {
+        if (piece->indices[i] >= piece->vertex_count) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool vertices_valid(const MoTechWorldPiece *piece) {
+    for (uint32_t i = 0; i < piece->vertex_count; i++) {
+        float values[FLOATS_PER_VERTEX];
+        memcpy(values, &piece->vertices[i], sizeof values);
+        if (!finite_floats(values, FLOATS_PER_VERTEX)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool triangle_list(uint32_t index_count) {
+    return index_count >= CORNERS && index_count % CORNERS == 0;
+}
+
+static bool piece_valid(const MoTechWorldPiece *piece, uint32_t group_count) {
+    const bool shaped = piece->vertices && piece->indices && piece->vertex_count > 0 &&
+                        triangle_list(piece->index_count);
+    const bool named = piece->group < group_count && piece->recolor <= 1;
+    return shaped && named && indices_valid(piece) && vertices_valid(piece);
+}
+
+/** MOTECH_OK for a level that can be built. */
+static int check_level(const MoTechWorldLevel *level) {
+    if (!level->pieces || level->piece_count == 0 || level->group_count == 0 ||
+        (level->light_count > 0 && !level->lights)) {
+        return MOTECH_ERR_INVALID;
+    }
+    uint64_t vertices = 0;
+    uint64_t indices = 0;
+    for (uint32_t i = 0; i < level->piece_count; i++) {
+        if (!piece_valid(&level->pieces[i], level->group_count)) {
+            return MOTECH_ERR_INVALID;
+        }
+        vertices += level->pieces[i].vertex_count;
+        indices += level->pieces[i].index_count;
+    }
+    return vertices > UINT32_MAX || indices > UINT32_MAX ? MOTECH_ERR_FULL : MOTECH_OK;
+}
+
+static int check_device(const MoTechWorldDevice *device) {
+    const int status = motech_table_check(&device->table, sizeof(MoTechWorldDevice));
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    const bool whole = device->create_mesh && device->recolor && device->begin_view &&
+                       device->draw && device->destroy_mesh;
+    return whole ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+}
+
+static int check_input(const MoTechWorldLevel *level, const MoTechWorldDevice *device) {
+    int status = motech_table_check(&level->table, sizeof(MoTechWorldLevel));
+    if (status == MOTECH_OK) {
+        status = check_device(device);
+    }
+    return status == MOTECH_OK ? check_level(level) : status;
+}
+
+static int compare_number(uint32_t a, uint32_t b) {
+    return (a > b) - (a < b);
+}
+
+/** By material, then group, then the order of the title, so equal levels build equal meshes. */
+static int compare_order(const void *a, const void *b) {
+    const Order *x = (const Order *)a;
+    const Order *y = (const Order *)b;
+    int result = compare_number(x->material, y->material);
+    if (result == 0) {
+        result = compare_number(x->group, y->group);
+    }
+    return result != 0 ? result : compare_number(x->piece, y->piece);
+}
+
+static bool same_chunk(const Order *a, const Order *b) {
+    return a->material == b->material && a->group == b->group;
+}
+
+/** FNV-1a over the bytes of a vertex. */
+static size_t vertex_hash(const MoTechSceneVertex *vertex) {
+    uint8_t bytes[sizeof *vertex];
+    memcpy(bytes, vertex, sizeof bytes);
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < sizeof bytes; i++) {
+        hash = (hash ^ bytes[i]) * 0x100000001b3ull;
+    }
+    return (size_t)hash;
+}
+
+static uint32_t append_vertex(Build *build, const MoTechSceneVertex *vertex) {
+    build->vertices[build->vertex_count] = *vertex;
+    return build->vertex_count++;
+}
+
+/** The vertex of the chunk that is equal in every bit, or a new one. */
+static uint32_t weld(Build *build, const MoTechSceneVertex *vertex) {
+    const size_t mask = build->slot_count - 1;
+    size_t slot = vertex_hash(vertex) & mask;
+    while (build->slots[slot] != 0) {
+        const uint32_t found = build->slots[slot] - 1;
+        if (memcmp(&build->vertices[found], vertex, sizeof *vertex) == 0) {
+            return found;
+        }
+        slot = (slot + 1) & mask;
+    }
+    const uint32_t added = append_vertex(build, vertex);
+    build->slots[slot] = added + 1;
+    return added;
+}
+
+static void append_piece(Build *build, const MoTechWorldPiece *piece, Piece *placed) {
+    const uint32_t first = build->vertex_count;
+    for (uint32_t i = 0; i < piece->vertex_count; i++) {
+        build->remap[i] = piece->recolor ? append_vertex(build, &piece->vertices[i])
+                                         : weld(build, &piece->vertices[i]);
+    }
+    for (uint32_t i = 0; i < piece->index_count; i++) {
+        build->indices[build->index_count++] = build->remap[piece->indices[i]];
+    }
+    *placed = (Piece){first, piece->recolor ? piece->vertex_count : 0, piece->recolor};
+}
+
+static float larger(float a, float b) {
+    return a > b ? a : b;
+}
+
+static float smaller(float a, float b) {
+    return a < b ? a : b;
+}
+
+/** The box and the ball of the vertices that the triangles of a chunk use. */
+static void bound_chunk(const Build *build, MoTechWorldChunk *chunk) {
+    MoTechVec3 low = build->vertices[build->indices[chunk->first_index]].position;
+    MoTechVec3 high = low;
+    for (uint32_t i = 0; i < chunk->index_count; i++) {
+        const MoTechVec3 at = build->vertices[build->indices[chunk->first_index + i]].position;
+        low = motech_vec3(smaller(low.x, at.x), smaller(low.y, at.y), smaller(low.z, at.z));
+        high = motech_vec3(larger(high.x, at.x), larger(high.y, at.y), larger(high.z, at.z));
+    }
+    chunk->box = (MoTechLightBox){low, high};
+    chunk->center = motech_vec3_scale(motech_vec3_add(low, high), 0.5f);
+    chunk->radius = motech_vec3_length(motech_vec3_sub(high, chunk->center));
+}
+
+static void light_chunk(const MoTechWorldLevel *level, MoTechWorldChunk *chunk, uint32_t *words) {
+    for (uint32_t i = 0; i < level->light_count; i++) {
+        if (motech_light_row_reaches(&level->lights[i], &chunk->box)) {
+            words[i / MASK_BITS] |= 1u << (i % MASK_BITS);
+        }
+    }
+    chunk->lights = words;
+}
+
+/** Builds the chunk of the pieces from `first` up to the first one of another chunk. */
+static uint32_t build_chunk(Build *build, MoTechWorld *world, uint32_t first) {
+    const Order *head = &build->order[first];
+    MoTechWorldChunk *chunk = &world->chunks[world->chunk_count];
+    *chunk = (MoTechWorldChunk){.first_vertex = build->vertex_count,
+                                .first_index = build->index_count,
+                                .material = head->material,
+                                .group = head->group};
+    memset(build->slots, 0, build->slot_count * sizeof *build->slots);
+    uint32_t next = first;
+    while (next < world->piece_count && same_chunk(head, &build->order[next])) {
+        const uint32_t piece = build->order[next++].piece;
+        append_piece(build, &build->level->pieces[piece], &world->pieces[piece]);
+    }
+    chunk->vertex_count = build->vertex_count - chunk->first_vertex;
+    chunk->index_count = build->index_count - chunk->first_index;
+    chunk->light_words = build->level->light_count / MASK_BITS +
+                         (build->level->light_count % MASK_BITS != 0);
+    bound_chunk(build, chunk);
+    if (chunk->light_words > 0) {
+        light_chunk(build->level, chunk,
+                    world->masks + world->chunk_count * (size_t)chunk->light_words);
+    }
+    world->chunk_count++;
+    return next;
+}
+
+static void build_free(Build *build) {
+    free(build->order);
+    free(build->vertices);
+    free(build->indices);
+    free(build->slots);
+    free(build->remap);
+}
+
+/** The sizes of a level that the buffers of the load follow. */
+typedef struct Sizes {
+    size_t vertices, indices, largest_piece, chunks, slots;
+} Sizes;
+
+static void sort_pieces(const MoTechWorldLevel *level, Order *order) {
+    for (uint32_t i = 0; i < level->piece_count; i++) {
+        order[i] = (Order){level->pieces[i].material, level->pieces[i].group, i};
+    }
+    qsort(order, level->piece_count, sizeof *order, compare_order);
+}
+
+static Sizes measure(const MoTechWorldLevel *level, const Order *order) {
+    Sizes sizes = {.slots = 2};
+    size_t in_chunk = 0;
+    size_t most = 0;
+    for (uint32_t i = 0; i < level->piece_count; i++) {
+        const MoTechWorldPiece *piece = &level->pieces[order[i].piece];
+        if (i == 0 || !same_chunk(&order[i - 1], &order[i])) {
+            sizes.chunks++;
+            in_chunk = 0;
+        }
+        in_chunk += piece->vertex_count;
+        most = in_chunk > most ? in_chunk : most;
+        sizes.vertices += piece->vertex_count;
+        sizes.indices += piece->index_count;
+        sizes.largest_piece = piece->vertex_count > sizes.largest_piece ? piece->vertex_count
+                                                                       : sizes.largest_piece;
+    }
+    while (sizes.slots / 2 < most) {
+        sizes.slots *= 2;
+    }
+    return sizes;
+}
+
+static bool build_buffers(Build *build, const Sizes *sizes) {
+    build->vertices = (MoTechSceneVertex *)calloc(sizes->vertices, sizeof *build->vertices);
+    build->indices = (uint32_t *)calloc(sizes->indices, sizeof *build->indices);
+    build->slots = (uint32_t *)calloc(sizes->slots, sizeof *build->slots);
+    build->remap = (uint32_t *)calloc(sizes->largest_piece, sizeof *build->remap);
+    build->slot_count = sizes->slots;
+    return build->vertices && build->indices && build->slots && build->remap;
+}
+
+static bool world_tables(MoTechWorld *world, const MoTechWorldLevel *level, size_t chunks) {
+    const size_t words =
+        level->light_count / MASK_BITS + (level->light_count % MASK_BITS != 0);
+    world->chunks = (MoTechWorldChunk *)calloc(chunks, sizeof *world->chunks);
+    world->pieces = (Piece *)calloc(level->piece_count, sizeof *world->pieces);
+    world->piece_count = level->piece_count;
+    if (words > 0) {
+        world->masks = (uint32_t *)calloc(chunks, words * sizeof *world->masks);
+    }
+    return world->chunks && world->pieces && (words == 0 || world->masks);
+}
+
+static bool world_snapshots(MoTechWorld *world, uint32_t room) {
+    for (uint32_t i = 0; i < SNAPSHOTS && room > 0; i++) {
+        Snapshot *snapshot = &world->snapshots[i];
+        snapshot->items = (MoTechWorldInstance *)calloc(room, sizeof *snapshot->items);
+        if (!snapshot->items) {
+            return false;
+        }
+        snapshot->room = room;
+    }
+    return true;
+}
+
+static int upload(const Build *build, MoTechWorld *world) {
+    const MoTechWorldMesh mesh = {build->vertices, build->indices, build->vertex_count,
+                                  build->index_count};
+    uint32_t handle = 0;
+    const int status = world->device.create_mesh(world->device.self, &mesh, &handle);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    world->mesh = handle;
+    return handle != 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+}
+
+static int load(Build *build, MoTechWorld *world) {
+    const MoTechWorldLevel *level = build->level;
+    build->order = (Order *)calloc(level->piece_count, sizeof *build->order);
+    if (!build->order) {
+        return MOTECH_ERR_NOMEM;
+    }
+    sort_pieces(level, build->order);
+    const Sizes sizes = measure(level, build->order);
+    if (!build_buffers(build, &sizes) || !world_tables(world, level, sizes.chunks) ||
+        !world_snapshots(world, level->instance_room)) {
+        return MOTECH_ERR_NOMEM;
+    }
+    for (uint32_t next = 0; next < level->piece_count;) {
+        next = build_chunk(build, world, next);
+    }
+    return upload(build, world);
+}
+
+void motech_world_destroy(MoTechWorld *world) {
+    if (!world) {
+        return;
+    }
+    if (world->mesh != 0) {
+        world->device.destroy_mesh(world->device.self, world->mesh);
+    }
+    for (uint32_t i = 0; i < SNAPSHOTS; i++) {
+        free(world->snapshots[i].items);
+    }
+    free(world->chunks);
+    free(world->masks);
+    free(world->pieces);
+    free(world);
+}
+
+int motech_world_create(const MoTechWorldLevel *level, const MoTechWorldDevice *device,
+                        MoTechWorld **out) {
+    if (!level || !device || !out) {
+        return MOTECH_ERR_INVALID;
+    }
+    int status = check_input(level, device);
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    MoTechWorld *world = (MoTechWorld *)calloc(1, sizeof *world);
+    if (!world) {
+        return MOTECH_ERR_NOMEM;
+    }
+    world->device = *device;
+    world->back = 0;
+    world->front = 2;
+    atomic_init(&world->waiting, 1u);
+    Build build = {.level = level};
+    status = load(&build, world);
+    build_free(&build);
+    if (status != MOTECH_OK) {
+        motech_world_destroy(world);
+        return status;
+    }
+    *out = world;
+    return MOTECH_OK;
+}
+
+size_t motech_world_chunk_count(const MoTechWorld *world) {
+    return world->chunk_count;
+}
+
+const MoTechWorldChunk *motech_world_chunk(const MoTechWorld *world, size_t index) {
+    return index < world->chunk_count ? &world->chunks[index] : nullptr;
+}
+
+static bool color_valid(const float *rgba) {
+    return finite_floats(rgba, RGBA) && rgba[0] >= 0.0f && rgba[1] >= 0.0f && rgba[2] >= 0.0f &&
+           rgba[3] >= 0.0f && rgba[3] <= 1.0f;
+}
+
+static bool colors_valid(const float *rgba, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (!color_valid(rgba + (size_t)i * RGBA)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int motech_world_color(MoTechWorld *world, uint32_t piece, const float *rgba,
+                       uint32_t vertex_count) {
+    if (!world || !rgba) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (piece >= world->piece_count) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    const Piece *placed = &world->pieces[piece];
+    if (!placed->recolor) {
+        return MOTECH_ERR_READONLY;
+    }
+    if (vertex_count != placed->vertex_count || !colors_valid(rgba, vertex_count)) {
+        return MOTECH_ERR_INVALID;
+    }
+    return world->device.recolor(world->device.self, world->mesh, placed->first_vertex, rgba,
+                                 vertex_count);
+}
+
+static bool pose_valid(const MoTechMat4 *pose) {
+    if (!finite_floats(pose->m, MOTECH_MATRIX_FLOATS)) {
+        return false;
+    }
+    bool affine = pose->m[CELL_WT] == 1.0f;
+    for (size_t column = 0; column < ROW_W; column++) {
+        affine = affine && pose->m[column * MAT4_SIDE_CELLS + ROW_W] == 0.0f;
+    }
+    return affine;
+}
+
+static bool instance_valid(const MoTechWorldInstance *instance) {
+    const float ball[] = {instance->center.x, instance->center.y, instance->center.z,
+                          instance->radius};
+    const bool drawn = instance->mesh != 0 && triangle_list(instance->index_count) &&
+                       instance->jump <= 1;
+    const bool bounded = finite_floats(ball, RGBA) && instance->radius >= 0.0f;
+    return drawn && bounded && pose_valid(&instance->now) && pose_valid(&instance->before);
+}
+
+static bool instances_valid(const MoTechWorldInstance *instances, size_t count) {
+    if (count > 0 && !instances) {
+        return false;
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (!instance_valid(&instances[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Makes room in the snapshot of the game thread, which no other thread reads. */
+static bool snapshot_fit(Snapshot *snapshot, size_t count) {
+    if (count <= snapshot->room) {
+        return true;
+    }
+    if (count > SIZE_MAX / sizeof *snapshot->items) {
+        return false;
+    }
+    MoTechWorldInstance *items =
+        (MoTechWorldInstance *)realloc(snapshot->items, count * sizeof *items);
+    if (!items) {
+        return false;
+    }
+    snapshot->items = items;
+    snapshot->room = count;
+    return true;
+}
+
+int motech_world_publish(MoTechWorld *world,
+                         MOTECH_NULLABLE(const MoTechWorldInstance *) instances, size_t count,
+                         uint64_t tick) {
+    if (!world || !instances_valid(instances, count)) {
+        return MOTECH_ERR_INVALID;
+    }
+    Snapshot *snapshot = &world->snapshots[world->back];
+    if (!snapshot_fit(snapshot, count)) {
+        return MOTECH_ERR_NOMEM;
+    }
+    if (count > 0) {
+        memcpy(snapshot->items, instances, count * sizeof *instances);
+    }
+    snapshot->count = count;
+    snapshot->tick = tick;
+    const uint32_t old = atomic_exchange_explicit(&world->waiting, world->back | SNAPSHOT_FRESH,
+                                                  memory_order_acq_rel);
+    world->back = old & SNAPSHOT_INDEX;
+    return MOTECH_OK;
+}
+
+int motech_world_latch(MoTechWorld *world, uint64_t *tick) {
+    if (!world || !tick) {
+        return MOTECH_ERR_INVALID;
+    }
+    if ((atomic_load_explicit(&world->waiting, memory_order_relaxed) & SNAPSHOT_FRESH) != 0) {
+        const uint32_t old =
+            atomic_exchange_explicit(&world->waiting, world->front, memory_order_acq_rel);
+        world->front = old & SNAPSHOT_INDEX;
+        world->latched = true;
+    }
+    if (!world->latched) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    *tick = world->snapshots[world->front].tick;
+    return MOTECH_OK;
+}
+
+/** One plane of a view: row w of the matrix plus or minus another row. */
+static void side_plane(float plane[MOTECH_VEC4_FLOATS], const float *m, size_t row, float sign) {
+    for (size_t column = 0; column < MOTECH_VEC4_FLOATS; column++) {
+        const float *cells = m + column * MAT4_SIDE_CELLS;
+        plane[column] = cells[ROW_W] + sign * cells[row];
+    }
+}
+
+static Frustum frustum_of(const float *m) {
+    Frustum frustum;
+    for (size_t side = 0; side < SIDE_NEAR; side++) {
+        side_plane(frustum.planes[side], m, side / 2, side % 2 == 0 ? 1.0f : -1.0f);
+    }
+    side_plane(frustum.planes[SIDE_FAR], m, 2, -1.0f);
+    for (size_t column = 0; column < MOTECH_VEC4_FLOATS; column++) {
+        frustum.planes[SIDE_NEAR][column] = m[column * MAT4_SIDE_CELLS + 2];
+    }
+    return frustum;
+}
+
+static float plane_at(const float *plane, MoTechVec3 at) {
+    return plane[0] * at.x + plane[1] * at.y + plane[2] * at.z + plane[3];
+}
+
+static bool sees_ball(const Frustum *frustum, MoTechVec3 center, float radius) {
+    for (size_t side = 0; side < FRUSTUM_SIDES; side++) {
+        const float *plane = frustum->planes[side];
+        const float length = motech_vec3_length(motech_vec3(plane[0], plane[1], plane[2]));
+        if (plane_at(plane, center) < -radius * length) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** False when the corner of the box farthest along a side is still outside it. */
+static bool sees_box(const Frustum *frustum, const MoTechLightBox *box) {
+    for (size_t side = 0; side < FRUSTUM_SIDES; side++) {
+        const float *plane = frustum->planes[side];
+        const MoTechVec3 far_corner = {plane[0] > 0.0f ? box->high.x : box->low.x,
+                                       plane[1] > 0.0f ? box->high.y : box->low.y,
+                                       plane[2] > 0.0f ? box->high.z : box->low.z};
+        if (plane_at(plane, far_corner) < 0.0f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool shows_group(const uint32_t *groups, uint32_t group) {
+    return !groups || (groups[group / MASK_BITS] >> (group % MASK_BITS) & 1u) != 0;
+}
+
+static int draw_chunks(const MoTechWorld *world, const MoTechWorldView *view,
+                       const Frustum *frustum) {
+    MoTechWorldDraw draw = {.mesh = world->mesh, .model = motech_mat4_identity()};
+    for (size_t i = 0; i < world->chunk_count; i++) {
+        const MoTechWorldChunk *chunk = &world->chunks[i];
+        if (!shows_group(view->groups, chunk->group) ||
+            !sees_ball(frustum, chunk->center, chunk->radius) || !sees_box(frustum, &chunk->box)) {
+            continue;
+        }
+        draw.first_index = chunk->first_index;
+        draw.index_count = chunk->index_count;
+        draw.material = chunk->material;
+        draw.light_words = chunk->light_words;
+        draw.lights = chunk->lights;
+        const int status = world->device.draw(world->device.self, &draw);
+        if (status != MOTECH_OK) {
+            return status;
+        }
+    }
+    return MOTECH_OK;
+}
+
+static MoTechMat4 blend(const MoTechWorldInstance *instance, float alpha) {
+    if (instance->jump) {
+        return instance->now;
+    }
+    MoTechMat4 pose;
+    for (size_t i = 0; i < MOTECH_MATRIX_FLOATS; i++) {
+        pose.m[i] = instance->before.m[i] * (1.0f - alpha) + instance->now.m[i] * alpha;
+    }
+    return pose;
+}
+
+/** At least the most that a pose stretches a length: the root of all squares of its axes. */
+static float stretch(const MoTechMat4 *pose) {
+    float squares = 0.0f;
+    for (size_t column = 0; column < CELL_XT / MAT4_SIDE_CELLS; column++) {
+        const float *axis = pose->m + column * MAT4_SIDE_CELLS;
+        squares += axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
+    }
+    return sqrtf(squares);
+}
+
+static int draw_instance(const MoTechWorld *world, const MoTechWorldInstance *instance,
+                         const Frustum *frustum, float alpha) {
+    const MoTechWorldDraw draw = {.mesh = instance->mesh,
+                                  .first_index = instance->first_index,
+                                  .index_count = instance->index_count,
+                                  .material = instance->material,
+                                  .model = blend(instance, alpha),
+                                  .tag = instance->tag};
+    const MoTechVec3 center = motech_mat4_point(&draw.model, instance->center);
+    if (!sees_ball(frustum, center, instance->radius * stretch(&draw.model))) {
+        return MOTECH_OK;
+    }
+    return world->device.draw(world->device.self, &draw);
+}
+
+static int draw_view(const MoTechWorld *world, size_t index, const MoTechWorldView *view,
+                     float alpha) {
+    int status = world->device.begin_view(world->device.self, index, view);
+    const Frustum frustum = frustum_of(view->world_to_clip);
+    if (status == MOTECH_OK) {
+        status = draw_chunks(world, view, &frustum);
+    }
+    const Snapshot *snapshot = &world->snapshots[world->front];
+    for (size_t i = 0; i < snapshot->count && status == MOTECH_OK; i++) {
+        status = draw_instance(world, &snapshot->items[i], &frustum, alpha);
+    }
+    return status;
+}
+
+static bool views_valid(const MoTechWorldView *views, size_t view_count) {
+    if (view_count > 0 && !views) {
+        return false;
+    }
+    for (size_t i = 0; i < view_count; i++) {
+        if (!finite_floats(views[i].world_to_clip, MOTECH_MATRIX_FLOATS)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int motech_world_draw(MoTechWorld *world, MOTECH_NULLABLE(const MoTechWorldView *) views,
+                      size_t view_count, float alpha) {
+    if (!world || !(alpha >= 0.0f && alpha <= 1.0f) || !views_valid(views, view_count)) {
+        return MOTECH_ERR_INVALID;
+    }
+    int status = MOTECH_OK;
+    for (size_t i = 0; i < view_count && status == MOTECH_OK; i++) {
+        status = draw_view(world, i, &views[i], alpha);
+    }
+    return status;
+}

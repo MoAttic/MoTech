@@ -209,6 +209,11 @@ if(TARGET motech_render)
   motech_test(test_lighting_sizes)
   motech_test(test_combiner)
   motech_test(test_light_boxes)
+  # This test builds its own world.c with the heap calls renamed, so it counts every allocation.
+  set_source_files_properties(${PROJECT_SOURCE_DIR}/src/render/world.c PROPERTIES COMPILE_DEFINITIONS
+      "calloc=test_world_calloc;realloc=test_world_realloc;free=test_world_free")
+  motech_test(test_world ${PROJECT_SOURCE_DIR}/src/render/world.c)
+  target_include_directories(test_world PRIVATE ${PROJECT_SOURCE_DIR}/src/render)
   motech_test_parts(test_light_style PARTS rules bodies lamps edges)
   motech_test_parts(test_shadow PARTS low_sun high_sun bulb spot two_lamps steady_early steady_late
                     planner)
