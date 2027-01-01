@@ -34,8 +34,8 @@ motech_text_format(char *out, size_t cap, const char *fmt, ...);
 /**
  * Tells whether a string of a caller ends within a cap.
  * @behavior Returns true when a NUL byte stands in the first cap bytes, and false without a string.
- * @invariant Reads no byte after the first NUL byte, so the object may be smaller than cap. A caller
- * MUST NOT give memchr such a cap: the fortified C library of Android stops the program.
+ * @invariant Reads no byte after the first NUL byte, so the object may be smaller than cap. A
+ * caller MUST NOT give memchr such a cap: the fortified C library of Android stops the program.
  */
 [[nodiscard]] bool motech_text_ends(const char *text, size_t cap);
 

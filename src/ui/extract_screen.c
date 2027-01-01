@@ -135,8 +135,7 @@ static void write_status(char *out, const MoTechExtractProgress *p) {
 }
 
 bool motech_release_valid(const char *release) {
-    return motech_extract_printable(release) &&
-           motech_text_ends(release, MOTECH_RELEASE_TEXT_CAP);
+    return motech_extract_printable(release) && motech_text_ends(release, MOTECH_RELEASE_TEXT_CAP);
 }
 
 int motech_extract_screen_init(MoTechExtractScreen *screen, size_t rom_slots,
