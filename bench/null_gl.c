@@ -106,6 +106,15 @@ static void buffer_data(uint32_t, ptrdiff_t bytes, const void *, uint32_t) {
     g_counts.buffer_bytes += (uint64_t)bytes;
     count();
 }
+static void buffer_sub_data(uint32_t, ptrdiff_t, ptrdiff_t bytes, const void *) {
+    g_counts.buffer_bytes += (uint64_t)bytes;
+    count();
+}
+static void draw_elements(uint32_t, int32_t vertices, uint32_t, const void *) {
+    g_counts.draws++;
+    g_counts.vertices += (uint64_t)vertices;
+    count();
+}
 static void draw_arrays(uint32_t, int32_t, int32_t vertices) {
     g_counts.draws++;
     g_counts.vertices += (uint64_t)vertices;
@@ -231,11 +240,13 @@ static const NullGlRow ROWS[] = {ROW("glEnable", state_u),
                                  ROW("glDeleteBuffers", delete_names),
                                  ROW("glBindBuffer", call_uu),
                                  ROW("glBufferData", buffer_data),
+                                 ROW("glBufferSubData", buffer_sub_data),
                                  ROW("glGenVertexArrays", make_names),
                                  ROW("glDeleteVertexArrays", delete_names),
                                  ROW("glEnableVertexAttribArray", call_u),
                                  ROW("glVertexAttribPointer", attribute),
-                                 ROW("glDrawArrays", draw_arrays)};
+                                 ROW("glDrawArrays", draw_arrays),
+                                 ROW("glDrawElements", draw_elements)};
 
 /** Finds a function. The driver has no timer, so the device is told that those are missing. */
 static MoTechGlFn load(void *, const char *name) {
