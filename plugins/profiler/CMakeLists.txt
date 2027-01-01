@@ -180,7 +180,10 @@ if(MOTECH_PROFILER_BUILD_TESTS)
   set_tests_properties(test_locks PROPERTIES TIMEOUT 20)
 
   # A game in C++, with its headers, exceptions and the locks of its library.
+  # It lies deeper than the longest name of a product, which the run must still name in full.
+  string(REPEAT "deep/" 30 deep)
   add_executable(test_timed_cpp tests/test_timed_cpp.cpp)
+  set_target_properties(test_timed_cpp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${deep}")
   set_target_properties(test_timed_cpp PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
                                                   CXX_EXTENSIONS OFF)
   target_link_libraries(test_timed_cpp PRIVATE Threads::Threads)

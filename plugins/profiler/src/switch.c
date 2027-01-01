@@ -60,17 +60,23 @@ static void tell(const char *what, int status) {
 #endif
 }
 
-/** Reads the name of the program, which is the package name in an Android app. */
+/** Reads the name of the program, which is the package name in an Android app. The folders before
+ * it may be longer than any room, so each slash begins the name again. */
 static void read_product(char *out, size_t room) {
     static const char UNNAMED[] = "unnamed";
     FILE *file = fopen("/proc/self/cmdline", "r");
-    const size_t length = file ? fread(out, 1, room - 1, file) : 0;
+    size_t length = 0;
+    for (int byte = file ? fgetc(file) : EOF; byte > 0; byte = fgetc(file)) {
+        if (byte == '/') {
+            length = 0;
+        } else if (length < room - 1) {
+            out[length++] = (char)byte;
+        }
+    }
     out[length] = 0;
     if (file && fclose(file) != 0) {
         mp_fail(MOTECH_ERR_IO);
     }
-    const char *name = mp_base_name(out);
-    memmove(out, name, strlen(name) + 1);
     if (out[0] == 0) {
         memcpy(out, UNNAMED, sizeof UNNAMED);
     }
