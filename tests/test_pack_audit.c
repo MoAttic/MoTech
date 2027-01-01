@@ -203,7 +203,8 @@ static const char k_release[] = "1.4.2";
 /* Hands the failed packs to a screen that found no font and no ROM, and ends it. */
 static MoTechExtractScreen screen_of(const MoTechPackResult results[PACKS], int *sounds) {
     MoTechExtractScreen screen = {0};
-    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){count_sound, sounds}, k_release),
+    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){count_sound, sounds},
+                                        k_release),
              MOTECH_OK);
     for (size_t i = 0; i < PACKS; i++) {
         const MoTechPackResult *result = &results[i];

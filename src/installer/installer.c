@@ -256,8 +256,8 @@ static void write_review_status(MoTechInstaller *installer) {
     char *out = installer->status;
     MoTechInsetTarget focus = installer->inset.focus;
     if (focus.part != MOTECH_INSET_ROW || focus.index >= installer->file_count) {
-        motech_text_message(out, sizeof installer->status,
-                            "%zu chosen", motech_installer_chosen(installer));
+        motech_text_message(out, sizeof installer->status, "%zu chosen",
+                            motech_installer_chosen(installer));
         return;
     }
     const MoTechInstallerFile *file = &installer->files[focus.index];

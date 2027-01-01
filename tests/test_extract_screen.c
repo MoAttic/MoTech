@@ -32,8 +32,8 @@ static const MoTechExtractSummary k_summary = {
 static MoTechExtractScreen fresh(void) {
     MoTechExtractScreen screen = {0};
     g_whooshes = 0;
-    CHECK_EQ(motech_extract_screen_init(&screen, SLOTS,
-                                        (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
+    CHECK_EQ(motech_extract_screen_init(
+                 &screen, SLOTS, (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
              MOTECH_OK);
     return screen;
 }
@@ -76,7 +76,8 @@ static void refuses_a_missing_sound_and_an_unset_screen(void) {
     MoTechExtractScreen screen = {0};
     MoTechExtractFrame frame = {0};
     const MoTechExtractSounds sounds = {count_whoosh, &g_whooshes};
-    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){0}, k_release), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){0}, k_release),
+             MOTECH_ERR_CONTRACT);
     CHECK_EQ(motech_extract_screen_init(&screen, 0, sounds, k_release), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_extract_screen_init(&screen, MOTECH_EXTRACT_MAX_ROMS + 1, sounds, k_release),
              MOTECH_ERR_INVALID);
@@ -285,7 +286,8 @@ static void centers_each_rom_in_the_slot_it_keeps(void) {
 static void keeps_a_full_list_between_the_wordmark_and_the_bar(void) {
     MoTechExtractScreen screen = {0};
     CHECK_EQ(motech_extract_screen_init(&screen, MOTECH_EXTRACT_MAX_ROMS,
-                                        (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
+                                        (MoTechExtractSounds){count_whoosh, &g_whooshes},
+                                        k_release),
              MOTECH_OK);
     to_roms(&screen);
     while (screen.rom_count < MOTECH_EXTRACT_MAX_ROMS) {
@@ -591,9 +593,12 @@ static void stops_on_an_essential_pack(void) {
     CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_OK);
     MoTechExtractFrame frame = frame_of(&screen);
-    const char *const lines[] = {"Failed Base: 1 file missing", "levels/a.glb",
-                                 "No ROM found: ABC-USA",       "Stopped. Base is required to play",
-                                 "Press any button to exit",    "POWERED BY",
+    const char *const lines[] = {"Failed Base: 1 file missing",
+                                 "levels/a.glb",
+                                 "No ROM found: ABC-USA",
+                                 "Stopped. Base is required to play",
+                                 "Press any button to exit",
+                                 "POWERED BY",
                                  k_release};
     CHECK_EQ(frame.line_count, sizeof lines / sizeof lines[0]);
     for (size_t i = 0; i < sizeof lines / sizeof lines[0]; i++) {
@@ -634,9 +639,9 @@ static void keeps_the_built_in_font_without_the_pack_that_has_one(void) {
 static void continues_without_optional_packs(void) {
     MoTechExtractScreen screen = {0};
     g_whooshes = 0;
-    CHECK_EQ(
-        motech_extract_screen_init(&screen, 7, (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
-        MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_init(
+                 &screen, 7, (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
+             MOTECH_OK);
     to_roms(&screen);
     CHECK_EQ(motech_extract_screen_add_checked(&screen, "Base"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_add_checked(&screen, "override mod: 14 files replaced"),
@@ -690,9 +695,9 @@ static void passes_with_no_prompt(void) {
 
 static void shows_a_repair_from_the_rom(void) {
     MoTechExtractScreen screen = {0};
-    CHECK_EQ(
-        motech_extract_screen_init(&screen, 4, (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
-        MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_init(
+                 &screen, 4, (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
+             MOTECH_OK);
     to_roms(&screen);
     const MoTechExtractFailure lost = lacking(true, "Base", nullptr);
     CHECK_EQ(motech_extract_screen_add_repair(&screen, &lost), MOTECH_OK);

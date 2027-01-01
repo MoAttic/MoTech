@@ -257,8 +257,8 @@ typedef struct MoTechExtractFrame {
 /**
  * Starts a screen at the font step in the built in font.
  * @behavior Sets every field of the screen. rom_slots is the number of rows the list keeps a place
- * for, those of packs and failures included. release is the release version of the game, which every
- * frame shows in the top left corner. The screen keeps a copy.
+ * for, those of packs and failures included. release is the release version of the game, which
+ * every frame shows in the top left corner. The screen keeps a copy.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID for a null screen or
  * rom_slots of 0 or above MOTECH_EXTRACT_MAX_ROMS and MOTECH_ERR_CONTRACT for a null whoosh or a
  * release that motech_release_valid refuses.

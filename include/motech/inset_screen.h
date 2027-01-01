@@ -12,9 +12,10 @@
 /**
  * @module The inset screen: a black panel over the dimmed picture of a game, with the badge of
  * MoTech in its top right corner and the release of the game in its top left one, a list that
- * scrolls, a bar, one line of text and a row of buttons of plain text. It holds the focus and lays out the picture. It knows nothing of what a list means,
- * reads no file and draws nothing: a host draws the frame over its own picture. A caller MUST check
- * the status of a call before it reads an output.
+ * scrolls, a bar, one line of text and a row of buttons of plain text. It holds the focus and lays
+ * out the picture. It knows nothing of what a list means, reads no file and draws nothing: a host
+ * draws the frame over its own picture. A caller MUST check the status of a call before it reads an
+ * output.
  *
  * Every text is in the built in font, so the panel looks the same in each game. A byte the font
  * lacks reads as a question mark and a text that is too wide ends in three dots.

@@ -421,7 +421,8 @@ static void add_bar(const MoTechExtractScreen *screen, const Place *place,
     frame->fill_color = k_white;
 }
 
-/** Writes the badge against the top right corner of the surface and the release against the left. */
+/** Writes the badge against the top right corner of the surface and the release against the left.
+ */
 static void add_corners(const MoTechExtractScreen *screen, const Place *place,
                         MoTechExtractFrame *frame) {
     MoTechPoweredBy badge;

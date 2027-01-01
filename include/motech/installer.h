@@ -114,9 +114,9 @@ typedef struct MoTechInstallerHost {
  * @behavior Holds the store, the editions, the places, the file name endings that the list shows,
  * the host, whether a match is paused behind the panel and the release version of the game, which
  * the panel shows in its top left corner.
- * @invariant release passes motech_release_valid. There is at least one edition. They are installed in the order of their list, so a
- * batch always gives the same packs. No two share a digest or a pack and an id. No endings show
- * every file. All of it outlives the installer.
+ * @invariant release passes motech_release_valid. There is at least one edition. They are installed
+ * in the order of their list, so a batch always gives the same packs. No two share a digest or a
+ * pack and an id. No endings show every file. All of it outlives the installer.
  */
 typedef struct MoTechInstallerConfig {
     MoTechInstallStore store;
