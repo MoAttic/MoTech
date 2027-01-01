@@ -3,7 +3,7 @@
 
 # gpu
 
-The GPU device contract: recorded lists of textured, blended and depth tested triangles, render targets and shows. A show places one target on the output with an overlay. A software and an OpenGL backend implement it. A title that draws its own scene lends the texture of it as a borrowed target and shows that. Every call MUST come from one thread, and the module starts no thread and holds no lock. A title that records on another thread owns the queue between the two. The software device draws on the threads of a MoTechWorkers when its owner lends one.
+The GPU device contract: recorded lists of textured, blended and depth tested triangles, render targets, static meshes and shows. A show places one target on the output with an overlay. A static mesh is uploaded once and drawn with a matrix in any number of passes. A software and an OpenGL backend implement it. A title that draws its own scene lends the texture of it as a borrowed target and shows that. Every call MUST come from one thread, and the module starts no thread and holds no lock. A title that records on another thread owns the queue between the two. The software device draws on the threads of a MoTechWorkers when its owner lends one.
 
 - Module: `gpu`
 - Header: `include/motech/gpu.h`
@@ -15,6 +15,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 - `MoTechGpuTargetCommand`: A new target is all zero in color and depth. A resize keeps the overlap from the top left and zeroes the rest.
 - `MoTechGpuBorrowCommand`: A show reads the texture as it is at that time, without a copy. The loan ends with DESTROY_TARGET, which leaves the texture as it is.
 - `MoTechGpuTextureCommand`: A new texture is all zero. Each level halves the one before, down to 1.
+- `MoTechGpuMeshCommand`: CREATE_MESH copies the vertices and the indices. A draw reaches them by a MoTechGpuPlacement in its pipeline and uploads none of them. COLOR_MESH replaces the colors of `vertex_count` vertices from `first_vertex` with four floats a vertex, such as for the light of a room. DESTROY_MESH frees the mesh.
 - `MoTechGpuUploadCommand`: A texture takes rect texels of one level. A target takes a grid that is stretched over rect: the pixel at x reads grid column x * grid_width / rect.width in integer math.
 - `MoTechGpuCopyCommand`: Writes rect of the target to the top left of level 0 of the texture.
 - `MoTechGpuPassCommand`: Draws into the color of one target, with the depth of the same or of another target.

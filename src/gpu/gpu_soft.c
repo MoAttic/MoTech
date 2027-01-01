@@ -27,6 +27,7 @@ constexpr uint32_t BANDS_PER_THREAD = 4; /* a thread that is done early takes an
 constexpr int64_t BAND_PIXELS = 4096;    /* a smaller band costs more to hand over than to draw */
 constexpr float LEAST_W = 0x1p-20f;      /* a corner of a mesh is cut before its w reaches 0 */
 constexpr size_t FIRST_PLACED = 256;     /* vertices */
+constexpr size_t MATRIX_SIDE = 4;        /* the rows and the columns of a matrix */
 /** The planes that cut a placed triangle, and the corners that it may have after each cut. */
 enum { CUT_PLANES = 2, CUT_CORNERS = MOTECH_GPU_TRIANGLE_VERTICES + CUT_PLANES };
 
@@ -148,9 +149,10 @@ static int soft_color_mesh([[maybe_unused]] void *device, const MoTechGpuSurface
         v->r = rgba[0];
         v->g = rgba[1];
         v->b = rgba[2];
-        v->a = rgba[3];
+        v->a = rgba[ALPHA];
     }
-    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES, (uint64_t)c->vertex_count * sizeof(float[4]));
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES,
+                         (uint64_t)c->vertex_count * sizeof(float[MOTECH_GPU_COLOR_CHANNELS]));
     return MOTECH_OK;
 }
 
@@ -250,18 +252,27 @@ static int32_t row_within(double at, int32_t height) {
     return at < height ? (int32_t)at : height;
 }
 
+/** One row of a matrix times a place. */
+static float row_times(const float *matrix, size_t row, const float place[MATRIX_SIDE]) {
+    float sum = matrix[row] * place[0];
+    for (size_t column = 1; column < MATRIX_SIDE; column++) {
+        sum += matrix[column * MATRIX_SIDE + row] * place[column];
+    }
+    return sum;
+}
+
 /** The vertex of a mesh where a placement puts it, computed in floats as the shader does. */
 static MoTechGpuVertex placed_vertex(const MoTechGpuPlacement *at, const MoTechGpuVertex *v) {
-    const float *m = at->to_clip;
+    const float place[MATRIX_SIDE] = {v->x, v->y, v->z, v->w};
     MoTechGpuVertex out = *v;
-    out.x = m[0] * v->x + m[4] * v->y + m[8] * v->z + m[12] * v->w;
-    out.y = m[1] * v->x + m[5] * v->y + m[9] * v->z + m[13] * v->w;
-    out.z = m[2] * v->x + m[6] * v->y + m[10] * v->z + m[14] * v->w;
-    out.w = m[3] * v->x + m[7] * v->y + m[11] * v->z + m[15] * v->w;
+    out.x = row_times(at->to_clip, 0, place);
+    out.y = row_times(at->to_clip, 1, place);
+    out.z = row_times(at->to_clip, 2, place);
+    out.w = row_times(at->to_clip, MATRIX_SIDE - 1, place);
     out.r = v->r * at->color[0];
     out.g = v->g * at->color[1];
     out.b = v->b * at->color[2];
-    out.a = v->a * at->color[3];
+    out.a = v->a * at->color[ALPHA];
     return out;
 }
 
@@ -301,7 +312,9 @@ static size_t cut_polygon(const MoTechGpuVertex *from, size_t count, size_t plan
             to[kept++] = *a;
         }
         if (here != there) {
-            to[kept++] = cut_edge(here ? a : b, here ? b : a, plane);
+            const MoTechGpuVertex *in = here ? a : b;
+            const MoTechGpuVertex *out = here ? b : a;
+            to[kept++] = cut_edge(in, out, plane);
         }
     }
     return kept;

@@ -19,6 +19,22 @@ constexpr float MOTECH_GPU_FIELD_EDGE = 128.0f / 255.0f;
 /** Finds a name that thousands of draws repeat. It remembers the row, so only the thread of the
  * device may call it. */
 MoTechGpuSurface *motech_gpu_find_drawn(MoTechGpuSurfaces *surfaces, uint64_t name);
+/** Makes room for one more row. False without memory. */
+bool motech_gpu_reserve_row(MoTechGpuSurfaces *surfaces);
+/** Files a surface with storage under its name. The room for its row is there. */
+void motech_gpu_file_surface(MoTechGpuSurfaces *surfaces, MoTechGpuSurface fresh);
+/** Drops the storage of a filed surface and forgets its name. */
+void motech_gpu_remove_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces,
+                               MoTechGpuSurface *row);
+/** Checks a name that a command creates. */
+int motech_gpu_check_name(MoTechGpuCore *core, const MoTechGpuSurfaces *surfaces, uint64_t name);
+/** Checks that every field of some vertices is finite and every w above 0. A picture of many views
+ * brings some 100000. */
+int motech_gpu_check_vertices(MoTechGpuCore *core, const MoTechGpuVertex *vertices, size_t count);
+/** Checks the mesh, the range and the matrix of a draw with a placement. */
+int motech_gpu_check_placed(MoTechGpuCore *core, const MoTechGpuDraw *draw);
+/** Runs a command of a static mesh and refuses every other kind as unknown. */
+int motech_gpu_run_mesh(MoTechGpuCore *core, const MoTechGpuCommand *command);
 /** What turns the distance of a field into the cover of an output pixel for one quad of a run. It
  * is finite and at least 1, or 0 for a run without a field. */
 float motech_gpu_field_range(const MoTechGpuShow *show, const MoTechGpuOverlayRun *run,

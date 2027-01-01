@@ -507,6 +507,13 @@ static void prepare_draw(MoTechGpuGl *gl, const MoTechGpuSurface *target, const 
     state->held = (MoTechGlHeld){.pipeline = p};
 }
 
+/** True when a draw goes on where `count` vertices of another one end, with all else equal. */
+static bool goes_on(const MoTechGpuDraw *draw, uint32_t count, const MoTechGpuDraw *next) {
+    bool placed = next->pipeline.placement == draw->pipeline.placement;
+    bool joined = next->first_vertex == draw->first_vertex + count;
+    return placed && joined && motech_gl_same_pipeline(&draw->pipeline, &next->pipeline);
+}
+
 /** Issues the draws of a pass in order. Neighbors with one pipeline and placement share a call. */
 static void run_draws(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     const MoTechGpuPassCommand *c = pass->command;
@@ -514,10 +521,7 @@ static void run_draws(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     while (i < c->draw_count) {
         const MoTechGpuDraw *draw = &c->draws[i];
         uint32_t count = draw->vertex_count;
-        for (i++; i < c->draw_count && c->draws[i].pipeline.placement == draw->pipeline.placement &&
-                  c->draws[i].first_vertex == draw->first_vertex + count &&
-                  motech_gl_same_pipeline(&draw->pipeline, &c->draws[i].pipeline);
-             i++) {
+        for (i++; i < c->draw_count && goes_on(draw, count, &c->draws[i]); i++) {
             count += c->draws[i].vertex_count;
         }
         if (count == 0) {

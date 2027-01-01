@@ -3,7 +3,6 @@
 
 #include <stdint.h>
 
-#include "motech/mat4.h"
 #include "motech/safety.h"
 
 /**
@@ -16,11 +15,13 @@
 /* The corners of one triangle. */
 #define MOTECH_GPU_TRIANGLE_VERTICES 3u
 
-/* The channels of a color, those of the fog, which has no alpha, and the floats of each vertex. */
+/* The channels of a color, those of the fog, which has no alpha, and the floats of each vertex
+ * and of a matrix. */
 constexpr uint32_t MOTECH_GPU_COLOR_CHANNELS = 4;
 constexpr uint32_t MOTECH_GPU_FOG_CHANNELS = 3;
 constexpr uint32_t MOTECH_GPU_VERTEX_FLOATS = 14;
 constexpr uint32_t MOTECH_GPU_OVERLAY_VERTEX_FLOATS = 8;
+constexpr uint32_t MOTECH_GPU_MATRIX_FLOATS = 16;
 
 /**
  * A rectangle in pixels from the top left corner.
@@ -160,7 +161,7 @@ typedef struct MoTechGpuSampler {
  */
 typedef struct MoTechGpuPlacement {
     uint32_t mesh;
-    float to_clip[MOTECH_MATRIX_FLOATS];
+    float to_clip[MOTECH_GPU_MATRIX_FLOATS];
     float color[MOTECH_GPU_COLOR_CHANNELS];
 } MoTechGpuPlacement;
 

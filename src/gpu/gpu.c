@@ -10,7 +10,6 @@
 #include "motech/profiler.h"
 
 constexpr size_t FIRST_ROWS = 16;
-constexpr size_t CHECKED_AT_ONCE = 32; /* vertices */
 constexpr uint32_t ALL_CHANNELS = 0xfu;
 constexpr size_t COLOR_CHANNELS = 4;
 constexpr size_t SHOW_BYTES = offsetof(MoTechGpuShow, capture) + sizeof(void *);
@@ -18,8 +17,6 @@ constexpr size_t SHOW_BYTES = offsetof(MoTechGpuShow, capture) + sizeof(void *);
 /** Reasons that several commands share. */
 static const char *const UNKNOWN_TARGET = "no target has this name";
 static const char *const UNKNOWN_TEXTURE = "no texture has this name";
-static const char *const UNKNOWN_MESH = "no mesh has this name";
-static const char *const BAD_VERTEX = "a vertex is not finite or its w is not above 0";
 static const char *const OUTSIDE = "the rectangle is empty or leaves its surface";
 static const char *const WRONG_COUNT = "the pixels are missing or their count is wrong";
 
@@ -80,8 +77,7 @@ MoTechGpuSurface *motech_gpu_find_drawn(MoTechGpuSurfaces *surfaces, uint64_t na
     return row;
 }
 
-/** Makes room for one more row. */
-static bool reserve_row(MoTechGpuSurfaces *surfaces) {
+bool motech_gpu_reserve_row(MoTechGpuSurfaces *surfaces) {
     if (surfaces->count < surfaces->capacity) {
         return true;
     }
@@ -96,8 +92,7 @@ static bool reserve_row(MoTechGpuSurfaces *surfaces) {
     return true;
 }
 
-/** Files a surface with storage under its name. The room for its row is there. */
-static void file_surface(MoTechGpuSurfaces *surfaces, MoTechGpuSurface fresh) {
+void motech_gpu_file_surface(MoTechGpuSurfaces *surfaces, MoTechGpuSurface fresh) {
     size_t at = lower_row(surfaces, fresh.name);
     memmove(surfaces->rows + at + 1, surfaces->rows + at,
             (surfaces->count - at) * sizeof(MoTechGpuSurface));
@@ -108,13 +103,13 @@ static void file_surface(MoTechGpuSurfaces *surfaces, MoTechGpuSurface fresh) {
 /** Gives a described surface its storage, from the title for a loan, and files it. */
 static int add_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces, MoTechGpuSurface fresh,
                        const MoTechGpuBorrowCommand *loan) {
-    if (!reserve_row(surfaces)) {
+    if (!motech_gpu_reserve_row(surfaces)) {
         return motech_gpu_fail(core, MOTECH_ERR_NOMEM, "no memory for another name");
     }
     int rc = loan ? core->backend->borrow(core->device, &fresh, loan)
                   : core->backend->make(core->device, &fresh, surfaces == &core->targets);
     if (rc == MOTECH_OK) {
-        file_surface(surfaces, fresh);
+        motech_gpu_file_surface(surfaces, fresh);
     }
     return rc;
 }
@@ -126,9 +121,8 @@ static void drop_storage(MoTechGpuCore *core, MoTechGpuSurface *surface) {
     }
 }
 
-/** Drops the storage of a filed surface and forgets its name. */
-static void remove_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces,
-                           MoTechGpuSurface *row) {
+void motech_gpu_remove_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces,
+                               MoTechGpuSurface *row) {
     drop_storage(core, row);
     size_t at = (size_t)(row - surfaces->rows);
     memmove(row, row + 1, (surfaces->count - at - 1) * sizeof(MoTechGpuSurface));
@@ -174,47 +168,7 @@ static bool count_is(size_t count, int32_t width, int32_t height) {
     return width >= 1 && height >= 1 && count == (uint64_t)width * (uint64_t)height;
 }
 
-/**
- * True when every field of some vertices is finite and every w is above 0. This reads the bits of
- * the floats in one flat row without a branch, which a compiler turns into vector code. One step of
- * the exponent carries the bits of an infinity or a NaN into the sign bit and those of no other
- * number.
- */
-static bool block_valid(const MoTechGpuVertex *vertices, size_t count) {
-    constexpr uint32_t SIGN = 0x80000000u;
-    constexpr uint32_t EXPONENT_STEP = 0x00800000u;
-    constexpr size_t W = offsetof(MoTechGpuVertex, w) / sizeof(float);
-    constexpr size_t WORDS = CHECKED_AT_ONCE * MOTECH_GPU_VERTEX_FLOATS;
-    uint32_t bits[WORDS];
-    memcpy(bits, vertices, count * sizeof *vertices);
-    /* The loops below always read the whole block, since a limit that varies costs a bounds check
-     * for each number. So the first vertex fills what the last block of a list leaves free. */
-    for (size_t i = count; i < CHECKED_AT_ONCE; i++) {
-        memcpy(&bits[i * MOTECH_GPU_VERTEX_FLOATS], vertices, sizeof *vertices);
-    }
-    uint32_t bad = 0;
-    for (size_t i = 0; i < WORDS; i++) {
-        bad |= (bits[i] & ~SIGN) + EXPONENT_STEP;
-    }
-    for (size_t i = W; i < WORDS; i += MOTECH_GPU_VERTEX_FLOATS) {
-        bad |= bits[i] | (bits[i] - 1u); /* the sign bit of a w below 0, of -0 or of 0 */
-    }
-    return (bad & SIGN) == 0;
-}
-
-/** True when every vertex of a list is valid. A picture of many views brings some 100000. */
-static bool vertices_valid(const MoTechGpuVertex *vertices, size_t count) {
-    for (size_t i = 0; i < count; i += CHECKED_AT_ONCE) {
-        size_t left = count - i;
-        if (!block_valid(vertices + i, left < CHECKED_AT_ONCE ? left : CHECKED_AT_ONCE)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/** Checks a name that a command creates. */
-static int check_name(MoTechGpuCore *core, const MoTechGpuSurfaces *surfaces, uint64_t name) {
+int motech_gpu_check_name(MoTechGpuCore *core, const MoTechGpuSurfaces *surfaces, uint64_t name) {
     if (name == MOTECH_GPU_NO_NAME) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the name 0 is reserved");
     }
@@ -227,7 +181,7 @@ static int check_name(MoTechGpuCore *core, const MoTechGpuSurfaces *surfaces, ui
 /** Checks the name and the sides of a surface that a command creates. */
 static int check_new(MoTechGpuCore *core, const MoTechGpuSurfaces *surfaces,
                      const MoTechGpuSurface *fresh) {
-    int rc = check_name(core, surfaces, fresh->name);
+    int rc = motech_gpu_check_name(core, surfaces, fresh->name);
     if (rc != MOTECH_OK) {
         return rc;
     }
@@ -299,42 +253,15 @@ static bool pipeline_valid(const MoTechGpuPipeline *p) {
     return bounded && blend_valid(&p->blend) && samplers_valid(p);
 }
 
-/** True when a matrix is finite and a color is finite and 0 or more. */
-static bool placement_valid(const MoTechGpuPlacement *at) {
-    float sum = 0.0f;
-    for (size_t i = 0; i < MOTECH_MATRIX_FLOATS; i++) {
-        sum += at->to_clip[i] * 0.0f;
-    }
-    bool colored = true;
-    for (size_t i = 0; i < COLOR_CHANNELS; i++) {
-        colored = colored && at->color[i] >= 0.0f && isfinite(at->color[i]);
-    }
-    return sum == 0.0f && colored;
-}
-
-/** Checks the range of a draw against its list, or against its mesh and the matrix. */
+/** Checks the range of a draw against its list, or its placement. */
 static int check_range(MoTechGpuCore *core, const MoTechGpuPass *pass, const MoTechGpuDraw *draw) {
-    const MoTechGpuPlacement *at = draw->pipeline.placement;
-    uint64_t end = (uint64_t)draw->first_vertex + draw->vertex_count;
-    bool whole = draw->vertex_count % MOTECH_GPU_TRIANGLE_VERTICES == 0;
-    if (!at) {
-        return whole && end <= pass->list->vertex_count
-                   ? MOTECH_OK
-                   : motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                                     "a draw leaves the vertices of its list or cuts a triangle");
+    if (draw->pipeline.placement) {
+        return motech_gpu_check_placed(core, draw);
     }
-    const MoTechGpuSurface *mesh = motech_gpu_find_drawn(&core->meshes, at->mesh);
-    if (!mesh) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_MESH);
-    }
-    if (!whole || end > mesh->index_count) {
+    if (draw->vertex_count % MOTECH_GPU_TRIANGLE_VERTICES != 0 ||
+        (uint64_t)draw->first_vertex + draw->vertex_count > pass->list->vertex_count) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                               "a draw leaves the indices of its mesh or cuts a triangle");
-    }
-    if (draw->pipeline.space != MOTECH_GPU_SPACE_CLIP || !placement_valid(at)) {
-        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                               "a placed draw needs the clip space, a finite matrix and a color "
-                               "of 0 or more");
+                               "a draw leaves the vertices of its list or cuts a triangle");
     }
     return MOTECH_OK;
 }
@@ -451,15 +378,14 @@ static int resize_target(MoTechGpuCore *core, const MoTechGpuTargetCommand *c) {
     return rc;
 }
 
-/** Destroys a target, a texture or a mesh. */
+/** Destroys a target or a texture. */
 static int destroy(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces, uint32_t name) {
     MoTechGpuSurface *row = motech_gpu_find(surfaces, name);
     if (!row) {
-        const char *reason = surfaces == &core->targets ? UNKNOWN_TARGET : UNKNOWN_TEXTURE;
         return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND,
-                               surfaces == &core->meshes ? UNKNOWN_MESH : reason);
+                               surfaces == &core->targets ? UNKNOWN_TARGET : UNKNOWN_TEXTURE);
     }
-    remove_surface(core, surfaces, row);
+    motech_gpu_remove_surface(core, surfaces, row);
     return MOTECH_OK;
 }
 
@@ -533,69 +459,6 @@ static int copy_target(MoTechGpuCore *core, const MoTechGpuCopyCommand *c) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, OUTSIDE);
     }
     return core->backend->copy(core->device, target, texture, c->rect);
-}
-
-/** Checks the vertices and the indices of a new mesh. */
-static int check_mesh_data(MoTechGpuCore *core, const MoTechGpuMeshCommand *c) {
-    if (c->vertex_count > INT32_MAX || c->index_count > INT32_MAX) {
-        return motech_gpu_fail(core, MOTECH_ERR_FULL, "a mesh holds too many vertices or indices");
-    }
-    bool shaped = c->vertex_count >= 1 && c->index_count >= MOTECH_GPU_TRIANGLE_VERTICES &&
-                  c->index_count % MOTECH_GPU_TRIANGLE_VERTICES == 0;
-    if (!shaped || !c->vertices || !c->indices) {
-        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                               "a mesh needs vertices and three indices for each triangle");
-    }
-    for (size_t i = 0; i < c->index_count; i++) {
-        if (c->indices[i] >= c->vertex_count) {
-            return motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                                   "an index of a mesh is past its vertices");
-        }
-    }
-    return vertices_valid(c->vertices, c->vertex_count)
-               ? MOTECH_OK
-               : motech_gpu_fail(core, MOTECH_ERR_INVALID, BAD_VERTEX);
-}
-
-/** Creates a static mesh. */
-static int create_mesh(MoTechGpuCore *core, const MoTechGpuMeshCommand *c) {
-    int rc = check_name(core, &core->meshes, c->mesh);
-    if (rc == MOTECH_OK) {
-        rc = check_mesh_data(core, c);
-    }
-    if (rc != MOTECH_OK) {
-        return rc;
-    }
-    if (!reserve_row(&core->meshes)) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOMEM, "no memory for another name");
-    }
-    MoTechGpuSurface fresh = {
-        .name = c->mesh, .vertex_count = c->vertex_count, .index_count = c->index_count};
-    rc = core->backend->make_mesh(core->device, &fresh, c);
-    if (rc == MOTECH_OK) {
-        file_surface(&core->meshes, fresh);
-    }
-    return rc;
-}
-
-/** Replaces colors of a static mesh. */
-static int color_mesh(MoTechGpuCore *core, const MoTechGpuMeshCommand *c) {
-    const MoTechGpuSurface *mesh = motech_gpu_find(&core->meshes, c->mesh);
-    if (!mesh) {
-        return motech_gpu_fail(core, MOTECH_ERR_NOT_FOUND, UNKNOWN_MESH);
-    }
-    if (!c->colors || c->vertex_count < 1 ||
-        (uint64_t)c->first_vertex + c->vertex_count > mesh->vertex_count) {
-        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
-                               "the colors are missing or leave the vertices of the mesh");
-    }
-    size_t count = (size_t)c->vertex_count * COLOR_CHANNELS;
-    for (size_t i = 0; i < count; i++) {
-        if (!isfinite(c->colors[i])) {
-            return motech_gpu_fail(core, MOTECH_ERR_INVALID, "a color is not finite");
-        }
-    }
-    return core->backend->color_mesh(core->device, mesh, c);
 }
 
 /** True when a surface can hold the depth of a color target. */
@@ -684,14 +547,8 @@ static int run_served(MoTechGpuCore *core, const MoTechGpuCommand *c, const MoTe
         return run_pass(core, &c->as.pass, list);
     case MOTECH_GPU_READBACK:
         return read_target(core, &c->as.readback);
-    case MOTECH_GPU_CREATE_MESH:
-        return create_mesh(core, &c->as.mesh);
-    case MOTECH_GPU_COLOR_MESH:
-        return color_mesh(core, &c->as.mesh);
-    case MOTECH_GPU_DESTROY_MESH:
-        return destroy(core, &core->meshes, c->as.mesh.mesh);
     default:
-        return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the kind is unknown");
+        return motech_gpu_run_mesh(core, c);
     }
 }
 
@@ -740,10 +597,8 @@ static int begin_list(MoTechGpuCore *core, const MoTechGpuList *list) {
     if (list->vertex_count > INT32_MAX) {
         return motech_gpu_fail(core, MOTECH_ERR_FULL, "one list holds too many vertices");
     }
-    if (list->vertex_count > 0 && !vertices_valid(list->vertices, list->vertex_count)) {
-        return motech_gpu_fail(core, MOTECH_ERR_INVALID, BAD_VERTEX);
-    }
-    return core->backend->begin(core->device, list);
+    int rc = motech_gpu_check_vertices(core, list->vertices, list->vertex_count);
+    return rc == MOTECH_OK ? core->backend->begin(core->device, list) : rc;
 }
 
 /** Checks the prefix of a list and that its commands are there. */
@@ -955,7 +810,8 @@ static int load_run(MoTechGpuCore *core, const MoTechGpuOverlayRun *run) {
     MoTechGpuSurface *held = motech_gpu_find(&core->overlays, run->key);
     rc = core->backend->upload(core->device, held, &up, false);
     if (rc != MOTECH_OK) {
-        remove_surface(core, &core->overlays, held); /* the key stays new for the next show */
+        motech_gpu_remove_surface(core, &core->overlays,
+                                  held); /* the key stays new for the next show */
     }
     return rc;
 }

@@ -7,7 +7,7 @@
 - [crt](../include/motech/crt.md): gpu, 0 functions, 2 types
 - [file_view](../include/motech/file_view.md): contracts, 5 functions, 1 types
 - [gamemode_hud](../include/motech/gamemode_hud.md): gamemode, 0 functions, 2 types
-- [gpu_draw](../include/motech/gpu_draw.md): gpu, 0 functions, 12 types
+- [gpu_draw](../include/motech/gpu_draw.md): gpu, 0 functions, 13 types
 - [gpu_overlay](../include/motech/gpu_overlay.md): gpu, 0 functions, 4 types
 - [oled_care](../include/motech/oled_care.md): gpu, 0 functions, 2 types
 - [pack_fault](../include/motech/pack_fault.md): pack, 0 functions, 1 types

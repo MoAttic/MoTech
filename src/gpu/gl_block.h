@@ -28,8 +28,8 @@ typedef struct MoTechGlDrawBlock {
     int32_t lit_mode[MOTECH_GL_VECTOR];
     int32_t lit_wrap[MOTECH_GL_VECTOR];
     int32_t lit_region[MOTECH_GL_VECTOR];
-    float to_clip[MOTECH_MATRIX_FLOATS]; /* of a placement, or the identity */
-    float tint[MOTECH_GL_VECTOR];        /* the color of a placement, or white */
+    float to_clip[MOTECH_GPU_MATRIX_FLOATS]; /* of a placement, or the identity */
+    float tint[MOTECH_GL_VECTOR];            /* the color of a placement, or white */
 } MoTechGlDrawBlock;
 
 static_assert(sizeof(MoTechGlDrawBlock) ==

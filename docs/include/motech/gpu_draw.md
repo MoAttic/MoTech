@@ -3,7 +3,7 @@
 
 # gpu_draw
 
-What one GPU draw is made of: the vertex, the blend, the sampler and the pipeline. A title includes motech/gpu.h, which includes this header. Every vertex field MUST be finite and w MUST be above 0.
+What one GPU draw is made of: the vertex, the blend, the sampler and the pipeline. A title includes motech/gpu.h, which includes this header. Every vertex field MUST be finite and w MUST be above 0. A draw takes its vertices from its list, or from a static mesh of the device that a matrix places.
 
 - Module: `gpu`
 - Header: `include/motech/gpu_draw.h`
@@ -19,16 +19,19 @@ What one GPU draw is made of: the vertex, the blend, the sampler and the pipelin
 - `MoTechGpuSpace`: `TARGET` takes x and y in target pixels and z as the depth. `CLIP` takes x, y, z and w with +y up, z 0 at the near plane and w at the far plane. It stores 1 - z / w as the depth.
 - `MoTechGpuBlend`: rgb is fragment * source_scale * source, combined with pixel * destination.
 - `MoTechGpuSampler`: Coordinates are s / q and t / q times the size of the level. Linear filtering is bilinear inside one level. With mip_linear the level is the nearest whole number to the log2 of the texel step plus lod_bias. Without it the level is 0.
+- `MoTechGpuPlacement`: The device takes clip = to_clip * (x, y, z, w) of each vertex, with to_clip column major and clip in the CLIP space, and multiplies the vertex color by `color`, channel by channel. Every other field of the vertex stays.
 - `MoTechGpuPipeline`: The order is texture, fog, alpha test, forced alpha, depth test, blend, mask. `one` is the stored value that counts as 1 in vertex colors and texel alpha. It is 1 for a usual title and 128 / 255 where 128 stands for full. Without a texture rgb is V * one and alpha is V. With one, texel rgb is the stored value and texel alpha is the stored value / one. The V.a term of the highlights is then V.a * one. A lightmap multiplies the rgb of the result by its texel rgb, before the fog, and keeps the alpha. It reads u2 and v2 of the vertex, which q does not divide. Fog mixes from fog_color at 0 to the fragment at 1.
 - `MoTechGpuVertex`: Attributes are interpolated with perspective from w. In `TARGET` space w is 1.
-- `MoTechGpuDraw`: Draws the vertices of its list three at a time, in order.
+- `MoTechGpuDraw`: Without a placement in the pipeline it draws the vertices of its list three at a time, in order. With one it draws the mesh of the placement: first_vertex and vertex_count then count in the indices of that mesh.
 
 ---
 
 ## Related
 
 - Module: `gpu`
-- Uses: none
+- Uses:
+  - [safety](safety.md)
+  - [mat4](../../src/render/mat4.md)
 - Used By:
   - [gpu_overlay](gpu_overlay.md)
   - [gpu](../../src/gpu/gpu.md)
