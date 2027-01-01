@@ -104,6 +104,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [font](../../src/ui/font.md)
   - [inset_screen](../../src/ui/inset_screen.md)
   - [support_splash](../../src/ui/support_splash.md)
+  - [support_tap](../../src/ui/support_tap.md)
   - [ui](../../src/ui/ui.md)
   - [ui_region](../../src/ui/ui_region.md)
   - [ui_screen](../../src/ui/ui_screen.md)

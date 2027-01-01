@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](powered_by.md) | [Up](../../Home.md) | [Next](ui.md)
+[Prev](powered_by.md) | [Up](../../Home.md) | [Next](support_tap.md)
 
 # support_splash
 
@@ -27,4 +27,5 @@ The one time support screen: it opens on the third boot of a game and on no othe
 - Uses:
   - [status](../../include/motech/status.md)
   - [text](../core/text.md)
-- Used By: none
+- Used By:
+  - [support_tap](support_tap.md)

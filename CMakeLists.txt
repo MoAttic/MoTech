@@ -161,7 +161,8 @@ if(MOTECH_BUILD_UI)
   motech_library(motech_ui src/ui/ui.c src/ui/ui_region.c src/ui/ui_screen.c src/ui/font.c
                  src/ui/font_data.c
                  src/ui/extract_screen.c src/ui/extract_packs.c src/ui/wordmark.c
-                 src/ui/support_splash.c src/ui/powered_by.c src/ui/inset_screen.c)
+                 src/ui/support_splash.c src/ui/support_tap.c src/ui/powered_by.c
+                 src/ui/inset_screen.c)
   target_link_libraries(motech_ui PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_ui)
 endif()

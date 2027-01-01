@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](support_splash.md) | [Up](../../Home.md) | [Next](ui_region.md)
+[Prev](support_tap.md) | [Up](../../Home.md) | [Next](ui_region.md)
 
 # ui
 
@@ -63,5 +63,6 @@ UI math: 9 slice, safe zone, anchors, refresh rate independent transitions, page
   - [render](../render/render.md)
   - [extract_screen](extract_screen.md)
   - [inset_screen](inset_screen.md)
+  - [support_tap](support_tap.md)
   - [ui_region](ui_region.md)
   - [ui_screen](ui_screen.md)
