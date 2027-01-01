@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../sim/sim_ops.md) | [Up](../../Home.md) | [Next](../ui/extract_screen.md)
+[Prev](../sim/sim_ops.md) | [Up](../../Home.md) | [Next](../ui/extract_packs.md)
 
 # touch
 

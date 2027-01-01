@@ -13,6 +13,7 @@
 - [manifest](../src/pack/manifest.md): pack
 - [mesh_reader](../src/pack/mesh_reader.md): pack, 3 functions, 7 types
 - [pack_archive](../src/pack/pack_archive.md): pack, 7 functions, 2 types
+- [pack_audit](../src/pack/pack_audit.md): pack, 7 functions, 8 types
 - [pack_cues](../src/pack/pack_cues.md): pack, 5 functions, 5 types
 - [pack_envelope](../src/pack/pack_envelope.md): pack, 2 functions, 2 types
 - [pack_switch](../src/pack/pack_switch.md): pack, 4 functions, 0 types

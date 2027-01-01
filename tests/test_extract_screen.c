@@ -1,6 +1,7 @@
 #include <math.h>
 
 #include "check.h"
+#include "motech/extract_packs.h"
 #include "motech/extract_screen.h"
 #include "motech/wordmark.h"
 
@@ -281,7 +282,7 @@ static void completes_then_dismisses_with_one_whoosh(void) {
     CHECK(shows(&done, "Press any button"));
     CHECK_EQ(done.fill.w, done.track.w);
     check_monochrome(&done);
-    CHECK(motech_extract_screen_press(&screen));
+    CHECK_EQ(motech_extract_screen_press(&screen), MOTECH_EXTRACT_PRESS_CONTINUE);
     CHECK_EQ(screen.phase, MOTECH_EXTRACT_DISMISSED);
     CHECK(!motech_extract_screen_press(&screen));
     CHECK_EQ(g_whooshes, 1);
@@ -521,6 +522,229 @@ static void refuses_a_line_it_cannot_place(void) {
     CHECK_EQ(out.pen_x, 7.0f);
 }
 
+static const char *const k_paths[] = {"levels/a.glb", "levels/b.glb", "levels/c.glb"};
+
+static MoTechExtractFailure lacking(bool essential, const char *pack, const char *rom) {
+    return (MoTechExtractFailure){.essential = essential,
+                                  .pack = pack,
+                                  .missing = 1,
+                                  .items = k_paths,
+                                  .item_count = 1,
+                                  .rom = rom};
+}
+
+static void fail_pack(MoTechExtractScreen *screen, MoTechExtractFailure failure) {
+    CHECK_EQ(motech_extract_screen_add_failure(screen, &failure), MOTECH_OK);
+}
+
+/* The rows of the design: the pack in white, its path and the ROM in light grey. */
+static void stops_on_an_essential_pack(void) {
+    MoTechExtractScreen screen = fresh();
+    to_roms(&screen);
+    const MoTechExtractProgress p = {MOTECH_EXTRACT_CHECKING, "a", 1, 2, 0.0, 0.7f};
+    CHECK_EQ(motech_extract_screen_progress(&screen, &p), MOTECH_OK);
+    fail_pack(&screen, lacking(true, "Base", "ABC-USA"));
+    CHECK_EQ(motech_extract_screen_press(&screen), MOTECH_EXTRACT_PRESS_NONE);
+    CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_OK);
+    MoTechExtractFrame frame = frame_of(&screen);
+    const char *const lines[] = {"Failed Base: 1 file missing", "levels/a.glb",
+                                 "No ROM found: ABC-USA",       "Stopped. Base is required to play",
+                                 "Press any button to exit",    "POWERED BY"};
+    CHECK_EQ(frame.line_count, sizeof lines / sizeof lines[0]);
+    for (size_t i = 0; i < sizeof lines / sizeof lines[0]; i++) {
+        CHECK_STR(frame.lines[i].text, lines[i]);
+        CHECK(!frame.lines[i].checked);
+    }
+    CHECK_EQ(frame.lines[0].baseline_y, 184.0f);
+    CHECK_EQ(frame.lines[2].baseline_y, 300.0f);
+    CHECK_EQ(frame.lines[0].color.r, 1.0f);
+    CHECK_NEAR(frame.lines[1].color.r, 215.0f / 255.0f, 1e-6);
+    CHECK_NEAR(frame.lines[2].color.r, 215.0f / 255.0f, 1e-6);
+    CHECK_EQ(frame.lines[3].color.r, 1.0f);
+    CHECK_EQ(frame.lines[4].size, 48.0f);
+    CHECK_NEAR(frame.fill.w, frame.track.w * 0.7f, 1e-3);
+    check_monochrome(&frame);
+    CHECK_EQ(motech_extract_screen_press(&screen), MOTECH_EXTRACT_PRESS_EXIT);
+    CHECK_EQ(screen.phase, MOTECH_EXTRACT_DISMISSED);
+    CHECK_EQ(g_whooshes, 0);
+    CHECK_EQ(motech_extract_screen_press(&screen), MOTECH_EXTRACT_PRESS_NONE);
+}
+
+static void keeps_the_built_in_font_without_the_pack_that_has_one(void) {
+    MoTechExtractScreen screen = fresh();
+    const char *const pack[] = {"games/base.pack"};
+    fail_pack(&screen, (MoTechExtractFailure){.essential = true,
+                                              .pack = "Base",
+                                              .fault = MOTECH_EXTRACT_FAULT_PACK_MISSING,
+                                              .items = pack,
+                                              .item_count = 1});
+    CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_OK);
+    MoTechExtractFrame frame = frame_of(&screen);
+    CHECK_EQ(frame.font, MOTECH_EXTRACT_BUILTIN_FONT);
+    CHECK_STR(frame.lines[0].text, "Failed Base: pack missing");
+    CHECK_STR(frame.lines[1].text, "games/base.pack");
+    CHECK_EQ(screen.rom_count, 2u); /* no ROM was named */
+}
+
+static void continues_without_optional_packs(void) {
+    MoTechExtractScreen screen = {0};
+    g_whooshes = 0;
+    CHECK_EQ(
+        motech_extract_screen_init(&screen, 7, (MoTechExtractSounds){count_whoosh, &g_whooshes}),
+        MOTECH_OK);
+    to_roms(&screen);
+    CHECK_EQ(motech_extract_screen_add_checked(&screen, "Base"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_checked(&screen, "override mod: 14 files replaced"),
+             MOTECH_OK);
+    fail_pack(&screen, lacking(false, "Third", "AAA"));
+    MoTechExtractFailure corrupt = {
+        .pack = "Fourth", .fault = MOTECH_EXTRACT_FAULT_PACK_CORRUPT, .rom = "BBB"};
+    fail_pack(&screen, corrupt);
+    CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_OK);
+    MoTechExtractFrame frame = frame_of(&screen);
+    CHECK_STR(frame.lines[0].text, "Checked Base");
+    CHECK(frame.lines[0].checked && frame.lines[1].checked && !frame.lines[2].checked);
+    CHECK_STR(frame.lines[1].text, "Checked override mod: 14 files replaced");
+    CHECK_STR(frame.lines[2].text, "Failed Third: 1 file missing");
+    CHECK_STR(frame.lines[4].text, "Failed Fourth: pack corrupt");
+    CHECK_STR(frame.lines[5].text, "No ROM found: AAA, BBB");
+    CHECK(shows(&frame, "Starts without Third and Fourth"));
+    CHECK(shows(&frame, "Press any button to continue"));
+    CHECK_EQ(frame.fill.w, frame.track.w);
+    CHECK_EQ(motech_extract_screen_press(&screen), MOTECH_EXTRACT_PRESS_CONTINUE);
+    CHECK_EQ(g_whooshes, 1);
+}
+
+static void exits_when_both_kinds_failed(void) {
+    MoTechExtractScreen screen = fresh();
+    fail_pack(&screen, lacking(false, "Mod", nullptr));
+    fail_pack(&screen, lacking(true, "Base", nullptr));
+    fail_pack(&screen, lacking(false, "More", nullptr));
+    CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_OK);
+    MoTechExtractFrame frame = frame_of(&screen);
+    CHECK(shows(&frame, "Stopped. Base is required to play"));
+    CHECK(shows(&frame, "Press any button to exit"));
+    CHECK_EQ(screen.rom_slots, 6u); /* the list took the slots it needed */
+    CHECK_EQ(motech_extract_screen_press(&screen), MOTECH_EXTRACT_PRESS_EXIT);
+}
+
+static void passes_with_no_prompt(void) {
+    MoTechExtractScreen screen = fresh();
+    to_roms(&screen);
+    CHECK_EQ(motech_extract_screen_add_checked(&screen, "Base"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_pass(&screen), MOTECH_OK);
+    MoTechExtractFrame frame = frame_of(&screen);
+    CHECK_EQ(frame.line_count, 3u);
+    CHECK_STR(frame.lines[1].text, "All files found. No ROM needed");
+    CHECK_EQ(frame.lines[1].color.r, 1.0f);
+    CHECK_EQ(frame.fill.w, frame.track.w);
+    CHECK_EQ(motech_extract_screen_press(&screen), MOTECH_EXTRACT_PRESS_NONE);
+    fail_pack(&screen, lacking(false, "Mod", nullptr));
+    CHECK_EQ(motech_extract_screen_pass(&screen), MOTECH_ERR_INVALID);
+}
+
+static void shows_a_repair_from_the_rom(void) {
+    MoTechExtractScreen screen = {0};
+    CHECK_EQ(
+        motech_extract_screen_init(&screen, 4, (MoTechExtractSounds){count_whoosh, &g_whooshes}),
+        MOTECH_OK);
+    to_roms(&screen);
+    const MoTechExtractFailure lost = lacking(true, "Base", nullptr);
+    CHECK_EQ(motech_extract_screen_add_repair(&screen, &lost), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "ABC-USA"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_checked(&screen, "Base"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_kept(&screen, "base.rom"), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_add_repair(&screen, &lost), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_extract_screen_add_kept(&screen, "base.rom"), MOTECH_ERR_FULL);
+    CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_OK);
+    MoTechExtractFrame frame = frame_of(&screen);
+    const char *const rows[] = {"Base: 1 file missing", "Extracting ABC-USA", "Checked Base",
+                                "Kept base.rom"};
+    for (size_t i = 0; i < 4; i++) {
+        CHECK_STR(frame.lines[i].text, rows[i]);
+        CHECK_EQ(frame.lines[i].checked, i > 0);
+        CHECK_NEAR(frame.lines[i].color.r, 150.0f / 255.0f, 1e-6);
+    }
+    CHECK(shows(&frame, "Press any button"));
+    CHECK_EQ(motech_extract_screen_press(&screen), MOTECH_EXTRACT_PRESS_CONTINUE);
+}
+
+static void counts_what_does_not_fit(void) {
+    MoTechExtractScreen screen = fresh();
+    MoTechExtractFailure many = {
+        .pack = "Mod", .missing = 2, .corrupt = 3, .items = k_paths, .item_count = 3};
+    fail_pack(&screen, many);
+    CHECK_STR(screen.roms[0], "Failed Mod: 2 files missing, 3 corrupt");
+    CHECK_STR(screen.roms[2], "levels/b.glb");
+    CHECK_STR(screen.roms[3], "and 3 more");
+    CHECK_EQ(screen.rom_count, 4u);
+    many = (MoTechExtractFailure){
+        .pack = "Mod", .corrupt = 3, .items = k_paths, .item_count = 3, .rom = "AAA"};
+    fail_pack(&screen, many);
+    CHECK_STR(screen.roms[7], "levels/c.glb");
+    fail_pack(&screen, many); /* two paths fit no more, and one row stays for the ROM */
+    CHECK_EQ(screen.rom_count, (size_t)MOTECH_EXTRACT_MAX_ROMS - 1);
+    CHECK_STR(screen.roms[9], "levels/a.glb");
+    CHECK_STR(screen.roms[10], "and 2 more");
+    fail_pack(&screen, lacking(true, "Base", "BBB")); /* no row is left, and it counts */
+    CHECK_EQ(screen.rom_count, (size_t)MOTECH_EXTRACT_MAX_ROMS - 1);
+    CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_OK);
+    CHECK_STR(screen.roms[MOTECH_EXTRACT_MAX_ROMS - 1], "No ROM found: AAA, AAA, BBB");
+    MoTechExtractFrame frame = frame_of(&screen);
+    CHECK_EQ(frame.line_count, (size_t)MOTECH_EXTRACT_MAX_LINES);
+    CHECK(shows(&frame, "Stopped. Base is required to play"));
+}
+
+static void shortens_a_long_path_to_its_end(void) {
+    MoTechExtractScreen screen = fresh();
+    const char *const paths[] = {"levels/a_rather_long_folder_name/another_long_folder/level.json",
+                                 "data/a_name_with_no_folder_in_the_part_that_is_kept_at_all.json"};
+    fail_pack(&screen,
+              (MoTechExtractFailure){.pack = "Mod", .missing = 2, .items = paths, .item_count = 2});
+    CHECK_STR(screen.roms[1], ".../another_long_folder/level.json");
+    CHECK_EQ(strlen(screen.roms[2]), (size_t)MOTECH_EXTRACT_PATH_CHARS);
+    CHECK(strncmp(screen.roms[2], "...", 3) == 0);
+}
+
+static void refuses_a_failure_it_cannot_show(void) {
+    MoTechExtractScreen screen = fresh();
+    const char *const bad_path[] = {"a\n"};
+    MoTechExtractFailure bad[11];
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        bad[i] = lacking(true, "Base", "AAA");
+    }
+    bad[0].pack = nullptr;
+    bad[1].pack = "\xc3\xa9";
+    bad[2].rom = "";
+    bad[3].items = nullptr;
+    bad[4].items = bad_path;
+    bad[5].item_count = 0;
+    bad[6].item_count = 2; /* more paths than files */
+    bad[7].missing = 0;
+    bad[8].fault = MOTECH_EXTRACT_FAULT_PACK_CORRUPT; /* a whole pack counts no file */
+    bad[9].fault = (MoTechExtractFault)3;
+    bad[10].pack = "";
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(motech_extract_screen_add_failure(&screen, &bad[i]), MOTECH_ERR_INVALID);
+        CHECK_EQ(motech_extract_screen_add_repair(&screen, &bad[i]), MOTECH_ERR_INVALID);
+    }
+    MoTechExtractScreen unset = {0};
+    const MoTechExtractFailure good = lacking(false, "Mod", nullptr);
+    CHECK_EQ(motech_extract_screen_add_failure(nullptr, &good), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_add_failure(&unset, &good), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_add_failure(&screen, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_add_checked(&screen, ""), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_stop(nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_ERR_INVALID); /* nothing failed */
+    CHECK_EQ(motech_extract_screen_pass(&unset), MOTECH_ERR_INVALID);
+    CHECK_EQ(screen.rom_count, 0u);
+    fail_pack(&screen, good);
+    CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_OK);
+    CHECK_EQ(motech_extract_screen_stop(&screen), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_add_failure(&screen, &good), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
     refuses_a_missing_sound_and_an_unset_screen();
@@ -542,5 +766,14 @@ int main(void) {
     completes_with_a_failed_last_row();
     refuses_to_fail_what_is_not_active();
     refuses_a_line_it_cannot_place();
+    stops_on_an_essential_pack();
+    keeps_the_built_in_font_without_the_pack_that_has_one();
+    continues_without_optional_packs();
+    exits_when_both_kinds_failed();
+    passes_with_no_prompt();
+    shows_a_repair_from_the_rom();
+    counts_what_does_not_fit();
+    shortens_a_long_path_to_its_end();
+    refuses_a_failure_it_cannot_show();
     return test_finish();
 }

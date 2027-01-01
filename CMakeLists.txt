@@ -141,7 +141,7 @@ if(MOTECH_BUILD_PACK)
                  src/pack/validate.c src/pack/vfs.c src/pack/manifest.c
                  src/pack/catalog.c src/pack/catalog_boot.c src/pack/json.c
                  src/pack/json_place.c src/pack/pack_envelope.c src/pack/pack_archive.c src/pack/pack_cues.c
-                 src/pack/pack_switch.c src/pack/glb.c src/pack/mesh_reader.c)
+                 src/pack/pack_switch.c src/pack/pack_audit.c src/pack/glb.c src/pack/mesh_reader.c)
   target_link_libraries(motech_pack PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_pack)
 endif()
@@ -158,7 +158,7 @@ endif()
 if(MOTECH_BUILD_UI)
   motech_library(motech_ui src/ui/ui.c src/ui/ui_region.c src/ui/ui_screen.c src/ui/font.c
                  src/ui/font_data.c
-                 src/ui/extract_screen.c src/ui/wordmark.c
+                 src/ui/extract_screen.c src/ui/extract_packs.c src/ui/wordmark.c
                  src/ui/support_splash.c)
   target_link_libraries(motech_ui PUBLIC motech_core)
   list(APPEND MOTECH_MODULES motech_ui)

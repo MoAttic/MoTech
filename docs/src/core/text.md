@@ -39,5 +39,7 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
   - [codec](../light_scene/codec.md)
   - [achievement_profile](../pack/achievement_profile.md)
   - [catalog_boot](../pack/catalog_boot.md)
+  - [pack_audit](../pack/pack_audit.md)
+  - [extract_packs](../ui/extract_packs.md)
   - [extract_screen](../ui/extract_screen.md)
   - [support_splash](../ui/support_splash.md)

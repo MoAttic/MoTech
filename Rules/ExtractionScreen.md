@@ -13,11 +13,28 @@ The contract is `include/motech/extract_screen.h`. The design is MoTech/OpeningE
 - The check mark comes from the atlas of the built in font in every font, so no game font needs a glyph for it. A host measures the text of a line and draws what `motech_extract_line_place` gives.
 - When the work is done, `Press any button` stands in the middle of the screen at size 48.
 - Nothing has a timer: the finished screen waits for the press.
+- A start with every installed pack whole has no prompt, with or without a ROM. The line under the bar is #FFFFFF and reads `All files found. No ROM needed`.
 - Every game starts in the built in font. The loader finds the game font early and shows no line about fonts. The screen waits 0.5 seconds, then swaps the font only.
 - It is one continuous screen. No second loading screen exists. The font swap happens in place: the bar, the wordmark, the number of lines and the position, size, alignment and color of every line are identical before and after it.
 - A host settles the size of its window or surface before the first picture. It never opens, closes or resizes a window for the swap.
 - A press removes the screen at once, with no fade, slide or tween, and calls the sound of the game, which plays to its end over the next screen.
 - MoTech and git hold no game bytes. A game supplies its fonts and its sound from the player's own ROM.
+
+## Packs
+
+The design is MoTech/PackIntegrityStates. The rows are `include/motech/extract_packs.h` and the audit is `include/motech/pack_audit.h`.
+
+- Every text of a pack is a row of the same list, and a host counts these rows in the slots it asks for. A failure that finds no slot takes one more, and the rows then stand closer.
+- `Checked <pack>` is #969696 with a check mark. A healthy override mod reads `Checked override mod: <n> files replaced`, since a replaced file is no fault.
+- `Failed <pack>: <fault>` is #FFFFFF with no check mark. The fault is `pack missing`, `pack corrupt`, `<n> files missing` or `<n> files corrupt`.
+- The paths follow in #D7D7D7, at most 3 rows for a pack. When more files failed, the last one reads `and <n> more`. A path over 48 characters keeps its end after three dots.
+- One last #D7D7D7 row reads `No ROM found: <roms>` and names every ROM that was looked for.
+- A pack that is extracted again shows `<pack>: <fault>` in #969696 with no check mark, then the row of its ROM, `Checked <pack>` and `Kept <rom>`.
+- After an essential pack failed, the line under the bar reads `Stopped. <pack> is required to play`, the bar stays short of its end and the prompt is `Press any button to exit`. The press ends the game and plays no sound.
+- After only optional packs failed, the line reads `Starts without <packs>`, the bar is full and the prompt is `Press any button to continue`.
+- An essential failure wins over an optional one.
+- When the font of the game is in the pack that is gone, the built in font stays.
+- A player who never had the essential pack sees none of this. The game asks for the ROM.
 
 ## Third boot support screen
 

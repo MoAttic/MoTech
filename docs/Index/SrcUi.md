@@ -3,7 +3,8 @@
 
 # src/ui
 
-- [extract_screen](../src/ui/extract_screen.md): ui, 10 functions, 14 types
+- [extract_packs](../src/ui/extract_packs.md): ui, 6 functions, 2 types
+- [extract_screen](../src/ui/extract_screen.md): ui, 10 functions, 15 types
 - [font](../src/ui/font.md): ui, 10 functions, 3 types
 - [font_data](../src/ui/font_data.md): ui
 - [support_splash](../src/ui/support_splash.md): ui, 1 functions, 3 types

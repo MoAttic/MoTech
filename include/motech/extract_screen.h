@@ -20,11 +20,15 @@
  * changes the font of the lines in place. The bar, the wordmark and the place, size, alignment and
  * color of every line stay as they were. A host MUST settle the size of its surface before the
  * first picture and MUST NOT open, close or resize a window for the swap.
+ *
+ * The screen also tells how the packs stand. A failed pack adds rows that name what is missing or
+ * corrupt, and its prompt tells what a press does: exit after an essential pack failed, continue
+ * after an optional one failed. Those calls are in motech/extract_packs.h.
  */
 
-/** Most ROMs in the list of one screen. */
+/** Most rows in the list of one screen: ROMs, packs and what they lack. */
 #define MOTECH_EXTRACT_MAX_ROMS 12
-/** Most lines of a frame: one per ROM, the line under the bar, the prompt and `POWERED BY`. */
+/** Most lines of a frame: one per row, the line under the bar, the prompt and `POWERED BY`. */
 #define MOTECH_EXTRACT_MAX_LINES (MOTECH_EXTRACT_MAX_ROMS + 3)
 /** Parts of the wordmark: the stylized m and the other letters. */
 #define MOTECH_EXTRACT_WORDMARK_PARTS 2
@@ -122,21 +126,36 @@ typedef struct MoTechExtractSummary {
 } MoTechExtractSummary;
 
 /**
- * Where a ROM row stands.
- * @behavior Names the outcome: still at work, done, or failed and refused.
+ * Where a row stands.
+ * @behavior Names the outcome: still at work, done, failed and refused, a detail of the failure
+ * above it, or a fault that the next row repairs.
  * @invariant MOTECH_EXTRACT_ROW_ACTIVE is 0. Only an OK row has a check mark.
  */
 typedef enum MoTechExtractRow {
     MOTECH_EXTRACT_ROW_ACTIVE = 0,
     MOTECH_EXTRACT_ROW_OK,
-    MOTECH_EXTRACT_ROW_FAILED
+    MOTECH_EXTRACT_ROW_FAILED,
+    MOTECH_EXTRACT_ROW_DETAIL,
+    MOTECH_EXTRACT_ROW_REPAIR
 } MoTechExtractRow;
+
+/**
+ * What a press of any button did.
+ * @behavior Tells a press the screen did not take from one that continues into the game and one
+ * that exits it.
+ * @invariant MOTECH_EXTRACT_PRESS_NONE is 0. A host MUST end the game on MOTECH_EXTRACT_PRESS_EXIT.
+ */
+typedef enum MoTechExtractPress {
+    MOTECH_EXTRACT_PRESS_NONE = 0,
+    MOTECH_EXTRACT_PRESS_CONTINUE,
+    MOTECH_EXTRACT_PRESS_EXIT
+} MoTechExtractPress;
 
 /**
  * The state of one screen.
  * @behavior Holds the phase, the theme on screen, the theme that waits for the swap, the sound of
- * the game, the slots, the rows of the ROMs and their outcomes, the line under the bar, the bar and
- * the clock of the pause.
+ * the game, the slots, the rows and their outcomes, the failed packs and the ROMs not found, the
+ * line under the bar, whether that line is the last word, the bar and the clock of the pause.
  * @invariant Only the calls of this header change it. A row is never replaced or removed.
  */
 typedef struct MoTechExtractScreen {
@@ -146,7 +165,13 @@ typedef struct MoTechExtractScreen {
     size_t rom_slots, rom_count;
     char roms[MOTECH_EXTRACT_MAX_ROMS][MOTECH_EXTRACT_TEXT_CAP];
     MoTechExtractRow rows[MOTECH_EXTRACT_MAX_ROMS];
+    size_t failures;
+    char required[MOTECH_EXTRACT_TEXT_CAP]; /* the first essential pack that failed */
+    char without[MOTECH_EXTRACT_TEXT_CAP];  /* the failed packs but the last one */
+    char last_without[MOTECH_EXTRACT_TEXT_CAP];
+    char lost_roms[MOTECH_EXTRACT_TEXT_CAP];
     char status[MOTECH_EXTRACT_TEXT_CAP];
+    bool settled;
     float fraction;
     double paused;
 } MoTechExtractScreen;
@@ -217,8 +242,8 @@ typedef struct MoTechExtractFrame {
 
 /**
  * Starts a screen at the font step in the built in font.
- * @behavior Sets every field of the screen. rom_slots is the number of ROMs the list keeps a place
- * for.
+ * @behavior Sets every field of the screen. rom_slots is the number of rows the list keeps a place
+ * for, those of packs and failures included.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID for a null screen or
  * rom_slots of 0 or above MOTECH_EXTRACT_MAX_ROMS and MOTECH_ERR_CONTRACT for a null whoosh.
  */
@@ -272,18 +297,21 @@ typedef struct MoTechExtractFrame {
  * @behavior Fills the bar, finishes an active last row as OK, writes the summary under the bar and
  * shows `Press any button`.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID outside ROMS, with no
- * ROM in the list, for a null argument or seconds that are negative or not finite.
+ * ROM in the list, after a pack failed, which motech_extract_screen_stop ends, for a null argument
+ * or seconds that are negative or not finite.
  */
 [[nodiscard]] int motech_extract_screen_complete(MoTechExtractScreen *screen,
                                                  const MoTechExtractSummary *summary);
 
 /**
  * Takes a press of any button.
- * @behavior On a complete screen it ends the screen at once in MOTECH_EXTRACT_DISMISSED, calls the
- * sound of the game once and returns true.
- * @invariant Returns false and changes nothing in every other phase and for a null screen.
+ * @behavior On a complete screen it ends the screen at once in MOTECH_EXTRACT_DISMISSED. It returns
+ * MOTECH_EXTRACT_PRESS_EXIT when an essential pack failed. Else it calls the sound of the game once
+ * and returns MOTECH_EXTRACT_PRESS_CONTINUE.
+ * @invariant Returns MOTECH_EXTRACT_PRESS_NONE and changes nothing in every other phase and for a
+ * null screen. An exit has no sound, since no screen follows that it could play over.
  */
-bool motech_extract_screen_press(MoTechExtractScreen *screen);
+[[nodiscard]] MoTechExtractPress motech_extract_screen_press(MoTechExtractScreen *screen);
 
 /**
  * Advances the pause by elapsed seconds.

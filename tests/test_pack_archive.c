@@ -1,4 +1,5 @@
 #include "motech/pack_archive.h"
+#include "motech/pack_audit.h"
 
 #include "check.h"
 
@@ -124,6 +125,19 @@ static void test_reads_files(void) {
     motech_archive_close(nullptr);
 }
 
+static void test_audits_a_file(void) {
+    Image image;
+    MoTechArchive *archive = nullptr;
+    build(&image, FILES, 2);
+    CHECK_EQ(open_image(&image, &archive), MOTECH_OK);
+    image.fail_at = image.reads; /* the audit asks the directory and reads no content */
+    CHECK_EQ(motech_pack_check_archive(archive, FILES[0].name), MOTECH_OK);
+    CHECK_EQ(motech_pack_check_archive(archive, "data/fixture/no.json"), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(image.reads, image.fail_at);
+    CHECK_EQ(motech_pack_check_archive(nullptr, FILES[0].name), MOTECH_ERR_INVALID);
+    motech_archive_close(archive);
+}
+
 static void test_empty(void) {
     Image image;
     MoTechArchive *archive = nullptr;
@@ -199,6 +213,7 @@ static void test_refused_archives(void) {
 int main(void) {
     test_begin();
     test_reads_files();
+    test_audits_a_file();
     test_empty();
     test_broken_content();
     test_refused_directories();
