@@ -169,18 +169,18 @@ static void test_refused_directories(void) {
         uint8_t value;
         int status;
     } cases[] = {
-        {0, NOWHERE, 'X', MOTECH_ERR_FORMAT},          /* the mark */
-        {8, NOWHERE, 1, MOTECH_ERR_UNSUPPORTED},       /* encrypted */
-        {10, NOWHERE, 8, MOTECH_ERR_UNSUPPORTED},      /* compressed */
-        {20, NOWHERE, 9, MOTECH_ERR_FORMAT},           /* two sizes that differ */
-        {28, NOWHERE, 200, MOTECH_ERR_FORMAT},         /* a name past the directory */
+        {0, NOWHERE, 'X', MOTECH_ERR_FORMAT},           /* the mark */
+        {8, NOWHERE, 1, MOTECH_ERR_UNSUPPORTED},        /* encrypted */
+        {10, NOWHERE, 8, MOTECH_ERR_UNSUPPORTED},       /* compressed */
+        {20, NOWHERE, 9, MOTECH_ERR_FORMAT},            /* two sizes that differ */
+        {28, NOWHERE, 200, MOTECH_ERR_FORMAT},          /* a name past the directory */
         {LIST_BYTES, NOWHERE, '\\', MOTECH_ERR_FORMAT}, /* a backslash */
-        {LIST_BYTES, NOWHERE, 0, MOTECH_ERR_FORMAT},     /* a NUL byte in a name */
-        {LIST_BYTES, NOWHERE, '/', MOTECH_ERR_FORMAT}, /* a rooted name */
-        {NOWHERE, 4, 1, MOTECH_ERR_UNSUPPORTED},       /* a split archive */
-        {NOWHERE, 0, 'X', MOTECH_ERR_FORMAT},          /* no end record */
-        {NOWHERE, 17, 200, MOTECH_ERR_FORMAT},         /* a directory past the file */
-        {NOWHERE, 20, 1, MOTECH_ERR_FORMAT},           /* a comment that is not there */
+        {LIST_BYTES, NOWHERE, 0, MOTECH_ERR_FORMAT},    /* a NUL byte in a name */
+        {LIST_BYTES, NOWHERE, '/', MOTECH_ERR_FORMAT},  /* a rooted name */
+        {NOWHERE, 4, 1, MOTECH_ERR_UNSUPPORTED},        /* a split archive */
+        {NOWHERE, 0, 'X', MOTECH_ERR_FORMAT},           /* no end record */
+        {NOWHERE, 17, 200, MOTECH_ERR_FORMAT},          /* a directory past the file */
+        {NOWHERE, 20, 1, MOTECH_ERR_FORMAT},            /* a comment that is not there */
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         Image image;
@@ -214,9 +214,9 @@ static void test_refused_archives(void) {
 
 /* Names that sort between the file "a" and the folder "a/", and a folder with two files. */
 static const File TREE[] = {
-    {"a", "{}", 0xa3a6bf43u},          {"a-b", "{}", 0xa3a6bf43u},
-    {"a/in", "{}", 0xa3a6bf43u},       {"dir/One Two", "{}", 0xa3a6bf43u},
-    {"dir/sub/x", "{}", 0xa3a6bf43u},  {"dir/sub/y", "{}", 0xa3a6bf43u},
+    {"a", "{}", 0xa3a6bf43u},         {"a-b", "{}", 0xa3a6bf43u},
+    {"a/in", "{}", 0xa3a6bf43u},      {"dir/One Two", "{}", 0xa3a6bf43u},
+    {"dir/sub/x", "{}", 0xa3a6bf43u}, {"dir/sub/y", "{}", 0xa3a6bf43u},
 };
 
 typedef struct {

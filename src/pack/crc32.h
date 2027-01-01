@@ -5,8 +5,8 @@
 #include <stdint.h>
 
 /**
- * @module The CRC-32 of ZIP and PNG files (polynomial 0xEDB88320), eight bytes a step by tables that
- * the compiler fills.
+ * @module The CRC-32 of ZIP and PNG files (polynomial 0xEDB88320), eight bytes a step by tables
+ * that the compiler fills.
  */
 
 /**

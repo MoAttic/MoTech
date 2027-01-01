@@ -684,9 +684,9 @@ int motech_file_view_open(const char *path, [[maybe_unused]] bool map, MoTechFil
     if (view == nullptr) {
         return MOTECH_ERR_NOMEM;
     }
-    view->file = CreateFileW(wide.text, GENERIC_READ,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    view->file =
+        CreateFileW(wide.text, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     LARGE_INTEGER size;
     if (view->file == INVALID_HANDLE_VALUE || !GetFileSizeEx(view->file, &size)) {
         int status = open_status(GetLastError());
