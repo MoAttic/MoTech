@@ -132,8 +132,8 @@ static int show_run(const MoTechGpuOverlayRun *run, uint32_t *red) {
  * and turns past a full circle are refused. */
 static void test_turned_show(void) {
     static const size_t corner[4] = {0, 3, 7, 4}; /* in an output of 4 by 2 */
-    const MoTechGpuOverlayQuad quad = {0.0f, 0.0f, 1.0f, 1.0f, 0.0f,
-                                       0.0f, 0.0f, 0.0f, {1.0f, 0.0f, 0.0f, 1.0f}};
+    const MoTechGpuOverlayQuad quad = {
+        0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, {1.0f, 0.0f, 0.0f, 1.0f}};
     const MoTechGpuOverlayRun run = {.quads = &quad, .quad_count = 1};
     uint32_t pixels[8] = {0};
     const MoTechGpuReadback capture = {0, {0, 0, 4, 2}, pixels, 8, done, nullptr};

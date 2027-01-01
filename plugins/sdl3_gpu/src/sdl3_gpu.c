@@ -42,7 +42,7 @@ struct MoTechSdl3Gpu {
     SDL_GPUTexture *blank; /* bound for a run without a texture, which does not read it */
     SDL_GPUBuffer *corners;
     SDL_GPUTransferBuffer *staging;
-    uint32_t room; /* the corners that both buffers hold */
+    uint32_t room;           /* the corners that both buffers hold */
     SDL_GPUTexture *upright; /* the picture of a turned show before its turn */
     int32_t upright_width, upright_height;
 };
@@ -397,9 +397,8 @@ static int reserve_upright(MoTechSdl3Gpu *gpu, int32_t width, int32_t height) {
     if (gpu->upright) {
         SDL_ReleaseGPUTexture(gpu->device, gpu->upright);
     }
-    gpu->upright =
-        new_texture(gpu->device, width, height,
-                    SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    gpu->upright = new_texture(gpu->device, width, height,
+                               SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
     gpu->upright_width = width;
     gpu->upright_height = height;
     return gpu->upright ? MOTECH_OK : sdl_fail(gpu, "no texture for the upright picture");

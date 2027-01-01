@@ -60,7 +60,7 @@ struct MoTechGpuGl {
     uint32_t draw_array, draw_buffer, draw_uniforms;
     uint32_t overlay_array, overlay_buffer;
     uint32_t empty_array;
-    uint32_t mixed_frame; /* the framebuffer of a pass whose depth is another target */
+    uint32_t mixed_frame;     /* the framebuffer of a pass whose depth is another target */
     MoTechGpuSurface upright; /* the picture of a turned show before its turn */
     int32_t show_source, show_dest, show_look;
     int32_t overlay_output, overlay_kind;

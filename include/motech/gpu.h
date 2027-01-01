@@ -186,9 +186,9 @@ typedef struct MoTechGpuList {
  * rgb by brightness, draws the overlay over dest and swaps. With other_field, a source row whose
  * parity differs from `parity` comes from the other target. With `capture`, the finished output
  * pixels are read before the swap and `done` runs as for a list. The target of a capture is unused.
- * With turns, the picture is laid out upright and drawn turned by that many quarter turns clockwise:
- * dest and the overlay are then in the upright output, whose sides are those of the output swapped
- * for an odd turn, while a capture reads the turned output itself.
+ * With turns, the picture is laid out upright and drawn turned by that many quarter turns
+ * clockwise: dest and the overlay are then in the upright output, whose sides are those of the
+ * output swapped for an odd turn, while a capture reads the turned output itself.
  * @invariant turns is 0 to 3. dest may reach past the output and is clipped, never moved or scaled.
  * The overlay is
  * clipped to dest. The other target has the size and the row order of the first. The same show

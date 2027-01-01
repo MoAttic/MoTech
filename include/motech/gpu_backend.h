@@ -72,11 +72,11 @@ typedef struct MoTechGpuPass {
  */
 typedef struct MoTechGpuFrame {
     const MoTechGpuShow *show;
-    const MoTechGpuSurface *shown;      /* nullptr shows black */
-    const MoTechGpuSurface *other;      /* the target of the other rows, or `shown` */
-    int32_t width, height;              /* of the upright output */
+    const MoTechGpuSurface *shown;     /* nullptr shows black */
+    const MoTechGpuSurface *other;     /* the target of the other rows, or `shown` */
+    int32_t width, height;             /* of the upright output */
     int32_t glass_width, glass_height; /* of the output */
-    MoTechGpuRect clip;                 /* dest inside the upright output, zero sides for none */
+    MoTechGpuRect clip;                /* dest inside the upright output, zero sides for none */
 } MoTechGpuFrame;
 
 /**
