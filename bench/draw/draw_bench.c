@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "motech/combiner.h"
 #include "motech/shadow.h"
 
 /*
@@ -20,7 +21,9 @@
  * A line of cases.txt is: name, depth or surface, shader, block, lights, tiles, layers. The folder
  * holds the shaders as SPIR-V and the blocks as text, so a changed shader needs no build of this
  * program, and the shaders of a game run here as well. A block is a list of floats. The word lights
- * stands for the number of lights and the word numbers for 96 floats that count them from 0.
+ * stands for the number of lights, the word numbers for 96 floats that count them from 0 and the
+ * word combine for two cycles of a combiner: texel times shade, then a blend from the environment
+ * color.
  */
 
 enum : uint32_t {
@@ -175,6 +178,29 @@ static void block_put(Bench *b, float value) {
     b->block[b->block_count++] = value;
 }
 
+/** Puts the forms of two cycles into a block. */
+static void combine_put(Bench *b) {
+    static const float primary[MOTECH_VEC4_FLOATS] = {0.8f, 0.9f, 1.0f, 1.0f};
+    static const float environment[MOTECH_VEC4_FLOATS] = {0.1f, 0.2f, 0.3f, 0.5f};
+    static const MoTechCombineCycle cycles[2] = {
+        {.color = {MOTECH_COMBINE_TEXEL, MOTECH_COMBINE_ZERO, MOTECH_COMBINE_SHADE,
+                   MOTECH_COMBINE_ZERO},
+         .alpha = {MOTECH_COMBINE_TEXEL, MOTECH_COMBINE_ZERO, MOTECH_COMBINE_SHADE,
+                   MOTECH_COMBINE_ZERO}},
+        {.color = {MOTECH_COMBINE_LAST, MOTECH_COMBINE_ENVIRONMENT, MOTECH_COMBINE_PRIMARY,
+                   MOTECH_COMBINE_ENVIRONMENT},
+         .alpha = {MOTECH_COMBINE_LAST, MOTECH_COMBINE_ZERO, MOTECH_COMBINE_ONE,
+                   MOTECH_COMBINE_ZERO}}};
+    for (size_t i = 0; i < 2; i++) {
+        MoTechCombineForms forms = {0};
+        hold(motech_combine_pack(&cycles[i], primary, environment, &forms) == MOTECH_OK,
+             "pack a combiner");
+        for (size_t at = 0; at < MOTECH_COMBINE_CYCLE_ROWS * MOTECH_VEC4_FLOATS; at++) {
+            block_put(b, forms.rows[at / MOTECH_VEC4_FLOATS][at % MOTECH_VEC4_FLOATS]);
+        }
+    }
+}
+
 static void block_read(Bench *b, const char *folder) {
     char path[LINE];
     path_to(path, folder, b->what.block, ".block");
@@ -185,6 +211,8 @@ static void block_read(Bench *b, const char *folder) {
          word = SDL_strtok_r(nullptr, " \t\n", &rest)) {
         if (strcmp(word, "lights") == 0) {
             block_put(b, (float)b->what.lights);
+        } else if (strcmp(word, "combine") == 0) {
+            combine_put(b);
         } else if (strcmp(word, "numbers") == 0) {
             for (uint32_t i = 0; i < MAX_LIGHTS; i++) {
                 block_put(b, (float)i);

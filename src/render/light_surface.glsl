@@ -29,16 +29,23 @@ const int MOTECH_TILE_ROWS = 8;
 const int MOTECH_ROW_CONSTANT_FALLOFF = 256;
 
 /* The share of its light that one tile lets through to a point, from 0 to 1. The light of a lamp spreads and that of
- * a sun does not. Every texel is read by its number, so none outside the tile is. */
-float motech_shadow_tile(int row, bool sun, vec3 world, vec3 normal) {
-    vec4 right = motech_tile_at(row);
-    vec4 up = motech_tile_at(row + 1);
-    vec4 ahead = motech_tile_at(row + 2);
-    vec4 shift = motech_tile_at(row + 3);
+ * a sun does not. The place and the normal go through the matrix side by side, one column after the other, so a phone
+ * GPU holds one column in its registers and not all four. Every texel is read by its number, so none outside the tile
+ * is. */
+mediump float motech_shadow_tile(int row, bool sun, vec3 world, mediump vec3 normal) {
+    vec4 column = motech_tile_at(row);
+    vec4 clip = column * world.x;
+    vec4 along_normal = column * normal.x;
+    column = motech_tile_at(row + 1);
+    clip += column * world.y;
+    along_normal += column * normal.y;
+    column = motech_tile_at(row + 2);
+    clip += column * world.z;
+    along_normal += column * normal.z;
+    clip += motech_tile_at(row + 3);
     vec4 fit = motech_tile_at(row + 5);
-    float w = right.w * world.x + up.w * world.y + ahead.w * world.z + shift.w;
-    vec3 off = world + normal * (fit.y * w);
-    vec4 clip = right * off.x + up * off.y + ahead * off.z + shift;
+    float w = clip.w;
+    clip += along_normal * (fit.y * w);
     vec3 ndc = clip.xyz / clip.w;
     bool held = w > 0.0 && clip.w > 0.0 && abs(ndc.x) < 1.0 && abs(ndc.y) < 1.0 && ndc.z > 0.0 && ndc.z < 1.0;
     if (!held) return 1.0;
@@ -46,26 +53,26 @@ float motech_shadow_tile(int row, bool sun, vec3 world, vec3 normal) {
     vec4 mark = motech_tile_at(row + 6);
     /* Clip w is the distance from a lamp. A sun has w 1 and depth in even steps. */
     float along = sun ? mix(fit.z, fit.w, ndc.z) : clip.w;
-    float strength = clamp((fit.w - along) / (mark.w * 0.25), 0.0, 1.0) * place.w;
+    mediump float strength = clamp((fit.w - along) / (mark.w * 0.25), 0.0, 1.0) * place.w;
     float depth = ndc.z - fit.x;
     float side = float(motech_shadow_side());
     ivec2 low = ivec2(place.xy * side + 0.5);
     ivec2 high = low + int(place.z * side + 0.5) - 1;
     vec2 at = ((ndc.xy * vec2(0.5, -0.5) + 0.5) * place.z + place.xy) * side;
 #if MOTECH_SHADOW_TAPS == 1
-    float lit = step(depth, motech_shadow_depth(clamp(ivec2(at), low, high)));
+    mediump float lit = step(depth, motech_shadow_depth(clamp(ivec2(at), low, high)));
 #elif MOTECH_SHADOW_TAPS == 4
     /* Four neighbors weighed by where the point lies between them. */
-    vec2 part = fract(at - 0.5);
+    mediump vec2 part = fract(at - 0.5);
     ivec2 first = ivec2(floor(at - 0.5));
     ivec2 a = clamp(first, low, high);
     ivec2 b = clamp(first + 1, low, high);
-    vec2 over = vec2(step(depth, motech_shadow_depth(a)), step(depth, motech_shadow_depth(ivec2(b.x, a.y))));
-    vec2 under = vec2(step(depth, motech_shadow_depth(ivec2(a.x, b.y))), step(depth, motech_shadow_depth(b)));
-    vec2 both = mix(over, under, part.y);
-    float lit = mix(both.x, both.y, part.x);
+    mediump vec2 over = vec2(step(depth, motech_shadow_depth(a)), step(depth, motech_shadow_depth(ivec2(b.x, a.y))));
+    mediump vec2 under = vec2(step(depth, motech_shadow_depth(ivec2(a.x, b.y))), step(depth, motech_shadow_depth(b)));
+    mediump vec2 both = mix(over, under, part.y);
+    mediump float lit = mix(both.x, both.y, part.x);
 #else
-    float lit = 0.0;
+    mediump float lit = 0.0;
     for (int tap = 0; tap < 9; ++tap) {
         vec2 to = at + vec2(float(tap % 3 - 1), float(tap / 3 - 1)) * mark.z;
         lit += step(depth, motech_shadow_depth(clamp(ivec2(floor(to)), low, high)));
@@ -79,12 +86,12 @@ float motech_shadow_tile(int row, bool sun, vec3 world, vec3 normal) {
  * its tile and no more. A point outside the ball of a tile reads one row of it. The search for the next ball is a
  * loop of its own: a processor that steps many points at once then runs the lookup as often as its busiest point
  * needs it, and not once for every tile. */
-float motech_shadow(int light, vec3 world, vec3 normal) {
+mediump float motech_shadow(int light, vec3 world, mediump vec3 normal) {
     vec2 span = motech_light_at(light * MOTECH_LIGHT_ROWS + 3).yz;
     bool sun = motech_light_at(light * MOTECH_LIGHT_ROWS).w <= 0.0;
     int row = int(span.x) * MOTECH_TILE_ROWS;
     int end = row + int(span.y) * MOTECH_TILE_ROWS;
-    float visible = 1.0;
+    mediump float visible = 1.0;
     while (row < end) {
         bool inside = false;
         for (; row < end && !inside; row += MOTECH_TILE_ROWS) {

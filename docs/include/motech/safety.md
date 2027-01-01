@@ -77,6 +77,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [physics_parts](../../src/physics/physics_parts.md)
   - [controller_types](../../src/prompt/controller_types.md)
   - [prompt](../../src/prompt/prompt.md)
+  - [combiner](../../src/render/combiner.md)
   - [light_style](../../src/render/light_style.md)
   - [material](../../src/render/material.md)
   - [render](../../src/render/render.md)

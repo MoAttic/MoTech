@@ -207,6 +207,7 @@ if(TARGET motech_render)
   set(MOTECH_TEST_LIBS motech_render)
   motech_test_parts(test_lighting PARTS combinations rules edges)
   motech_test(test_lighting_sizes)
+  motech_test(test_combiner)
   motech_test_parts(test_light_style PARTS rules bodies lamps edges)
   motech_test_parts(test_shadow PARTS low_sun high_sun bulb spot two_lamps steady_early steady_late
                     planner)

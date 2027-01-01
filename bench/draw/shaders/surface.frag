@@ -42,9 +42,7 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 ground;
     vec4 rim;
     vec4 rim_way;
-    vec4 primary;
-    vec4 environment;
-    vec4 combine[4]; /* the selectors: color and alpha of the first cycle, then of the second */
+    vec4 combine[20]; /* the forms of two cycles (motech/combiner.h) */
 } material;
 
 #if DRAW_LIT
@@ -100,6 +98,7 @@ vec3 to_screen(vec3 c) {
 #endif
 
 #if DRAW_COMBINER
+vec4 motech_combine_at(int row) { return material.combine[row]; }
 #include "combiner.glsl"
 #endif
 
@@ -112,9 +111,7 @@ void main() {
 #endif
     vec4 texel = texture(color_texture, vertex_uv);
 #if DRAW_COMBINER
-    MoTechCombine from = MoTechCombine(texel, shade, material.primary, material.environment);
-    vec4 color = motech_combine_cycle(material.combine[0], material.combine[1], from, vec4(0.0));
-    color = motech_combine_cycle(material.combine[2], material.combine[3], from, color);
+    vec4 color = motech_combine(10, texel, shade, motech_combine(0, texel, shade, vec4(0.0)));
 #else
     vec4 color = texel * shade;
 #endif

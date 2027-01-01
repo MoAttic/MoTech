@@ -95,6 +95,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [pointer](../../src/pointer/pointer.md)
   - [controller_types](../../src/prompt/controller_types.md)
   - [prompt](../../src/prompt/prompt.md)
+  - [combiner](../../src/render/combiner.md)
   - [render](../../src/render/render.md)
   - [scene](../../src/render/scene.md)
   - [rollback](../../src/rollback/rollback.md)
