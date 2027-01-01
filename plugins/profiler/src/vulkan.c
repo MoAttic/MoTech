@@ -29,6 +29,7 @@ typedef struct Frame {
     const MoTechProfileSite **sites;
 } Frame;
 
+/** The timer of one device. */
 struct MoTechVulkanPasses {
     Driver driver;
     VkDevice device;
@@ -90,7 +91,8 @@ static bool load(Driver *driver, const MoTechVulkanPassesConfig *c) {
     }
     const bool pool = driver->create_pool && driver->destroy_pool && driver->get_results;
     const bool commands = driver->reset_queries && driver->write_timestamp;
-    return pool && commands && (driver->calibrate || !c->calibrated);
+    const bool clocks = driver->calibrate || !c->calibrated;
+    return pool && commands && clocks;
 }
 
 /** Checks the fields of a configuration. */
@@ -103,8 +105,10 @@ static int check_config(const MoTechVulkanPassesConfig *c) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    const bool handles = c->loader && c->instance && c->physical_device && c->device;
-    return handles && c->frames > 0 && c->passes > 0 ? MOTECH_OK : MOTECH_ERR_INVALID;
+    const bool host = c->loader && c->instance;
+    const bool device = c->physical_device && c->device;
+    const bool sizes = c->frames > 0 && c->passes > 0;
+    return host && device && sizes ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
 /** Reserves the names and the results of every pass in flight. */

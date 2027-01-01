@@ -368,6 +368,7 @@ static void write_closed(Stack *stack, uint64_t now, uint64_t wall_ns) {
     }
     const void *site = open->site;
     const void *what = site ? site : open->function;
+    const MpSpanKind kind = site ? MP_ZONE : MP_FUNCTION;
     MpSpan span = {.what = what,
                    .frame = mp_frame_count(),
                    .id = id_of(open),
@@ -378,7 +379,7 @@ static void write_closed(Stack *stack, uint64_t now, uint64_t wall_ns) {
                    .thread = stack->thread,
                    .track = track_of(stack),
                    .tag = stack_tag(stack),
-                   .kind = site ? MP_ZONE : MP_FUNCTION,
+                   .kind = kind,
                    .has_cpu = open->has_cpu};
     if (stack->depth > 1) {
         span.parent = id_of(&stack->open[stack->depth - 2]);

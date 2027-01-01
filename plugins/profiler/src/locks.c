@@ -18,8 +18,7 @@
 constexpr uint64_t HASH = 0x9e3779b97f4a7c15u;
 constexpr unsigned HASH_SHIFT = 40;
 /** The rows that are looked at for one lock. */
-constexpr int PROBES = 64;
-static_assert(MP_LOCKS >= 64, "a look never comes back to its first row");
+constexpr uint32_t PROBES = MP_LOCKS / 16;
 
 static MpLock g_locks[MP_LOCKS];
 
@@ -43,14 +42,15 @@ void mp_locks_start(void) {
 
 MpLock *mp_lock_row(const void *at, bool claim) {
     size_t place = (size_t)(((uint64_t)(uintptr_t)at * HASH) >> HASH_SHIFT) % MP_LOCKS;
-    for (int tried = 0; tried < PROBES; tried++, place = (place + 1) % MP_LOCKS) {
+    for (uint32_t tried = 0; tried < PROBES; tried++, place = (place + 1) % MP_LOCKS) {
         const void *found = atomic_load_explicit(&g_locks[place].at, memory_order_acquire);
         if (!found && !claim) {
             return nullptr;
         }
-        if (found == at ||
-            (!found &&
-             (atomic_compare_exchange_strong(&g_locks[place].at, &found, at) || found == at))) {
+        if (!found && atomic_compare_exchange_strong(&g_locks[place].at, &found, at)) {
+            return &g_locks[place];
+        }
+        if (found == at) { /* another thread may have claimed the row for it just now */
             return &g_locks[place];
         }
     }

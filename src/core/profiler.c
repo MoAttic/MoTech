@@ -22,6 +22,20 @@ UNTIMED static const MoTechProfilerApi *receiver(void) {
     return atomic_load_explicit(&bound, memory_order_acquire);
 }
 
+/** True when a table has every callback that takes a mark of the calling thread. */
+static bool marks_given(const MoTechProfilerApi *api) {
+    const bool zones = api->zone_begin && api->zone_end && api->stack;
+    const bool sums = api->count && api->arena && api->frame_end;
+    return zones && sums;
+}
+
+/** True when a table has the callbacks of the clock, the other threads and the GPU. */
+static bool others_given(const MoTechProfilerApi *api) {
+    const bool handoffs = api->now && api->send && api->take;
+    const bool gpu = api->gpu_time && api->gpu_pass;
+    return handoffs && gpu;
+}
+
 int motech_profile_api_check(const MoTechProfilerApi *api) {
     if (!api) {
         return MOTECH_ERR_INVALID;
@@ -31,10 +45,7 @@ int motech_profile_api_check(const MoTechProfilerApi *api) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    bool zones = api->zone_begin && api->zone_end && api->stack;
-    bool sums = api->count && api->arena && api->gpu_time;
-    bool times = api->now && api->send && api->take && api->gpu_pass;
-    return zones && sums && times && api->frame_end ? MOTECH_OK : MOTECH_ERR_CONTRACT;
+    return marks_given(api) && others_given(api) ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
 int motech_profile_bind(const MoTechProfilerApi *api) {

@@ -63,6 +63,23 @@ Thread 0 my_game
 - A function that an exception or `longjmp` left ends when the next function is called.
 - A branch below 0.1% of its thread is in `spans.jsonl` alone.
 
+## What a hook costs
+
+`bench_hooks` measures it. These are the fastest of 3 runs of 7 rounds with 200000 calls on a Xeon at 2.60 GHz that other work shared, so a quiet machine is no slower. A slow run took up to 236 ns for the function and 305 ns for the zone.
+
+| ns for each | GCC 14, no run | GCC 14, in a run | Clang 23, no run | Clang 23, in a run |
+| --- | ---: | ---: | ---: | ---: |
+| function without hooks | 1.8 | 0.9 | 1.8 | 1.5 |
+| function with hooks | 7.2 | 142 | 11.6 | 136 |
+| zone | 2.4 | 209 | 2.4 | 191 |
+| free mutex, lock and unlock | 9.2 | 34 | 9.5 | 32 |
+
+So 10000 timed calls in a frame add about 1.4 ms on this machine. A phone costs more: a game on an S21 Ultra took 128 ms for a frame with every function timed and 47.8 ms as a release, over 268 frames, and about 55 ms of that were put down to the hooks. Read the shares of the tree there and not the length of the frame, and take small functions out with `EXCLUDE`.
+
+```sh
+build-profiler/bench_hooks /tmp
+```
+
 ## Waits for another thread
 
 The linker sends every lock, condition, semaphore and join of the program to the plugin, as it does for the allocator. No game marks one.

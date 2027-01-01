@@ -20,6 +20,9 @@ enum {
     INDENT = 2   /* columns for each level */
 };
 
+/** The title of the column with the time of all calls. */
+static const char TOTAL_TITLE[] = "total ms";
+
 /** One function or zone over every tree. */
 typedef struct Sum {
     const void *what;
@@ -149,7 +152,7 @@ static void write_name(FILE *out, const void *what, bool zone) {
 static void write_tree(FILE *out, uint32_t thread, const MpTree *tree) {
     const uint64_t whole = thread_time(tree);
     (void)fprintf(out, "\nThread %" PRIu32 " %s\n%12s %12s %6s %12s  call\n", thread, tree->name,
-                  "total ms", "self ms", "%", "calls");
+                  TOTAL_TITLE, "self ms", "%", "calls");
     size_t hidden = 0;
     int depth = 0;
     MpCall *call = tree->calls[0].child;
@@ -213,7 +216,7 @@ static void write_list(FILE *out, const Rows *rows, uint64_t whole_ns) {
     size_t count = 0;
     Sum *sums = sum_calls(rows, &count);
     (void)fprintf(out, "\nMost time of their own, all threads\n%12s %12s %6s %12s  call\n",
-                  "total ms", "self ms", "%", "calls");
+                  TOTAL_TITLE, "self ms", "%", "calls");
     for (size_t i = 0; sums && i < count && i < LISTED; i++) {
         write_row(out, &sums[i].total, whole_ns, 0);
         write_name(out, sums[i].what, sums[i].zone);
@@ -277,7 +280,7 @@ static void write_compiles(FILE *out) {
                   "\nCompiles of %" PRIu64 " pipelines and %" PRIu64 " shaders\n"
                   "%12s %12s\n%12.3f %12" PRIu64 "  cold\n%12.3f %12" PRIu64 "  warm\n",
                   mp_counter(MOTECH_PROFILE_PIPELINE_CREATES),
-                  mp_counter(MOTECH_PROFILE_SHADER_CREATES), "total ms", "compiles",
+                  mp_counter(MOTECH_PROFILE_SHADER_CREATES), TOTAL_TITLE, "compiles",
                   (double)cold_ns / NS_PER_MS, mp_counter(MOTECH_PROFILE_COLD_COMPILES),
                   (double)warm_ns / NS_PER_MS, mp_counter(MOTECH_PROFILE_WARM_COMPILES));
 }
@@ -285,7 +288,7 @@ static void write_compiles(FILE *out) {
 /** Writes the passes that the GPU timed. */
 static void write_passes(FILE *out) {
     const MpSiteTotals *rows = mp_sites();
-    (void)fprintf(out, "\nPasses of the GPU\n%12s %12s %12s  pass\n", "total ms", "longest ms",
+    (void)fprintf(out, "\nPasses of the GPU\n%12s %12s %12s  pass\n", TOTAL_TITLE, "longest ms",
                   "passes");
     for (size_t i = 0; i < MP_SITES; i++) {
         if (atomic_load(&rows[i].passes) > 0) {
@@ -331,14 +334,19 @@ static void begin_call(FILE *out, const char *kind, const char *product, const S
     (void)fputc('"', out);
 }
 
+/** Writes the time of all calls and the longest one. */
+static void write_times(FILE *out, uint64_t total_ns, uint64_t longest_ns) {
+    (void)fprintf(out, ",\"DurationNanoseconds\":%" PRIu64 ",\"LongestNanoseconds\":%" PRIu64,
+                  total_ns, longest_ns);
+}
+
 /** Ends a line of a call with its totals. */
 static void end_call(FILE *out, const MpCallTotals *total) {
-    (void)fprintf(out,
-                  ",\"Calls\":%" PRIu64 ",\"SelfNanoseconds\":%" PRIu64
-                  ",\"DurationNanoseconds\":%" PRIu64 ",\"LongestNanoseconds\":%" PRIu64
-                  ",\"Allocations\":%" PRIu64 ",\"AllocatedBytes\":%" PRIu64 "}\n",
-                  total->calls, total->self_ns, total->wall_ns, total->max_ns, total->allocations,
-                  total->allocated_bytes);
+    (void)fprintf(out, ",\"Calls\":%" PRIu64 ",\"SelfNanoseconds\":%" PRIu64, total->calls,
+                  total->self_ns);
+    write_times(out, total->wall_ns, total->max_ns);
+    (void)fprintf(out, ",\"Allocations\":%" PRIu64 ",\"AllocatedBytes\":%" PRIu64 "}\n",
+                  total->allocations, total->allocated_bytes);
 }
 
 /** Writes the calls of one thread and numbers them from the last number on. */
@@ -376,13 +384,10 @@ static void write_lock_lines(FILE *out, const char *product) {
         begin_total(out, "Wait", product, atomic_load(&locks[i].site));
         (void)fputs(",\"Object\":\"", out);
         mp_write_text(out, mp_object_name(atomic_load(&locks[i].at)));
-        (void)fprintf(out,
-                      "\",\"Waits\":%" PRIu64 ",\"DurationNanoseconds\":%" PRIu64
-                      ",\"LongestNanoseconds\":%" PRIu64 ",\"Handoffs\":%" PRIu64
-                      ",\"HandoffNanoseconds\":%" PRIu64 "}\n",
-                      atomic_load(&locks[i].waits), atomic_load(&locks[i].wait_ns),
-                      atomic_load(&locks[i].max_ns), atomic_load(&locks[i].handoffs),
-                      atomic_load(&locks[i].handoff_ns));
+        (void)fprintf(out, "\",\"Waits\":%" PRIu64, atomic_load(&locks[i].waits));
+        write_times(out, atomic_load(&locks[i].wait_ns), atomic_load(&locks[i].max_ns));
+        (void)fprintf(out, ",\"Handoffs\":%" PRIu64 ",\"HandoffNanoseconds\":%" PRIu64 "}\n",
+                      atomic_load(&locks[i].handoffs), atomic_load(&locks[i].handoff_ns));
     }
 }
 
@@ -392,11 +397,9 @@ static void write_pass_lines(FILE *out, const char *product) {
     for (size_t i = 0; i < MP_SITES; i++) {
         if (atomic_load(&sites[i].passes) > 0) {
             begin_total(out, "GpuPass", product, atomic_load(&sites[i].site));
-            (void)fprintf(out,
-                          ",\"Passes\":%" PRIu64 ",\"DurationNanoseconds\":%" PRIu64
-                          ",\"LongestNanoseconds\":%" PRIu64 "}\n",
-                          atomic_load(&sites[i].passes), atomic_load(&sites[i].gpu_ns),
-                          atomic_load(&sites[i].gpu_max_ns));
+            (void)fprintf(out, ",\"Passes\":%" PRIu64, atomic_load(&sites[i].passes));
+            write_times(out, atomic_load(&sites[i].gpu_ns), atomic_load(&sites[i].gpu_max_ns));
+            (void)fputs("}\n", out);
         }
     }
 }

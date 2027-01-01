@@ -13,5 +13,6 @@ The shader sources of the GL device and the code that builds its three programs.
 ## Related
 
 - Module: `gpu`
-- Uses: none
+- Uses:
+  - [profiler](../core/profiler.md)
 - Used By: none

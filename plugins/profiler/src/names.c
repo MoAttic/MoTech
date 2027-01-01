@@ -116,8 +116,12 @@ static int by_address(const void *left, const void *right) {
 static Symbols keep_kind(const Module *module, const ElfW(Sym) * rows, const Table *table,
                          unsigned kind) {
     const size_t count = (size_t)table->symbols.sh_size / sizeof *rows;
-    Symbols kept = {.rows = (Symbol *)calloc(count + 1, sizeof(Symbol))};
-    for (size_t i = 0; kept.rows && i < count; i++) {
+    Symbol *room = (Symbol *)calloc(count + 1, sizeof(Symbol));
+    if (!room) {
+        return (Symbols){0};
+    }
+    Symbols kept = {.rows = room};
+    for (size_t i = 0; i < count; i++) {
         const bool wanted = (rows[i].st_info & KIND_BITS) == kind;
         const bool named = rows[i].st_name != 0 && rows[i].st_name < table->texts.sh_size;
         if (wanted && named && rows[i].st_value != 0) {
