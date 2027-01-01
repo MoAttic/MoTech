@@ -512,12 +512,12 @@ static void on_zone_end([[maybe_unused]] void *self, const MoTechProfileSite *si
  * GCC also times a function inside its caller, where both have one frame and one return address.
  */
 static bool is_around(const MpPlace *open, const MpPlace *place) {
-    const bool within = open->frame == place->frame && open->caller == place->caller;
-#if defined(__clang__)
-    return open->frame == place->outer_frame; /* `within` is an ended call from the same line */
-#else
-    return within || open->frame == place->outer_frame;
+#if !defined(__clang__)
+    if (open->frame == place->frame && open->caller == place->caller) {
+        return true; /* from Clang it would be an ended call of the same line */
+    }
 #endif
+    return open->frame == place->outer_frame;
 }
 
 /**

@@ -14,8 +14,8 @@
 [[gnu::visibility("protected")]] void __cyg_profile_func_exit(void *function, void *caller);
 
 /** The frame that a frame names as the one around it. Every supported processor keeps it first. */
-static const void *outer_frame(const void *frame) {
-    const void *outer = nullptr;
+static uintptr_t outer_frame(const void *frame) {
+    uintptr_t outer = 0;
     memcpy(&outer, frame, sizeof outer);
     return outer;
 }
@@ -23,10 +23,9 @@ static const void *outer_frame(const void *frame) {
 /** Takes the start of a timed function from the compiler. */
 void __cyg_profile_func_enter(void *function, void *caller) {
     /* a timed function keeps its frame pointer, so the one of this hook leads to it */
-    const void *frame = outer_frame(__builtin_frame_address(0));
-    mp_function_begin(function, (MpPlace){.frame = (uintptr_t)frame,
-                                          .outer_frame = (uintptr_t)outer_frame(frame),
-                                          .caller = caller});
+    MpPlace place = {.frame = outer_frame(__builtin_frame_address(0)), .caller = caller};
+    place.outer_frame = outer_frame((const void *)place.frame);
+    mp_function_begin(function, place);
 }
 
 /** Takes the end of a timed function from the compiler. */
