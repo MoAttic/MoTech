@@ -83,6 +83,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [render](../../src/render/render.md)
   - [scene](../../src/render/scene.md)
   - [shadow](../../src/render/shadow.md)
+  - [world](../../src/render/world.md)
   - [seat](../../src/seat/seat.md)
   - [session](../../src/session/session.md)
   - [touch](../../src/touch/touch.md)

@@ -26,4 +26,5 @@ Which lights and shadow tiles can change a pixel of one draw. A renderer hands i
 - Module: `render`
 - Uses:
   - [shadow](shadow.md)
-- Used By: none
+- Used By:
+  - [world](world.md)

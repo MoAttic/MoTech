@@ -98,6 +98,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [combiner](../../src/render/combiner.md)
   - [render](../../src/render/render.md)
   - [scene](../../src/render/scene.md)
+  - [world](../../src/render/world.md)
   - [rollback](../../src/rollback/rollback.md)
   - [seat](../../src/seat/seat.md)
   - [session](../../src/session/session.md)
