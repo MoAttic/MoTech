@@ -87,18 +87,22 @@ float motech_shadow(int light, vec3 world, vec3 normal) {
 }
 
 /* The radiance of light number `light` at a point before any shadow. toward is the unit vector to
- * the light. It is black out of range and outside the cone. */
+ * the light. It is black out of range and outside the cone. A lamp out of range reads its first row
+ * alone and leaves toward zero. */
 vec3 motech_light_reach(int light, vec3 world, out vec3 toward) {
     int row = light * MOTECH_LIGHT_ROWS;
     vec4 place = motech_light_at(row);
-    vec4 glow = motech_light_at(row + 1);
-    vec4 aim = motech_light_at(row + 2);
-    toward = -aim.xyz;
-    if (place.w <= 0.0) return glow.rgb;
+    if (place.w <= 0.0) {
+        toward = -motech_light_at(row + 2).xyz;
+        return motech_light_at(row + 1).rgb;
+    }
     vec3 offset = place.xyz - world;
     float square = dot(offset, offset);
     float far = square * place.w * place.w;
+    toward = vec3(0.0);
     if (far >= 1.0 || square <= 0.0) return vec3(0.0);
+    vec4 glow = motech_light_at(row + 1);
+    vec4 aim = motech_light_at(row + 2);
     toward = offset * inversesqrt(square);
     float window = 1.0 - far * far;
     vec4 span = motech_light_at(row + 3);
