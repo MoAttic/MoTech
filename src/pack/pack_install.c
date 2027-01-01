@@ -26,6 +26,7 @@ static const char k_word_part[] = "part";
 static const char k_word_folder[] = "folder";
 static const char k_word_version[] = "version";
 
+/** A running install: where it goes, what it is and where its files wait. */
 struct MoTechInstall {
     MoTechInstallStore store;
     const MoTechInstallEdition *edition;
@@ -54,7 +55,7 @@ static void texts_free(Texts *list) {
     for (size_t i = 0; i < list->count; i++) {
         free(list->items[i]);
     }
-    free(list->items);
+    free((void *)list->items);
     *list = (Texts){0};
 }
 
@@ -255,11 +256,11 @@ static int read_lines(Record *record, char *text) {
         status = row == 0 ? read_first(record, text) : read_line(record, text);
         text = end + 1;
     }
-    bool whole = record->folder[0] != '\0' && record->version > 0;
-    if (status == MOTECH_OK && (!whole || record->part_count == 0)) {
-        status = MOTECH_ERR_FORMAT;
+    if (status != MOTECH_OK) {
+        return status;
     }
-    return status;
+    bool headed = record->folder[0] != '\0' && record->version > 0;
+    return headed && record->part_count > 0 ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
 /** Reads the record of a name. A failure leaves nothing to release. */
@@ -290,11 +291,11 @@ static int record_load(const MoTechInstallStore *store, const char *name, Record
 /** Appends one line to a text that has room for it and returns its new end. */
 static char *put_line(char *at, const char *word, const char *value) {
     size_t n = strlen(word);
-    memcpy(at, word, n);
+    memcpy(at, word, n + 1); /* what follows stands on the end of each copy */
     at += n;
     *at++ = ' ';
     n = strlen(value);
-    memcpy(at, value, n);
+    memcpy(at, value, n + 1);
     at += n;
     *at++ = '\n';
     return at;
@@ -314,7 +315,7 @@ static size_t record_bytes(const Record *record) {
 static size_t record_print(const Record *record, const char *version, char *text) {
     const char *first = record->moving ? k_moving : k_installed;
     size_t length = strlen(first);
-    memcpy(text, first, length);
+    memcpy(text, first, length + 1);
     text[length++] = '\n';
     char *at = put_line(text + length, k_word_folder, record->folder);
     at = put_line(at, k_word_version, version);

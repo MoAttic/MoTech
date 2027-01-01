@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](pack_cues.md) | [Up](../../Home.md) | [Next](pack_switch.md)
+[Prev](pack_cues.md) | [Up](../../Home.md) | [Next](pack_install.md)
 
 # pack_envelope
 

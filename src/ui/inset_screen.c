@@ -18,14 +18,14 @@ constexpr float DIM_ALPHA = 0.6f;
 constexpr float BADGE_SCALE = 0.75f; /* of the badge on the opening screen */
 
 constexpr float TITLE_SIZE = 32.0f;
-constexpr float TITLE_BASELINE = 60.0f;
-constexpr float TITLE_W = 620.0f; /* ends before the badge */
+constexpr float TITLE_BASELINE = 61.0f; /* that of the badge */
+constexpr float TITLE_W = 620.0f;       /* ends before the badge */
 constexpr float PLACE_SIZE = 16.0f;
 constexpr float PLACE_BASELINE = 90.0f;
 
 constexpr float LIST_TOP = 108.0f;
 constexpr float ROW_H = 45.0f;
-constexpr float ROW_BASELINE = 30.0f;
+constexpr float ROW_BASELINE = 29.0f;
 constexpr float ROW_PAD = 14.0f;
 constexpr float LABEL_SIZE = 20.0f;
 constexpr float NOTE_SIZE = 16.0f;
@@ -62,7 +62,8 @@ static const MoTechExtractColor k_dark = {58.0f / 255.0f, 58.0f / 255.0f, 58.0f 
 /** Tells whether the texts and the rows of a view are there. */
 static bool view_told(const MoTechInsetView *view) {
     bool titled = view->title != nullptr && view->place != nullptr;
-    return titled && view->status != nullptr && (view->row_count == 0 || view->row != nullptr);
+    bool listed = view->row_count == 0 || view->row != nullptr;
+    return titled && listed && view->status != nullptr;
 }
 
 /** Tells whether a view holds the rules of its type. */
@@ -269,8 +270,15 @@ static void cut_text(const char *text, size_t length, size_t count, bool keep_en
         memcpy(out, text, length + 1);
         return;
     }
-    memcpy(out + (keep_end ? 0 : count), "...", DOTS);
-    memcpy(out + (keep_end ? DOTS : 0), keep_end ? text + length - count : text, count);
+    size_t dots = count;
+    size_t kept = 0;
+    if (keep_end) {
+        dots = 0;
+        kept = DOTS;
+        text += length - count;
+    }
+    memcpy(out + dots, "...", DOTS);
+    memcpy(out + kept, text, count);
     out[count + DOTS] = '\0';
 }
 

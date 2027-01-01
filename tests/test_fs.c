@@ -567,18 +567,15 @@ static void test_fs_move(const MoTechFs *fs) {
     put(fs, "move/old", "old", 3);
     (void)at(from, sizeof(from), "move/new");
     (void)at(to, sizeof(to), "move/old");
-#ifndef _WIN32
-    char kept[4] = {0};
-    FILE *reader = fopen(to, "rb");
-    CHECK(reader != nullptr);
-#endif
+    void *held = test_host_hold(to);
+    CHECK(held != nullptr);
+#ifdef _WIN32
+    CHECK_EQ(fs->move(fs->self, from, to), MOTECH_ERR_IO);
+    CHECK(held != nullptr && test_host_held(held, "old"));
     CHECK_EQ(fs->move(fs->self, from, to), MOTECH_OK);
-#ifndef _WIN32
-    if (reader != nullptr) {
-        CHECK_EQ(fread(kept, 1, 3, reader), 3u);
-        CHECK_EQ(fclose(reader), 0);
-    }
-    CHECK_STR(kept, "old");
+#else
+    CHECK_EQ(fs->move(fs->self, from, to), MOTECH_OK);
+    CHECK(held != nullptr && test_host_held(held, "old"));
 #endif
     CHECK_EQ(fs->kind(fs->self, from), MOTECH_FS_MISSING);
     CHECK_EQ(fs->read(fs->self, to, 3, &data, &size), MOTECH_OK);

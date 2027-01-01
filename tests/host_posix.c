@@ -79,3 +79,16 @@ bool test_host_private(const char *path) {
     return stat(path, &st) == 0 &&
            ((unsigned)st.st_mode & ((unsigned)S_IRWXG | (unsigned)S_IRWXO)) == 0;
 }
+
+void *test_host_hold(const char *path) {
+    return fopen(path, "rb");
+}
+
+bool test_host_held(void *file, const char *text) {
+    FILE *f = file;
+    bool same = true;
+    for (const char *c = text; *c != '\0'; c++) {
+        same = same && fgetc(f) == (unsigned char)*c;
+    }
+    return fclose(f) == 0 && same;
+}

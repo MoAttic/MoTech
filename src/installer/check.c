@@ -154,29 +154,37 @@ static MoTechRomState stand_of(const MoTechInstaller *installer, size_t edition)
     return status == MOTECH_OK ? states[state] : MOTECH_ROM_REPAIR;
 }
 
+/** Counts the parts of an edition that are marked, up to the first one that is not. */
+static size_t count_parts(const MoTechInstaller *installer, size_t edition) {
+    size_t parts = installer->config.editions[edition].edition.part_count;
+    size_t part = 0;
+    while (part < parts && find_rom(installer, edition, part) < installer->file_count) {
+        part++;
+    }
+    return part;
+}
+
 /** Judges every file of one edition. A file that has the bytes of an earlier one is a repeat. */
 static void judge_edition(MoTechInstaller *installer, size_t edition) {
-    const MoTechInstallEdition *wanted = &installer->config.editions[edition].edition;
-    size_t missing = wanted->part_count;
-    for (size_t p = 0; p < wanted->part_count; p++) {
-        if (find_rom(installer, edition, p) == installer->file_count) {
-            missing = p < missing ? p : missing;
-        }
-    }
-    bool whole = missing == wanted->part_count;
-    MoTechRomState stand = whole ? stand_of(installer, edition) : MOTECH_ROM_PART;
+    size_t parts = installer->config.editions[edition].edition.part_count;
+    size_t marked = count_parts(installer, edition);
+    MoTechRomState stand = MOTECH_ROM_PART;
     char reason[MOTECH_INSTALLER_REASON_CAP] = {0};
-    if (!whole) {
-        motech_text_message(reason, sizeof reason, "part %zu of %zu", missing + 1,
-                            wanted->part_count);
+    if (marked == parts) {
+        stand = stand_of(installer, edition);
+    } else {
+        motech_text_message(reason, sizeof reason, "part %zu of %zu", marked + 1, parts);
     }
     for (size_t i = 0; i < installer->file_count; i++) {
         MoTechInstallerFile *file = &installer->files[i];
         if (file->edition != edition) {
             continue;
         }
-        bool repeat = find_rom(installer, edition, file->part) < i;
-        judge(file, repeat ? MOTECH_ROM_REPEAT : stand, repeat ? nullptr : reason);
+        if (find_rom(installer, edition, file->part) < i) {
+            judge(file, MOTECH_ROM_REPEAT, nullptr);
+        } else {
+            judge(file, stand, reason);
+        }
         file->chosen = motech_installer_ready(file) && stand != MOTECH_ROM_INSTALLED;
     }
 }

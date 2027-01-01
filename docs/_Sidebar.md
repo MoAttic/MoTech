@@ -20,6 +20,7 @@
   * [frame_limit](Index/SrcFrameLimit.md)
   * [gpu](Index/SrcGpu.md)
   * [input](Index/SrcInput.md)
+  * [installer](Index/SrcInstaller.md)
   * [interp](Index/SrcInterp.md)
   * [light_scene](Index/SrcLightScene.md)
   * [look](Index/SrcLook.md)

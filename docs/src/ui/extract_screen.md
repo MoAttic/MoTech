@@ -21,7 +21,7 @@ The opening extraction screen: white and grey on pure black, a loading bar acros
 - `MoTechExtractRow`: Names the outcome: still at work, done, failed and refused, a detail of the failure above it, or a fault that the next row repairs.
 - `MoTechExtractPress`: Tells a press the screen did not take from one that continues into the game and one that exits it.
 - `MoTechExtractScreen`: Holds the phase, the theme on screen, the theme that waits for the swap, the sound of the game, the slots, the rows and their outcomes, the failed packs and the ROMs not found, the line under the bar, whether that line is the last word, the bar and the clock of the pause.
-- `MoTechExtractAlign`: Names the part of the line that stands on x: its center or its right end.
+- `MoTechExtractAlign`: Names the part of the line that stands on x: its center, its right end or its left end.
 - `MoTechExtractLine`: Holds the anchor x, the baseline, the font size, the alignment, whether a check mark follows the text, the color and the text.
 - `MoTechExtractPlacement`: Holds the x of the pen for the text and the quad of the check mark.
 - `MoTechExtractQuad`: Holds the rectangle on the surface, the part of motech_wordmark_atlas and the color.
@@ -50,6 +50,6 @@ The opening extraction screen: white and grey on pure black, a loading bar acros
   - [text](../core/text.md)
   - [font](font.md)
   - [ui](ui.md)
-  - [wordmark](wordmark.md)
 - Used By:
   - [extract_packs](extract_packs.md)
+  - [inset_screen](inset_screen.md)

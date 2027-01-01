@@ -20,4 +20,4 @@ The MoTech wordmark: the lowercase chamfer `motech` of the README banner as one 
 - Module: `ui`
 - Uses: none
 - Used By:
-  - [extract_screen](extract_screen.md)
+  - [powered_by](powered_by.md)

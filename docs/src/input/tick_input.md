@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](input.md) | [Up](../../Home.md) | [Next](../interp/interp.md)
+[Prev](input.md) | [Up](../../Home.md) | [Next](../installer/browse.md)
 
 # tick_input
 

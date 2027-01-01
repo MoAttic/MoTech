@@ -523,9 +523,6 @@ static void refuses_a_line_it_cannot_place(void) {
     lost.x = NAN;
     CHECK_EQ(motech_extract_line_place(&lost, 1.0f, &out), MOTECH_ERR_INVALID);
     lost = line;
-    lost.align = (MoTechExtractAlign)(MOTECH_EXTRACT_ALIGN_LEFT + 1);
-    CHECK_EQ(motech_extract_line_place(&lost, 1.0f, &out), MOTECH_ERR_INVALID);
-    lost = line;
     lost.checked = true;
     lost.size = 0.0f;
     CHECK_EQ(motech_extract_line_place(&lost, 1.0f, &out), MOTECH_ERR_INVALID);

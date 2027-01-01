@@ -14,6 +14,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
 - `MoTechAssetKind`: Classifies a file by its canonical folder and extension.
 - `MoTechPackApi`: Lets a plugin answer whether a path exists, read it and release the data.
 - `MoTechDigest`: Holds the 32 bytes of one SHA-256 result.
+- `MoTechDigestStream`: Holds the state, the part of a block that is not full yet and the bytes taken so far.
 - `MoTechVfs`: Merges ordered layers into one view where later layers override earlier ones.
 - `MoTechVfsReloadFn`: Lets a subsystem drop what it cached from the old packs.
 
@@ -28,6 +29,9 @@ The canonical editable pack layout and the layered virtual file system. An asset
 - `motech_pack_validate_path`: Returns MOTECH_OK for a canonical path and an error status otherwise.
 - `motech_pack_max_bytes`: Returns the largest size in bytes that a file of the kind can have.
 - `motech_pack_sha256`: Writes the SHA-256 digest of the bytes.
+- `motech_pack_digest_start`: Sets the stream to the digest of no bytes.
+- `motech_pack_digest_add`: Takes the bytes after the ones that came before.
+- `motech_pack_digest_end`: Writes the SHA-256 digest of every byte that was added.
 - `motech_pack_digest_hex`: Writes 64 lowercase hex digits and a NUL byte, so `out` holds 65 bytes.
 - `motech_pack_digest_equal`: Returns true when all 32 bytes match, in time that does not depend on the bytes.
 - `motech_vfs_create`: Returns a vfs with no layer, or nullptr on failure.
@@ -73,6 +77,7 @@ The canonical editable pack layout and the layered virtual file system. An asset
   - [pack_audit](pack_audit.md)
   - [pack_cues](pack_cues.md)
   - [pack_envelope](pack_envelope.md)
+  - [pack_install](pack_install.md)
   - [pack_switch](pack_switch.md)
   - [validate](validate.md)
   - [handshake](../session/handshake.md)

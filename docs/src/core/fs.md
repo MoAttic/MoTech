@@ -38,4 +38,5 @@ The file system seam. Every disk access of the engine MUST go through one table.
   - [fs_win32](fs_win32.md)
   - [achievement](../pack/achievement.md)
   - [catalog](../pack/catalog.md)
+  - [pack_install](../pack/pack_install.md)
   - [vfs](../pack/vfs.md)

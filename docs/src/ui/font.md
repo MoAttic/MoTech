@@ -37,3 +37,4 @@ Built in default font: a prebaked single channel signed distance field atlas of 
   - [status](../../include/motech/status.md)
 - Used By:
   - [extract_screen](extract_screen.md)
+  - [inset_screen](inset_screen.md)

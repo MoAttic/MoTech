@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../input/tick_input.md) | [Up](../../Home.md) | [Next](../light_scene/codec.md)
+[Prev](../installer/run.md) | [Up](../../Home.md) | [Next](../light_scene/codec.md)
 
 # interp
 

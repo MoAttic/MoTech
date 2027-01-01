@@ -6,9 +6,11 @@
 #include "internal.h"
 #include "motech/text.h"
 
-/* The buttons of each phase, from left to right. */
+/** The buttons while a player browses, from left to right. */
 enum { BROWSE_CHECK = 0, BROWSE_ALL, BROWSE_CLOSE };
+/** The buttons while a player chooses, from left to right. */
 enum { REVIEW_INSTALL = 0, REVIEW_BACK, REVIEW_CLOSE };
+/** The buttons at the end, from left to right. */
 enum { REPORT_MORE = 0, REPORT_CLOSE };
 
 /* The fraction that shows no bar. */
@@ -105,25 +107,39 @@ static bool editions_sound(const MoTechInstallerConfig *config) {
     return true;
 }
 
-/** Tells whether a config holds the rules of its type. */
-static bool config_sound(const MoTechInstallerConfig *config) {
-    bool listed = config->places != nullptr || config->place_count == 0;
-    bool ended = config->endings != nullptr || config->ending_count == 0;
-    bool given = config->editions != nullptr && config->edition_count > 0;
-    if (!listed || !ended || !given) {
-        return false;
+/** Tells whether every place has a title and a path. */
+static bool places_sound(const MoTechInstallerConfig *config) {
+    if (config->places == nullptr) {
+        return config->place_count == 0;
     }
     for (size_t i = 0; i < config->place_count; i++) {
         if (!told(config->places[i].title) || !told(config->places[i].path)) {
             return false;
         }
     }
+    return true;
+}
+
+/** Tells whether no ending is empty. */
+static bool endings_sound(const MoTechInstallerConfig *config) {
+    if (config->endings == nullptr) {
+        return config->ending_count == 0;
+    }
     for (size_t i = 0; i < config->ending_count; i++) {
         if (!told(config->endings[i])) {
             return false;
         }
     }
-    return host_sound(&config->host) && editions_sound(config);
+    return true;
+}
+
+/** Tells whether a config holds the rules of its type. */
+static bool config_sound(const MoTechInstallerConfig *config) {
+    bool given = config->editions != nullptr && config->edition_count > 0;
+    if (!given || !host_sound(&config->host)) {
+        return false;
+    }
+    return places_sound(config) && endings_sound(config) && editions_sound(config);
 }
 
 int motech_installer_create(const MoTechInstallerConfig *config, MoTechInstaller **out) {
@@ -305,15 +321,19 @@ static float write_status(MoTechInstaller *installer) {
 /** Describes what the panel shows now. The installer is open. */
 static MoTechInsetView view_of(MoTechInstaller *installer) {
     const Page *page = &k_pages[installer->phase];
-    bool browsing = installer->phase == MOTECH_INSTALLER_BROWSE;
-    bool inside = browsing && installer->folder != nullptr;
+    const char *place = "";
+    size_t rows = installer->file_count;
+    if (installer->phase == MOTECH_INSTALLER_BROWSE) {
+        rows = motech_installer_browse_rows(installer);
+        place = installer->folder != nullptr ? installer->folder : place;
+    }
     float fraction = write_status(installer);
     MoTechInsetView view = {
         .title = page->title,
-        .place = inside ? installer->folder : "",
+        .place = place,
         .status = installer->status,
         .button_count = page->button_count,
-        .row_count = browsing ? motech_installer_browse_rows(installer) : installer->file_count,
+        .row_count = rows,
         .self = installer,
         .row = write_row,
         .fraction = fraction < 1.0f ? fraction : 1.0f,
@@ -488,8 +508,8 @@ int motech_installer_step(MoTechInstaller *installer) {
 }
 
 bool motech_installer_busy(const MoTechInstaller *installer) {
-    return is_open(installer) &&
-           (installer->phase == MOTECH_INSTALLER_CHECK || installer->phase == MOTECH_INSTALLER_RUN);
+    MoTechInstallerPhase phase = motech_installer_phase(installer);
+    return phase == MOTECH_INSTALLER_CHECK || phase == MOTECH_INSTALLER_RUN;
 }
 
 MoTechInstallerPhase motech_installer_phase(const MoTechInstaller *installer) {

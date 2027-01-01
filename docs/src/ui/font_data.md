@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](font.md) | [Up](../../Home.md) | [Next](support_splash.md)
+[Prev](font.md) | [Up](../../Home.md) | [Next](inset_screen.md)
 
 # font_data
 

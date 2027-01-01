@@ -30,4 +30,10 @@ bool test_host_symlink(const char *target, const char *path, bool folder);
 /* Tells whether the owner of a file and the system alone can open it. */
 bool test_host_private(const char *path);
 
+/* Opens a file as a game does that reads from it for long. Null when it fails. */
+void *test_host_hold(const char *path);
+
+/* Closes such a file and tells whether its first bytes were still the text. */
+bool test_host_held(void *file, const char *text);
+
 #endif

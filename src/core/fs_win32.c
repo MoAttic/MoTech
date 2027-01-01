@@ -53,6 +53,15 @@ static int open_status(DWORD error) {
                : MOTECH_ERR_IO;
 }
 
+/** Names how a write ended: well, with no room on the disk or with another failure. */
+static int write_status(DWORD error) {
+    if (error == ERROR_SUCCESS) {
+        return MOTECH_OK;
+    }
+    bool full = error == ERROR_DISK_FULL || error == ERROR_HANDLE_DISK_FULL;
+    return full ? MOTECH_ERR_FULL : MOTECH_ERR_IO;
+}
+
 /** Tells whether a byte of a path separates two components. */
 static bool is_separator(char c) {
     return c == '/' || c == '\\';
@@ -382,10 +391,30 @@ static bool move_over(const WidePath *from, const WidePath *to) {
            0;
 }
 
+/** The content of a file. */
+typedef struct Bytes {
+    const unsigned char *data;
+    size_t size;
+} Bytes;
+
+/** Writes the temporary file and moves it over the other one. A failure leaves only the old one. */
+static int store_file(const WidePath *path, const WidePath *tmp, Bytes bytes,
+                      SECURITY_ATTRIBUTES *access) {
+    DWORD error = write_new(tmp, bytes.data, bytes.size, access);
+    if (error == ERROR_SUCCESS && !move_over(tmp, path)) {
+        error = GetLastError();
+    }
+    if (error != ERROR_SUCCESS) {
+        (void)DeleteFileW(tmp->text);
+    }
+    return write_status(error);
+}
+
 /** Replaces a file through a temporary file beside it and one move. */
 static int replace_file(const char *path, const void *data, size_t size,
                         SECURITY_ATTRIBUTES *access) {
     WidePath wide;
+    const Bytes bytes = {(const unsigned char *)data, size};
     bool missing_data = data == nullptr && size > 0;
     if (!has_name(path) || aliased(path) || missing_data) {
         return MOTECH_ERR_INVALID;
@@ -400,19 +429,7 @@ static int replace_file(const char *path, const void *data, size_t size,
     if (kind_of(&wide) == MOTECH_FS_SYMLINK || kind_of(&tmp) == MOTECH_FS_SYMLINK) {
         return MOTECH_ERR_INVALID;
     }
-    if (!clear_stale(&tmp)) {
-        return MOTECH_ERR_IO;
-    }
-    DWORD error = write_new(&tmp, (const unsigned char *)data, size, access);
-    if (error == ERROR_SUCCESS && !move_over(&tmp, &wide)) {
-        error = GetLastError();
-    }
-    if (error == ERROR_SUCCESS) {
-        return MOTECH_OK;
-    }
-    (void)DeleteFileW(tmp.text);
-    return error == ERROR_DISK_FULL || error == ERROR_HANDLE_DISK_FULL ? MOTECH_ERR_FULL
-                                                                       : MOTECH_ERR_IO;
+    return clear_stale(&tmp) ? store_file(&wide, &tmp, bytes, access) : MOTECH_ERR_IO;
 }
 
 /** Moves a file over another one of the same volume. */

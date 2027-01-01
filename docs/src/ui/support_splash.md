@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](font_data.md) | [Up](../../Home.md) | [Next](ui.md)
+[Prev](powered_by.md) | [Up](../../Home.md) | [Next](ui.md)
 
 # support_splash
 

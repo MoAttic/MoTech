@@ -34,4 +34,5 @@ The reader of a pack that is one stored ZIP archive. It reads through a seam of 
   - [status](../../include/motech/status.md)
   - [vfs](vfs.md)
 - Used By:
+  - [installer](../installer/installer.md)
   - [pack_audit](pack_audit.md)

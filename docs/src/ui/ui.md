@@ -62,5 +62,6 @@ UI math: 9 slice, safe zone, anchors, refresh rate independent transitions, page
   - [conformance](../core/conformance.md)
   - [render](../render/render.md)
   - [extract_screen](extract_screen.md)
+  - [inset_screen](inset_screen.md)
   - [ui_region](ui_region.md)
   - [ui_screen](ui_screen.md)

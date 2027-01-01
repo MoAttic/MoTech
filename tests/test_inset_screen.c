@@ -73,6 +73,40 @@ static MoTechRect box_of(const MoTechExtractLine *line) {
     return (MoTechRect){place.pen_x, line->baseline_y - line->size, width, line->size};
 }
 
+/* No line stands on another one, also when every text is cut. */
+static void check_lines_apart(const MoTechInsetFrame *frame) {
+    for (size_t i = 0; i < frame->line_count; i++) {
+        MoTechRect a = box_of(&frame->lines[i]);
+        for (size_t k = 0; k < i; k++) {
+            MoTechRect b = box_of(&frame->lines[k]);
+            bool beside = a.x + a.w <= b.x || b.x + b.w <= a.x;
+            bool above = a.y + a.h <= b.y || b.y + b.h <= a.y;
+            CHECK(beside || above);
+        }
+    }
+}
+
+static void fill_wide_row(void *self, size_t index, MoTechInsetRow *out) {
+    fill_row(self, index, out);
+    memset(out->label, 'W', sizeof out->label - 1);
+    memset(out->note, 'M', sizeof out->note - 1);
+}
+
+static void keeps_wide_texts_apart(void) {
+    const MoTechInset inset = {0};
+    MoTechInsetView view = view_of(9);
+    static const char wide[] =
+        "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
+    view.title = wide;
+    view.status = wide;
+    view.buttons[0] = wide;
+    view.buttons[1] = wide;
+    view.row = fill_wide_row;
+    const MoTechInsetFrame frame = frame_of(&inset, &view);
+    CHECK_EQ(frame.line_count, (size_t)MOTECH_INSET_MAX_LINES);
+    check_lines_apart(&frame);
+}
+
 static void keeps_everything_in_the_panel_on_every_surface(void) {
     static const float shapes[][2] = {{1280.0f, 720.0f},
                                       {3840.0f, 1600.0f},
@@ -102,6 +136,7 @@ static void keeps_everything_in_the_panel_on_every_surface(void) {
         for (size_t k = 0; k < MOTECH_EXTRACT_WORDMARK_PARTS; k++) {
             CHECK(inside(frame.panel, frame.wordmark[k].dst));
         }
+        check_lines_apart(&frame);
     }
 }
 
@@ -212,7 +247,7 @@ static void finds_what_lies_under_a_pointer(void) {
 static void cuts_a_text_that_is_too_wide(void) {
     static char path[2048];
     memset(path, 'w', sizeof path - 1);
-    memcpy(path + sizeof path - 5, "/end", 4);
+    memcpy(path + sizeof path - 5, "/end", 5);
     const MoTechInset inset = {0};
     MoTechInsetView view = view_of(1);
     view.place = path;
@@ -264,6 +299,7 @@ static void refuses_a_broken_view(void) {
 int main(void) {
     test_begin();
     keeps_everything_in_the_panel_on_every_surface();
+    keeps_wide_texts_apart();
     shows_the_badge_at_the_top_right();
     walks_the_rows_and_the_buttons();
     stands_on_a_button_when_the_list_is_empty();

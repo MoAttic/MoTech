@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](pack_envelope.md) | [Up](../../Home.md) | [Next](validate.md)
+[Prev](pack_install.md) | [Up](../../Home.md) | [Next](validate.md)
 
 # pack_switch
 

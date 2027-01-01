@@ -289,7 +289,10 @@ motech_leaf_module(light_scene DEPS motech_contracts motech_render)
 if(TARGET motech_light_scene)
   target_sources(motech_light_scene PRIVATE src/light_scene/codec.c src/light_scene/file.c)
 endif()
-motech_leaf_module(installer DEPS motech_core motech_pack motech_ui)
+# A title without packs or without UI has nothing to install from a panel, so it needs no switch.
+if(TARGET motech_pack AND TARGET motech_ui)
+  motech_leaf_module(installer DEPS motech_core motech_pack motech_ui)
+endif()
 if(TARGET motech_installer)
   target_sources(motech_installer PRIVATE src/installer/browse.c src/installer/check.c
                                           src/installer/run.c)
