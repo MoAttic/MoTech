@@ -83,6 +83,8 @@ typedef struct MoTechGlFns {
     void(MOTECH_GL_CALL *vertex_attrib_pointer)(uint32_t, int32_t, uint32_t, uint8_t, int32_t,
                                                 const void *);
     void(MOTECH_GL_CALL *draw_arrays)(uint32_t, int32_t, int32_t);
+    void(MOTECH_GL_CALL *draw_elements)(uint32_t, int32_t, uint32_t, const void *);
+    void(MOTECH_GL_CALL *buffer_sub_data)(uint32_t, ptrdiff_t, ptrdiff_t, const void *);
     /* The timer, which some contexts lack. */
     void(MOTECH_GL_CALL *gen_queries)(int32_t, uint32_t *);
     void(MOTECH_GL_CALL *delete_queries)(int32_t, const uint32_t *);
@@ -140,6 +142,7 @@ enum MoTechGlValue : uint32_t {
     GLV_MAX_VIEWPORT_DIMS = 0x0D3A,
     GLV_TEXTURE_2D = 0x0DE1,
     GLV_UNSIGNED_BYTE = 0x1401,
+    GLV_UNSIGNED_INT = 0x1405,
     GLV_FLOAT = 0x1406,
     GLV_COLOR = 0x1800,
     GLV_DEPTH = 0x1801,
@@ -164,8 +167,10 @@ enum MoTechGlValue : uint32_t {
     GLV_QUERY_RESULT = 0x8866,
     GLV_QUERY_RESULT_AVAILABLE = 0x8867,
     GLV_ARRAY_BUFFER = 0x8892,
+    GLV_ELEMENT_ARRAY_BUFFER = 0x8893,
     GLV_TIME_ELAPSED = 0x88BF,
     GLV_STREAM_DRAW = 0x88E0,
+    GLV_STATIC_DRAW = 0x88E4,
     GLV_UNIFORM_BUFFER = 0x8A11,
     GLV_FRAGMENT_SHADER = 0x8B30,
     GLV_VERTEX_SHADER = 0x8B31,

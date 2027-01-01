@@ -28,9 +28,21 @@ static void light_block(MoTechGlDrawBlock *block, const MoTechGpuSampler *s,
     memcpy(block->lit_region, region, sizeof region);
 }
 
+/** Writes the matrix and the color of a placement into a block, or what changes nothing. */
+static void place_block(MoTechGlDrawBlock *block, const MoTechGpuPlacement *placement) {
+    static const MoTechGpuPlacement none = {.to_clip = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+                                                        0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
+                                                        0.0f, 1.0f},
+                                            .color = {1.0f, 1.0f, 1.0f, 1.0f}};
+    const MoTechGpuPlacement *at = placement ? placement : &none;
+    memcpy(block->to_clip, at->to_clip, sizeof block->to_clip);
+    memcpy(block->tint, at->color, sizeof block->tint);
+}
+
 MoTechGlDrawBlock motech_gl_draw_block(const MoTechGpuSurface *target, const MoTechGpuPipeline *p,
                                        const MoTechGpuSurface *texture,
-                                       const MoTechGpuSurface *lightmap) {
+                                       const MoTechGpuSurface *lightmap,
+                                       const MoTechGpuPlacement *placement) {
     const MoTechGpuSampler *s = &p->sampler;
     MoTechGlDrawBlock block = {
         .frame = {(float)target->width, (float)target->height,
@@ -45,5 +57,6 @@ MoTechGlDrawBlock motech_gl_draw_block(const MoTechGpuSurface *target, const MoT
         .wrap = {(int32_t)s->wrap_u, (int32_t)s->wrap_v, 0, 0},
         .region = {s->min_u, s->max_u, s->min_v, s->max_v}};
     light_block(&block, &p->lightmap, lightmap);
+    place_block(&block, placement);
     return block;
 }

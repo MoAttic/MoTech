@@ -4,6 +4,7 @@
 #include "check.h"
 #include "gpu_cases.h"
 #include "motech/gpu.h"
+#include "motech/gpu_backend.h"
 #include "motech/plugin.h"
 #include "weird.h"
 
@@ -1165,6 +1166,217 @@ static void test_null(void) {
     CHECK_STR(g_api->error(nullptr), "");
 }
 
+enum { SIDE = 8, SIDE_PIXELS = SIDE * SIDE };
+
+/* A triangle over the lower left half of the clip space, white. */
+static const MoTechGpuVertex HALF[3] = {{.x = -1, .y = -1, .z = 0.5f, .w = 1, .r = 1, .a = 1},
+                                        {.x = 1, .y = -1, .z = 0.5f, .w = 1, .r = 1, .a = 1},
+                                        {.x = -1, .y = 1, .z = 0.5f, .w = 1, .r = 1, .a = 1}};
+static const uint32_t HALF_ORDER[3] = {0, 1, 2};
+
+static MoTechGpuPlacement identity_of(uint32_t mesh) {
+    return (MoTechGpuPlacement){.mesh = mesh,
+                                .to_clip = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+                                .color = {1, 1, 1, 1}};
+}
+
+static MoTechGpuCommand make_mesh(uint32_t name) {
+    MoTechGpuCommand c = {.kind = MOTECH_GPU_CREATE_MESH};
+    c.as.mesh = (MoTechGpuMeshCommand){
+        .mesh = name, .vertices = HALF, .indices = HALF_ORDER, .vertex_count = 3, .index_count = 3};
+    return c;
+}
+
+/* Clears target 31, draws one draw of the list HALF or of a mesh and reads the pixels. */
+static int picture(const MoTechGpuDraw *draw, uint32_t pixels[SIDE_PIXELS]) {
+    MoTechGpuCommand c[2] = {{.kind = MOTECH_GPU_PASS}, {.kind = MOTECH_GPU_READBACK}};
+    c[0].as.pass =
+        (MoTechGpuPassCommand){.color = 31, .clears_color = 1, .draws = draw, .draw_count = 1};
+    c[1].as.readback =
+        (MoTechGpuReadback){31, {0, 0, SIDE, SIDE}, pixels, SIDE_PIXELS, done, nullptr};
+    MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), c, 2, HALF, 3};
+    return g_api->replay(g_api->self, &list);
+}
+
+static uint32_t lit_pixels(const uint32_t pixels[SIDE_PIXELS]) {
+    uint32_t count = 0;
+    for (size_t i = 0; i < SIDE_PIXELS; i++) {
+        count += pixels[i] != 0 ? 1 : 0;
+    }
+    return count;
+}
+
+/* A mesh draws as the list of its triangles does, where its matrix puts it and in its color. */
+static void test_static_mesh(void) {
+    g_api->forget(g_api->self);
+    MoTechGpuCommand made[2] = {create(31, SIDE, SIDE), make_mesh(1)};
+    CHECK_EQ(replay(made, 2), MOTECH_OK);
+    uint32_t listed[SIDE_PIXELS];
+    uint32_t placed[SIDE_PIXELS];
+    MoTechGpuDraw draw = {
+        .pipeline = {.space = MOTECH_GPU_SPACE_CLIP, .one = 1.0f, .color_mask = 0xf},
+        .vertex_count = 3};
+    CHECK_EQ(picture(&draw, listed), MOTECH_OK);
+    MoTechGpuPlacement at = identity_of(1);
+    draw.pipeline.placement = &at;
+    CHECK_EQ(picture(&draw, placed), MOTECH_OK);
+    CHECK(lit_pixels(listed) > 0);
+    CHECK(memcmp(listed, placed, sizeof listed) == 0);
+
+    at.color[0] = 0.5f;
+    CHECK_EQ(picture(&draw, placed), MOTECH_OK);
+    CHECK_EQ(placed[(SIDE - 1) * SIDE], 0xff000080u);
+    at = identity_of(1);
+    at.to_clip[12] = 4.0f; /* moved out of view */
+    CHECK_EQ(picture(&draw, placed), MOTECH_OK);
+    CHECK_EQ(lit_pixels(placed), 0u);
+    at = identity_of(1);
+    at.to_clip[0] = at.to_clip[5] = FLT_MAX; /* corners past the floats draw nothing */
+    at.to_clip[12] = FLT_MAX;
+    CHECK_EQ(picture(&draw, placed), MOTECH_OK);
+
+    static const float green[12] = {0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1};
+    MoTechGpuCommand recolor = {.kind = MOTECH_GPU_COLOR_MESH};
+    recolor.as.mesh = (MoTechGpuMeshCommand){.mesh = 1, .colors = green, .vertex_count = 3};
+    CHECK_EQ(replay(&recolor, 1), MOTECH_OK);
+    at = identity_of(1);
+    CHECK_EQ(picture(&draw, placed), MOTECH_OK);
+    CHECK_EQ(placed[(SIDE - 1) * SIDE], 0xff00ff00u);
+}
+
+/* A triangle that passes behind the camera is cut at the near plane, whatever corner is behind. */
+static void test_mesh_near_plane(void) {
+    for (uint32_t behind = 0; behind < 3; behind++) {
+        for (uint32_t count = 1; count <= 3; count++) {
+            MoTechGpuVertex v[3] = {HALF[0], HALF[1], HALF[2]};
+            for (uint32_t i = 0; i < count; i++) {
+                v[(behind + i) % 3].z = -0.5f;
+            }
+            g_api->forget(g_api->self);
+            MoTechGpuCommand made[2] = {create(31, SIDE, SIDE), make_mesh(1)};
+            made[1].as.mesh.vertices = v;
+            CHECK_EQ(replay(made, 2), MOTECH_OK);
+            MoTechGpuPlacement at = identity_of(1);
+            MoTechGpuDraw draw = {.pipeline = {.space = MOTECH_GPU_SPACE_CLIP,
+                                               .one = 1.0f,
+                                               .color_mask = 0xf,
+                                               .placement = &at},
+                                  .vertex_count = 3};
+            uint32_t pixels[SIDE_PIXELS];
+            CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+            CHECK_EQ(lit_pixels(pixels) > 0, count < 3);
+        }
+    }
+}
+
+static int run_mesh(MoTechGpuCommand c) {
+    return replay(&c, 1);
+}
+
+static void test_hostile_meshes(void) {
+    g_api->forget(g_api->self);
+    CHECK_EQ(run_mesh(make_mesh(0)), MOTECH_ERR_INVALID);
+    CHECK_EQ(run_mesh(make_mesh(1)), MOTECH_OK);
+    CHECK_EQ(run_mesh(make_mesh(1)), MOTECH_ERR_EXISTS);
+    CHECK_STR(g_api->error(g_api->self), "create mesh at index 0: the name is taken");
+    static const uint32_t past[3] = {0, 1, 3};
+    MoTechGpuCommand c = make_mesh(2);
+    c.as.mesh.indices = past;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+    c = make_mesh(2);
+    c.as.mesh.index_count = 2;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+    c = make_mesh(2);
+    c.as.mesh.indices = nullptr;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+    c = make_mesh(2);
+    c.as.mesh.vertices = nullptr;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+    c = make_mesh(2);
+    c.as.mesh.vertex_count = UINT32_MAX;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_FULL);
+    MoTechGpuVertex broken[3] = {HALF[0], HALF[1], HALF[2]};
+    broken[2].y = NAN;
+    c = make_mesh(2);
+    c.as.mesh.vertices = broken;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+
+    float colors[4] = {1, 1, 1, 1};
+    c = (MoTechGpuCommand){.kind = MOTECH_GPU_COLOR_MESH};
+    c.as.mesh = (MoTechGpuMeshCommand){.mesh = 1, .colors = colors, .vertex_count = 1};
+    CHECK_EQ(run_mesh(c), MOTECH_OK);
+    c.as.mesh.first_vertex = 3;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+    c.as.mesh.first_vertex = UINT32_MAX;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+    c.as.mesh.first_vertex = 0;
+    colors[3] = INFINITY;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+    c.as.mesh.colors = nullptr;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_INVALID);
+    c.as.mesh.mesh = 9;
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_NOT_FOUND);
+
+    CHECK_EQ(run_mesh(create(31, SIDE, SIDE)), MOTECH_OK);
+    uint32_t pixels[SIDE_PIXELS];
+    MoTechGpuPlacement at = identity_of(1);
+    MoTechGpuDraw draw = {.pipeline = {.space = MOTECH_GPU_SPACE_CLIP,
+                                       .one = 1.0f,
+                                       .color_mask = 0xf,
+                                       .placement = &at},
+                          .vertex_count = 3};
+    draw.first_vertex = 3;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_INVALID);
+    draw.first_vertex = 0;
+    draw.vertex_count = 2;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_INVALID);
+    draw.vertex_count = 3;
+    draw.pipeline.space = MOTECH_GPU_SPACE_TARGET;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_INVALID);
+    draw.pipeline.space = MOTECH_GPU_SPACE_CLIP;
+    at.to_clip[15] = NAN;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_INVALID);
+    at = identity_of(1);
+    at.color[1] = -1.0f;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_INVALID);
+    at = identity_of(9);
+    CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_NOT_FOUND);
+
+    c = (MoTechGpuCommand){.kind = MOTECH_GPU_DESTROY_MESH, .as.mesh = {.mesh = 1}};
+    CHECK_EQ(run_mesh(c), MOTECH_OK);
+    CHECK_EQ(run_mesh(c), MOTECH_ERR_NOT_FOUND);
+    CHECK_STR(g_api->error(g_api->self), "destroy mesh at index 0: no mesh has this name");
+    CHECK_EQ(run_mesh(make_mesh(1)), MOTECH_OK);
+    g_api->forget(g_api->self);
+    CHECK_EQ(run_mesh(make_mesh(1)), MOTECH_OK);
+}
+
+static int shows_begin(void *device, const MoTechGpuList *list) {
+    (void)device;
+    (void)list;
+    return MOTECH_OK;
+}
+
+/* A device that only shows refuses each mesh command by its name. */
+static void test_shows_only_meshes(void) {
+    static const MoTechGpuBackend shows = {.shows_only = true, .begin = shows_begin};
+    MoTechGpuCore core;
+    motech_gpu_core_init(&core, &shows, nullptr);
+    static const struct {
+        uint32_t kind;
+        const char *words;
+    } rows[] = {{MOTECH_GPU_CREATE_MESH, "create mesh"},
+                {MOTECH_GPU_COLOR_MESH, "color mesh"},
+                {MOTECH_GPU_DESTROY_MESH, "destroy mesh"}};
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        MoTechGpuCommand c = {.kind = rows[i].kind};
+        MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), &c, 1, nullptr, 0};
+        CHECK_EQ(core.api.replay(core.api.self, &list), MOTECH_ERR_UNSUPPORTED);
+        CHECK(strstr(core.api.error(core.api.self), rows[i].words) != nullptr);
+    }
+    motech_gpu_core_clear(&core);
+}
+
 int main(void) {
     test_begin();
     g_soft = motech_gpu_soft_create();
@@ -1199,6 +1411,10 @@ int main(void) {
     test_loan();
     test_hostile_loan();
     test_null();
+    test_static_mesh();
+    test_mesh_near_plane();
+    test_hostile_meshes();
+    test_shows_only_meshes();
     motech_gpu_soft_destroy(g_soft);
     return test_finish();
 }

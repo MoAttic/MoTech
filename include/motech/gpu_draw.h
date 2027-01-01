@@ -9,8 +9,8 @@
 /**
  * @module What one GPU draw is made of: the vertex, the blend, the sampler and the pipeline. A
  * title includes motech/gpu.h, which includes this header. Every vertex field MUST be finite and w
- * MUST be above 0. A draw takes its vertices from its list, or from a static mesh of the device that
- * a matrix places.
+ * MUST be above 0. A draw takes its vertices from its list, or from a static mesh of the device
+ * that a matrix places.
  */
 
 /* The corners of one triangle. */
@@ -155,8 +155,8 @@ typedef struct MoTechGpuSampler {
  * Every other field of the vertex stays.
  * @invariant mesh names a static mesh of the device. Every value of to_clip is finite. Every value
  * of color is finite and 0 or more, and 1, 1, 1, 1 leaves the colors as they are. Several draws MAY
- * share one placement. It is borrowed for the
- * call only.
+ * share one placement. It is borrowed
+ * for the call only.
  */
 typedef struct MoTechGpuPlacement {
     uint32_t mesh;
@@ -206,8 +206,8 @@ typedef struct MoTechGpuPipeline {
  * One corner of a triangle.
  * @behavior Attributes are interpolated with perspective from w. In `TARGET` space w is 1.
  * @invariant Every field is finite and w is above 0, or the list returns MOTECH_ERR_INVALID. The
- * title clips at the near plane before it records. A vertex of a static mesh holds a position of the
- * mesh instead, and the device clips what the matrix puts behind the near plane.
+ * title clips at the near plane before it records. A vertex of a static mesh holds a position of
+ * the mesh instead, and the device clips what the matrix puts behind the near plane.
  */
 typedef struct MoTechGpuVertex {
     float x, y, z, w;
@@ -222,9 +222,9 @@ static_assert(sizeof(MoTechGpuVertex) == sizeof(float[MOTECH_GPU_VERTEX_FLOATS])
 
 /**
  * Triangles with one pipeline.
- * @behavior Without a placement in the pipeline it draws the vertices of its list three at a time, in
- * order. With one it draws the mesh of the placement: first_vertex and vertex_count then count in
- * the indices of that mesh.
+ * @behavior Without a placement in the pipeline it draws the vertices of its list three at a time,
+ * in order. With one it draws the mesh of the placement: first_vertex and vertex_count then count
+ * in the indices of that mesh.
  * @invariant vertex_count is a multiple of 3 and the range stays inside the list, or inside the
  * indices of the mesh.
  */

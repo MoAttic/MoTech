@@ -48,6 +48,7 @@ typedef struct DrawState {
     uint32_t lightmap;       /* bound to unit 1 */
     uint32_t frame;          /* of the color target, or 0 when none is bound for draws */
     uint32_t depth;          /* the depth texture of another target, or 0 */
+    uint32_t array;          /* the bound vertex array while draws run */
 } DrawState;
 
 /** The OpenGL device. */
@@ -177,10 +178,25 @@ static uint32_t new_texture(const MoTechGlFns *fn, uint32_t levels) {
     return name;
 }
 
-/** Deletes the objects of a surface. */
+/** Deletes the objects of a mesh. */
+static void drop_mesh(const MoTechGlFns *fn, MoTechGpuSurface *s) {
+    fn->delete_vertex_arrays(1, &s->gl_array);
+    fn->delete_buffers(1, &s->gl_vertices);
+    fn->delete_buffers(1, &s->gl_colors);
+    fn->delete_buffers(1, &s->gl_indices);
+    s->gl_array = 0;
+}
+
+/** Deletes the objects of a surface or a mesh. */
 static void gl_drop(void *device, MoTechGpuSurface *s) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
     forget_state(gl);
+    if (s->gl_array != 0) {
+        if (!gl->lost) {
+            drop_mesh(&gl->fn, s);
+        }
+        return;
+    }
     if (!gl->lost) {
         /* a deleted texture stays alive while the shared framebuffer holds it */
         gl->fn.bind_framebuffer(GLV_FRAMEBUFFER, gl->mixed_frame);
@@ -256,6 +272,69 @@ static int gl_make(void *device, MoTechGpuSurface *s, bool is_target) {
         gl_drop(gl, s);
     }
     return rc;
+}
+
+/** Points a vertex attribute at floats of the bound buffer. */
+static void attribute(const MoTechGlFns *fn, uint32_t slot, int32_t floats, size_t stride,
+                      size_t offset) {
+    fn->enable_vertex_attrib_array(slot);
+    fn->vertex_attrib_pointer(slot, floats, GLV_FLOAT, 0, (int32_t)stride,
+                              (const void *)(uintptr_t)offset);
+}
+
+/** Fills a buffer that stays and leaves it bound. */
+static void static_buffer(const MoTechGlFns *fn, uint32_t target, uint32_t *name, size_t bytes,
+                          const void *data) {
+    fn->gen_buffers(1, name);
+    fn->bind_buffer(target, *name);
+    fn->buffer_data(target, (ptrdiff_t)bytes, data, GLV_STATIC_DRAW);
+}
+
+/** Uploads a mesh into buffers of its own. The colors have one apart, so new ones go up alone. */
+static int gl_make_mesh(void *device, MoTechGpuSurface *s, const MoTechGpuMeshCommand *c) {
+    MoTechGpuGl *gl = (MoTechGpuGl *)device;
+    const MoTechGlFns *fn = &gl->fn;
+    constexpr size_t vertex = sizeof(MoTechGpuVertex);
+    constexpr size_t rgba = sizeof(float[VECTOR]);
+    float *colors = (float *)calloc(c->vertex_count, rgba);
+    if (!colors) {
+        return motech_gpu_fail(&gl->core, MOTECH_ERR_NOMEM, "no memory for the colors");
+    }
+    for (size_t i = 0; i < c->vertex_count; i++) {
+        memcpy(colors + i * VECTOR, &c->vertices[i].r, rgba);
+    }
+    forget_state(gl);
+    fn->gen_vertex_arrays(1, &s->gl_array);
+    fn->bind_vertex_array(s->gl_array);
+    static_buffer(fn, GLV_ARRAY_BUFFER, &s->gl_vertices, c->vertex_count * vertex, c->vertices);
+    attribute(fn, SLOT_PLACE, VECTOR, vertex, offsetof(MoTechGpuVertex, x));
+    attribute(fn, SLOT_TEXTURE, VECTOR - 1, vertex, offsetof(MoTechGpuVertex, s));
+    attribute(fn, SLOT_FOG, 1, vertex, offsetof(MoTechGpuVertex, fog));
+    attribute(fn, SLOT_LIGHTMAP, 2, vertex, offsetof(MoTechGpuVertex, u2));
+    static_buffer(fn, GLV_ARRAY_BUFFER, &s->gl_colors, c->vertex_count * rgba, colors);
+    attribute(fn, SLOT_COLOR, VECTOR, rgba, 0);
+    static_buffer(fn, GLV_ELEMENT_ARRAY_BUFFER, &s->gl_indices, c->index_count * sizeof(uint32_t),
+                  c->indices);
+    fn->bind_vertex_array(0); /* so the title cannot change the array of the mesh */
+    free(colors);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES, c->vertex_count * (vertex + rgba));
+    int rc = check_gl(gl);
+    if (rc != MOTECH_OK) {
+        gl_drop(gl, s);
+    }
+    return rc;
+}
+
+/** Uploads new colors over a range of a mesh. */
+static int gl_color_mesh(void *device, const MoTechGpuSurface *s, const MoTechGpuMeshCommand *c) {
+    MoTechGpuGl *gl = (MoTechGpuGl *)device;
+    constexpr size_t rgba = sizeof(float[VECTOR]);
+    forget_state(gl);
+    gl->fn.bind_buffer(GLV_ARRAY_BUFFER, s->gl_colors);
+    gl->fn.buffer_sub_data(GLV_ARRAY_BUFFER, (ptrdiff_t)(c->first_vertex * rgba),
+                           (ptrdiff_t)(c->vertex_count * rgba), c->colors);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES, c->vertex_count * rgba);
+    return check_gl(gl);
 }
 
 /** Takes the texture of the title. Binding it proves that the name is one of this kind. */
@@ -395,16 +474,19 @@ static void bind_lightmap(const MoTechGlFns *fn, uint32_t name, DrawState *state
 }
 
 /** Gives the driver what the next draw needs and the draws before it have not set. */
-static void prepare_draw(MoTechGpuGl *gl, const MoTechGpuSurface *target,
-                         const MoTechGpuPipeline *p, DrawState *state) {
+static void prepare_draw(MoTechGpuGl *gl, const MoTechGpuSurface *target, const MoTechGpuDraw *draw,
+                         DrawState *state) {
     const MoTechGlFns *fn = &gl->fn;
+    const MoTechGpuPipeline *p = &draw->pipeline;
+    const MoTechGpuSurface *mesh =
+        p->placement ? motech_gpu_find_drawn(&gl->core.meshes, p->placement->mesh) : nullptr;
     const MoTechGpuPipeline *last = state->held.pipeline;
     const MoTechGpuSurface *texture =
         p->textured ? motech_gpu_find_drawn(&gl->core.textures, p->sampler.texture) : nullptr;
     const MoTechGpuSurface *lightmap =
         p->lightmapped ? motech_gpu_find_drawn(&gl->core.textures, p->lightmap.texture) : nullptr;
     motech_gl_set_state(fn, target, &state->held, p);
-    MoTechGlDrawBlock block = motech_gl_draw_block(target, p, texture, lightmap);
+    MoTechGlDrawBlock block = motech_gl_draw_block(target, p, texture, lightmap, p->placement);
     if (!last || memcmp((const unsigned char *)&block, (const unsigned char *)&state->block,
                         sizeof block) != 0) {
         upload_block(gl, &block, !last);
@@ -417,17 +499,23 @@ static void prepare_draw(MoTechGpuGl *gl, const MoTechGpuSurface *target,
         state->texture = name;
     }
     bind_lightmap(fn, lightmap ? lightmap->gl_color : 0, state);
+    uint32_t array = mesh ? mesh->gl_array : gl->draw_array;
+    if (array != state->array) {
+        fn->bind_vertex_array(array);
+        state->array = array;
+    }
     state->held = (MoTechGlHeld){.pipeline = p};
 }
 
-/** Issues the draws of a pass in order. Neighbors with one pipeline share a call. */
+/** Issues the draws of a pass in order. Neighbors with one pipeline and placement share a call. */
 static void run_draws(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     const MoTechGpuPassCommand *c = pass->command;
     size_t i = 0;
     while (i < c->draw_count) {
         const MoTechGpuDraw *draw = &c->draws[i];
         uint32_t count = draw->vertex_count;
-        for (i++; i < c->draw_count && c->draws[i].first_vertex == draw->first_vertex + count &&
+        for (i++; i < c->draw_count && c->draws[i].pipeline.placement == draw->pipeline.placement &&
+                  c->draws[i].first_vertex == draw->first_vertex + count &&
                   motech_gl_same_pipeline(&draw->pipeline, &c->draws[i].pipeline);
              i++) {
             count += c->draws[i].vertex_count;
@@ -435,11 +523,21 @@ static void run_draws(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
         if (count == 0) {
             continue;
         }
-        prepare_draw(gl, pass->color, &draw->pipeline, &gl->state);
-        gl->fn.draw_arrays(GLV_TRIANGLES, (int32_t)draw->first_vertex, (int32_t)count);
+        prepare_draw(gl, pass->color, draw, &gl->state);
+        if (draw->pipeline.placement) {
+            const uintptr_t start = (uintptr_t)draw->first_vertex * sizeof(uint32_t);
+            gl->fn.draw_elements(GLV_TRIANGLES, (int32_t)count, GLV_UNSIGNED_INT,
+                                 (const void *)start);
+        } else {
+            gl->fn.draw_arrays(GLV_TRIANGLES, (int32_t)draw->first_vertex, (int32_t)count);
+        }
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_PIPELINE_CHANGES, 1);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
         MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, count);
+    }
+    if (gl->state.held.pipeline && gl->state.array != gl->draw_array) {
+        gl->fn.bind_vertex_array(gl->draw_array); /* the title cannot change the array of a mesh */
+        gl->state.array = gl->draw_array;
     }
 }
 
@@ -469,6 +567,7 @@ static bool bind_target(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     fn->use_program(gl->programs[MOTECH_GL_PROGRAM_DRAW]);
     fn->bind_vertex_array(gl->draw_array);
     fn->active_texture(GLV_TEXTURE0);
+    gl->state.array = gl->draw_array;
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
     gl->state.frame = pass->color->gl_frame;
     gl->state.depth = depth;
@@ -713,6 +812,8 @@ static void gl_forget(void *device) {
 static const MoTechGpuBackend GL_BACKEND = {.begin = gl_begin,
                                             .make = gl_make,
                                             .borrow = gl_borrow,
+                                            .make_mesh = gl_make_mesh,
+                                            .color_mesh = gl_color_mesh,
                                             .drop = gl_drop,
                                             .keep = gl_keep,
                                             .upload = gl_upload,
@@ -725,14 +826,6 @@ static const MoTechGpuBackend GL_BACKEND = {.begin = gl_begin,
                                             .forget = gl_forget};
 
 /* Creation. */
-
-/** Points a vertex attribute at floats of the bound buffer. */
-static void attribute(const MoTechGlFns *fn, uint32_t slot, int32_t floats, size_t stride,
-                      size_t offset) {
-    fn->enable_vertex_attrib_array(slot);
-    fn->vertex_attrib_pointer(slot, floats, GLV_FLOAT, 0, (int32_t)stride,
-                              (const void *)(uintptr_t)offset);
-}
 
 /** Creates the buffers and the vertex layouts of the three programs. */
 static void make_buffers(MoTechGpuGl *gl) {

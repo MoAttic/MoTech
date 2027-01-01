@@ -11,8 +11,8 @@
 /*
  * A show is one command buffer: the overlay corners go up in a copy pass, then the picture is drawn
  * into the swapchain image, and into a texture of the same size first when the show has a capture,
- * since a swapchain image cannot be read. The device takes no scene commands, so the core refuses
- * them before they get here.
+ * since a swapchain image cannot be read. The device takes no scene and no mesh commands, so the
+ * core refuses them by their names before they get here.
  */
 
 /** Counts and sizes of the device. */

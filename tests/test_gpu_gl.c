@@ -28,7 +28,7 @@ constexpr uint32_t CAP_DEPTH = 0x0B71;
 constexpr uint32_t CAP_BLEND = 0x0BE2;
 constexpr uint32_t CAP_SCISSOR = 0x0C11;
 constexpr uint32_t UNIFORM_TARGET = 0x8A11;
-enum { BLOCK_BYTES = 176, DRAWS_KEPT = 256 };
+enum { BLOCK_BYTES = 256, PLACE_BYTES = 176, TINT_BYTES = 240, DRAWS_KEPT = 256 };
 
 /* The state a draw reads. Every member has 4 byte alignment, so equal states have equal bytes. */
 typedef struct State {
@@ -63,11 +63,15 @@ typedef struct Fake {
     uint32_t swaps;
     int32_t width, height; /* of the output */
     bool timer;
-    bool late;         /* a query is ready only after a newer one has begun */
-    uint32_t begins;   /* queries begun */
-    uint32_t began[2]; /* the number of the last begin of each query */
-    int32_t side;      /* every size limit of the driver, or 0 for the usual small ones */
-    bool stuck;        /* glGetError never runs out of errors, as on a lost context */
+    bool late;               /* a query is ready only after a newer one has begun */
+    uint32_t begins;         /* queries begun */
+    uint32_t began[2];       /* the number of the last begin of each query */
+    int32_t side;            /* every size limit of the driver, or 0 for the usual small ones */
+    bool stuck;              /* glGetError never runs out of errors, as on a lost context */
+    uint32_t vertex_uploads; /* into a vertex or an index buffer */
+    uint32_t elements;       /* draws of a mesh */
+    uintptr_t element_start; /* of the last one, in bytes */
+    ptrdiff_t sub_start, sub_bytes;
 } Fake;
 
 static Fake g_fake;
@@ -373,6 +377,7 @@ static void f_uniform_4f(int32_t at, float a, float b, float c, float d) {
 static void f_buffer_data(uint32_t target, ptrdiff_t bytes, const void *data, uint32_t usage) {
     CHECK(bytes > 0 && data != nullptr);
     f_uu(target, usage);
+    g_fake.vertex_uploads += target != UNIFORM_TARGET ? 1 : 0;
     if (target == UNIFORM_TARGET && data != nullptr) {
         CHECK_EQ(bytes, (ptrdiff_t)BLOCK_BYTES);
         memcpy(g_state.uniforms, data, BLOCK_BYTES);
@@ -410,6 +415,19 @@ static void f_draw(uint32_t mode, int32_t first, int32_t count) {
     }
     g_fake.draws++;
     g_fake.last_count = count;
+}
+static void f_draw_elements(uint32_t mode, int32_t count, uint32_t type, const void *start) {
+    constexpr uint32_t whole = 0x1405;
+    CHECK_EQ(type, whole);
+    g_fake.elements++;
+    g_fake.element_start = (uintptr_t)start;
+    f_draw(mode, 0, count);
+}
+static void f_sub_data(uint32_t target, ptrdiff_t start, ptrdiff_t bytes, const void *data) {
+    CHECK(start >= 0 && bytes > 0 && data != nullptr);
+    f_u(target);
+    g_fake.sub_start = start;
+    g_fake.sub_bytes = bytes;
 }
 static void f_begin_query(uint32_t target, uint32_t query) {
     f_uu(target, query);
@@ -494,6 +512,8 @@ static const FakeRow g_rows[] = {FAKE("glEnable", f_enable),
                                  FAKE("glEnableVertexAttribArray", f_u),
                                  FAKE("glVertexAttribPointer", f_attribute),
                                  FAKE("glDrawArrays", f_draw),
+                                 FAKE("glDrawElements", f_draw_elements),
+                                 FAKE("glBufferSubData", f_sub_data),
                                  FAKE("glGenQueriesEXT", f_gen),
                                  FAKE("glDeleteQueriesEXT", f_delete),
                                  FAKE("glBeginQueryEXT", f_begin_query),
@@ -1016,7 +1036,7 @@ static void test_lightmap_sampler(void) {
     CHECK_EQ(numbers[1], 1.0f);
     static const int32_t wanted[4] = {1, 0, 1, 2};
     CHECK(memcmp(modes, wanted, sizeof modes) == 0);
-    static const unsigned char off[BLOCK_BYTES - numbers_at] = {0};
+    static const unsigned char off[PLACE_BYTES - numbers_at] = {0};
     CHECK(memcmp(g_drawn[0].uniforms + numbers_at, off, sizeof off) == 0);
 
     /* albedo times lightmap as a second pass of blend */
@@ -1364,6 +1384,70 @@ static void test_short_error(void) {
     CHECK_EQ(error[1], 'x');
 }
 
+/* A mesh goes up once. Its draws upload no vertex, share a call where they join and read their own
+ * matrix and color. */
+static void test_static_mesh(void) {
+    static const MoTechGpuVertex corners[4] = {
+        {.w = 1}, {.x = 1, .w = 1}, {.y = 1, .w = 1}, {.z = 1, .w = 1}};
+    static const uint32_t order[6] = {0, 1, 2, 0, 2, 3};
+    static const float colors[8] = {1, 1, 1, 1, 1, 1, 1, 1};
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    const int32_t before = g_fake.live_objects;
+    MoTechGpuCommand mesh = {.kind = MOTECH_GPU_CREATE_MESH};
+    mesh.as.mesh = (MoTechGpuMeshCommand){
+        .mesh = 7, .vertices = corners, .indices = order, .vertex_count = 4, .index_count = 6};
+    CHECK_EQ(replay(api, &mesh, 1), MOTECH_OK);
+    CHECK_EQ(g_fake.live_objects, before + 4);
+
+    MoTechGpuPlacement near = {.mesh = 7,
+                               .to_clip = {2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+                               .color = {0.25f, 1, 1, 1}};
+    MoTechGpuPlacement far = near;
+    MoTechGpuPipeline p = textured_pipeline();
+    p.space = MOTECH_GPU_SPACE_CLIP;
+    p.placement = &near;
+    MoTechGpuDraw draws[2] = {{p, 0, 3}, {p, 3, 3}};
+    g_fake.vertex_uploads = 0;
+    draw_pass(api, draws, 2);
+    CHECK_EQ(g_fake.draws, 1u);
+    CHECK_EQ(g_fake.elements, 1u);
+    CHECK_EQ(g_fake.last_count, 6);
+    float matrix[16] = {0};
+    float tint[4] = {0};
+    memcpy(matrix, g_drawn[0].uniforms + PLACE_BYTES, sizeof matrix);
+    memcpy(tint, g_drawn[0].uniforms + TINT_BYTES, sizeof tint);
+    CHECK(memcmp(matrix, near.to_clip, sizeof matrix) == 0);
+    CHECK(memcmp(tint, near.color, sizeof tint) == 0);
+    /* the draws ran on the array of the mesh, and the pass left it for that of the lists */
+    CHECK(g_state.array != g_drawn[0].array);
+
+    draws[1].pipeline.placement = &far;
+    draw_pass(api, draws, 2);
+    CHECK_EQ(g_fake.draws, 2u);
+    CHECK_EQ(g_fake.element_start, 3u * sizeof(uint32_t));
+    CHECK_EQ(g_fake.vertex_uploads, 0u);
+
+    MoTechGpuCommand recolor = {.kind = MOTECH_GPU_COLOR_MESH};
+    recolor.as.mesh =
+        (MoTechGpuMeshCommand){.mesh = 7, .first_vertex = 2, .colors = colors, .vertex_count = 2};
+    CHECK_EQ(replay(api, &recolor, 1), MOTECH_OK);
+    CHECK_EQ(g_fake.sub_start, (ptrdiff_t)(2 * sizeof(float[4])));
+    CHECK_EQ(g_fake.sub_bytes, (ptrdiff_t)(2 * sizeof(float[4])));
+
+    MoTechGpuCommand drop = {.kind = MOTECH_GPU_DESTROY_MESH, .as.mesh = {.mesh = 7}};
+    CHECK_EQ(replay(api, &drop, 1), MOTECH_OK);
+    CHECK_EQ(g_fake.live_objects, before);
+
+    g_fake.error = 0x0505; /* the driver is out of memory */
+    CHECK_EQ(replay(api, &mesh, 1), MOTECH_ERR_IO);
+    CHECK_EQ(g_fake.live_objects, before);
+    CHECK_EQ(replay(api, &mesh, 1), MOTECH_OK);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
 int main(void) {
     test_begin();
     test_refused_creation();
@@ -1387,5 +1471,6 @@ int main(void) {
     test_weird_outputs();
     test_endless_errors();
     test_short_error();
+    test_static_mesh();
     return test_finish();
 }

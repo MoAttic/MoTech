@@ -25,11 +25,21 @@ constexpr uint32_t COLOR_ONLY = 7; /* the mask of red, green and blue */
 constexpr size_t MAX_BYTES = (size_t)PTRDIFF_MAX;
 constexpr uint32_t BANDS_PER_THREAD = 4; /* a thread that is done early takes another one */
 constexpr int64_t BAND_PIXELS = 4096;    /* a smaller band costs more to hand over than to draw */
+constexpr float LEAST_W = 0x1p-20f;      /* a corner of a mesh is cut before its w reaches 0 */
+constexpr size_t FIRST_PLACED = 256;     /* vertices */
+/** The planes that cut a placed triangle, and the corners that it may have after each cut. */
+enum { CUT_PLANES = 2, CUT_CORNERS = MOTECH_GPU_TRIANGLE_VERTICES + CUT_PLANES };
 
 /** Rows from first to one before last. */
 typedef struct Rows {
     int32_t first, last;
 } Rows;
+
+/** The placed and cut vertices of one draw of a mesh. */
+typedef struct Placed {
+    size_t first;
+    uint32_t count;
+} Placed;
 
 /** The software device. */
 struct MoTechGpuSoft {
@@ -38,6 +48,10 @@ struct MoTechGpuSoft {
     MoTechWorkers workers; /* threads is 0 without any */
     Rows *spans;           /* the rows of each draw of the last pass with bands */
     size_t span_capacity;
+    Placed *placed; /* of each draw of the last pass with a placement */
+    size_t placed_capacity;
+    MoTechGpuVertex *cut; /* the vertices of those draws */
+    size_t cut_count, cut_capacity;
 };
 
 /** The rows of one part when a height is split evenly. */
@@ -80,12 +94,16 @@ static uint64_t pixel_count(const MoTechGpuSurface *s) {
     return count;
 }
 
-/** Frees the pixels of a surface. */
+/** Frees the pixels of a surface, or the vertices and indices of a mesh. */
 static void soft_drop([[maybe_unused]] void *device, MoTechGpuSurface *surface) {
     free(surface->color);
     free(surface->depth);
+    free(surface->vertices);
+    free(surface->indices);
     surface->color = nullptr;
     surface->depth = nullptr;
+    surface->vertices = nullptr;
+    surface->indices = nullptr;
 }
 
 /** Allocates zeroed pixels and, for a target with depth, a zeroed depth plane. */
@@ -102,6 +120,37 @@ static int soft_make(void *device, MoTechGpuSurface *surface, [[maybe_unused]] b
         soft_drop(soft, surface);
         return motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the pixels");
     }
+    return MOTECH_OK;
+}
+
+/** Keeps a copy of the vertices and the indices of a mesh. */
+static int soft_make_mesh(void *device, MoTechGpuSurface *mesh, const MoTechGpuMeshCommand *c) {
+    MoTechGpuSoft *soft = (MoTechGpuSoft *)device;
+    mesh->vertices = (MoTechGpuVertex *)calloc(c->vertex_count, sizeof(MoTechGpuVertex));
+    mesh->indices = (uint32_t *)calloc(c->index_count, sizeof(uint32_t));
+    if (!mesh->vertices || !mesh->indices) {
+        soft_drop(soft, mesh);
+        return motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the mesh");
+    }
+    memcpy(mesh->vertices, c->vertices, (size_t)c->vertex_count * sizeof(MoTechGpuVertex));
+    memcpy(mesh->indices, c->indices, (size_t)c->index_count * sizeof(uint32_t));
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES,
+                         (uint64_t)c->vertex_count * sizeof(MoTechGpuVertex));
+    return MOTECH_OK;
+}
+
+/** Writes new colors over those of a range of a mesh. */
+static int soft_color_mesh([[maybe_unused]] void *device, const MoTechGpuSurface *mesh,
+                           const MoTechGpuMeshCommand *c) {
+    for (size_t i = 0; i < c->vertex_count; i++) {
+        MoTechGpuVertex *v = &mesh->vertices[c->first_vertex + i];
+        const float *rgba = c->colors + i * MOTECH_GPU_COLOR_CHANNELS;
+        v->r = rgba[0];
+        v->g = rgba[1];
+        v->b = rgba[2];
+        v->a = rgba[3];
+    }
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES, (uint64_t)c->vertex_count * sizeof(float[4]));
     return MOTECH_OK;
 }
 
@@ -201,15 +250,184 @@ static int32_t row_within(double at, int32_t height) {
     return at < height ? (int32_t)at : height;
 }
 
+/** The vertex of a mesh where a placement puts it, computed in floats as the shader does. */
+static MoTechGpuVertex placed_vertex(const MoTechGpuPlacement *at, const MoTechGpuVertex *v) {
+    const float *m = at->to_clip;
+    MoTechGpuVertex out = *v;
+    out.x = m[0] * v->x + m[4] * v->y + m[8] * v->z + m[12] * v->w;
+    out.y = m[1] * v->x + m[5] * v->y + m[9] * v->z + m[13] * v->w;
+    out.z = m[2] * v->x + m[6] * v->y + m[10] * v->z + m[14] * v->w;
+    out.w = m[3] * v->x + m[7] * v->y + m[11] * v->z + m[15] * v->w;
+    out.r = v->r * at->color[0];
+    out.g = v->g * at->color[1];
+    out.b = v->b * at->color[2];
+    out.a = v->a * at->color[3];
+    return out;
+}
+
+/** How far a corner lies inside the near plane, or inside the least w. */
+static float inside_plane(const MoTechGpuVertex *v, size_t plane) {
+    return plane == 0 ? v->z : v->w - LEAST_W;
+}
+
+/** The corner where the edge from a corner inside to one outside meets a plane. Both triangles of a
+ * shared edge walk it from the inside, so they get the same bits. */
+static MoTechGpuVertex cut_edge(const MoTechGpuVertex *in, const MoTechGpuVertex *out,
+                                size_t plane) {
+    float inside = inside_plane(in, plane);
+    float share = inside / (inside - inside_plane(out, plane));
+    float from[MOTECH_GPU_VERTEX_FLOATS];
+    float to[MOTECH_GPU_VERTEX_FLOATS];
+    memcpy(from, in, sizeof from);
+    memcpy(to, out, sizeof to);
+    for (size_t i = 0; i < MOTECH_GPU_VERTEX_FLOATS; i++) {
+        from[i] += (to[i] - from[i]) * share;
+    }
+    MoTechGpuVertex made;
+    memcpy(&made, from, sizeof made);
+    return made;
+}
+
+/** Cuts a polygon by one plane and returns the number of its corners. */
+static size_t cut_polygon(const MoTechGpuVertex *from, size_t count, size_t plane,
+                          MoTechGpuVertex *to) {
+    size_t kept = 0;
+    for (size_t i = 0; i < count; i++) {
+        const MoTechGpuVertex *a = &from[i];
+        const MoTechGpuVertex *b = &from[(i + 1) % count];
+        bool here = inside_plane(a, plane) >= 0.0f;
+        bool there = inside_plane(b, plane) >= 0.0f;
+        if (here) {
+            to[kept++] = *a;
+        }
+        if (here != there) {
+            to[kept++] = cut_edge(here ? a : b, here ? b : a, plane);
+        }
+    }
+    return kept;
+}
+
+/** True when every corner of a placed triangle is finite, which a large matrix may overflow. */
+static bool corners_finite(const MoTechGpuVertex *corners) {
+    float sum = 0.0f;
+    for (size_t i = 0; i < MOTECH_GPU_TRIANGLE_VERTICES; i++) {
+        const MoTechGpuVertex *v = &corners[i];
+        sum += v->x * 0.0f + v->y * 0.0f + v->z * 0.0f + v->w * 0.0f;
+        sum += v->r * 0.0f + v->g * 0.0f + v->b * 0.0f + v->a * 0.0f;
+    }
+    return sum == 0.0f;
+}
+
+/** Makes room for some more cut vertices. */
+static bool reserve_cut(MoTechGpuSoft *soft, size_t more) {
+    if (soft->cut_count + more <= soft->cut_capacity) {
+        return true;
+    }
+    size_t wanted = soft->cut_capacity > 0 ? soft->cut_capacity * 2 : FIRST_PLACED;
+    wanted = wanted > soft->cut_count + more ? wanted : soft->cut_count + more;
+    if (wanted > MAX_BYTES / sizeof(MoTechGpuVertex)) {
+        return false;
+    }
+    MoTechGpuVertex *cut = (MoTechGpuVertex *)realloc(soft->cut, wanted * sizeof(MoTechGpuVertex));
+    if (!cut) {
+        return false;
+    }
+    soft->cut = cut;
+    soft->cut_capacity = wanted;
+    return true;
+}
+
+/** Places one triangle of a mesh, cuts it and appends the triangles that are left. */
+static bool place_triangle(MoTechGpuSoft *soft, const MoTechGpuPlacement *at,
+                           const MoTechGpuSurface *mesh, const uint32_t *indices) {
+    MoTechGpuVertex polygon[CUT_CORNERS];
+    MoTechGpuVertex other[CUT_CORNERS];
+    for (size_t i = 0; i < MOTECH_GPU_TRIANGLE_VERTICES; i++) {
+        polygon[i] = placed_vertex(at, &mesh->vertices[indices[i]]);
+    }
+    if (!corners_finite(polygon)) {
+        return true;
+    }
+    size_t count = cut_polygon(polygon, MOTECH_GPU_TRIANGLE_VERTICES, 0, other);
+    count = cut_polygon(other, count, 1, polygon);
+    if (count < MOTECH_GPU_TRIANGLE_VERTICES) {
+        return true;
+    }
+    if (!reserve_cut(soft, (count - 2) * MOTECH_GPU_TRIANGLE_VERTICES)) {
+        return false;
+    }
+    for (size_t i = 2; i < count; i++) {
+        soft->cut[soft->cut_count++] = polygon[0];
+        soft->cut[soft->cut_count++] = polygon[i - 1];
+        soft->cut[soft->cut_count++] = polygon[i];
+    }
+    return true;
+}
+
+/** Places the vertices of one draw of a mesh. */
+static bool place_draw(MoTechGpuSoft *soft, const MoTechGpuDraw *draw, Placed *out) {
+    const MoTechGpuPlacement *at = draw->pipeline.placement;
+    const MoTechGpuSurface *mesh = motech_gpu_find(&soft->core.meshes, at->mesh);
+    out->first = soft->cut_count;
+    for (uint32_t i = 0; i < draw->vertex_count; i += MOTECH_GPU_TRIANGLE_VERTICES) {
+        if (!place_triangle(soft, at, mesh, mesh->indices + draw->first_vertex + i)) {
+            return false;
+        }
+    }
+    size_t count = soft->cut_count - out->first;
+    out->count = (uint32_t)count;
+    return count <= UINT32_MAX;
+}
+
+/** Places the meshes of a pass once for all of its bands. False without memory. */
+static bool place_meshes(MoTechGpuSoft *soft, const MoTechGpuPass *pass) {
+    size_t count = pass->command->draw_count;
+    soft->cut_count = 0;
+    for (size_t i = 0; i < count; i++) {
+        const MoTechGpuDraw *draw = &pass->command->draws[i];
+        if (!draw->pipeline.placement) {
+            continue;
+        }
+        if (count > soft->placed_capacity) {
+            if (count > MAX_BYTES / sizeof(Placed)) {
+                return false;
+            }
+            Placed *placed = (Placed *)realloc(soft->placed, count * sizeof(Placed));
+            if (!placed) {
+                return false;
+            }
+            soft->placed = placed;
+            soft->placed_capacity = count;
+        }
+        if (!place_draw(soft, draw, &soft->placed[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** The triangles that draw `i` of a pass rasterizes: those of its list, or the placed ones. */
+static const MoTechGpuVertex *triangles_of(const MoTechGpuSoft *soft, const MoTechGpuPass *pass,
+                                           size_t i, uint32_t *count) {
+    const MoTechGpuDraw *draw = &pass->command->draws[i];
+    if (!draw->pipeline.placement) {
+        *count = draw->vertex_count;
+        return draw->vertex_count > 0 ? pass->list->vertices + draw->first_vertex : nullptr;
+    }
+    *count = soft->placed[i].count;
+    return *count > 0 ? soft->cut + soft->placed[i].first : nullptr;
+}
+
 /** The rows that the triangles of a draw can touch. It places the vertices as the rasterizer does
  * and leaves one row of margin on each side. A draw without a place has no rows. */
-static Rows rows_of_draw(const MoTechGpuPass *pass, const MoTechGpuDraw *draw) {
+static Rows rows_of_draw(const MoTechGpuSoft *soft, const MoTechGpuPass *pass, size_t index) {
     int32_t height = pass->color->height;
-    const MoTechGpuVertex *vertices = pass->list->vertices + draw->first_vertex;
-    bool clip = draw->pipeline.space == MOTECH_GPU_SPACE_CLIP;
+    uint32_t count = 0;
+    const MoTechGpuVertex *vertices = triangles_of(soft, pass, index, &count);
+    bool clip = pass->command->draws[index].pipeline.space == MOTECH_GPU_SPACE_CLIP;
     double top = HUGE_VAL;
     double bottom = -HUGE_VAL;
-    for (uint32_t i = 0; i < draw->vertex_count; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         double y = (double)vertices[i].y;
         if (clip) {
             y = (0.5 - y * (1.0 / (double)vertices[i].w) * 0.5) * height;
@@ -235,7 +453,7 @@ static bool find_spans(MoTechGpuSoft *soft, const MoTechGpuPass *pass) {
         soft->span_capacity = count;
     }
     for (size_t i = 0; i < count; i++) {
-        soft->spans[i] = rows_of_draw(pass, &pass->command->draws[i]);
+        soft->spans[i] = rows_of_draw(soft, pass, i);
     }
     return true;
 }
@@ -256,15 +474,13 @@ static void pass_band(void *context, uint32_t part) {
         if (work->spans && misses_band(work->spans[i], band)) {
             continue;
         }
-        const MoTechGpuDraw *draw = &pass->command->draws[i];
-        const MoTechGpuPipeline *p = &draw->pipeline;
+        const MoTechGpuPipeline *p = &pass->command->draws[i].pipeline;
         MoTechGpuRaster job = {.color = pass->color,
                                .depth = pass->depth,
                                .pipeline = p,
-                               .vertices = pass->list->vertices + draw->first_vertex,
-                               .vertex_count = draw->vertex_count,
                                .first_row = band.first,
                                .last_row = band.last};
+        job.vertices = triangles_of(work->soft, pass, i, &job.vertex_count);
         if (p->textured) {
             job.texture = motech_gpu_find(textures, p->sampler.texture);
         }
@@ -282,6 +498,9 @@ static int soft_pass(void *device, const MoTechGpuPass *pass) {
     PassWork work = {.soft = soft,
                      .pass = pass,
                      .bands = band_count(soft, pass->color->width, pass->color->height)};
+    if (!place_meshes(soft, pass)) {
+        return motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the placed vertices");
+    }
     if (work.bands > 1 && c->draw_count > 0) {
         if (!find_spans(soft, pass)) {
             return motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the draw rows");
@@ -649,6 +868,8 @@ static void soft_forget([[maybe_unused]] void *device) {
 static const MoTechGpuBackend SOFT_BACKEND = {.begin = soft_begin,
                                               .make = soft_make,
                                               .borrow = soft_borrow,
+                                              .make_mesh = soft_make_mesh,
+                                              .color_mesh = soft_color_mesh,
                                               .drop = soft_drop,
                                               .keep = soft_keep,
                                               .upload = soft_upload,
@@ -674,6 +895,8 @@ void motech_gpu_soft_destroy(MoTechGpuSoft *soft) {
     if (soft) {
         motech_gpu_core_clear(&soft->core);
         free(soft->spans);
+        free(soft->placed);
+        free(soft->cut);
         free(soft);
     }
 }

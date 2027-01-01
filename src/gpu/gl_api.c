@@ -84,7 +84,9 @@ static const Row REQUIRED[] = {
     {"glBindVertexArray", offsetof(MoTechGlFns, bind_vertex_array)},
     {"glEnableVertexAttribArray", offsetof(MoTechGlFns, enable_vertex_attrib_array)},
     {"glVertexAttribPointer", offsetof(MoTechGlFns, vertex_attrib_pointer)},
-    {"glDrawArrays", offsetof(MoTechGlFns, draw_arrays)}};
+    {"glDrawArrays", offsetof(MoTechGlFns, draw_arrays)},
+    {"glDrawElements", offsetof(MoTechGlFns, draw_elements)},
+    {"glBufferSubData", offsetof(MoTechGlFns, buffer_sub_data)}};
 
 /** The timer functions by their core name. ES has them from an extension with a suffix. */
 static const Row TIMER[] = {

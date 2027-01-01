@@ -30,6 +30,8 @@ static const char *const DRAW_BLOCK =
     "    ivec4 lit_mode; // on, unused, linear, last level\n"
     "    ivec4 lit_wrap;\n"
     "    ivec4 lit_region;\n"
+    "    mat4 to_clip;   // of a placed mesh, or the identity\n"
+    "    vec4 tint;      // of a placed mesh, or white\n"
     "};\n";
 
 /** Places a vertex. Row 0 of a target is its top, and a nearer pixel has the larger depth. */
@@ -45,12 +47,13 @@ static const char *const DRAW_VERTEX =
     "out float v_fog;\n"
     "void main() { v_stq = a_stq;\n"
     "    v_uv2 = a_uv2;\n"
-    "    v_color = a_color;\n"
+    "    v_color = a_color * tint;\n"
     "    v_fog = a_fog;\n"
+    "    vec4 place = to_clip * a_place;\n"
     "    if (frame.z > 0.5) {\n"
-    "        gl_Position = vec4(a_place.x, -a_place.y, a_place.w - 2.0 * a_place.z, a_place.w);\n"
+    "        gl_Position = vec4(place.x, -place.y, place.w - 2.0 * place.z, place.w);\n"
     "    } else {\n"
-    "        gl_Position = vec4(a_place.xy / frame.xy * 2.0 - 1.0, a_place.z * 2.0 - 1.0, 1.0); }\n"
+    "        gl_Position = vec4(place.xy / frame.xy * 2.0 - 1.0, place.z * 2.0 - 1.0, 1.0); }\n"
     "}\n";
 
 /** Samples a texture with the wraps, the filter and the level of its sampler. A Look holds what one
