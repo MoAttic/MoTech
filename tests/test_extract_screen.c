@@ -1,6 +1,7 @@
 #include <math.h>
 
 #include "check.h"
+#include "fortified_memchr.h"
 #include "motech/extract_packs.h"
 #include "motech/extract_screen.h"
 #include "motech/wordmark.h"
@@ -96,6 +97,28 @@ static void refuses_a_missing_release(void) {
         CHECK_EQ(motech_extract_screen_init(&screen, 1, sounds, bad[i]), MOTECH_ERR_CONTRACT);
     }
     CHECK_EQ(screen.phase, MOTECH_EXTRACT_UNSET);
+}
+
+/* The object ends at the NUL, far below the cap, so a read of the whole cap runs past it. */
+static void takes_a_release_in_a_buffer_of_its_own_size(void) {
+    const MoTechExtractSounds sounds = {count_whoosh, &g_whooshes};
+    const char on_stack[6] = "1.1.0";
+    char *on_heap = malloc(sizeof on_stack);
+    CHECK(on_heap != nullptr);
+    if (on_heap == nullptr) {
+        return;
+    }
+    memcpy(on_heap, on_stack, sizeof on_stack);
+    const char *const releases[] = {on_stack, on_heap};
+    for (size_t i = 0; i < sizeof releases / sizeof releases[0]; i++) {
+        MoTechExtractScreen screen = {0};
+        test_bound(releases[i], sizeof on_stack);
+        CHECK(motech_release_valid(releases[i]));
+        CHECK_EQ(motech_extract_screen_init(&screen, 1, sounds, releases[i]), MOTECH_OK);
+        CHECK_STR(screen.release, "1.1.0");
+        test_unbound();
+    }
+    free(on_heap);
 }
 
 static void shows_the_release_opposite_the_badge(void) {
@@ -885,6 +908,7 @@ int main(void) {
     turns_in_the_middle_of_an_extraction();
     refuses_a_missing_sound_and_an_unset_screen();
     refuses_a_missing_release();
+    takes_a_release_in_a_buffer_of_its_own_size();
     shows_the_release_opposite_the_badge();
     starts_black_with_a_white_bar_and_no_line();
     swaps_the_font_after_the_pause();

@@ -8,7 +8,8 @@
 
 /**
  * @module Bounded text formatting that never loses a cut in silence. A value goes through the
- * checked call. A line that a person reads goes through the message call, which marks its cut.
+ * checked call. A line that a person reads goes through the message call, which marks its cut. A
+ * string of a caller is measured without a read past its end.
  */
 
 /**
@@ -29,5 +30,13 @@ motech_text_format(char *out, size_t cap, const char *fmt, ...);
  */
 [[gnu::format(MOTECH_PRINTF_RULES, 3, 4)]] void motech_text_message(char *out, size_t cap,
                                                                     const char *fmt, ...);
+
+/**
+ * Tells whether a string of a caller ends within a cap.
+ * @behavior Returns true when a NUL byte stands in the first cap bytes, and false without a string.
+ * @invariant Reads no byte after the first NUL byte, so the object may be smaller than cap. A caller
+ * MUST NOT give memchr such a cap: the fortified C library of Android stops the program.
+ */
+[[nodiscard]] bool motech_text_ends(const char *text, size_t cap);
 
 #endif

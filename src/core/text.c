@@ -46,3 +46,15 @@ void motech_text_message(char *out, size_t cap, const char *fmt, ...) {
         memcpy(out, BROKEN_MARK, sizeof(BROKEN_MARK));
     }
 }
+
+bool motech_text_ends(const char *text, size_t cap) {
+    if (text == nullptr) {
+        return false;
+    }
+    for (size_t i = 0; i < cap; i++) {
+        if (text[i] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}

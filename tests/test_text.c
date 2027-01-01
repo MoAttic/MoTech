@@ -25,8 +25,18 @@ static void test_message_marks_its_cut(void) {
     CHECK_STR(text, "1234...");
 }
 
+static void a_string_ends_within_its_cap(void) {
+    const char exact[6] = "1.1.0";
+    CHECK(motech_text_ends(exact, 32));
+    CHECK(motech_text_ends(exact, sizeof exact));
+    CHECK(!motech_text_ends(exact, sizeof exact - 1));
+    CHECK(!motech_text_ends(exact, 0));
+    CHECK(!motech_text_ends(nullptr, 32));
+}
+
 int main(void) {
     test_begin();
+    a_string_ends_within_its_cap();
     test_format_keeps_whole_values_only();
     test_message_marks_its_cut();
     return test_finish();

@@ -1,6 +1,7 @@
 #include "motech/character_rig.h"
 
 #include "check.h"
+#include "fortified_memchr.h"
 
 /* A made up body of two joints with two sockets and two masks, named as a game would. */
 #define AT "\"position\":[0,1,0],\"rotation\":[0,0,0,1]"
@@ -133,6 +134,27 @@ static void test_bad_names_are_invalid(void) {
     CHECK_EQ(read_named(RIG, nullptr, &rig), MOTECH_ERR_INVALID);
 }
 
+/* Each object ends at the NUL, far below the cap, so a read of the whole cap runs past it. */
+static void test_names_in_buffers_of_their_own_size(void) {
+    const char seat[5] = "seat";
+    char *flag = malloc(sizeof "flag");
+    CHECK(flag != nullptr);
+    if (flag == nullptr) {
+        return;
+    }
+    memcpy(flag, "flag", sizeof "flag");
+    const char *const sockets[] = {seat, flag};
+    const MoTechRigNames names = {sockets, 2, MASK_NAMES, 2};
+    MoTechRig rig = {0};
+    test_bound(seat, sizeof seat);
+    test_bound(flag, sizeof "flag");
+    CHECK_EQ(read_named(RIG, &names, &rig), MOTECH_OK);
+    test_unbound();
+    CHECK_EQ(rig.socket_count, 2u);
+    motech_rig_free(&rig);
+    free(flag);
+}
+
 static void test_rig_refusals(void) {
     static const char *const bad[] = {
         DOC("\"joints\":[]", SOCKETS, MASKS),
@@ -262,6 +284,7 @@ int main(void) {
     test_turret_without_halves();
     test_missing_name_is_told();
     test_bad_names_are_invalid();
+    test_names_in_buffers_of_their_own_size();
     test_rig_refusals();
     test_clips();
     test_clip_refusals();

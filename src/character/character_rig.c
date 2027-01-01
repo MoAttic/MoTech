@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "motech/text.h"
 #include "record.h"
 
 static const char kSchema[] = "motech.rig/1";
@@ -217,8 +218,7 @@ static bool names_valid(const char *const *names, size_t count, size_t most) {
     bool sound = given && count <= most;
     for (size_t i = 0; sound && i < count; i++) {
         const char *name = names[i];
-        const bool sized =
-            name != nullptr && name[0] != 0 && memchr(name, 0, MOTECH_RIG_NAME_MAX) != nullptr;
+        const bool sized = motech_text_ends(name, MOTECH_RIG_NAME_MAX) && name[0] != 0;
         sound = sized && place_of(name, names, i) == i;
     }
     return sound;

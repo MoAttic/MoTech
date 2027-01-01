@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "motech/text.h"
 #include "session_state.h"
 
 /* A link may save up a tenth of a second of its byte limit, and always one full packet. */
@@ -187,8 +188,7 @@ static bool transports_valid(const MoTechSessionConfig *config) {
 /** Checks the members that every role needs. */
 static bool common_valid(const MoTechSessionConfig *config) {
     bool role = config->role == MOTECH_NET_HOST || config->role == MOTECH_NET_CLIENT;
-    bool named =
-        config->name != nullptr && memchr(config->name, 0, MOTECH_SESSION_NAME_BYTES) != nullptr;
+    bool named = motech_text_ends(config->name, MOTECH_SESSION_NAME_BYTES);
     bool tier = config->rules.tier >= MOTECH_SIM_TIER_LOCKSTEP &&
                 config->rules.tier <= MOTECH_SIM_TIER_ROLLBACK;
     bool chosen = role && named && transports_valid(config);

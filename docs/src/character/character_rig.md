@@ -40,4 +40,5 @@ The bones and the moves of a pack character, read from motech.rig/1 and motech.c
   - [status](../../include/motech/status.md)
   - [vec3](../../include/motech/vec3.md)
   - [character_clips](character_clips.md)
+  - [text](../core/text.md)
 - Used By: none

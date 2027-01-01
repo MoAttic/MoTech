@@ -1,6 +1,7 @@
 #include "motech/session.h"
 
 #include "check.h"
+#include "fortified_memchr.h"
 
 /* Endpoint 0 hosts, the others join. Every link is the in process network with no faults. */
 enum { CLIENTS = 2, ENDPOINTS = CLIENTS + 1, ROUNDS = 30, EVENTS = 64, HOST_PORT = 1 };
@@ -558,6 +559,31 @@ static void hostile_configs_are_refused(void) {
     network_down();
 }
 
+/* The object ends at the NUL, far below the cap, so a read of the whole cap runs past it. */
+static void takes_a_name_in_a_buffer_of_its_own_size(void) {
+    network_up();
+    const char on_stack[6] = "guest";
+    char *on_heap = malloc(sizeof on_stack);
+    CHECK(on_heap != nullptr);
+    if (on_heap == nullptr) {
+        network_down();
+        return;
+    }
+    memcpy(on_heap, on_stack, sizeof on_stack);
+    const char *const names[] = {on_stack, on_heap};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        MoTechSessionConfig config = config_of(0, MOTECH_SIM_TIER_PREDICT);
+        config.name = names[i];
+        test_bound(names[i], sizeof on_stack);
+        MoTechSession *session = nullptr;
+        CHECK_EQ(motech_session_create(&config, &session), MOTECH_OK);
+        motech_session_destroy(session);
+        test_unbound();
+    }
+    free(on_heap);
+    network_down();
+}
+
 static void null_sessions_are_refused(void) {
     MoTechSessionEvent event = {0};
     MoTechMatchInfo info = {.table = MOTECH_TABLE_HEADER(MoTechMatchInfo)};
@@ -849,6 +875,7 @@ int main(void) {
     far_ticks_take_commands(UINT64_MAX - 10, UINT64_MAX - 9);
     far_ticks_take_commands(INT64_MAX, INT64_MAX - 1);
     hostile_configs_are_refused();
+    takes_a_name_in_a_buffer_of_its_own_size();
     null_sessions_are_refused();
     hostile_ids_are_refused();
     malformed_packets_drop_their_peer();

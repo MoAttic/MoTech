@@ -57,6 +57,7 @@ Layer 2 of netplay: one match over a set of peers. It owns the handshake, the pa
   - [sim](../../include/motech/sim.md)
   - [status](../../include/motech/status.md)
   - [plugin](../core/plugin.md)
+  - [text](../core/text.md)
   - [net](../net/net.md)
   - [participant](../participant/participant.md)
 - Used By:

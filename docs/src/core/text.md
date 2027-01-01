@@ -3,7 +3,7 @@
 
 # text
 
-Bounded text formatting that never loses a cut in silence. A value goes through the checked call. A line that a person reads goes through the message call, which marks its cut.
+Bounded text formatting that never loses a cut in silence. A value goes through the checked call. A line that a person reads goes through the message call, which marks its cut. A string of a caller is measured without a read past its end.
 
 - Module: `contracts`
 - Header: `include/motech/text.h`
@@ -13,6 +13,7 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
 
 - `motech_text_format`: Formats as printf does into cap bytes and returns MOTECH_OK, MOTECH_ERR_FULL when the text does not fit, MOTECH_ERR_FORMAT when it cannot be formatted, or MOTECH_ERR_INVALID without a buffer.
 - `motech_text_message`: Formats as printf does into cap bytes. A line that does not fit ends in three dots and a line that cannot be formatted becomes a question mark.
+- `motech_text_ends`: Returns true when a NUL byte stands in the first cap bytes, and false without a string.
 
 ---
 
@@ -25,6 +26,7 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
 - Used By:
   - [audio_options](../audio/audio_options.md)
   - [character_pack](../character/character_pack.md)
+  - [character_rig](../character/character_rig.md)
   - [config](config.md)
   - [conformance_controllers](conformance_controllers.md)
   - [conformance_proof](conformance_proof.md)
@@ -46,6 +48,7 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
   - [catalog_boot](../pack/catalog_boot.md)
   - [pack_audit](../pack/pack_audit.md)
   - [pack_install](../pack/pack_install.md)
+  - [session](../session/session.md)
   - [extract_packs](../ui/extract_packs.md)
   - [extract_screen](../ui/extract_screen.md)
   - [powered_by](../ui/powered_by.md)
