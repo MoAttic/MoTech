@@ -73,7 +73,7 @@ CHECK_EQ(motech_frame_meter_result(meter, &report), MOTECH_OK);
 
 ## Without the seam
 
-With `MOTECH_PROFILE` at 0 a program that links this plugin gets no symbol, text or linker option of it. `test_release_holds_nothing` reads the symbols of such a program. A program that still starts a run does not link.
+With `MOTECH_PROFILE` at 0 a program that links this plugin gets no symbol, text or linker option of it. `test_release_holds_nothing` is such a program and looks for each unit of the plugin in itself. A program that still starts a run does not link.
 
 ## Build
 

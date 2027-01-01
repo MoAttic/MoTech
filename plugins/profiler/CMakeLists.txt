@@ -117,16 +117,13 @@ if(MOTECH_PROFILER_BUILD_TESTS)
            COMMAND test_motech_profiler "${CMAKE_CURRENT_BINARY_DIR}" ${map_argument})
   set_tests_properties(test_motech_profiler PROPERTIES TIMEOUT 20)
 
-  # Reads the symbols and the texts of a game without the seam, which must hold none of the profiler.
-  # It runs no program of the target, so it also judges a build for Android.
+  # A game without the seam that links the plugin must hold no unit of it.
   if(NOT MOTECH_PROFILE)
-    add_executable(release_game tests/release_game.c)
-    target_link_libraries(release_game PRIVATE motech_profiler)
-    motech_lint_profile(TARGET release_game TIER 0)
-    add_test(NAME test_release_holds_nothing
-             COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DGAME=$<TARGET_FILE:release_game>"
-                     "-DSEAM=$<TARGET_FILE:motech_contracts>"
-                     "-DCARRIER=$<TARGET_FILE:test_motech_profiler>"
-                     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/release_holds_nothing.cmake")
+    add_executable(test_release_holds_nothing tests/test_release_holds_nothing.c)
+    target_include_directories(test_release_holds_nothing PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(test_release_holds_nothing PRIVATE motech_profiler)
+    motech_lint_profile(TARGET test_release_holds_nothing TIER 0)
+    add_test(NAME test_release_holds_nothing COMMAND test_release_holds_nothing)
+    set_tests_properties(test_release_holds_nothing PROPERTIES TIMEOUT 20)
   endif()
 endif()
