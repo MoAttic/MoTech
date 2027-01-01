@@ -53,6 +53,7 @@ static const char k_prompt[] = "Press any button";
 static const char k_prompt_continue[] = "Press any button to continue";
 static const char k_prompt_exit[] = "Press any button to exit";
 static const char k_dots[] = "...";
+static const char k_joined[] = "%s%s"; /* a text and what follows it */
 
 static const char *const k_verbs[MOTECH_EXTRACT_ACTIVITY_COUNT] = {
     [MOTECH_EXTRACT_READING] = "Reading",         [MOTECH_EXTRACT_UNPACKING] = "Unpacking",
@@ -196,7 +197,7 @@ int motech_extract_screen_add_rom(MoTechExtractScreen *screen, const char *name)
         return MOTECH_ERR_FULL;
     }
     motech_extract_finish_row(screen);
-    motech_text_message(screen->roms[screen->rom_count], MOTECH_EXTRACT_TEXT_CAP, "%s%s",
+    motech_text_message(screen->roms[screen->rom_count], MOTECH_EXTRACT_TEXT_CAP, k_joined,
                         k_extracting, name);
     screen->rom_count++;
     return MOTECH_OK;
@@ -309,7 +310,7 @@ typedef struct LineSpec {
 static float fitted_size(const Place *place, const LineSpec *spec) {
     float size = spec->size * place->scale;
     char widest[MOTECH_EXTRACT_TEXT_CAP + sizeof k_dots];
-    motech_text_message(widest, sizeof widest, "%s%s", spec->text,
+    motech_text_message(widest, sizeof widest, k_joined, spec->text,
                         spec->room != nullptr ? spec->room : "");
     capitalize(widest);
     float room = place->width - 2.0f * BAR_MARGIN_X * place->scale;
@@ -331,7 +332,7 @@ static void add_line(MoTechExtractFrame *frame, const Place *place, const LineSp
     line->checked = spec->checked;
     line->color = spec->color;
     const char *ending = spec->ending != nullptr ? spec->ending : "";
-    motech_text_message(line->text, sizeof line->text, "%s%s", spec->text, ending);
+    motech_text_message(line->text, sizeof line->text, k_joined, spec->text, ending);
     if (capitals) {
         capitalize(line->text);
     }
@@ -422,6 +423,14 @@ static void add_badge(const Place *place, MoTechExtractFrame *frame) {
     memcpy(frame->wordmark, badge.wordmark, sizeof frame->wordmark);
 }
 
+/** Returns the surface units of a design pixel. */
+static float design_scale(float width, float height) {
+    if (height > width) {
+        return fminf(width / DESIGN_H, height / DESIGN_W);
+    }
+    return fminf(width / DESIGN_W, height / DESIGN_H);
+}
+
 /** Tells whether a surface side is finite and above 0. */
 static bool side_ok(float side) {
     return isfinite(side) && side > 0.0f;
@@ -437,9 +446,7 @@ int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, 
     if (screen->phase == MOTECH_EXTRACT_DISMISSED) {
         return MOTECH_OK;
     }
-    bool tall = height > width;
-    float scale =
-        fminf(width / (tall ? DESIGN_H : DESIGN_W), height / (tall ? DESIGN_W : DESIGN_H));
+    float scale = design_scale(width, height);
     Place place = {
         .scale = scale,
         .left = (width - DESIGN_W * scale) / 2.0f,
