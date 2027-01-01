@@ -9,23 +9,24 @@
  * which source an input names.
  */
 
-vec3 motech_combine_color(int row, int form, vec4 texel, vec4 shade, vec4 last) {
-    vec4 by = motech_combine_at(row + form * 2);
-    vec4 even = motech_combine_at(row + form * 2 + 1);
-    float grey = texel.a * by.w + shade.a * even.w + last.a * motech_combine_at(row + 6)[form];
+mediump vec3 motech_combine_color(int row, int form, mediump vec4 texel, mediump vec4 shade, mediump vec4 last) {
+    mediump vec4 by = motech_combine_at(row + form * 2);
+    mediump vec4 even = motech_combine_at(row + form * 2 + 1);
+    mediump float of_last = motech_combine_at(row + 6)[form];
+    mediump float grey = texel.a * by.w + shade.a * even.w + last.a * of_last;
     return texel.rgb * by.x + shade.rgb * by.y + last.rgb * by.z + grey + even.rgb;
 }
 
-float motech_combine_alpha(int row, int form, vec4 texel, vec4 shade, vec4 last) {
-    vec4 by = motech_combine_at(row + 7 + form);
+mediump float motech_combine_alpha(int row, int form, mediump vec4 texel, mediump vec4 shade, mediump vec4 last) {
+    mediump vec4 by = motech_combine_at(row + 7 + form);
     return texel.a * by.x + shade.a * by.y + last.a * by.z + by.w;
 }
 
 /* The cycle whose rows start at `row`. last is 0 in the first one. */
-vec4 motech_combine(int row, vec4 texel, vec4 shade, vec4 last) {
-    vec3 color = motech_combine_color(row, 0, texel, shade, last) * motech_combine_color(row, 1, texel, shade, last) +
+mediump vec4 motech_combine(int row, mediump vec4 texel, mediump vec4 shade, mediump vec4 last) {
+    mediump vec3 color = motech_combine_color(row, 0, texel, shade, last) * motech_combine_color(row, 1, texel, shade, last) +
                  motech_combine_color(row, 2, texel, shade, last);
-    float alpha = motech_combine_alpha(row, 0, texel, shade, last) * motech_combine_alpha(row, 1, texel, shade, last) +
+    mediump float alpha = motech_combine_alpha(row, 0, texel, shade, last) * motech_combine_alpha(row, 1, texel, shade, last) +
                   motech_combine_alpha(row, 2, texel, shade, last);
     return clamp(vec4(color, alpha), 0.0, 1.0);
 }
