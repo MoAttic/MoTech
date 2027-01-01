@@ -145,10 +145,14 @@ if(MOTECH_PROFILER_BUILD_TESTS)
   add_library(timed_library STATIC tests/timed_library.c tests/timed_leaf.c)
   motech_lint_profile(TARGET timed_library TIER 0)
   motech_profiler_time(timed_library EXCLUDE tests/timed_leaf.c)
-  add_executable(timed_game tests/timed_game.c)
-  motech_lint_profile(TARGET timed_game TIER 0)
-  target_link_libraries(timed_game PRIVATE timed_library)
-  motech_profiler_time(timed_game)
+  add_executable(test_timed_game tests/test_timed_game.c)
+  target_compile_definitions(test_timed_game PRIVATE _GNU_SOURCE)
+  motech_lint_profile(TARGET test_timed_game TIER 0)
+  target_link_libraries(test_timed_game PRIVATE timed_library)
+  motech_profiler_time(test_timed_game)
+  add_test(NAME test_timed_game COMMAND test_timed_game "${CMAKE_CURRENT_BINARY_DIR}/timed_game_runs")
+  set_tests_properties(test_timed_game PROPERTIES TIMEOUT 20
+                       ENVIRONMENT "MOTECH_PROFILE_DIR=${CMAKE_CURRENT_BINARY_DIR}/timed_game_runs")
 
   if(MOTECH_PROFILE)
     # Every function of this test is timed too, so its tree is known to the last call.
@@ -162,18 +166,6 @@ if(MOTECH_PROFILER_BUILD_TESTS)
     add_test(NAME test_calls COMMAND test_calls "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(test_calls PROPERTIES TIMEOUT 20)
   endif()
-  # The switch without a line of code, or the symbols of a release that used every one of them. It
-  # starts the game, which an emulator of another system does not pass on.
-  if(NOT CMAKE_CROSSCOMPILING)
-    add_executable(test_timed_game tests/test_timed_game.c)
-    target_compile_definitions(test_timed_game PRIVATE _GNU_SOURCE)
-    target_link_libraries(test_timed_game PRIVATE motech_contracts)
-    motech_lint_profile(TARGET test_timed_game TIER 0)
-    add_test(NAME test_timed_game
-             COMMAND test_timed_game "$<TARGET_FILE:timed_game>" "${CMAKE_CURRENT_BINARY_DIR}")
-    set_tests_properties(test_timed_game PROPERTIES TIMEOUT 20)
-  endif()
-
   # A game without the seam that links the plugin must hold no unit of it.
   if(NOT MOTECH_PROFILE)
     add_executable(test_release_holds_nothing tests/test_release_holds_nothing.c)

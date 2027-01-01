@@ -1,19 +1,22 @@
-#include "motech/profiler.h"
+#include "motech_profiler.h"
+#include "timed_library.h"
 
-#include <dirent.h>
 #include <link.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 /*
- * Runs the game that motech_profiler_time times, as a developer does. With the seam the variable
- * MOTECH_PROFILE_DIR alone must give the call tree. Without it the symbol table of the game must
- * hold no name of the profiler, the seam or the hooks, and the variable must do nothing. The
- * arguments are the game and a folder to work in.
+ * A game that motech_profiler_time times, built with and without the seam. CTest sets
+ * MOTECH_PROFILE_DIR to the folder of the argument, and no line of the game starts a run. With the
+ * seam the call tree must be there. Without it the symbol table of this program must hold no name
+ * of the profiler, the seam or the hooks, and the variable must do nothing.
  */
+
+/** What the game plays. */
+enum { FRAMES = 20, NUMBERS = 1000, SUM = 499500 };
 
 static int g_failures;
 
@@ -28,16 +31,11 @@ static int g_failures;
 /** The bytes of a path in this test. */
 enum { PATH_ROOM = 4096 };
 
-/** Joins two parts of a path and ends the test when they do not fit. */
-static void join(char *out, const char *folder, const char *name) {
-    const size_t start = strlen(folder);
-    const size_t length = strlen(name);
-    if (start + length + 2 > PATH_ROOM) {
-        exit(1);
-    }
-    memcpy(out, folder, start);
-    out[start] = '/';
-    memcpy(out + start + 1, name, length + 1);
+/** Writes the path of a file in the folder that the switch makes for the run of this process. */
+static void run_path(char *out, const char *folder, const char *name) {
+    const int need = snprintf(out, PATH_ROOM, "%.*s/run-%jd-1/%s", PATH_ROOM / 2, folder,
+                              (intmax_t)getpid(), name);
+    CHECK(need > 0 && need < PATH_ROOM);
 }
 
 /** Reads a whole file with a zero byte after it, and ends the test when it cannot. */
@@ -57,26 +55,21 @@ static char *read_whole(const char *path, size_t *size) {
     return bytes;
 }
 
-/** Runs the game with the variable as its whole environment. */
-static void run_game(const char *game, const char *folder) {
-    char variable[PATH_ROOM + 32];
-    const int need = snprintf(variable, sizeof variable, "MOTECH_PROFILE_DIR=%s", folder);
-    CHECK(need > 0 && (size_t)need < sizeof variable);
-    char *name = strdup(game);
-    if (!name) {
-        exit(1);
-    }
-    char *arguments[] = {name, nullptr};
-    char *variables[] = {variable, nullptr};
-    const pid_t child = fork();
-    if (child == 0) {
-        (void)execve(game, arguments, variables);
-        _exit(127);
-    }
-    int status = -1;
-    CHECK(child > 0 && waitpid(child, &status, 0) == child);
-    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-    free(name);
+/* Clang leaves a function that it puts into its caller out of the tree, so these stay apart. */
+
+/** Works inside a zone of its own, as the physics of a game does. */
+[[gnu::noinline]] static int step_world(void) {
+    MOTECH_PROFILE_BEGIN(zone, "World Step", MOTECH_PROFILE_TAG_PHYSICS, MOTECH_PROFILE_WALL);
+    const int sum = library_sum(NUMBERS);
+    MOTECH_PROFILE_END(zone);
+    return sum;
+}
+
+/** Plays one frame. */
+[[gnu::noinline]] static int play_frame(void) {
+    const int sum = step_world();
+    MOTECH_PROFILE_FRAME_END();
+    return sum;
 }
 
 /** True for a name that a release may not hold. */
@@ -126,21 +119,6 @@ static int count_profiler_names(const char *program) {
 
 #if MOTECH_PROFILE
 
-/** Finds the folder of the one run. */
-static void find_run(char *out, const char *folder) {
-    DIR *list = opendir(folder);
-    CHECK(list != nullptr);
-    int runs = 0;
-    for (const struct dirent *entry; list && (entry = readdir(list));) {
-        if (strncmp(entry->d_name, "run-", strlen("run-")) == 0) {
-            join(out, folder, entry->d_name);
-            runs++;
-        }
-    }
-    CHECK(list && closedir(list) == 0);
-    CHECK(runs == 1);
-}
-
 /** Fails when a line does not end in the calls and the name of a row, at its level of the tree. */
 static const char *check_row(const char *line, const char *row) {
     const char *end = line ? strchr(line, '\n') : nullptr;
@@ -158,11 +136,9 @@ static void check_run(const char *folder) {
     static const char *const ROWS[] = {" 1  main", " 20    play_frame", " 20      step_world",
                                        " 20        World Step [physics]",
                                        " 20          library_sum"};
-    char run[PATH_ROOM] = "";
     char path[PATH_ROOM];
     size_t size = 0;
-    find_run(run, folder);
-    join(path, run, "calls.txt");
+    run_path(path, folder, "calls.txt");
     char *calls = read_whole(path, &size);
     static const char TITLE[] = "calls  call\n";
     const char *line = strstr(calls, TITLE);
@@ -172,36 +148,37 @@ static void check_run(const char *folder) {
     }
     CHECK(!strstr(calls, "library_leaf")); /* EXCLUDE names its source */
     free(calls);
-    join(path, run, "trace.json");
+    run_path(path, folder, "trace.json");
     char *trace = read_whole(path, &size);
     CHECK(size > 4 && trace[0] == '[' && strcmp(trace + size - 4, "}\n]\n") == 0);
     free(trace);
-    join(path, run, "metrics.txt");
+    run_path(path, folder, "metrics.txt");
     CHECK(access(path, F_OK) == 0);
-    join(path, run, "spans.jsonl");
+    run_path(path, folder, "spans.jsonl");
     CHECK(access(path, F_OK) == 0);
 }
 
 #endif
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        (void)fprintf(stderr, "usage: %s game folder\n", argv[0]);
+    int (*volatile frame)(void) = play_frame; /* a call that no optimizer folds */
+    for (int i = 0; i < FRAMES; i++) {
+        CHECK(frame() == SUM);
+    }
+    if (argc != 2) {
+        (void)fprintf(stderr, "usage: MOTECH_PROFILE_DIR=folder %s folder\n", argv[0]);
         return 2;
     }
-    char folder[PATH_ROOM];
-    char runs[PATH_ROOM];
-    join(folder, argv[2], "game-XXXXXX");
-    CHECK(mkdtemp(folder) != nullptr);
-    join(runs, folder, "runs");
-    run_game(argv[1], runs);
-    const int names = count_profiler_names(argv[1]);
 #if MOTECH_PROFILE
-    CHECK(names > 0); /* so the names above do match what a release may not hold */
-    check_run(runs);
+    CHECK(motech_profiler_stop() == MOTECH_OK); /* only to read the files before the exit does it */
+    check_run(argv[1]);
+    CHECK(count_profiler_names("/proc/self/exe") >
+          0); /* the names do match what may not be there */
 #else
-    CHECK(names == 0);
-    CHECK(access(runs, F_OK) != 0);
+    char path[PATH_ROOM];
+    run_path(path, argv[1], "calls.txt");
+    CHECK(access(path, F_OK) != 0);
+    CHECK(count_profiler_names("/proc/self/exe") == 0);
 #endif
     return g_failures != 0;
 }
