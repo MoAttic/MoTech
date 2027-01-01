@@ -2,7 +2,70 @@
 
 The default profiler of MoTech for debug and profile builds. It answers which code takes the time, which owner holds the memory and what the renderer sends to the driver. A release build holds none of it.
 
-## Use
+It times every function and every zone by itself, as one tree of nested calls. No game adds a timing log to find out where the time goes.
+
+## Turn it on
+
+1. Name the game once in its CMake, after the folder of the plugin is added. The engine is timed with it. A library of the game gets a line of its own.
+
+   ```cmake
+   motech_profiler_time(my_game)
+   ```
+
+2. Configure a Debug or RelWithDebInfo build with the one toggle.
+
+   ```sh
+   cmake -B build-profile -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_PROFILE=ON
+   ```
+
+3. Start the game with a folder for the results, and read `run-<process>-1/calls.txt` in it after the game ends.
+
+   ```sh
+   MOTECH_PROFILE_DIR=/tmp/profile ./my_game
+   ```
+
+On Android adb turns a run on and off while the app runs. The folder is one that the app may write to.
+
+```sh
+adb shell setprop debug.motech.profile /data/data/com.example.game/files
+# play
+adb shell setprop debug.motech.profile off
+adb shell 'run-as com.example.game sh -c "cat files/run-*/calls.txt"'
+```
+
+The line in CMake stays in the game for good. Without `MOTECH_PROFILE` it sets no option and leaves no symbol.
+
+## The call tree
+
+`calls.txt` has a tree for each thread, the longest call first, and below them the functions and zones with the most time of their own.
+
+```
+Calls of my_game, 16021.220 ms, 960 frames, 0 samples lost
+
+Thread 0 my_game
+    total ms      self ms      %        calls  call
+   16020.100        2.300  100.0            1  main
+   15988.400        1.100   99.8          960    play_frame
+    9120.700       12.900   56.9          960      World Step [physics]
+    9107.800     9107.800   56.9         1920        solve_contacts
+```
+
+- `total ms` is the time from the start to the end of all its calls, and `self ms` is that time without the calls inside it. The percentage is of the time of the thread.
+- A name with an owner in brackets is a zone of `motech/profiler.h`. Every other one is a function.
+- The time that the plugin takes itself is in neither. The call of the hook is, so a function of a few nanoseconds that runs millions of times looks slower than it is. Keep its source out:
+
+  ```cmake
+  motech_profiler_time(my_game EXCLUDE src/fixed_math.c)
+  ```
+
+  For one function write `[[gnu::no_instrument_function]]` before it.
+- Clang leaves out a function that it puts into its caller. GCC times that one too, so its runs cost more.
+- A function that an exception or `longjmp` left ends when the next function is called.
+- A branch below 0.1% of its thread is in `spans.jsonl` alone.
+
+## Own runs
+
+The switch uses fixed sizes. A game that wants its own starts a run itself:
 
 ```c
 MoTechProfilerConfig config = {.table = MOTECH_TABLE_HEADER(MoTechProfilerConfig), /* every field */};
@@ -14,17 +77,20 @@ rc = motech_profile_unbind(motech_profiler_api(profiler));
 rc = motech_profiler_close(profiler);
 ```
 
-Mark own work with the macros of `motech/profiler.h`. A game never includes the plugin header anywhere else.
+A debug key calls `motech_profiler_start(folder)` and `motech_profiler_stop()`, which use the sizes of the switch. Mark own work with the macros of `motech/profiler.h`. A game never includes the plugin header anywhere else.
 
 ## Output
 
-- `spans.jsonl`: one line for each frame, the spans that the verbosity asks for and one line for each function, longest self time first.
+- `calls.txt`: the call trees for a reader.
+- `spans.jsonl`: one line for each frame and the spans that the verbosity asks for. At the end a `Call` line for each row of each tree, with its `ParentCall`, and a `Function` line with the sums of each function and zone, longest self time first.
 - `metrics.txt`: OpenMetrics text with zone histograms, heap and arena bytes by owner and render counters.
-- `trace.json`: a Chrome trace of the frames that the configuration names.
+- `trace.json`: a Chrome trace of the frames that the configuration names. Perfetto opens it and shows the nesting over time.
 
-The time that the plugin takes itself is taken out of the wall time of every zone and function. Each frame line names it. The CPU time keeps it. A frame whose wall time is far above its CPU time waited, or the system stopped it.
+A function call gets a span and a trace event when it lasts at least `call_min_ns`, 0.1 ms with the switch. A shorter one is in the tree alone, unless a span inside it names it as its parent. A table without room keeps the time in the outer call, and the close returns `MOTECH_ERR_FULL`.
 
-`metrics.txt` and the end of the other two files are written by `motech_profiler_close`.
+The time that the plugin takes itself is taken out of the wall time of every zone and function, and stays in the length of a trace event. Each frame line names it. The CPU time keeps it. A frame whose wall time is far above its CPU time waited, or the system stopped it.
+
+`metrics.txt`, `calls.txt` and the end of the other two files are written by `motech_profiler_close`.
 
 ## Android
 
@@ -37,18 +103,21 @@ cmake -S plugins/profiler -B build-android -DMOTECH_SOURCE_DIR=/path/to/motech \
 ```
 
 - Give `out_dir` a new folder below the storage of the app, such as one below `SDL_GetAndroidInternalStoragePath` or `SDL_GetPrefPath`. It needs no permission. `adb shell run-as <package>` reads it from a debuggable app.
-- The system ends an app in the background without a word. Close the run when the app leaves the screen, or the totals are lost.
-- There are no function times, since the NDK has no XRay runtime. Zones, counters, memory owners and the trace are all there.
+- The system ends an app in the background without a word. End the run before the app leaves the screen, or the totals are lost.
 
-## Function times
+## Names of functions
 
-Build the game with Clang 23 and `-fxray-instrument`. Then make the map that names the functions and pass its path in `function_map`:
+The names come from the symbol table of the program or library, static functions included. A build that is not stripped needs nothing. Gradle strips the libraries of a debug app too, so keep their symbols in a profile build:
 
-```sh
-llvm-xray extract --symbolize game -o game.map
+```groovy
+android { packaging { jniLibs { keepDebugSymbols += "**/*.so" } } }
 ```
 
-Clang leaves small functions out. `-fxray-instruction-threshold` moves the bound.
+A stripped library gives its exported names, and `libgame.so+0x1a2b4` for every other function. The unstripped library of the same build names those:
+
+```sh
+llvm-symbolizer --obj=libgame.so 0x1a2b4
+```
 
 ## Heap audit
 
@@ -83,4 +152,4 @@ cmake --build build-profiler
 ctest --test-dir build-profiler --output-on-failure
 ```
 
-It needs Linux on x86_64 or arm64, or [Android](#android). It also builds with GCC, without the function times.
+It needs Linux on x86_64 or arm64, or [Android](#android). GCC 14, Clang 23 and the Clang of the NDK build it.

@@ -15,7 +15,7 @@
       - name: Trust the checkout the runner owns
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install toolchain
-        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 libclang-rt-23-dev llvm-23 g++
+        run: apt-get install -y --no-install-recommends cmake ninja-build clang-23 libclang-rt-23-dev g++
       - name: Configure ISO C23 as a player build
         env:
           CC: clang-23

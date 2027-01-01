@@ -11,8 +11,8 @@
 
 /*
  * The profiler plugin against clocks that move only when the test says so. Every duration, byte
- * and count of the files is therefore exact. The first argument is a folder to work in, the second
- * one the function map of this program in a build with XRay.
+ * and count of the files is therefore exact. The argument is a folder to work in. The functions of
+ * this program are not timed, see test_calls.c for those.
  */
 
 static int g_failures;
@@ -75,7 +75,9 @@ static MoTechProfilerConfig config_in(char *folder, size_t room) {
                                   .verbosity = MOTECH_PROFILER_DETAILED,
                                   .threads = 4,
                                   .spans = 256,
-                                  .allocations = 4096};
+                                  .allocations = 4096,
+                                  .calls = 4096,
+                                  .call_min_ns = 1};
 }
 
 /** Reads a whole file of a run. */
@@ -141,9 +143,11 @@ static void test_refusals(void) {
     bad.out_dir = "/nowhere/at/all";
     CHECK(motech_profiler_create(&bad, &run) == MOTECH_ERR_IO);
     bad = good;
-    bad.function_map = "/nowhere/at/all";
-    const int no_map = MOTECH_PROFILER_XRAY ? MOTECH_ERR_IO : MOTECH_ERR_UNSUPPORTED;
-    CHECK(motech_profiler_create(&bad, &run) == no_map);
+    bad.calls = 0;
+    CHECK(motech_profiler_create(&bad, &run) == MOTECH_ERR_INVALID);
+    bad = good;
+    bad.call_min_ns = 0;
+    CHECK(motech_profiler_create(&bad, &run) == MOTECH_ERR_INVALID);
     CHECK(!file_exists(folder, "spans.jsonl") && !file_exists(folder, "metrics.txt"));
 
     CHECK(motech_profiler_create(&good, &run) == MOTECH_OK);
@@ -220,10 +224,12 @@ static void test_exact_totals(void) {
     char *lines = read_file(folder, "spans.jsonl");
     CHECK_ONCE(lines, "{\"Kind\":\"Started\",\"Product\":\"test\",\"Commit\":\"0123abc\","
                       "\"BudgetNanoseconds\":1000000}\n");
-    CHECK_ONCE(lines, "{\"Kind\":\"Span\",\"Product\":\"test\",\"Action\":\"World Step\","
-                      "\"Owner\":\"physics\",\"Frame\":0,\"SpanID\":\"0000000000000002\","
-                      "\"ParentSpanID\":\"0000000000000001\",\"Thread\":0,"
-                      "\"StartedNanoseconds\":250000,\"DurationNanoseconds\":300000}\n");
+    CHECK_ONCE(
+        lines,
+        "{\"Kind\":\"Span\",\"Product\":\"test\",\"Source\":\"Zone\",\"Action\":\"World Step\","
+        "\"Owner\":\"physics\",\"Frame\":0,\"SpanID\":\"0000000000000002\","
+        "\"ParentSpanID\":\"0000000000000001\",\"Thread\":0,"
+        "\"StartedNanoseconds\":250000,\"DurationNanoseconds\":300000}\n");
     CHECK_ONCE(lines, "\"Action\":\"Tick Run\",\"Owner\":\"game\",\"Frame\":1,\"SpanID\":"
                       "\"0000000000000004\",\"ParentSpanID\":\"\",\"Thread\":0,"
                       "\"StartedNanoseconds\":900000,\"DurationNanoseconds\":700000,"
@@ -270,7 +276,7 @@ static void test_exact_totals(void) {
     char *trace = read_file(folder, "trace.json");
     CHECK(count_of(trace, "\"ph\":\"X\"") == 3);
     CHECK_ONCE(trace, "{\"name\":\"World Step\",\"cat\":\"physics\",\"ph\":\"X\",\"ts\":1150.000,"
-                      "\"dur\":300.000,\"pid\":1,\"tid\":0}");
+                      "\"dur\":300.000,\"pid\":1,\"tid\":0,\"args\":{\"us\":300.000}}");
     free(lines);
     free(metrics);
     free(trace);
@@ -625,12 +631,11 @@ static void test_full_tables(void) {
 
 #if MOTECH_PROFILE
 
-/** The macros of the engine reach the plugin through the seam, also while functions are timed. */
-static void test_seam(const char *map) {
+/** The macros of the engine reach the plugin through the seam. */
+static void test_seam(void) {
     char folder[2048];
     MoTechProfiler *run = nullptr;
     MoTechProfilerConfig config = config_in(folder, sizeof folder);
-    config.function_map = map;
     CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
     CHECK(motech_profile_bind(motech_profiler_api(run)) == MOTECH_OK);
     CHECK(motech_profile_bind(motech_profiler_api(run)) == MOTECH_ERR_EXISTS);
@@ -653,91 +658,9 @@ static void test_seam(const char *map) {
 
 #endif
 
-#if MOTECH_PROFILER_XRAY
-
-static void timed_inner(void) {
-    g_wall += 30;
-    free(malloc(64));
-}
-
-static void timed_outer(void) {
-    void (*volatile inner)(void) = timed_inner; /* a call that no optimizer folds */
-    g_wall += 100;
-    inner();
-    inner();
-    g_wall += 5;
-}
-
-/** A function that still runs when the profile ends, as the loop of a thread does. */
-static int timed_to_the_end(MoTechProfiler *run) {
-    void (*volatile inner)(void) = timed_inner;
-    g_wall += 40;
-    inner();
-    return motech_profiler_close(run);
-}
-
-static void test_running_function(const char *map) {
-    char folder[2048];
-    MoTechProfiler *run = nullptr;
-    MoTechProfilerConfig config = config_in(folder, sizeof folder);
-    config.function_map = map;
-    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
-    int (*volatile last)(MoTechProfiler *) = timed_to_the_end;
-    CHECK(last(run) == MOTECH_OK);
-    char *lines = read_file(folder, "spans.jsonl");
-    CHECK_ONCE(lines, "\"Function\":\"timed_to_the_end\",\"Calls\":1,\"SelfNanoseconds\":40,"
-                      "\"DurationNanoseconds\":70,");
-    free(lines);
-}
-
-/** A function map that is cut, has no name or names no function of this build is refused. */
-static void test_bad_maps(void) {
-    static const char *const MAPS[] = {"", "- { id: 0, function-name: a }\n",
-                                       "- { id: x, function-name: a }\n", "- { id: 1 }\n",
-                                       "- { id: 999999999999999999999, function-name: a }\n"};
-    char folder[2048];
-    MoTechProfiler *run = nullptr;
-    MoTechProfilerConfig config = config_in(folder, sizeof folder);
-    char path[4096];
-    test_format(path, sizeof path, "%s/bad.map", folder);
-    config.function_map = path;
-    for (size_t i = 0; i < sizeof MAPS / sizeof MAPS[0]; i++) {
-        FILE *file = fopen(path, "w");
-        CHECK(file != nullptr && fputs(MAPS[i], file) >= 0 && fclose(file) == 0);
-        CHECK(motech_profiler_create(&config, &run) == MOTECH_ERR_FORMAT);
-    }
-    config.function_map = folder;
-    CHECK(motech_profiler_create(&config, &run) == MOTECH_ERR_IO);
-    CHECK(!file_exists(folder, "spans.jsonl") && !file_exists(folder, "metrics.txt"));
-}
-
-static void test_functions(const char *map) {
-    char folder[2048];
-    MoTechProfiler *run = nullptr;
-    MoTechProfilerConfig config = config_in(folder, sizeof folder);
-    config.function_map = map;
-    CHECK(motech_profiler_create(&config, &run) == MOTECH_OK);
-    void (*volatile outer)(void) = timed_outer;
-    outer();
-    outer();
-    outer();
-    CHECK(motech_profiler_close(run) == MOTECH_OK);
-    char *lines = read_file(folder, "spans.jsonl");
-    CHECK_ONCE(lines, "\"Function\":\"timed_outer\",\"Calls\":3,\"SelfNanoseconds\":315,"
-                      "\"DurationNanoseconds\":495,\"LongestNanoseconds\":165,"
-                      "\"Allocations\":0,\"AllocatedBytes\":0}");
-    CHECK_ONCE(lines, "\"Function\":\"timed_inner\",\"Calls\":6,\"SelfNanoseconds\":180,"
-                      "\"DurationNanoseconds\":180,\"LongestNanoseconds\":30,"
-                      "\"Allocations\":6,\"AllocatedBytes\":384}");
-    free(lines);
-}
-
-#endif
-
 int main(int argc, char **argv) {
-    const int wanted = MOTECH_PROFILER_XRAY ? 3 : 2;
-    if (argc != wanted) {
-        (void)fprintf(stderr, "usage: %s folder%s\n", argv[0], wanted == 3 ? " map" : "");
+    if (argc != 2) {
+        (void)fprintf(stderr, "usage: %s folder\n", argv[0]);
         return 2;
     }
     g_folder = argv[1];
@@ -758,14 +681,9 @@ int main(int argc, char **argv) {
     test_twin_sites();
     test_written_twins();
 #if MOTECH_PROFILE
-    test_seam(argv[2]); /* null without XRay, where argv ends here */
+    test_seam();
 #endif
     test_null_marks(); /* last of the plain tests, since a broken mark stops the program */
-#if MOTECH_PROFILER_XRAY
-    test_bad_maps();
-    test_functions(argv[2]);
-    test_running_function(argv[2]);
-#endif
     if (g_failures != 0) {
         (void)fprintf(stderr, "%d check(s) failed\n", g_failures);
     }

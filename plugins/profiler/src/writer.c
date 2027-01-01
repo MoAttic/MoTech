@@ -14,8 +14,9 @@ constexpr double NS_PER_US = 1000.0;
 constexpr int FIRST_PRINTED = 0x20;
 
 /** The files of a run. */
-enum { SPANS_FILE = 0, METRICS_FILE, TRACE_FILE, FILE_COUNT };
-static const char *const FILE_NAMES[FILE_COUNT] = {"spans.jsonl", "metrics.txt", "trace.json"};
+enum { SPANS_FILE = 0, METRICS_FILE, CALLS_FILE, TRACE_FILE, FILE_COUNT };
+static const char *const FILE_NAMES[FILE_COUNT] = {"spans.jsonl", "metrics.txt", "calls.txt",
+                                                   "trace.json"};
 
 /** The names of the owners, in the order of MoTechProfileTag. */
 static const char *const TAG_NAMES[MOTECH_PROFILE_TAG_COUNT] = {
@@ -75,16 +76,16 @@ static void write_duration(FILE *out, uint64_t ns) {
     (void)fprintf(out, ",\"DurationNanoseconds\":%" PRIu64, ns);
 }
 
-/** Writes one finished zone as a line. */
+/** Writes one finished zone or function as a line. */
 static void write_span(const MpSpan *s) {
     FILE *out = g_writer.files[SPANS_FILE];
     begin_line(out, "Span");
-    (void)fputs(",\"Action\":\"", out);
-    mp_write_text(out, s->site->name);
+    (void)fprintf(out, ",\"Source\":\"%s\",\"Action\":\"", s->zone ? "Zone" : "Function");
+    mp_write_text(out, mp_call_name(s->what, s->zone));
     (void)fprintf(out,
                   "\",\"Owner\":\"%s\",\"Frame\":%" PRIu64 ",\"SpanID\":\"%016" PRIx64
                   "\",\"ParentSpanID\":\"",
-                  mp_tag_name(s->site->tag), s->frame, s->id);
+                  mp_tag_name(s->tag), s->frame, s->id);
     if (s->parent != 0) {
         (void)fprintf(out, "%016" PRIx64, s->parent);
     }
@@ -97,16 +98,21 @@ static void write_span(const MpSpan *s) {
     (void)fputs("}\n", out);
 }
 
-/** Writes one finished zone as an event of the Chrome trace. */
+/**
+ * Writes one finished zone or function as an event of the Chrome trace. The viewer nests events by
+ * their place on the clock, so an event lasts by the clock, with the work of the plugin in it. Its
+ * argument names the time without that work.
+ */
 static void write_event(const MpSpan *s) {
     FILE *out = g_writer.files[TRACE_FILE];
     (void)fputs(g_writer.traced ? ",\n{\"name\":\"" : "\n{\"name\":\"", out);
-    mp_write_text(out, s->site->name);
+    mp_write_text(out, mp_call_name(s->what, s->zone));
     (void)fprintf(
         out,
-        "\",\"cat\":\"%s\",\"ph\":\"X\",\"ts\":%.3f,\"dur\":%.3f,\"pid\":1,\"tid\":%" PRIu32 "}",
-        mp_tag_name(s->site->tag), (double)(s->start_ns - g_writer.started_ns) / NS_PER_US,
-        (double)s->wall_ns / NS_PER_US, s->thread);
+        "\",\"cat\":\"%s\",\"ph\":\"X\",\"ts\":%.3f,\"dur\":%.3f,\"pid\":1,\"tid\":%" PRIu32
+        ",\"args\":{\"us\":%.3f}}",
+        mp_tag_name(s->tag), (double)(s->start_ns - g_writer.started_ns) / NS_PER_US,
+        (double)(s->end_ns - s->start_ns) / NS_PER_US, s->track, (double)s->wall_ns / NS_PER_US);
     g_writer.traced = true;
 }
 
@@ -318,9 +324,11 @@ void mp_writer_stop(void) {
     join();
     Writer *w = &g_writer;
     FILE *out = w->files[SPANS_FILE];
-    mp_xray_write(out, w->product);
+    const uint64_t run_ns = mp_now_ns() - w->started_ns;
+    mp_write_report(w->files[CALLS_FILE], w->product, run_ns);
+    mp_write_calls(out, w->product);
     begin_line(out, "Completed");
-    write_duration(out, mp_now_ns() - w->started_ns);
+    write_duration(out, run_ns);
     (void)fprintf(out, ",\"Frames\":%" PRIu64 ",\"Lost\":%" PRIu64 "}\n", mp_frame_count(),
                   mp_lost());
     mp_write_metrics(w->files[METRICS_FILE], w->product);

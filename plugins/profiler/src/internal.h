@@ -11,22 +11,25 @@
 
 /** The fixed sizes of a run. */
 enum {
-    MP_DEPTH = 1024,  /* open zones and functions of one stack */
-    MP_STACKS = 256,  /* stacks beside the own ones of the threads */
-    MP_SITES = 512,   /* zones and arenas of the program, a power of 2 */
-    MP_FRAMES = 1024, /* closed frames that wait for the writer */
-    MP_BUCKETS = 10   /* bounds of a duration histogram */
+    MP_DEPTH = 1024,    /* open zones and functions of one stack */
+    MP_STACKS = 256,    /* stacks beside the own ones of the threads */
+    MP_SITES = 512,     /* zones and arenas of the program, a power of 2 */
+    MP_FRAMES = 1024,   /* closed frames that wait for the writer */
+    MP_BUCKETS = 10,    /* bounds of a duration histogram */
+    MP_THREAD_NAME = 16 /* the bytes of a thread name in Linux, with its end */
 };
 
 /** The first bound of a duration histogram. Each later bound is twice the one before. */
 constexpr uint64_t MP_FIRST_BOUND_NS = 125000;
 
-/** One finished zone. */
+/** One finished zone or function call. */
 typedef struct MpSpan {
-    const MoTechProfileSite *site;
-    uint64_t frame, id, parent, start_ns, wall_ns, cpu_ns;
+    const void *what; /* the site of a zone or the code address of a function */
+    uint64_t frame, id, parent, start_ns, end_ns, wall_ns, cpu_ns;
     uint32_t thread;
-    uint32_t has_cpu;
+    uint32_t track; /* the thread, or a number past every thread for a stack of its own */
+    uint32_t tag;   /* the owner of the zone, or of the zone around the function */
+    bool zone, has_cpu;
 } MpSpan;
 
 /** The spans of one thread. The thread moves the head and the writer the tail. */
@@ -43,10 +46,28 @@ typedef struct MpFrame {
     uint64_t counters[MOTECH_PROFILE_COUNTER_COUNT];
 } MpFrame;
 
-/** The totals of one XRay function on one thread. */
-typedef struct MpFunction {
+/** What a call did in the whole run. */
+typedef struct MpCallTotals {
     uint64_t calls, wall_ns, self_ns, max_ns, allocations, allocated_bytes;
-} MpFunction;
+} MpCallTotals;
+
+/** One row of a call tree: a function or a zone below the call around it. */
+typedef struct MpCall {
+    const void *what; /* the site of a zone or the code address of a function */
+    struct MpCall *parent;
+    struct MpCall *child, *next; /* set by the report, longest first */
+    MpCallTotals total;
+    uint32_t number; /* set by the report, from 1, and 0 for a root */
+    bool zone;
+} MpCall;
+
+/** The calls of one thread. The first row is the root, which is no call itself. */
+typedef struct MpTree {
+    MpCall *calls;
+    uint32_t *places; /* rows by their key, 0 for an empty place */
+    size_t count, room, mask;
+    char name[MP_THREAD_NAME];
+} MpTree;
 
 /** The heap of one owner. */
 typedef struct MpHeapTag {
@@ -97,15 +118,49 @@ uint64_t mp_frame_count(void);
 bool mp_enter(void);
 /** Ends the work that mp_enter began. */
 void mp_leave(void);
-/** Keeps the work of this thread out of the run for good. */
+/** Keeps the work of this thread out of every run for good. */
 void mp_exclude_thread(void);
 /** The owner of the innermost open zone. Runs between mp_enter and mp_leave. */
 uint32_t mp_current_tag(void);
-/** Books an allocation to the frame and the innermost function. Runs as mp_current_tag. */
+/** Books an allocation to the frame and the innermost call. Runs as mp_current_tag. */
 void mp_book_allocation(size_t bytes);
-/** Opens and closes a function on the stack of the calling thread. */
-void mp_function_begin(int32_t function);
-void mp_function_end(int32_t function);
+/** Opens a function on the stack of the calling thread. The frame is the address of its stack
+ * frame, which tells the calls that an exception or a long jump left. */
+void mp_function_begin(const void *function, uintptr_t frame);
+/** Closes a function and everything that is still open inside it. */
+void mp_function_end(const void *function);
+
+/* ---- calls.c ---- */
+
+/** Reserves the call tree of every thread. */
+[[nodiscard]] int mp_calls_start(uint32_t threads, uint32_t calls);
+/** Frees the trees. */
+void mp_calls_free(void);
+/** The root of a thread. */
+MpCall *mp_call_root(uint32_t thread);
+/** True for the root of a thread, which holds no time. */
+bool mp_call_is_root(const MpCall *call);
+/** The row of a call below another one. A full tree gives the outer one, which keeps the time. */
+MpCall *mp_call_below(uint32_t thread, MpCall *outer, const void *what, bool zone);
+/** Every tree of the run. */
+MpTree *mp_trees(uint32_t *count);
+
+/* ---- report.c ---- */
+
+/** Writes the trees for a reader, and below them the calls with the most time of their own. */
+void mp_write_report(FILE *out, const char *product, uint64_t run_ns);
+/** Writes each call of each tree as a line, and each function and zone once with its sums. */
+void mp_write_calls(FILE *out, const char *product);
+
+/* ---- names.c ---- */
+
+/** The name of a function. One without a symbol is the file, a plus and the offset, which
+ * llvm-symbolizer reads. It stays readable until the next call. One thread at a time may ask. */
+const char *mp_function_name(const void *function);
+/** The name of a zone or of a function. */
+const char *mp_call_name(const void *what, bool zone);
+/** Frees the symbols. */
+void mp_names_free(void);
 
 /* ---- writer.c ---- */
 
@@ -130,19 +185,6 @@ const char *mp_tag_name(uint32_t tag);
 
 /** Writes every total as OpenMetrics text. */
 void mp_write_metrics(FILE *out, const char *product);
-
-/* ---- xray.c ---- */
-
-/** Reserves the function rows, reads the names, sets the handler and patches every sled. */
-[[nodiscard]] int mp_xray_start(const char *function_map, uint32_t threads);
-/** Unpatches and removes the handler. */
-void mp_xray_stop(void);
-/** The row of a function on a thread, or null. */
-MpFunction *mp_xray_row(uint32_t thread, int32_t function);
-/** Writes one line for each function that ran, longest self time first. */
-void mp_xray_write(FILE *out, const char *product);
-/** Frees the rows and the names. */
-void mp_xray_free(void);
 
 /* ---- heap.c ---- */
 

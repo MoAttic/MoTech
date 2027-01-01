@@ -5,19 +5,20 @@
 #include <threads.h>
 #include <time.h>
 
-/** The function number of a zone. */
-constexpr int32_t A_ZONE = -1;
 constexpr uint64_t NS_PER_SECOND = 1000000000;
 
 /** One open zone or function. */
 typedef struct Open {
-    const MoTechProfileSite *site;
+    const MoTechProfileSite *site; /* null for a function */
+    const void *function;
+    MpCall *call;             /* the row in the tree, the one of the outer call in a full tree */
+    uintptr_t frame;          /* the stack frame of a function */
     uint64_t start_ns;        /* by the clock */
     uint64_t wall_ns, cpu_ns; /* by the clocks of the stack, which stand still while it is away */
-    uint64_t inner_functions_ns, inner_zones_ns;
-    uint64_t id;
-    int32_t function;
+    uint64_t inner_ns, inner_zones_ns;
+    uint64_t id;         /* 0 for a function until a span inside it names it */
     uint32_t outer_zone; /* one past the place of the zone around this one, 0 for none */
+    bool has_cpu;        /* cpu_ns is the time of the finished zone */
 } Open;
 
 /** The open zones and functions of one stack, and the time that counts for none of them. */
@@ -25,6 +26,7 @@ typedef struct Stack {
     uint64_t skipped_wall_ns, skipped_cpu_ns;
     uint64_t left_wall_ns, left_cpu_ns;
     bool away;
+    uint32_t thread; /* the last one that ran on it */
     uint32_t depth;
     uint32_t zone; /* one past the place of the innermost zone, 0 for none */
     uint32_t deeper;
@@ -64,6 +66,7 @@ static _Atomic uint64_t g_span_ids;
 static _Atomic uint64_t g_counters[MOTECH_PROFILE_COUNTER_COUNT];
 static _Atomic uint64_t g_gpu_ns, g_allocations, g_allocated_bytes;
 static _Atomic uint64_t g_frame;
+static uint64_t g_call_min_ns;
 static MpFrame g_last; /* the totals at the end of the last frame, and its end as start_ns */
 
 /*
@@ -216,6 +219,7 @@ static void reset_slot(Slot *slot) {
     own->depth = 0;
     own->zone = 0;
     own->deeper = 0;
+    own->thread = (uint32_t)(slot - g_slots);
     slot->own = own;
     slot->current = own;
     slot->wait_ns = 0;
@@ -258,7 +262,8 @@ void mp_leave(void) {
 }
 
 void mp_exclude_thread(void) {
-    if (!keep_number(EXCLUDED)) {
+    call_once(&g_thread_once, make_thread_key);
+    if (!g_thread_ready || !keep_number(EXCLUDED)) {
         mp_fail(MOTECH_ERR_NOMEM);
     }
 }
@@ -280,33 +285,53 @@ static void finish(Stack *stack, uint64_t begun) {
     this_slot()->overhead_ns += spent;
 }
 
+/** The span number of an open call. A function takes one when something first asks for it. */
+static uint64_t id_of(Open *open) {
+    if (open->id == 0) {
+        open->id = atomic_fetch_add_explicit(&g_span_ids, 1, memory_order_relaxed) + 1;
+    }
+    return open->id;
+}
+
+/** The row of the innermost call among the outermost ones of a stack, or the root for none. */
+static MpCall *row_at(const Stack *stack, uint32_t depth) {
+    return depth > 0 ? stack->open[depth - 1].call : mp_call_root(stack->thread);
+}
+
 /** Opens a zone or a function, or null when the stack is full. */
-static Open *push(Stack *stack, uint64_t now) {
+static Open *push(Stack *stack, const void *what, bool zone, uint64_t now) {
     if (stack->depth == MP_DEPTH) {
         stack->deeper++;
         mp_lose();
         return nullptr;
     }
+    MpCall *outer = row_at(stack, stack->depth);
     Open *open = &stack->open[stack->depth++];
-    *open =
-        (Open){.start_ns = now, .wall_ns = now - stack->skipped_wall_ns, .outer_zone = stack->zone};
+    *open = (Open){.call = mp_call_below(stack->thread, outer, what, zone),
+                   .start_ns = now,
+                   .wall_ns = now - stack->skipped_wall_ns,
+                   .outer_zone = stack->zone};
+    if (zone) {
+        open->site = (const MoTechProfileSite *)what;
+    } else {
+        open->function = what;
+    }
     return open;
 }
 
-/** Drops everything above a place. Work that an exception left never closed itself. */
-static void pop_to(Stack *stack, uint32_t depth) {
-    while (stack->depth > depth) {
-        const Open *open = &stack->open[--stack->depth];
-        if (open->function == A_ZONE) {
-            stack->zone = open->outer_zone;
-        }
+/** Waits until the writer made room in a ring, when the run has ended and nothing else waits. */
+static void await_room(const MpRing *ring, uint64_t head) {
+    while (!atomic_load(&g_open) &&
+           head - atomic_load_explicit(&ring->tail, memory_order_acquire) == ring->capacity) {
+        thrd_yield();
     }
 }
 
-/** Puts a finished zone into the ring of its thread. */
+/** Puts a finished zone or function into the ring of its thread. */
 static void push_span(const MpSpan *span) {
     MpRing *ring = &g_rings[span->thread];
     uint64_t head = atomic_load_explicit(&ring->head, memory_order_relaxed);
+    await_room(ring, head);
     if (head - atomic_load_explicit(&ring->tail, memory_order_acquire) == ring->capacity) {
         mp_lose();
         return;
@@ -315,22 +340,95 @@ static void push_span(const MpSpan *span) {
     atomic_store_explicit(&ring->head, head + 1, memory_order_release);
 }
 
+/** The owner of the innermost zone of a stack. */
+static uint32_t stack_tag(const Stack *stack) {
+    const uint32_t tag = stack->zone != 0 ? stack->open[stack->zone - 1].site->tag : 0;
+    return tag < MOTECH_PROFILE_TAG_COUNT ? tag : MOTECH_PROFILE_TAG_NONE;
+}
+
+/** The track of a stack in the trace. One that a thread switches to has a track of its own. */
+static uint32_t track_of(const Stack *stack) {
+    const uint32_t place = (uint32_t)(stack - g_stacks);
+    return place < g_threads ? stack->thread : place;
+}
+
+/** Writes the span of the innermost call, unless it is a short function that no span names. */
+static void write_closed(Stack *stack, uint64_t now, uint64_t wall_ns) {
+    Open *open = &stack->open[stack->depth - 1];
+    if (!open->site && open->id == 0 && wall_ns < g_call_min_ns) {
+        return;
+    }
+    const void *site = open->site;
+    MpSpan span = {.what = site ? site : open->function,
+                   .frame = mp_frame_count(),
+                   .id = id_of(open),
+                   .start_ns = open->start_ns,
+                   .end_ns = now,
+                   .wall_ns = wall_ns,
+                   .cpu_ns = open->has_cpu ? open->cpu_ns : 0,
+                   .thread = stack->thread,
+                   .track = track_of(stack),
+                   .tag = stack_tag(stack),
+                   .zone = site != nullptr,
+                   .has_cpu = open->has_cpu};
+    if (stack->depth > 1) {
+        span.parent = id_of(&stack->open[stack->depth - 2]);
+    }
+    push_span(&span);
+}
+
+/** Books a closed call to its row. */
+static void book_call(MpCallTotals *total, uint64_t wall_ns, uint64_t self_ns) {
+    total->calls++;
+    total->wall_ns += wall_ns;
+    total->self_ns += self_ns;
+    total->max_ns = wall_ns > total->max_ns ? wall_ns : total->max_ns;
+}
+
+/** Closes the innermost call and gives its wall time. */
+static uint64_t pop(Stack *stack, uint64_t now) {
+    const Open *open = &stack->open[stack->depth - 1];
+    const uint64_t wall_ns = now - stack->skipped_wall_ns - open->wall_ns;
+    write_closed(stack, now, wall_ns);
+    uint64_t outside_ns = wall_ns;
+    if (open->call == row_at(stack, stack->depth - 1)) {
+        outside_ns = open->inner_ns; /* it had no room, so its own time is that of the outer one */
+    } else {
+        book_call(&open->call->total, wall_ns, wall_ns - open->inner_ns);
+    }
+    if (stack->depth > 1) {
+        stack->open[stack->depth - 2].inner_ns += outside_ns;
+    }
+    if (open->site) {
+        stack->zone = open->outer_zone;
+    }
+    stack->depth--;
+    return wall_ns;
+}
+
+/** Closes everything above a place. An exception left it without an end of its own. */
+static void pop_to(Stack *stack, uint32_t depth, uint64_t now) {
+    while (stack->depth > depth) {
+        (void)pop(stack, now);
+    }
+}
+
 /** Adds a finished zone to the totals of its site. */
-static void book_zone(const MpSpan *span, uint64_t self_ns) {
-    MpSiteTotals *row = site_row(span->site);
+static void book_zone(const Open *zone, uint64_t wall_ns) {
+    MpSiteTotals *row = site_row(zone->site);
     if (!row) {
         return;
     }
     uint32_t bucket = 0;
-    while (bucket < MP_BUCKETS && span->wall_ns > MP_FIRST_BOUND_NS << bucket) {
+    while (bucket < MP_BUCKETS && wall_ns > MP_FIRST_BOUND_NS << bucket) {
         bucket++;
     }
     add(&row->count, 1);
-    add(&row->wall_ns, span->wall_ns);
-    add(&row->self_ns, self_ns);
-    add(&row->cpu_ns, span->cpu_ns);
+    add(&row->wall_ns, wall_ns);
+    add(&row->self_ns, wall_ns - zone->inner_zones_ns);
+    add(&row->cpu_ns, zone->has_cpu ? zone->cpu_ns : 0);
     add(&row->buckets[bucket], 1);
-    raise_to(&row->max_ns, span->wall_ns);
+    raise_to(&row->max_ns, wall_ns);
 }
 
 /** True when a zone around the innermost one already waits. */
@@ -355,11 +453,9 @@ static void on_zone_begin([[maybe_unused]] void *self, const MoTechProfileSite *
     }
     uint64_t now = mp_now_ns();
     Stack *stack = this_slot()->current;
-    Open *open = push(stack, now);
+    Open *open = push(stack, site, true, now);
     if (open) {
-        open->site = site;
-        open->function = A_ZONE;
-        open->id = atomic_fetch_add_explicit(&g_span_ids, 1, memory_order_relaxed) + 1;
+        (void)id_of(open); /* zones are numbered in the order they open */
         stack->zone = stack->depth;
         if (site->flags & MOTECH_PROFILE_CPU) {
             open->cpu_ns = mp_thread_cpu_ns() - stack->skipped_cpu_ns;
@@ -369,32 +465,23 @@ static void on_zone_begin([[maybe_unused]] void *self, const MoTechProfileSite *
     mp_leave();
 }
 
-/** Closes the zone at a place, one past its index. */
+/** Closes the zone at a place, one past its index, and all inside it. */
 static void close_zone(Stack *stack, uint32_t zone, uint64_t now) {
-    const Open open = stack->open[zone - 1];
-    const bool has_cpu = (open.site->flags & MOTECH_PROFILE_CPU) != 0;
-    MpSpan span = {.site = open.site,
-                   .frame = mp_frame_count(),
-                   .id = open.id,
-                   .start_ns = open.start_ns,
-                   .wall_ns = now - stack->skipped_wall_ns - open.wall_ns,
-                   .cpu_ns = has_cpu ? mp_thread_cpu_ns() - stack->skipped_cpu_ns - open.cpu_ns : 0,
-                   .thread = thread_number(),
-                   .has_cpu = has_cpu};
-    pop_to(stack, zone - 1);
-    if (stack->depth > 0) {
-        stack->open[stack->depth - 1].inner_functions_ns += open.inner_functions_ns;
+    pop_to(stack, zone, now);
+    Open *open = &stack->open[zone - 1];
+    if (open->site->flags & MOTECH_PROFILE_CPU) {
+        open->cpu_ns = mp_thread_cpu_ns() - stack->skipped_cpu_ns - open->cpu_ns;
+        open->has_cpu = true;
     }
+    const Open closed = *open;
+    const uint64_t wall_ns = pop(stack, now);
     if (stack->zone != 0) {
-        Open *outer = &stack->open[stack->zone - 1];
-        outer->inner_zones_ns += span.wall_ns;
-        span.parent = outer->id;
+        stack->open[stack->zone - 1].inner_zones_ns += wall_ns;
     }
-    if ((open.site->flags & MOTECH_PROFILE_WAIT) && !waits_outside(stack)) {
-        this_slot()->wait_ns += span.wall_ns;
+    if ((closed.site->flags & MOTECH_PROFILE_WAIT) && !waits_outside(stack)) {
+        this_slot()->wait_ns += wall_ns;
     }
-    book_zone(&span, span.wall_ns - open.inner_zones_ns);
-    push_span(&span);
+    book_zone(&closed, wall_ns);
 }
 
 /** Closes the zone of a site and books its time. */
@@ -419,39 +506,41 @@ static void on_zone_end([[maybe_unused]] void *self, const MoTechProfileSite *si
     mp_leave();
 }
 
-void mp_function_begin(int32_t function) {
+/**
+ * Closes the functions that an exception or a long jump left. A stack grows down, so a function
+ * whose frame lies below the one of a new call has ended.
+ */
+static void pop_left(Stack *stack, uintptr_t frame, uint64_t now) {
+    uint32_t kept = stack->depth;
+    for (uint32_t at = stack->depth; at > 0; at--) {
+        const Open *open = &stack->open[at - 1];
+        if (open->site) {
+            continue; /* a zone has no frame, so the function around it decides */
+        }
+        if (open->frame >= frame) {
+            break;
+        }
+        kept = at - 1;
+    }
+    pop_to(stack, kept, now);
+}
+
+void mp_function_begin(const void *function, uintptr_t frame) {
     if (!mp_enter()) {
         return;
     }
     uint64_t now = mp_now_ns();
     Stack *stack = this_slot()->current;
-    Open *open = push(stack, now);
+    pop_left(stack, frame, now);
+    Open *open = push(stack, function, false, now);
     if (open) {
-        open->function = function;
+        open->frame = frame;
     }
     finish(stack, now);
     mp_leave();
 }
 
-/** Closes the function at a place and books it to a thread. */
-static void close_function(Stack *stack, uint32_t at, uint64_t now, uint32_t thread) {
-    const Open open = stack->open[at];
-    uint64_t wall_ns = now - stack->skipped_wall_ns - open.wall_ns;
-    pop_to(stack, at);
-    if (stack->depth > 0) {
-        stack->open[stack->depth - 1].inner_functions_ns += wall_ns;
-    }
-    MpFunction *row = mp_xray_row(thread, open.function);
-    if (row) {
-        row->calls++;
-        row->wall_ns += wall_ns;
-        row->self_ns += wall_ns - open.inner_functions_ns;
-        row->max_ns = wall_ns > row->max_ns ? wall_ns : row->max_ns;
-    }
-}
-
-/** Closes a function and everything that is still open inside it. */
-void mp_function_end(int32_t function) {
+void mp_function_end(const void *function) {
     if (!mp_enter()) {
         return;
     }
@@ -464,37 +553,20 @@ void mp_function_end(int32_t function) {
         while (depth > 0 && stack->open[depth - 1].function != function) {
             depth--;
         }
-        if (depth > 0) { /* a function that ran before the patch has no beginning here */
-            close_function(stack, depth - 1, now, thread_number());
+        if (depth > 0) { /* a function that began before the run has no beginning here */
+            pop_to(stack, depth - 1, now);
         }
     }
     finish(stack, now);
     mp_leave();
 }
 
-/** Drops the zone on top of a stack and hands the time of its functions to what is around it. */
-static void drop_zone(Stack *stack) {
-    const uint64_t inner_functions_ns = stack->open[stack->depth - 1].inner_functions_ns;
-    pop_to(stack, stack->depth - 1);
-    if (stack->depth > 0) {
-        stack->open[stack->depth - 1].inner_functions_ns += inner_functions_ns;
-    }
-}
-
-/** Books the functions that still run at the end, such as the loop of a thread. */
+/** Books the functions and zones that still run at the end, such as the loop of a thread. */
 static void close_running(void) {
     uint64_t now = mp_now_ns();
     for (uint32_t i = 0; i < g_threads + MP_STACKS; i++) {
         Stack *stack = &g_stacks[i];
-        const uint64_t end = stack->away ? stack->left_wall_ns : now;
-        const uint32_t thread = i < g_threads ? i : 0;
-        while (stack->depth > 0) {
-            if (stack->open[stack->depth - 1].function == A_ZONE) {
-                drop_zone(stack);
-            } else {
-                close_function(stack, stack->depth - 1, end, thread);
-            }
-        }
+        pop_to(stack, 0, stack->away ? stack->left_wall_ns : now);
     }
 }
 
@@ -531,6 +603,7 @@ static void on_stack([[maybe_unused]] void *self, const void *key) {
             to->skipped_cpu_ns += cpu - to->left_cpu_ns;
             to->away = false;
         }
+        to->thread = thread_number();
         slot->current = to;
     }
     finish(slot->current, now);
@@ -572,24 +645,17 @@ static void on_gpu_time([[maybe_unused]] void *self, uint64_t ns) {
 }
 
 uint32_t mp_current_tag(void) {
-    const Stack *stack = this_slot()->current;
-    uint32_t tag = stack->zone != 0 ? stack->open[stack->zone - 1].site->tag : 0;
-    return tag < MOTECH_PROFILE_TAG_COUNT ? tag : MOTECH_PROFILE_TAG_NONE;
+    return stack_tag(this_slot()->current);
 }
 
 void mp_book_allocation(size_t bytes) {
     add(&g_allocations, 1);
     add(&g_allocated_bytes, bytes);
     const Stack *stack = this_slot()->current;
-    uint32_t depth = stack->depth;
-    while (depth > 0 && stack->open[depth - 1].function == A_ZONE) {
-        depth--;
-    }
-    MpFunction *row =
-        depth > 0 ? mp_xray_row(thread_number(), stack->open[depth - 1].function) : nullptr;
-    if (row) {
-        row->allocations++;
-        row->allocated_bytes += bytes;
+    if (stack->depth > 0) {
+        MpCallTotals *total = &stack->open[stack->depth - 1].call->total;
+        total->allocations++;
+        total->allocated_bytes += bytes;
     }
 }
 
@@ -648,16 +714,16 @@ static bool has_text(const char *text) {
 
 /** True when every text of the configuration that a run needs is there. */
 static bool texts_given(const MoTechProfilerConfig *c) {
-    bool mapped = !c->function_map || has_text(c->function_map);
-    bool named = has_text(c->product) && has_text(c->commit) && has_text(c->out_dir);
-    return named && mapped;
+    return has_text(c->product) && has_text(c->commit) && has_text(c->out_dir);
 }
 
 /** True when the budget and the sizes of the configuration are in range. */
 static bool sizes_ok(const MoTechProfilerConfig *c) {
     bool threads = c->threads > 0 && c->threads <= MOTECH_PROFILER_THREADS_MAX;
     bool rows = c->spans > 0 && c->allocations > 0;
-    return threads && rows && c->budget_ns > 0;
+    bool calls = c->calls > 0 && c->call_min_ns > 0;
+    bool sizes = threads && rows;
+    return sizes && calls && c->budget_ns > 0;
 }
 
 /** Checks every field of the configuration. */
@@ -675,8 +741,10 @@ static int check_config(const MoTechProfilerConfig *c) {
     return verbosity && texts_given(c) && sizes_ok(c) ? MOTECH_OK : MOTECH_ERR_INVALID;
 }
 
-/** Frees the stacks and the rings. */
+/** Frees the trees, the stacks and the rings. */
 static void free_memory(void) {
+    mp_calls_free();
+    mp_names_free();
     free(g_stacks);
     g_stacks = nullptr;
     for (uint32_t i = 0; i < MOTECH_PROFILER_THREADS_MAX; i++) {
@@ -685,11 +753,12 @@ static void free_memory(void) {
     }
 }
 
-/** Reserves the stacks and the rings and clears every total. */
+/** Reserves the trees, the stacks and the rings and clears every total. */
 static bool reserve_memory(const MoTechProfilerConfig *config) {
     g_threads = config->threads;
     g_stacks = (Stack *)calloc((size_t)g_threads + MP_STACKS, sizeof(Stack));
-    bool room = g_stacks != nullptr;
+    g_call_min_ns = config->call_min_ns;
+    bool room = mp_calls_start(config->threads, config->calls) == MOTECH_OK && g_stacks;
     for (uint32_t i = 0; i < g_threads && room; i++) {
         g_rings[i].spans = (MpSpan *)calloc(config->spans, sizeof(MpSpan));
         g_rings[i].capacity = config->spans;
@@ -720,13 +789,8 @@ static int start_parts(const MoTechProfilerConfig *config) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    rc = mp_xray_start(config->function_map, config->threads);
-    if (rc == MOTECH_OK) {
-        rc = mp_heap_start(config->allocations);
-    }
+    rc = mp_heap_start(config->allocations);
     if (rc != MOTECH_OK) {
-        mp_xray_stop();
-        mp_xray_free();
         mp_writer_abort();
     }
     return rc;
@@ -767,7 +831,6 @@ int motech_profiler_close(MoTechProfiler *profiler) {
         return MOTECH_ERR_INVALID;
     }
     mp_heap_stop();
-    mp_xray_stop();
     for (uint32_t i = 0; i < g_threads; i++) {
         while (atomic_load(&g_slots[i].busy)) {
             thrd_yield();
@@ -775,7 +838,6 @@ int motech_profiler_close(MoTechProfiler *profiler) {
     }
     close_running();
     mp_writer_stop();
-    mp_xray_free();
     mp_heap_free();
     free_memory();
     int rc = atomic_load(&g_failure);

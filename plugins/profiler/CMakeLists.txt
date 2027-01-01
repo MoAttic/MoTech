@@ -2,7 +2,11 @@
 #
 #   cmake -S plugins/profiler -B build-profiler -DMOTECH_SOURCE_DIR=/path/to/motech
 #
-# It fetches nothing. Function times need Clang, and every other part builds with GCC too.
+# It fetches nothing. A game adds the folder and names its targets once:
+#
+#   motech_profiler_time(my_game)
+#
+# A build with MOTECH_PROFILE then times every function of them and of the engine.
 cmake_minimum_required(VERSION 3.25)
 project(MoTechProfiler VERSION 4.0.0 LANGUAGES C)
 
@@ -22,13 +26,11 @@ if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "${processors}")
   message(FATAL_ERROR "The profiler plugin knows no ${CMAKE_SYSTEM_PROCESSOR} on ${CMAKE_SYSTEM_NAME}")
 endif()
 
-set(xray_default OFF)
-if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND NOT ANDROID)
-  set(xray_default ON)
-endif()
-option(MOTECH_PROFILER_XRAY "Link the XRay runtime of Clang for function times" ${xray_default})
-if(ANDROID AND MOTECH_PROFILER_XRAY)
-  message(FATAL_ERROR "The Android NDK has no XRay runtime. Set MOTECH_PROFILER_XRAY to OFF.")
+# The hooks would time themselves without end.
+get_directory_property(folder_options COMPILE_OPTIONS)
+if("${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${folder_options}" MATCHES "-finstrument-functions")
+  message(FATAL_ERROR "Set no -finstrument-functions for a whole build. Name each target with "
+                      "motech_profiler_time(<target>).")
 endif()
 option(MOTECH_PROFILER_BUILD_TESTS "Build the plugin tests" ${PROJECT_IS_TOP_LEVEL})
 
@@ -47,24 +49,20 @@ if(NOT TARGET motech_contracts)
 endif()
 
 find_package(Threads REQUIRED)
-add_library(motech_profiler STATIC src/plugin.c src/writer.c src/metrics.c src/xray.c src/heap.c)
+add_library(motech_profiler STATIC src/plugin.c src/calls.c src/hooks.c src/names.c src/report.c
+                                   src/switch.c src/writer.c src/metrics.c src/heap.c)
 target_include_directories(motech_profiler PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(motech_profiler PUBLIC motech_contracts PRIVATE Threads::Threads)
-target_compile_definitions(motech_profiler PRIVATE _GNU_SOURCE
-                           MOTECH_PROFILER_XRAY=$<BOOL:${MOTECH_PROFILER_XRAY}>)
+if(ANDROID)
+  target_link_libraries(motech_profiler PRIVATE log)
+endif()
+target_compile_definitions(motech_profiler PRIVATE _GNU_SOURCE)
 motech_lint_profile(TARGET motech_profiler TIER 0)
 # The wrappers call the allocator that they stand in for, so the compiler must not know its names.
 set_source_files_properties(src/heap.c PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
-set(run_links)
-if(MOTECH_PROFILER_XRAY)
-  # The handler must never be timed by itself. A game may set other XRay options for every target,
-  # which then have no use here.
-  target_compile_options(motech_profiler PRIVATE -fno-xray-instrument
-                                                 -Wno-unused-command-line-argument)
-  list(APPEND run_links -fxray-instrument -fxray-modes=none)
-endif()
-
+# The program takes the hooks and the switch even when only a library beside it is timed.
+set(run_links "LINKER:-u,__cyg_profile_func_enter" "LINKER:-u,motech_profiler_start")
 # The program that links the plugin sends its allocator calls through the audit. The new and delete of
 # a C++ library that is linked statically end in the same calls.
 foreach(symbol malloc calloc realloc reallocarray free aligned_alloc posix_memalign)
@@ -80,6 +78,51 @@ foreach(option IN LISTS run_links)
   target_link_options(motech_profiler INTERFACE "$<${seam}:${option}>")
 endforeach()
 
+# The option that makes the compiler call the hooks. Clang leaves out what it puts into the caller,
+# so a small function costs nothing. GCC has no such form and times those too, but skips the headers
+# of the C++ library.
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+  set(timed_option -finstrument-functions-after-inlining)
+  set(timed_cxx_option)
+else()
+  set(timed_option -finstrument-functions)
+  set(timed_cxx_option -finstrument-functions-exclude-file-list=/include/c++/)
+endif()
+set(MOTECH_PROFILER_TIMED "$<$<AND:${seam},$<COMPILE_LANGUAGE:C,CXX>>:${timed_option}>"
+                          "$<$<AND:${seam},$<COMPILE_LANGUAGE:CXX>>:${timed_cxx_option}>"
+    CACHE INTERNAL "What motech_profiler_time puts into a target")
+
+# Times every function of a target, and links the plugin that takes the times.
+#
+#   motech_profiler_time(<target> [EXCLUDE <source>...])
+#
+# EXCLUDE names sources of the target whose functions are too small and too many to time. In a build
+# without the seam it links the plugin, which then leaves nothing, and sets no option.
+function(motech_profiler_time target)
+  cmake_parse_arguments(TIME "" "" "EXCLUDE" ${ARGN})
+  if(TIME_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "motech_profiler_time: unknown arguments ${TIME_UNPARSED_ARGUMENTS}")
+  endif()
+  target_link_libraries(${target} PRIVATE motech_profiler)
+  if(NOT TIME_EXCLUDE)
+    target_compile_options(${target} PRIVATE ${MOTECH_PROFILER_TIMED})
+    return()
+  endif()
+  # Clang has no option that takes the hooks out of one source again, so each other source gets them.
+  get_target_property(sources ${target} SOURCES)
+  foreach(excluded IN LISTS TIME_EXCLUDE)
+    if(NOT excluded IN_LIST sources)
+      message(FATAL_ERROR "motech_profiler_time: ${excluded} is no source of ${target}")
+    endif()
+  endforeach()
+  list(REMOVE_ITEM sources ${TIME_EXCLUDE})
+  set_property(SOURCE ${sources} TARGET_DIRECTORY ${target}
+               APPEND PROPERTY COMPILE_OPTIONS ${MOTECH_PROFILER_TIMED})
+endfunction()
+
+# Every module of the engine takes its flags from this target.
+target_compile_options(motech_flags INTERFACE ${MOTECH_PROFILER_TIMED})
+
 if(MOTECH_PROFILER_BUILD_TESTS)
   enable_testing()
   add_executable(test_motech_profiler tests/test_motech_profiler.c)
@@ -89,33 +132,42 @@ if(MOTECH_PROFILER_BUILD_TESTS)
   foreach(option IN LISTS run_links)
     target_link_options(test_motech_profiler PRIVATE "$<$<NOT:${seam}>:${option}>")
   endforeach()
-  target_compile_definitions(test_motech_profiler PRIVATE _GNU_SOURCE
-                             MOTECH_PROFILER_XRAY=$<BOOL:${MOTECH_PROFILER_XRAY}>)
+  target_compile_definitions(test_motech_profiler PRIVATE _GNU_SOURCE)
   # The test counts allocations, so the compiler must not remove one.
   motech_lint_profile(TARGET test_motech_profiler TIER 0)
   target_compile_options(test_motech_profiler PRIVATE -fno-builtin)
-  set(map_argument)
-  if(MOTECH_PROFILER_XRAY)
-    find_program(MOTECH_LLVM_XRAY NAMES llvm-xray-23 llvm-xray REQUIRED)
-    target_compile_options(test_motech_profiler PRIVATE -fxray-instrument
-                                                        -fxray-instruction-threshold=1)
-    add_custom_command(TARGET test_motech_profiler POST_BUILD
-      COMMAND "${MOTECH_LLVM_XRAY}" extract --symbolize "$<TARGET_FILE:test_motech_profiler>"
-              -o "$<TARGET_FILE:test_motech_profiler>.map"
-      VERBATIM)
-    set(map_argument "$<TARGET_FILE:test_motech_profiler>.map")
-    # A game may set XRay for every target. The seam must then keep its zones, which the test of the
-    # seam holds it to. Without tail calls, as in a Debug build, a timed seam function would end
-    # after the zone that it opens.
-    if(PROJECT_IS_TOP_LEVEL)
-      target_compile_options(motech_contracts PRIVATE -fxray-instrument
-                                                      -fxray-instruction-threshold=1
-                                                      -fno-optimize-sibling-calls)
-    endif()
-  endif()
   add_test(NAME test_motech_profiler
-           COMMAND test_motech_profiler "${CMAKE_CURRENT_BINARY_DIR}" ${map_argument})
+           COMMAND test_motech_profiler "${CMAKE_CURRENT_BINARY_DIR}")
   set_tests_properties(test_motech_profiler PROPERTIES TIMEOUT 20)
+
+  # A game as a port builds it: its own code and a library, each named once. One source is left out.
+  add_library(timed_library STATIC tests/timed_library.c tests/timed_leaf.c)
+  motech_lint_profile(TARGET timed_library TIER 0)
+  motech_profiler_time(timed_library EXCLUDE tests/timed_leaf.c)
+  add_executable(timed_game tests/timed_game.c)
+  motech_lint_profile(TARGET timed_game TIER 0)
+  target_link_libraries(timed_game PRIVATE timed_library)
+  motech_profiler_time(timed_game)
+
+  if(MOTECH_PROFILE)
+    # Every function of this test is timed too, so its tree is known to the last call.
+    add_executable(test_calls tests/test_calls.c)
+    target_include_directories(test_calls PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(test_calls PRIVATE _GNU_SOURCE)
+    motech_lint_profile(TARGET test_calls TIER 0)
+    target_link_libraries(test_calls PRIVATE Threads::Threads)
+    motech_profiler_time(test_calls)
+    add_test(NAME test_calls COMMAND test_calls "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(test_calls PROPERTIES TIMEOUT 20)
+  endif()
+  # The switch without a line of code, or the symbols of a release that used every one of them.
+  if(NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME test_timed_game
+             COMMAND "${CMAKE_COMMAND}" "-DGAME=$<TARGET_FILE:timed_game>" "-DNM=${CMAKE_NM}"
+                     "-DTIMED=${seam}" "-DFOLDER=${CMAKE_CURRENT_BINARY_DIR}/timed_game.runs"
+                     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_timed_game.cmake")
+    set_tests_properties(test_timed_game PROPERTIES TIMEOUT 20)
+  endif()
 
   # A game without the seam that links the plugin must hold no unit of it.
   if(NOT MOTECH_PROFILE)

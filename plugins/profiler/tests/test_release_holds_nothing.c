@@ -12,13 +12,17 @@
 
 static_assert(MOTECH_PROFILE == 0, "this program stands for a release");
 
-/* motech/profiler.h declares it only in a build with the seam. */
+/* Their headers declare them only in a build with the seam. */
 int motech_profile_bind(const MoTechProfilerApi *api);
+int motech_profiler_start(const char *folder);
 
 #pragma weak motech_profiler_create
 #pragma weak mp_writer_start
 #pragma weak mp_write_metrics
-#pragma weak mp_xray_start
+#pragma weak mp_calls_start
+#pragma weak mp_write_report
+#pragma weak mp_function_name
+#pragma weak motech_profiler_start
 #pragma weak __wrap_malloc
 #pragma weak motech_profile_bind
 
@@ -54,7 +58,10 @@ int main(void) {
     found += held(motech_profiler_create != nullptr, "plugin.c");
     found += held(mp_writer_start != nullptr, "writer.c");
     found += held(mp_write_metrics != nullptr, "metrics.c");
-    found += held(mp_xray_start != nullptr, "xray.c");
+    found += held(mp_calls_start != nullptr, "calls.c");
+    found += held(mp_write_report != nullptr, "report.c");
+    found += held(mp_function_name != nullptr, "names.c");
+    found += held(motech_profiler_start != nullptr, "switch.c");
     found += held(__wrap_malloc != nullptr, "heap.c");
     found += held(motech_profile_bind != nullptr, "the seam");
     return found != 0;

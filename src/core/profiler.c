@@ -5,11 +5,11 @@
 /* This unit is part of the library only in a build with MOTECH_PROFILE at 1. */
 
 /*
- * A seam function that opens or leaves a zone must never be timed by XRay. Its own end would come
- * after the zone that it opens and would close that zone with it.
+ * A seam function is never timed itself. The end of one that opens a zone would come after the zone
+ * that it opens and would close that zone with it.
  */
-#if defined(__clang__)
-#define UNTIMED [[clang::xray_never_instrument]]
+#if defined(__GNUC__)
+#define UNTIMED [[gnu::no_instrument_function]]
 #else
 #define UNTIMED
 #endif
@@ -18,7 +18,7 @@
 static _Atomic(const MoTechProfilerApi *) bound;
 
 /** The table that takes a mark now, or null. */
-static const MoTechProfilerApi *receiver(void) {
+UNTIMED static const MoTechProfilerApi *receiver(void) {
     return atomic_load_explicit(&bound, memory_order_acquire);
 }
 
@@ -66,28 +66,28 @@ UNTIMED void motech_profile_zone_end(const MoTechProfileSite *site) {
     }
 }
 
-void motech_profile_count(uint32_t counter, uint64_t amount) {
+UNTIMED void motech_profile_count(uint32_t counter, uint64_t amount) {
     const MoTechProfilerApi *api = receiver();
     if (api) {
         api->count(api->self, counter, amount);
     }
 }
 
-void motech_profile_arena(const MoTechProfileSite *site, uint64_t used, uint64_t capacity) {
+UNTIMED void motech_profile_arena(const MoTechProfileSite *site, uint64_t used, uint64_t capacity) {
     const MoTechProfilerApi *api = receiver();
     if (api) {
         api->arena(api->self, site, used, capacity);
     }
 }
 
-void motech_profile_gpu_time(uint64_t ns) {
+UNTIMED void motech_profile_gpu_time(uint64_t ns) {
     const MoTechProfilerApi *api = receiver();
     if (api) {
         api->gpu_time(api->self, ns);
     }
 }
 
-void motech_profile_frame_end(void) {
+UNTIMED void motech_profile_frame_end(void) {
     const MoTechProfilerApi *api = receiver();
     if (api) {
         api->frame_end(api->self);
