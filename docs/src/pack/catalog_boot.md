@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](catalog.md) | [Up](../../Home.md) | [Next](glb.md)
+[Prev](catalog.md) | [Up](../../Home.md) | [Next](crc32.md)
 
 # catalog_boot
 

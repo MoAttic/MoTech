@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](crt.md) | [Up](../../Home.md) | [Next](gpu_draw.md)
+[Prev](file_view.md) | [Up](../../Home.md) | [Next](gpu_draw.md)
 
 # gamemode_hud
 

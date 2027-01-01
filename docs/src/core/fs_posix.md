@@ -14,5 +14,6 @@ The disk of a POSIX system behind the file system seam. It MUST keep every rule 
 
 - Module: `contracts`
 - Uses:
+  - [file_view](../../include/motech/file_view.md)
   - [fs](fs.md)
 - Used By: none

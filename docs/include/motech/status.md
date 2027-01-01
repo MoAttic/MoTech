@@ -24,6 +24,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
 - Uses: none
 - Used By:
   - [achievement_observer](achievement_observer.md)
+  - [file_view](file_view.md)
   - [sim](sim.md)
   - [animation](../../src/animation/animation.md)
   - [audio](../../src/audio/audio.md)

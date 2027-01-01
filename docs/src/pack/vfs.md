@@ -73,7 +73,6 @@ The canonical editable pack layout and the layered virtual file system. An asset
   - [catalog](catalog.md)
   - [manifest](manifest.md)
   - [mesh_reader](mesh_reader.md)
-  - [pack_archive](pack_archive.md)
   - [pack_audit](pack_audit.md)
   - [pack_cues](pack_cues.md)
   - [pack_envelope](pack_envelope.md)

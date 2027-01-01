@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](catalog_boot.md) | [Up](../../Home.md) | [Next](json.md)
+[Prev](crc32.md) | [Up](../../Home.md) | [Next](json.md)
 
 # glb
 
