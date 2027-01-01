@@ -128,6 +128,36 @@ static int show_run(const MoTechGpuOverlayRun *run, uint32_t *red) {
     return rc;
 }
 
+/* The top left of the upright picture lands on the corner of the output that the turn puts it in,
+ * and turns past a full circle are refused. */
+static void test_turned_show(void) {
+    static const size_t corner[4] = {0, 3, 7, 4}; /* in an output of 4 by 2 */
+    const MoTechGpuOverlayQuad quad = {0.0f, 0.0f, 1.0f, 1.0f, 0.0f,
+                                       0.0f, 0.0f, 0.0f, {1.0f, 0.0f, 0.0f, 1.0f}};
+    const MoTechGpuOverlayRun run = {.quads = &quad, .quad_count = 1};
+    uint32_t pixels[8] = {0};
+    const MoTechGpuReadback capture = {0, {0, 0, 4, 2}, pixels, 8, done, nullptr};
+    CHECK_EQ(motech_gpu_soft_set_output(g_soft, 4, 2), MOTECH_OK);
+    for (uint32_t turns = 0; turns < 4; turns++) {
+        int32_t width = turns % 2 ? 2 : 4;
+        int32_t height = turns % 2 ? 4 : 2;
+        const MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow),
+                                    .dest = {0, 0, width, height},
+                                    .turns = turns,
+                                    .design_width = width,
+                                    .design_height = height,
+                                    .overlay = &run,
+                                    .overlay_count = 1,
+                                    .capture = &capture};
+        CHECK_EQ(g_api->show(g_api->self, &show), MOTECH_OK);
+        for (size_t i = 0; i < 8; i++) {
+            CHECK_EQ(pixels[i], i == corner[turns] ? 0xff0000ffu : 0xff000000u);
+        }
+    }
+    const MoTechGpuShow refused = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow), .turns = 4};
+    CHECK_EQ(g_api->show(g_api->self, &refused), MOTECH_ERR_INVALID);
+}
+
 /* The refused spreads, and the field of a quad that shows a single point of its texture. */
 static void test_field(void) {
     static const float refused[] = {-1.0f, -FLT_MIN, NAN, INFINITY, -INFINITY};
@@ -1144,6 +1174,7 @@ int main(void) {
     test_soft_lifecycle();
     test_no_memory();
     test_names();
+    test_turned_show();
     test_field();
     test_blend_and_repeat();
     test_mesh_texels();

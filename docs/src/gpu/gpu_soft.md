@@ -14,5 +14,6 @@ The software backend of the GPU device. One machine MUST give the same pixels ev
 
 - Module: `gpu`
 - Uses:
+  - [orientation](../core/orientation.md)
   - [profiler](../core/profiler.md)
 - Used By: none

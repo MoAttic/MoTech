@@ -43,6 +43,8 @@ struct MoTechSdl3Gpu {
     SDL_GPUBuffer *corners;
     SDL_GPUTransferBuffer *staging;
     uint32_t room; /* the corners that both buffers hold */
+    SDL_GPUTexture *upright; /* the picture of a turned show before its turn */
+    int32_t upright_width, upright_height;
 };
 
 /** The uniform block of the show program in std140 layout. */
@@ -257,10 +259,14 @@ static int stage_corners(MoTechSdl3Gpu *gpu, const MoTechGpuFrame *f, uint32_t c
     if (!out) {
         return sdl_fail(gpu, "the overlay is not mapped");
     }
-    for (size_t i = 0; i < f->show->overlay_count; i++) {
+    size_t runs = f->clip.width > 0 ? f->show->overlay_count : 0; /* a flat dest draws none */
+    for (size_t i = 0; i < runs; i++) {
         const MoTechGpuOverlayRun *run = &f->show->overlay[i];
         motech_gpu_place_run(f, run, texture_of(gpu, run), out);
         out += motech_gpu_corner_count(run);
+    }
+    if (f->show->turns != 0) {
+        motech_gpu_turn_corners(f, false, out); /* they stand after the overlay */
     }
     SDL_UnmapGPUTransferBuffer(gpu->device, gpu->staging);
     return MOTECH_OK;
@@ -383,6 +389,64 @@ static int draw_canvas(MoTechSdl3Gpu *gpu, SDL_GPUCommandBuffer *buffer, const M
     return MOTECH_OK;
 }
 
+/** Makes the texture that holds an upright picture of a size. */
+static int reserve_upright(MoTechSdl3Gpu *gpu, int32_t width, int32_t height) {
+    if (gpu->upright && gpu->upright_width == width && gpu->upright_height == height) {
+        return MOTECH_OK;
+    }
+    if (gpu->upright) {
+        SDL_ReleaseGPUTexture(gpu->device, gpu->upright);
+    }
+    gpu->upright =
+        new_texture(gpu->device, width, height,
+                    SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    gpu->upright_width = width;
+    gpu->upright_height = height;
+    return gpu->upright ? MOTECH_OK : sdl_fail(gpu, "no texture for the upright picture");
+}
+
+/** Draws the upright picture turned over a whole canvas. Its corners follow the overlay. */
+static int draw_turned(const MoTechSdl3Gpu *gpu, SDL_GPUCommandBuffer *buffer,
+                       const MoTechGpuFrame *f, const Canvas *canvas) {
+    const SDL_GPUColorTargetInfo target = {.texture = canvas->texture,
+                                           .clear_color = {.a = 1.0f},
+                                           .load_op = SDL_GPU_LOADOP_CLEAR,
+                                           .store_op = SDL_GPU_STOREOP_STORE};
+    SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(buffer, &target, 1, nullptr);
+    if (!pass) {
+        return MOTECH_ERR_IO;
+    }
+    const float size[VECTOR] = {(float)f->glass_width, (float)f->glass_height};
+    const int32_t kind[VECTOR] = {1};
+    const SDL_GPUBufferBinding corners = {.buffer = gpu->corners};
+    const SDL_GPUTextureSamplerBinding upright = {gpu->upright, gpu->sampler};
+    uint32_t first = f->clip.width > 0 ? (uint32_t)count_corners(f->show) : 0;
+    SDL_BindGPUGraphicsPipeline(pass, canvas->pipelines->draws[MOTECH_SDL3_DRAW_OVER]);
+    SDL_BindGPUVertexBuffers(pass, MOTECH_SDL3_SLOT, &corners, 1);
+    SDL_BindGPUFragmentSamplers(pass, MOTECH_SDL3_SLOT, &upright, 1);
+    SDL_PushGPUVertexUniformData(buffer, MOTECH_SDL3_SLOT, size, sizeof size);
+    SDL_PushGPUFragmentUniformData(buffer, MOTECH_SDL3_SLOT, kind, sizeof kind);
+    SDL_DrawGPUPrimitives(pass, MOTECH_GPU_TURN_CORNERS, 1, first, 0);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, MOTECH_GPU_TURN_CORNERS);
+    SDL_EndGPURenderPass(pass);
+    return MOTECH_OK;
+}
+
+/** Draws a show onto a canvas of the output, through the upright texture for a turned one. */
+static int draw_output(MoTechSdl3Gpu *gpu, SDL_GPUCommandBuffer *buffer, const MoTechGpuFrame *f,
+                       const Canvas *canvas) {
+    if (f->show->turns == 0) {
+        return draw_canvas(gpu, buffer, f, canvas);
+    }
+    const Canvas upright = {gpu->upright, f->width, f->height, &gpu->capture_pipelines};
+    int rc = draw_canvas(gpu, buffer, f, &upright);
+    if (rc == MOTECH_OK && draw_turned(gpu, buffer, f, canvas) != MOTECH_OK) {
+        rc = sdl_fail(gpu, "no render pass for the turned show");
+    }
+    return rc;
+}
+
 /* Capture. */
 
 /** Releases what a capture was made with. */
@@ -401,14 +465,14 @@ static int record_shot(MoTechSdl3Gpu *gpu, SDL_GPUCommandBuffer *buffer, const M
                        Shot *shot) {
     const MoTechGpuRect *r = &f->show->capture->rect;
     uint32_t bytes = (uint32_t)r->width * (uint32_t)r->height * PIXEL_BYTES;
-    shot->texture =
-        new_texture(gpu->device, f->width, f->height, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+    shot->texture = new_texture(gpu->device, f->glass_width, f->glass_height,
+                                SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
     shot->buffer = new_transfer(gpu->device, SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, bytes);
     if (!shot->texture || !shot->buffer) {
         return sdl_fail(gpu, "no room for the capture");
     }
-    const Canvas canvas = {shot->texture, f->width, f->height, &gpu->capture_pipelines};
-    int rc = draw_canvas(gpu, buffer, f, &canvas);
+    const Canvas canvas = {shot->texture, f->glass_width, f->glass_height, &gpu->capture_pipelines};
+    int rc = draw_output(gpu, buffer, f, &canvas);
     if (rc != MOTECH_OK) {
         return rc;
     }
@@ -490,14 +554,21 @@ static int prepare(MoTechSdl3Gpu *gpu, const MoTechGpuFrame *f, uint32_t *corner
     if (rc != MOTECH_OK) {
         return rc;
     }
-    if (f->show->capture &&
+    bool turned = f->show->turns != 0;
+    bool offscreen = f->show->capture || turned; /* both draw into a texture */
+    if (offscreen &&
         !motech_sdl3_make_pipelines(gpu->device, gpu->shaders, PIXELS, &gpu->capture_pipelines)) {
         return sdl_fail(gpu, "a pipeline of the capture is not made");
     }
+    rc = turned ? reserve_upright(gpu, f->width, f->height) : MOTECH_OK;
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
     size_t count = f->clip.width > 0 ? count_corners(f->show) : 0;
-    if (count == SIZE_MAX) {
+    if (count > MOST_CORNERS - MOTECH_GPU_TURN_CORNERS) {
         return motech_gpu_fail(&gpu->core, MOTECH_ERR_NOMEM, "one buffer cannot hold the overlay");
     }
+    count += turned ? MOTECH_GPU_TURN_CORNERS : 0;
     *corners = (uint32_t)count;
     return count > 0 ? stage_corners(gpu, f, *corners) : MOTECH_OK;
 }
@@ -543,7 +614,7 @@ static int run_show(MoTechSdl3Gpu *gpu, const MoTechGpuFrame *f, uint32_t corner
         (void)SDL_CancelGPUCommandBuffer(buffer);
         return rc;
     }
-    int drawn = canvas.texture ? draw_canvas(gpu, buffer, f, &canvas) : MOTECH_OK;
+    int drawn = canvas.texture ? draw_output(gpu, buffer, f, &canvas) : MOTECH_OK;
     if (f->show->capture) {
         rc = submit_shot(gpu, buffer, shot, f->show->capture);
     } else if (!SDL_SubmitGPUCommandBuffer(buffer)) {
@@ -687,6 +758,9 @@ static void release_objects(MoTechSdl3Gpu *gpu) {
     }
     if (gpu->blank) {
         SDL_ReleaseGPUTexture(gpu->device, gpu->blank);
+    }
+    if (gpu->upright) {
+        SDL_ReleaseGPUTexture(gpu->device, gpu->upright);
     }
     drop_corners(gpu);
 }

@@ -29,6 +29,8 @@ enum {
 };
 constexpr uint32_t ALPHA_BITS = 0xff000000u;
 constexpr uint8_t ON = 1;
+/** The reason of a framebuffer that the driver does not take. */
+static const char *const INCOMPLETE = "the framebuffer is incomplete";
 
 /** The slots of the vertex attributes, as the shaders number them. */
 enum Slot : uint32_t { SLOT_PLACE, SLOT_TEXTURE, SLOT_COLOR, SLOT_FOG, SLOT_LIGHTMAP };
@@ -59,6 +61,7 @@ struct MoTechGpuGl {
     uint32_t overlay_array, overlay_buffer;
     uint32_t empty_array;
     uint32_t mixed_frame; /* the framebuffer of a pass whose depth is another target */
+    MoTechGpuSurface upright; /* the picture of a turned show before its turn */
     int32_t show_source, show_dest, show_look;
     int32_t overlay_output, overlay_kind;
     bool timer;
@@ -246,7 +249,7 @@ static int gl_make(void *device, MoTechGpuSurface *s, bool is_target) {
     bool made = is_target ? make_target(&gl->fn, s) : make_texture(&gl->fn, s);
     int rc = check_gl(gl);
     if (rc == MOTECH_OK && !made) {
-        rc = is_target ? motech_gpu_fail(&gl->core, MOTECH_ERR_IO, "the framebuffer is incomplete")
+        rc = is_target ? motech_gpu_fail(&gl->core, MOTECH_ERR_IO, INCOMPLETE)
                        : motech_gpu_fail(&gl->core, MOTECH_ERR_NOMEM, "no memory for the texels");
     }
     if (rc != MOTECH_OK) {
@@ -476,7 +479,7 @@ static int gl_pass(void *device, const MoTechGpuPass *pass) {
     const MoTechGlFns *fn = &gl->fn;
     const MoTechGpuPassCommand *c = pass->command;
     if (!bind_target(gl, pass)) {
-        return motech_gpu_fail(&gl->core, MOTECH_ERR_IO, "the framebuffer is incomplete");
+        return motech_gpu_fail(&gl->core, MOTECH_ERR_IO, INCOMPLETE);
     }
     if (c->clears_color || c->clears_depth) {
         motech_gl_open_writes(fn);
@@ -583,7 +586,7 @@ static void capture_output(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     const MoTechGpuRect *r = &c->rect;
     size_t width = (size_t)r->width;
     size_t height = (size_t)r->height;
-    gl->fn.read_pixels(r->x, f->height - r->y - r->height, r->width, r->height, GLV_RGBA,
+    gl->fn.read_pixels(r->x, f->glass_height - r->y - r->height, r->width, r->height, GLV_RGBA,
                        GLV_UNSIGNED_BYTE, c->pixels);
     for (size_t y = 0; y < height / 2; y++) {
         uint32_t *upper = c->pixels + y * width;
@@ -599,6 +602,51 @@ static void capture_output(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     }
 }
 
+/** Binds what the picture is drawn into: the output, or for a turned show a target aside that has
+ * the size of the upright output. */
+static int bind_upright(MoTechGpuGl *gl, const MoTechGpuFrame *f) {
+    const MoTechGlFns *fn = &gl->fn;
+    MoTechGpuSurface *upright = &gl->upright;
+    if (f->show->turns == 0) {
+        fn->bind_framebuffer(GLV_FRAMEBUFFER, 0);
+        return MOTECH_OK;
+    }
+    if (upright->width != f->width || upright->height != f->height) {
+        gl_drop(gl, upright);
+        *upright = (MoTechGpuSurface){.width = f->width, .height = f->height, .levels = 1};
+        if (!make_target(fn, upright)) {
+            gl_drop(gl, upright);
+            upright->width = 0;
+            return motech_gpu_fail(&gl->core, MOTECH_ERR_IO, INCOMPLETE);
+        }
+    }
+    fn->bind_framebuffer(GLV_FRAMEBUFFER, upright->gl_frame);
+    return MOTECH_OK;
+}
+
+/** Draws the upright picture turned over the whole output. */
+static void draw_turned(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
+    const MoTechGlFns *fn = &gl->fn;
+    MoTechGpuCorner corners[MOTECH_GPU_TURN_CORNERS];
+    motech_gpu_turn_corners(f, true, corners);
+    fn->bind_framebuffer(GLV_FRAMEBUFFER, 0);
+    fn->viewport(0, 0, f->glass_width, f->glass_height);
+    fn->disable(GLV_SCISSOR_TEST);
+    fn->disable(GLV_BLEND);
+    motech_gl_open_writes(fn);
+    fn->use_program(gl->programs[MOTECH_GL_PROGRAM_OVERLAY]);
+    fn->bind_vertex_array(gl->overlay_array);
+    fn->bind_buffer(GLV_ARRAY_BUFFER, gl->overlay_buffer);
+    fn->uniform_4f(gl->overlay_output, (float)f->glass_width, (float)f->glass_height, 0.0f, 0.0f);
+    fn->active_texture(GLV_TEXTURE0);
+    fn->bind_texture(GLV_TEXTURE_2D, gl->upright.gl_color);
+    fn->uniform_4i(gl->overlay_kind, 1, 0, 0, 0);
+    fn->buffer_data(GLV_ARRAY_BUFFER, (ptrdiff_t)sizeof corners, corners, GLV_STREAM_DRAW);
+    fn->draw_arrays(GLV_TRIANGLES, 0, MOTECH_GPU_TURN_CORNERS);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, MOTECH_GPU_TURN_CORNERS);
+}
+
 /** Draws the picture into the output, reads the capture and swaps. */
 static int gl_show(void *device, const MoTechGpuFrame *f) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
@@ -609,7 +657,11 @@ static int gl_show(void *device, const MoTechGpuFrame *f) {
     }
     begin_time(gl);
     forget_state(gl);
-    fn->bind_framebuffer(GLV_FRAMEBUFFER, 0);
+    rc = bind_upright(gl, f);
+    if (rc != MOTECH_OK) {
+        end_time(gl);
+        return rc;
+    }
     fn->viewport(0, 0, f->width, f->height);
     motech_gl_open_writes(fn);
     fn->disable(GLV_DEPTH_TEST);
@@ -626,6 +678,9 @@ static int gl_show(void *device, const MoTechGpuFrame *f) {
             draw_shown(gl, f);
         }
         rc = draw_overlay(gl, f);
+    }
+    if (rc == MOTECH_OK && f->show->turns != 0) {
+        draw_turned(gl, f);
     }
     if (rc == MOTECH_OK && f->show->capture) {
         capture_output(gl, f);
@@ -852,6 +907,7 @@ void motech_gpu_gl_destroy(MoTechGpuGl *gl) {
     }
     motech_gpu_core_clear(&gl->core);
     if (!gl->lost) {
+        gl_drop(gl, &gl->upright);
         delete_objects(gl);
     }
     free(gl);

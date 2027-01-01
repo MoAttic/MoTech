@@ -21,7 +21,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 - `MoTechGpuReadback`: Fills `pixels`, then calls `done` with the status on the device thread.
 - `MoTechGpuCommand`: `kind` names the member of `as` that is set.
 - `MoTechGpuList`: Holds one unit of work of a device.
-- `MoTechGpuShow`: Clears the output to black, stretches `source` of the target over `dest`, multiplies rgb by brightness, draws the overlay over dest and swaps. With other_field, a source row whose parity differs from `parity` comes from the other target. With `capture`, the finished output pixels are read before the swap and `done` runs as for a list. The target of a capture is unused.
+- `MoTechGpuShow`: Clears the output to black, stretches `source` of the target over `dest`, multiplies rgb by brightness, draws the overlay over dest and swaps. With other_field, a source row whose parity differs from `parity` comes from the other target. With `capture`, the finished output pixels are read before the swap and `done` runs as for a list. The target of a capture is unused. With turns, the picture is laid out upright and drawn turned by that many quarter turns clockwise: dest and the overlay are then in the upright output, whose sides are those of the output swapped for an odd turn, while a capture reads the turned output itself.
 - `MoTechGpuLimits`: Holds the limit of targets and textures and the limit of the output.
 - `MoTechGpuApi`: replay runs a list. show puts a target on the output. limits gives the largest sides. gpu_time gives the GPU time of the last finished show with the lists before it. It returns MOTECH_ERR_NOT_FOUND while none has finished and MOTECH_ERR_UNSUPPORTED without a timer. forget drops every object without a GPU call, because the context is gone. error describes the last failure and names the command.
 - `MoTechGpuSoft`: Replays lists on the CPU and is the reference of the conformance checks. A show computes only the pixels of its capture, so an output of any size costs no memory for itself.
@@ -52,6 +52,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
   - [safety](../../include/motech/safety.md)
   - [status](../../include/motech/status.md)
   - [workers](../../include/motech/workers.md)
+  - [orientation](../core/orientation.md)
   - [plugin](../core/plugin.md)
   - [profiler](../core/profiler.md)
 - Used By:

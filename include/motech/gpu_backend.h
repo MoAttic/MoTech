@@ -66,14 +66,17 @@ typedef struct MoTechGpuPass {
 
 /**
  * A checked show.
- * @behavior Holds the show, the surfaces that it names and the size of the output.
+ * @behavior Holds the show, the surfaces that it names, the size of the upright output that the
+ * picture is laid out on and the size of the output itself. With turns in the show the two differ,
+ * and a backend draws the upright picture aside and then motech_gpu_turn_corners over the output.
  */
 typedef struct MoTechGpuFrame {
     const MoTechGpuShow *show;
-    const MoTechGpuSurface *shown; /* nullptr shows black */
-    const MoTechGpuSurface *other; /* the target of the other rows, or `shown` */
-    int32_t width, height;         /* of the output */
-    MoTechGpuRect clip;            /* dest inside the output, zero sides for none */
+    const MoTechGpuSurface *shown;      /* nullptr shows black */
+    const MoTechGpuSurface *other;      /* the target of the other rows, or `shown` */
+    int32_t width, height;              /* of the upright output */
+    int32_t glass_width, glass_height; /* of the output */
+    MoTechGpuRect clip;                 /* dest inside the upright output, zero sides for none */
 } MoTechGpuFrame;
 
 /**
@@ -157,6 +160,19 @@ typedef struct MoTechGpuCorner {
     float color[MOTECH_GPU_COLOR_CHANNELS];
     float range;
 } MoTechGpuCorner;
+
+/** The corners of the two triangles that turn an upright picture onto the output. */
+#define MOTECH_GPU_TURN_CORNERS 6
+
+/**
+ * Places an upright picture over the whole output, turned by the turns of the show.
+ * @behavior Writes two triangles in output pixels from the top left whose texture places run from 0
+ * to 1 over the upright picture, white and without a range. With bottom_up the first row of the
+ * texture is the lowest of the picture, as in an OpenGL framebuffer.
+ * @invariant A nearest sample at the center of each output pixel takes exactly one upright pixel.
+ */
+void motech_gpu_turn_corners(const MoTechGpuFrame *frame, bool bottom_up,
+                             MoTechGpuCorner out[MOTECH_GPU_TURN_CORNERS]);
 
 /**
  * Counts the corners that draw a run.

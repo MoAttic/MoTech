@@ -34,6 +34,7 @@
 - [fs_win32](../src/core/fs_win32.md): contracts
 - [gamemode](../src/core/gamemode.md): gamemode, 18 functions, 18 types
 - [gamemode_state](../src/core/gamemode_state.md): gamemode, 1 functions, 1 types
+- [orientation](../src/core/orientation.md): contracts, 9 functions, 3 types
 - [picture_clock](../src/core/picture_clock.md): contracts, 2 functions, 1 types
 - [plugin](../src/core/plugin.md): contracts, 14 functions, 5 types
 - [profiler](../src/core/profiler.md): contracts, 10 functions, 5 types

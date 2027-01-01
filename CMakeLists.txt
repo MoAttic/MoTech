@@ -100,7 +100,7 @@ endif()
 # picture clock, the frame ring and the bounded text formatting, which every module may use.
 motech_library(motech_contracts src/core/plugin.c src/core/state.c src/core/step.c
                src/core/picture_clock.c src/core/frame_ring.c src/core/text.c
-               src/core/utf8.c)
+               src/core/utf8.c src/core/orientation.c)
 target_compile_options(motech_contracts PRIVATE ${MOTECH_EXACT_FLOATS})
 
 # The profiler seam. Without the option no unit of it is built and its macros expand to nothing. A

@@ -5,9 +5,10 @@
 #include <string.h>
 
 #include "internal.h"
+#include "motech/orientation.h"
 
 /** The corners of the two triangles of a quad. */
-enum { CORNERS_PER_QUAD = 6 };
+enum { CORNERS_PER_QUAD = MOTECH_GPU_TURN_CORNERS };
 
 /** The steps of a pixel to which drivers round a corner. */
 constexpr double CORNER_STEPS = 256.0;
@@ -79,6 +80,27 @@ static void place_quad(const MoTechGpuFrame *f, const MoTechGpuOverlayQuad *q, f
         out[i].v = below[i] ? down.to : down.from;
         memcpy(out[i].color, q->color, sizeof out[i].color);
         out[i].range = range;
+    }
+}
+
+void motech_gpu_turn_corners(const MoTechGpuFrame *f, bool bottom_up,
+                             MoTechGpuCorner out[MOTECH_GPU_TURN_CORNERS]) {
+    static const uint8_t right[CORNERS_PER_QUAD] = {0, 1, 1, 0, 1, 0};
+    static const uint8_t below[CORNERS_PER_QUAD] = {0, 0, 1, 0, 1, 1};
+    const MoTechOrientationPoint glass = {(float)f->glass_width, (float)f->glass_height};
+    for (size_t i = 0; i < CORNERS_PER_QUAD; i++) {
+        const float across = right[i] ? glass.x : 0.0f;
+        const float down = below[i] ? glass.y : 0.0f;
+        const MoTechOrientationPoint corner = {across, down};
+        MoTechOrientationPoint upright = {0.0f, 0.0f};
+        /* the core checked the turns and the sizes are positive, so this cannot fail */
+        (void)motech_orientation_point(f->show->turns, glass, corner, &upright);
+        float v = upright.y / (float)f->height;
+        out[i] = (MoTechGpuCorner){.x = corner.x,
+                                   .y = corner.y,
+                                   .u = upright.x / (float)f->width,
+                                   .v = bottom_up ? 1.0f - v : v,
+                                   .color = {1.0f, 1.0f, 1.0f, 1.0f}};
     }
 }
 

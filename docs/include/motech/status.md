@@ -50,6 +50,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [fs](../../src/core/fs.md)
   - [gamemode](../../src/core/gamemode.md)
   - [gamemode_state](../../src/core/gamemode_state.md)
+  - [orientation](../../src/core/orientation.md)
   - [plugin](../../src/core/plugin.md)
   - [profiler](../../src/core/profiler.md)
   - [rng](../../src/core/rng.md)

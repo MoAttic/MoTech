@@ -186,7 +186,11 @@ typedef struct MoTechGpuList {
  * rgb by brightness, draws the overlay over dest and swaps. With other_field, a source row whose
  * parity differs from `parity` comes from the other target. With `capture`, the finished output
  * pixels are read before the swap and `done` runs as for a list. The target of a capture is unused.
- * @invariant dest may reach past the output and is clipped, never moved or scaled. The overlay is
+ * With turns, the picture is laid out upright and drawn turned by that many quarter turns clockwise:
+ * dest and the overlay are then in the upright output, whose sides are those of the output swapped
+ * for an odd turn, while a capture reads the turned output itself.
+ * @invariant turns is 0 to 3. dest may reach past the output and is clipped, never moved or scaled.
+ * The overlay is
  * clipped to dest. The other target has the size and the row order of the first. The same show
  * twice gives the same pixels, with or without a list in between that does not touch its targets.
  * The parity counts rows from the top of the picture, also for a target that is bottom_up.
@@ -200,6 +204,7 @@ typedef struct MoTechGpuShow {
     MoTechGpuRect dest;
     uint32_t linear;
     float brightness; /* 0 to 1 */
+    uint32_t turns;   /* quarter turns clockwise, 0 to 3 */
     int32_t design_width, design_height;
     const MoTechGpuOverlayRun *overlay MOTECH_COUNTED_BY(overlay_count);
     size_t overlay_count;

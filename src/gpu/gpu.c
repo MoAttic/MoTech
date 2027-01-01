@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "motech/orientation.h"
 #include "motech/profiler.h"
 
 constexpr size_t FIRST_ROWS = 16;
@@ -864,15 +865,29 @@ static MoTechGpuRect clip_dest(MoTechGpuRect dest, int32_t width, int32_t height
     return (MoTechGpuRect){(int32_t)x0, (int32_t)y0, (int32_t)(x1 - x0), (int32_t)(y1 - y0)};
 }
 
-/** Checks everything a show names and fills the frame for the backend. */
-static int check_show(MoTechGpuCore *core, MoTechGpuFrame *frame) {
+/** Reads the size of the output and gives the frame that of the upright one. */
+static int size_show(MoTechGpuCore *core, MoTechGpuFrame *frame) {
     const MoTechGpuShow *show = frame->show;
-    core->backend->output_size(core->device, &frame->width, &frame->height);
-    if (frame->width < 1 || frame->height < 1) {
+    core->backend->output_size(core->device, &frame->glass_width, &frame->glass_height);
+    if (frame->glass_width < 1 || frame->glass_height < 1) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the output has no size");
+    }
+    if (motech_orientation_size(show->turns, frame->glass_width, frame->glass_height, &frame->width,
+                                &frame->height) != MOTECH_OK) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the turns are not from 0 to 3");
     }
     if (frame->width > core->output_side || frame->height > core->output_side) {
         return motech_gpu_fail(core, MOTECH_ERR_FULL, "the output is past the limit of the device");
+    }
+    return MOTECH_OK;
+}
+
+/** Checks everything a show names and fills the frame for the backend. */
+static int check_show(MoTechGpuCore *core, MoTechGpuFrame *frame) {
+    const MoTechGpuShow *show = frame->show;
+    int rc = size_show(core, frame);
+    if (rc != MOTECH_OK) {
+        return rc;
     }
     bool draws = show->target != MOTECH_GPU_NO_NAME || show->overlay_count > 0;
     bool flat = show->dest.width < 1 || show->dest.height < 1;
@@ -880,12 +895,12 @@ static int check_show(MoTechGpuCore *core, MoTechGpuFrame *frame) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "dest has no size");
     }
     frame->clip = clip_dest(show->dest, frame->width, frame->height);
-    int rc = check_shown(core, frame);
+    rc = check_shown(core, frame);
     if (rc == MOTECH_OK) {
         rc = check_overlay(core, show);
     }
     if (rc == MOTECH_OK && show->capture) {
-        rc = check_readback(core, show->capture, frame->width, frame->height);
+        rc = check_readback(core, show->capture, frame->glass_width, frame->glass_height);
     }
     return rc;
 }

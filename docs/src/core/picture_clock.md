@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gamemode_state.md) | [Up](../../Home.md) | [Next](plugin.md)
+[Prev](orientation.md) | [Up](../../Home.md) | [Next](plugin.md)
 
 # picture_clock
 

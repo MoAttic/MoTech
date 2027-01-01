@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "motech/orientation.h"
 #include "motech/profiler.h"
 
 /**
@@ -582,14 +583,56 @@ static void show_band(void *context, uint32_t part) {
     draw_overlay(work->soft, f, clipped);
 }
 
+/** Computes the captured pixels of a frame whose capture is on the upright output. */
+static void show_upright(const MoTechGpuSoft *soft, const MoTechGpuFrame *f) {
+    const MoTechGpuReadback *capture = f->show->capture;
+    ShowWork work = {soft, f, band_count(soft, capture->rect.width, capture->rect.height)};
+    share(soft, show_band, &work, work.bands);
+}
+
+/** Computes the whole upright picture and takes each captured pixel from where its turn put it. */
+static int show_turned(MoTechGpuSoft *soft, const MoTechGpuFrame *f) {
+    const MoTechGpuReadback *wanted = f->show->capture;
+    size_t count = (size_t)f->width * (size_t)f->height;
+    uint32_t *upright = (uint32_t *)calloc(count, sizeof(uint32_t));
+    if (!upright) {
+        return motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the upright picture");
+    }
+    MoTechGpuReadback whole = *wanted;
+    whole.rect = (MoTechGpuRect){0, 0, f->width, f->height};
+    whole.pixels = upright;
+    whole.pixel_count = count;
+    MoTechGpuShow show = *f->show;
+    show.capture = &whole;
+    MoTechGpuFrame frame = *f;
+    frame.show = &show;
+    show_upright(soft, &frame);
+    const MoTechOrientationPoint glass = {(float)f->glass_width, (float)f->glass_height};
+    for (int32_t y = 0; y < wanted->rect.height; y++) {
+        for (int32_t x = 0; x < wanted->rect.width; x++) {
+            const MoTechOrientationPoint center = {(float)(wanted->rect.x + x) + 0.5f,
+                                                   (float)(wanted->rect.y + y) + 0.5f};
+            MoTechOrientationPoint at = {0.0f, 0.0f};
+            /* the center of a pixel of the output lands on the center of an upright one */
+            (void)motech_orientation_point(f->show->turns, glass, center, &at);
+            wanted->pixels[(size_t)y * (size_t)wanted->rect.width + (size_t)x] =
+                upright[(size_t)at.y * (size_t)f->width + (size_t)at.x];
+        }
+    }
+    free(upright);
+    return MOTECH_OK;
+}
+
 /** Computes the pixels of the capture. A show without one has nothing to compute. */
 static int soft_show(void *device, const MoTechGpuFrame *f) {
-    const MoTechGpuSoft *soft = (const MoTechGpuSoft *)device;
-    const MoTechGpuReadback *capture = f->show->capture;
-    if (capture) {
-        ShowWork work = {soft, f, band_count(soft, capture->rect.width, capture->rect.height)};
-        share(soft, show_band, &work, work.bands);
+    MoTechGpuSoft *soft = (MoTechGpuSoft *)device;
+    if (!f->show->capture) {
+        return MOTECH_OK;
     }
+    if (f->show->turns != 0) {
+        return show_turned(soft, f);
+    }
+    show_upright(soft, f);
     return MOTECH_OK;
 }
 
