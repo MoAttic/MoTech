@@ -47,7 +47,7 @@ enum : uint32_t {
 /** One file of the directory. */
 typedef struct {
     char *name;
-    uint32_t place, size, check;
+    uint32_t place, size, check, hash;
 } Entry;
 
 /** The source of an open archive and its directory. */
@@ -163,30 +163,45 @@ static int check_entry(const uint8_t *entry) {
     return plain ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
 
+/** The FNV-1a hash of a name. */
+static uint32_t name_hash(const char *name, size_t length) {
+    uint32_t hash = HASH_SEED;
+    for (size_t i = 0; i < length; i++) {
+        hash = (hash ^ (uint8_t)name[i]) * HASH_PRIME;
+    }
+    return hash;
+}
+
 /** Tells whether the part of a name from start to end is empty, "." or "..". */
 static bool unsafe_part(const char *name, size_t start, size_t end) {
     const size_t length = end - start;
-    const bool dots = length <= 2 && strspn(name + start, ".") >= length;
-    return length == 0 || dots;
+    if (length > 2) {
+        return false;
+    }
+    const bool first = length == 0 || name[start] == '.';
+    const bool second = length < 2 || name[start + 1] == '.';
+    return first && second;
 }
 
 /** Tells whether a name stays below the folder it is taken from. */
 static bool safe_name(const char *name, size_t length) {
-    const bool sized = length > 0 && length <= NAME_MOST && strlen(name) == length;
-    if (!sized || strchr(name, '\\') != nullptr) {
+    if (length == 0 || length > NAME_MOST) {
         return false;
     }
     size_t start = 0;
-    for (size_t i = 0; i <= length; i++) {
-        if (i < length && name[i] != '/') {
-            continue;
-        }
-        if (unsafe_part(name, start, i)) {
+    for (size_t i = 0; i < length; i++) {
+        const char c = name[i];
+        if (c == '\\' || c == '\0') {
             return false;
         }
-        start = i + 1;
+        if (c == '/') {
+            if (unsafe_part(name, start, i)) {
+                return false;
+            }
+            start = i + 1;
+        }
     }
-    return true;
+    return !unsafe_part(name, start, length);
 }
 
 /** Adds one file. A folder ends in a slash and is passed over. */
@@ -202,7 +217,8 @@ static int add_entry(MoTechArchive *archive, Cursor *c, const uint8_t *entry, si
     archive->entries[archive->count++] = (Entry){.name = c->name,
                                                  .place = word_at(entry + LIST_PLACE),
                                                  .size = word_at(entry + LIST_PLAIN),
-                                                 .check = word_at(entry + LIST_CHECK)};
+                                                 .check = word_at(entry + LIST_CHECK),
+                                                 .hash = name_hash(c->name, length)};
     c->name += length + 1;
     return MOTECH_OK;
 }
@@ -245,15 +261,6 @@ static int sort_entries(MoTechArchive *archive) {
     return MOTECH_OK;
 }
 
-/** The FNV-1a hash of a name. */
-static uint32_t name_hash(const char *name, size_t length) {
-    uint32_t hash = HASH_SEED;
-    for (size_t i = 0; i < length; i++) {
-        hash = (hash ^ (uint8_t)name[i]) * HASH_PRIME;
-    }
-    return hash;
-}
-
 /** Builds the hash table, at most half full. */
 static int hash_entries(MoTechArchive *archive) {
     size_t slots = SLOTS_LEAST;
@@ -266,8 +273,7 @@ static int hash_entries(MoTechArchive *archive) {
     }
     archive->mask = slots - 1;
     for (size_t i = 0; i < archive->count; i++) {
-        const char *name = archive->entries[i].name;
-        size_t at = name_hash(name, strlen(name)) & archive->mask;
+        size_t at = archive->entries[i].hash & archive->mask;
         while (archive->slots[at] != 0) {
             at = (at + 1) & archive->mask;
         }
@@ -383,10 +389,12 @@ const char *motech_archive_name(const MoTechArchive *archive, size_t index) {
 
 /** Finds the entry whose name is the first length bytes of a path. */
 static const Entry *find(const MoTechArchive *archive, const char *path, size_t length) {
-    size_t at = name_hash(path, length) & archive->mask;
+    const uint32_t hash = name_hash(path, length);
+    size_t at = hash & archive->mask;
     for (; archive->slots[at] != 0; at = (at + 1) & archive->mask) {
         const Entry *entry = &archive->entries[archive->slots[at] - 1];
-        if (strncmp(entry->name, path, length) == 0 && entry->name[length] == 0) {
+        const bool hashed = entry->hash == hash;
+        if (hashed && strncmp(entry->name, path, length) == 0 && entry->name[length] == 0) {
             return entry;
         }
     }
