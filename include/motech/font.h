@@ -9,7 +9,8 @@
 /**
  * @module Built in default font: a prebaked single channel signed distance field atlas of
  * Metropolis SemiBold for printable ASCII 32 through 126. It has proportional metrics, kerning,
- * measure and quad layout. The atlas is static read only data and needs no font file at run time.
+ * measure and quad layout. The atlas also holds one check mark, which is no character of a text and
+ * has a call of its own. The atlas is static read only data and needs no font file at run time.
  * Text MUST stay inside that range, or the call returns MOTECH_ERR_NOT_FOUND. A pixel size is valid
  * when it is finite and at least FLT_MIN, so a subnormal size is refused like 0.
  */
@@ -22,6 +23,7 @@
 #define MOTECH_FONT_BAKE_PX 20u        /* pixel size of one em in the atlas */
 #define MOTECH_FONT_SDF_SPREAD 3u      /* atlas pixels from the edge to the 0 and 255 ends */
 #define MOTECH_FONT_UNITS_PER_EM 1000u /* unit of advance and kerning values */
+#define MOTECH_FONT_CHECK_ADVANCE 566u /* of the check mark, in the same unit */
 
 /**
  * One glyph of the atlas.
@@ -131,5 +133,16 @@ typedef struct MoTechFontPen {
  */
 [[nodiscard]] int motech_font_layout(const char *text, MoTechFontPen pen, MoTechFontQuad *out,
                                      size_t cap, size_t *count);
+
+/**
+ * Places the check mark.
+ * @behavior Writes the quad of the check mark with the pen at pen.x on the baseline
+ * pen.baseline_y. Its ink starts at the pen, stands on the baseline and is
+ * MOTECH_FONT_CHECK_ADVANCE wide.
+ * @invariant Draws from the atlas of this font beside a text in any font. Returns
+ * MOTECH_ERR_INVALID for a null out, a size that is not valid, an origin that is not finite or a
+ * corner beyond the float range, and writes nothing then.
+ */
+[[nodiscard]] int motech_font_check(MoTechFontPen pen, MoTechFontQuad *out);
 
 #endif

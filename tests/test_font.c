@@ -393,6 +393,51 @@ static void test_hostile_bytes(void) {
     }
 }
 
+/* The check mark has ink, a place of its own in the atlas and the metrics of its glyph. */
+static void test_check(void) {
+    MoTechFontQuad q = {0};
+    CHECK_EQ(motech_font_check((MoTechFontPen){20.0f, 100.0f, 50.0f}, &q), MOTECH_OK);
+    float w = (float)MOTECH_FONT_ATLAS_W;
+    float h = (float)MOTECH_FONT_ATLAS_H;
+    size_t x0 = (size_t)lroundf(q.u0 * w);
+    size_t x1 = (size_t)lroundf(q.u1 * w);
+    size_t y0 = (size_t)lroundf(q.v0 * h);
+    size_t y1 = (size_t)lroundf(q.v1 * h);
+    CHECK_NEAR(q.x1 - q.x0, (double)(x1 - x0), 1e-3);
+    CHECK_NEAR(q.y1 - q.y0, (double)(y1 - y0), 1e-3);
+    CHECK_NEAR(q.x0, 100.0 - MOTECH_FONT_SDF_SPREAD, 1e-3);
+    CHECK_NEAR(q.y1, 50.0 + MOTECH_FONT_SDF_SPREAD, 1e-3);
+    for (uint32_t cp = MOTECH_FONT_FIRST; cp <= MOTECH_FONT_LAST; cp++) {
+        MoTechFontGlyph g = glyph(cp);
+        bool beside = (size_t)g.x + g.w <= x0 || g.x >= x1;
+        bool above = (size_t)g.y + g.h <= y0 || g.y >= y1;
+        CHECK(g.w == 0 || beside || above);
+    }
+    /* the lowest ink, the elbow, lies left of the middle and the highest at the right end */
+    const uint8_t *px = motech_font_atlas();
+    size_t low = 0;
+    size_t high = 0;
+    for (size_t y = y0; y < y1; y++) {
+        for (size_t x = x0; x < x1; x++) {
+            if (px[y * MOTECH_FONT_ATLAS_W + x] >= 128) {
+                high = high == 0 ? x : high;
+                low = x;
+            }
+        }
+    }
+    CHECK(low > x0 && low < (x0 + x1) / 2);
+    CHECK(high > low + 5);
+
+    const MoTechFontQuad kept = q;
+    const MoTechFontPen bad[] = {
+        {0.0f, 0, 0}, {NAN, 0, 0}, {20.0f, NAN, 0}, {20.0f, 0, INFINITY}, {FLT_MAX, FLT_MAX, 0}};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(motech_font_check(bad[i], &q), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(q.x0, kept.x0);
+    CHECK_EQ(motech_font_check((MoTechFontPen){20.0f, 0, 0}, nullptr), MOTECH_ERR_INVALID);
+}
+
 int main(void) {
     test_begin();
     test_whole_range();
@@ -408,5 +453,6 @@ int main(void) {
     test_vertical_metrics();
     test_kerning_and_measure();
     test_layout();
+    test_check();
     return test_finish();
 }

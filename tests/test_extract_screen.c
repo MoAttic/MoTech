@@ -146,7 +146,8 @@ static void check_same_geometry(const MoTechExtractFrame *a, const MoTechExtract
         CHECK_EQ(a->lines[i].x, b->lines[i].x);
         CHECK_EQ(a->lines[i].baseline_y, b->lines[i].baseline_y);
         CHECK_EQ(a->lines[i].size, b->lines[i].size);
-        CHECK_EQ(a->lines[i].centered, b->lines[i].centered);
+        CHECK_EQ(a->lines[i].align, b->lines[i].align);
+        CHECK_EQ(a->lines[i].checked, b->lines[i].checked);
         check_same_color(a->lines[i].color, b->lines[i].color);
     }
 }
@@ -228,13 +229,18 @@ static void centers_each_rom_in_the_slot_it_keeps(void) {
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "NOE"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "over"), MOTECH_ERR_FULL);
     MoTechExtractFrame all = frame_of(&screen);
-    CHECK_STR(all.lines[0].text, "Extracting USA...");
+    CHECK_STR(one.lines[0].text, "Extracting USA...");
+    CHECK(!one.lines[0].checked);
+    CHECK_STR(all.lines[0].text, "Extracting USA");
+    CHECK_STR(all.lines[1].text, "Extracting EUR");
     CHECK_STR(all.lines[2].text, "Extracting NOE...");
+    CHECK(all.lines[0].checked && all.lines[1].checked);
+    CHECK(!all.lines[2].checked);
     CHECK_EQ(all.lines[0].baseline_y, one.lines[0].baseline_y);
     CHECK_EQ(all.lines[0].baseline_y, 184.0f);
     CHECK_EQ(all.lines[2].baseline_y, 300.0f);
     for (size_t i = 0; i < screen.rom_count; i++) {
-        CHECK(all.lines[i].centered);
+        CHECK_EQ(all.lines[i].align, MOTECH_EXTRACT_ALIGN_CENTER);
         CHECK_EQ(all.lines[i].x, W / 2.0f);
     }
     CHECK_NEAR(all.lines[1].color.r, 150.0f / 255.0f, 1e-6);
@@ -266,6 +272,11 @@ static void completes_then_dismisses_with_one_whoosh(void) {
     CHECK_EQ(g_whooshes, 0);
     CHECK_EQ(motech_extract_screen_complete(&screen, &k_summary), MOTECH_OK);
     MoTechExtractFrame done = frame_of(&screen);
+    CHECK_STR(done.lines[0].text, "Extracting USA");
+    CHECK(done.lines[0].checked);
+    for (size_t i = 1; i < done.line_count; i++) {
+        CHECK(!done.lines[i].checked);
+    }
     CHECK(shows(&done, "Complete. 318 assets, 48.2 MB, 1.9 s"));
     CHECK(shows(&done, "Press any button"));
     CHECK_EQ(done.fill.w, done.track.w);
@@ -325,7 +336,8 @@ static void spans_the_bottom_and_centers_the_prompt_on_any_shape(void) {
         CHECK_EQ(frame.lines[2].x, width / 2.0f);
         CHECK(frame.lines[2].baseline_y > height / 2.0f);
         CHECK(frame.lines[2].baseline_y - frame.lines[2].size < height / 2.0f);
-        CHECK_NEAR(frame.lines[3].x, width - 327.0f * scale, 1e-3);
+        CHECK_EQ(frame.lines[3].align, MOTECH_EXTRACT_ALIGN_RIGHT);
+        CHECK_NEAR(frame.lines[3].x, width - 250.0f * scale, 1e-3);
         check_monochrome(&frame);
     }
 }
@@ -362,6 +374,95 @@ static void keeps_the_wordmark_top_right_of_any_shape(void) {
     CHECK(motech_wordmark_atlas()[0] < 128);
 }
 
+/* The left side of the first wordmark column with ink, on the surface. */
+static float wordmark_ink_left(const MoTechExtractFrame *frame) {
+    const uint8_t *atlas = motech_wordmark_atlas();
+    const MoTechRect m = frame->wordmark[0].dst;
+    for (size_t x = 0; x < MOTECH_WORDMARK_SPLIT; x++) {
+        for (size_t y = 0; y < MOTECH_WORDMARK_ATLAS_H; y++) {
+            if (atlas[y * MOTECH_WORDMARK_ATLAS_W + x] >= 128) {
+                return m.x + m.w * (float)x / (float)MOTECH_WORDMARK_SPLIT;
+            }
+        }
+    }
+    return -1.0f;
+}
+
+static MoTechExtractPlacement placed(const MoTechExtractLine *line, float width) {
+    MoTechExtractPlacement place = {0};
+    CHECK_EQ(motech_extract_line_place(line, width, &place), MOTECH_OK);
+    return place;
+}
+
+static float built_in_width(const MoTechExtractLine *line) {
+    float width = 0.0f;
+    CHECK_EQ(motech_font_measure(line->text, line->size, &width), MOTECH_OK);
+    return width;
+}
+
+static void holds_powered_by_against_the_wordmark_in_every_font(void) {
+    MoTechExtractScreen screen = fresh();
+    MoTechExtractFrame frame = frame_of(&screen);
+    const MoTechExtractLine *label = &frame.lines[0];
+    float ink = wordmark_ink_left(&frame);
+    CHECK_NEAR(ink, W - 240.0f, 1.0);
+    const float widths[] = {built_in_width(label), 60.0f, 84.5f, 140.0f};
+    for (size_t i = 0; i < sizeof widths / sizeof widths[0]; i++) {
+        MoTechExtractPlacement place = placed(label, widths[i]);
+        float gap = ink - (place.pen_x + widths[i]);
+        CHECK(gap >= 10.0f && gap <= 12.0f);
+        CHECK_EQ(place.check.x1 - place.check.x0, 0.0f);
+    }
+}
+
+static void checks_a_finished_row_without_moving_it(void) {
+    MoTechExtractScreen screen = fresh();
+    to_roms(&screen);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "USA"), MOTECH_OK);
+    MoTechExtractFrame active = frame_of(&screen);
+    CHECK_EQ(motech_extract_screen_add_rom(&screen, "EUR"), MOTECH_OK);
+    MoTechExtractFrame next = frame_of(&screen);
+    const MoTechExtractLine *row = &next.lines[0];
+    float width = built_in_width(row);
+    MoTechExtractPlacement before = placed(&active.lines[0], built_in_width(&active.lines[0]));
+    MoTechExtractPlacement after = placed(row, width);
+    CHECK_NEAR(after.pen_x, before.pen_x, 0.5);
+    CHECK_EQ(before.check.x1 - before.check.x0, 0.0f);
+
+    /* the same check in every font: after the text, on the baseline, centered with the text */
+    const float widths[] = {width, 97.0f, 400.0f};
+    for (size_t i = 0; i < sizeof widths / sizeof widths[0]; i++) {
+        MoTechExtractPlacement place = placed(row, widths[i]);
+        float pad = motech_font_sdf_range(row->size);
+        float left = place.check.x0 + pad;
+        float right = left + row->size * (float)MOTECH_FONT_CHECK_ADVANCE / 1000.0f;
+        CHECK_NEAR(left - (place.pen_x + widths[i]), 0.223f * row->size, 1e-2);
+        CHECK_NEAR((place.pen_x + right) / 2.0f, row->x, 1e-2);
+        CHECK_NEAR(place.check.y1 - pad, row->baseline_y, 1e-2);
+        CHECK_EQ(place.check.u0, after.check.u0);
+        CHECK_EQ(place.check.v1, after.check.v1);
+    }
+}
+
+static void refuses_a_line_it_cannot_place(void) {
+    const MoTechExtractLine line = {.x = 640.0f, .baseline_y = 300.0f, .size = 40.0f};
+    MoTechExtractPlacement out = {.pen_x = 7.0f};
+    CHECK_EQ(motech_extract_line_place(nullptr, 1.0f, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_line_place(&line, 1.0f, nullptr), MOTECH_ERR_INVALID);
+    const float widths[] = {-1.0f, NAN, INFINITY};
+    for (size_t i = 0; i < sizeof widths / sizeof widths[0]; i++) {
+        CHECK_EQ(motech_extract_line_place(&line, widths[i], &out), MOTECH_ERR_INVALID);
+    }
+    MoTechExtractLine lost = line;
+    lost.x = NAN;
+    CHECK_EQ(motech_extract_line_place(&lost, 1.0f, &out), MOTECH_ERR_INVALID);
+    lost = line;
+    lost.checked = true;
+    lost.size = 0.0f;
+    CHECK_EQ(motech_extract_line_place(&lost, 1.0f, &out), MOTECH_ERR_INVALID);
+    CHECK_EQ(out.pen_x, 7.0f);
+}
+
 int main(void) {
     test_begin();
     refuses_a_missing_sound_and_an_unset_screen();
@@ -377,5 +478,8 @@ int main(void) {
     spans_the_bottom_and_centers_the_prompt_on_any_shape();
     shows_capitals_for_a_capitals_only_font();
     keeps_the_wordmark_top_right_of_any_shape();
+    holds_powered_by_against_the_wordmark_in_every_font();
+    checks_a_finished_row_without_moving_it();
+    refuses_a_line_it_cannot_place();
     return test_finish();
 }

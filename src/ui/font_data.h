@@ -17,6 +17,7 @@ typedef struct MoTechFontKern {
 
 extern const unsigned char motech_font_atlas_data[MOTECH_FONT_ATLAS_W * MOTECH_FONT_ATLAS_H];
 extern const MoTechFontGlyph motech_font_glyph_data[MOTECH_FONT_GLYPH_COUNT];
+extern const MoTechFontGlyph motech_font_check_data;
 extern const MoTechFontKern motech_font_kern_data[MOTECH_FONT_KERN_COUNT];
 
 #endif

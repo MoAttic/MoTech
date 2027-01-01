@@ -194,3 +194,18 @@ int motech_font_layout(const char *text, MoTechFontPen pen, MoTechFontQuad *out,
     line.cap = cap;
     return walk(text, &line);
 }
+
+int motech_font_check(MoTechFontPen pen, MoTechFontQuad *out) {
+    bool finite = isfinite(pen.x) && isfinite(pen.baseline_y);
+    if (out == nullptr || !size_ok(pen.size) || !finite) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechFontQuad quad = {0};
+    Line line = {.size = pen.size, .y = pen.baseline_y, .out = &quad, .cap = 1, .placed = true};
+    add_quad(&line, &motech_font_check_data, pen.x);
+    if (!line.placed) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = quad;
+    return MOTECH_OK;
+}

@@ -29,15 +29,22 @@ constexpr float BAR_H = 14.0f;
 constexpr float STATUS_FROM_BOTTOM = 38.0f; /* to the baseline */
 constexpr float STATUS_SIZE = 18.0f;
 
-/* The label beside the wordmark: its center from the right edge and its baseline from the top. */
-constexpr float LABEL_FROM_RIGHT = 327.0f;
-constexpr float LABEL_BASELINE = 81.0f;
-constexpr float LABEL_SIZE = 15.0f;
-
 /* The letters of the wordmark and how far they stand from the top right corner. */
 constexpr float MARK_INK_W = 200.0f;
 constexpr float MARK_MARGIN_RIGHT = 40.0f;
 constexpr float MARK_MARGIN_TOP = 40.0f;
+
+/* The label beside the wordmark: its right end, which no font moves, and its baseline from the top.
+ */
+constexpr float LABEL_GAP = 10.0f; /* to the letters of the wordmark */
+constexpr float LABEL_FROM_RIGHT = MARK_MARGIN_RIGHT + MARK_INK_W + LABEL_GAP;
+constexpr float LABEL_BASELINE = 81.0f;
+constexpr float LABEL_SIZE = 15.0f;
+
+/* From a text to its check mark, in parts of the font size. With the check mark it is as wide as
+ * three dots of the built in font, so a row stays in place when it finishes. */
+constexpr float CHECK_GAP = 0.223f;
+constexpr float CHECK_WIDTH = (float)MOTECH_FONT_CHECK_ADVANCE / (float)MOTECH_FONT_UNITS_PER_EM;
 
 constexpr double BYTES_PER_MB = 1000000.0;
 /* Split steps of the pause may sum to a little under it. */
@@ -181,8 +188,8 @@ int motech_extract_screen_add_rom(MoTechExtractScreen *screen, const char *name)
     if (screen->rom_count >= screen->rom_slots) {
         return MOTECH_ERR_FULL;
     }
-    motech_text_message(screen->roms[screen->rom_count], MOTECH_EXTRACT_TEXT_CAP,
-                        "Extracting %s...", name);
+    motech_text_message(screen->roms[screen->rom_count], MOTECH_EXTRACT_TEXT_CAP, "Extracting %s",
+                        name);
     screen->rom_count++;
     return MOTECH_OK;
 }
@@ -249,10 +256,13 @@ static void capitalize(char *text) {
     }
 }
 
-/** A centered line: its place on the surface and its size in design pixels. */
+/** A line: its place on the surface and its size in design pixels. */
 typedef struct LineSpec {
     const char *text;
+    const char *ending; /* after the text, or null */
     float x, baseline_y, size;
+    MoTechExtractAlign align;
+    bool checked;
     MoTechExtractColor color;
 } LineSpec;
 
@@ -263,9 +273,11 @@ static void add_line(MoTechExtractFrame *frame, const Place *place, const LineSp
     line->x = spec->x;
     line->baseline_y = spec->baseline_y;
     line->size = spec->size * place->scale;
-    line->centered = true;
+    line->align = spec->align;
+    line->checked = spec->checked;
     line->color = spec->color;
-    motech_text_message(line->text, sizeof line->text, "%s", spec->text);
+    const char *ending = spec->ending != nullptr ? spec->ending : "";
+    motech_text_message(line->text, sizeof line->text, "%s%s", spec->text, ending);
     if (capitals) {
         capitalize(line->text);
     }
@@ -279,11 +291,14 @@ static void add_rows(const MoTechExtractScreen *screen, const Place *place,
     float size = fminf(ROW_SIZE, pitch * ROW_SIZE_PER_PITCH);
     for (size_t i = 0; i < screen->rom_count; i++) {
         bool done = i + 1 < screen->rom_count || screen->phase >= MOTECH_EXTRACT_COMPLETE;
+        const char *ending = done ? "" : "...";
         LineSpec spec = {
             .text = screen->roms[i],
+            .ending = ending,
             .x = at_x(place, CENTER_X),
             .baseline_y = at_y(place, ROW_LAST_BASELINE - pitch * (float)(below - i)),
             .size = size,
+            .checked = done,
             .color = done ? k_done : k_white,
         };
         add_line(frame, place, &spec, screen->theme.capitals_only);
@@ -329,7 +344,7 @@ static void add_bar(const MoTechExtractScreen *screen, const Place *place,
     frame->fill_color = k_white;
 }
 
-/** Writes the label beside the wordmark. */
+/** Writes the label against the left side of the wordmark. */
 static void add_label(const MoTechExtractScreen *screen, const Place *place,
                       MoTechExtractFrame *frame) {
     LineSpec label = {
@@ -337,6 +352,7 @@ static void add_label(const MoTechExtractScreen *screen, const Place *place,
         .x = place->width - LABEL_FROM_RIGHT * place->scale,
         .baseline_y = LABEL_BASELINE * place->scale,
         .size = LABEL_SIZE,
+        .align = MOTECH_EXTRACT_ALIGN_RIGHT,
         .color = k_done,
     };
     add_line(frame, place, &label, screen->theme.capitals_only);
@@ -396,5 +412,36 @@ int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, 
     add_bar(screen, &place, out);
     add_label(screen, &place, out);
     add_wordmark(&place, out);
+    return MOTECH_OK;
+}
+
+int motech_extract_line_place(const MoTechExtractLine *line, float text_width,
+                              MoTechExtractPlacement *out) {
+    bool measured = isfinite(text_width) && text_width >= 0.0f;
+    if (line == nullptr || out == nullptr || !measured) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool right = line->align == MOTECH_EXTRACT_ALIGN_RIGHT;
+    if (!right && line->align != MOTECH_EXTRACT_ALIGN_CENTER) {
+        return MOTECH_ERR_INVALID;
+    }
+    float gap = CHECK_GAP * line->size;
+    float width = text_width;
+    if (line->checked) {
+        width += gap + CHECK_WIDTH * line->size;
+    }
+    float before = right ? width : width / 2.0f; /* the part of the line left of x */
+    MoTechExtractPlacement placed = {.pen_x = line->x - before};
+    if (!isfinite(placed.pen_x)) {
+        return MOTECH_ERR_INVALID;
+    }
+    if (line->checked) {
+        MoTechFontPen pen = {line->size, placed.pen_x + text_width + gap, line->baseline_y};
+        int rc = motech_font_check(pen, &placed.check);
+        if (rc != MOTECH_OK) {
+            return rc;
+        }
+    }
+    *out = placed;
     return MOTECH_OK;
 }

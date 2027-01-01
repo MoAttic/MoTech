@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "motech/font.h"
 #include "motech/status.h"
 #include "motech/ui.h"
 
@@ -16,7 +17,7 @@
  * call before it reads an output.
  *
  * One screen from the first picture to the press: there is no second loading screen. The font swap
- * changes the font of the lines in place. The bar, the wordmark and the place, size, centering and
+ * changes the font of the lines in place. The bar, the wordmark and the place, size, alignment and
  * color of every line stay as they were. A host MUST settle the size of its surface before the
  * first picture and MUST NOT open, close or resize a window for the swap.
  */
@@ -139,17 +140,41 @@ typedef struct MoTechExtractScreen {
 } MoTechExtractScreen;
 
 /**
+ * What the x of a line means.
+ * @behavior Names the part of the line that stands on x: its center or its right end.
+ * @invariant MOTECH_EXTRACT_ALIGN_CENTER is 0.
+ */
+typedef enum MoTechExtractAlign {
+    MOTECH_EXTRACT_ALIGN_CENTER = 0,
+    MOTECH_EXTRACT_ALIGN_RIGHT
+} MoTechExtractAlign;
+
+/**
  * One line of a frame.
- * @behavior Holds the pen x, the baseline, the font size, the color and the text. A centered line
- * is centered on x.
- * @invariant The text is printable ASCII. The host draws it in the font of the frame.
+ * @behavior Holds the anchor x, the baseline, the font size, the alignment, whether a check mark
+ * follows the text, the color and the text.
+ * @invariant The text is printable ASCII and never holds the check mark. The host draws it in the
+ * font of the frame at the pen of motech_extract_line_place.
  */
 typedef struct MoTechExtractLine {
     float x, baseline_y, size;
-    bool centered;
+    MoTechExtractAlign align;
+    bool checked;
     MoTechExtractColor color;
     char text[MOTECH_EXTRACT_TEXT_CAP];
 } MoTechExtractLine;
+
+/**
+ * Where a host draws a line.
+ * @behavior Holds the x of the pen for the text and the quad of the check mark.
+ * @invariant The quad is a part of motech_font_atlas in every font of a frame. Its field range is
+ * motech_font_sdf_range of the size of the line and its color is that of the line. A line with no
+ * check mark has a zeroed quad.
+ */
+typedef struct MoTechExtractPlacement {
+    float pen_x;
+    MoTechFontQuad check;
+} MoTechExtractPlacement;
 
 /**
  * One part of the wordmark.
@@ -210,7 +235,8 @@ typedef struct MoTechExtractFrame {
 
 /**
  * Appends a ROM to the list.
- * @behavior Writes `Extracting <name>...` in the next slot. The rows above it are then finished.
+ * @behavior Writes `Extracting <name>...` in the next slot. The rows above it are then finished: a
+ * finished row shows `Extracting <name>` and a check mark in place of the three dots.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_FULL with every slot taken,
  * MOTECH_ERR_INVALID once the screen is complete and for a name that is null, empty or not
  * printable ASCII.
@@ -219,7 +245,8 @@ typedef struct MoTechExtractFrame {
 
 /**
  * Ends the extraction.
- * @behavior Fills the bar, writes the summary under it and shows `Press any button`.
+ * @behavior Fills the bar, finishes the last row, writes the summary under the bar and shows
+ * `Press any button`.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID outside ROMS, with no
  * ROM in the list, for a null argument or seconds that are negative or not finite.
  */
@@ -247,13 +274,25 @@ bool motech_extract_screen_press(MoTechExtractScreen *screen);
  * Lays out the picture of a screen on a surface.
  * @behavior Fills out with what the host draws now. Everything scales evenly. The list and the
  * prompt are centered on the surface, the bar and the line under it hang on the bottom edge across
- * the whole width, and `POWERED BY` and the wordmark hang on the top right corner. A dismissed
- * screen is the clear color alone.
+ * the whole width, and the wordmark hangs on the top right corner. `POWERED BY` ends 10 design
+ * pixels left of the letters of the wordmark in every font. A dismissed screen is the clear color
+ * alone.
  * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for a null or unset screen, a
  * null out, or a width or a height that is not finite and positive. No row moves or leaves the
  * list: a list of many slots stands closer and smaller.
  */
 [[nodiscard]] int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width,
                                               float height, MoTechExtractFrame *out);
+
+/**
+ * Places a line once the host has measured its text.
+ * @behavior Takes the width of the text in the font of the frame and gives the pen x and the check
+ * mark. The text and its check mark are aligned as one piece. The check mark and the gap before it
+ * are as wide as three dots of the built in font.
+ * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for a null argument, a width that
+ * is negative or not finite, an unknown alignment or a place beyond the float range.
+ */
+[[nodiscard]] int motech_extract_line_place(const MoTechExtractLine *line, float text_width,
+                                            MoTechExtractPlacement *out);
 
 #endif
