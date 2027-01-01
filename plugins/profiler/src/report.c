@@ -271,15 +271,15 @@ static void write_locks(FILE *out) {
 
 /** Writes the shaders and pipelines that were made, and what the cold ones cost. */
 static void write_compiles(FILE *out) {
+    const uint64_t cold_ns = mp_counter(MOTECH_PROFILE_COLD_COMPILE_NS);
+    const uint64_t warm_ns = mp_counter(MOTECH_PROFILE_WARM_COMPILE_NS);
     (void)fprintf(out,
                   "\nCompiles of %" PRIu64 " pipelines and %" PRIu64 " shaders\n"
                   "%12s %12s\n%12.3f %12" PRIu64 "  cold\n%12.3f %12" PRIu64 "  warm\n",
                   mp_counter(MOTECH_PROFILE_PIPELINE_CREATES),
                   mp_counter(MOTECH_PROFILE_SHADER_CREATES), "total ms", "compiles",
-                  (double)mp_counter(MOTECH_PROFILE_COLD_COMPILE_NS) / NS_PER_MS,
-                  mp_counter(MOTECH_PROFILE_COLD_COMPILES),
-                  (double)mp_counter(MOTECH_PROFILE_WARM_COMPILE_NS) / NS_PER_MS,
-                  mp_counter(MOTECH_PROFILE_WARM_COMPILES));
+                  (double)cold_ns / NS_PER_MS, mp_counter(MOTECH_PROFILE_COLD_COMPILES),
+                  (double)warm_ns / NS_PER_MS, mp_counter(MOTECH_PROFILE_WARM_COMPILES));
 }
 
 /** Writes the passes that the GPU timed. */

@@ -157,6 +157,13 @@ static void test_every_callback(void) {
     CHECK_EQ(motech_profile_unbind(&HEARING), MOTECH_ERR_NOT_FOUND);
 }
 
+/** Compiles one thing that takes some time. */
+static void compile_for(uint64_t ns, uint32_t bits) {
+    MOTECH_PROFILE_COMPILE_BEGIN(compile_zone, "Pipeline Compile", MOTECH_PROFILE_TAG_GPU);
+    g_heard.now += ns;
+    MOTECH_PROFILE_COMPILE_END(compile_zone, bits);
+}
+
 /* After an unbind no mark arrives, and the table binds again. */
 static void test_rebind(void) {
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_INDICES, 1);
@@ -314,13 +321,6 @@ static void test_render_counts(void) {
     CHECK_EQ(g_heard.counters[MOTECH_PROFILE_PIPELINE_CHANGES], 2u);
     CHECK_EQ(g_heard.counters[MOTECH_PROFILE_COPIES], 1u);
     CHECK_EQ(g_heard.counters[MOTECH_PROFILE_TEXTURE_BYTES], sizeof pixels);
-}
-
-/** Compiles one thing that takes some time. */
-static void compile_for(uint64_t ns, uint32_t bits) {
-    MOTECH_PROFILE_COMPILE_BEGIN(compile_zone, "Pipeline Compile", MOTECH_PROFILE_TAG_GPU);
-    g_heard.now += ns;
-    MOTECH_PROFILE_COMPILE_END(compile_zone, bits);
 }
 
 /* A compile counts what it made, whether a cache had it, and its time. */

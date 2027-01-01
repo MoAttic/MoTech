@@ -15,7 +15,8 @@
 
 static_assert(MOTECH_PROFILE == 1, "a build without the seam has no hook to time");
 
-enum { CALLS = 200000, ROUNDS = 7 };
+constexpr unsigned CALLS = 200000;
+constexpr int ROUNDS = 7;
 constexpr double NS_PER_SECOND = 1e9;
 
 #define UNTIMED [[gnu::no_instrument_function]]

@@ -27,14 +27,6 @@ namespace {
 int g_failures;
 volatile int g_sink;
 
-void check(bool good, const char *what, int line) {
-    if (!good) {
-        (void)std::fprintf(stderr, "line %d: %s\n", line, what);
-        g_failures++;
-    }
-}
-#define CHECK(condition) check((condition), #condition, __LINE__)
-
 } // namespace
 
 namespace game {
@@ -77,6 +69,14 @@ void World::fail() {
 #if MOTECH_PROFILE
 
 extern "C" uint32_t mp_lock_waiting(const void *at);
+
+static void check(bool good, const char *what, int line) {
+    if (!good) {
+        (void)std::fprintf(stderr, "line %d: %s\n", line, what);
+        g_failures++;
+    }
+}
+#define CHECK(condition) check((condition), #condition, __LINE__)
 
 static std::mutex g_gate;
 

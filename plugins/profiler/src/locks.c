@@ -18,8 +18,8 @@
 constexpr uint64_t HASH = 0x9e3779b97f4a7c15u;
 constexpr unsigned HASH_SHIFT = 40;
 /** The rows that are looked at for one lock. */
-enum { PROBES = 64 };
-static_assert(PROBES <= MP_LOCKS, "a look never comes back to its first row");
+constexpr int PROBES = 64;
+static_assert(MP_LOCKS >= 64, "a look never comes back to its first row");
 
 static MpLock g_locks[MP_LOCKS];
 
@@ -150,9 +150,9 @@ static void give(const void *at) {
 #define RETURN_WAITED(at, site, call)                                                              \
     do {                                                                                           \
         const Wait wait = wait_begin(at, &(site));                                                 \
-        const int result = call;                                                                   \
+        const int status = call;                                                                   \
         wait_end(&wait);                                                                           \
-        return result;                                                                             \
+        return status;                                                                             \
     } while (0)
 
 /** Locks a mutex. */
