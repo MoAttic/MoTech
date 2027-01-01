@@ -134,12 +134,17 @@ static void write_status(char *out, const MoTechExtractProgress *p) {
     }
 }
 
+bool motech_release_valid(const char *release) {
+    return motech_extract_printable(release) &&
+           memchr(release, '\0', MOTECH_RELEASE_TEXT_CAP) != nullptr;
+}
+
 int motech_extract_screen_init(MoTechExtractScreen *screen, size_t rom_slots,
-                               MoTechExtractSounds sounds) {
+                               MoTechExtractSounds sounds, const char *release) {
     if (screen == nullptr || rom_slots == 0 || rom_slots > MOTECH_EXTRACT_MAX_ROMS) {
         return MOTECH_ERR_INVALID;
     }
-    if (sounds.whoosh == nullptr) {
+    if (sounds.whoosh == nullptr || !motech_release_valid(release)) {
         return MOTECH_ERR_CONTRACT;
     }
     *screen = (MoTechExtractScreen){
@@ -148,6 +153,7 @@ int motech_extract_screen_init(MoTechExtractScreen *screen, size_t rom_slots,
         .sounds = sounds,
         .rom_slots = rom_slots,
     };
+    motech_text_message(screen->release, sizeof screen->release, "%s", release);
     return MOTECH_OK;
 }
 
@@ -415,12 +421,15 @@ static void add_bar(const MoTechExtractScreen *screen, const Place *place,
     frame->fill_color = k_white;
 }
 
-/** Writes the badge against the top right corner of the surface. */
-static void add_badge(const Place *place, MoTechExtractFrame *frame) {
+/** Writes the badge against the top right corner of the surface and the release against the left. */
+static void add_corners(const MoTechExtractScreen *screen, const Place *place,
+                        MoTechExtractFrame *frame) {
     MoTechPoweredBy badge;
     motech_powered_by_place(place->width, 0.0f, place->scale, &badge);
     frame->lines[frame->line_count++] = badge.label;
     memcpy(frame->wordmark, badge.wordmark, sizeof frame->wordmark);
+    motech_release_place(MOTECH_RELEASE_MARGIN * place->scale, 0.0f, place->scale, screen->release,
+                         &frame->lines[frame->line_count++]);
 }
 
 /** Returns the surface units of a design pixel. */
@@ -457,7 +466,7 @@ int motech_extract_screen_frame(const MoTechExtractScreen *screen, float width, 
     add_rows(screen, &place, out);
     add_footer(screen, &place, out);
     add_bar(screen, &place, out);
-    add_badge(&place, out);
+    add_corners(screen, &place, out);
     return MOTECH_OK;
 }
 

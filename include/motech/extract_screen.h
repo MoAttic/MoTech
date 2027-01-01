@@ -11,7 +11,8 @@
 /**
  * @module The opening extraction screen: white and grey on pure black, a loading bar across the
  * bottom, one small plain line under it, a centered list of the ROMs, the prompt in the middle and
- * a small `POWERED BY` beside the MoTech wordmark in the top right corner. The fonts of the game
+ * a small `POWERED BY` beside the MoTech wordmark in the top right corner, with the release version
+ * of the game in the top left corner opposite it. The fonts of the game
  * are extracted first, then the screen pauses and swaps the font. It holds no game data, reads no
  * file and draws nothing: a host draws the frame it returns. A caller MUST check the status of a
  * call before it reads an output.
@@ -28,8 +29,11 @@
 
 /** Most rows in the list of one screen: ROMs, packs and what they lack. */
 #define MOTECH_EXTRACT_MAX_ROMS 12
-/** Most lines of a frame: one per row, the line under the bar, the prompt and `POWERED BY`. */
-#define MOTECH_EXTRACT_MAX_LINES (MOTECH_EXTRACT_MAX_ROMS + 3)
+/** Most lines of a frame: one per row, the line under the bar, the prompt, `POWERED BY` and the
+ * release. */
+#define MOTECH_EXTRACT_MAX_LINES (MOTECH_EXTRACT_MAX_ROMS + 4)
+/** Bytes of the longest release version including the NUL. */
+#define MOTECH_RELEASE_TEXT_CAP 32
 /** Parts of the wordmark: the stylized m and the other letters. */
 #define MOTECH_EXTRACT_WORDMARK_PARTS 2
 /** Bytes of the longest line including the NUL. */
@@ -155,7 +159,8 @@ typedef enum MoTechExtractPress {
  * The state of one screen.
  * @behavior Holds the phase, the theme on screen, the theme that waits for the swap, the sound of
  * the game, the slots, the rows and their outcomes, the failed packs and the ROMs not found, the
- * line under the bar, whether that line is the last word, the bar and the clock of the pause.
+ * line under the bar, whether that line is the last word, the bar, the clock of the pause and the
+ * release version of the game.
  * @invariant Only the calls of this header change it. A row is never replaced or removed.
  */
 typedef struct MoTechExtractScreen {
@@ -174,6 +179,7 @@ typedef struct MoTechExtractScreen {
     bool settled;
     float fraction;
     double paused;
+    char release[MOTECH_RELEASE_TEXT_CAP];
 } MoTechExtractScreen;
 
 /**
@@ -242,14 +248,23 @@ typedef struct MoTechExtractFrame {
 } MoTechExtractFrame;
 
 /**
+ * Tells whether a text can stand as the release version of a screen.
+ * @behavior Returns true for printable ASCII that is not empty and below MOTECH_RELEASE_TEXT_CAP.
+ * @invariant A null text is no release.
+ */
+[[nodiscard]] bool motech_release_valid(const char *release);
+
+/**
  * Starts a screen at the font step in the built in font.
  * @behavior Sets every field of the screen. rom_slots is the number of rows the list keeps a place
- * for, those of packs and failures included.
+ * for, those of packs and failures included. release is the release version of the game, which every
+ * frame shows in the top left corner. The screen keeps a copy.
  * @invariant Leaves the screen unchanged on failure: MOTECH_ERR_INVALID for a null screen or
- * rom_slots of 0 or above MOTECH_EXTRACT_MAX_ROMS and MOTECH_ERR_CONTRACT for a null whoosh.
+ * rom_slots of 0 or above MOTECH_EXTRACT_MAX_ROMS and MOTECH_ERR_CONTRACT for a null whoosh or a
+ * release that motech_release_valid refuses.
  */
 [[nodiscard]] int motech_extract_screen_init(MoTechExtractScreen *screen, size_t rom_slots,
-                                             MoTechExtractSounds sounds);
+                                             MoTechExtractSounds sounds, const char *release);
 
 /**
  * Reports what the loader is doing.
@@ -328,7 +343,8 @@ typedef struct MoTechExtractFrame {
  * @behavior Fills out with what the host draws now. Everything scales evenly from a design surface
  * of 1280 by 720, or 720 by 1280 on a surface taller than wide. The list and the prompt are
  * centered on the surface, the bar and the line under it hang on the bottom edge across the whole
- * width, and the wordmark hangs on the top right corner. A line too wide for the surface in the
+ * width, the wordmark hangs on the top right corner and the release on the top left one, on the
+ * baseline of `POWERED BY`. A line too wide for the surface in the
  * built in font is smaller. `POWERED BY` ends 10 design pixels left of the letters of the wordmark
  * in every font. A dismissed screen is the clear color alone.
  * @invariant Leaves out unchanged on failure: MOTECH_ERR_INVALID for a null or unset screen, a

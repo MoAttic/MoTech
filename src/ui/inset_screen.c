@@ -23,6 +23,9 @@ constexpr float SCROLL_W = 6.0f;
 constexpr float STATUS_SIZE = 16.0f;
 constexpr float BAR_H = 8.0f;
 constexpr float BUTTON_SIZE = 20.0f;
+constexpr float BUTTON_PAD = 20.0f;      /* beside the label, part of the place a pointer hits */
+constexpr float BUTTON_RULE_H = 2.0f;    /* of the line under the focused label */
+constexpr float BUTTON_RULE_DROP = 8.0f; /* from its baseline */
 
 /**
  * A design surface and the places of the panel in its middle, counted from the top left of the
@@ -32,10 +35,10 @@ constexpr float BUTTON_SIZE = 20.0f;
 typedef struct Layout {
     float design_w, design_h;
     float panel_w, panel_h, margin;
-    float title_baseline, title_w, place_baseline;
+    float title_baseline, place_baseline;
     float list_top, row_h, label_baseline, note_baseline, note_w;
     float status_baseline, bar_top;
-    float button_top, button_h, button_w, button_gap, button_baseline;
+    float button_top, button_h, button_gap, button_baseline;
     bool stacked;
 } Layout;
 
@@ -43,22 +46,20 @@ static const Layout k_wide = {
     .design_w = 1280.0f,
     .design_h = 720.0f,
     .panel_w = 1060.0f,
-    .panel_h = 610.0f,
+    .panel_h = 630.0f,
     .margin = 32.0f,
-    .title_baseline = 61.0f, /* that of the badge */
-    .title_w = 620.0f,       /* ends before the badge */
-    .place_baseline = 90.0f,
-    .list_top = 108.0f,
+    .title_baseline = 99.0f, /* under the release and the badge */
+    .place_baseline = 124.0f,
+    .list_top = 138.0f,
     .row_h = 45.0f,
     .label_baseline = 29.0f,
     .note_baseline = 29.0f,
     .note_w = 380.0f,
-    .status_baseline = 498.0f,
-    .bar_top = 512.0f,
-    .button_top = 536.0f,
+    .status_baseline = 528.0f,
+    .bar_top = 542.0f,
+    .button_top = 562.0f,
     .button_h = 44.0f,
-    .button_w = 240.0f,
-    .button_gap = 16.0f,
+    .button_gap = 8.0f,
     .button_baseline = 29.0f,
 };
 
@@ -68,8 +69,7 @@ static const Layout k_tall = {
     .panel_w = 696.0f,
     .panel_h = 1024.0f,
     .margin = 20.0f,
-    .title_baseline = 128.0f, /* under the badge */
-    .title_w = 656.0f,
+    .title_baseline = 128.0f, /* under the release and the badge */
     .place_baseline = 160.0f,
     .list_top = 184.0f,
     .row_h = 84.0f,
@@ -79,7 +79,6 @@ static const Layout k_tall = {
     .bar_top = 910.0f,
     .button_top = 936.0f,
     .button_h = 64.0f,
-    .button_w = 210.0f,
     .button_gap = 13.0f,
     .button_baseline = 39.0f,
     .stacked = true,
@@ -117,7 +116,7 @@ static bool view_sound(const MoTechInsetView *view) {
             return false;
         }
     }
-    return view->fraction <= 1.0f; /* which no NaN is */
+    return motech_release_valid(view->release) && view->fraction <= 1.0f; /* which no NaN is */
 }
 
 /** Returns the last first row that leaves no gap under the list. */
@@ -385,7 +384,7 @@ static void add_head(const Canvas *canvas, const MoTechInsetView *view) {
                          .x = layout->margin,
                          .baseline_y = layout->title_baseline,
                          .size = TITLE_SIZE,
-                         .width = layout->title_w,
+                         .width = inner_w(layout),
                          .align = MOTECH_EXTRACT_ALIGN_LEFT,
                          .color = k_white,
                      });
@@ -486,35 +485,81 @@ static void add_list(const Canvas *canvas, const MoTechInset *inset, const MoTec
     add_fill(canvas, track, k_grey);
 }
 
-/** Returns where the first of the buttons starts. */
-static float buttons_left(const Layout *layout, size_t count) {
-    if (!layout->stacked) {
-        return layout->margin;
+/** The buttons of a view as they are drawn: the label of each, its width and that of its place. */
+typedef struct Buttons {
+    char labels[MOTECH_INSET_MAX_BUTTONS][MOTECH_EXTRACT_TEXT_CAP];
+    float text_w[MOTECH_INSET_MAX_BUTTONS];
+    float w[MOTECH_INSET_MAX_BUTTONS];
+} Buttons;
+
+/** Cuts each label to a widest place and measures it. Returns the width of all places. */
+static float cut_buttons(const Layout *layout, const MoTechInsetView *view, float widest,
+                         Buttons *out) {
+    float taken = layout->button_gap * (float)(view->button_count - 1);
+    for (size_t i = 0; i < view->button_count; i++) {
+        const LineSpec spec = {
+            .text = view->buttons[i],
+            .size = BUTTON_SIZE,
+            .width = widest - 2 * BUTTON_PAD,
+        };
+        fit_text(&spec, out->labels[i]);
+        float width = 0.0f;
+        if (motech_font_measure(out->labels[i], BUTTON_SIZE, &width) != MOTECH_OK) {
+            width = spec.width;
+        }
+        out->text_w[i] = width;
+        out->w[i] = width + 2 * BUTTON_PAD;
+        taken += out->w[i];
     }
-    float taken = layout->button_w * (float)count + layout->button_gap * (float)(count - 1);
-    return (layout->panel_w - taken) / 2;
+    return taken;
 }
 
-/** Draws one button. */
-static void add_button(const Canvas *canvas, const MoTechInsetView *view, size_t index,
+/** Sizes the buttons to their labels, and to equal shares when they do not fit in the panel. */
+static float size_buttons(const Layout *layout, const MoTechInsetView *view, Buttons *out) {
+    float taken = cut_buttons(layout, view, inner_w(layout), out);
+    if (taken <= inner_w(layout)) {
+        return taken;
+    }
+    float gaps = layout->button_gap * (float)(view->button_count - 1);
+    float share = (inner_w(layout) - gaps) / (float)view->button_count;
+    return cut_buttons(layout, view, share, out);
+}
+
+/** Draws one button: its label alone, and a line under it when it has the focus. */
+static void add_button(const Canvas *canvas, const Buttons *buttons, size_t index, float x,
                        bool focused) {
     const Layout *layout = canvas->layout;
-    float x = buttons_left(layout, view->button_count) +
-              (layout->button_w + layout->button_gap) * (float)index;
-    const MoTechRect rect = {x, layout->button_top, layout->button_w, layout->button_h};
-    add_fill(canvas, rect, focused ? k_white : k_dark);
-    if (!focused) {
-        add_fill(canvas, shrink(rect, OUTLINE), k_black);
+    const MoTechRect rect = {x, layout->button_top, buttons->w[index], layout->button_h};
+    float baseline = layout->button_top + layout->button_baseline;
+    if (focused) {
+        const MoTechRect rule = {x + BUTTON_PAD, baseline + BUTTON_RULE_DROP,
+                                 buttons->text_w[index], BUTTON_RULE_H};
+        add_fill(canvas, rule, k_white);
     }
     add_line(canvas, &(LineSpec){
-                         .text = view->buttons[index],
-                         .x = x + layout->button_w / 2,
-                         .baseline_y = layout->button_top + layout->button_baseline,
+                         .text = buttons->labels[index],
+                         .x = x + rect.w / 2,
+                         .baseline_y = baseline,
                          .size = BUTTON_SIZE,
-                         .width = layout->button_w - 2 * ROW_PAD,
-                         .color = focused ? k_black : k_white,
+                         .width = rect.w - BUTTON_PAD,
+                         .color = focused ? k_white : k_grey,
                      });
     add_hit(canvas, rect, (MoTechInsetTarget){MOTECH_INSET_BUTTON, index});
+}
+
+/** Draws the buttons side by side. The first label of a wide panel stands on its margin, and the
+ * buttons of a stacked one in its middle. */
+static void add_buttons(const Canvas *canvas, const MoTechInset *inset,
+                        const MoTechInsetView *view) {
+    const Layout *layout = canvas->layout;
+    Buttons buttons = {0};
+    float taken = size_buttons(layout, view, &buttons);
+    float x = layout->stacked ? (layout->panel_w - taken) / 2 : layout->margin - BUTTON_PAD;
+    for (size_t i = 0; i < view->button_count; i++) {
+        bool focused = inset->focus.part == MOTECH_INSET_BUTTON && inset->focus.index == i;
+        add_button(canvas, &buttons, i, x, focused);
+        x += buttons.w[i] + layout->button_gap;
+    }
 }
 
 /** Draws the line over the buttons, the bar and the buttons. */
@@ -535,10 +580,7 @@ static void add_foot(const Canvas *canvas, const MoTechInset *inset, const MoTec
         bar.w *= view->fraction;
         add_fill(canvas, bar, k_white);
     }
-    for (size_t i = 0; i < view->button_count; i++) {
-        bool focused = inset->focus.part == MOTECH_INSET_BUTTON && inset->focus.index == i;
-        add_button(canvas, view, i, focused);
-    }
+    add_buttons(canvas, inset, view);
 }
 
 /** Tells whether a side of a surface is finite and above 0. */
@@ -578,6 +620,8 @@ int motech_inset_frame(const MoTechInset *inset, const MoTechInsetView *view, fl
     motech_powered_by_place(out->panel.x + out->panel.w, out->panel.y, scale * BADGE_SCALE, &badge);
     memcpy(out->wordmark, badge.wordmark, sizeof out->wordmark);
     out->lines[out->line_count++] = badge.label;
+    motech_release_place(out->panel.x + layout->margin * scale, out->panel.y, scale * BADGE_SCALE,
+                         view->release, &out->lines[out->line_count++]);
     return MOTECH_OK;
 }
 

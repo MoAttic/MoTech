@@ -163,6 +163,7 @@ static MoTechInstallerConfig fresh(void) {
         .ending_count = 2,
         .host = {&g_fs, rom_open, rom_close, rom_guess, disk_room, extract_begin, extract_step,
                  extract_end},
+        .release = "1.4.2",
     };
 }
 
@@ -199,6 +200,17 @@ static bool shows(MoTechInstaller *installer, const char *text) {
     const MoTechInsetFrame *frame = frame_of(installer);
     for (size_t i = 0; i < frame->line_count; i++) {
         if (test_same_text(frame->lines[i].text, text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Tells whether any line of the panel holds a text. */
+static bool mentions(MoTechInstaller *installer, const char *part) {
+    const MoTechInsetFrame *frame = frame_of(installer);
+    for (size_t i = 0; i < frame->line_count; i++) {
+        if (strstr(frame->lines[i].text, part) != nullptr) {
             return true;
         }
     }
@@ -272,6 +284,8 @@ static void installs_every_marked_edition_into_one_pack(void) {
     CHECK_EQ(rom_of(installer, 0).edition, &g_editions[EU]);
     CHECK_EQ(rom_of(installer, 0).state, MOTECH_ROM_NEW);
     CHECK(shows(installer, "Quest (Europe)") && shows(installer, "New. Install"));
+    CHECK(shows(installer, "2 chosen") && shows(installer, "1.4.2"));
+    CHECK(!mentions(installer, "stay as they are"));
     run_chosen(installer);
     CHECK_EQ(rom_of(installer, 0).state, MOTECH_ROM_ADDED);
     CHECK_EQ(rom_of(installer, 1).state, MOTECH_ROM_ADDED);
@@ -280,7 +294,7 @@ static void installs_every_marked_edition_into_one_pack(void) {
     CHECK_STR(text_at("user/games/quest/data/shared.json"), "us");
     CHECK_STR(text_at("user/games/quest/data/eu.json"), "eu");
     CHECK_STR(text_at("user/roms/b-us.rom"), "QST:us");
-    CHECK(shows(installer, "Your ROM files were not changed"));
+    CHECK(shows(installer, "1.4.2") && !mentions(installer, "ROM files"));
     click(installer, 1);
     CHECK_EQ(motech_installer_phase(installer), MOTECH_INSTALLER_CLOSED);
     CHECK_EQ(motech_installer_input(installer, MOTECH_INSET_UP), MOTECH_ERR_INVALID);
@@ -754,7 +768,9 @@ static void turns_in_the_middle_of_an_install(void) {
 static void refuses_a_broken_contract(void) {
     const MoTechInstallerConfig sound = fresh();
     MoTechInstaller *installer = nullptr;
-    MoTechInstallerConfig bad[5] = {sound, sound, sound, sound, sound};
+    MoTechInstallerConfig bad[7] = {sound, sound, sound, sound, sound, sound, sound};
+    bad[5].release = nullptr;
+    bad[6].release = "";
     bad[0].edition_count = 0;
     bad[1].host.step = nullptr;
     bad[2].places = nullptr;

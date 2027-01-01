@@ -136,7 +136,7 @@ static bool endings_sound(const MoTechInstallerConfig *config) {
 /** Tells whether a config holds the rules of its type. */
 static bool config_sound(const MoTechInstallerConfig *config) {
     bool given = config->editions != nullptr && config->edition_count > 0;
-    if (!given || !host_sound(&config->host)) {
+    if (!given || !host_sound(&config->host) || !motech_release_valid(config->release)) {
         return false;
     }
     return places_sound(config) && endings_sound(config) && editions_sound(config);
@@ -257,8 +257,7 @@ static void write_review_status(MoTechInstaller *installer) {
     MoTechInsetTarget focus = installer->inset.focus;
     if (focus.part != MOTECH_INSET_ROW || focus.index >= installer->file_count) {
         motech_text_message(out, sizeof installer->status,
-                            "%zu chosen. Your ROM files stay as they are",
-                            motech_installer_chosen(installer));
+                            "%zu chosen", motech_installer_chosen(installer));
         return;
     }
     const MoTechInstallerFile *file = &installer->files[focus.index];
@@ -273,7 +272,7 @@ static void write_review_status(MoTechInstaller *installer) {
 
 /** Writes the line over the buttons at the end. */
 static void write_report_status(MoTechInstaller *installer) {
-    const char *text = "Your ROM files were not changed";
+    const char *text = "";
     if (installer->totals.pending > 0) {
         text = "Restart the game to complete what is installed";
     } else if (installer->config.in_match && installer->totals.added > 0) {
@@ -337,6 +336,7 @@ static MoTechInsetView view_of(MoTechInstaller *installer) {
         .self = installer,
         .row = write_row,
         .fraction = fraction < 1.0f ? fraction : 1.0f,
+        .release = installer->config.release,
     };
     memcpy((void *)view.buttons, (const void *)page->buttons, sizeof view.buttons);
     return view;

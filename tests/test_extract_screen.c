@@ -10,6 +10,8 @@ constexpr float H = 720.0f;
 
 constexpr size_t SLOTS = 3;
 
+static const char k_release[] = "1.4.2";
+
 static int g_whooshes;
 
 static void count_whoosh(void *user) {
@@ -31,7 +33,7 @@ static MoTechExtractScreen fresh(void) {
     MoTechExtractScreen screen = {0};
     g_whooshes = 0;
     CHECK_EQ(motech_extract_screen_init(&screen, SLOTS,
-                                        (MoTechExtractSounds){count_whoosh, &g_whooshes}),
+                                        (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
              MOTECH_OK);
     return screen;
 }
@@ -74,13 +76,44 @@ static void refuses_a_missing_sound_and_an_unset_screen(void) {
     MoTechExtractScreen screen = {0};
     MoTechExtractFrame frame = {0};
     const MoTechExtractSounds sounds = {count_whoosh, &g_whooshes};
-    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){0}), MOTECH_ERR_CONTRACT);
-    CHECK_EQ(motech_extract_screen_init(&screen, 0, sounds), MOTECH_ERR_INVALID);
-    CHECK_EQ(motech_extract_screen_init(&screen, MOTECH_EXTRACT_MAX_ROMS + 1, sounds),
+    CHECK_EQ(motech_extract_screen_init(&screen, 1, (MoTechExtractSounds){0}, k_release), MOTECH_ERR_CONTRACT);
+    CHECK_EQ(motech_extract_screen_init(&screen, 0, sounds, k_release), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_extract_screen_init(&screen, MOTECH_EXTRACT_MAX_ROMS + 1, sounds, k_release),
              MOTECH_ERR_INVALID);
     CHECK_EQ(motech_extract_screen_advance(&screen, 1.0), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_extract_screen_frame(&screen, W, H, &frame), MOTECH_ERR_INVALID);
     CHECK(!motech_extract_screen_press(&screen));
+}
+
+static void refuses_a_missing_release(void) {
+    MoTechExtractScreen screen = {0};
+    const MoTechExtractSounds sounds = {count_whoosh, &g_whooshes};
+    static const char long_release[] = "1.2.3-abcdefghijklmnopqrstuvwxyz";
+    const char *const bad[] = {nullptr, "", "1.0\n", long_release};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(!motech_release_valid(bad[i]));
+        CHECK_EQ(motech_extract_screen_init(&screen, 1, sounds, bad[i]), MOTECH_ERR_CONTRACT);
+    }
+    CHECK_EQ(screen.phase, MOTECH_EXTRACT_UNSET);
+}
+
+static void shows_the_release_opposite_the_badge(void) {
+    MoTechExtractScreen screen = fresh();
+    static const float shapes[][2] = {{1280, 720}, {720, 1280}, {2560, 720}};
+    for (size_t i = 0; i < sizeof shapes / sizeof shapes[0]; i++) {
+        MoTechExtractFrame frame = {0};
+        CHECK_EQ(motech_extract_screen_frame(&screen, shapes[i][0], shapes[i][1], &frame),
+                 MOTECH_OK);
+        CHECK_EQ(frame.line_count, 2u);
+        const MoTechExtractLine *badge = &frame.lines[0];
+        const MoTechExtractLine *release = &frame.lines[1];
+        CHECK_STR(release->text, k_release);
+        CHECK_EQ(release->align, MOTECH_EXTRACT_ALIGN_LEFT);
+        CHECK_NEAR(release->x, 40.0f, 1e-3);
+        CHECK(release->baseline_y == badge->baseline_y && release->size == badge->size);
+        CHECK(release->color.r == badge->color.r && release->color.r == release->color.b);
+        CHECK(release->x < badge->x);
+    }
 }
 
 static void starts_black_with_a_white_bar_and_no_line(void) {
@@ -89,8 +122,9 @@ static void starts_black_with_a_white_bar_and_no_line(void) {
     CHECK_EQ(frame.background.r + frame.background.g + frame.background.b, 0.0f);
     CHECK_EQ(frame.font, MOTECH_EXTRACT_BUILTIN_FONT);
     CHECK_EQ(frame.fill_color.r + frame.fill_color.g + frame.fill_color.b, 3.0f);
-    CHECK_EQ(frame.line_count, 1u);
+    CHECK_EQ(frame.line_count, 2u);
     CHECK_STR(frame.lines[0].text, "POWERED BY");
+    CHECK_STR(frame.lines[1].text, k_release);
 }
 
 static void swaps_the_font_after_the_pause(void) {
@@ -162,7 +196,7 @@ static void swaps_the_font_in_place(void) {
         CHECK_EQ(motech_extract_screen_progress(&screen, &p), MOTECH_OK);
         CHECK_EQ(screen.phase, MOTECH_EXTRACT_FONTS);
         const MoTechExtractFrame fonts = frame_of(&screen);
-        CHECK_EQ(fonts.line_count, 3u);
+        CHECK_EQ(fonts.line_count, 4u);
 
         CHECK_EQ(motech_extract_screen_fonts_ready(&screen, &themes[t]), MOTECH_OK);
         CHECK_EQ(screen.phase, MOTECH_EXTRACT_PAUSE);
@@ -225,7 +259,7 @@ static void centers_each_rom_in_the_slot_it_keeps(void) {
     to_roms(&screen);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "USA"), MOTECH_OK);
     MoTechExtractFrame one = frame_of(&screen);
-    CHECK_EQ(one.line_count, 2u);
+    CHECK_EQ(one.line_count, 3u);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "EUR"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "NOE"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_add_rom(&screen, "over"), MOTECH_ERR_FULL);
@@ -251,14 +285,14 @@ static void centers_each_rom_in_the_slot_it_keeps(void) {
 static void keeps_a_full_list_between_the_wordmark_and_the_bar(void) {
     MoTechExtractScreen screen = {0};
     CHECK_EQ(motech_extract_screen_init(&screen, MOTECH_EXTRACT_MAX_ROMS,
-                                        (MoTechExtractSounds){count_whoosh, &g_whooshes}),
+                                        (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
              MOTECH_OK);
     to_roms(&screen);
     while (screen.rom_count < MOTECH_EXTRACT_MAX_ROMS) {
         CHECK_EQ(motech_extract_screen_add_rom(&screen, "more"), MOTECH_OK);
     }
     MoTechExtractFrame full = frame_of(&screen);
-    CHECK_EQ(full.line_count, (size_t)MOTECH_EXTRACT_MAX_ROMS + 1);
+    CHECK_EQ(full.line_count, (size_t)MOTECH_EXTRACT_MAX_ROMS + 2);
     CHECK(full.lines[0].baseline_y - full.lines[0].size >
           full.wordmark[1].dst.y + full.wordmark[1].dst.h);
     CHECK(full.lines[MOTECH_EXTRACT_MAX_ROMS - 1].baseline_y < full.track.y);
@@ -304,7 +338,8 @@ static void lays_out_the_design_surface(void) {
     MoTechExtractScreen screen = finished();
     MoTechExtractFrame frame = frame_of(&screen);
     check_same_box(frame.track, (MoTechRect){40.0f, 636.0f, 1200.0f, 14.0f});
-    CHECK_EQ(frame.line_count, 4u);
+    CHECK_EQ(frame.line_count, 5u);
+    CHECK_STR(frame.lines[4].text, k_release);
     CHECK_EQ(frame.lines[0].size, 40.0f);
     CHECK_STR(frame.lines[1].text, "Complete. 318 assets, 48.2 MB, 1.9 s");
     CHECK_EQ(frame.lines[1].size, 18.0f);
@@ -558,7 +593,8 @@ static void stops_on_an_essential_pack(void) {
     MoTechExtractFrame frame = frame_of(&screen);
     const char *const lines[] = {"Failed Base: 1 file missing", "levels/a.glb",
                                  "No ROM found: ABC-USA",       "Stopped. Base is required to play",
-                                 "Press any button to exit",    "POWERED BY"};
+                                 "Press any button to exit",    "POWERED BY",
+                                 k_release};
     CHECK_EQ(frame.line_count, sizeof lines / sizeof lines[0]);
     for (size_t i = 0; i < sizeof lines / sizeof lines[0]; i++) {
         CHECK_STR(frame.lines[i].text, lines[i]);
@@ -599,7 +635,7 @@ static void continues_without_optional_packs(void) {
     MoTechExtractScreen screen = {0};
     g_whooshes = 0;
     CHECK_EQ(
-        motech_extract_screen_init(&screen, 7, (MoTechExtractSounds){count_whoosh, &g_whooshes}),
+        motech_extract_screen_init(&screen, 7, (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
         MOTECH_OK);
     to_roms(&screen);
     CHECK_EQ(motech_extract_screen_add_checked(&screen, "Base"), MOTECH_OK);
@@ -643,7 +679,7 @@ static void passes_with_no_prompt(void) {
     CHECK_EQ(motech_extract_screen_add_checked(&screen, "Base"), MOTECH_OK);
     CHECK_EQ(motech_extract_screen_pass(&screen), MOTECH_OK);
     MoTechExtractFrame frame = frame_of(&screen);
-    CHECK_EQ(frame.line_count, 3u);
+    CHECK_EQ(frame.line_count, 4u);
     CHECK_STR(frame.lines[1].text, "All files found. No ROM needed");
     CHECK_EQ(frame.lines[1].color.r, 1.0f);
     CHECK_EQ(frame.fill.w, frame.track.w);
@@ -655,7 +691,7 @@ static void passes_with_no_prompt(void) {
 static void shows_a_repair_from_the_rom(void) {
     MoTechExtractScreen screen = {0};
     CHECK_EQ(
-        motech_extract_screen_init(&screen, 4, (MoTechExtractSounds){count_whoosh, &g_whooshes}),
+        motech_extract_screen_init(&screen, 4, (MoTechExtractSounds){count_whoosh, &g_whooshes}, k_release),
         MOTECH_OK);
     to_roms(&screen);
     const MoTechExtractFailure lost = lacking(true, "Base", nullptr);
@@ -843,6 +879,8 @@ int main(void) {
     test_begin();
     turns_in_the_middle_of_an_extraction();
     refuses_a_missing_sound_and_an_unset_screen();
+    refuses_a_missing_release();
+    shows_the_release_opposite_the_badge();
     starts_black_with_a_white_bar_and_no_line();
     swaps_the_font_after_the_pause();
     swaps_the_font_in_place();

@@ -17,7 +17,7 @@ The installer that a game opens over its menu, also while a match is paused. A p
 - `MoTechInstallerJob`: Holds the edition, its ROMs in the order of its parts and the folder that it writes to.
 - `MoTechInstallerProgress`: Holds the file at work, or null, the part of the edition that is done and whether all is written.
 - `MoTechInstallerHost`: open lends the bytes of a ROM and close ends the loan. A host that knows several byte orders or archives gives the bytes in the one order that the digests were made from. guess looks at a ROM that is none of the editions. room writes the bytes that are free on the disk of the packs. begin starts an extraction, step does a short part of it and end frees it, also in the middle.
-- `MoTechInstallerConfig`: Holds the store, the editions, the places, the file name endings that the list shows, the host and whether a match is paused behind the panel.
+- `MoTechInstallerConfig`: Holds the store, the editions, the places, the file name endings that the list shows, the host, whether a match is paused behind the panel and the release version of the game, which the panel shows in its top left corner.
 - `MoTechInstallerPhase`: Names the step: a player marks files, the files are read, a player chooses what to install, the installs run, the list of outcomes, and gone.
 - `MoTechRomState`: Tells a file nobody read yet, one that can be installed as new, again, as another edition, as another revision or to repair, one that cannot, and the outcomes of an install.
 - `MoTechInstallerRom`: Holds its path, its state, its edition, or null, whether it is chosen and a few words on a state that needs them.

@@ -1,11 +1,12 @@
 #include "powered_by.h"
 
+#include "motech/text.h"
 #include "motech/wordmark.h"
 
 /**
- * @module The badge of MoTech in the top right corner of a screen: the wordmark and a small line
- * that says `POWERED BY` at its left. Every screen MUST take it from here, so it looks the same on
- * each.
+ * @module The two top corners of a screen: the badge of MoTech at the right, the wordmark and a
+ * small line that says `POWERED BY` at its left, and the release of the game at the left. Every
+ * screen MUST take them from here, so they look the same on each.
  */
 
 /* The letters of the wordmark and how far they stand from the corner. */
@@ -59,4 +60,16 @@ void motech_powered_by_place(float right, float top, float scale, MoTechPoweredB
         .color = k_label,
         .text = "POWERED BY",
     };
+}
+
+void motech_release_place(float left, float top, float scale, const char *release,
+                          MoTechExtractLine *out) {
+    *out = (MoTechExtractLine){
+        .x = left,
+        .baseline_y = top + LABEL_BASELINE * scale,
+        .size = LABEL_SIZE * scale,
+        .align = MOTECH_EXTRACT_ALIGN_LEFT,
+        .color = k_label,
+    };
+    motech_text_message(out->text, sizeof out->text, "%s", release);
 }

@@ -11,8 +11,8 @@
 
 /**
  * @module The inset screen: a black panel over the dimmed picture of a game, with the badge of
- * MoTech in its top right corner, a list that scrolls, a bar, one line of text and a row of
- * buttons. It holds the focus and lays out the picture. It knows nothing of what a list means,
+ * MoTech in its top right corner and the release of the game in its top left one, a list that
+ * scrolls, a bar, one line of text and a row of buttons of plain text. It holds the focus and lays out the picture. It knows nothing of what a list means,
  * reads no file and draws nothing: a host draws the frame over its own picture. A caller MUST check
  * the status of a call before it reads an output.
  *
@@ -24,8 +24,9 @@
 #define MOTECH_INSET_MAX_ROWS 8
 /** Most buttons under the list. */
 #define MOTECH_INSET_MAX_BUTTONS 3
-/** Most lines: two of each row, one of each button, the title, the place, the status, the badge. */
-#define MOTECH_INSET_MAX_LINES (2 * MOTECH_INSET_MAX_ROWS + MOTECH_INSET_MAX_BUTTONS + 4)
+/** Most lines: two of each row, one of each button, the title, the place, the status, the badge and
+ * the release. */
+#define MOTECH_INSET_MAX_LINES (2 * MOTECH_INSET_MAX_ROWS + MOTECH_INSET_MAX_BUTTONS + 5)
 /** Most flat rectangles of a frame. */
 #define MOTECH_INSET_MAX_FILLS 48
 /** Most places that a pointer can hit. */
@@ -58,8 +59,9 @@ typedef struct MoTechInsetRow {
 /**
  * What the screen shows now.
  * @behavior Holds the title, the place under it, the line over the buttons, the buttons, the number
- * of rows, the call that fills one and how far the bar is.
- * @invariant No text is null and place and status may be empty. row writes the whole row. There are
+ * of rows, the call that fills one, how far the bar is and the release version of the game.
+ * @invariant No text is null and place and status may be empty. release passes
+ * motech_release_valid. row writes the whole row. There are
  * 1 to MOTECH_INSET_MAX_BUTTONS buttons. fraction is 0 to 1, or below 0 for no bar.
  */
 typedef struct MoTechInsetView {
@@ -72,6 +74,7 @@ typedef struct MoTechInsetView {
     void *self;
     void (*row)(void *self, size_t index, MoTechInsetRow *out);
     float fraction;
+    const char *release;
 } MoTechInsetView;
 
 /**

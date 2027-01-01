@@ -3,7 +3,7 @@
 
 # inset_screen
 
-The inset screen: a black panel over the dimmed picture of a game, with the badge of MoTech in its top right corner, a list that scrolls, a bar, one line of text and a row of buttons. It holds the focus and lays out the picture. It knows nothing of what a list means, reads no file and draws nothing: a host draws the frame over its own picture. A caller MUST check the status of a call before it reads an output. Every text is in the built in font, so the panel looks the same in each game. A byte the font lacks reads as a question mark and a text that is too wide ends in three dots.
+The inset screen: a black panel over the dimmed picture of a game, with the badge of MoTech in its top right corner and the release of the game in its top left one, a list that scrolls, a bar, one line of text and a row of buttons of plain text. It holds the focus and lays out the picture. It knows nothing of what a list means, reads no file and draws nothing: a host draws the frame over its own picture. A caller MUST check the status of a call before it reads an output. Every text is in the built in font, so the panel looks the same in each game. A byte the font lacks reads as a question mark and a text that is too wide ends in three dots.
 
 - Module: `ui`
 - Header: `include/motech/inset_screen.h`
@@ -13,7 +13,7 @@ The inset screen: a black panel over the dimmed picture of a game, with the badg
 
 - `MoTechInsetMark`: Names a row with no box, an empty box and a filled one.
 - `MoTechInsetRow`: Holds the text at the left, the note at the right, the box and whether the row is grey, as one that nothing can be done with.
-- `MoTechInsetView`: Holds the title, the place under it, the line over the buttons, the buttons, the number of rows, the call that fills one and how far the bar is.
+- `MoTechInsetView`: Holds the title, the place under it, the line over the buttons, the buttons, the number of rows, the call that fills one, how far the bar is and the release version of the game.
 - `MoTechInsetPart`: Names nothing, a row of the list and a button.
 - `MoTechInsetTarget`: Holds the part and the index in the whole list or among the buttons.
 - `MoTechInset`: Holds what has the focus and the first row in sight.

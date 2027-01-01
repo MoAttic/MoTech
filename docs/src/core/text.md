@@ -48,4 +48,5 @@ Bounded text formatting that never loses a cut in silence. A value goes through 
   - [pack_install](../pack/pack_install.md)
   - [extract_packs](../ui/extract_packs.md)
   - [extract_screen](../ui/extract_screen.md)
+  - [powered_by](../ui/powered_by.md)
   - [support_splash](../ui/support_splash.md)

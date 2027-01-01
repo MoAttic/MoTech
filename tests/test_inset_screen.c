@@ -24,6 +24,7 @@ static MoTechInsetView view_of(size_t rows) {
         .row_count = rows,
         .row = fill_row,
         .fraction = 0.5f,
+        .release = "1.4.2",
     };
 }
 
@@ -162,6 +163,63 @@ static void shows_the_badge_at_the_top_right(void) {
     CHECK(box_of(title).x + box_of(title).w < box.x);
 }
 
+static void shows_the_release_at_the_top_left(void) {
+    const MoTechInset inset = {0};
+    const MoTechInsetView view = view_of(3);
+    static const float shapes[][2] = {{1280.0f, 720.0f}, {720.0f, 1280.0f}};
+    for (size_t i = 0; i < sizeof shapes / sizeof shapes[0]; i++) {
+        static MoTechInsetFrame frame;
+        CHECK_EQ(motech_inset_frame(&inset, &view, shapes[i][0], shapes[i][1], &frame), MOTECH_OK);
+        const MoTechExtractLine *release = line_of(&frame, "1.4.2");
+        const MoTechExtractLine *badge = line_of(&frame, "POWERED BY");
+        const MoTechExtractLine *title = line_of(&frame, "Title");
+        CHECK(release != nullptr && badge != nullptr && title != nullptr);
+        if (release == nullptr || badge == nullptr || title == nullptr) {
+            return;
+        }
+        CHECK_EQ(release->align, MOTECH_EXTRACT_ALIGN_LEFT);
+        CHECK_NEAR(release->x, title->x, 1e-3);
+        CHECK_NEAR(release->baseline_y, badge->baseline_y, 1e-3);
+        CHECK_NEAR(release->size, badge->size, 1e-3);
+        CHECK(release->baseline_y < title->baseline_y - title->size);
+    }
+}
+
+/* The fill under a hit that is as wide as a label, or a count of zero. */
+static size_t fills_in(const MoTechInsetFrame *frame, MoTechRect outer) {
+    size_t found = 0;
+    for (size_t i = 1; i < frame->fill_count; i++) {
+        found += inside(outer, frame->fills[i].rect) ? 1 : 0;
+    }
+    return found;
+}
+
+static void draws_buttons_as_plain_text_with_a_line_under_the_focus(void) {
+    const MoTechInset inset = {.focus = {MOTECH_INSET_BUTTON, 1}};
+    const MoTechInsetView view = view_of(3);
+    const MoTechInsetFrame frame = frame_of(&inset, &view);
+    size_t buttons = 0;
+    for (size_t i = 0; i < frame.hit_count; i++) {
+        const MoTechInsetHit *hit = &frame.hits[i];
+        if (hit->target.part != MOTECH_INSET_BUTTON) {
+            continue;
+        }
+        buttons++;
+        const MoTechExtractLine *label = line_of(&frame, view.buttons[hit->target.index]);
+        CHECK(label != nullptr);
+        if (label == nullptr) {
+            return;
+        }
+        bool focused = hit->target.index == 1;
+        /* no box and no outline: the focused label has one thin line, the others nothing */
+        CHECK_EQ(fills_in(&frame, hit->rect), focused ? 1u : 0u);
+        CHECK(focused ? label->color.r == 1.0f : label->color.r < 1.0f);
+        CHECK(inside(hit->rect, box_of(label)));
+        CHECK(hit->rect.w < box_of(label).w + 41.0f);
+    }
+    CHECK_EQ(buttons, view.button_count);
+}
+
 static void walks_the_rows_and_the_buttons(void) {
     MoTechInset inset = {0};
     const MoTechInsetView view = view_of(20);
@@ -275,7 +333,9 @@ static void refuses_a_broken_view(void) {
     static MoTechInsetFrame frame;
     MoTechInset inset = {0};
     const MoTechInsetView sound = view_of(3);
-    MoTechInsetView bad[6] = {sound, sound, sound, sound, sound, sound};
+    MoTechInsetView bad[8] = {sound, sound, sound, sound, sound, sound, sound, sound};
+    bad[6].release = nullptr;
+    bad[7].release = "";
     bad[0].title = nullptr;
     bad[1].row = nullptr;
     bad[2].button_count = 0;
@@ -305,6 +365,8 @@ int main(void) {
     keeps_everything_in_the_panel_on_every_surface();
     keeps_wide_texts_apart();
     shows_the_badge_at_the_top_right();
+    shows_the_release_at_the_top_left();
+    draws_buttons_as_plain_text_with_a_line_under_the_focus();
     walks_the_rows_and_the_buttons();
     stands_on_a_button_when_the_list_is_empty();
     follows_a_list_that_grows_shorter();
