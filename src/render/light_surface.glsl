@@ -10,6 +10,8 @@
  *   int motech_shadow_side()               the side of the atlas in texels
  *   float motech_light_visibility(int light)
  *                                          share of a light that the walls let through, 1 for all
+ *   #define MOTECH_TILE_BALLS             only by a host with a vec4 motech_tile_ball(int tile) of its own, the last
+ *                                          row of a tile, for balls that it keeps nearer than the tiles
  *   #define MOTECH_SHADOW_TAPS            1, 4 or 9
  *   #define MOTECH_LIGHT_SPECULAR          1, or 0 to leave the highlights out
  *
@@ -82,23 +84,27 @@ mediump float motech_shadow_tile(int row, bool sun, vec3 world, mediump vec3 nor
     return mix(1.0, lit, strength);
 }
 
+#ifndef MOTECH_TILE_BALLS
+/* The ball around all that tile number `tile` shades: xyz its middle, w its radius squared. */
+vec4 motech_tile_ball(int tile) { return motech_tile_at(tile * MOTECH_TILE_ROWS + 7); }
+#endif
+
 /* How much of a light passes the casters of the tiles from number `first` up to `last`, from 0 to 1, without `last`. Each caster holds
  * off the strength of its tile and no more. A host that knows the run of tiles that reaches its draw
  * (motech_light_row_tiles) gives that one, and the light of a sun does not spread. A point outside the ball of a tile
  * reads one row of it. The search for the next ball is a loop of its own: a processor that steps many points at once
  * then runs the lookup as often as its busiest point needs it, and not once for every tile. */
 mediump float motech_shadow_run(int first, int last, bool sun, vec3 world, mediump vec3 normal) {
-    int row = first * MOTECH_TILE_ROWS;
-    int end = last * MOTECH_TILE_ROWS;
+    int tile = first;
     mediump float visible = 1.0;
-    while (row < end) {
+    while (tile < last) {
         bool inside = false;
-        for (; row < end && !inside; row += MOTECH_TILE_ROWS) {
-            vec4 ball = motech_tile_at(row + 7);
+        for (; tile < last && !inside; ++tile) {
+            vec4 ball = motech_tile_ball(tile);
             vec3 away = world - ball.xyz;
             inside = dot(away, away) < ball.w;
         }
-        if (inside) visible *= motech_shadow_tile(row - MOTECH_TILE_ROWS, sun, world, normal);
+        if (inside) visible *= motech_shadow_tile((tile - 1) * MOTECH_TILE_ROWS, sun, world, normal);
     }
     return visible;
 }
