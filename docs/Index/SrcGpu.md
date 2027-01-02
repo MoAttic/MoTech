@@ -8,6 +8,7 @@
 - [gl_scene](../src/gpu/gl_scene.md): gpu
 - [gl_shader](../src/gpu/gl_shader.md): gpu
 - [gl_state](../src/gpu/gl_state.md): gpu
+- [gl_time](../src/gpu/gl_time.md): gpu
 - [gpu](../src/gpu/gpu.md): gpu, 10 functions, 18 types
 - [gpu_backend](../src/gpu/gpu_backend.md): gpu, 7 functions, 7 types
 - [gpu_gl](../src/gpu/gpu_gl.md): gpu

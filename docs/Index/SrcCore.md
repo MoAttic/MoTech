@@ -38,7 +38,7 @@
 - [orientation](../src/core/orientation.md): contracts, 9 functions, 3 types
 - [picture_clock](../src/core/picture_clock.md): contracts, 2 functions, 1 types
 - [plugin](../src/core/plugin.md): contracts, 14 functions, 5 types
-- [profiler](../src/core/profiler.md): contracts, 15 functions, 6 types
+- [profiler](../src/core/profiler.md): contracts, 17 functions, 6 types
 - [rng](../src/core/rng.md): rng, 11 functions, 1 types
 - [shared_random](../src/core/shared_random.md): rng, 7 functions, 1 types
 - [state](../src/core/state.md): contracts, 11 functions, 3 types

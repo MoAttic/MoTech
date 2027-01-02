@@ -10,10 +10,13 @@
  * time of the picture, and each part with a site is a pass for the profiler. Any other build has
  * one part.
  */
-enum {
-    MOTECH_GL_TIME_FRAMES = MOTECH_PROFILE ? 4 : 2,
-    MOTECH_GL_TIME_PARTS = MOTECH_PROFILE ? 256 : 1
-};
+#if MOTECH_PROFILE
+/** The pictures in flight and the most parts of one. */
+enum { MOTECH_GL_TIME_FRAMES = 4, MOTECH_GL_TIME_PARTS = 256 };
+#else
+/** The pictures in flight, each with one part. */
+enum { MOTECH_GL_TIME_FRAMES = 2, MOTECH_GL_TIME_PARTS = 1 };
+#endif
 
 /** One picture in flight. */
 typedef struct MoTechGlTimeFrame {

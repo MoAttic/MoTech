@@ -35,6 +35,8 @@ The profiler seam of debug and profile builds. Code marks zones, frames, arenas 
 - `motech_profile_send`: Sends send to the bound profiler and does nothing without one.
 - `motech_profile_take`: Sends take to the bound profiler and does nothing without one.
 - `motech_profile_gpu_pass`: Sends gpu_pass to the bound profiler and does nothing without one.
+- `motech_profile_now`: Returns now of the bound profiler, or 0 without one.
+- `motech_profile_gpu_breaks`: Adds one when the caller has seen a break, and returns the count. A time that began at another count is void.
 
 ---
 

@@ -23,6 +23,7 @@ enum GlValue : uint32_t {
     GL_DISJOINT = 0x8FBB
 };
 
+/** The longest function name with its suffix and its end. */
 enum { NAME_BYTES = 48 };
 
 /** The functions of the driver that the timer calls. */
