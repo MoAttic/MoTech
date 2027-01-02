@@ -84,6 +84,9 @@ static void blit(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, 
                  uint32_t) {
     count();
 }
+static void invalidate(uint32_t, int32_t, const uint32_t *) {
+    count();
+}
 static void read_pixels(int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, void *) {
     count();
 }
@@ -216,6 +219,7 @@ static const NullGlRow ROWS[] = {ROW("glEnable", state_u),
                                  ROW("glFramebufferTexture2D", attach_texture),
                                  ROW("glCheckFramebufferStatus", frame_status),
                                  ROW("glBlitFramebuffer", blit),
+                                 ROW("glInvalidateFramebuffer", invalidate),
                                  ROW("glReadPixels", read_pixels),
                                  ROW("glCreateShader", create_shader),
                                  ROW("glShaderSource", shader_source),
