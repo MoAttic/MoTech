@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](light.md) | [Up](../../Home.md) | [Next](light_style.md)
+[Prev](light_lists.md) | [Up](../../Home.md) | [Next](light_style.md)
 
 # light_reach
 

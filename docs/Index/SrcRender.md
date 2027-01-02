@@ -6,6 +6,7 @@
 - [combiner](../src/render/combiner.md): render, 1 functions, 3 types
 - [fill](../src/render/fill.md): render, 1 functions, 2 types
 - [light](../src/render/light.md): render
+- [light_lists](../src/render/light_lists.md): render, 5 functions, 1 types
 - [light_reach](../src/render/light_reach.md): render, 3 functions, 1 types
 - [light_style](../src/render/light_style.md): render, 11 functions, 7 types
 - [lighting](../src/render/lighting.md): render

@@ -101,6 +101,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [controller_types](../../src/prompt/controller_types.md)
   - [prompt](../../src/prompt/prompt.md)
   - [combiner](../../src/render/combiner.md)
+  - [light_lists](../../src/render/light_lists.md)
   - [render](../../src/render/render.md)
   - [scene](../../src/render/scene.md)
   - [world](../../src/render/world.md)
