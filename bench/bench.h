@@ -59,6 +59,7 @@ extern const BenchGroup BENCH_GPU;
 extern const BenchGroup BENCH_SPLIT;
 extern const BenchGroup BENCH_AUDIO;
 extern const BenchGroup BENCH_CLOCK;
+extern const BenchGroup BENCH_TRI_TREE;
 /* These need the plugins. */
 extern const BenchGroup BENCH_PHYSICS;
 extern const BenchGroup BENCH_ANIMATION;

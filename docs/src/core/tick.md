@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](text_run.md) | [Up](../../Home.md) | [Next](utf8.md)
+[Prev](text_run.md) | [Up](../../Home.md) | [Next](tri_tree.md)
 
 # tick
 

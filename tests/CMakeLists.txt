@@ -84,6 +84,10 @@ motech_test(test_text_run)
 set(MOTECH_TEST_LIBS motech_contracts ${MOTECH_LIBM})
 motech_test(test_frame_ring)
 motech_test(test_sweep)
+# This test builds its own tree with the allocations renamed, so it can fail a chosen one.
+set_source_files_properties(${PROJECT_SOURCE_DIR}/src/core/tri_tree.c PROPERTIES COMPILE_DEFINITIONS
+                            "calloc=test_tri_calloc;realloc=test_tri_realloc")
+motech_test(test_tri_tree ${PROJECT_SOURCE_DIR}/src/core/tri_tree.c)
 motech_test_parts(test_picture_clock PARTS even even_984 true_rates slower faster ramp variable
                   edges)
 # This test measures the heap with a call that only the C library of GNU has.

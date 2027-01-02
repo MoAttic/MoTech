@@ -46,4 +46,5 @@
 - [text](../src/core/text.md): contracts, 3 functions, 0 types
 - [text_run](../src/core/text_run.md): contracts, 3 functions, 4 types
 - [tick](../src/core/tick.md): core, 7 functions, 4 types
+- [tri_tree](../src/core/tri_tree.md): contracts, 8 functions, 7 types
 - [utf8](../src/core/utf8.md): contracts, 4 functions, 1 types

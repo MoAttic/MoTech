@@ -48,6 +48,7 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
   - [select_exit](../../src/character/select_exit.md)
   - [character_blend](../../src/character_blend/character_blend.md)
   - [tick](../../src/core/tick.md)
+  - [tri_tree](../../src/core/tri_tree.md)
   - [decal](../../src/decal/decal.md)
   - [gyro](../../src/gyro/gyro.md)
   - [input](../../src/input/input.md)

@@ -40,6 +40,8 @@ Every target has these:
 - `audio.mixer`: 32 voices for a sixtieth of a second.
 - `audio.limiter`: four loud buses through the limiter to 16 bit, for a sixtieth of a second.
 - `clock.picture`: 1000 steps of the picture clock on a display of 120 Hz with uneven wake ups.
+- `tri_tree.coarse_plain` and `tri_tree.fine_plain`: 32 sweeps of a small box over a level mesh of 2048 and of 32768 triangles, where every triangle is tested.
+- `tri_tree.coarse_tree` and `tri_tree.fine_tree`: the same sweeps through the box tree of `motech/tri_tree.h`. Their digests equal those of the plain loads, since both find the same triangles.
 - `physics.jolt`: a tick with 24 falling people of 11 bones and 60 crates, on 1, 2 and 4 threads.
 - `physics.fallen_heaped`: a tick of 4 steps at 240 Hz with 16 ragdolls that fall on one heap and then lie, in a world with room for 4096 bodies, on 1 and 4 threads. A round is 1200 ticks, or 20 seconds.
 - `physics.fallen_spread`: the same with each ragdoll on its own.

@@ -62,6 +62,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [text](../../src/core/text.md)
   - [text_run](../../src/core/text_run.md)
   - [tick](../../src/core/tick.md)
+  - [tri_tree](../../src/core/tri_tree.md)
   - [utf8](../../src/core/utf8.md)
   - [cursor](../../src/cursor/cursor.md)
   - [decal](../../src/decal/decal.md)

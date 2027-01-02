@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](tick.md) | [Up](../../Home.md) | [Next](../cursor/cursor.md)
+[Prev](tri_tree.md) | [Up](../../Home.md) | [Next](../cursor/cursor.md)
 
 # utf8
 
