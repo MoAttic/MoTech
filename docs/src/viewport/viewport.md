@@ -43,6 +43,7 @@ Generic normalized layout, aspect derivation, safe insets, split screen grids an
 - `motech_viewport_safe_insets`: Writes the same normalized fraction on all four sides.
 - `motech_viewport_inset`: Writes the rectangle left inside the insets, in surface units.
 - `motech_viewport_flip_y`: Writes target_h minus px_y minus px_h.
+- `motech_viewport_cover`: Writes the pixels whose center lies in the view, which are those a fill of it draws. An edge is read to 1/256 of a pixel, so float rounding never moves one that two views share.
 - `motech_viewport_grid_plan`: Writes the grid whose cells come nearest to cell_aspect, or the one with the columns asked for.
 - `motech_viewport_grid_cell`: Writes the pixels, the aspect and the place of the view.
 - `motech_viewport_grid_fill`: Writes count cells in the order of their index.

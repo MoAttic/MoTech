@@ -8,6 +8,8 @@ constexpr float SLACK = 1e-5f;
 constexpr float RATIO_PER_PERCENT = 0.01f;
 /** The relative difference below which two grids are equally near the wanted cell shape. */
 constexpr double GRID_TIE = 1e-4;
+/** The steps of a pixel on which a GPU places a vertex, and so the finest edge a cover tells. */
+constexpr double EDGE_STEPS = 256.0;
 /** The floats of a projection, its columns and the place of w in a column. */
 constexpr size_t MATRIX_FLOATS = 16;
 constexpr size_t COLUMN_FLOATS = 4;
@@ -245,6 +247,56 @@ int motech_viewport_flip_y(int32_t target_h, int32_t px_y, int32_t px_h, int32_t
     }
     /* a span that shares a row with the target lands between -px_h and target_h */
     *out = (int32_t)((int64_t)target_h - px_y - px_h);
+    return MOTECH_OK;
+}
+
+/** The pixels a view covers along one axis, from the first up to the one past the last. */
+typedef struct CoverSpan {
+    double from, to;
+} CoverSpan;
+
+/** The first pixel whose center does not lie before an edge. */
+static double pixel_at_edge(double edge) {
+    return ceil(floor(edge * EDGE_STEPS + 0.5) / EDGE_STEPS - 0.5);
+}
+
+/** Finds the pixels of one axis of a view, whose place and size were checked. */
+static int cover_axis(float start, float length, CoverSpan *out) {
+    double low = (double)start;
+    double high = low + (double)length;
+    double touched = floor(low);
+    if (!(ceil(high) > touched)) {
+        return MOTECH_ERR_NOT_FOUND;
+    }
+    CoverSpan span = {pixel_at_edge(low), pixel_at_edge(high)};
+    if (!(span.to > span.from)) {
+        span = (CoverSpan){touched, touched + 1.0};
+    }
+    bool placed = span.from >= (double)INT32_MIN && span.to <= (double)INT32_MAX;
+    if (!placed || span.to - span.from > (double)INT32_MAX) {
+        return MOTECH_ERR_INVALID;
+    }
+    *out = span;
+    return MOTECH_OK;
+}
+
+int motech_viewport_cover(MoTechViewportRect view, MoTechViewportPixels *out) {
+    bool placed = isfinite(view.x) && isfinite(view.y);
+    if (!out || !placed || !size_ok(view.w, view.h)) {
+        return MOTECH_ERR_INVALID;
+    }
+    CoverSpan across = {0};
+    CoverSpan down = {0};
+    int status = cover_axis(view.x, view.w, &across);
+    if (status == MOTECH_OK) {
+        status = cover_axis(view.y, view.h, &down);
+    }
+    if (status != MOTECH_OK) {
+        return status;
+    }
+    *out =
+        (MoTechViewportPixels){(int32_t)across.from, (int32_t)down.from,
+                               (int32_t)(across.to - across.from), (int32_t)(down.to - down.from)};
     return MOTECH_OK;
 }
 

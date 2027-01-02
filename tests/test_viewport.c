@@ -587,6 +587,109 @@ static void test_flip(void) {
     CHECK_EQ(y, 5);
 }
 
+/* A split screen in units of its own, and the target it is scaled to. */
+typedef struct ScaledSplit {
+    MoTechViewportGridLayout grid;
+    MatrixSize target;
+    double unit_w, unit_h; /* one unit of the grid in pixels of the target */
+} ScaledSplit;
+
+/* The view of a cell on the target. Its size is the float difference of two scaled edges. */
+static MoTechViewportPixels scaled_cover(const ScaledSplit *split, uint32_t index) {
+    MoTechViewportCell cell = {0};
+    CHECK_EQ(motech_viewport_grid_cell(&split->grid, index, &cell), MOTECH_OK);
+    MoTechViewportPixels units = cell.scissor;
+    float left = (float)(units.px_x * split->unit_w);
+    float top = (float)(units.px_y * split->unit_h);
+    float right = (float)((units.px_x + units.px_w) * split->unit_w);
+    float bottom = (float)((units.px_y + units.px_h) * split->unit_h);
+    MoTechViewportRect view = {left, top, right - left, bottom - top};
+    MoTechViewportPixels cover = {0};
+    CHECK_EQ(motech_viewport_cover(view, &cover), MOTECH_OK);
+    return cover;
+}
+
+/* Neighbors meet on one pixel edge and the rows that are full reach both sides of the target. */
+static void check_scaled_split(const ScaledSplit *split) {
+    const MoTechViewportGridLayout *g = &split->grid;
+    for (uint32_t i = 0; i < g->count; i++) {
+        MoTechViewportPixels mine = scaled_cover(split, i);
+        uint32_t column = i % g->columns;
+        uint32_t below = (i / g->columns + 1) * g->columns;
+        CHECK(column != 0 || i / g->columns == g->rows - 1 || mine.px_x == 0);
+        CHECK(i >= g->columns || mine.px_y == 0);
+        if (column + 1 < g->columns && i + 1 < g->count) {
+            MoTechViewportPixels next = scaled_cover(split, i + 1);
+            CHECK_EQ(mine.px_x + mine.px_w, next.px_x);
+            CHECK(mine.px_y == next.px_y && mine.px_h == next.px_h);
+        } else if (column + 1 == g->columns) {
+            CHECK_EQ(mine.px_x + mine.px_w, split->target.width);
+        }
+        if (below < g->count) {
+            CHECK_EQ(mine.px_y + mine.px_h, scaled_cover(split, below).px_y);
+        } else if (i / g->columns == g->rows - 1) {
+            CHECK_EQ(mine.px_y + mine.px_h, split->target.height);
+        }
+    }
+}
+
+/* Every party of 1 to 16 and primes past it, laid out finer than any target, on every size. */
+static void test_cover_splits(void) {
+    static const uint32_t MORE[] = {17, 23, 37, 61, 101, 257};
+    constexpr uint32_t EVERY = 16;
+    constexpr int32_t UNITS = 1 << 30;
+    for (uint32_t p = 0; p < EVERY + sizeof MORE / sizeof MORE[0]; p++) {
+        uint32_t count = p < EVERY ? p + 1 : MORE[p - EVERY];
+        for (size_t s = 0; s < MATRIX_SIZE_COUNT; s++) {
+            ScaledSplit split = {.target = MATRIX_SIZES[s]};
+            split.unit_w = (double)split.target.width / UNITS;
+            split.unit_h = (double)split.target.height / UNITS;
+            MoTechViewportGridSpec spec = {.area = {0, 0, UNITS, UNITS},
+                                           .count = count,
+                                           .cell_aspect = 1.0f,
+                                           .last_row = (MoTechViewportLastRow)(p % 4)};
+            CHECK_EQ(motech_viewport_grid_plan(&spec, &split.grid), MOTECH_OK);
+            check_scaled_split(&split);
+        }
+    }
+}
+
+static void test_cover_edges(void) {
+    /* an edge on a pixel center gives that pixel to the view on its right, as a GPU fills it */
+    static const struct {
+        MoTechViewportRect view;
+        MoTechViewportPixels pixels;
+    } CASES[] = {{{0, 0, 1337, 777}, {0, 0, 1337, 777}},
+                 {{0, 0, 668.5f, 777}, {0, 0, 668, 777}},
+                 {{668.5f, 0, 668.5f, 777}, {668, 0, 669, 777}},
+                 {{0.75f, 0.25f, 10, 10}, {1, 0, 10, 10}},
+                 {{-0.5f, -7.25f, 1, 3}, {-1, -7, 1, 3}},
+                 {{9.5001f, 0, 4, 4}, {9, 0, 4, 4}},       /* a rounding away from the center */
+                 {{5.6f, 2, 0.1f, 1}, {5, 2, 1, 1}},       /* no center, so the pixel it is in */
+                 {{0, 0, FLT_MIN, FLT_MIN}, {0, 0, 1, 1}}, /* the smallest view */
+                 {{(float)INT32_MIN, 0, 1024, 1}, {INT32_MIN, 0, 1024, 1}}};
+    for (size_t i = 0; i < sizeof CASES / sizeof CASES[0]; i++) {
+        MoTechViewportPixels got = {0};
+        CHECK_EQ(motech_viewport_cover(CASES[i].view, &got), MOTECH_OK);
+        CHECK(same_pixels(got, CASES[i].pixels));
+    }
+    const MoTechViewportPixels kept = {7, 8, 9, 10};
+    MoTechViewportPixels out = kept;
+    static const MoTechViewportRect NOWHERE[] = {{5, 0, 1e-30f, 4}, {0, 5, 4, 1e-30f}};
+    for (size_t i = 0; i < sizeof NOWHERE / sizeof NOWHERE[0]; i++) {
+        CHECK_EQ(motech_viewport_cover(NOWHERE[i], &out), MOTECH_ERR_NOT_FOUND);
+    }
+    static const MoTechViewportRect BAD[] = {
+        {NAN, 0, 1, 1},  {0, INFINITY, 1, 1}, {0, 0, NAN, 1},     {0, 0, 1, INFINITY},
+        {0, 0, 0, 1},    {0, 0, 1, -1},       {3e9f, 0, 1024, 1}, {0, -3e9f, 1, 1024},
+        {0, 0, 3e9f, 1}, {-2e9f, 0, 4e9f, 1}};
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+        CHECK_EQ(motech_viewport_cover(BAD[i], &out), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_viewport_cover(CASES[0].view, nullptr), MOTECH_ERR_INVALID);
+    CHECK(same_pixels(out, kept));
+}
+
 static void test_subview(void) {
     const MoTechViewportSize target = {1337, 777};
     MoTechSubViewport view = {0};
@@ -854,6 +957,8 @@ int main(void) {
     test_grid_extremes();
     test_grid_refusals();
     test_flip();
+    test_cover_splits();
+    test_cover_edges();
     test_subview();
     test_embed_fit();
     test_embed_pull_back();
