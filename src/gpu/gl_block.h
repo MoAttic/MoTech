@@ -6,7 +6,8 @@
 #include "internal.h"
 
 /*
- * The uniform block of the draw program. No title includes this file.
+ * The uniform block of the draw program and the start of a copied picture. No title includes this
+ * file.
  */
 
 /** Sizes of the block. */
@@ -43,5 +44,17 @@ MoTechGlDrawBlock motech_gl_draw_block(const MoTechGpuSurface *target,
                                        const MoTechGpuSurface *texture,
                                        const MoTechGpuSurface *lightmap,
                                        const MoTechGpuPlacement *placement);
+
+/** True when a show takes each pixel from one texel of one target, which a cheap program does. */
+bool motech_gl_keeps_pixels(const MoTechGpuFrame *f);
+
+/** Where a copied show starts to read its target. */
+typedef struct MoTechGlCopyStart {
+    int32_t column, row; /* the texel of the lowest left pixel of the output */
+    int32_t step;        /* from one row of the output up to the next */
+} MoTechGlCopyStart;
+
+/** The start of a show that keeps its pixels. */
+MoTechGlCopyStart motech_gl_copy_start(const MoTechGpuFrame *f);
 
 #endif

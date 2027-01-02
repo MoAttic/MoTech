@@ -103,6 +103,7 @@ bool motech_gl_load_timer(MoTechGlFns *fns, const MoTechGlHost *host);
 typedef enum MoTechGlProgram : uint32_t {
     MOTECH_GL_PROGRAM_DRAW = 0,
     MOTECH_GL_PROGRAM_SHOW,
+    MOTECH_GL_PROGRAM_COPY,
     MOTECH_GL_PROGRAM_OVERLAY,
     MOTECH_GL_PROGRAMS
 } MoTechGlProgram;

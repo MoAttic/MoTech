@@ -13,8 +13,8 @@ enum {
     GPU_LOAN_WIDTH = 61,
     GPU_LOAN_HEIGHT = 45,
     GPU_LOAN_FIELDS = 2,
-    GPU_LOAN_CASES = 32,
-    GPU_LOAN_STEP = 2 /* the most that a byte of a driver may differ */
+    GPU_LOAN_CASES = 80, /* each of the five places with each of the 16 settings */
+    GPU_LOAN_STEP = 2    /* the most that a byte of a driver may differ */
 };
 
 /* The pictures of the title, in the order in which their rows are stored. */
@@ -57,7 +57,8 @@ static inline int gpu_loan_switch(const MoTechGpuApi *api, const MoTechGpuBorrow
     return api->replay(api->self, &list);
 }
 
-/* One show of the loans: a picture in black bars, the whole output, or a zoomed block. */
+/* One show of the loans: a picture in black bars, the whole output, a zoomed block, or the whole
+ * picture or a block past the edge, each at its own size. */
 static inline MoTechGpuShow gpu_loan_show(uint32_t n, int32_t width, int32_t height) {
     static const uint32_t texels[4] = {0xff0000ffu, 0x8000ff00u, 0x40ff0000u, 0xc0ffffffu};
     static const uint32_t indices[3] = {0, 1, 2};
@@ -101,11 +102,16 @@ static inline MoTechGpuShow gpu_loan_show(uint32_t n, int32_t width, int32_t hei
                           .design_height = 240,
                           .overlay = runs,
                           .overlay_count = n / 8 % 2 == 0 ? 0 : 3};
-    if (n % 3 == 1) {
+    if (n % 5 == 1) {
         show.dest = (MoTechGpuRect){0, 0, width, height};
-    } else if (n % 3 == 2) {
+    } else if (n % 5 == 2) {
         show.source = (MoTechGpuRect){7, 5, 31, 22};
         show.dest = (MoTechGpuRect){-9, -4, width + 20, height + 3};
+    } else if (n % 5 == 3) {
+        show.dest = (MoTechGpuRect){19, 33, GPU_LOAN_WIDTH, GPU_LOAN_HEIGHT};
+    } else if (n % 5 == 4) {
+        show.source = (MoTechGpuRect){7, 5, 31, 22};
+        show.dest = (MoTechGpuRect){-9, height - 13, 31, 22};
     }
     return show;
 }

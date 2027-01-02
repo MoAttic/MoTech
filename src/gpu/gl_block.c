@@ -60,3 +60,20 @@ MoTechGlDrawBlock motech_gl_draw_block(const MoTechGpuSurface *target, const MoT
     place_block(&block, placement);
     return block;
 }
+
+bool motech_gl_keeps_pixels(const MoTechGpuFrame *f) {
+    const MoTechGpuRect *source = &f->show->source;
+    const MoTechGpuRect *dest = &f->show->dest;
+    bool same_size = source->width == dest->width && source->height == dest->height;
+    return same_size && f->other == f->shown;
+}
+
+MoTechGlCopyStart motech_gl_copy_start(const MoTechGpuFrame *f) {
+    const MoTechGpuShow *show = f->show;
+    int32_t column = show->source.x - show->dest.x;
+    int32_t row = f->height - 1 - show->dest.y + show->source.y; /* counted from the top */
+    if (f->shown->bottom_up) {
+        return (MoTechGlCopyStart){.column = column, .row = f->shown->height - 1 - row, .step = 1};
+    }
+    return (MoTechGlCopyStart){.column = column, .row = row, .step = -1};
+}

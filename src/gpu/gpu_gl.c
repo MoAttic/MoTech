@@ -64,6 +64,7 @@ struct MoTechGpuGl {
     uint32_t mixed_frame;     /* the framebuffer of a pass whose depth is another target */
     MoTechGpuSurface upright; /* the picture of a turned show before its turn */
     int32_t show_source, show_dest, show_look;
+    int32_t copy_start, copy_look;
     int32_t overlay_output, overlay_kind;
     bool timer;
     bool timer_open;
@@ -614,14 +615,24 @@ static void gl_output_size(void *device, int32_t *width, int32_t *height) {
     gl->host.output_size(gl->host.self, width, height);
 }
 
-/** Stretches the shown target over dest. The scissor holds the visible part of dest. */
-static void draw_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
+/** Sets up the copy of the shown target to dest. */
+static void copy_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
+    const MoTechGlFns *fn = &gl->fn;
+    const MoTechGlCopyStart start = motech_gl_copy_start(f);
+    fn->use_program(gl->programs[MOTECH_GL_PROGRAM_COPY]);
+    fn->active_texture(GLV_TEXTURE0);
+    fn->bind_texture(GLV_TEXTURE_2D, f->shown->gl_color);
+    fn->uniform_4i(gl->copy_start, start.column, start.row, start.step, 0);
+    fn->uniform_4f(gl->copy_look, f->show->brightness, 0.0f, 0.0f, 0.0f);
+}
+
+/** Sets up the stretch of the shown target over dest. */
+static void stretch_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     const MoTechGlFns *fn = &gl->fn;
     const MoTechGpuShow *show = f->show;
     bool swapped = show->parity != 0;
     float turned = f->shown->bottom_up ? (float)f->shown->height : 0.0f;
     fn->use_program(gl->programs[MOTECH_GL_PROGRAM_SHOW]);
-    fn->bind_vertex_array(gl->empty_array);
     fn->active_texture(GLV_TEXTURE0 + 1);
     fn->bind_texture(GLV_TEXTURE_2D, swapped ? f->shown->gl_color : f->other->gl_color);
     fn->active_texture(GLV_TEXTURE0);
@@ -631,7 +642,17 @@ static void draw_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
     fn->uniform_4i(gl->show_dest, show->dest.x, show->dest.y, show->dest.width, show->dest.height);
     fn->uniform_4f(gl->show_look, show->brightness, show->linear ? 1.0f : 0.0f, (float)f->height,
                    turned);
-    fn->draw_arrays(GLV_TRIANGLE_STRIP, 0, STRIP_VERTICES);
+}
+
+/** Draws the shown target over dest. The scissor holds the visible part of dest. */
+static void draw_shown(const MoTechGpuGl *gl, const MoTechGpuFrame *f) {
+    if (motech_gl_keeps_pixels(f)) {
+        copy_shown(gl, f);
+    } else {
+        stretch_shown(gl, f);
+    }
+    gl->fn.bind_vertex_array(gl->empty_array);
+    gl->fn.draw_arrays(GLV_TRIANGLE_STRIP, 0, STRIP_VERTICES);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, STRIP_VERTICES);
 }
@@ -831,7 +852,7 @@ static const MoTechGpuBackend GL_BACKEND = {.begin = gl_begin,
 
 /* Creation. */
 
-/** Creates the buffers and the vertex layouts of the three programs. */
+/** Creates the buffers and the vertex layouts of the programs. */
 static void make_buffers(MoTechGpuGl *gl) {
     const MoTechGlFns *fn = &gl->fn;
     constexpr size_t vertex = sizeof(MoTechGpuVertex);
@@ -862,6 +883,7 @@ static bool find_uniforms(MoTechGpuGl *gl) {
     const MoTechGlFns *fn = &gl->fn;
     uint32_t draw = gl->programs[MOTECH_GL_PROGRAM_DRAW];
     uint32_t show = gl->programs[MOTECH_GL_PROGRAM_SHOW];
+    uint32_t copy = gl->programs[MOTECH_GL_PROGRAM_COPY];
     uint32_t overlay = gl->programs[MOTECH_GL_PROGRAM_OVERLAY];
     uint32_t block = fn->get_uniform_block_index(draw, "Draw");
     if (block == GLV_INVALID_INDEX) {
@@ -877,6 +899,10 @@ static bool find_uniforms(MoTechGpuGl *gl) {
     gl->show_source = fn->get_uniform_location(show, "u_source");
     gl->show_dest = fn->get_uniform_location(show, "u_dest");
     gl->show_look = fn->get_uniform_location(show, "u_look");
+    fn->use_program(copy);
+    fn->uniform_1i(fn->get_uniform_location(copy, "shown"), 0);
+    gl->copy_start = fn->get_uniform_location(copy, "u_start");
+    gl->copy_look = fn->get_uniform_location(copy, "u_look");
     fn->use_program(overlay);
     fn->uniform_1i(fn->get_uniform_location(overlay, "atlas"), 0);
     gl->overlay_output = fn->get_uniform_location(overlay, "u_output");

@@ -360,8 +360,14 @@ static void f_uniform_1i(int32_t at, int32_t value) {
     }
     f_iiii(at, value, 0, 0);
 }
+enum { START_PLACE = 7 };  /* of u_start, as f_location gives it */
+static int32_t g_start[3]; /* what u_start was last set to */
+
 static void f_uniform_4i(int32_t at, int32_t a, int32_t b, int32_t c, int32_t d) {
-    (void)at;
+    if (at == START_PLACE) {
+        const int32_t start[3] = {a, b, c};
+        memcpy(g_start, start, sizeof start);
+    }
     f_iiii(a, b, c, d);
 }
 enum { LOOK_PLACE = 6 }; /* of u_look, as f_location gives it */
@@ -1232,6 +1238,18 @@ static void test_borrowed_target(void) {
     CHECK_EQ(g_state.lightmap, theirs);
     CHECK(g_look[0] == 0.5f && g_look[3] == 6.0f); /* the height, since row 0 is the lowest */
     CHECK(g_fake.live_objects == live && g_fake.swaps == 1);
+
+    /* at its own size the picture is copied: the lowest pixel reads its row, and rows go up */
+    uint32_t stretched = g_drawn[draws].program;
+    show.source = (MoTechGpuRect){1, 2, 5, 3};
+    show.dest = (MoTechGpuRect){4, 7, 5, 3};
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_fake.draws, draws + 2);
+    CHECK_EQ(g_start[0], -3);
+    CHECK_EQ(g_start[1], 11 - (int32_t)g_fake.height);
+    CHECK_EQ(g_start[2], 1);
+    CHECK_EQ(g_state.texture, theirs);
+    CHECK(g_drawn[draws + 1].program != stretched);
 
     c = (MoTechGpuCommand){.kind = MOTECH_GPU_DESTROY_TARGET, .as.target = {.target = 1}};
     CHECK_EQ(api->replay(api->self, &list), MOTECH_OK);

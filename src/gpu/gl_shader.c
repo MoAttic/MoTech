@@ -5,7 +5,7 @@
 #include "motech/profiler.h"
 
 /**
- * @module The shader sources of the GL device and the code that builds its three programs. A
+ * @module The shader sources of the GL device and the code that builds its four programs. A
  * program MUST build for OpenGL ES 3.0 and for OpenGL 3.3 core.
  */
 
@@ -156,11 +156,13 @@ static const char *const SHOW_VERTEX =
     "                       float(gl_VertexID / 2) * 2.0 - 1.0, 0.0, 1.0);\n"
     "}\n";
 
+/** The output of the fragment shaders but for that of a draw. */
+static const char *const OUTPUT = "out vec4 o_color;\n";
+
 /** Samples a block of two textures that are woven by row. The look says linear and wrapped. A
  * turned picture has its lowest row first, and `turned` is then its height. Both show programs use
  * it. */
 static const char *const PICTURE =
-    "out vec4 o_color;\n"
     "const float TIE = 1.0 / 256.0;\n"
     "struct View { ivec4 box; bool linear; bool wraps; int turned; };\n"
     "// a wrapped place is at most one pixel outside of the block\n"
@@ -195,6 +197,18 @@ static const char *const SHOW_FRAGMENT =
     "    at = vec2(u_source.xy) + at * vec2(u_source.zw) / vec2(u_dest.zw);\n"
     "    vec4 c = picture(even, odd, at, View(u_source, u_look.y > 0.5, false, int(u_look.w)));\n"
     "    o_color = vec4(c.rgb * u_look.x, 1.0);\n"
+    "}\n";
+
+/** Shows a block of one target that keeps its size, pixel by pixel. */
+static const char *const COPY_FRAGMENT =
+    "uniform mediump sampler2D shown;\n"
+    "uniform ivec4 u_start;   // texel of the lowest left pixel, step of a row\n"
+    "uniform vec4 u_look;     // brightness\n"
+    "void main() { ivec2 p = ivec2(gl_FragCoord.xy);\n"
+    "    ivec2 at = ivec2(u_start.x + p.x, u_start.y + u_start.z * p.y);\n"
+    "    mediump vec3 c = texelFetch(shown, at, 0).rgb;\n"
+    "    mediump float brightness = u_look.x;\n"
+    "    o_color = vec4(c * brightness, 1.0);\n"
     "}\n";
 
 /** Places an overlay corner that is given in output pixels from the top left. */
@@ -289,8 +303,10 @@ uint32_t motech_gl_build(const MoTechGlFns *fns, uint32_t profile, MoTechGlProgr
     const Source sources[MOTECH_GL_PROGRAMS] = {
         [MOTECH_GL_PROGRAM_DRAW] = {{DRAW_BLOCK, DRAW_VERTEX, ""},
                                     {DRAW_BLOCK, DRAW_SAMPLE, DRAW_FRAGMENT}},
-        [MOTECH_GL_PROGRAM_SHOW] = {{SHOW_VERTEX, "", ""}, {PICTURE, SHOW_FRAGMENT, ""}},
-        [MOTECH_GL_PROGRAM_OVERLAY] = {{OVERLAY_VERTEX, "", ""}, {PICTURE, OVERLAY_FRAGMENT, ""}}};
+        [MOTECH_GL_PROGRAM_SHOW] = {{SHOW_VERTEX, "", ""}, {OUTPUT, PICTURE, SHOW_FRAGMENT}},
+        [MOTECH_GL_PROGRAM_COPY] = {{SHOW_VERTEX, "", ""}, {OUTPUT, COPY_FRAGMENT, ""}},
+        [MOTECH_GL_PROGRAM_OVERLAY] = {{OVERLAY_VERTEX, "", ""},
+                                       {OUTPUT, PICTURE, OVERLAY_FRAGMENT}}};
     const Source *s = &sources[program];
     const char *version = profile == MOTECH_GL_ES_30 ? "#version 300 es\n" : "#version 330 core\n";
     const char *const vertex_parts[PARTS] = {version, PRECISION, s->vertex[0], s->vertex[1],
