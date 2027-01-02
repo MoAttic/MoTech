@@ -578,6 +578,22 @@ static float row_dot(const float m[MAT4_CELLS], size_t row, MoTechVec3 p) {
            m[CELL_XT + row];
 }
 
+uint32_t motech_shadow_atlas_rows(const MoTechShadowTile *tiles, uint32_t tile_count,
+                                  uint32_t atlas_side) {
+    if (tile_count == 0) {
+        return 0;
+    }
+    float end = 0.0f;
+    for (uint32_t i = 0; i < tile_count; i++) {
+        end = fmaxf(end, tiles[i].offset[1] + tiles[i].scale);
+    }
+    uint32_t rows = atlas_side;
+    while (rows > 1 && (float)(rows / 2u) >= end * (float)atlas_side) {
+        rows /= 2u;
+    }
+    return rows;
+}
+
 bool motech_shadow_project(const MoTechShadowTile *tile, MoTechVec3 position, MoTechVec3 normal,
                            MoTechVec3 *out) {
     const size_t w_row = MAT4_SIDE_CELLS - 1u;

@@ -200,6 +200,15 @@ static_assert(offsetof(MoTechLightRow, inner_cosine) ==
 [[nodiscard]] bool motech_shadow_project(const MoTechShadowTile *tile, MoTechVec3 position,
                                          MoTechVec3 normal, MoTechVec3 *out);
 /**
+ * Tells how many rows of an atlas hold all of its tiles, for a target no taller than that.
+ * @behavior Halves atlas_side as long as every tile still ends within the rows, so tiles that come
+ * and go ask for few different heights. Gives 0 for no tile. An atlas of atlas_side columns and
+ * these rows reads like the square one, since the shader finds a texel by the columns alone.
+ * @invariant No tile reaches past the rows, which are never more than atlas_side.
+ */
+[[nodiscard]] uint32_t motech_shadow_atlas_rows(const MoTechShadowTile *tiles, uint32_t tile_count,
+                                                uint32_t atlas_side);
+/**
  * Packs light number `index` of a plan for the shader.
  * @behavior Applies the style of the level, if any, and finds the tiles of the light. Returns
  * MOTECH_ERR_INVALID for a broken argument or a disabled light, and MOTECH_ERR_UNSUPPORTED for an

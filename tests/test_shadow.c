@@ -893,11 +893,36 @@ static void test_wide_deck(void) {
     CHECK_EQ(motech_shadow_plan(&held, &g_plan), MOTECH_ERR_INVALID);
 }
 
+/* Tiles of an eighth of the side, as they stand in the rows of an atlas. */
+static void test_atlas_rows(void) {
+    enum { SIDE = 2048, ACROSS = 8, TILES = ACROSS * ACROSS };
+    MoTechShadowTile tiles[TILES] = {0};
+    for (uint32_t i = 0; i < TILES; i++) {
+        tiles[i].scale = 1.0f / (float)ACROSS;
+        tiles[i].offset[0] = (float)(i % ACROSS) * tiles[i].scale;
+        tiles[i].offset[1] = (float)(i / ACROSS) * tiles[i].scale;
+    }
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, 0, SIDE), 0u);
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, 1, SIDE), SIDE / 8u);
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, ACROSS, SIDE), SIDE / 8u);
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, ACROSS + 1, SIDE), SIDE / 4u);
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, 2 * ACROSS + 1, SIDE), SIDE / 2u);
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, 4 * ACROSS, SIDE), SIDE / 2u);
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, 4 * ACROSS + 1, SIDE), SIDE);
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, TILES, SIDE), SIDE);
+    /* The lowest tile counts, wherever it stands in the list, and a tile may fill the atlas. */
+    tiles[0].offset[1] = 0.5f;
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, 2, SIDE), SIDE);
+    tiles[0] = (MoTechShadowTile){.scale = 1.0f};
+    CHECK_EQ(motech_shadow_atlas_rows(tiles, 1, SIDE), SIDE);
+}
+
 static void test_planner(void) {
     test_wide_deck();
     test_throw();
     test_ball();
     test_tile_end();
+    test_atlas_rows();
     test_snap();
     test_lamp_inside();
     test_no_tile();
