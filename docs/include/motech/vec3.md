@@ -20,6 +20,8 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
 - `motech_vec3_add`: Returns a plus b, component by component.
 - `motech_vec3_sub`: Returns a minus b, component by component.
 - `motech_vec3_scale`: Returns a with every component multiplied by s.
+- `motech_vec3_min`: Returns the least x, y and z. A component that is not a number loses to the other one.
+- `motech_vec3_max`: Returns the greatest x, y and z. A component that is not a number loses to the other one.
 - `motech_vec3_dot`: Returns the sum of the component products of a and b.
 - `motech_vec3_cross`: Returns a cross b, a vector perpendicular to both in a right handed frame.
 - `motech_vec3_largest`: Returns the largest magnitude of the three components.

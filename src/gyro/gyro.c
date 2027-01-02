@@ -86,10 +86,8 @@ static float widen(MoTechGyroSpan *span, MoTechVec3 value, bool first) {
     if (first) {
         *span = (MoTechGyroSpan){value, value};
     }
-    span->low = motech_vec3(fminf(span->low.x, value.x), fminf(span->low.y, value.y),
-                            fminf(span->low.z, value.z));
-    span->high = motech_vec3(fmaxf(span->high.x, value.x), fmaxf(span->high.y, value.y),
-                             fmaxf(span->high.z, value.z));
+    span->low = motech_vec3_min(span->low, value);
+    span->high = motech_vec3_max(span->high, value);
     return motech_vec3_largest(motech_vec3_sub(span->high, span->low));
 }
 

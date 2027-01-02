@@ -114,7 +114,8 @@ typedef struct MoTechShadowTile {
     float front;                    /* the least clip depth of a receiver behind the body */
     float high[MOTECH_VEC3_FLOATS];
     float unused;
-    float drawn[4]; /* clip x and y over w that reads the body: from x, from y, to x, to y */
+    float drawn_from[2]; /* the least clip x and y over w that read the drawn body */
+    float drawn_to[2];   /* the greatest */
 } MoTechShadowTile;
 static_assert(sizeof(MoTechShadowTile) ==
               sizeof(float[MOTECH_SHADOW_TILE_ROWS * MOTECH_VEC4_FLOATS]));
@@ -199,10 +200,10 @@ static_assert(offsetof(MoTechLightRow, inner_cosine) ==
 [[nodiscard]] int motech_shadow_tile_end(MoTechShadowTile *tile, float end, float fade);
 /**
  * Says which box holds every triangle that the game draws into a tile.
- * @behavior Fits low, high, front and drawn of the tile to the box, so motech_shadow_tile_reaches
- * leaves out the draws that only the clear part of the tile meets. It moves no texel. Returns
- * MOTECH_ERR_INVALID for a null tile, or a box that is not finite or is turned. A box that reaches
- * to the lamp or behind it leaves the tile as it is.
+ * @behavior Fits low, high, front, drawn_from and drawn_to of the tile to the box, so
+ * motech_shadow_tile_reaches leaves out the draws that only the clear part of the tile meets. It
+ * moves no texel. Returns MOTECH_ERR_INVALID for a null tile, or a box that is not finite or is
+ * turned. A box that reaches to the lamp or behind it leaves the tile as it is.
  * @invariant Call it after motech_shadow_tile_end, which counts the whole tile as drawn again.
  */
 [[nodiscard]] int motech_shadow_tile_drawn(MoTechShadowTile *tile, MoTechVec3 low, MoTechVec3 high);

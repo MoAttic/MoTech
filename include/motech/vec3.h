@@ -57,6 +57,25 @@ static inline MoTechVec3 motech_vec3_scale(MoTechVec3 a, float s) {
     return motech_vec3(a.x * s, a.y * s, a.z * s);
 }
 /**
+ * Takes the lower of two vectors on each axis.
+ * @behavior Returns the least x, y and z. A component that is not a number loses to the other one.
+ * @invariant No component is greater than that of a or of b.
+ */
+static inline MoTechVec3 motech_vec3_min(MoTechVec3 a, MoTechVec3 b) {
+    return motech_vec3(fminf(a.x, b.x), fminf(a.y, b.y), fminf(a.z, b.z));
+}
+
+/**
+ * Takes the higher of two vectors on each axis.
+ * @behavior Returns the greatest x, y and z. A component that is not a number loses to the other
+ * one.
+ * @invariant No component is less than that of a or of b.
+ */
+static inline MoTechVec3 motech_vec3_max(MoTechVec3 a, MoTechVec3 b) {
+    return motech_vec3(fmaxf(a.x, b.x), fmaxf(a.y, b.y), fmaxf(a.z, b.z));
+}
+
+/**
  * Multiplies two vectors into their dot product.
  * @behavior Returns the sum of the component products of a and b.
  * @invariant The result is symmetric in a and b.

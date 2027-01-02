@@ -130,8 +130,8 @@ static bool sides_meet(const MoTechShadowTile *tile, const MoTechLightBox *box) 
         const float z = clip_at(tile, 2, at);
         for (size_t axis = 0; axis < 2; axis++) {
             const float value = clip_at(tile, axis, at);
-            most[2 * axis] = fmaxf(most[2 * axis], w * tile->drawn[2 + axis] - value);
-            most[2 * axis + 1] = fmaxf(most[2 * axis + 1], value - w * tile->drawn[axis]);
+            most[2 * axis] = fmaxf(most[2 * axis], w * tile->drawn_to[axis] - value);
+            most[2 * axis + 1] = fmaxf(most[2 * axis + 1], value - w * tile->drawn_from[axis]);
         }
         most[SIDE_NEAR] = fmaxf(most[SIDE_NEAR], z - w * tile->front);
         most[SIDE_FAR] = fmaxf(most[SIDE_FAR], w - z);

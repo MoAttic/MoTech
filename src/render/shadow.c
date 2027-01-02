@@ -506,8 +506,8 @@ static void put_ball(MoTechShadowTile *tile) {
     tile->high[1] = at.y + radius;
     tile->high[2] = at.z + radius;
     tile->front = 0.0f;
-    tile->drawn[0] = tile->drawn[1] = -1.0f;
-    tile->drawn[2] = tile->drawn[3] = 1.0f;
+    tile->drawn_from[0] = tile->drawn_from[1] = -1.0f;
+    tile->drawn_to[0] = tile->drawn_to[1] = 1.0f;
 }
 
 /** Builds the tile of a placed pair. */
@@ -576,8 +576,8 @@ typedef struct Drawn {
 
 /** Widens a box to hold a point. */
 static void hold_point(Drawn *d, MoTechVec3 at) {
-    d->low = motech_vec3(fminf(d->low.x, at.x), fminf(d->low.y, at.y), fminf(d->low.z, at.z));
-    d->high = motech_vec3(fmaxf(d->high.x, at.x), fmaxf(d->high.y, at.y), fmaxf(d->high.z, at.z));
+    d->low = motech_vec3_min(d->low, at);
+    d->high = motech_vec3_max(d->high, at);
 }
 
 /** Adds one corner of the box and the end of its shade to what a tile sees. False for a corner that
@@ -615,21 +615,28 @@ static bool see_corner(const MoTechShadowTile *tile, MoTechVec3 at, Drawn *d) {
     return true;
 }
 
-int motech_shadow_tile_drawn(MoTechShadowTile *tile, MoTechVec3 low, MoTechVec3 high) {
-    const bool finite = finite3(low) && finite3(high);
-    const bool upright = low.x <= high.x && low.y <= high.y && low.z <= high.z;
-    if (!tile || !finite || !upright) {
-        return MOTECH_ERR_INVALID;
-    }
-    Drawn d = {.from = {1.0f, 1.0f}, .to = {-1.0f, -1.0f}, .front = 1.0f, .low = low, .high = high};
-    for (uint32_t i = 0; i < BOX_CORNERS; i++) {
-        const MoTechVec3 at =
-            motech_vec3((i & HIGH_X) != 0 ? high.x : low.x, (i & HIGH_Y) != 0 ? high.y : low.y,
-                        (i & HIGH_Z) != 0 ? high.z : low.z);
-        if (!see_corner(tile, at, &d)) {
-            return MOTECH_OK;
+/** Sees all corners of a box from a tile. False when the lamp does not look at one. */
+static bool see_box(const MoTechShadowTile *tile, MoTechVec3 low, MoTechVec3 high, Drawn *d) {
+    bool seen = true;
+    for (uint32_t i = 0; i < BOX_CORNERS && seen; i++) {
+        MoTechVec3 at = low;
+        if ((i & HIGH_X) != 0) {
+            at.x = high.x;
         }
+        if ((i & HIGH_Y) != 0) {
+            at.y = high.y;
+        }
+        if ((i & HIGH_Z) != 0) {
+            at.z = high.z;
+        }
+        seen = see_corner(tile, at, d);
     }
+    return seen;
+}
+
+/** Fits the bounds of a tile to what it sees, with room for the taps and the step along a normal.
+ */
+static void put_drawn(MoTechShadowTile *tile, const Drawn *d) {
     /* The normal offset is a fixed count of texels, so it tells how wide a texel is. */
     const float texel = tile->normal_offset / NORMAL_OFFSET_TEXELS;
     const float half = 1.0f / motech_vec3_length(tile_axis(tile, 0));
@@ -637,16 +644,28 @@ int motech_shadow_tile_drawn(MoTechShadowTile *tile, MoTechVec3 low, MoTechVec3 
     const float wide = tile_of_lamp(tile) ? tile->far_plane : 1.0f;
     const float around = (edge + tile->normal_offset) * wide * BALL_SPARE_RATIO;
     for (size_t axis = 0; axis < 2u; axis++) {
-        tile->drawn[axis] = fmaxf(d.from[axis] - edge / half, -1.0f);
-        tile->drawn[2u + axis] = fminf(d.to[axis] + edge / half, 1.0f);
+        tile->drawn_from[axis] = fmaxf(d->from[axis] - edge / half, -1.0f);
+        tile->drawn_to[axis] = fminf(d->to[axis] + edge / half, 1.0f);
     }
-    tile->front = fmaxf(d.front - FRONT_SPARE_DEPTH, 0.0f);
-    tile->low[0] = d.low.x - around;
-    tile->low[1] = d.low.y - around;
-    tile->low[2] = d.low.z - around;
-    tile->high[0] = d.high.x + around;
-    tile->high[1] = d.high.y + around;
-    tile->high[2] = d.high.z + around;
+    tile->front = fmaxf(d->front - FRONT_SPARE_DEPTH, 0.0f);
+    tile->low[0] = d->low.x - around;
+    tile->low[1] = d->low.y - around;
+    tile->low[2] = d->low.z - around;
+    tile->high[0] = d->high.x + around;
+    tile->high[1] = d->high.y + around;
+    tile->high[2] = d->high.z + around;
+}
+
+int motech_shadow_tile_drawn(MoTechShadowTile *tile, MoTechVec3 low, MoTechVec3 high) {
+    const bool finite = finite3(low) && finite3(high);
+    const bool upright = low.x <= high.x && low.y <= high.y && low.z <= high.z;
+    if (!tile || !finite || !upright) {
+        return MOTECH_ERR_INVALID;
+    }
+    Drawn d = {.from = {1.0f, 1.0f}, .to = {-1.0f, -1.0f}, .front = 1.0f, .low = low, .high = high};
+    if (see_box(tile, low, high, &d)) {
+        put_drawn(tile, &d);
+    }
     return MOTECH_OK;
 }
 

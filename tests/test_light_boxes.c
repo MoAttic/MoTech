@@ -158,8 +158,8 @@ static void test_drawn_refused(void) {
     CHECK_EQ(motech_shadow_tile_drawn(&tile, high, low), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_shadow_tile_drawn(&tile, low, (MoTechVec3){NAN, 2, 1}), MOTECH_ERR_INVALID);
     CHECK_EQ(motech_shadow_tile_drawn(&tile, low, (MoTechVec3){9, 9, 9}), MOTECH_OK);
-    CHECK_NEAR(tile.drawn[0], -1.0, 0.0);
-    CHECK_NEAR(tile.drawn[3], 1.0, 0.0);
+    CHECK_NEAR(tile.drawn_from[0], -1.0, 0.0);
+    CHECK_NEAR(tile.drawn_to[1], 1.0, 0.0);
     CHECK_NEAR(tile.front, 0.0, 0.0);
 }
 
