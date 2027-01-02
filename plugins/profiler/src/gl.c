@@ -67,6 +67,7 @@ static const Row ROWS[] = {{"glGetString", offsetof(Driver, get_string), false},
 typedef struct Pass {
     const MoTechProfileSite *site;
     uint32_t elapsed, moment;
+    uint64_t began; /* on the clock of the profiler */
 } Pass;
 
 /** The passes of one frame. */
@@ -230,6 +231,9 @@ static void report(const MoTechGlPasses *p, const Frame *frame) {
         const Pass *pass = &frame->passes[i];
         uint64_t ns = 0;
         p->driver.get_time(pass->elapsed, GL_RESULT, &ns);
+        if (ns > here - pass->began) {
+            continue; /* some drivers give their own age for the first query of a context */
+        }
         const uint64_t age = p->placed ? age_of(p, pass, now) : here;
         motech_profile_gpu_pass(pass->site, age < here ? here - age : 0, ns);
     }
@@ -313,6 +317,7 @@ void motech_gl_pass_begin(MoTechGlPasses *passes, const MoTechProfileSite *site)
     }
     Pass *pass = &frame->passes[frame->count++];
     pass->site = site;
+    pass->began = motech_profile_now();
     if (passes->placed) {
         passes->driver.mark(pass->moment, GL_MOMENT);
     }

@@ -60,7 +60,7 @@ MOTECH_GL_PASS_END(timer);
 ```
 
 - It counts with `GL_TIME_ELAPSED`, in OpenGL ES 3.0 from `GL_EXT_disjoint_timer_query`. Without the extension the create returns `MOTECH_ERR_UNSUPPORTED`, and the marks take a null timer.
-- No call waits. Late times are kept, and a frame without room goes untimed and returns `MOTECH_ERR_FULL`. A break of the GPU clock drops every frame in flight.
+- No call waits. Late times are kept, and a frame without room goes untimed and returns `MOTECH_ERR_FULL`. A break of the GPU clock drops every frame in flight. A time longer than the time since its pass began is an error of the driver and is dropped too. Mesa gives one for the first query of a context.
 - A driver that also counts `GL_TIMESTAMP` puts the passes on the track `GPU` of the trace. With another one a pass has its time but no place there.
 - Passes do not overlap. One inside another is a part of it, and one inside the query of the GL device is lost. That query runs from the first list to the show.
 - A GPU that draws in tiles may do the work of a pass behind a later one, so read a pass beside the whole time of the frame, which the GL device reports.

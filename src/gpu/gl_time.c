@@ -32,29 +32,44 @@ static uint64_t start_of(const MoTechGlTime *time, const MoTechGlTimeFrame *fram
     return ago < here ? here - ago : 0;
 }
 
-/** Sends a part that is a pass to the profiler. */
-static void send_part(const MoTechGlTimeFrame *frame, uint32_t part, uint64_t start, uint64_t ns) {
-    if (frame->sites[part]) {
-        motech_profile_gpu_pass(frame->sites[part], start, ns);
+/** Sends the parts that are passes to the profiler. */
+static void send_passes(const MoTechGlTime *time, const MoTechGlTimeFrame *frame) {
+    const uint64_t start = start_of(time, frame);
+    uint64_t before = 0;
+    for (uint32_t i = 0; i < frame->count; i++) {
+        if (frame->sites[i]) {
+            motech_profile_gpu_pass(frame->sites[i], start == 0 ? 0 : start + before,
+                                    frame->times[i]);
+        }
+        before += frame->times[i];
     }
+}
+
+/** True when a picture took no longer than the time since it began. Some drivers give the time
+ * since their own start for the first query of a context. */
+static bool can_be(const MoTechGlTimeFrame *frame, uint64_t whole) {
+    return frame->began == 0 || whole <= motech_profile_now() - frame->began;
 }
 
 #endif
 
 /** Reads the parts of a picture and keeps their sum. */
-static void keep_time(MoTechGlTime *time, const MoTechGlTimeFrame *frame) {
+static void keep_time(MoTechGlTime *time, MoTechGlTimeFrame *frame) {
     uint64_t whole = 0;
-#if MOTECH_PROFILE
-    const uint64_t start = start_of(time, frame);
-#endif
     for (uint32_t i = 0; i < frame->count; i++) {
         uint64_t ns = 0;
         time->fn->get_query_object_ui64v(frame->queries[i], GLV_QUERY_RESULT, &ns);
 #if MOTECH_PROFILE
-        send_part(frame, i, start == 0 ? 0 : start + whole, ns);
+        frame->times[i] = ns;
 #endif
         whole += ns;
     }
+#if MOTECH_PROFILE
+    if (!can_be(frame, whole)) {
+        return;
+    }
+    send_passes(time, frame);
+#endif
     time->ns = whole;
     time->timed = true;
     MOTECH_PROFILE_GPU_TIME(whole);
@@ -146,6 +161,7 @@ void motech_gl_time_begin(MoTechGlTime *time) {
     frame->count = 0;
     frame->breaks = count_breaks(time, false);
 #if MOTECH_PROFILE
+    frame->began = motech_profile_now();
     if (time->placed) {
         time->fn->query_counter(frame->start, GLV_TIMESTAMP);
     }

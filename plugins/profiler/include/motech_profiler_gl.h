@@ -61,8 +61,9 @@ void motech_gl_passes_destroy(MoTechGlPasses *passes);
 /**
  * Begins the passes of a frame.
  * @behavior Ends a pass that is still open and reports every frame whose times have arrived. A
- * frame during which the clock of the GPU broke is dropped. The passes have no sum, since a GPU
- * that draws in tiles does work of one pass behind another. The device that shows the picture
+ * frame during which the clock of the GPU broke is dropped, and so is a pass whose time is longer
+ * than the time since it began, which is an error of the driver. The passes have no sum, since a
+ * GPU that draws in tiles does work of one pass behind another. The device that shows the picture
  * reports the time of the whole.
  * @invariant Never waits. Returns MOTECH_ERR_FULL when a pass found no room since the last call or
  * when the GPU is so far behind that this frame has none. Such a frame goes untimed, and the times

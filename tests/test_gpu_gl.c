@@ -80,6 +80,7 @@ typedef struct Fake {
     uint32_t open_query;     /* the elapsed time query that runs */
     bool disjoint;           /* the clock broke, until this is read */
     bool no_moments;         /* the clock tells elapsed times alone */
+    bool startless;          /* the next query does not see its start */
     int32_t side;            /* every size limit of the driver, or 0 for the usual small ones */
     bool stuck;              /* glGetError never runs out of errors, as on a lost context */
     uint32_t vertex_uploads; /* into a vertex or an index buffer */
@@ -478,7 +479,8 @@ static void f_begin_query(uint32_t target, uint32_t query) {
     f_uu(target, query);
     CHECK_EQ(g_fake.open_query, 0u); /* a second one is an error of the driver */
     g_fake.open_query = query;
-    g_fake.open_since = g_fake.now;
+    g_fake.open_since = g_fake.startless ? 0 : g_fake.now;
+    g_fake.startless = false;
     g_fake.now += 1001;
     g_fake.began[query % QUERIES_KEPT] = ++g_fake.begins;
 }
@@ -1545,6 +1547,16 @@ static void test_pass_times(void) {
     CHECK_EQ(g_heard.passes, 1u);
     CHECK_EQ(g_heard.starts[0], 0u);
     CHECK_EQ(g_heard.times[0], 1001u);
+
+    /* a picture longer than the time since it began is an error of the driver */
+    g_fake.startless = true;
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    g_heard = (Heard){0};
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_heard.passes, 0u);
+    CHECK_EQ(g_heard.wholes, 0u);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_heard.passes, 1u);
     motech_gpu_gl_destroy(gl);
     CHECK_EQ(motech_profile_unbind(&g_hearing), MOTECH_OK);
 }

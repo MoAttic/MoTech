@@ -39,11 +39,12 @@ typedef struct Driver {
     uint64_t began;
     uint64_t results[QUERIES];
     bool done[QUERIES];
-    bool stalled;  /* no result has arrived */
-    bool disjoint; /* the flag, which a read clears */
-    int32_t bits;  /* of a moment */
-    bool listed;   /* the extension */
-    bool core;     /* names have no suffix */
+    bool stalled;   /* no result has arrived */
+    bool startless; /* the next query does not see its start, so its time is the age of the GPU */
+    bool disjoint;  /* the flag, which a read clears */
+    int32_t bits;   /* of a moment */
+    bool listed;    /* the extension */
+    bool core;      /* names have no suffix */
     const char *missing;
     uint32_t calls;
 } Driver;
@@ -91,7 +92,8 @@ static void fake_drop(int32_t count, const uint32_t *names) {
 static void fake_begin(uint32_t target, uint32_t query) {
     CHECK(target == ELAPSED && g_driver.running == 0); /* a second one is an error of the driver */
     g_driver.running = query;
-    g_driver.began = g_driver.now;
+    g_driver.began = g_driver.startless ? 0 : g_driver.now;
+    g_driver.startless = false;
     g_driver.done[query % QUERIES] = false;
     g_driver.calls++;
 }
@@ -408,6 +410,17 @@ static void test_no_moments(void) {
     close_timer(passes);
 }
 
+/** A time longer than the time since the pass began is dropped alone. */
+static void test_false_time(void) {
+    const MoTechGlPassesConfig config = fresh();
+    g_driver.startless = true;
+    MoTechGlPasses *passes = open_timer(&config);
+    CHECK(draw_frame(passes) == MOTECH_OK);
+    CHECK(motech_gl_passes_collect(passes) == MOTECH_OK);
+    CHECK(g_heard.passes == 1 && heard(0, "World Draw", AHEAD + 1015, 20));
+    close_timer(passes);
+}
+
 int main(void) {
     CHECK(motech_profile_bind(&HEARING) == MOTECH_OK);
     test_refusals();
@@ -419,6 +432,7 @@ int main(void) {
     test_lost();
     test_nested_and_open();
     test_no_moments();
+    test_false_time();
     CHECK(motech_profile_unbind(&HEARING) == MOTECH_OK);
     if (g_failures != 0) {
         (void)fprintf(stderr, "%d check(s) failed\n", g_failures);

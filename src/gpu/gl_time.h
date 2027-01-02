@@ -26,6 +26,8 @@ typedef struct MoTechGlTimeFrame {
     uint32_t queries[MOTECH_GL_TIME_PARTS];
 #if MOTECH_PROFILE
     uint32_t start; /* the query of the moment that it starts */
+    uint64_t began; /* on the clock of the profiler */
+    uint64_t times[MOTECH_GL_TIME_PARTS];
     const MoTechProfileSite *sites[MOTECH_GL_TIME_PARTS];
 #endif
 } MoTechGlTimeFrame;
