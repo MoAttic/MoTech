@@ -18,6 +18,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 - `MoTechGpuMeshCommand`: CREATE_MESH copies the vertices and the indices. A draw reaches them by a MoTechGpuPlacement in its pipeline and uploads none of them. COLOR_MESH replaces the colors of `vertex_count` vertices from `first_vertex` with four floats a vertex, such as for the light of a room. DESTROY_MESH frees the mesh.
 - `MoTechGpuUploadCommand`: A texture takes rect texels of one level. A target takes a grid that is stretched over rect: the pixel at x reads grid column x * grid_width / rect.width in integer math.
 - `MoTechGpuCopyCommand`: Writes rect of the target to the top left of level 0 of the texture.
+- `MoTechGpuDepthCommand`: Each pixel takes motech_gpu_depth_color of the depth under its center, with rect of the depth stretched over the whole color target.
 - `MoTechGpuPassCommand`: Draws into the color of one target, with the depth of the same or of another target.
 - `MoTechGpuReadback`: Fills `pixels`, then calls `done` with the status on the device thread.
 - `MoTechGpuCommand`: `kind` names the member of `as` that is set.
