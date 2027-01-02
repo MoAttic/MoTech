@@ -12,7 +12,7 @@ The packs on the opening extraction screen: what passed, what is extracted again
 ## Types
 
 - `MoTechExtractFault`: Tells single files from a whole pack that is gone and one that cannot be read.
-- `MoTechExtractFailure`: Holds the name of the pack, how many files are missing and corrupt, the paths of the first of them, the ROM that was looked for and not found, null for none, what is wrong and whether the game needs the pack.
+- `MoTechExtractFailure`: Holds the name of the pack, how many files are missing and corrupt, the paths of the first of them, the ROM that was looked for and not found, null for none, what is wrong, why the reader of a whole pack refused it, null for none, and whether the game needs the pack. A reason stands on the screen in place of the words of the fault.
 
 ## Functions
 
