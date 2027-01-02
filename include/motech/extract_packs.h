@@ -33,10 +33,11 @@ typedef enum MoTechExtractFault {
 /**
  * One pack that did not load.
  * @behavior Holds the name of the pack, how many files are missing and corrupt, the paths of the
- * first of them, the ROM that was looked for and not found, null for none, what is wrong and
- * whether the game needs the pack.
- * @invariant Every text is printable ASCII. FILES has at least one file and one path and no more
- * paths than files. A whole pack has no files and at most one path, its own.
+ * first of them, the ROM that was looked for and not found, null for none, what is wrong, why the
+ * reader of a whole pack refused it, null for none, and whether the game needs the pack. A reason
+ * stands on the screen in place of the words of the fault.
+ * @invariant Every text is printable ASCII. FILES has at least one file and one path, no more
+ * paths than files and no reason. A whole pack has no files and at most one path, its own.
  */
 typedef struct MoTechExtractFailure {
     const char *pack;
@@ -45,6 +46,7 @@ typedef struct MoTechExtractFailure {
     size_t item_count;
     const char *rom;
     MoTechExtractFault fault;
+    const char *reason;
     bool essential;
 } MoTechExtractFailure;
 

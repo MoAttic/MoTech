@@ -688,6 +688,20 @@ static void continues_without_optional_packs(void) {
     CHECK_EQ(g_whooshes, 1);
 }
 
+static void shows_why_a_pack_was_refused(void) {
+    MoTechExtractScreen screen = fresh();
+    fail_pack(&screen, (MoTechExtractFailure){.pack = "Mod",
+                                              .fault = MOTECH_EXTRACT_FAULT_PACK_CORRUPT,
+                                              .reason = "is a.pack/2 and the game reads a.pack/1"});
+    CHECK_STR(screen.roms[0], "Failed Mod: is a.pack/2 and the game reads a.pack/1");
+    MoTechExtractFailure files = lacking(false, "Mod", nullptr);
+    files.reason = "old";
+    CHECK_EQ(motech_extract_screen_add_failure(&screen, &files), MOTECH_ERR_INVALID);
+    const MoTechExtractFailure unseen = {
+        .pack = "Mod", .fault = MOTECH_EXTRACT_FAULT_PACK_CORRUPT, .reason = "a\n"};
+    CHECK_EQ(motech_extract_screen_add_failure(&screen, &unseen), MOTECH_ERR_INVALID);
+}
+
 static void exits_when_both_kinds_failed(void) {
     MoTechExtractScreen screen = fresh();
     fail_pack(&screen, lacking(false, "Mod", nullptr));
@@ -932,6 +946,7 @@ int main(void) {
     stops_on_an_essential_pack();
     keeps_the_built_in_font_without_the_pack_that_has_one();
     continues_without_optional_packs();
+    shows_why_a_pack_was_refused();
     exits_when_both_kinds_failed();
     passes_with_no_prompt();
     shows_a_repair_from_the_rom();

@@ -48,7 +48,7 @@ int motech_extract_screen_add_kept(MoTechExtractScreen *screen, const char *rom)
 static bool counts_ok(const MoTechExtractFailure *f) {
     size_t files = f->missing + f->corrupt;
     if (f->fault == MOTECH_EXTRACT_FAULT_FILES) {
-        return f->item_count > 0 && f->item_count <= files;
+        return f->item_count > 0 && f->item_count <= files && f->reason == nullptr;
     }
     bool whole = f->fault == MOTECH_EXTRACT_FAULT_PACK_MISSING ||
                  f->fault == MOTECH_EXTRACT_FAULT_PACK_CORRUPT;
@@ -61,6 +61,9 @@ static bool failure_ok(const MoTechExtractFailure *f) {
         return false;
     }
     if (f->rom != nullptr && !motech_extract_printable(f->rom)) {
+        return false;
+    }
+    if (f->reason != nullptr && !motech_extract_printable(f->reason)) {
         return false;
     }
     if (f->item_count > 0 && f->items == nullptr) {
@@ -78,8 +81,9 @@ static bool failure_ok(const MoTechExtractFailure *f) {
 static void write_fault(char *out, const MoTechExtractFailure *f) {
     if (f->fault != MOTECH_EXTRACT_FAULT_FILES) {
         bool gone = f->fault == MOTECH_EXTRACT_FAULT_PACK_MISSING;
+        const char *words = gone ? "pack missing" : "pack corrupt";
         motech_text_message(out, MOTECH_EXTRACT_TEXT_CAP, "%s",
-                            gone ? "pack missing" : "pack corrupt");
+                            f->reason != nullptr ? f->reason : words);
         return;
     }
     size_t first = f->missing > 0 ? f->missing : f->corrupt;
