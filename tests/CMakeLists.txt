@@ -378,7 +378,8 @@ if(TARGET motech_prompt)
   target_include_directories(test_headers PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_options(test_headers PRIVATE ${MOTECH_SANITIZE_FLAGS})
   target_link_options(test_headers PRIVATE ${MOTECH_SANITIZE_FLAGS})
-  target_link_libraries(test_headers PRIVATE motech_test_host motech_prompt motech_participant)
+  target_link_libraries(test_headers PRIVATE motech_test_host motech_prompt motech_participant
+                                             motech_testing)
   add_test(NAME test_headers COMMAND test_headers)
   set_tests_properties(test_headers PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
   # Runs motech_light_reach of the shader as C++, so a test sees each row it loads. The function is

@@ -5,16 +5,18 @@
 #include <stdint.h>
 
 /*
- * The Tiny benchmark: it times every frame of a fixed scene that the processor alone draws, sums
- * the times up and reports them with the budget of each stage. The game draws the scene and gives
- * its stages their names. The clocks come from the host, so a test needs no clock of the machine.
+ * The Tiny benchmark: it times every frame of a fixed scene, sums the times up, reports them with
+ * the time of each stage and judges the processor time against a budget. The game draws the scene
+ * with its own renderer and gives its stages their names. The clocks come from the host, so a test
+ * needs no clock of the machine. C++ includes this header inside an extern "C" block.
  * A project that fetches MoTech links the motech_testing target to use it.
  */
 
 /* The most stages a renderer can be measured in. */
 constexpr size_t MOTECH_TINY_STAGES_MOST = 32;
 
-/* What a run reads of its host. Every function is required. */
+/* What a run reads of its host. The clocks are required. A host that cannot tell its memory or its
+ * load leaves that function null, and the report says that it is unavailable. */
 typedef struct MoTechTinyHost {
     uint64_t (*now_ns)(void);     /* a steady clock */
     uint64_t (*cpu_ns)(void);     /* the processor time of the process */
@@ -30,10 +32,14 @@ typedef struct MoTechTinyNumbers {
     size_t frames;
     double least_fps, average_fps, low_fps;
     double p50_ms, p95_ms, p99_ms;
-    double cpu_ms; /* processor time of an average frame */
-    double peak_mib;
-    double load;                              /* the load of the machine at the end of the run */
-    size_t stage_count;                       /* 0 when the stages were not measured */
+    double cpu_ms;                    /* processor time of an average frame, over all threads */
+    double gpu_ms;                    /* GPU time of an average frame */
+    double peak_mib;                  /* the largest resident size */
+    double load;                      /* the load of the machine at the end of the run */
+    bool has_gpu, has_peak, has_load; /* false for a number that nothing measured */
+    double cpu_budget_ms;             /* the budget of the run, 0 when it has none */
+    bool within_budget;               /* cpu_ms is not over the budget; false without one */
+    size_t stage_count;               /* 0 when the stages were not measured */
     double stage_ms[MOTECH_TINY_STAGES_MOST]; /* processor time of each stage of an average frame */
 } MoTechTinyNumbers;
 
@@ -60,7 +66,8 @@ typedef struct MoTechTinyStages {
 typedef struct MoTechTinyRun {
     uint32_t frames, warm; /* every frame, and those before the measure */
     uint32_t width, height;
-    size_t stage_count; /* the stages to measure, 0 for none */
+    size_t stage_count;   /* the stages to measure, 0 for none */
+    double cpu_budget_ms; /* the most processor time of an average frame, 0 for no budget */
 } MoTechTinyRun;
 
 /* The scene and the renderer of a game. */
@@ -73,6 +80,11 @@ typedef struct MoTechTinyScene {
     size_t (*triangles)(void *self);
     /* Adds the stages of the last picture to a sum. Required when the run measures stages. */
     void (*add_stages)(void *self, MoTechTinyStages *sum);
+    /* The time of the last frame as the game counts it, such as from one shown frame to the next.
+     * Null counts the time of draw. */
+    uint64_t (*frame_ns)(void *self);
+    /* The GPU time of the last frame. Null when the renderer measures none. */
+    uint64_t (*gpu_ns)(void *self);
 } MoTechTinyScene;
 
 /*
@@ -84,7 +96,8 @@ typedef struct MoTechTinyScene {
 /*
  * Draws a run and measures it. The sink takes the last picture, and null takes none. Returns false
  * for a run without a frame to measure, a picture without a side, more stages than the most, a
- * missing function, and when a frame or the sink failed.
+ * budget below 0, a missing function, and when a frame or the sink failed. A run over its budget
+ * still returns true, and within_budget tells the verdict.
  */
 [[nodiscard]] bool motech_tiny_run(const MoTechTinyRun *run, const MoTechTinyHost *host,
                                    const MoTechTinyScene *scene, const MoTechTinySink *sink,

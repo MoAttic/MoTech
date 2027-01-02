@@ -392,7 +392,8 @@ target_link_libraries(motech INTERFACE ${MOTECH_MODULES})
 # into its tests, also with MOTECH_BUILD_TESTS off. It is built only when a target links it.
 add_library(motech_testing STATIC EXCLUDE_FROM_ALL tests/harness/param.c tests/harness/mock.c
             tests/harness/tiny.c tests/harness/tiny_clock.c tests/harness/pixels.c)
-target_include_directories(motech_testing PUBLIC ${PROJECT_SOURCE_DIR}/tests/harness)
+target_include_directories(motech_testing PUBLIC ${PROJECT_SOURCE_DIR}/tests/harness
+                                                 ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(motech_testing PUBLIC ${MOTECH_LIBM} PRIVATE motech_flags)
 # The clocks of the machine behind the Tiny benchmark, on Linux alone. A test takes tiny_clock.h.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

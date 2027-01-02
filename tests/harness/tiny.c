@@ -1,9 +1,11 @@
 #include "tiny.h"
 
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "motech/safety.h"
 #include "pixels.h"
 
 static constexpr double NS_A_MS = 1e6;
@@ -57,6 +59,7 @@ typedef struct Work {
     const uint32_t *pixels; /* of the last picture */
     double read_ns;         /* what a read of the clock takes */
     uint64_t cpu;           /* processor time of the measured frames */
+    uint64_t gpu;           /* GPU time of the measured frames */
     MoTechTinyStages stages;
 } Work;
 
@@ -67,7 +70,8 @@ static double time_read(const MoTechTinyHost *host) {
     for (size_t i = 1; i < READS; i++) {
         (void)host->now_ns();
     }
-    return (double)(host->now_ns() - start) / (double)READS;
+    const uint64_t spent = host->now_ns() - start;
+    return (double)spent / (double)READS;
 }
 
 /* Takes the reads of the clock out of the stages. A read also holds up the work around it, so the
@@ -86,7 +90,20 @@ static void fit_stages(const Work *work, MoTechTinyNumbers *out) {
     }
 }
 
-/* Draws one frame, times it and keeps its time when it is past the warm ones. */
+/* Keeps what a measured frame took. */
+static void keep_frame(Work *work, uint32_t frame, uint64_t drawn) {
+    const MoTechTinyScene *scene = work->scene;
+    const uint64_t spent = scene->frame_ns != nullptr ? scene->frame_ns(scene->self) : drawn;
+    work->frame_ns[frame - work->run->warm] = spent > 0 ? spent : 1u;
+    if (scene->gpu_ns != nullptr) {
+        work->gpu += scene->gpu_ns(scene->self);
+    }
+    if (work->run->stage_count > 0) {
+        scene->add_stages(scene->self, &work->stages);
+    }
+}
+
+/* Draws one frame, times it and keeps its times when it is past the warm ones. */
 static bool draw_frame(Work *work, uint32_t frame) {
     const uint64_t cpu_start = work->host->cpu_ns();
     const uint64_t start = work->host->now_ns();
@@ -94,15 +111,30 @@ static bool draw_frame(Work *work, uint32_t frame) {
     if (work->pixels == nullptr) {
         return false;
     }
-    const uint64_t spent = work->host->now_ns() - start;
+    const uint64_t drawn = work->host->now_ns() - start;
     if (frame >= work->run->warm) {
         work->cpu += work->host->cpu_ns() - cpu_start;
-        work->frame_ns[frame - work->run->warm] = spent > 0 ? spent : 1u;
-        if (work->run->stage_count > 0) {
-            work->scene->add_stages(work->scene->self, &work->stages);
-        }
+        keep_frame(work, frame, drawn);
     }
     return true;
+}
+
+/* Reads what the host and the renderer can tell beside the times of the frames. */
+static void read_extras(const Work *work, MoTechTinyNumbers *out) {
+    const MoTechTinyHost *host = work->host;
+    out->has_gpu = work->scene->gpu_ns != nullptr;
+    out->gpu_ms = (double)work->gpu / (double)out->frames / NS_A_MS;
+    out->has_peak = host->peak_bytes != nullptr;
+    if (out->has_peak) {
+        const uint64_t peak = host->peak_bytes();
+        out->peak_mib = (double)peak / BYTES_A_MIB;
+    }
+    out->has_load = host->load != nullptr;
+    if (out->has_load) {
+        out->load = host->load();
+    }
+    out->cpu_budget_ms = work->run->cpu_budget_ms;
+    out->within_budget = out->cpu_budget_ms > 0.0 && out->cpu_ms <= out->cpu_budget_ms;
 }
 
 /* Draws every frame of a run. */
@@ -124,14 +156,12 @@ static bool draw_frames(Work *work, MoTechTinyResult *out) {
     out->triangles = work->scene->triangles(work->scene->self);
     out->numbers.cpu_ms = (double)work->cpu / (double)count / NS_A_MS;
     fit_stages(work, &out->numbers);
-    out->numbers.peak_mib = (double)work->host->peak_bytes() / BYTES_A_MIB;
-    out->numbers.load = work->host->load();
+    read_extras(work, &out->numbers);
     return true;
 }
 
 static bool host_whole(const MoTechTinyHost *host) {
-    const bool clocks = host->now_ns != nullptr && host->cpu_ns != nullptr;
-    return clocks && host->peak_bytes != nullptr && host->load != nullptr;
+    return host->now_ns != nullptr && host->cpu_ns != nullptr;
 }
 
 static bool scene_whole(const MoTechTinyScene *scene, size_t stage_count) {
@@ -141,7 +171,8 @@ static bool scene_whole(const MoTechTinyScene *scene, size_t stage_count) {
 
 static bool run_accepted(const MoTechTinyRun *run) {
     const bool sized = run->width > 0 && run->height > 0;
-    return sized && run->frames > run->warm && run->stage_count <= MOTECH_TINY_STAGES_MOST;
+    const bool counted = run->frames > run->warm && run->stage_count <= MOTECH_TINY_STAGES_MOST;
+    return sized && counted && run->cpu_budget_ms >= 0.0;
 }
 
 bool motech_tiny_run(const MoTechTinyRun *run, const MoTechTinyHost *host,
@@ -190,22 +221,38 @@ typedef struct Text {
     bool whole;
 } Text;
 
-/* Counts what a write added. */
-static void take(Text *text, int written) {
-    text->whole = text->whole && written >= 0 && (size_t)written < text->cap - text->used;
+/* Adds a piece to a text, unless an earlier one did not fit. */
+[[gnu::format(MOTECH_PRINTF_RULES, 2, 3)]] static void add(Text *text, const char *format, ...) {
+    if (!text->whole) {
+        return;
+    }
+    const size_t room = text->cap - text->used;
+    va_list values;
+    va_start(values, format);
+    const int written = vsnprintf(text->at + text->used, room, format, values);
+    va_end(values);
+    text->whole = written >= 0 && (size_t)written < room;
     if (text->whole) {
         text->used += (size_t)written;
     }
 }
 
+/* Adds a number to the line, or that nothing measured it. */
+static void add_optional(Text *text, const char *name, bool measured, int digits, double value) {
+    if (measured) {
+        add(text, " %s=%.*f", name, digits, value);
+    } else {
+        add(text, " %s=unavailable", name);
+    }
+}
+
 /* Writes the line of the stages. */
 static void report_stages(Text *text, const MoTechTinyNumbers *numbers, const char *const *names) {
-    take(text, snprintf(text->at + text->used, text->cap - text->used, "stages_ms:"));
+    add(text, "stages_ms:");
     for (size_t i = 0; i < numbers->stage_count; i++) {
-        take(text, snprintf(text->at + text->used, text->cap - text->used, " %s=%.3f", names[i],
-                            numbers->stage_ms[i]));
+        add(text, " %s=%.3f", names[i], numbers->stage_ms[i]);
     }
-    take(text, snprintf(text->at + text->used, text->cap - text->used, "\n"));
+    add(text, "\n");
 }
 
 bool motech_tiny_report(const MoTechTinyNumbers *numbers, const char *const *stage_names,
@@ -216,12 +263,19 @@ bool motech_tiny_report(const MoTechTinyNumbers *numbers, const char *const *sta
     }
     const MoTechTinyNumbers *n = numbers;
     Text out = {.at = text, .cap = cap, .whole = true};
-    take(&out, snprintf(text, cap,
-                        "benchmark: frames=%zu min_fps=%.2f average_fps=%.2f low1_fps=%.2f "
-                        "frame_ms p50=%.3f p95=%.3f p99=%.3f cpu_ms=%.3f gpu_ms=unavailable "
-                        "peak_ram_mib=%.2f load=%.2f\n",
-                        n->frames, n->least_fps, n->average_fps, n->low_fps, n->p50_ms, n->p95_ms,
-                        n->p99_ms, n->cpu_ms, n->peak_mib, n->load));
+    add(&out,
+        "benchmark: frames=%zu min_fps=%.2f average_fps=%.2f low1_fps=%.2f "
+        "frame_ms p50=%.3f p95=%.3f p99=%.3f cpu_ms=%.3f",
+        n->frames, n->least_fps, n->average_fps, n->low_fps, n->p50_ms, n->p95_ms, n->p99_ms,
+        n->cpu_ms);
+    add_optional(&out, "gpu_ms", n->has_gpu, 3, n->gpu_ms);
+    add_optional(&out, "peak_ram_mib", n->has_peak, 2, n->peak_mib);
+    add_optional(&out, "load", n->has_load, 2, n->load);
+    if (n->cpu_budget_ms > 0.0) {
+        add(&out, " cpu_budget_ms=%.3f budget=%s", n->cpu_budget_ms,
+            n->within_budget ? "pass" : "fail");
+    }
+    add(&out, "\n");
     if (n->stage_count > 0) {
         report_stages(&out, n, stage_names);
     }

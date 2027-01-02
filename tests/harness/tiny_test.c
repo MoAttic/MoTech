@@ -3,11 +3,13 @@
 #include "tiny.h"
 #include "tiny_clock.h"
 
-enum { SIDE = 4, STAGES = 2 };
+static constexpr uint32_t SIDE = 4;
+static constexpr size_t PIXELS = 16;
+static constexpr size_t STAGES = 2;
 
 /* A scene of one color a frame, which fails at a chosen frame. */
 typedef struct Fake {
-    uint32_t pixels[SIDE * SIDE];
+    uint32_t pixels[PIXELS];
     uint32_t drawn;
     uint32_t fail_at; /* the frame that fails, one past the last for none */
     uint32_t taken;   /* the first pixel that the sink got */
@@ -16,7 +18,7 @@ typedef struct Fake {
 static const uint32_t *fake_draw(void *self, uint32_t frame) {
     Fake *fake = self;
     fake->drawn++;
-    for (size_t i = 0; i < SIDE * SIDE; i++) {
+    for (size_t i = 0; i < PIXELS; i++) {
         fake->pixels[i] = MOTECH_PIXEL_BLACK + frame;
     }
     return frame == fake->fail_at ? nullptr : fake->pixels;
@@ -46,7 +48,18 @@ static MoTechTinyHost steady_host(void) {
 }
 
 static MoTechTinyScene scene_of(Fake *fake) {
-    return (MoTechTinyScene){fake, fake_draw, fake_triangles, fake_stages};
+    return (MoTechTinyScene){
+        .self = fake, .draw = fake_draw, .triangles = fake_triangles, .add_stages = fake_stages};
+}
+
+static uint64_t shown_ns(void *self) {
+    (void)self;
+    return 20000000u;
+}
+
+static uint64_t gpu_ns(void *self) {
+    (void)self;
+    return 2000000u;
 }
 
 static void check_sum(void) {
@@ -84,12 +97,12 @@ static void check_run(void) {
     CHECK_EQ(result.triangles, 3u);
     CHECK_EQ(fake.taken, MOTECH_PIXEL_BLACK + 2u);
     /* The hash is over the first and the last picture. */
-    uint32_t first[SIDE * SIDE];
-    for (size_t i = 0; i < SIDE * SIDE; i++) {
+    uint32_t first[PIXELS];
+    for (size_t i = 0; i < PIXELS; i++) {
         first[i] = MOTECH_PIXEL_BLACK;
     }
-    const uint64_t hash = motech_pixels_hash(MOTECH_PIXELS_HASH, first, SIDE * SIDE);
-    CHECK_EQ(result.pictures, motech_pixels_hash(hash, fake.pixels, SIDE * SIDE));
+    const uint64_t hash = motech_pixels_hash(MOTECH_PIXELS_HASH, first, PIXELS);
+    CHECK_EQ(result.pictures, motech_pixels_hash(hash, fake.pixels, PIXELS));
 }
 
 static void check_stages(void) {
@@ -129,6 +142,48 @@ static void check_refusals(void) {
     CHECK(!motech_tiny_run(&run, &none, &scene, nullptr, &result));
 }
 
+/* A game with its own frame time and a GPU, on a host that knows no memory and no load. */
+static void check_optional(void) {
+    Fake fake = {.fail_at = 3};
+    MoTechTinyScene scene = scene_of(&fake);
+    scene.frame_ns = shown_ns;
+    scene.gpu_ns = gpu_ns;
+    MoTechTinyHost host = steady_host();
+    host.peak_bytes = nullptr;
+    host.load = nullptr;
+    MoTechTinyRun run = {.frames = 3, .warm = 1, .width = SIDE, .height = SIDE};
+    MoTechTinyResult result;
+    CHECK(motech_tiny_run(&run, &host, &scene, nullptr, &result));
+    CHECK_NEAR(result.numbers.p50_ms, 20.0, 1e-6);
+    CHECK(result.numbers.has_gpu && !result.numbers.has_peak && !result.numbers.has_load);
+    CHECK_NEAR(result.numbers.gpu_ms, 2.0, 1e-6);
+    CHECK(!result.numbers.within_budget);
+    char text[512];
+    CHECK(motech_tiny_report(&result.numbers, nullptr, text, sizeof text));
+    CHECK(strstr(text, " gpu_ms=2.000 peak_ram_mib=unavailable load=unavailable\n") != nullptr);
+}
+
+/* The clock makes every frame take 8 ms of the processor. */
+static void check_budget(void) {
+    Fake fake = {.fail_at = 3};
+    const MoTechTinyScene scene = scene_of(&fake);
+    const MoTechTinyHost host = steady_host();
+    MoTechTinyRun run = {
+        .frames = 3, .warm = 1, .width = SIDE, .height = SIDE, .cpu_budget_ms = 8.0};
+    MoTechTinyResult result;
+    char text[512];
+    CHECK(motech_tiny_run(&run, &host, &scene, nullptr, &result));
+    CHECK(result.numbers.within_budget);
+    run.cpu_budget_ms = 4.2;
+    CHECK(motech_tiny_run(&run, &host, &scene, nullptr, &result));
+    CHECK(!result.numbers.within_budget);
+    CHECK(motech_tiny_report(&result.numbers, nullptr, text, sizeof text));
+    CHECK(strstr(text, " gpu_ms=unavailable peak_ram_mib=32.00 load=1.50 cpu_budget_ms=4.200 "
+                       "budget=fail\n") != nullptr);
+    run.cpu_budget_ms = -1.0;
+    CHECK(!motech_tiny_run(&run, &host, &scene, nullptr, &result));
+}
+
 static void check_report(void) {
     const MoTechTinyNumbers n = {.frames = 2, .stage_count = 1, .stage_ms = {0.25}};
     static const char *const names[] = {"clear"};
@@ -148,6 +203,8 @@ int main(void) {
     check_run();
     check_stages();
     check_refusals();
+    check_optional();
+    check_budget();
     check_report();
     return test_finish();
 }

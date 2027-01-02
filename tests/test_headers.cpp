@@ -14,6 +14,9 @@ extern "C" {
 #include "motech/light_scene.h"
 #include "motech/music.h"
 #include "motech/participant.h"
+#include "pixels.h"
+#include "tiny.h"
+#include "tiny_clock.h"
 }
 
 int main() {
@@ -22,5 +25,8 @@ int main() {
     MoTechParticipants *set = motech_participants_create();
     CHECK(set != nullptr);
     motech_participants_destroy(set);
+    const MoTechTinyClock clock{};
+    CHECK(motech_tiny_clock_host(&clock).cpu_ns != nullptr);
+    CHECK_EQ(motech_pixel_channel(MOTECH_PIXEL_RED, 0), static_cast<uint32_t>(255));
     return test_finish();
 }
