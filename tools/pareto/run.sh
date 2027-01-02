@@ -23,9 +23,10 @@ here=$(cd "$(dirname -- "$0")" && pwd)
 mkdir -p "$out"
 : >"$out/pareto.jsonl"
 
-# The words Measured or Message of a refusal of mo-testbench.
+# The code of a refusal of mo-testbench, with what it measured or the field it rejected.
 refusal() {
     said=$(sed -n '/Field: Measured/{n;s/^ *Value: //p;}' "$1" | head -n 1)
+    [ -n "$said" ] || said=$(sed -n '/Field: Field$/{n;s/^ *Value: //p;}' "$1" | head -n 1)
     code=$(sed -n '/Field: Code/{n;s/^ *Value: //p;}' "$1" | head -n 1)
     if [ -n "$code" ]; then echo "$code: $said"; else tail -n 1 "$1"; fi
 }

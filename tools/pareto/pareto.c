@@ -5,9 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* One sample line, cut out of the text. */
+/* One sample line, cut out of the text. A performance line takes less than half of it. */
 typedef struct Line {
-    char text[640];
+    char text[512];
 } Line;
 
 /* The sums while the lines are read. */
