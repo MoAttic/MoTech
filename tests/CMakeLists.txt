@@ -243,6 +243,7 @@ if(TARGET motech_audio)
   set_tests_properties(test_audio_spatial PROPERTIES ENVIRONMENT
                                                      ASAN_OPTIONS=allocator_may_return_null=1)
   motech_test(test_echo)
+  motech_test(test_gamepad_speaker)
   motech_test(test_music)
   motech_test(test_music_meta)
   motech_test(test_music_stack)

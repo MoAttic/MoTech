@@ -88,6 +88,7 @@ A GameMod MUST supply each of those eight. Boot refuses a missing one with `MOTE
 - `plugins/moa` is an optional host of [MoA](https://github.com/MoAttic/MoA) scripts and no kind of the registry, since the GameMod calls it inside its tick. Its state part covers every script. See `plugins/moa/README.md`.
 - `plugins/sdl3_gpu` is an optional GPU device over SDL3 GPU, for Vulkan, Direct3D 12 and Metal. It shows the borrowed targets of a title that draws its own scene. It is written against [gpu_backend.h](src/gpu/gpu_backend.md). See `plugins/sdl3_gpu/README.md`.
 - `plugins/sdl_input` is an optional Input plugin over SDL3 with pads, rumble and motion sensors. See `plugins/sdl_input/README.md`.
+- `plugins/sdl_gamepad_speaker` is an optional backend of `motech/gamepad_speaker.h` over SDL3. See `plugins/sdl_gamepad_speaker/README.md`.
 - `plugins/oled_care` is an optional filter that wraps a GPU device table. See `plugins/oled_care/README.md` and [oled_care.h](include/motech/oled_care.md).
 - `plugins/crt` is an optional filter that draws the lines of an old television. It wraps a GPU device table and chains with `plugins/oled_care`. See `plugins/crt/README.md` and [crt.h](include/motech/crt.md).
 - `plugins/retroachievements` is an optional achievement service behind [achievement_observer.h](include/motech/achievement_observer.md) and no kind of the registry. It judges the memory of the game itself, beside the own achievements of [achievement.h](src/pack/achievement.md). See `plugins/retroachievements/README.md`.

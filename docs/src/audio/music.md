@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](echo.md) | [Up](../../Home.md) | [Next](music_catalog.md)
+[Prev](gamepad_speaker.md) | [Up](../../Home.md) | [Next](music_catalog.md)
 
 # music
 

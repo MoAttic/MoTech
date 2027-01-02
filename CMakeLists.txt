@@ -193,7 +193,8 @@ if(MOTECH_BUILD_GPU)
 endif()
 if(MOTECH_BUILD_AUDIO)
   motech_library(motech_audio src/audio/audio.c src/audio/audio_options.c
-                 src/audio/audio_spatial.c src/audio/echo.c src/audio/music.c
+                 src/audio/audio_spatial.c src/audio/echo.c src/audio/gamepad_speaker.c
+                 src/audio/music.c
                  src/audio/music_meta.c src/audio/music_stack.c src/audio/voice_run.c)
   target_link_libraries(motech_audio PUBLIC motech_core)
   target_compile_options(motech_audio PRIVATE ${MOTECH_EXACT_FLOATS})
