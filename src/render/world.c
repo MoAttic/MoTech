@@ -583,7 +583,7 @@ int motech_world_publish(MoTechWorld *world, MOTECH_NULLABLE(const MoTechWorldIn
     if (!snapshot_fit(snapshot, count)) {
         return MOTECH_ERR_NOMEM;
     }
-    if (count > 0) {
+    if (count > 0 && instances) {
         memcpy(snapshot->items, instances, count * sizeof *instances);
     }
     snapshot->count = count;
