@@ -241,9 +241,11 @@ if(TARGET motech_audio)
   # One case asks for more memory than any machine has and reads the refusal.
   set_tests_properties(test_audio_spatial PROPERTIES ENVIRONMENT
                                                      ASAN_OPTIONS=allocator_may_return_null=1)
+  motech_test(test_echo)
   motech_test(test_music)
   motech_test(test_music_meta)
   motech_test(test_music_stack)
+  motech_test(test_voice_run)
 endif()
 if(TARGET motech_music_catalog)
   set(MOTECH_TEST_LIBS motech_music_catalog)

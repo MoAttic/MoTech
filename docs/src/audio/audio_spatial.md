@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](audio_options.md) | [Up](../../Home.md) | [Next](music.md)
+[Prev](audio_options.md) | [Up](../../Home.md) | [Next](echo.md)
 
 # audio_spatial
 

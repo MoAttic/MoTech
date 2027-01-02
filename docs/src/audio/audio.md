@@ -56,4 +56,5 @@ The Audio plugin contract, the deterministic software mixer and the WAV loader. 
 - Used By:
   - [audio_options](audio_options.md)
   - [music](music.md)
+  - [voice_run](voice_run.md)
   - [conformance](../core/conformance.md)

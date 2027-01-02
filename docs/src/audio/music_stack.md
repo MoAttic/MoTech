@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](music_meta.md) | [Up](../../Home.md) | [Next](../character/character_clips.md)
+[Prev](music_meta.md) | [Up](../../Home.md) | [Next](voice_run.md)
 
 # music_stack
 
