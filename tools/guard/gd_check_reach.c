@@ -25,6 +25,9 @@ static const char *const RULE_UNSHIPPED = "reach.unshipped-library";
 /** Rule id of an allowed library that a shipping target links after all. */
 static const char *const RULE_STALE = "reach.stale-allow";
 
+/** The words of a graph line before its links: the kind, the name and the folder. */
+enum { GD_TARGET_WORDS = 3 };
+
 /** One target of the build: its name, what it links and whether the lint judges it. */
 typedef struct GdTarget {
     char name[GD_NAME_CAP];
@@ -61,7 +64,7 @@ static GdTarget *gd_target_of(const GdVec *targets, const char *name) {
 
 /** Adds the target of the words of one line, or returns false on a line of another shape. */
 static bool gd_add_target(const GdVec *words, const GdVec *skip, GdVec *targets) {
-    if (words->count < 3 || strlen(gd_list_get(words, 1)) >= GD_NAME_CAP) {
+    if (words->count < GD_TARGET_WORDS ||strlen(gd_list_get(words, 1)) >= GD_NAME_CAP) {
         return false;
     }
     const char *kind = gd_list_get(words, 0);
@@ -73,7 +76,7 @@ static bool gd_add_target(const GdVec *words, const GdVec *skip, GdVec *targets)
     gd_copy(target->name, sizeof target->name, gd_list_get(words, 1));
     target->judged = library && !gd_is_skipped(gd_list_get(words, 2), skip);
     target->links = gd_list_make();
-    for (size_t i = 3; i < words->count; i++) {
+    for (size_t i = GD_TARGET_WORDS; i < words->count; i++) {
         gd_list_add(&target->links, gd_list_get(words, i));
     }
     return true;

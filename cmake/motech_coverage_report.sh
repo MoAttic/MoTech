@@ -39,14 +39,25 @@ set -- "$program" "$@" "-instr-profile=$out/run.profdata" '-ignore-filename-rege
 
 llvm-cov-23 report "$@" > "$out/summary.txt"
 llvm-cov-23 export -format=lcov "$@" > "$out/run.lcov"
+# A static function of a header has one entry for each unit that holds it, named after that unit.
+# It ran when any of them ran.
 awk -v total_file="$out/total.txt" '
   /^SF:/ { file = substr($0, 4) }
   /^FNDA:/ {
     comma = index($0, ",")
-    total++
-    if (substr($0, 6, comma - 6) == "0") print file ": " substr($0, comma + 1)
+    name = substr($0, comma + 1)
+    sub(/^[^:]*:/, "", name)
+    key = file ": " name
+    seen[key] = 1
+    if (substr($0, 6, comma - 6) != "0") ran[key] = 1
   }
-  END { print total + 0 > total_file }
+  END {
+    for (key in seen) {
+      total++
+      if (!(key in ran)) print key
+    }
+    print total + 0 > total_file
+  }
 ' "$out/run.lcov" > "$out/found.txt"
 sort -u "$out/found.txt" > "$out/unexecuted.txt"
 rm "$out/found.txt"

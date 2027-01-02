@@ -80,5 +80,5 @@ int main(void) {
     test_a_vendored_library_is_not_judged();
     test_the_roots_are_required();
     test_a_bad_graph_is_found();
-    return test_finish("test_guard_reach");
+    return test_finish();
 }

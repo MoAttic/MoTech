@@ -33,14 +33,15 @@ function(motech_enable_reach_lint)
 endfunction()
 
 # Appends the target that a name or an alias stands for, if the build has one.
-function(_motech_reach_link name links)
+function(_motech_reach_link name out)
   if(TARGET "${name}")
     get_target_property(real "${name}" ALIASED_TARGET)
     if(real)
       set(name "${real}")
     endif()
-    list(APPEND ${links} "${name}")
-    set(${links} "${${links}}" PARENT_SCOPE)
+    set(found "${${out}}")
+    list(APPEND found "${name}")
+    set(${out} "${found}" PARENT_SCOPE)
   endif()
 endfunction()
 
