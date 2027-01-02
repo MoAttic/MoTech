@@ -209,6 +209,7 @@ if(TARGET motech_render)
   motech_test_parts(test_lighting PARTS combinations rules edges)
   motech_test(test_lighting_sizes)
   motech_test(test_combiner)
+  motech_test(test_fill)
   motech_test(test_light_boxes)
   # This test builds its own world.c with the heap calls renamed, so it counts every allocation.
   set_source_files_properties(${PROJECT_SOURCE_DIR}/src/render/world.c PROPERTIES COMPILE_DEFINITIONS

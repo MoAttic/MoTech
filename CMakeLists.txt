@@ -171,6 +171,7 @@ if(MOTECH_BUILD_RENDER AND MOTECH_BUILD_UI)
                  src/render/lighting.c
                  src/render/material.c src/render/light.c src/render/light_style.c
                  src/render/shadow.c src/render/combiner.c src/render/light_reach.c
+                 src/render/fill.c
                  src/render/world.c)
   target_link_libraries(motech_render PUBLIC motech_ui)
   list(APPEND MOTECH_MODULES motech_render)
