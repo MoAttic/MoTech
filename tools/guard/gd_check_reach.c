@@ -64,7 +64,7 @@ static GdTarget *gd_target_of(const GdVec *targets, const char *name) {
 
 /** Adds the target of the words of one line, or returns false on a line of another shape. */
 static bool gd_add_target(const GdVec *words, const GdVec *skip, GdVec *targets) {
-    if (words->count < GD_TARGET_WORDS ||strlen(gd_list_get(words, 1)) >= GD_NAME_CAP) {
+    if (words->count < GD_TARGET_WORDS || strlen(gd_list_get(words, 1)) >= GD_NAME_CAP) {
         return false;
     }
     const char *kind = gd_list_get(words, 0);
