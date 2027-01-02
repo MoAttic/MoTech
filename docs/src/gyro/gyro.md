@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../gpu/gpu_texture.md) | [Up](../../Home.md) | [Next](../input/input.md)
+[Prev](../gpu/gpu_texture.md) | [Up](../../Home.md) | [Next](../hold/cache.md)
 
 # gyro
 

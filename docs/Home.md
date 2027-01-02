@@ -24,6 +24,7 @@
 - [frame_limit](Index/SrcFrameLimit.md)
 - [gpu](Index/SrcGpu.md)
 - [gyro](Index/SrcGyro.md)
+- [hold](Index/SrcHold.md)
 - [input](Index/SrcInput.md)
 - [installer](Index/SrcInstaller.md)
 - [interp](Index/SrcInterp.md)

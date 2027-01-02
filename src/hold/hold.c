@@ -5,7 +5,7 @@
 
 #include "map.h"
 
-/** One key. A forgotten one has no name and stands in the table of ids alone. */
+/** One key of the keys with its uses. A forgotten one has no name and stands by its id alone. */
 typedef struct Key {
     HoldLink by_id; /* first, so a link of that table is its key */
     HoldLink by_name;
@@ -14,27 +14,36 @@ typedef struct Key {
     uint32_t id;
 } Key;
 
+/** The host the keys give back to, which comes first, and their two tables, by name and by id. */
 struct MoTechHoldKeys {
     MoTechHoldHost host;
     HoldMap names;
     HoldMap ids;
 };
 
+/** The offset and the prime of the 64 bit FNV-1a hash of a name. */
+static constexpr uint64_t NAME_HASH_OFFSET = UINT64_C(0xcbf29ce484222325);
+static constexpr uint64_t NAME_HASH_PRIME = UINT64_C(0x100000001b3);
+
+/** The key whose link of the table of names this is. */
 static Key *key_of_name(HoldLink *link) {
     return (Key *)(void *)((char *)link - offsetof(Key, by_name));
 }
 
+/** Hashes the bytes of a name. */
 static uint64_t name_hash(const char *name) {
-    uint64_t hash = UINT64_C(0xcbf29ce484222325);
+    uint64_t hash = NAME_HASH_OFFSET;
     for (const char *at = name; *at != '\0'; at++) {
-        hash = (hash ^ (unsigned char)*at) * UINT64_C(0x100000001b3);
+        hash = (hash ^ (unsigned char)*at) * NAME_HASH_PRIME;
     }
     return hash;
 }
 
+/** The key of a name, or null. */
 static Key *named(const MoTechHoldKeys *keys, const char *name) {
     const uint64_t hash = name_hash(name);
-    for (HoldLink *link = hold_map_chain(&keys->names, hash); link != nullptr; link = link->next) {
+    HoldLink *link = motech_hold_map_chain(&keys->names, hash);
+    for (; link != nullptr; link = link->next) {
         Key *key = key_of_name(link);
         if (link->hash == hash && strcmp(key->name, name) == 0) {
             return key;
@@ -43,6 +52,7 @@ static Key *named(const MoTechHoldKeys *keys, const char *name) {
     return nullptr;
 }
 
+/** Frees a key and its name. */
 static void key_free(Key *key) {
     free(key->name);
     free(key);
@@ -60,14 +70,14 @@ static Key *key_make(MoTechHoldKeys *keys, const char *name, uint32_t id) {
     memcpy(copy, name, size);
     key->name = copy;
     key->id = id;
-    key->by_id.hash = hold_hash_number(id);
+    key->by_id.hash = motech_hold_hash_number(id);
     key->by_name.hash = name_hash(name);
-    if (hold_map_add(&keys->ids, &key->by_id) != MOTECH_OK) {
+    if (motech_hold_map_add(&keys->ids, &key->by_id) != MOTECH_OK) {
         key_free(key);
         return nullptr;
     }
-    if (hold_map_add(&keys->names, &key->by_name) != MOTECH_OK) {
-        hold_map_remove(&keys->ids, &key->by_id);
+    if (motech_hold_map_add(&keys->names, &key->by_name) != MOTECH_OK) {
+        motech_hold_map_remove(&keys->ids, &key->by_id);
         key_free(key);
         return nullptr;
     }
@@ -75,16 +85,13 @@ static Key *key_make(MoTechHoldKeys *keys, const char *name, uint32_t id) {
 }
 
 int motech_hold_keys_create(const MoTechHoldHost *host, MoTechHoldKeys **out) {
-    if (host == nullptr || host->release == nullptr || out == nullptr) {
-        return MOTECH_ERR_INVALID;
+    void *made = nullptr;
+    const int status =
+        motech_hold_alloc(host, sizeof(MoTechHoldKeys), out != nullptr ? &made : nullptr);
+    if (status == MOTECH_OK) {
+        *out = made;
     }
-    MoTechHoldKeys *keys = calloc(1, sizeof(MoTechHoldKeys));
-    if (keys == nullptr) {
-        return MOTECH_ERR_NOMEM;
-    }
-    keys->host = *host;
-    *out = keys;
-    return MOTECH_OK;
+    return status;
 }
 
 /** Frees every key, giving its registration back when asked to. */
@@ -100,8 +107,8 @@ static void empty(MoTechHoldKeys *keys, bool give_back) {
             key_free(key);
         }
     }
-    hold_map_clear(&keys->ids);
-    hold_map_clear(&keys->names);
+    motech_hold_map_clear(&keys->ids);
+    motech_hold_map_clear(&keys->names);
 }
 
 void motech_hold_keys_destroy(MoTechHoldKeys *keys) {
@@ -158,8 +165,7 @@ void motech_hold_keys_done(MoTechHoldKeys *keys, uint32_t id) {
     if (keys == nullptr) {
         return;
     }
-    const uint64_t hash = hold_hash_number(id);
-    HoldLink *link = hold_map_chain(&keys->ids, hash);
+    HoldLink *link = motech_hold_map_chain(&keys->ids, motech_hold_hash_number(id));
     while (link != nullptr && ((Key *)(void *)link)->id != id) {
         link = link->next;
     }
@@ -167,9 +173,9 @@ void motech_hold_keys_done(MoTechHoldKeys *keys, uint32_t id) {
     if (key == nullptr || --key->uses != 0) {
         return;
     }
-    hold_map_remove(&keys->ids, &key->by_id);
+    motech_hold_map_remove(&keys->ids, &key->by_id);
     if (key->name != nullptr) {
-        hold_map_remove(&keys->names, &key->by_name);
+        motech_hold_map_remove(&keys->names, &key->by_name);
     }
     key_free(key);
     keys->host.release(keys->host.user, id);
@@ -186,7 +192,7 @@ void motech_hold_keys_forget(MoTechHoldKeys *keys) {
             key->name = nullptr;
         }
     }
-    hold_map_clear(&keys->names);
+    motech_hold_map_clear(&keys->names);
 }
 
 MoTechHoldKeysStats motech_hold_keys_stats(const MoTechHoldKeys *keys) {

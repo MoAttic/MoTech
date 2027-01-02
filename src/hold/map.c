@@ -2,20 +2,26 @@
 
 #include <stdlib.h>
 
-#include "motech/status.h"
-
 /** The smallest table. A table holds at most one link a bucket on average. */
 static constexpr size_t SMALLEST = 8;
 
 /** A table this many times as wide as its links is halved. */
 static constexpr size_t SPARSE = 8;
 
-uint64_t hold_hash_number(uint64_t number) {
-    uint64_t hash = (number ^ (number >> 30U)) * UINT64_C(0xbf58476d1ce4e5b9);
-    hash = (hash ^ (hash >> 27U)) * UINT64_C(0x94d049bb133111eb);
-    return hash ^ (hash >> 31U);
+/** The shifts and multipliers of the SplitMix64 finalizer, which spreads a number over 64 bits. */
+static constexpr unsigned FIRST_SHIFT_BITS = 30;
+static constexpr unsigned SECOND_SHIFT_BITS = 27;
+static constexpr unsigned LAST_SHIFT_BITS = 31;
+static constexpr uint64_t FIRST_MULTIPLIER = UINT64_C(0xbf58476d1ce4e5b9);
+static constexpr uint64_t SECOND_MULTIPLIER = UINT64_C(0x94d049bb133111eb);
+
+uint64_t motech_hold_hash_number(uint64_t number) {
+    uint64_t hash = (number ^ (number >> FIRST_SHIFT_BITS)) * FIRST_MULTIPLIER;
+    hash = (hash ^ (hash >> SECOND_SHIFT_BITS)) * SECOND_MULTIPLIER;
+    return hash ^ (hash >> LAST_SHIFT_BITS);
 }
 
+/** Puts a link at the head of its bucket in a table of the size. */
 static void push(HoldLink **buckets, size_t size, HoldLink *link) {
     HoldLink **bucket = &buckets[(size_t)link->hash & (size - 1U)];
     link->next = *bucket;
@@ -42,7 +48,7 @@ static bool resize(HoldMap *map, size_t size) {
     return true;
 }
 
-int hold_map_add(HoldMap *map, HoldLink *link) {
+int motech_hold_map_add(HoldMap *map, HoldLink *link) {
     if (map->count == map->size && !resize(map, map->size == 0 ? SMALLEST : map->size * 2U)) {
         return MOTECH_ERR_NOMEM;
     }
@@ -51,11 +57,11 @@ int hold_map_add(HoldMap *map, HoldLink *link) {
     return MOTECH_OK;
 }
 
-HoldLink *hold_map_chain(const HoldMap *map, uint64_t hash) {
+HoldLink *motech_hold_map_chain(const HoldMap *map, uint64_t hash) {
     return map->size == 0 ? nullptr : map->buckets[(size_t)hash & (map->size - 1U)];
 }
 
-void hold_map_remove(HoldMap *map, const HoldLink *link) {
+void motech_hold_map_remove(HoldMap *map, const HoldLink *link) {
     HoldLink **at = &map->buckets[(size_t)link->hash & (map->size - 1U)];
     while (*at != link) {
         at = &(*at)->next;
@@ -63,14 +69,27 @@ void hold_map_remove(HoldMap *map, const HoldLink *link) {
     *at = link->next;
     map->count--;
     if (map->count == 0) {
-        hold_map_clear(map);
+        motech_hold_map_clear(map);
     } else if (map->size > SMALLEST && map->count < map->size / SPARSE) {
         /* Without memory the wide table stays, which costs room and nothing else. */
         (void)resize(map, map->size / 2U);
     }
 }
 
-void hold_map_clear(HoldMap *map) {
+void motech_hold_map_clear(HoldMap *map) {
     free((void *)map->buckets);
     *map = (HoldMap){};
+}
+
+int motech_hold_alloc(const MoTechHoldHost *host, size_t size, void **out) {
+    if (host == nullptr || host->release == nullptr || out == nullptr) {
+        return MOTECH_ERR_INVALID;
+    }
+    MoTechHoldHost *made = calloc(1, size);
+    if (made == nullptr) {
+        return MOTECH_ERR_NOMEM;
+    }
+    *made = *host;
+    *out = made;
+    return MOTECH_OK;
 }

@@ -34,9 +34,9 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 
 - One way in: a controller changes the world through its command and nothing else. A bot MAY read the world and MUST NOT write it.
 - No branch: `MoTechSimInput` names no controller, so a match needs no special path for multiplayer, bots or demos.
-- Handover: any kind takes over from any other at a tick boundary.
-- Self play: an attract demo or bot match drives AI, physics, camera, controls, picture, sound and rollback without hands, and replays bit for bit.
-- Any genre: the command holds buttons, axes, view angles and title bytes. The title gives them meaning, and the engine names no genre.
+- Handover: any kind takes over from another at a tick boundary.
+- Self play: an attract demo or bot match drives AI, physics, camera, controls, picture, sound and rollback without hands and replays bit for bit.
+- Any genre: the command holds buttons, axes, view angles and title bytes. The title gives them meaning and the engine none.
 - Proof: every title with participants MUST pass `motech_conformance_controllers`. See [GameModConformance](GameModConformance).
 
 ## Targets

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../gyro/gyro.md) | [Up](../../Home.md) | [Next](tick_input.md)
+[Prev](../hold/map.md) | [Up](../../Home.md) | [Next](tick_input.md)
 
 # input
 

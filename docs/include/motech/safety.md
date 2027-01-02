@@ -55,6 +55,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [frame_limit](../../src/frame_limit/frame_limit.md)
   - [gpu](../../src/gpu/gpu.md)
   - [gpu_backend](../../src/gpu/gpu_backend.md)
+  - [hold](../../src/hold/hold.md)
   - [input](../../src/input/input.md)
   - [installer](../../src/installer/installer.md)
   - [mailbox](../../src/mailbox/mailbox.md)
