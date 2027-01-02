@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gpu_shade.md) | [Up](../../Home.md) | [Next](gpu_texture.md)
+[Prev](gpu_share.md) | [Up](../../Home.md) | [Next](gpu_texture.md)
 
 # gpu_soft
 

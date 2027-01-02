@@ -433,6 +433,67 @@ static void bones_blend_two_ticks(void) {
     CHECK_EQ(g_live, 0u);
 }
 
+/* Notes the address and a value of the skin of each draw. */
+typedef struct SkinLog {
+    const MoTechGpuSkin *skins[8];
+    float moved[8];
+    size_t count;
+} SkinLog;
+
+static int log_draw(void *self, const MoTechWorldDraw *range) {
+    SkinLog *log = (SkinLog *)self;
+    CHECK(log->count < 8 && range->skin != nullptr);
+    log->skins[log->count % 8] = range->skin;
+    log->moved[log->count % 8] = range->skin ? range->skin->bones[0].to_model[12] : 0.0f;
+    log->count++;
+    return MOTECH_OK;
+}
+static int log_view(void *, size_t, const MoTechWorldView *) {
+    return MOTECH_OK;
+}
+
+/* All views and all calls with one alpha get one skin at one address, which stays as it is while
+ * the game publishes on. Another alpha or a newer tick poses it anew. */
+static void views_share_one_pose(void) {
+    SkinLog log = {.count = 0};
+    const MoTechWorldLevel none = {.table = MOTECH_TABLE_HEADER(MoTechWorldLevel)};
+    const MoTechWorldDevice table = {.table = MOTECH_TABLE_HEADER(MoTechWorldDevice),
+                                     .self = &log,
+                                     .create_mesh = create_mesh,
+                                     .recolor = recolor,
+                                     .begin_view = log_view,
+                                     .draw = log_draw,
+                                     .destroy_mesh = destroy_mesh};
+    MoTechWorld *world = nullptr;
+    CHECK_EQ(motech_world_create(&none, &table, &world), MOTECH_OK);
+    MoTechWorldView views[3] = {view_of(0), view_of(1), view_of(2)};
+    views[0].world_to_clip[12] = -9.0f; /* sees nothing, so the second view is the first to draw */
+    MoTechWorldInstance thing = skinned_instance();
+    uint64_t tick = 0;
+    CHECK_EQ(motech_world_publish(world, &thing, 1, 1), MOTECH_OK);
+    CHECK_EQ(motech_world_latch(world, &tick), MOTECH_OK);
+    CHECK_EQ(motech_world_draw(world, views, 3, 0.5f), MOTECH_OK);
+    thing.bones[0].now.m[12] = 0.25f;
+    thing.bones[0].before.m[12] = 0.25f;
+    CHECK_EQ(motech_world_publish(world, &thing, 1, 2), MOTECH_OK);
+    CHECK_EQ(motech_world_publish(world, &thing, 1, 3), MOTECH_OK);
+    CHECK_EQ(motech_world_draw(world, &views[1], 1, 0.5f), MOTECH_OK);
+    CHECK_EQ(log.count, (size_t)3);
+    for (size_t i = 0; i < 3; i++) {
+        CHECK(log.skins[i] == log.skins[0]);
+        CHECK_NEAR(log.moved[i], 0.25, 1e-6);
+        CHECK_NEAR(log.skins[i]->bones[1].to_model[12], 2.0, 1e-6);
+    }
+    CHECK_EQ(motech_world_draw(world, &views[1], 1, 1.0f), MOTECH_OK);
+    CHECK_NEAR(log.moved[3], 0.5, 0.0);
+    CHECK_EQ(motech_world_latch(world, &tick), MOTECH_OK);
+    CHECK_EQ(tick, 3u);
+    CHECK_EQ(motech_world_draw(world, &views[1], 1, 1.0f), MOTECH_OK);
+    CHECK_NEAR(log.moved[4], 0.25, 0.0);
+    motech_world_destroy(world);
+    CHECK_EQ(g_live, 0u);
+}
+
 /* A bone that is counted must be whole, and one past the count is never read. */
 static void broken_bones_are_refused(void) {
     Device device;
@@ -616,6 +677,7 @@ int main(void) {
     a_view_sees_its_groups_and_its_frustum();
     a_snapshot_is_whole_and_blends_two_ticks();
     bones_blend_two_ticks();
+    views_share_one_pose();
     broken_bones_are_refused();
     a_world_without_pieces_holds_things_alone();
     a_recolor_piece_takes_new_colors();

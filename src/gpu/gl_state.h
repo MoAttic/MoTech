@@ -18,6 +18,9 @@ typedef struct MoTechGlHeld {
 
 /** True when two pipelines draw alike, so neighbors share one call. */
 bool motech_gl_same_pipeline(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b);
+/** True when a draw differs from the last one in its scissor and its placement at most, so its
+ * uniforms and its textures are bound. False may also come from bytes that mean nothing. */
+bool motech_gl_same_look(const MoTechGlHeld *held, const MoTechGpuPipeline *next);
 /** Lets clears, blits and copies reach every pixel and channel. */
 void motech_gl_open_writes(const MoTechGlFns *fn);
 /** Sets the depth test, the blend, the channels and the scissor of a draw, where they differ. */

@@ -304,6 +304,102 @@ static inline bool gpu_skinned_meshes(const MoTechGpuApi *device) {
            gpu_pixels_apart(wanted[1], got[1]) == 0;
 }
 
+enum { GPU_VIEWS = 4 }; /* the quarters of the target */
+
+/* Draws the triangle of three bones in four views, each a pass with a scissor. The corners get new
+ * colors between two of them. In one list the views name one skin, and alone each has a list and a
+ * copy of the skin. */
+static inline bool gpu_views_picture(const MoTechGpuApi *api, bool one_list,
+                                     uint32_t pixels[GPU_MESH_PIXELS]) {
+    static const float colors[12] = {1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1, 1};
+    const MoTechGpuSkin skin = gpu_skin();
+    MoTechGpuSkin copies[GPU_VIEWS];
+    MoTechGpuPlacement places[GPU_VIEWS];
+    MoTechGpuDraw draws[GPU_VIEWS];
+    int status = MOTECH_ERR_IO;
+    MoTechGpuCommand c[GPU_VIEWS + 6] = {
+        {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {940, GPU_MESH_WIDTH, GPU_MESH_HEIGHT, 0}},
+        {.kind = MOTECH_GPU_CREATE_MESH,
+         .as.mesh = {.mesh = 941,
+                     .vertices = GPU_SKIN_CORNERS,
+                     .indices = GPU_SKIN_ORDER,
+                     .vertex_count = 3,
+                     .index_count = 3,
+                     .skin = GPU_SKIN_BOUND}}};
+    size_t count = 2;
+    for (size_t i = 0; i < GPU_VIEWS; i++) {
+        const int32_t column = (int32_t)(i % 2);
+        const int32_t row = (int32_t)(i / 2);
+        copies[i] = skin;
+        places[i] = (MoTechGpuPlacement){.mesh = 941,
+                                         .to_clip = {0.5f, 0, 0, 0, 0, 0.5f, 0, 0, 0, 0, 1, 0,
+                                                     (float)column - 0.5f, 0.5f - (float)row, 0, 1},
+                                         .color = {1, 1, 1, 1},
+                                         .skin = one_list ? &skin : &copies[i]};
+        draws[i] = (MoTechGpuDraw){
+            .pipeline = {.space = MOTECH_GPU_SPACE_CLIP,
+                         .one = 1.0f,
+                         .color_mask = 0xf,
+                         .scissor = {column * (GPU_MESH_WIDTH / 2), row * (GPU_MESH_HEIGHT / 2),
+                                     GPU_MESH_WIDTH / 2, GPU_MESH_HEIGHT / 2},
+                         .placement = &places[i]},
+            .vertex_count = 3};
+        if (i == 2) {
+            c[count++] =
+                (MoTechGpuCommand){.kind = MOTECH_GPU_COLOR_MESH,
+                                   .as.mesh = {.mesh = 941, .colors = colors, .vertex_count = 3}};
+        }
+        c[count++] = (MoTechGpuCommand){.kind = MOTECH_GPU_PASS,
+                                        .as.pass = {.color = 940,
+                                                    .clears_color = i == 0,
+                                                    .clear_color = 0xff000000u,
+                                                    .draws = &draws[i],
+                                                    .draw_count = 1}};
+    }
+    c[count].kind = MOTECH_GPU_READBACK;
+    c[count++].as.readback = (MoTechGpuReadback){.target = 940,
+                                                 .rect = {0, 0, GPU_MESH_WIDTH, GPU_MESH_HEIGHT},
+                                                 .pixels = pixels,
+                                                 .pixel_count = GPU_MESH_PIXELS,
+                                                 .done = gpu_region_done,
+                                                 .user = &status};
+    c[count++] = (MoTechGpuCommand){.kind = MOTECH_GPU_DESTROY_MESH, .as.mesh = {.mesh = 941}};
+    c[count++] =
+        (MoTechGpuCommand){.kind = MOTECH_GPU_DESTROY_TARGET, .as.target = {.target = 940}};
+    bool ran = true;
+    const size_t step = one_list ? count : 1;
+    for (size_t i = 0; i < count && ran; i += step) {
+        const MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), &c[i], step, nullptr, 0};
+        ran = api->replay(api->self, &list) == MOTECH_OK;
+    }
+    return ran && status == MOTECH_OK;
+}
+
+/* True when views that share a skin draw bit for bit what each of them draws alone, and when the
+ * software device draws the same. */
+static inline bool gpu_shared_views(const MoTechGpuApi *device) {
+    static uint32_t shared[GPU_MESH_PIXELS];
+    static uint32_t alone[GPU_MESH_PIXELS];
+    static uint32_t wanted[GPU_MESH_PIXELS];
+    MoTechGpuSoft *soft = motech_gpu_soft_create();
+    if (!soft) {
+        return false;
+    }
+    bool ran = gpu_views_picture(device, true, shared) && gpu_views_picture(device, false, alone) &&
+               gpu_views_picture(motech_gpu_soft_api(soft), true, wanted);
+    motech_gpu_soft_destroy(soft);
+    uint32_t lit[GPU_VIEWS] = {0};
+    for (uint32_t i = 0; i < GPU_MESH_PIXELS; i++) {
+        const uint32_t column = i % GPU_MESH_WIDTH * 2 / GPU_MESH_WIDTH;
+        const uint32_t row = i / GPU_MESH_WIDTH * 2 / GPU_MESH_HEIGHT;
+        lit[row * 2 + column] += wanted[i] != 0xff000000u ? 1 : 0;
+    }
+    constexpr uint32_t least = GPU_MESH_PIXELS / GPU_VIEWS / 5;
+    bool drawn = lit[0] > least && lit[1] > least && lit[2] > least && lit[3] > least;
+    return ran && drawn && memcmp(shared, alone, sizeof shared) == 0 &&
+           gpu_pixels_apart(wanted, shared) == 0;
+}
+
 /* Draws the static floor and wall and a triangle of the list, then shows the depth they left in a
  * second target: as a whole plane, or by drawing them again with the depth as the color, in fog
  * and where the depth is the stored one. */
@@ -415,6 +511,12 @@ static inline uint32_t gpu_check_cases(const MoTechConformanceGpu *stage,
     if (!gpu_skinned_meshes(stage->api)) {
         if (log) {
             log(nullptr, "skinned meshes differ from the software device");
+        }
+        failed++;
+    }
+    if (!gpu_shared_views(stage->api)) {
+        if (log) {
+            log(nullptr, "views that share a skin differ from views alone");
         }
         failed++;
     }

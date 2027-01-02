@@ -70,9 +70,7 @@ static bool placement_valid(const MoTechGpuPlacement *at) {
     return colored && all_finite(at->to_clip, MOTECH_GPU_MATRIX_FLOATS);
 }
 
-/** True for a skin with a number of bones in range whose every value that a draw reads is finite.
- */
-static bool skin_valid(const MoTechGpuSkin *skin) {
+bool motech_gpu_skin_valid(const MoTechGpuSkin *skin) {
     if (skin->bone_count < 1 || skin->bone_count > MOTECH_GPU_BONES) {
         return false;
     }
@@ -112,7 +110,7 @@ static int check_skin(MoTechGpuCore *core, const MoTechGpuSurface *mesh,
     if (mesh->bones == 0) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "a skin needs a mesh with skin vertices");
     }
-    if (!skin_valid(skin)) {
+    if (!core->shared.skins[motech_gpu_skin_row(&core->shared, skin)].valid) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID,
                                "a skin needs 1 to 3 bones and finite values");
     }

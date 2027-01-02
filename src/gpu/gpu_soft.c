@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gpu_pose.h"
 #include "internal.h"
 #include "motech/orientation.h"
 #include "motech/profiler.h"
@@ -27,7 +28,6 @@ constexpr uint32_t BANDS_PER_THREAD = 4; /* a thread that is done early takes an
 constexpr int64_t BAND_PIXELS = 4096;    /* a smaller band costs more to hand over than to draw */
 constexpr float LEAST_W = 0x1p-20f;      /* a corner of a mesh is cut before its w reaches 0 */
 constexpr size_t FIRST_PLACED = 256;     /* vertices */
-constexpr size_t MATRIX_SIDE = 4;        /* the rows and the columns of a matrix */
 /** The planes that cut a placed triangle, and the corners that it may have after each cut. */
 enum { CUT_PLANES = 2, CUT_CORNERS = MOTECH_GPU_TRIANGLE_VERTICES + CUT_PLANES };
 
@@ -53,6 +53,7 @@ struct MoTechGpuSoft {
     size_t placed_capacity;
     MoTechGpuVertex *cut; /* the vertices of those draws */
     size_t cut_count, cut_capacity;
+    MoTechGpuPoses poses; /* of the list that runs */
 };
 
 /** The rows of one part when a height is split evenly. */
@@ -80,9 +81,12 @@ static void share(const MoTechGpuSoft *soft, MoTechWork work, void *context, uin
     }
 }
 
-/** Accepts every list, since the rasterizer reads the vertices in place. */
-static int soft_begin([[maybe_unused]] void *device, [[maybe_unused]] const MoTechGpuList *list) {
-    return MOTECH_OK;
+/** Starts a list with nothing posed. The rasterizer reads the vertices of the list in place. */
+static int soft_begin(void *device, [[maybe_unused]] const MoTechGpuList *list) {
+    MoTechGpuSoft *soft = (MoTechGpuSoft *)device;
+    return motech_gpu_poses_begin(&soft->poses, soft->core.shared.skin_count)
+               ? MOTECH_OK
+               : motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the poses");
 }
 
 /** Counts the pixels of every level of a surface. */
@@ -96,7 +100,11 @@ static uint64_t pixel_count(const MoTechGpuSurface *s) {
 }
 
 /** Frees the pixels of a surface, or the vertices and indices of a mesh. */
-static void soft_drop([[maybe_unused]] void *device, MoTechGpuSurface *surface) {
+static void soft_drop(void *device, MoTechGpuSurface *surface) {
+    MoTechGpuSoft *soft = (MoTechGpuSoft *)device;
+    if (surface->vertices) {
+        motech_gpu_poses_forget(&soft->poses);
+    }
     free(surface->color);
     free(surface->depth);
     free(surface->vertices);
@@ -152,8 +160,10 @@ static int soft_make_mesh(void *device, MoTechGpuSurface *mesh, const MoTechGpuM
 }
 
 /** Writes new colors over those of a range of a mesh. */
-static int soft_color_mesh([[maybe_unused]] void *device, const MoTechGpuSurface *mesh,
+static int soft_color_mesh(void *device, const MoTechGpuSurface *mesh,
                            const MoTechGpuMeshCommand *c) {
+    MoTechGpuSoft *soft = (MoTechGpuSoft *)device;
+    motech_gpu_poses_forget(&soft->poses);
     for (size_t i = 0; i < c->vertex_count; i++) {
         MoTechGpuVertex *v = &mesh->vertices[c->first_vertex + i];
         const float *rgba = c->colors + i * MOTECH_GPU_COLOR_CHANNELS;
@@ -284,57 +294,14 @@ static int32_t row_within(double at, int32_t height) {
     return at < height ? (int32_t)at : height;
 }
 
-/** One row of a matrix times a place. */
-static float row_times(const float *matrix, size_t row, const float place[MATRIX_SIDE]) {
-    float sum = matrix[row] * place[0];
-    for (size_t column = 1; column < MATRIX_SIDE; column++) {
-        sum += matrix[column * MATRIX_SIDE + row] * place[column];
-    }
-    return sum;
-}
-
-/** Moves the place of a vertex by a matrix. */
-static void move_vertex(const float *matrix, MoTechGpuVertex *v) {
-    const float place[MATRIX_SIDE] = {v->x, v->y, v->z, v->w};
-    v->x = row_times(matrix, 0, place);
-    v->y = row_times(matrix, 1, place);
-    v->z = row_times(matrix, 2, place);
-    v->w = row_times(matrix, MATRIX_SIDE - 1, place);
-}
-
-/** Poses a vertex by its bone and lights it, computed in floats as the shader does. */
-static void skin_vertex(const MoTechGpuSkin *skin, const MoTechGpuSkinVertex *bound,
-                        MoTechGpuVertex *v) {
-    const MoTechGpuBone *bone = &skin->bones[bound->bone];
-    const float *normal = bound->normal;
-    float light[MOTECH_GPU_SKIN_AXES] = {0.0f};
-    for (size_t i = 0; i < MOTECH_GPU_SKIN_LIGHTS; i++) {
-        const float *to = bone->directions[i];
-        float faced = fmaxf(0.0f, to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2]);
-        for (size_t k = 0; k < MOTECH_GPU_SKIN_AXES; k++) {
-            light[k] += faced * skin->light_colors[i][k];
-        }
-    }
-    move_vertex(bone->to_model, v);
-    v->r = fminf(v->r * (light[0] + skin->ambient[0]), skin->most);
-    v->g = fminf(v->g * (light[1] + skin->ambient[1]), skin->most);
-    v->b = fminf(v->b * (light[2] + skin->ambient[2]), skin->most);
-    v->a = fminf(v->a, skin->most);
-}
-
-/** A vertex of a mesh where a placement puts it, computed in floats as the shader does. */
-static MoTechGpuVertex placed_vertex(const MoTechGpuPlacement *at, const MoTechGpuSurface *mesh,
-                                     uint32_t index) {
-    MoTechGpuVertex out = mesh->vertices[index];
-    if (at->skin) {
-        skin_vertex(at->skin, &mesh->skin[index], &out);
-    }
-    move_vertex(at->to_clip, &out);
-    out.r *= at->color[0];
-    out.g *= at->color[1];
-    out.b *= at->color[2];
-    out.a *= at->color[ALPHA];
-    return out;
+/** Puts a vertex of a mesh, or its posed one, where a placement says, in floats as the shader does.
+ */
+static void place_vertex(const MoTechGpuPlacement *at, MoTechGpuVertex *v) {
+    motech_gpu_move_vertex(at->to_clip, v);
+    v->r *= at->color[0];
+    v->g *= at->color[1];
+    v->b *= at->color[2];
+    v->a *= at->color[ALPHA];
 }
 
 /** How far a corner lies inside the near plane, or inside the least w. */
@@ -411,19 +378,28 @@ static bool reserve_cut(MoTechGpuSoft *soft, size_t more) {
     return true;
 }
 
-/** Places one triangle of a mesh, cuts it and appends the triangles that are left. */
-static bool place_triangle(MoTechGpuSoft *soft, const MoTechGpuPlacement *at,
-                           const MoTechGpuSurface *mesh, const uint32_t *indices) {
-    MoTechGpuVertex polygon[CUT_CORNERS];
-    MoTechGpuVertex other[CUT_CORNERS];
+/** True when a placed triangle needs no cut. */
+static bool wholly_inside(const MoTechGpuVertex corners[MOTECH_GPU_TRIANGLE_VERTICES]) {
+    bool inside = true;
     for (size_t i = 0; i < MOTECH_GPU_TRIANGLE_VERTICES; i++) {
-        polygon[i] = placed_vertex(at, mesh, indices[i]);
+        for (size_t plane = 0; plane < CUT_PLANES; plane++) {
+            inside = inside && inside_plane(&corners[i], plane) >= 0.0f;
+        }
     }
+    return inside;
+}
+
+/** Cuts a placed triangle, whose corners come first in `polygon`, and appends what is left. */
+static bool append_triangle(MoTechGpuSoft *soft, MoTechGpuVertex polygon[CUT_CORNERS]) {
+    size_t count = MOTECH_GPU_TRIANGLE_VERTICES;
     if (!corners_finite(polygon)) {
         return true;
     }
-    size_t count = cut_polygon(polygon, MOTECH_GPU_TRIANGLE_VERTICES, 0, other);
-    count = cut_polygon(other, count, 1, polygon);
+    if (!wholly_inside(polygon)) {
+        MoTechGpuVertex other[CUT_CORNERS];
+        count = cut_polygon(polygon, count, 0, other);
+        count = cut_polygon(other, count, 1, polygon);
+    }
     if (count < MOTECH_GPU_TRIANGLE_VERTICES) {
         return true;
     }
@@ -438,13 +414,41 @@ static bool place_triangle(MoTechGpuSoft *soft, const MoTechGpuPlacement *at,
     return true;
 }
 
-/** Places the vertices of one draw of a mesh. */
+/** A corner of a draw where its placement puts it. The first index that names a vertex places it.
+ * `poses` holds the posed corners of a draw with a skin, or is nullptr. */
+static MoTechGpuVertex placed_corner(MoTechGpuCorners *corners, const MoTechGpuPlacement *at,
+                                     const MoTechGpuSurface *mesh, const MoTechGpuVertex *poses,
+                                     uint32_t index) {
+    const uint32_t before = corners->count;
+    const uint32_t slot = motech_gpu_corner_slot(corners, index);
+    if (slot == before) {
+        corners->placed[slot] = poses ? poses[slot] : mesh->vertices[index];
+        place_vertex(at, &corners->placed[slot]);
+    }
+    return corners->placed[slot];
+}
+
+/** Places each vertex that one draw of a mesh reaches once. Those of a skin are posed before, once
+ * for all views. */
 static bool place_draw(MoTechGpuSoft *soft, const MoTechGpuDraw *draw, Placed *out) {
     const MoTechGpuPlacement *at = draw->pipeline.placement;
     const MoTechGpuSurface *mesh = motech_gpu_find(&soft->core.meshes, at->mesh);
+    const bool posed = at->skin && draw->vertex_count > 0;
+    const MoTechGpuVertex *poses =
+        posed ? motech_gpu_pose(&soft->poses, &soft->core.shared, mesh, draw) : nullptr;
+    MoTechGpuCorners *corners = &soft->poses.corners;
     out->first = soft->cut_count;
-    for (uint32_t i = 0; i < draw->vertex_count; i += MOTECH_GPU_TRIANGLE_VERTICES) {
-        if (!place_triangle(soft, at, mesh, mesh->indices + draw->first_vertex + i)) {
+    const bool lost = posed && !poses;
+    if (lost || !motech_gpu_corners_begin(corners, mesh, draw)) {
+        return false;
+    }
+    for (size_t i = 0; i < draw->vertex_count; i += MOTECH_GPU_TRIANGLE_VERTICES) {
+        MoTechGpuVertex polygon[CUT_CORNERS];
+        for (size_t k = 0; k < MOTECH_GPU_TRIANGLE_VERTICES; k++) {
+            polygon[k] =
+                placed_corner(corners, at, mesh, poses, mesh->indices[draw->first_vertex + i + k]);
+        }
+        if (!append_triangle(soft, polygon)) {
             return false;
         }
     }
@@ -972,6 +976,7 @@ void motech_gpu_soft_destroy(MoTechGpuSoft *soft) {
         free(soft->spans);
         free(soft->placed);
         free(soft->cut);
+        motech_gpu_poses_clear(&soft->poses);
         free(soft);
     }
 }

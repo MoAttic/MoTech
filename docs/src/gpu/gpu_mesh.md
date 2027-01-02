@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gpu_gl.md) | [Up](../../Home.md) | [Next](gpu_prewarm.md)
+[Prev](gpu_gl.md) | [Up](../../Home.md) | [Next](gpu_pose.md)
 
 # gpu_mesh
 

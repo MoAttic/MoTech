@@ -62,10 +62,9 @@ typedef struct Nview {
     MoTechMat4 cameras[VIEWS_MOST]; /* from the world to the cell of the view on the target */
     MoTechWorldInstance things[THINGS];
     MoTechGpuPlacement places[(size_t)VIEWS_MOST * DRAWS];
-    MoTechGpuSkin skins[(size_t)VIEWS_MOST * THINGS];
     MoTechGpuDraw draws[(size_t)VIEWS_MOST * DRAWS];
     MoTechGpuCommand passes[(size_t)VIEWS_MOST * PASSES + 1];
-    size_t draw_count, skin_count, pass_count;
+    size_t draw_count, pass_count;
     size_t view;         /* that the recorder is in */
     uint32_t in_view;    /* the draws of it so far */
     NullGlCounts counts; /* of the last step */
@@ -169,12 +168,7 @@ static int record(void *self, const MoTechWorldDraw *draw) {
     const MoTechMat4 to_clip = motech_mat4_mul(&n->cameras[n->view], &draw->model);
     *place = (MoTechGpuPlacement){.mesh = draw->mesh, .color = {1.0f, 1.0f, 1.0f, 1.0f}};
     memcpy(place->to_clip, to_clip.m, sizeof place->to_clip);
-    if (draw->skin) {
-        /* World lends the skin for this call alone */
-        MoTechGpuSkin *kept = &n->skins[n->skin_count++];
-        *kept = *draw->skin;
-        place->skin = kept;
-    }
+    place->skin = draw->skin;
     n->draws[at] =
         (MoTechGpuDraw){.pipeline = pipeline_of(&n->cells[n->view].scissor, draw->material, place),
                         .first_vertex = draw->first_index,
@@ -450,7 +444,6 @@ static void *open_nview(const BenchLoad *load) {
 static bool record_picture(Nview *n, uint32_t step) {
     uint64_t tick = 0;
     n->draw_count = 0;
-    n->skin_count = 0;
     n->pass_count = 0;
     move_things(n, step);
     return motech_world_publish(n->world, n->things, THINGS, step) == MOTECH_OK &&
@@ -501,13 +494,13 @@ static bool finish_nview(void *state, BenchFacts *facts) {
     return true;
 }
 
-/** A load of one kind. Only the soft ones are past the time of a smoke run. */
+/** A load of one kind. The soft ones and those of many views are past the time of a smoke run. */
 #define LOAD(title, kind, view_count, step_count, round_count)                                     \
     {.name = (title),                                                                              \
      .threads = 1,                                                                                 \
      .steps = (step_count),                                                                        \
      .rounds = (round_count),                                                                      \
-     .smoke_steps = (kind) == SOFTWARE ? 0 : 1,                                                    \
+     .smoke_steps = (kind) == SOFTWARE || (view_count) > 4 ? 0 : 1,                                \
      .variant = (kind) | (view_count),                                                             \
      .open = open_nview,                                                                           \
      .step = step_nview,                                                                           \

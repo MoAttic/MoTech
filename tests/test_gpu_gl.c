@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdlib.h>
 
 #include "check.h"
 #include "motech/gpu.h"
@@ -31,12 +32,17 @@ constexpr uint32_t CAP_BLEND = 0x0BE2;
 constexpr uint32_t CAP_SCISSOR = 0x0C11;
 constexpr uint32_t UNIFORM_TARGET = 0x8A11;
 enum {
-    BLOCK_BYTES = 256,
+    BLOCK_BYTES = 256, /* the look of a draw and then its placement, which have a buffer each */
     SKIN_BYTES = 400,
     PLACE_BYTES = 176,
     TINT_BYTES = 240,
     DRAWS_KEPT = 256,
-    QUERIES_KEPT = 4096
+    QUERIES_KEPT = 4096,
+    POINTS = 3, /* of the uniform blocks: the look, the skin and the placement */
+    POINT_SKIN = 1,
+    POINT_PLACE = 2,
+    BUFFERS_KEPT = 4096,
+    ALIGNMENT = 64 /* of a range of a uniform buffer */
 };
 
 /* The state a draw reads. Every member has 4 byte alignment, so equal states have equal bytes. */
@@ -63,6 +69,7 @@ typedef struct Fake {
     bool bad_shader;      /* every shader fails with a log */
     bool bad_frame;       /* every framebuffer is incomplete */
     uint32_t error;       /* the next answer of glGetError */
+    uint32_t late_error;  /* becomes that with the next draw */
     uint32_t next_name;   /* the last object name given out */
     int32_t live_objects; /* created and not deleted */
     uint32_t calls;       /* of any function */
@@ -87,6 +94,7 @@ typedef struct Fake {
     int32_t side;            /* every size limit of the driver, or 0 for the usual small ones */
     bool stuck;              /* glGetError never runs out of errors, as on a lost context */
     uint32_t vertex_uploads; /* into a vertex or an index buffer */
+    uint32_t uniform_uploads;
     uint32_t elements;       /* draws of a mesh */
     uintptr_t element_start; /* of the last one, in bytes */
     ptrdiff_t sub_start, sub_bytes;
@@ -210,19 +218,43 @@ static void f_active_texture(uint32_t unit) {
     CHECK(g_unit < 2);
     touch();
 }
+/* The bytes of each uniform buffer, the one that an upload fills, and the range at each point. */
+static struct {
+    unsigned char *bytes;
+    size_t size;
+} g_uniforms[BUFFERS_KEPT];
+static uint32_t g_filled;
+static struct {
+    uint32_t name;
+    size_t start;
+} g_points[POINTS];
+
 static void f_bind_buffer(uint32_t target, uint32_t name) {
-    (void)name;
     if (target == UNIFORM_TARGET) {
-        make(MADE_BUFFER);
-    } else {
-        touch();
+        g_filled = name;
     }
+    touch();
 }
 static void f_bind_base(uint32_t target, uint32_t index, uint32_t name) {
-    (void)index;
-    (void)name;
     CHECK_EQ(target, UNIFORM_TARGET);
-    make(MADE_BUFFER);
+    CHECK(index < POINTS && name != 0);
+    g_points[index].name = name;
+    g_points[index].start = 0;
+    make(index == 0 ? MADE_UNIFORM : MADE_BUFFER);
+}
+static void f_bind_range(uint32_t target, uint32_t index, uint32_t name, ptrdiff_t start,
+                         ptrdiff_t bytes) {
+    f_bind_base(target, index, name);
+    CHECK(start >= 0 && start % (g_fake.side != 0 ? g_fake.side : ALIGNMENT) == 0);
+    CHECK((size_t)start + (size_t)bytes <= g_uniforms[name % BUFFERS_KEPT].size);
+    g_points[index].start = (size_t)start;
+}
+/* Copies what a shader reads at a point, or leaves it where nothing is bound. */
+static void read_point(uint32_t index, void *out, size_t bytes) {
+    const uint32_t name = g_points[index].name % BUFFERS_KEPT;
+    if (g_points[index].name != 0 && g_points[index].start + bytes <= g_uniforms[name].size) {
+        memcpy(out, g_uniforms[name].bytes + g_points[index].start, bytes);
+    }
 }
 static void f_color(float r, float g, float b, float a) {
     (void)r;
@@ -393,7 +425,10 @@ static int32_t f_location(uint32_t program, const char *name) {
 static uint32_t f_block(uint32_t program, const char *name) {
     f_u(program);
     if (strcmp(name, "Skin") == 0) {
-        return 1;
+        return POINT_SKIN;
+    }
+    if (strcmp(name, "Place") == 0) {
+        return POINT_PLACE;
     }
     return strcmp(name, "Draw") == 0 ? 0 : UINT32_MAX;
 }
@@ -425,22 +460,31 @@ static void f_uniform_4f(int32_t at, float a, float b, float c, float d) {
     }
     f_color(a, b, c, d);
 }
-/* The last skin that went up and how many did. It has a block of its own beside that of the draw.
- */
-static float g_skin[SKIN_BYTES / sizeof(float)];
-static uint32_t g_skins;
+static float g_skin[SKIN_BYTES / sizeof(float)]; /* of the last draw */
 
 static void f_buffer_data(uint32_t target, ptrdiff_t bytes, const void *data, uint32_t usage) {
     CHECK(bytes > 0 && data != nullptr);
     f_uu(target, usage);
-    g_fake.vertex_uploads += target != UNIFORM_TARGET ? 1 : 0;
-    if (target == UNIFORM_TARGET && bytes == SKIN_BYTES && data != nullptr) {
-        memcpy(g_skin, data, SKIN_BYTES);
-        g_skins++;
-    } else if (target == UNIFORM_TARGET && data != nullptr) {
-        CHECK_EQ(bytes, (ptrdiff_t)BLOCK_BYTES);
-        memcpy(g_state.uniforms, data, BLOCK_BYTES);
-        g_fake.made[MADE_UNIFORM]++;
+    if (target != UNIFORM_TARGET) {
+        g_fake.vertex_uploads++;
+        return;
+    }
+    g_fake.uniform_uploads++;
+    CHECK(g_filled != 0 && g_filled < BUFFERS_KEPT);
+    unsigned char *kept = realloc(g_uniforms[g_filled % BUFFERS_KEPT].bytes, (size_t)bytes);
+    CHECK(kept != nullptr);
+    if (kept && data) {
+        memcpy(kept, data, (size_t)bytes);
+        g_uniforms[g_filled % BUFFERS_KEPT].bytes = kept;
+        g_uniforms[g_filled % BUFFERS_KEPT].size = (size_t)bytes;
+    }
+}
+/* Frees the bytes of the uniform buffers, which the names of every device shared. */
+static void drop_uniforms(void) {
+    for (size_t i = 0; i < BUFFERS_KEPT; i++) {
+        free(g_uniforms[i].bytes);
+        g_uniforms[i].bytes = nullptr;
+        g_uniforms[i].size = 0;
     }
 }
 enum { LIGHTMAP_SLOT = 4 };
@@ -460,6 +504,9 @@ static void f_attribute(uint32_t slot, int32_t floats, uint32_t type, uint8_t no
 static void f_draw(uint32_t mode, int32_t first, int32_t count) {
     (void)first;
     f_u(mode);
+    read_point(0, g_state.uniforms, PLACE_BYTES);
+    read_point(POINT_PLACE, g_state.uniforms + PLACE_BYTES, BLOCK_BYTES - PLACE_BYTES);
+    read_point(POINT_SKIN, g_skin, sizeof g_skin);
     State *seen = &g_drawn[g_fake.draws % DRAWS_KEPT];
     *seen = g_state;
     /* a test that is off reads none of its terms */
@@ -472,6 +519,8 @@ static void f_draw(uint32_t mode, int32_t first, int32_t count) {
     if (!seen->scissor) {
         memset(seen->box, 0, sizeof seen->box);
     }
+    g_fake.error = g_fake.late_error != 0 ? g_fake.late_error : g_fake.error;
+    g_fake.late_error = 0;
     g_fake.draws++;
     g_fake.now += 10;
     g_fake.last_count = count;
@@ -590,6 +639,7 @@ static const FakeRow g_rows[] = {FAKE("glEnable", f_enable),
                                  FAKE("glGetUniformBlockIndex", f_block),
                                  FAKE("glUniformBlockBinding", f_uuu),
                                  FAKE("glBindBufferBase", f_bind_base),
+                                 FAKE("glBindBufferRange", f_bind_range),
                                  FAKE("glGenBuffers", f_gen),
                                  FAKE("glDeleteBuffers", f_delete),
                                  FAKE("glBindBuffer", f_bind_buffer),
@@ -702,6 +752,12 @@ static void test_refused_creation(void) {
     CHECK_EQ(motech_gpu_gl_create(&h, &gl, error, sizeof error), MOTECH_ERR_VERSION);
     CHECK(motech_gpu_gl_api(nullptr) == nullptr);
     motech_gpu_gl_destroy(nullptr);
+}
+
+/* Breaks all state that a list may not trust. */
+static void forget_all(void) {
+    memset(&g_state, 0xab, sizeof g_state);
+    memset(g_points, 0, sizeof g_points);
 }
 
 static int replay(const MoTechGpuApi *api, const MoTechGpuCommand *commands, size_t count) {
@@ -930,7 +986,7 @@ static void test_state_follows(void) {
         CHECK_EQ(g_fake.draws, (uint32_t)DRAWS_KEPT);
         memcpy(together, g_drawn, sizeof together);
         for (size_t i = 0; i < DRAWS_KEPT; i++) {
-            memset(&g_state, 0xab, sizeof g_state); /* nothing left over may count */
+            forget_all(); /* nothing left over may count */
             draw_pass(api, &draws[i], 1);
             CHECK(memcmp(&g_drawn[0], &together[i], sizeof(State)) == 0);
         }
@@ -1005,7 +1061,7 @@ static void test_state_over_passes(void) {
     memcpy(together, g_drawn, sizeof together);
     for (size_t i = 0; i < DRAWS_KEPT; i++) {
         const MoTechGpuCommand alone = pass_of(targets[i], &draws[i], false);
-        memset(&g_state, 0xab, sizeof g_state);
+        forget_all();
         g_fake.draws = 0;
         CHECK_EQ(replay(api, &alone, 1), MOTECH_OK);
         CHECK(memcmp(&g_drawn[0], &together[i], sizeof(State)) == 0);
@@ -1014,8 +1070,8 @@ static void test_state_over_passes(void) {
     CHECK_EQ(g_fake.live_objects, 0);
 }
 
-/* A pass like the one before costs its draw and the check for an error, and one with a clear or a
- * scissor of its own view no more than those. */
+/* A pass like the one before costs its draw alone, and one with a scissor of its own view no more
+ * than that and the scissor. */
 static void test_passes_in_a_row(void) {
     MoTechGpuGl *gl = open_device(false);
     const MoTechGpuApi *api = motech_gpu_gl_api(gl);
@@ -1026,17 +1082,18 @@ static void test_passes_in_a_row(void) {
     MoTechGpuCommand commands[] = {pass_of(1, &left, true), pass_of(1, &left, false),
                                    pass_of(1, &right, false)};
     uint32_t calls[3];
+    CHECK_EQ(replay(api, commands, 3), MOTECH_OK); /* the looks go up once */
     for (size_t i = 0; i < 3; i++) {
         const uint32_t before = g_fake.calls;
         CHECK_EQ(replay(api, commands, i + 1), MOTECH_OK);
         calls[i] = g_fake.calls - before;
     }
-    CHECK_EQ(calls[1] - calls[0], 2u);
-    CHECK_EQ(calls[2] - calls[1], 4u); /* the scissor is turned on and placed */
+    CHECK_EQ(calls[1] - calls[0], 1u);
+    CHECK_EQ(calls[2] - calls[1], 3u); /* the scissor is turned on and placed */
 
     /* the title may call the driver between two lists, so a list trusts nothing of the last one */
     for (uint32_t i = 0; i < 2; i++) {
-        memset(&g_state, 0xab, sizeof g_state);
+        forget_all();
         g_fake.draws = 0;
         CHECK_EQ(replay(api, commands + 1, 1), MOTECH_OK);
         CHECK(g_drawn[0].frame != 0xabababab && g_drawn[0].program != 0xabababab);
@@ -1832,18 +1889,18 @@ static void test_static_mesh(void) {
 
     MoTechGpuCommand drop = {.kind = MOTECH_GPU_DESTROY_MESH, .as.mesh = {.mesh = 7}};
     CHECK_EQ(replay(api, &drop, 1), MOTECH_OK);
-    CHECK_EQ(g_fake.live_objects, before);
+    CHECK_EQ(g_fake.live_objects, before + 1); /* the look of the draws stays */
 
     g_fake.error = 0x0505; /* the driver is out of memory */
     CHECK_EQ(replay(api, &mesh, 1), MOTECH_ERR_IO);
-    CHECK_EQ(g_fake.live_objects, before);
+    CHECK_EQ(g_fake.live_objects, before + 1);
     CHECK_EQ(replay(api, &mesh, 1), MOTECH_OK);
     motech_gpu_gl_destroy(gl);
     CHECK_EQ(g_fake.live_objects, 0);
 }
 
-/* A skinned draw runs a program of its own and brings its skin in a second block, once for equal
- * skins. A rigid draw beside it sets what it always did. */
+/* A skinned draw runs a program of its own and reads its skin from a second block. A rigid draw
+ * beside it sets what it always did. */
 static void test_skinned_mesh(void) {
     static const MoTechGpuVertex corners[3] = {{.w = 1}, {.x = 1, .w = 1}, {.y = 1, .w = 1}};
     static const MoTechGpuSkinVertex bound[3] = {{{0, 0, 1}, 0}, {{0, 1, 0}, 1}, {{1, 0, 0}, 1}};
@@ -1886,10 +1943,11 @@ static void test_skinned_mesh(void) {
     draws[1].pipeline.placement = &posed;
     draws[2].pipeline.placement = &again;
     draws[3].pipeline.placement = &rigid;
-    g_skins = 0;
+    g_fake.uniform_uploads = 0;
     draw_pass(api, draws, 4);
     CHECK_EQ(g_fake.draws, 4u);
-    CHECK_EQ(g_skins, 1u);
+    /* the look that all four share, and the placements with the skins */
+    CHECK_EQ(g_fake.uniform_uploads, 2u);
     CHECK(g_drawn[1].program != g_drawn[0].program);
     CHECK_EQ(g_drawn[2].program, g_drawn[1].program);
     CHECK(memcmp(&g_drawn[0], &g_drawn[3], sizeof g_drawn[0]) == 0);
@@ -1902,15 +1960,118 @@ static void test_skinned_mesh(void) {
     CHECK_EQ(g_skin[96], 10.0f);
     CHECK_EQ(g_skin[99], 13.0f);
 
-    /* another skin goes up, and after that a block of a draw still reaches its own buffer */
+    /* a skin that changed between two lists goes up anew, and a new look goes up beside it */
     skin.most = 1;
-    draws[2].pipeline.one = 0.5f;
-    draw_pass(api, draws + 1, 2);
-    CHECK_EQ(g_skins, 3u);
+    draws[1].pipeline.one = 0.5f;
+    draw_pass(api, draws, 2);
+    CHECK_EQ(g_fake.uniform_uploads, 4u);
+    CHECK_EQ(g_skin[99], 1.0f);
     CHECK(memcmp(g_drawn[0].uniforms, g_drawn[1].uniforms, BLOCK_BYTES) != 0);
-    /* a list of rigid draws sends no skin */
-    draw_pass(api, draws, 1);
-    CHECK_EQ(g_skins, 3u);
+    /* the looks stay, so the next list sends its placements alone */
+    draw_pass(api, draws, 2);
+    CHECK_EQ(g_fake.uniform_uploads, 5u);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
+/* A list of many views uploads its uniforms in one call, and a further view costs its draws, the
+ * ranges that they bind and its scissor. Every draw still reads its own placement and its skin. */
+static void test_views_share_uploads(void) {
+    enum { VIEWS = 64, THINGS = 2 };
+    static const MoTechGpuVertex corners[3] = {{.w = 1}, {.x = 1, .w = 1}, {.y = 1, .w = 1}};
+    static const MoTechGpuSkinVertex bound[3] = {{{0, 0, 1}, 0}, {{0, 1, 0}, 0}, {{1, 0, 0}, 0}};
+    static const uint32_t order[3] = {0, 1, 2};
+    static MoTechGpuPlacement places[VIEWS][THINGS];
+    static MoTechGpuDraw draws[VIEWS][THINGS];
+    static MoTechGpuCommand passes[VIEWS];
+    static MoTechGpuSkin skins[THINGS];
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 48, 48);
+    MoTechGpuCommand mesh = {.kind = MOTECH_GPU_CREATE_MESH};
+    mesh.as.mesh = (MoTechGpuMeshCommand){.mesh = 7,
+                                          .vertices = corners,
+                                          .indices = order,
+                                          .vertex_count = 3,
+                                          .index_count = 3,
+                                          .skin = bound};
+    CHECK_EQ(replay(api, &mesh, 1), MOTECH_OK);
+    for (uint32_t t = 0; t < THINGS; t++) {
+        skins[t] = (MoTechGpuSkin){.bone_count = 1, .most = (float)(t + 1)};
+    }
+    for (uint32_t v = 0; v < VIEWS; v++) {
+        for (uint32_t t = 0; t < THINGS; t++) {
+            places[v][t] =
+                (MoTechGpuPlacement){.mesh = 7, .to_clip = {(float)v, (float)t}, .skin = &skins[t]};
+            MoTechGpuPipeline p = textured_pipeline();
+            p.space = MOTECH_GPU_SPACE_CLIP;
+            p.sampler.linear = t; /* a look for each thing */
+            p.scissor = (MoTechGpuRect){(int32_t)(v % 8 * 6), (int32_t)(v / 8 * 6), 6, 6};
+            p.placement = &places[v][t];
+            draws[v][t] = (MoTechGpuDraw){p, 0, 3};
+        }
+        passes[v] = pass_of(1, draws[v], false);
+        passes[v].as.pass.draw_count = THINGS;
+    }
+    uint32_t calls[VIEWS + 1] = {0};
+    CHECK_EQ(replay(api, passes, VIEWS), MOTECH_OK); /* the looks go up once */
+    for (uint32_t count = 1; count <= VIEWS; count *= 4) {
+        const uint32_t before = g_fake.calls;
+        g_fake.draws = 0;
+        g_fake.uniform_uploads = 0;
+        CHECK_EQ(replay(api, passes, count), MOTECH_OK);
+        calls[count] = g_fake.calls - before;
+        CHECK_EQ(g_fake.draws, count * THINGS);
+        CHECK_EQ(g_fake.uniform_uploads, 1u);
+        for (uint32_t i = 0; i < count * THINGS; i++) {
+            float matrix[2] = {0};
+            memcpy(matrix, g_drawn[i].uniforms + PLACE_BYTES, sizeof matrix);
+            CHECK_EQ(matrix[0], (float)(i / THINGS));
+            CHECK_EQ(matrix[1], (float)(i % THINGS));
+        }
+        CHECK_EQ(g_skin[99], (float)THINGS);
+    }
+    /* each thing of a view: its look, its placement, its skin and its draw. Then the scissor. */
+    CHECK_EQ(calls[4] - calls[1], 3u * (4u * THINGS + 1u));
+    CHECK_EQ(calls[64] - calls[16], 48u * (4u * THINGS + 1u));
+
+    /* a refused skin stops the list before its pass, and the array of the mesh is left */
+    const uint32_t array = g_state.array;
+    skins[1].most = NAN;
+    g_fake.draws = 0;
+    CHECK_EQ(replay(api, passes, VIEWS), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_fake.draws, 0u);
+    skins[1].most = 1;
+    places[3][1].mesh = 8;
+    CHECK_EQ(replay(api, passes, VIEWS), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(g_fake.draws, 3u * THINGS);
+    CHECK(g_drawn[0].array != array);
+    CHECK_EQ(g_state.array, array);
+
+    /* an error of the driver in a pass is told by the end of the list */
+    g_fake.draws = 0;
+    g_fake.late_error = 0x0505;
+    CHECK_EQ(replay(api, passes, 2), MOTECH_ERR_IO);
+    CHECK(strstr(api->error(api->self), "the end of a list at index 2") != nullptr);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
+/* More looks than the device keeps: each draw still reads its own. */
+static void test_many_looks(void) {
+    enum { LOOKS = 1024 };
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    MoTechGpuDraw draw = {textured_pipeline(), 0, 3};
+    draw.pipeline.fog = 1;
+    for (uint32_t i = 0; i < 2 * LOOKS; i++) {
+        draw.pipeline.fog_color[0] = (float)(i % LOOKS);
+        draw_pass(api, &draw, 1);
+        float fog = -1.0f;
+        memcpy(&fog, g_drawn[0].uniforms + 2 * sizeof(float[4]), sizeof fog);
+        CHECK_EQ(fog, (float)(i % LOOKS));
+    }
     motech_gpu_gl_destroy(gl);
     CHECK_EQ(g_fake.live_objects, 0);
 }
@@ -1946,6 +2107,9 @@ int main(void) {
     test_short_error();
     test_static_mesh();
     test_skinned_mesh();
+    test_views_share_uploads();
+    test_many_looks();
     test_end_scene();
+    drop_uniforms();
     return test_finish();
 }

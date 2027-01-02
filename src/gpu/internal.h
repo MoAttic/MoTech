@@ -33,6 +33,15 @@ int motech_gpu_check_name(MoTechGpuCore *core, const MoTechGpuSurfaces *surfaces
 int motech_gpu_check_vertices(MoTechGpuCore *core, const MoTechGpuVertex *vertices, size_t count);
 /** Checks the mesh, the range and the matrix of a draw with a placement. */
 int motech_gpu_check_placed(MoTechGpuCore *core, const MoTechGpuDraw *draw);
+/** True for a skin with a number of bones in range whose every value that a draw reads is finite.
+ */
+bool motech_gpu_skin_valid(const MoTechGpuSkin *skin);
+/** Gathers the skins and the placements that the draws of a list name. False without memory. */
+bool motech_gpu_share(MoTechGpuShared *shared, const MoTechGpuList *list);
+/** Frees the tables. */
+void motech_gpu_share_clear(MoTechGpuShared *shared);
+/** The row of a skin that a draw of the list names. */
+size_t motech_gpu_skin_row(const MoTechGpuShared *shared, const MoTechGpuSkin *skin);
 /** Runs a command of a static mesh and refuses every other kind as unknown. */
 int motech_gpu_run_mesh(MoTechGpuCore *core, const MoTechGpuCommand *command);
 /** What turns the distance of a field into the cover of an output pixel for one quad of a run. It

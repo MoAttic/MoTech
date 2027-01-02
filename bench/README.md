@@ -35,7 +35,7 @@ The loads for machines with a GPU stand apart:
 - `split.light`: the cells of 8 views, a shadow plan for each of 16 actors with 8 eyes and 32 lights, and the rows of the lights.
 - `nview.world_<n>`: one arena in n views, for 1, 4, 16 and 64 views that split 1280 by 720 pixels. Each view sees 162 static chunks and 128 parts of characters with three bones, and this load is the walk of MoTech World alone.
 - `nview.gl_<n>`: the same with the list that a title records, 238 passes and 290 draws of 768 vertices for each view, on the OpenGL ES 3.0 device.
-- `nview.soft_<n>`: the same on the software device with every pixel. Its digest covers the pixels. A smoke run leaves it out.
+- `nview.soft_<n>`: the same on the software device with every pixel. Its digest covers the pixels. A smoke run leaves it out, and every load of more than 4 views.
 - `split.frame`: a heap of 16 fallen people, animation, sound, `split.list` and `split.light` one after the other, on 1 and 4 physics threads.
 
 Every target has these:

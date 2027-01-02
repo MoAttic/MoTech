@@ -55,11 +55,28 @@ typedef struct Build {
     uint32_t index_count;
 } Build;
 
-/** One snapshot of the moving things. */
+/** The ball of a thing in the world, which every view tests. */
+typedef struct Ball {
+    MoTechVec3 center;
+    float radius;
+} Ball;
+
+/** A thing as every view of a picture draws it. */
+typedef struct Thing {
+    MoTechWorldDraw draw;
+    MoTechGpuSkin skin; /* made for the first view that sees the thing */
+    bool skinned;       /* the skin is made */
+} Thing;
+
+/** One snapshot of the moving things and how they stand `alpha` of the way between its ticks. */
 typedef struct Snapshot {
     MoTechWorldInstance *items;
+    Ball *balls;
+    Thing *things;
     size_t room, count;
     uint64_t tick;
+    float alpha;
+    bool posed; /* the balls and the things are those of `alpha` */
 } Snapshot;
 
 /** A loaded level: its chunks, where each piece went and the three snapshots. */
@@ -81,6 +98,7 @@ struct MoTechWorld {
 /** The four rows of a matrix that bound a view, each as a plane that is 0 or more inside. */
 typedef struct Frustum {
     float planes[FRUSTUM_SIDES][MOTECH_VEC4_FLOATS];
+    float lengths[FRUSTUM_SIDES]; /* of the normals of the planes */
 } Frustum;
 
 /** True when every value is a finite number. */
@@ -422,17 +440,43 @@ static bool world_tables(MoTechWorld *world, const MoTechWorldLevel *level, size
     return world->chunks && world->pieces && masked;
 }
 
+/** A block with room for `count` rows that keeps its old ones, or nullptr without memory. */
+static void *resized(void *block, size_t count, size_t row_bytes) {
+    return count <= SIZE_MAX / row_bytes ? realloc(block, count * row_bytes) : nullptr;
+}
+
+/** Makes room in a snapshot that no other thread reads. */
+static bool snapshot_fit(Snapshot *snapshot, size_t count) {
+    if (count <= snapshot->room) {
+        return true;
+    }
+    MoTechWorldInstance *items =
+        (MoTechWorldInstance *)resized(snapshot->items, count, sizeof *items);
+    if (!items) {
+        return false;
+    }
+    snapshot->items = items;
+    Ball *balls = (Ball *)resized(snapshot->balls, count, sizeof *balls);
+    if (!balls) {
+        return false;
+    }
+    snapshot->balls = balls;
+    Thing *things = (Thing *)resized(snapshot->things, count, sizeof *things);
+    if (!things) {
+        return false;
+    }
+    snapshot->things = things;
+    snapshot->room = count;
+    return true;
+}
+
 /** Reserves the instances that the level asks for in each snapshot. */
 static bool world_snapshots(MoTechWorld *world, uint32_t room) {
-    for (uint32_t i = 0; i < SNAPSHOTS && room > 0; i++) {
-        Snapshot *snapshot = &world->snapshots[i];
-        snapshot->items = (MoTechWorldInstance *)calloc(room, sizeof *snapshot->items);
-        if (!snapshot->items) {
-            return false;
-        }
-        snapshot->room = room;
+    bool fits = true;
+    for (uint32_t i = 0; i < SNAPSHOTS && fits; i++) {
+        fits = snapshot_fit(&world->snapshots[i], room);
     }
-    return true;
+    return fits;
 }
 
 /** Hands the whole mesh to the device, once. */
@@ -480,6 +524,8 @@ void motech_world_destroy(MoTechWorld *world) {
     }
     for (uint32_t i = 0; i < SNAPSHOTS; i++) {
         free(world->snapshots[i].items);
+        free(world->snapshots[i].balls);
+        free(world->snapshots[i].things);
     }
     free(world->chunks);
     free(world->masks);
@@ -627,24 +673,6 @@ static bool instances_valid(const MoTechWorldInstance *instances, size_t count) 
     return true;
 }
 
-/** Makes room in the snapshot of the game thread, which no other thread reads. */
-static bool snapshot_fit(Snapshot *snapshot, size_t count) {
-    if (count <= snapshot->room) {
-        return true;
-    }
-    if (count > SIZE_MAX / sizeof *snapshot->items) {
-        return false;
-    }
-    MoTechWorldInstance *items =
-        (MoTechWorldInstance *)realloc(snapshot->items, count * sizeof *items);
-    if (!items) {
-        return false;
-    }
-    snapshot->items = items;
-    snapshot->room = count;
-    return true;
-}
-
 int motech_world_publish(MoTechWorld *world, MOTECH_NULLABLE(const MoTechWorldInstance *) instances,
                          size_t count, uint64_t tick) {
     if (!world || !instances_valid(instances, count)) {
@@ -659,6 +687,7 @@ int motech_world_publish(MoTechWorld *world, MOTECH_NULLABLE(const MoTechWorldIn
     }
     snapshot->count = count;
     snapshot->tick = tick;
+    snapshot->posed = false;
     const uint32_t old = atomic_exchange_explicit(&world->waiting, world->back | SNAPSHOT_FRESH,
                                                   memory_order_acq_rel);
     world->back = old & SNAPSHOT_INDEX;
@@ -701,6 +730,10 @@ static Frustum frustum_of(const float *m) {
     for (size_t column = 0; column < MOTECH_VEC4_FLOATS; column++) {
         frustum.planes[SIDE_NEAR][column] = m[column * MAT4_SIDE_CELLS + 2];
     }
+    for (size_t side = 0; side < FRUSTUM_SIDES; side++) {
+        const float *plane = frustum.planes[side];
+        frustum.lengths[side] = motech_vec3_length(motech_vec3(plane[0], plane[1], plane[2]));
+    }
     return frustum;
 }
 
@@ -712,9 +745,7 @@ static float plane_at(const float *plane, MoTechVec3 at) {
 /** False when a ball lies wholly outside a side. */
 static bool sees_ball(const Frustum *frustum, MoTechVec3 center, float radius) {
     for (size_t side = 0; side < FRUSTUM_SIDES; side++) {
-        const float *plane = frustum->planes[side];
-        const float length = motech_vec3_length(motech_vec3(plane[0], plane[1], plane[2]));
-        if (plane_at(plane, center) < -radius * length) {
+        if (plane_at(frustum->planes[side], center) < -radius * frustum->lengths[side]) {
             return false;
         }
     }
@@ -823,41 +854,58 @@ static float stretch(const MoTechMat4 *pose) {
     return sqrtf(squares);
 }
 
-/** Draws one instance when the view sees its ball. */
-static int draw_instance(const MoTechWorld *world, const MoTechWorldInstance *instance,
-                         const Frustum *frustum, float alpha) {
-    MoTechWorldDraw draw = {
-        .mesh = instance->mesh,
-        .first_index = instance->first_index,
-        .index_count = instance->index_count,
-        .material = instance->material,
-        .model = blend(&instance->before, &instance->now, instance->jump != 0, alpha),
-        .tag = instance->tag};
-    const MoTechVec3 center = motech_mat4_point(&draw.model, instance->center);
-    if (!sees_ball(frustum, center, instance->radius * stretch(&draw.model))) {
-        return MOTECH_OK;
+/** Poses the things of a snapshot for all views of a picture, unless they stand so already. */
+static void pose_things(Snapshot *snapshot, float alpha) {
+    if (snapshot->posed && snapshot->alpha == alpha) {
+        return;
     }
-    if (instance->bone_count == 0) {
-        return world->device.draw(world->device.self, &draw);
+    for (size_t i = 0; i < snapshot->count; i++) {
+        const MoTechWorldInstance *instance = &snapshot->items[i];
+        Thing *thing = &snapshot->things[i];
+        thing->draw = (MoTechWorldDraw){
+            .mesh = instance->mesh,
+            .first_index = instance->first_index,
+            .index_count = instance->index_count,
+            .material = instance->material,
+            .model = blend(&instance->before, &instance->now, instance->jump != 0, alpha),
+            .tag = instance->tag,
+            .skin = instance->bone_count > 0 ? &thing->skin : nullptr};
+        thing->skinned = false;
+        snapshot->balls[i] =
+            (Ball){.center = motech_mat4_point(&thing->draw.model, instance->center),
+                   .radius = instance->radius * stretch(&thing->draw.model)};
     }
-    const MoTechGpuSkin skin = skin_of(instance, alpha);
-    draw.skin = &skin;
-    return world->device.draw(world->device.self, &draw);
+    snapshot->alpha = alpha;
+    snapshot->posed = true;
+}
+
+/** Draws the things whose ball a view sees. */
+static int draw_things(const MoTechWorld *world, Snapshot *snapshot, const Frustum *frustum) {
+    int status = MOTECH_OK;
+    for (size_t i = 0; i < snapshot->count && status == MOTECH_OK; i++) {
+        const Ball *ball = &snapshot->balls[i];
+        if (!sees_ball(frustum, ball->center, ball->radius)) {
+            continue;
+        }
+        Thing *thing = &snapshot->things[i];
+        if (thing->draw.skin && !thing->skinned) {
+            thing->skin = skin_of(&snapshot->items[i], snapshot->alpha);
+            thing->skinned = true;
+        }
+        status = world->device.draw(world->device.self, &thing->draw);
+    }
+    return status;
 }
 
 /** One view: its chunks, then its instances. */
-static int draw_view(const MoTechWorld *world, size_t index, const MoTechWorldView *view,
-                     float alpha) {
+static int draw_view(const MoTechWorld *world, Snapshot *snapshot, size_t index,
+                     const MoTechWorldView *view) {
     int status = world->device.begin_view(world->device.self, index, view);
     const Frustum frustum = frustum_of(view->world_to_clip);
     if (status == MOTECH_OK) {
         status = draw_chunks(world, view, &frustum);
     }
-    const Snapshot *snapshot = &world->snapshots[world->front];
-    for (size_t i = 0; i < snapshot->count && status == MOTECH_OK; i++) {
-        status = draw_instance(world, &snapshot->items[i], &frustum, alpha);
-    }
-    return status;
+    return status == MOTECH_OK ? draw_things(world, snapshot, &frustum) : status;
 }
 
 /** True when the list is there and each matrix is finite. */
@@ -879,9 +927,13 @@ int motech_world_draw(MoTechWorld *world, MOTECH_NULLABLE(const MoTechWorldView 
     if (!world || !between || !views_valid(views, view_count)) {
         return MOTECH_ERR_INVALID;
     }
+    Snapshot *snapshot = &world->snapshots[world->front];
+    if (view_count > 0) {
+        pose_things(snapshot, alpha);
+    }
     int status = MOTECH_OK;
     for (size_t i = 0; i < view_count && status == MOTECH_OK; i++) {
-        status = draw_view(world, i, &views[i], alpha);
+        status = draw_view(world, snapshot, i, &views[i]);
     }
     return status;
 }

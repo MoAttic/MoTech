@@ -27,19 +27,10 @@ static_assert(sizeof(MoTechGlSkinBlock) ==
                   (size_t)MOTECH_GL_SKIN_VECTORS * MOTECH_GL_SKIN_VECTOR * sizeof(float),
               "no padding, so equal skins have equal bytes");
 
-/** The uniform buffer of the skins and what the draws of one list left in it. */
-typedef struct MoTechGlSkins {
-    uint32_t buffer;
-    bool held; /* the buffer is bound to its point and holds `block` */
-    MoTechGlSkinBlock block;
-} MoTechGlSkins;
-
 /** Uploads the skin vertices of a mesh whose vertex array is bound. */
 void motech_gl_skin_vertices(const MoTechGlFns *fns, MoTechGpuSurface *mesh,
                              const MoTechGpuMeshCommand *command);
-/** Puts a skin into the uniform buffer, unless it holds the same one, and leaves the uniform buffer
- * `draws` bound for the next block of a draw. */
-void motech_gl_skin_upload(const MoTechGlFns *fns, MoTechGlSkins *skins, const MoTechGpuSkin *skin,
-                           uint32_t draws);
+/** Writes the block of a skin. Bones that it does not have are 0. */
+void motech_gl_skin_block(const MoTechGpuSkin *skin, MoTechGlSkinBlock *out);
 
 #endif

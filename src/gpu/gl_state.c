@@ -1,5 +1,7 @@
 #include "gl_state.h"
 
+#include <string.h>
+
 /**
  * @module The tests, the blend and the written pixels of a draw on the GL device. A setter MUST
  * call the driver only for state that differs from what the driver holds.
@@ -69,6 +71,13 @@ bool motech_gl_same_pipeline(const MoTechGpuPipeline *a, const MoTechGpuPipeline
     bool shaped = a->space == b->space && a->one == b->one && same_fog(a, b);
     bool drawn = shaped && texture && same_tests(a, b);
     return drawn && same_blend(&a->blend, &b->blend);
+}
+
+bool motech_gl_same_look(const MoTechGlHeld *held, const MoTechGpuPipeline *next) {
+    /* the scissor and the placement are the last members */
+    return held->pipeline && !held->writes_opened &&
+           memcmp((const unsigned char *)held->pipeline, (const unsigned char *)next,
+                  offsetof(MoTechGpuPipeline, scissor)) == 0;
 }
 
 /*
@@ -153,6 +162,11 @@ static int32_t on_side(int64_t edge, int32_t side) {
     return edge < side ? (int32_t)edge : side;
 }
 
+/** True when a pipeline writes inside a box alone. */
+static bool boxed(const MoTechGpuPipeline *p) {
+    return p->scissor.width != 0 && p->scissor.height != 0;
+}
+
 /** Sets the pixels a draw may write. A driver adds the sides of a scissor in 32 bits, so the box it
  * gets lies inside the target. */
 static void set_scissor(const MoTechGlFns *fn, const MoTechGpuSurface *target,
@@ -160,7 +174,7 @@ static void set_scissor(const MoTechGlFns *fn, const MoTechGpuSurface *target,
     if (last && same_rect(&last->scissor, &p->scissor)) {
         return;
     }
-    if (p->scissor.width == 0 || p->scissor.height == 0) {
+    if (!boxed(p)) {
         fn->disable(GLV_SCISSOR_TEST);
         return;
     }
@@ -168,7 +182,9 @@ static void set_scissor(const MoTechGlFns *fn, const MoTechGpuSurface *target,
     int32_t y = on_side(p->scissor.y, target->height);
     int32_t right = on_side((int64_t)p->scissor.x + p->scissor.width, target->width);
     int32_t bottom = on_side((int64_t)p->scissor.y + p->scissor.height, target->height);
-    fn->enable(GLV_SCISSOR_TEST);
+    if (!last || !boxed(last)) {
+        fn->enable(GLV_SCISSOR_TEST); /* the next view of a split screen has it on */
+    }
     fn->scissor(x, y, right - x, bottom - y);
 }
 

@@ -75,6 +75,7 @@ static const Row REQUIRED[] = {
     {"glGetUniformBlockIndex", offsetof(MoTechGlFns, get_uniform_block_index)},
     {"glUniformBlockBinding", offsetof(MoTechGlFns, uniform_block_binding)},
     {"glBindBufferBase", offsetof(MoTechGlFns, bind_buffer_base)},
+    {"glBindBufferRange", offsetof(MoTechGlFns, bind_buffer_range)},
     {"glGenBuffers", offsetof(MoTechGlFns, gen_buffers)},
     {"glDeleteBuffers", offsetof(MoTechGlFns, delete_buffers)},
     {"glBindBuffer", offsetof(MoTechGlFns, bind_buffer)},

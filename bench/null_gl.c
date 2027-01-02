@@ -5,7 +5,9 @@
 /** The values of the GL headers that an answer depends on. */
 constexpr uint32_t MAX_VIEWPORT_DIMS = 0x0D3A;
 constexpr uint32_t FRAMEBUFFER_COMPLETE = 0x8CD5;
+constexpr uint32_t UNIFORM_ALIGNMENT = 0x8A34;
 constexpr int32_t SIDE_MOST = 4096;
+constexpr int32_t ALIGNMENT_MOST = 256; /* the largest that a driver may ask for */
 
 static NullGlCounts g_counts;
 static uint32_t g_names; /* the last object name given out */
@@ -115,6 +117,9 @@ static void buffer_sub_data(uint32_t, ptrdiff_t, ptrdiff_t bytes, const void *) 
     g_counts.buffer_bytes += (uint64_t)bytes;
     count();
 }
+static void bind_range(uint32_t, uint32_t, uint32_t, ptrdiff_t, ptrdiff_t) {
+    count();
+}
 static void draw_elements(uint32_t, int32_t vertices, uint32_t, const void *) {
     g_counts.draws++;
     g_counts.vertices += (uint64_t)vertices;
@@ -133,7 +138,7 @@ static uint32_t get_error(void) {
 }
 static void get_integer(uint32_t name, int32_t *out) {
     count();
-    out[0] = SIDE_MOST;
+    out[0] = name == UNIFORM_ALIGNMENT ? ALIGNMENT_MOST : SIDE_MOST;
     if (name == MAX_VIEWPORT_DIMS) {
         out[1] = SIDE_MOST;
     }
@@ -242,6 +247,7 @@ static const NullGlRow ROWS[] = {ROW("glEnable", state_u),
                                  ROW("glGetUniformBlockIndex", get_block),
                                  ROW("glUniformBlockBinding", call_uuu),
                                  ROW("glBindBufferBase", call_uuu),
+                                 ROW("glBindBufferRange", bind_range),
                                  ROW("glGenBuffers", make_names),
                                  ROW("glDeleteBuffers", delete_names),
                                  ROW("glBindBuffer", call_uu),

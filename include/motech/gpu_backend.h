@@ -93,22 +93,49 @@ typedef struct MoTechGpuFrame {
 } MoTechGpuFrame;
 
 /**
+ * A skin that one or more draws of a list name.
+ * @behavior Holds the skin and whether every value that a draw reads of it is in range.
+ * @invariant A pass with a skin that is not valid is refused before it draws.
+ */
+typedef struct MoTechGpuSharedSkin {
+    const MoTechGpuSkin *skin;
+    bool valid;
+} MoTechGpuSharedSkin;
+
+/**
+ * What the draws of one list share, so a further view of a thing costs its draw alone.
+ * @behavior `skins` holds each skin of the list once, by its address. `places` holds the placement
+ * of each placed draw in the order of the list, once for neighbors that share it.
+ * @invariant Gathered before begin and valid until the list ends.
+ */
+typedef struct MoTechGpuShared {
+    MoTechGpuSharedSkin *skins;
+    size_t skin_count, skin_room;
+    uint32_t *slots; /* open addressing over the skins, row plus 1 */
+    size_t slot_count;
+    const MoTechGpuPlacement **places;
+    size_t place_count, place_room;
+} MoTechGpuShared;
+
+/**
  * What a backend does for the core.
- * @behavior begin takes the vertices of a list before its first command. make gives a surface
- * zeroed storage, or leaves it without any. borrow takes the texture of the title that a command
- * names. make_mesh gives a static mesh its storage from a command and color_mesh replaces colors of
- * it. drop frees what make and make_mesh gave. keep copies the top left overlap of a target into a
- * fresh one. show_depth fills a color target with the depth of another one, as SHOW_DEPTH says.
- * output_size writes the size of the output in pixels. forget runs when the context is gone, and
- * later calls of drop make no GPU call.
+ * @behavior begin takes the vertices of a list and what its draws share before its first command.
+ * end runs once after the last command of a list that began, also after a refused one. make gives a
+ * surface zeroed storage, or leaves it without any. borrow takes the texture of the title that a
+ * command names. make_mesh gives a static mesh its storage from a command and color_mesh replaces
+ * colors of it. drop frees what make and make_mesh gave. keep copies the top left overlap of a
+ * target into a fresh one. show_depth fills a color target with the depth of another one, as
+ * SHOW_DEPTH says. output_size writes the size of the output in pixels. forget runs when the
+ * context is gone, and later calls of drop make no GPU call.
  * @invariant Arguments are checked before the call. Every call that returns a status gives its
  * reason through motech_gpu_fail. With shows_only the core refuses every command but BORROW_TARGET
  * and DESTROY_TARGET with MOTECH_ERR_UNSUPPORTED, and make_mesh, color_mesh, keep, copy,
- * show_depth, pass and read may be nullptr.
+ * show_depth, pass and read may be nullptr. end may always be nullptr.
  */
 typedef struct MoTechGpuBackend {
     bool shows_only;
     int (*begin)(void *device, const MoTechGpuList *list);
+    int (*end)(void *device);
     int (*make)(void *device, MoTechGpuSurface *surface, bool is_target);
     int (*borrow)(void *device, MoTechGpuSurface *surface, const MoTechGpuBorrowCommand *command);
     int (*make_mesh)(void *device, MoTechGpuSurface *mesh, const MoTechGpuMeshCommand *command);
@@ -143,6 +170,7 @@ typedef struct MoTechGpuCore {
     MoTechGpuSurfaces textures;
     MoTechGpuSurfaces overlays;
     MoTechGpuSurfaces meshes;
+    MoTechGpuShared shared; /* of the list that runs */
     int32_t surface_side;
     int32_t output_side;
     char reason[MOTECH_GPU_REASON_BYTES];

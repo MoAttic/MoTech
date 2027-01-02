@@ -145,6 +145,7 @@ void motech_gpu_core_clear(MoTechGpuCore *core) {
     clear_surfaces(core, &core->textures);
     clear_surfaces(core, &core->overlays);
     clear_surfaces(core, &core->meshes);
+    motech_gpu_share_clear(&core->shared);
 }
 
 /* Checks. */
@@ -623,7 +624,7 @@ static void fail_readbacks(const MoTechGpuList *list, size_t first, int status) 
     }
 }
 
-/** Checks the vertices of a list and hands them to the backend. */
+/** Checks the vertices of a list, gathers what its draws share and hands both to the backend. */
 static int begin_list(MoTechGpuCore *core, const MoTechGpuList *list) {
     if (list->vertex_count > 0 && !list->vertices) {
         return motech_gpu_fail(core, MOTECH_ERR_INVALID, "the vertices are missing");
@@ -632,7 +633,28 @@ static int begin_list(MoTechGpuCore *core, const MoTechGpuList *list) {
         return motech_gpu_fail(core, MOTECH_ERR_FULL, "one list holds too many vertices");
     }
     int rc = motech_gpu_check_vertices(core, list->vertices, list->vertex_count);
+    if (rc == MOTECH_OK && !core->backend->shows_only && !motech_gpu_share(&core->shared, list)) {
+        rc = motech_gpu_fail(core, MOTECH_ERR_NOMEM, "no memory for what the draws share");
+    }
     return rc == MOTECH_OK ? core->backend->begin(core->device, list) : rc;
+}
+
+/** Runs the commands of a list that began, then ends it. The first failure is the one told. */
+static int run_list(MoTechGpuCore *core, const MoTechGpuList *list) {
+    int rc = MOTECH_OK;
+    for (size_t i = 0; i < list->command_count && rc == MOTECH_OK; i++) {
+        rc = run_command(core, &list->commands[i], list);
+        if (rc != MOTECH_OK) {
+            write_error(core, command_words(list->commands[i].kind), i);
+            fail_readbacks(list, i, rc);
+        }
+    }
+    int ended = core->backend->end ? core->backend->end(core->device) : MOTECH_OK;
+    if (rc == MOTECH_OK && ended != MOTECH_OK) {
+        rc = ended;
+        write_error(core, "the end of a list", list->command_count);
+    }
+    return rc;
 }
 
 /** Checks the prefix of a list and that its commands are there. */
@@ -667,17 +689,9 @@ static int core_replay(void *self, const MoTechGpuList *list) {
         return rc;
     }
     MOTECH_PROFILE_BEGIN(replay_zone, "List Replay", MOTECH_PROFILE_TAG_GPU, MOTECH_PROFILE_CPU);
-    for (size_t i = 0; i < list->command_count; i++) {
-        rc = run_command(core, &list->commands[i], list);
-        if (rc != MOTECH_OK) {
-            write_error(core, command_words(list->commands[i].kind), i);
-            fail_readbacks(list, i, rc);
-            MOTECH_PROFILE_END(replay_zone);
-            return rc;
-        }
-    }
+    rc = run_list(core, list);
     MOTECH_PROFILE_END(replay_zone);
-    return MOTECH_OK;
+    return rc;
 }
 
 /* Show. */

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gl_block.md) | [Up](../../Home.md) | [Next](gl_shader.md)
+[Prev](gl_look.md) | [Up](../../Home.md) | [Next](gl_shader.md)
 
 # gl_scene
 

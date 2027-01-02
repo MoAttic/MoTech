@@ -15,10 +15,11 @@
  * @module MoTech World: a level as static chunks, a stream of moving things and any number of
  * views. motech_world_create builds the chunks of a level and uploads all their vertices in one
  * call of the device. Every view draws ranges of that one mesh, so a view costs no vertex upload
- * and the number of views has no limit of its own. The game publishes its moving things once a tick
- * and the picture latches the newest whole snapshot, so a picture never waits for the game. World
- * holds no GPU code. The title fills MoTechWorldDevice with its own device. A level without pieces
- * gives a world of moving things alone.
+ * and the number of views has no limit of its own. The moving things are posed once for all views
+ * of a picture, and a view only tests what it sees. The game publishes its moving things once a
+ * tick and the picture latches the newest whole snapshot, so a picture never waits for the game.
+ * World holds no GPU code. The title fills MoTechWorldDevice with its own device. A level without
+ * pieces gives a world of moving things alone.
  *
  * Threads: motech_world_publish belongs to one thread, the game. Every other call belongs to one
  * thread, the picture. Both MAY be the same. motech_world_create and motech_world_destroy MUST NOT
@@ -168,8 +169,11 @@ typedef struct MoTechWorldInstance {
  * @behavior A range of a static chunk has the identity as its model, the light bits of the chunk
  * and a tag of 0. A range of an instance has its blended pose, no light bits and its tag. skin is
  * that of an instance with bones, each of them blended as the pose is, and null for all others. The
- * title hands it to MoTechGpuPlacement as it is.
- * @invariant Borrowed for the call of draw only.
+ * title hands it to MoTechGpuPlacement as it is. All views get a thing with the same skin at the
+ * same address, by which the device poses and uploads it once for all of them.
+ * @invariant Borrowed for the call of draw only, but for the skin. That stays as it is until the
+ * next motech_world_latch or motech_world_destroy, or a motech_world_draw with another alpha, so a
+ * list MUST name it by this address and MUST be replayed before that.
  */
 typedef struct MoTechWorldDraw {
     uint32_t mesh;
@@ -278,7 +282,8 @@ motech_world_chunk(MOTECH_NONNULL(const MoTechWorld *) world MOTECH_BORROWED, si
  * @behavior For each view it calls begin_view, then draw for each chunk of a shown group whose box
  * the view sees, then for each instance of the latched snapshot whose ball it sees. An instance
  * stands `alpha` of the way from its pose before to its pose now, each of the 16 values of the
- * matrix on its own, and so does each of its bones. Without a latched snapshot there are no
+ * matrix on its own, and so does each of its bones. That is done once for all views, and a further
+ * call with the same alpha and snapshot does it no more. Without a latched snapshot there are no
  * instances.
  * @invariant Returns MOTECH_ERR_INVALID and calls nothing for a null world, a null list with a
  * count, an alpha outside 0 to 1 or a matrix that is not finite. The status of a callback that

@@ -75,6 +75,7 @@ typedef struct MoTechGlFns {
     uint32_t(MOTECH_GL_CALL *get_uniform_block_index)(uint32_t, const char *);
     void(MOTECH_GL_CALL *uniform_block_binding)(uint32_t, uint32_t, uint32_t);
     void(MOTECH_GL_CALL *bind_buffer_base)(uint32_t, uint32_t, uint32_t);
+    void(MOTECH_GL_CALL *bind_buffer_range)(uint32_t, uint32_t, uint32_t, ptrdiff_t, ptrdiff_t);
     void(MOTECH_GL_CALL *gen_buffers)(int32_t, uint32_t *);
     void(MOTECH_GL_CALL *delete_buffers)(int32_t, const uint32_t *);
     void(MOTECH_GL_CALL *bind_buffer)(uint32_t, uint32_t);
@@ -125,7 +126,7 @@ typedef enum MoTechGlProgram : uint32_t {
 } MoTechGlProgram;
 
 /** The binding points of the uniform blocks. */
-enum { MOTECH_GL_POINT_DRAW = 0, MOTECH_GL_POINT_SKIN };
+enum { MOTECH_GL_POINT_DRAW = 0, MOTECH_GL_POINT_SKIN, MOTECH_GL_POINT_PLACE };
 
 /** Points the samplers and the blocks of a built draw program and leaves it in use. False for one
  * without its blocks. */
@@ -196,6 +197,7 @@ enum MoTechGlValue : uint32_t {
     GLV_STREAM_DRAW = 0x88E0,
     GLV_STATIC_DRAW = 0x88E4,
     GLV_UNIFORM_BUFFER = 0x8A11,
+    GLV_UNIFORM_BUFFER_OFFSET_ALIGNMENT = 0x8A34,
     GLV_FRAGMENT_SHADER = 0x8B30,
     GLV_VERTEX_SHADER = 0x8B31,
     GLV_COMPILE_STATUS = 0x8B81,

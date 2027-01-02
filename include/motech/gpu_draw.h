@@ -202,7 +202,9 @@ typedef struct MoTechGpuSkin {
  * Every other field of the vertex stays. With a skin, its bones pose and light the vertex first.
  * @invariant mesh names a static mesh of the device. Every value of to_clip is finite. Every value
  * of color is finite and 0 or more, and 1, 1, 1, 1 leaves the colors as they are. Several draws MAY
- * share one placement. It is borrowed for the call only, and so is its skin.
+ * share one placement, and placements of many views SHOULD name one skin by one address, since a
+ * device checks, poses and uploads each address once for a list. Both are borrowed for the call
+ * only.
  */
 typedef struct MoTechGpuPlacement {
     uint32_t mesh;

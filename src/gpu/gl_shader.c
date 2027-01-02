@@ -30,8 +30,6 @@ static const char *const DRAW_BLOCK =
     "    ivec4 lit_mode; // on, unused, linear, last level\n"
     "    ivec4 lit_wrap;\n"
     "    ivec4 lit_region;\n"
-    "    mat4 to_clip;   // of a placed mesh, or the identity\n"
-    "    vec4 tint;      // of a placed mesh, or white\n"
     "};\n";
 
 /** What a vertex without a skin does before its placement: nothing. */
@@ -60,6 +58,9 @@ static const char *const SKINNED_VERTEX =
 
 /** Places a vertex. Row 0 of a target is its top, and a nearer pixel has the larger depth. */
 static const char *const DRAW_VERTEX =
+    "layout(std140) uniform Place {\n"
+    "    mat4 to_clip; // of a placed mesh, or the identity\n"
+    "    vec4 tint; }; // of a placed mesh, or white\n"
     "layout(location = 0) in vec4 a_place;\n"
     "layout(location = 1) in vec3 a_stq;\n"
     "layout(location = 2) in vec4 a_color;\n"
@@ -389,5 +390,6 @@ bool motech_gl_point_draw(const MoTechGlFns *fns, uint32_t program, bool skinned
     fns->uniform_1i(fns->get_uniform_location(program, "tex"), 0);
     fns->uniform_1i(fns->get_uniform_location(program, "light"), 1);
     bool posed = !skinned || point_block(fns, program, "Skin", MOTECH_GL_POINT_SKIN);
-    return posed && point_block(fns, program, "Draw", MOTECH_GL_POINT_DRAW);
+    bool placed = posed && point_block(fns, program, "Place", MOTECH_GL_POINT_PLACE);
+    return placed && point_block(fns, program, "Draw", MOTECH_GL_POINT_DRAW);
 }
