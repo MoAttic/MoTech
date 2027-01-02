@@ -81,12 +81,14 @@ static void *open_level(const BenchLoad *load) {
                               .vertices = vertices,
                               .index_bytes = sizeof *l->indices,
                               .triangles = triangles};
-    if (motech_tri_tree_build(&l->tree, &l->mesh) != MOTECH_OK) {
-        close_level(l);
-        return nullptr;
-    }
-    l->reach = motech_tri_tree_reach(motech_vec3(0, 0, 0), &l->tree);
     l->walks_tree = (load->variant & TREE) != 0;
+    if (l->walks_tree) {
+        if (motech_tri_tree_build(&l->tree, &l->mesh) != MOTECH_OK) {
+            close_level(l);
+            return nullptr;
+        }
+        l->reach = motech_tri_tree_reach(motech_vec3(0, 0, 0), &l->tree);
+    }
     l->seed = 7;
     l->digest = BENCH_DIGEST;
     return l;

@@ -37,12 +37,23 @@ static Box no_box(void) {
     return (Box){.low = {INFINITY, INFINITY, INFINITY}, .high = {-INFINITY, -INFINITY, -INFINITY}};
 }
 
+/** The lesser of two ends of a box. No end is NaN, so a compare is enough, where fminf would be a
+ * call into libm for every triangle on every level of a build. */
+static float lesser(float a, float b) {
+    return b < a ? b : a;
+}
+
+/** The greater of two ends of a box, as lesser. */
+static float greater(float a, float b) {
+    return b > a ? b : a;
+}
+
 /** Widens a box so that it holds another one. */
 static void grow(Box *box, const Box *by) {
-    box->low = motech_vec3(fminf(box->low.x, by->low.x), fminf(box->low.y, by->low.y),
-                           fminf(box->low.z, by->low.z));
-    box->high = motech_vec3(fmaxf(box->high.x, by->high.x), fmaxf(box->high.y, by->high.y),
-                            fmaxf(box->high.z, by->high.z));
+    box->low = motech_vec3(lesser(box->low.x, by->low.x), lesser(box->low.y, by->low.y),
+                           lesser(box->low.z, by->low.z));
+    box->high = motech_vec3(greater(box->high.x, by->high.x), greater(box->high.y, by->high.y),
+                            greater(box->high.z, by->high.z));
 }
 
 /** Half the surface of a box, which tells how often a walk meets it. */
