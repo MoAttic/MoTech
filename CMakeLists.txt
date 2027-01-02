@@ -413,6 +413,10 @@ if(MOTECH_BUILD_GUARD)
   add_subdirectory(tools/guard)
 endif()
 if(MOTECH_BUILD_TESTS)
+  # The report of the Pareto cycle, which its test links.
+  if(UNIX)
+    add_subdirectory(tools/pareto)
+  endif()
   add_subdirectory(tests)
   # The bench reads the memory of its process from /proc.
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET motech_render AND TARGET motech_gpu
