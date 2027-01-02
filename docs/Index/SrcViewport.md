@@ -3,4 +3,5 @@
 
 # src/viewport
 
-- [viewport](../src/viewport/viewport.md): viewport, 22 functions, 17 types
+- [cover](../src/viewport/cover.md): viewport
+- [viewport](../src/viewport/viewport.md): viewport, 21 functions, 17 types

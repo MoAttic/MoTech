@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "motech/viewport.h"
+#include "motech/viewport_cover.h"
 #include "matrix.h"
 
 static void check_rect(MoTechViewportRect r, double x, double y, double w, double h) {
