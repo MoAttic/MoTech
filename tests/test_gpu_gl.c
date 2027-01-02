@@ -80,6 +80,8 @@ typedef struct Fake {
     uint32_t open_query;     /* the elapsed time query that runs */
     bool disjoint;           /* the clock broke, until this is read */
     bool no_moments;         /* the clock tells elapsed times alone */
+    bool tiled;              /* every part of a picture takes the time of all before it too */
+    uint64_t scene;          /* the start of the picture on such a GPU */
     bool startless;          /* the next query does not see its start */
     int32_t side;            /* every size limit of the driver, or 0 for the usual small ones */
     bool stuck;              /* glGetError never runs out of errors, as on a lost context */
@@ -487,7 +489,8 @@ static void f_begin_query(uint32_t target, uint32_t query) {
 static void f_end_query(uint32_t target) {
     f_u(target);
     CHECK(g_fake.open_query != 0);
-    g_fake.times[g_fake.open_query % QUERIES_KEPT] = g_fake.now - g_fake.open_since;
+    const uint64_t since = g_fake.tiled ? g_fake.scene : g_fake.open_since;
+    g_fake.times[g_fake.open_query % QUERIES_KEPT] = g_fake.now - since;
     g_fake.open_query = 0;
 }
 static void f_query_ready(uint32_t query, uint32_t name, int32_t *out) {
@@ -502,6 +505,7 @@ static void f_query_time(uint32_t query, uint32_t name, uint64_t *out) {
 static void f_query_counter(uint32_t query, uint32_t target) {
     f_uu(query, target);
     g_fake.times[query % QUERIES_KEPT] = g_fake.now;
+    g_fake.began[query % QUERIES_KEPT] = g_fake.begins;
 }
 static void f_get_query(uint32_t target, uint32_t name, int32_t *out) {
     f_uu(target, name);
@@ -1533,6 +1537,24 @@ static void test_pass_times(void) {
     motech_gpu_gl_destroy(gl);
     CHECK_EQ(g_fake.live_objects, 0);
 
+    /* the parts of a GPU that draws in tiles overlap, and the time of the picture counts none twice
+     */
+    gl = open_device(true);
+    api = motech_gpu_gl_api(gl);
+    CHECK_EQ(replay(api, &make, 1), MOTECH_OK);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    g_fake.tiled = true;
+    g_fake.scene = g_fake.now;
+    CHECK_EQ(replay(api, many, 2), MOTECH_OK);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    const uint64_t spent = g_fake.now - g_fake.scene;
+    g_heard = (Heard){0};
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_heard.passes, 3u);
+    CHECK(g_heard.times[0] + g_heard.times[1] + g_heard.times[2] > spent);
+    CHECK_EQ(g_heard.whole, spent);
+    motech_gpu_gl_destroy(gl);
+
     /* without moments a pass has its time and no place */
     gl = nullptr;
     char error[256] = {0};
@@ -1547,6 +1569,15 @@ static void test_pass_times(void) {
     CHECK_EQ(g_heard.passes, 1u);
     CHECK_EQ(g_heard.starts[0], 0u);
     CHECK_EQ(g_heard.times[0], 1001u);
+
+    /* and two in one picture have no name, since one query holds both */
+    CHECK_EQ(replay(api, &make, 1), MOTECH_OK);
+    CHECK_EQ(replay(api, many, 1), MOTECH_OK);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    g_heard = (Heard){0};
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_heard.passes, 0u);
+    CHECK_EQ(g_heard.whole, 1001u);
 
     /* a picture longer than the time since it began is an error of the driver */
     g_fake.startless = true;

@@ -50,7 +50,7 @@ With `VK_EXT_calibrated_timestamps` the passes stand on the clock of the CPU, an
 
 ## Passes of an OpenGL context
 
-The GL device of the engine times each pass and its show by itself, as `Pass Draw` and `Picture Show`. A game that draws in the same context links `motech_profiler_gl`, makes one timer and names its own passes:
+The GL device of the engine times each pass and its show by itself, as `Pass Draw` and `Picture Show`. A driver without `GL_TIMESTAMP` gives it a name only in a picture with one pass or the show alone. A game that draws in the same context links `motech_profiler_gl`, makes one timer and names its own passes:
 
 ```c
 rc = motech_gl_passes_frame(timer); /* once a frame, before the first pass */

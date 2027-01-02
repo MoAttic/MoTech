@@ -18,71 +18,78 @@ static uint32_t count_breaks(MoTechGlTime *time, bool broke) {
 
 #if MOTECH_PROFILE
 
-/** Gives the start of a picture on the clock of the profiler, or 0 when nobody knows it. */
-static uint64_t start_of(const MoTechGlTime *time, const MoTechGlTimeFrame *frame) {
-    uint64_t start = 0;
-    int64_t now = 0;
-    if (!time->placed) {
-        return 0;
-    }
-    time->fn->get_query_object_ui64v(frame->start, GLV_QUERY_RESULT, &start);
-    time->fn->get_integer_64v(GLV_TIMESTAMP, &now);
-    const uint64_t ago = (uint64_t)now - start;
-    const uint64_t here = motech_profile_now();
-    return ago < here ? here - ago : 0;
+/** Reads the moment at the start of a part, or at the end of the last one. */
+static uint64_t moment_of(const MoTechGlTime *time, const MoTechGlTimeFrame *frame, uint32_t part) {
+    uint64_t moment = 0;
+    time->fn->get_query_object_ui64v(frame->moments[part], GLV_QUERY_RESULT, &moment);
+    return moment;
 }
 
-/** Sends the parts that are passes to the profiler. */
+/** Sends the parts that are passes to the profiler, each at its place on the clock of the profiler.
+ * A time longer than the one since the picture began is an error of the driver and is dropped. */
 static void send_passes(const MoTechGlTime *time, const MoTechGlTimeFrame *frame) {
-    const uint64_t start = start_of(time, frame);
-    uint64_t before = 0;
-    for (uint32_t i = 0; i < frame->count; i++) {
-        if (frame->sites[i]) {
-            motech_profile_gpu_pass(frame->sites[i], start == 0 ? 0 : start + before,
-                                    frame->times[i]);
-        }
-        before += frame->times[i];
+    int64_t now = 0;
+    if (time->placed) {
+        time->fn->get_integer_64v(GLV_TIMESTAMP, &now);
     }
-}
-
-/** True when a picture took no longer than the time since it began. Some drivers give the time
- * since their own start for the first query of a context. */
-static bool can_be(const MoTechGlTimeFrame *frame, uint64_t whole) {
-    return frame->began == 0 || whole <= motech_profile_now() - frame->began;
-}
-
-#endif
-
-/** Reads the parts of a picture and keeps their sum. */
-static void keep_time(MoTechGlTime *time, MoTechGlTimeFrame *frame) {
-    uint64_t whole = 0;
+    const uint64_t here = motech_profile_now();
     for (uint32_t i = 0; i < frame->count; i++) {
         uint64_t ns = 0;
+        if (!frame->sites[i]) {
+            continue;
+        }
         time->fn->get_query_object_ui64v(frame->queries[i], GLV_QUERY_RESULT, &ns);
-#if MOTECH_PROFILE
-        frame->times[i] = ns;
-#endif
-        whole += ns;
+        const uint64_t ago = time->placed ? (uint64_t)now - moment_of(time, frame, i) : here;
+        if (ns <= here - frame->began) {
+            motech_profile_gpu_pass(frame->sites[i], ago < here ? here - ago : 0, ns);
+        }
     }
+}
+
+#endif
+
+/** Reads the time of a whole picture. */
+static uint64_t whole_of(const MoTechGlTime *time, const MoTechGlTimeFrame *frame) {
+    uint64_t ns = 0;
 #if MOTECH_PROFILE
-    if (!can_be(frame, whole)) {
+    if (time->placed) {
+        return moment_of(time, frame, frame->count) - moment_of(time, frame, 0);
+    }
+#endif
+    time->fn->get_query_object_ui64v(frame->queries[0], GLV_QUERY_RESULT, &ns);
+    return ns;
+}
+
+/** Keeps the time of a picture and sends its passes to the profiler. */
+static void keep_time(MoTechGlTime *time, const MoTechGlTimeFrame *frame) {
+    const uint64_t whole = whole_of(time, frame);
+#if MOTECH_PROFILE
+    send_passes(time, frame);
+    /* Some drivers give their own age for the first query of a context. */
+    if (frame->began != 0 && whole > motech_profile_now() - frame->began) {
         return;
     }
-    send_passes(time, frame);
 #endif
     time->ns = whole;
     time->timed = true;
     MOTECH_PROFILE_GPU_TIME(whole);
 }
 
+/** True when the driver has every result of a picture. They arrive in order. */
+static bool has_results(const MoTechGlTime *time, const MoTechGlTimeFrame *frame) {
+    int32_t ready = 0;
+    uint32_t last = frame->queries[frame->count - 1];
+#if MOTECH_PROFILE
+    last = time->placed ? frame->moments[frame->count] : last;
+#endif
+    time->fn->get_query_object_iv(last, GLV_QUERY_RESULT_AVAILABLE, &ready);
+    return ready != 0;
+}
+
 /** Takes the time of a picture when the driver has all of it. A break of the clock voids it. */
 static bool take_frame(MoTechGlTime *time, MoTechGlTimeFrame *frame) {
-    int32_t ready = 0;
     int32_t disjoint = 0;
-    /* the results arrive in order */
-    time->fn->get_query_object_iv(frame->queries[frame->count - 1], GLV_QUERY_RESULT_AVAILABLE,
-                                  &ready);
-    if (!ready) {
+    if (!has_results(time, frame)) {
         return false;
     }
     if (time->embedded) {
@@ -105,10 +112,22 @@ static void take_frames(MoTechGlTime *time) {
     }
 }
 
+#if MOTECH_PROFILE
+
+/** Marks the moment between two parts, or at an end of the picture. */
+static void mark_moment(const MoTechGlTime *time, const MoTechGlTimeFrame *frame) {
+    if (time->placed) {
+        time->fn->query_counter(frame->moments[frame->count], GLV_TIMESTAMP);
+    }
+}
+
+#endif
+
 /** Begins the query of the next part. */
 static void begin_part(MoTechGlTime *time, [[maybe_unused]] const MoTechProfileSite *site) {
     MoTechGlTimeFrame *frame = &time->frames[time->frame];
 #if MOTECH_PROFILE
+    mark_moment(time, frame);
     frame->sites[frame->count] = site;
 #endif
     time->fn->begin_query(GLV_TIME_ELAPSED, frame->queries[frame->count]);
@@ -128,7 +147,7 @@ void motech_gl_time_open(MoTechGlTime *time, MoTechGlFns *fn, const MoTechGlHost
 #if MOTECH_PROFILE
     time->placed = motech_gl_load_moments(fn, host);
     for (uint32_t i = 0; i < MOTECH_GL_TIME_FRAMES; i++) {
-        fn->gen_queries(1, &time->frames[i].start);
+        fn->gen_queries(MOTECH_GL_TIME_PARTS + 1, time->frames[i].moments);
     }
 #endif
 }
@@ -143,7 +162,7 @@ void motech_gl_time_close(MoTechGlTime *time) {
     for (uint32_t i = 0; i < MOTECH_GL_TIME_FRAMES; i++) {
         time->fn->delete_queries(MOTECH_GL_TIME_PARTS, time->frames[i].queries);
 #if MOTECH_PROFILE
-        time->fn->delete_queries(1, &time->frames[i].start);
+        time->fn->delete_queries(MOTECH_GL_TIME_PARTS + 1, time->frames[i].moments);
 #endif
     }
 }
@@ -162,9 +181,7 @@ void motech_gl_time_begin(MoTechGlTime *time) {
     frame->breaks = count_breaks(time, false);
 #if MOTECH_PROFILE
     frame->began = motech_profile_now();
-    if (time->placed) {
-        time->fn->query_counter(frame->start, GLV_TIMESTAMP);
-    }
+    frame->named = false;
 #endif
     begin_part(time, nullptr);
     time->open = true;
@@ -174,6 +191,9 @@ void motech_gl_time_end(MoTechGlTime *time) {
     time->missed = false;
     if (time->open) {
         time->fn->end_query(GLV_TIME_ELAPSED);
+#if MOTECH_PROFILE
+        mark_moment(time, &time->frames[time->frame]);
+#endif
         time->frames[time->frame].pending = true;
         time->frame = (time->frame + 1) % MOTECH_GL_TIME_FRAMES;
         time->open = false;
@@ -198,13 +218,25 @@ int motech_gl_time_read(const MoTechGlTime *time, uint64_t *ns) {
 
 #if MOTECH_PROFILE
 
+/** Names the one part of a context without moments after its pass, unless it holds more of them. */
+static void name_whole(MoTechGlTimeFrame *frame, const MoTechProfileSite *site) {
+    if (site) {
+        frame->sites[0] = frame->named ? nullptr : site;
+        frame->named = true;
+    }
+}
+
 void motech_gl_time_part(MoTechGlTime *time, const MoTechProfileSite *site) {
-    const uint32_t count = time->frames[time->frame].count;
-    if (!time->open || count == MOTECH_GL_TIME_PARTS) {
+    MoTechGlTimeFrame *frame = &time->frames[time->frame];
+    if (!time->open || frame->count == MOTECH_GL_TIME_PARTS) {
+        return;
+    }
+    if (!time->placed) {
+        name_whole(frame, site);
         return;
     }
     time->fn->end_query(GLV_TIME_ELAPSED);
-    begin_part(time, count + 1 == MOTECH_GL_TIME_PARTS ? nullptr : site);
+    begin_part(time, frame->count + 1 == MOTECH_GL_TIME_PARTS ? nullptr : site);
 }
 
 #endif

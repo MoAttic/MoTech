@@ -6,9 +6,10 @@
 
 /*
  * The GPU time of a picture, from its first list to the end of its show. A context runs one elapsed
- * time query at a time, so a profile build cuts the picture into parts end to end. Their sum is the
- * time of the picture, and each part with a site is a pass for the profiler. Any other build has
- * one part.
+ * time query at a time, so a profile build cuts the picture into parts end to end, and each part
+ * with a site is a pass for the profiler. A GPU that draws in tiles works on several parts at once,
+ * so their times have no sum. The moments of both ends give the time of the picture. A context
+ * without moments keeps one query for the picture, and so does every build without the profiler.
  */
 #if MOTECH_PROFILE
 /** The pictures in flight and the most parts of one. */
@@ -25,9 +26,9 @@ typedef struct MoTechGlTimeFrame {
     uint32_t breaks; /* the breaks of the GPU clock before it */
     uint32_t queries[MOTECH_GL_TIME_PARTS];
 #if MOTECH_PROFILE
-    uint32_t start; /* the query of the moment that it starts */
-    uint64_t began; /* on the clock of the profiler */
-    uint64_t times[MOTECH_GL_TIME_PARTS];
+    bool named; /* a pass was in the one part of a context without moments */
+    uint32_t moments[MOTECH_GL_TIME_PARTS + 1]; /* queries: the start of each part, the end */
+    uint64_t began;                             /* on the clock of the profiler */
     const MoTechProfileSite *sites[MOTECH_GL_TIME_PARTS];
 #endif
 } MoTechGlTimeFrame;
@@ -66,7 +67,8 @@ int motech_gl_time_read(const MoTechGlTime *time, uint64_t *ns);
 
 /**
  * Starts the next part of the picture, a pass with a site or the work between passes without one.
- * The last part takes all the rest, so a pass past it is in the time of the picture alone.
+ * The last part takes all the rest, so a pass past it is in the time of the picture alone. Without
+ * moments a picture with one pass has the name of it, and one with more has none.
  */
 void motech_gl_time_part(MoTechGlTime *time, const MoTechProfileSite *site);
 
