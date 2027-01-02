@@ -151,9 +151,53 @@ static void test_tile_runs(void) {
     CHECK_EQ(none.first, none.end);
 }
 
+/* A lamp that is said to face no face of a box leans away from every normal at every point, and a
+ * lamp before one of them is never left out. */
+static void test_faces(void) {
+    enum : uint32_t { LAMPS = 9 * 9 * 9, TURNS = 6 };
+    const MoTechLightBox box = {{-2, -1, 0}, {3, 1, 0.5f}};
+    uint32_t left_out = 0;
+    for (uint32_t i = 0; i < LAMPS * TURNS; i++) {
+        const uint32_t lamp = i / TURNS;
+        const float turn = (float)(i % TURNS);
+        const MoTechVec3 one = {0, sinf(turn), cosf(turn)};
+        const MoTechVec3 other = {0, sinf(turn + 0.4f), cosf(turn + 0.4f)};
+        const MoTechLightBox faces = {
+            {0, fminf(one.y, other.y), fminf(one.z, other.z)},
+            {0, fmaxf(one.y, other.y), fmaxf(one.z, other.z)},
+        };
+        const MoTechLightRow row = {.position = {(float)(lamp % 9u) * 2.0f - 8.0f,
+                                                 (float)(lamp / 9u % 9u) * 2.0f - 8.0f,
+                                                 (float)(lamp / 81u) * 2.0f - 8.0f},
+                                    .inverse_range = 0.01f};
+        if (motech_light_row_faces(&row, &box, &faces)) {
+            continue;
+        }
+        left_out++;
+        for (uint32_t p = 0; p < POINTS; p++) {
+            const MoTechVec3 at = {row.position[0], row.position[1], row.position[2]};
+            const MoTechVec3 toward = motech_vec3_sub(at, point_at(&box, p));
+            CHECK(motech_vec3_dot(toward, one) < 0.0f);
+            CHECK(motech_vec3_dot(toward, other) < 0.0f);
+        }
+    }
+    CHECK(left_out > LAMPS * TURNS / 5u);
+    CHECK(left_out < LAMPS * TURNS / 2u);
+    const MoTechLightBox up = {{0, 0, 1}, {0, 0, 1}};
+    const MoTechLightBox every = {{-1, -1, -1}, {1, 1, 1}};
+    MoTechLightRow row = {.position = {0, 0, -5}, .inverse_range = 0.01f};
+    CHECK(!motech_light_row_faces(&row, &box, &up));
+    CHECK(motech_light_row_faces(&row, &box, &every));
+    row.position[2] = -0.001f; /* so close to the plane that a shader could see it on either side */
+    CHECK(motech_light_row_faces(&row, &box, &up));
+    row = (MoTechLightRow){.position = {0, 0, -5}};
+    CHECK(motech_light_row_faces(&row, &box, &up)); /* a sun has no place to stand behind */
+}
+
 int main(void) {
     test_begin();
     test_tile_runs();
+    test_faces();
     check_light(MOTECH_LIGHT_POINT);
     check_light(MOTECH_LIGHT_SPOT);
     check_light(MOTECH_LIGHT_DIRECTIONAL);

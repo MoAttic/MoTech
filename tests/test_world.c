@@ -218,6 +218,43 @@ static void chunks_are_welded_sorted_and_lit(void) {
     CHECK_EQ(g_live, 0u);
 }
 
+/* The faces of the one chunk of a level of one quad, after `bend` turned one of its normals. */
+static MoTechLightBox faces_of(float side, float bend) {
+    Level level;
+    level_of(&level);
+    Quad quad = quad_at(0.0f, 0.5f);
+    for (uint32_t i = 0; i < QUAD_INDICES; i++) {
+        quad.vertices[i].normal.z = side;
+    }
+    quad.vertices[QUAD_INDICES - 1].normal.z *= bend;
+    level.pieces[0] = piece_of(&quad, 0, 0, 0);
+    level.level.piece_count = 1;
+    Device device = {.handle = MESH};
+    const MoTechWorldDevice table = device_table(&device);
+    MoTechWorld *world = nullptr;
+    CHECK_EQ(motech_world_create(&level.level, &table, &world), MOTECH_OK);
+    const MoTechLightBox faces = motech_world_chunk(world, 0)->faces;
+    motech_world_destroy(world);
+    return faces;
+}
+
+/* A chunk knows which way its triangles face, by their vertex normals and not by their winding. */
+static void chunks_know_their_faces(void) {
+    const MoTechLightBox front = faces_of(1.0f, 1.0f);
+    CHECK_NEAR(front.low.x, 0.0, 0.0);
+    CHECK_NEAR(front.high.y, 0.0, 0.0);
+    CHECK_NEAR(front.low.z, 1.0, 0.0);
+    CHECK_NEAR(front.high.z, 1.0, 0.0);
+    const MoTechLightBox back = faces_of(-1.0f, 1.0f);
+    CHECK_NEAR(back.low.z, -1.0, 0.0);
+    CHECK_NEAR(back.high.z, -1.0, 0.0);
+    const MoTechLightBox torn = faces_of(1.0f, -1.0f);
+    CHECK_NEAR(torn.low.x, -1.0, 0.0);
+    CHECK_NEAR(torn.high.x, 1.0, 0.0);
+    CHECK_NEAR(torn.low.z, -1.0, 0.0);
+    CHECK_EQ(g_live, 0u);
+}
+
 /* The views of one world, up to far more than any split screen. */
 static void any_number_of_views_costs_one_upload(void) {
     static const size_t counts[] = {1, 4, 5, 65, 257};
@@ -437,6 +474,7 @@ static void create_refuses_and_leaves_nothing(void) {
 int main(void) {
     test_begin();
     chunks_are_welded_sorted_and_lit();
+    chunks_know_their_faces();
     any_number_of_views_costs_one_upload();
     a_view_sees_its_groups_and_its_frustum();
     a_snapshot_is_whole_and_blends_two_ticks();

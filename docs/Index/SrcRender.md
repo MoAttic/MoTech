@@ -8,7 +8,7 @@
 - [fragment_body](../src/render/fragment_body.md): render, 1 functions, 3 types
 - [light](../src/render/light.md): render
 - [light_lists](../src/render/light_lists.md): render, 5 functions, 1 types
-- [light_reach](../src/render/light_reach.md): render, 4 functions, 2 types
+- [light_reach](../src/render/light_reach.md): render, 5 functions, 2 types
 - [light_style](../src/render/light_style.md): render, 11 functions, 7 types
 - [lighting](../src/render/lighting.md): render
 - [mat4](../src/render/mat4.md): render, 7 functions, 1 types

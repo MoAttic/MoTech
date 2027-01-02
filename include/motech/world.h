@@ -84,7 +84,9 @@ typedef struct MoTechWorldMesh {
  * One static chunk: the triangles of one group with one material.
  * @behavior Holds the ranges of the chunk in the level mesh, its box and ball, and one bit for each
  * static light of the level. Bit i of word i / 32 is set when light i can reach the box, as
- * motech_light_row_reaches says. Chunks stand in the order of material and then group.
+ * motech_light_row_reaches says. Chunks stand in the order of material and then group. faces is a
+ * box around the flat unit normals of its triangles, each on the side of its vertex normals, for
+ * motech_light_row_faces. It holds every normal when a triangle has no such side.
  * @invariant Never changes while the world lives. lights is null when light_words is 0. Bits past
  * the light count are 0.
  */
@@ -96,6 +98,7 @@ typedef struct MoTechWorldChunk {
     uint32_t material;
     uint32_t group;
     MoTechLightBox box;
+    MoTechLightBox faces;
     MoTechVec3 center;
     float radius;
     const uint32_t *lights MOTECH_COUNTED_BY_OR_NULL(light_words);

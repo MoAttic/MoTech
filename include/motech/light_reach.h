@@ -28,6 +28,16 @@ typedef struct MoTechLightBox {
  */
 [[nodiscard]] bool motech_light_row_reaches(const MoTechLightRow *row, const MoTechLightBox *box);
 /**
+ * Tells whether a lamp can stand before a face of a draw.
+ * @behavior Returns false for a lamp behind the plane of every face. box is around the draw and
+ * faces around the unit normals of its faces. A directional light passes, and so does a lamp close
+ * to a plane, since a shader that measures its face on the screen rounds it.
+ * @invariant False only when the way from every point of the box to the lamp leans away from every
+ * normal in faces.
+ */
+[[nodiscard]] bool motech_light_row_faces(const MoTechLightRow *row, const MoTechLightBox *box,
+                                          const MoTechLightBox *faces);
+/**
  * Tells whether a point of a box can read a shadow tile.
  * @behavior Returns false when the ball or one side of the tile keeps the whole box out, or when
  * the tile has no strength. It counts the step that a receiver takes along its normal.

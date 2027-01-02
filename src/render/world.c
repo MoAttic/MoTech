@@ -17,6 +17,8 @@ constexpr size_t SIDE_NEAR = 4;
 constexpr size_t SIDE_FAR = 5;
 constexpr uint32_t MASK_BITS = 32;
 constexpr uint32_t RGBA_COUNT = 4;
+/** The least length of the cross product of two edges that still tells which way they face. */
+constexpr float LEAST_AREA = 1e-6f;
 /** The last row of a column, which an affine pose holds as 0 0 0 1. */
 constexpr size_t ROW_W = 3;
 /** The constant term of a plane, after the three of its normal. */
@@ -265,6 +267,42 @@ static void bound_chunk(const Build *build, MoTechWorldChunk *chunk) {
     chunk->radius = motech_vec3_length(motech_vec3_sub(high, chunk->center));
 }
 
+/** The flat unit normal of a triangle on the side that its vertex normals point to. It is all zero
+ * for a triangle without an area or with vertex normals on both sides or along its plane. */
+static MoTechVec3 face_of(const Build *build, const uint32_t corner[CORNERS]) {
+    const MoTechSceneVertex *a = &build->vertices[corner[0]];
+    const MoTechSceneVertex *b = &build->vertices[corner[1]];
+    const MoTechSceneVertex *c = &build->vertices[corner[2]];
+    const MoTechVec3 across = motech_vec3_cross(motech_vec3_sub(b->position, a->position),
+                                                motech_vec3_sub(c->position, a->position));
+    const float length = motech_vec3_length(across);
+    const float sides[CORNERS] = {motech_vec3_dot(across, a->normal),
+                                  motech_vec3_dot(across, b->normal),
+                                  motech_vec3_dot(across, c->normal)};
+    const float least = smaller(sides[0], smaller(sides[1], sides[2]));
+    const float most = larger(sides[0], larger(sides[1], sides[2]));
+    const bool one_side = least > 0.0f || most < 0.0f;
+    if (!(length > LEAST_AREA) || !one_side) {
+        return (MoTechVec3){0};
+    }
+    return motech_vec3_scale(across, (least > 0.0f ? 1.0f : -1.0f) / length);
+}
+
+/** The box around the normals of the triangles of a chunk. */
+static void bound_faces(const Build *build, MoTechWorldChunk *chunk) {
+    MoTechLightBox faces = {{1.0f, 1.0f, 1.0f}, {-1.0f, -1.0f, -1.0f}};
+    bool sided = true;
+    for (uint32_t i = 0; i < chunk->index_count && sided; i += CORNERS) {
+        const MoTechVec3 face = face_of(build, &build->indices[chunk->first_index + i]);
+        sided = motech_vec3_dot(face, face) > 0.0f;
+        faces.low = motech_vec3(smaller(faces.low.x, face.x), smaller(faces.low.y, face.y),
+                                smaller(faces.low.z, face.z));
+        faces.high = motech_vec3(larger(faces.high.x, face.x), larger(faces.high.y, face.y),
+                                 larger(faces.high.z, face.z));
+    }
+    chunk->faces = sided ? faces : (MoTechLightBox){{-1.0f, -1.0f, -1.0f}, {1.0f, 1.0f, 1.0f}};
+}
+
 /** The words that hold one bit for each static light. */
 static uint32_t light_words(const MoTechWorldLevel *level) {
     const uint32_t rest = level->light_count % MASK_BITS != 0;
@@ -299,6 +337,7 @@ static uint32_t build_chunk(Build *build, MoTechWorld *world, uint32_t first) {
     chunk->index_count = build->index_count - chunk->first_index;
     chunk->light_words = light_words(build->level);
     bound_chunk(build, chunk);
+    bound_faces(build, chunk);
     if (chunk->light_words > 0) {
         light_chunk(build->level, chunk,
                     world->masks + world->chunk_count * (size_t)chunk->light_words);

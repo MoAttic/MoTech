@@ -12,6 +12,8 @@
 constexpr float SPARE_RATIO = 1.001f;
 /** The same for a cone, in world units. */
 constexpr float SPARE_UNITS = 0.01f;
+/** How far behind a face a lamp has to stand, as a share of its distance to the draw. */
+constexpr float SPARE_LEAN = 0.02f;
 /** The corners of a box, one bit for each axis. */
 enum : uint32_t { HIGH_X = 1, HIGH_Y = 2, HIGH_Z = 4, BOX_CORNERS = 8 };
 /** The sides of a tile: two for x, two for y, the near one and the far one. */
@@ -58,6 +60,29 @@ bool motech_light_row_reaches(const MoTechLightRow *row, const MoTechLightBox *b
         return true;
     }
     return box_square(box, row->position) * inverse * inverse < SPARE_RATIO && cone_meets(row, box);
+}
+
+/** The largest product of a value of one span and a value of another. */
+static float most_product(float low, float high, float from, float to) {
+    return fmaxf(fmaxf(low * from, low * to), fmaxf(high * from, high * to));
+}
+
+bool motech_light_row_faces(const MoTechLightRow *row, const MoTechLightBox *box,
+                            const MoTechLightBox *faces) {
+    if (!(row->inverse_range > 0.0f)) {
+        return true;
+    }
+    const float *at = row->position;
+    /* The ways from the box to the lamp, as a box of their own. */
+    const MoTechVec3 low = {at[0] - box->high.x, at[1] - box->high.y, at[2] - box->high.z};
+    const MoTechVec3 high = {at[0] - box->low.x, at[1] - box->low.y, at[2] - box->low.z};
+    const float toward = most_product(faces->low.x, faces->high.x, low.x, high.x) +
+                         most_product(faces->low.y, faces->high.y, low.y, high.y) +
+                         most_product(faces->low.z, faces->high.z, low.z, high.z);
+    const MoTechVec3 farthest = {fmaxf(fabsf(low.x), fabsf(high.x)),
+                                 fmaxf(fabsf(low.y), fabsf(high.y)),
+                                 fmaxf(fabsf(low.z), fabsf(high.z))};
+    return toward >= -SPARE_LEAN * motech_vec3_length(farthest);
 }
 
 /** One row of the matrix of a tile, times a point. */
