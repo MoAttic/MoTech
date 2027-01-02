@@ -225,6 +225,19 @@ void motech_profile_take(const MoTechProfileSite *site, const void *key);
  * @behavior Sends gpu_pass to the bound profiler and does nothing without one.
  */
 void motech_profile_gpu_pass(const MoTechProfileSite *site, uint64_t start_ns, uint64_t ns);
+/**
+ * Reads the clock of the profiler.
+ * @behavior Returns now of the bound profiler, or 0 without one.
+ */
+[[nodiscard]] uint64_t motech_profile_now(void);
+/**
+ * Counts the breaks of the GPU clock.
+ * @behavior Adds one when the caller has seen a break, and returns the count. A time that began at
+ * another count is void.
+ * @invariant A driver tells a break once, to the first code that asks. So every timer of the
+ * process counts here.
+ */
+uint32_t motech_profile_gpu_breaks(bool broke);
 
 #define MOTECH_PROFILE_SITE(id, label, owner, bits)                                                \
     static const MoTechProfileSite id = {.name = (label),                                          \

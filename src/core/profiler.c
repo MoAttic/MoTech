@@ -17,6 +17,9 @@
 /** The table of the bound profiler, or null. */
 static _Atomic(const MoTechProfilerApi *) bound;
 
+/** The breaks of the GPU clock that any timer has seen. */
+static _Atomic uint32_t gpu_breaks;
+
 /** The table that takes a mark now, or null. */
 UNTIMED static const MoTechProfilerApi *receiver(void) {
     return atomic_load_explicit(&bound, memory_order_acquire);
@@ -160,4 +163,13 @@ UNTIMED void motech_profile_gpu_pass(const MoTechProfileSite *site, uint64_t sta
     if (api) {
         api->gpu_pass(api->self, site, start_ns, ns);
     }
+}
+
+UNTIMED uint64_t motech_profile_now(void) {
+    const MoTechProfilerApi *api = receiver();
+    return api ? api->now(api->self) : 0;
+}
+
+UNTIMED uint32_t motech_profile_gpu_breaks(bool broke) {
+    return broke ? atomic_fetch_add(&gpu_breaks, 1u) + 1u : atomic_load(&gpu_breaks);
 }

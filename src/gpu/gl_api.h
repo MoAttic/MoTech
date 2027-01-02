@@ -2,6 +2,7 @@
 #define MOTECH_GPU_GL_API_H
 
 #include "motech/gpu.h"
+#include "motech/profiler.h"
 
 /*
  * The private GL function table and the constants the device names. No system GL header is
@@ -94,6 +95,10 @@ typedef struct MoTechGlFns {
     void(MOTECH_GL_CALL *end_query)(uint32_t);
     void(MOTECH_GL_CALL *get_query_object_iv)(uint32_t, uint32_t, int32_t *);
     void(MOTECH_GL_CALL *get_query_object_ui64v)(uint32_t, uint32_t, uint64_t *);
+    /* The moments, which a profile build alone asks for and some contexts lack. */
+    void(MOTECH_GL_CALL *query_counter)(uint32_t, uint32_t);
+    void(MOTECH_GL_CALL *get_query_iv)(uint32_t, uint32_t, int32_t *);
+    void(MOTECH_GL_CALL *get_integer_64v)(uint32_t, int64_t *);
 } MoTechGlFns;
 
 /** Checks the table of a host, its callbacks and its profile. */
@@ -102,6 +107,11 @@ int motech_gl_check_host(const MoTechGlHost *host);
 const char *motech_gl_load(MoTechGlFns *fns, const MoTechGlHost *host);
 /** Loads the timer functions and tells whether the context has the timer. */
 bool motech_gl_load_timer(MoTechGlFns *fns, const MoTechGlHost *host);
+#if MOTECH_PROFILE
+/** Loads what tells a moment on the clock of the GPU, and tells whether a context with the timer
+ * has such a clock. */
+bool motech_gl_load_moments(MoTechGlFns *fns, const MoTechGlHost *host);
+#endif
 
 /** The programs of the device. */
 typedef enum MoTechGlProgram : uint32_t {
@@ -169,6 +179,7 @@ enum MoTechGlValue : uint32_t {
     GLV_CLAMP_TO_EDGE = 0x812F,
     GLV_TEXTURE_MAX_LEVEL = 0x813D,
     GLV_TEXTURE0 = 0x84C0,
+    GLV_QUERY_COUNTER_BITS = 0x8864,
     GLV_QUERY_RESULT = 0x8866,
     GLV_QUERY_RESULT_AVAILABLE = 0x8867,
     GLV_ARRAY_BUFFER = 0x8892,
@@ -188,6 +199,7 @@ enum MoTechGlValue : uint32_t {
     GLV_COLOR_ATTACHMENT0 = 0x8CE0,
     GLV_DEPTH_ATTACHMENT = 0x8D00,
     GLV_FRAMEBUFFER = 0x8D40,
+    GLV_TIMESTAMP = 0x8E28,
     GLV_GPU_DISJOINT = 0x8FBB,
     GLV_INVALID_INDEX = 0xFFFFFFFFu
 };

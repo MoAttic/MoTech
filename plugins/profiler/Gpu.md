@@ -48,4 +48,23 @@ No call waits for the GPU. The times arrive when the place of the frame is used 
 
 With `VK_EXT_calibrated_timestamps` the passes stand on the clock of the CPU, and the distance from the submit to the pass is the lag of the GPU. Without it a pass has its time but no place in the trace. `test_vulkan_passes` holds the times to the tick on a driver that it plays, and `vulkan_check` runs on lavapipe, the software driver of Mesa.
 
+## Passes of an OpenGL context
+
+The GL device of the engine times each pass and its show by itself, as `Pass Draw` and `Picture Show`. A game that draws in the same context links `motech_profiler_gl`, makes one timer and names its own passes:
+
+```c
+rc = motech_gl_passes_frame(timer); /* once a frame, before the first pass */
+MOTECH_GL_PASS_BEGIN(timer, shadows, "Shadow Draw");
+/* draw the pass */
+MOTECH_GL_PASS_END(timer);
+```
+
+- It counts with `GL_TIME_ELAPSED`, in OpenGL ES 3.0 from `GL_EXT_disjoint_timer_query`. Without the extension the create returns `MOTECH_ERR_UNSUPPORTED`, and the marks take a null timer.
+- No call waits. Late times are kept, and a frame without room goes untimed and returns `MOTECH_ERR_FULL`. A break of the GPU clock drops every frame in flight.
+- A driver that also counts `GL_TIMESTAMP` puts the passes on the track `GPU` of the trace. With another one a pass has its time but no place there.
+- Passes do not overlap. One inside another is a part of it, and one inside the query of the GL device is lost. That query runs from the first list to the show.
+- A GPU that draws in tiles may do the work of a pass behind a later one, so read a pass beside the whole time of the frame, which the GL device reports.
+
+`test_gl_passes` holds the times to the nanosecond on a driver that it plays.
+
 A device of another API sends its own times with `motech_profile_gpu_pass`.

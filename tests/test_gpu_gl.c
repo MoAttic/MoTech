@@ -3,6 +3,7 @@
 #include "check.h"
 #include "motech/gpu.h"
 #include "motech/gpu_scene.h"
+#include "motech/profiler.h"
 #include "motech/viewport.h"
 #include "weird.h"
 
@@ -29,7 +30,13 @@ constexpr uint32_t CAP_DEPTH = 0x0B71;
 constexpr uint32_t CAP_BLEND = 0x0BE2;
 constexpr uint32_t CAP_SCISSOR = 0x0C11;
 constexpr uint32_t UNIFORM_TARGET = 0x8A11;
-enum { BLOCK_BYTES = 256, PLACE_BYTES = 176, TINT_BYTES = 240, DRAWS_KEPT = 256 };
+enum {
+    BLOCK_BYTES = 256,
+    PLACE_BYTES = 176,
+    TINT_BYTES = 240,
+    DRAWS_KEPT = 256,
+    QUERIES_KEPT = 4096
+};
 
 /* The state a draw reads. Every member has 4 byte alignment, so equal states have equal bytes. */
 typedef struct State {
@@ -64,9 +71,15 @@ typedef struct Fake {
     uint32_t swaps;
     int32_t width, height; /* of the output */
     bool timer;
-    bool late;               /* a query is ready only after a newer one has begun */
-    uint32_t begins;         /* queries begun */
-    uint32_t began[2];       /* the number of the last begin of each query */
+    bool late;                    /* a query is ready only after a newer one has begun */
+    uint32_t begins;              /* queries begun */
+    uint32_t began[QUERIES_KEPT]; /* the number of the last begin of each query */
+    uint64_t times[QUERIES_KEPT]; /* the result of each query */
+    uint64_t now;                 /* the clock of the GPU */
+    uint64_t open_since;
+    uint32_t open_query;     /* the elapsed time query that runs */
+    bool disjoint;           /* the clock broke, until this is read */
+    bool no_moments;         /* the clock tells elapsed times alone */
     int32_t side;            /* every size limit of the driver, or 0 for the usual small ones */
     bool stuck;              /* glGetError never runs out of errors, as on a lost context */
     uint32_t vertex_uploads; /* into a vertex or an index buffer */
@@ -266,7 +279,11 @@ static void f_get_integer(uint32_t name, int32_t *out) {
     constexpr uint32_t view = 0x0D3A;
     constexpr uint32_t disjoint = 0x8FBB;
     touch();
-    out[0] = name == disjoint ? 0 : 64;
+    out[0] = 64;
+    if (name == disjoint) {
+        out[0] = g_fake.disjoint ? 1 : 0;
+        g_fake.disjoint = false;
+    }
     if (name == view) {
         out[1] = 48;
     }
@@ -441,6 +458,7 @@ static void f_draw(uint32_t mode, int32_t first, int32_t count) {
         memset(seen->box, 0, sizeof seen->box);
     }
     g_fake.draws++;
+    g_fake.now += 10;
     g_fake.last_count = count;
 }
 static void f_draw_elements(uint32_t mode, int32_t count, uint32_t type, const void *start) {
@@ -458,16 +476,40 @@ static void f_sub_data(uint32_t target, ptrdiff_t start, ptrdiff_t bytes, const 
 }
 static void f_begin_query(uint32_t target, uint32_t query) {
     f_uu(target, query);
-    g_fake.began[query % 2] = ++g_fake.begins;
+    CHECK_EQ(g_fake.open_query, 0u); /* a second one is an error of the driver */
+    g_fake.open_query = query;
+    g_fake.open_since = g_fake.now;
+    g_fake.now += 1001;
+    g_fake.began[query % QUERIES_KEPT] = ++g_fake.begins;
+}
+static void f_end_query(uint32_t target) {
+    f_u(target);
+    CHECK(g_fake.open_query != 0);
+    g_fake.times[g_fake.open_query % QUERIES_KEPT] = g_fake.now - g_fake.open_since;
+    g_fake.open_query = 0;
 }
 static void f_query_ready(uint32_t query, uint32_t name, int32_t *out) {
     f_uu(query, name);
-    *out = !g_fake.late || g_fake.began[query % 2] < g_fake.begins ? 1 : 0;
+    *out = !g_fake.late || g_fake.began[query % QUERIES_KEPT] < g_fake.begins ? 1 : 0;
 }
 static void f_query_time(uint32_t query, uint32_t name, uint64_t *out) {
     f_uu(query, name);
-    *out = 1000u + query;
+    *out = g_fake.times[query % QUERIES_KEPT];
 }
+#if MOTECH_PROFILE
+static void f_query_counter(uint32_t query, uint32_t target) {
+    f_uu(query, target);
+    g_fake.times[query % QUERIES_KEPT] = g_fake.now;
+}
+static void f_get_query(uint32_t target, uint32_t name, int32_t *out) {
+    f_uu(target, name);
+    *out = g_fake.no_moments ? 0 : 64;
+}
+static void f_get_integer_64(uint32_t name, int64_t *out) {
+    f_u(name);
+    *out = (int64_t)g_fake.now;
+}
+#endif
 
 /* The functions of the fake by name. */
 typedef struct FakeRow {
@@ -545,8 +587,13 @@ static const FakeRow g_rows[] = {FAKE("glEnable", f_enable),
                                  FAKE("glGenQueriesEXT", f_gen),
                                  FAKE("glDeleteQueriesEXT", f_delete),
                                  FAKE("glBeginQueryEXT", f_begin_query),
-                                 FAKE("glEndQueryEXT", f_u),
+                                 FAKE("glEndQueryEXT", f_end_query),
                                  FAKE("glGetQueryObjectivEXT", f_query_ready),
+#if MOTECH_PROFILE
+                                 FAKE("glQueryCounterEXT", f_query_counter),
+                                 FAKE("glGetQueryivEXT", f_get_query),
+                                 FAKE("glGetInteger64v", f_get_integer_64),
+#endif
                                  FAKE("glGetQueryObjectui64vEXT", f_query_time)};
 
 static MoTechGlFn load(void *self, const char *name) {
@@ -607,7 +654,8 @@ static void test_refused_creation(void) {
     MoTechGlHost h = host();
     /* every function but those of the timer is required, and the refusal names it */
     for (size_t i = 0; i < sizeof g_rows / sizeof g_rows[0]; i++) {
-        bool optional = strstr(g_rows[i].name, "EXT") != nullptr;
+        bool optional = strstr(g_rows[i].name, "EXT") != nullptr ||
+                        strcmp(g_rows[i].name, "glGetInteger64v") == 0;
         g_fake = (Fake){.missing = g_rows[i].name, .timer = true};
         error[0] = 0;
         int rc = motech_gpu_gl_create(&h, &gl, error, sizeof error);
@@ -1358,6 +1406,151 @@ static void test_timer(void) {
     motech_gpu_gl_destroy(gl);
 }
 
+/* A break of the GPU clock voids every picture in flight and none after it. */
+static void test_broken_clock(void) {
+    uint64_t ns = 0;
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow)};
+    MoTechGpuGl *gl = open_device(true);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    g_fake.late = true;
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    g_fake.late = false;
+    g_fake.disjoint = true;
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(api->gpu_time(api->self, &ns), MOTECH_ERR_NOT_FOUND);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(api->gpu_time(api->self, &ns), MOTECH_OK);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
+#if MOTECH_PROFILE
+
+enum { HEARD_MAX = 1024 };
+constexpr uint64_t AHEAD = 7000000; /* the clock of the profiler less the one of the GPU */
+
+/* What the profiler heard of the GPU. */
+typedef struct Heard {
+    const char *names[HEARD_MAX];
+    uint64_t starts[HEARD_MAX], times[HEARD_MAX];
+    size_t passes;
+    size_t wholes;
+    uint64_t whole;
+} Heard;
+
+static Heard g_heard;
+
+static void hear_site([[maybe_unused]] void *self, [[maybe_unused]] const MoTechProfileSite *site) {
+}
+static void hear_count([[maybe_unused]] void *self, [[maybe_unused]] uint32_t counter,
+                       [[maybe_unused]] uint64_t amount) {
+}
+static void hear_arena([[maybe_unused]] void *self, [[maybe_unused]] const MoTechProfileSite *site,
+                       [[maybe_unused]] uint64_t used, [[maybe_unused]] uint64_t capacity) {
+}
+static void hear_whole([[maybe_unused]] void *self, uint64_t ns) {
+    g_heard.whole = ns;
+    g_heard.wholes++;
+}
+static void hear_frame([[maybe_unused]] void *self) {
+}
+static void hear_address([[maybe_unused]] void *self, [[maybe_unused]] const void *address) {
+}
+static void hear_take([[maybe_unused]] void *self, [[maybe_unused]] const MoTechProfileSite *site,
+                      [[maybe_unused]] const void *key) {
+}
+static uint64_t hear_now([[maybe_unused]] void *self) {
+    return g_fake.now + AHEAD;
+}
+static void hear_pass([[maybe_unused]] void *self, const MoTechProfileSite *site, uint64_t start_ns,
+                      uint64_t ns) {
+    const size_t at = g_heard.passes++ % HEARD_MAX;
+    g_heard.names[at] = site->name;
+    g_heard.starts[at] = start_ns;
+    g_heard.times[at] = ns;
+}
+
+static const MoTechProfilerApi g_hearing = {.table = MOTECH_TABLE_HEADER(MoTechProfilerApi),
+                                            .zone_begin = hear_site,
+                                            .zone_end = hear_site,
+                                            .count = hear_count,
+                                            .arena = hear_arena,
+                                            .gpu_time = hear_whole,
+                                            .frame_end = hear_frame,
+                                            .stack = hear_address,
+                                            .now = hear_now,
+                                            .send = hear_address,
+                                            .take = hear_take,
+                                            .gpu_pass = hear_pass};
+
+/* Every pass and the show reach the profiler, and the time of the picture holds them all. */
+static void test_pass_times(void) {
+    enum { PASSES = 200 }; /* more than a picture has parts for */
+    static MoTechGpuCommand many[PASSES];
+    MoTechGpuShow show = {.table = MOTECH_TABLE_HEADER(MoTechGpuShow), .target = 1};
+    show.source = (MoTechGpuRect){0, 0, 8, 8};
+    show.dest = (MoTechGpuRect){0, 0, 8, 8};
+    show.brightness = 1.0f;
+    MoTechGpuGl *gl = open_device(true);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    MoTechGpuCommand make = {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {1, 8, 8, 1}};
+    for (size_t i = 0; i < PASSES; i++) {
+        many[i] = (MoTechGpuCommand){.kind = MOTECH_GPU_PASS};
+        many[i].as.pass = (MoTechGpuPassCommand){.color = 1, .clears_color = 1};
+    }
+    CHECK_EQ(motech_profile_bind(&g_hearing), MOTECH_OK);
+    g_heard = (Heard){0};
+    CHECK_EQ(replay(api, &make, 1), MOTECH_OK);
+    CHECK_EQ(replay(api, many, 2), MOTECH_OK);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_heard.passes, 0u); /* nothing waits for the driver */
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_heard.passes, 3u);
+    CHECK_EQ(g_heard.wholes, 1u);
+    CHECK_STR(g_heard.names[0], "Pass Draw");
+    CHECK_STR(g_heard.names[1], "Pass Draw");
+    CHECK_STR(g_heard.names[2], "Picture Show");
+    /* the picture began at 0, and a part lies before each pass */
+    CHECK_EQ(g_heard.starts[0], AHEAD + 1001);
+    CHECK_EQ(g_heard.starts[1], AHEAD + 3003);
+    CHECK_EQ(g_heard.times[0], 1001u);
+    CHECK(g_heard.times[2] > 1001u); /* the show draws */
+    CHECK_EQ(g_heard.starts[2] + g_heard.times[2], AHEAD + g_heard.whole);
+    uint64_t ns = 0;
+    CHECK_EQ(api->gpu_time(api->self, &ns), MOTECH_OK);
+    CHECK_EQ(ns, g_heard.whole);
+
+    /* the passes past the last part are in the time of the picture alone */
+    CHECK_EQ(replay(api, many, PASSES), MOTECH_OK);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    g_heard = (Heard){0};
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_heard.passes, 127u);
+    CHECK_EQ(g_heard.whole, 256u * 1001u + 10u);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+
+    /* without moments a pass has its time and no place */
+    gl = nullptr;
+    char error[256] = {0};
+    MoTechGlHost h = host();
+    g_fake = (Fake){.width = 32, .height = 16, .timer = true, .no_moments = true};
+    CHECK_EQ(motech_gpu_gl_create(&h, &gl, error, sizeof error), MOTECH_OK);
+    api = motech_gpu_gl_api(gl);
+    show.target = 0;
+    g_heard = (Heard){0};
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(api->show(api->self, &show), MOTECH_OK);
+    CHECK_EQ(g_heard.passes, 1u);
+    CHECK_EQ(g_heard.starts[0], 0u);
+    CHECK_EQ(g_heard.times[0], 1001u);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(motech_profile_unbind(&g_hearing), MOTECH_OK);
+}
+
+#endif
+
 /* Bad numbers are refused by the core before the driver sees a call. */
 static void test_hostile_input(void) {
     MoTechGpuGl *gl = open_device(false);
@@ -1585,6 +1778,10 @@ int main(void) {
     test_borrowed_target();
     test_forget();
     test_timer();
+    test_broken_clock();
+#if MOTECH_PROFILE
+    test_pass_times();
+#endif
     test_hostile_input();
     test_weird_outputs();
     test_endless_errors();

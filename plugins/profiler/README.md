@@ -3,7 +3,7 @@
 The default profiler of MoTech for debug and profile builds. It times every function and zone by itself, as one tree of nested calls for each thread. A release build holds none of it.
 
 - [Waits.md](Waits.md): which thread waits for which, and how long a handoff takes.
-- [Gpu.md](Gpu.md): cold and warm compiles, frame budgets and the passes of a Vulkan device.
+- [Gpu.md](Gpu.md): cold and warm compiles, frame budgets and the passes of a Vulkan device and an OpenGL context.
 - [Cost.md](Cost.md): what a hook costs, and the proof that a release pays nothing.
 - [Runs.md](Runs.md): own runs, Android, names of functions and the heap audit.
 

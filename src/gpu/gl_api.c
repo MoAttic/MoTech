@@ -133,25 +133,46 @@ const char *motech_gl_load(MoTechGlFns *fns, const MoTechGlHost *host) {
     return needed && !held ? invalidate : nullptr;
 }
 
-bool motech_gl_load_timer(MoTechGlFns *fns, const MoTechGlHost *host) {
+/** Loads timer functions, which ES has under a suffix. */
+static bool load_timer_rows(MoTechGlFns *fns, const MoTechGlHost *host, const Row *rows,
+                            size_t count) {
     static const char suffix[] = "EXT";
-    bool es = host->profile == MOTECH_GL_ES_30;
-    if (es) {
-        const uint8_t *listed = fns->get_string(GLV_EXTENSIONS);
-        if (!listed || !strstr((const char *)listed, "GL_EXT_disjoint_timer_query")) {
-            return false;
-        }
-    }
-    for (size_t i = 0; i < sizeof TIMER / sizeof TIMER[0]; i++) {
+    for (size_t i = 0; i < count; i++) {
         char name[NAME_BYTES] = {0};
-        size_t length = strlen(TIMER[i].name);
-        memcpy(name, TIMER[i].name, length);
-        if (es) {
+        const size_t length = strlen(rows[i].name);
+        memcpy(name, rows[i].name, length);
+        if (host->profile == MOTECH_GL_ES_30) {
             memcpy(name + length, suffix, sizeof suffix);
         }
-        if (!load_row(fns, host, name, TIMER[i].offset)) {
+        if (!load_row(fns, host, name, rows[i].offset)) {
             return false;
         }
     }
     return true;
 }
+
+bool motech_gl_load_timer(MoTechGlFns *fns, const MoTechGlHost *host) {
+    if (host->profile == MOTECH_GL_ES_30) {
+        const uint8_t *listed = fns->get_string(GLV_EXTENSIONS);
+        if (!listed || !strstr((const char *)listed, "GL_EXT_disjoint_timer_query")) {
+            return false;
+        }
+    }
+    return load_timer_rows(fns, host, TIMER, sizeof TIMER / sizeof TIMER[0]);
+}
+
+#if MOTECH_PROFILE
+
+bool motech_gl_load_moments(MoTechGlFns *fns, const MoTechGlHost *host) {
+    static const Row rows[] = {{"glQueryCounter", offsetof(MoTechGlFns, query_counter)},
+                               {"glGetQueryiv", offsetof(MoTechGlFns, get_query_iv)}};
+    int32_t bits = 0;
+    if (!load_row(fns, host, "glGetInteger64v", offsetof(MoTechGlFns, get_integer_64v)) ||
+        !load_timer_rows(fns, host, rows, sizeof rows / sizeof rows[0])) {
+        return false;
+    }
+    fns->get_query_iv(GLV_TIMESTAMP, GLV_QUERY_COUNTER_BITS, &bits);
+    return bits > 0;
+}
+
+#endif

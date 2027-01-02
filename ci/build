@@ -2,7 +2,8 @@
 # The build and the lint of a checkout: every library, tool and test with GCC 14 and warnings as
 # errors, then the guard over the whole tree, the generated docs and the 100 ms CPU time gate of
 # every unit test, which runs each one alone. Then it builds and tests the profiler plugin with the
-# seam and without it, with GCC and, where it is installed, with Clang 23. The pass times of a Vulkan
+# seam and without it, with GCC and, where it is installed, with Clang 23, and the seam and the GL
+# device of the engine in a profile build. The pass times of a Vulkan
 # device are part of that where the headers and the software driver of Mesa are installed, and it says
 # so when they are not. Last it builds the tree again
 # under AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer and runs every test there.
@@ -69,6 +70,13 @@ if command -v clang++-23 > /dev/null; then
 else
   echo "ci/build: clang++-23 is not installed, so the profiler plugin is NOT tested with Clang"
 fi
+
+
+# The marks of the engine itself are only there in a profile build.
+CC=gcc-14 cmake -S . -B build/profile -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOTECH_PROFILE=ON -DMOTECH_BUILD_GUARD=OFF
+cmake --build build/profile -j "${JOBS:-2}" --target test_gpu_gl test_profiler
+ctest --test-dir build/profile --output-on-failure --no-tests=error -R '^(test_gpu_gl|test_profiler)$'
+echo "ci/build: the marks of the engine passed in a profile build"
 
 printf 'int main(void) { return 0; }\n' > build/probe.c
 if sanitizes clang-23; then

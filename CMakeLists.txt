@@ -180,7 +180,7 @@ endif()
 if(MOTECH_BUILD_GPU)
   motech_library(motech_gpu src/gpu/gpu.c src/gpu/gpu_backend.c src/gpu/gpu_raster.c src/gpu/gpu_shade.c
                  src/gpu/gpu_texture.c src/gpu/gpu_scale.c src/gpu/gpu_mesh.c src/gpu/gpu_soft.c src/gpu/gpu_gl.c src/gpu/gl_api.c src/gpu/gl_shader.c
-                 src/gpu/gl_block.c src/gpu/gl_state.c
+                 src/gpu/gl_block.c src/gpu/gl_state.c src/gpu/gl_time.c
                  src/gpu/gl_scene.c src/gpu/gpu_prewarm.c)
   target_link_libraries(motech_gpu PUBLIC ${MOTECH_LIBM} motech_contracts)
   target_compile_options(motech_gpu PRIVATE ${MOTECH_EXACT_FLOATS})

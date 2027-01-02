@@ -5,6 +5,7 @@
 #include "gl_api.h"
 #include "gl_block.h"
 #include "gl_state.h"
+#include "gl_time.h"
 #include "internal.h"
 #include "motech/profiler.h"
 
@@ -21,7 +22,6 @@
 /** Counts and sizes of the device. */
 enum {
     VECTOR = 4,
-    TIMER_SLOTS = 2,
     STRIP_VERTICES = 4,
     LOG_BYTES = 1024,
     TEXT_BYTES = 128,
@@ -66,13 +66,7 @@ struct MoTechGpuGl {
     int32_t show_source, show_dest, show_look;
     int32_t copy_start, copy_look;
     int32_t overlay_output, overlay_kind;
-    bool timer;
-    bool timer_open;
-    uint32_t timer_slot;
-    uint32_t queries[TIMER_SLOTS];
-    bool pending[TIMER_SLOTS];
-    bool timed;
-    uint64_t gpu_ns;
+    MoTechGlTime time;
     DrawState state;
 };
 
@@ -102,65 +96,10 @@ static void forget_state(MoTechGpuGl *gl) {
     gl->state.frame = 0;
 }
 
-/* Timer. */
-
-/** Takes the result of a slot when the driver has it. */
-static void take_time(MoTechGpuGl *gl, uint32_t slot) {
-    int32_t ready = 0;
-    if (!gl->pending[slot]) {
-        return;
-    }
-    gl->fn.get_query_object_iv(gl->queries[slot], GLV_QUERY_RESULT_AVAILABLE, &ready);
-    if (!ready) {
-        return;
-    }
-    int32_t disjoint = 0;
-    uint64_t ns = 0;
-    if (gl->host.profile == MOTECH_GL_ES_30) {
-        gl->fn.get_integer_v(GLV_GPU_DISJOINT, &disjoint);
-    }
-    gl->fn.get_query_object_ui64v(gl->queries[slot], GLV_QUERY_RESULT, &ns);
-    gl->pending[slot] = false;
-    if (!disjoint) {
-        gl->gpu_ns = ns;
-        gl->timed = true;
-        MOTECH_PROFILE_GPU_TIME(ns);
-    }
-}
-
-/** Starts to time the lists and the show of one picture. */
-static void begin_time(MoTechGpuGl *gl) {
-    if (!gl->timer || gl->timer_open) {
-        return;
-    }
-    take_time(gl, gl->timer_slot); /* the older one, before its slot is used again */
-    take_time(gl, (gl->timer_slot + 1) % TIMER_SLOTS);
-    gl->pending[gl->timer_slot] = false;
-    gl->fn.begin_query(GLV_TIME_ELAPSED, gl->queries[gl->timer_slot]);
-    gl->timer_open = true;
-}
-
-/** Ends the time of one picture and moves to the other slot. */
-static void end_time(MoTechGpuGl *gl) {
-    if (gl->timer_open) {
-        gl->fn.end_query(GLV_TIME_ELAPSED);
-        gl->pending[gl->timer_slot] = true;
-        gl->timer_slot = (gl->timer_slot + 1) % TIMER_SLOTS;
-        gl->timer_open = false;
-    }
-}
-
 /** Gives the time of the last picture whose result has arrived. */
 static int gl_gpu_time(void *device, uint64_t *ns) {
     const MoTechGpuGl *gl = (const MoTechGpuGl *)device;
-    if (!gl->timer) {
-        return MOTECH_ERR_UNSUPPORTED;
-    }
-    if (!gl->timed) {
-        return MOTECH_ERR_NOT_FOUND;
-    }
-    *ns = gl->gpu_ns;
-    return MOTECH_OK;
+    return motech_gl_time_read(&gl->time, ns);
 }
 
 /* Surfaces. */
@@ -436,7 +375,7 @@ static int gl_begin(void *device, const MoTechGpuList *list) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    begin_time(gl);
+    motech_gl_time_begin(&gl->time);
     forget_state(gl); /* the title may have called the driver since the last list */
     if (list->vertex_count > 0) {
         gl->fn.bind_buffer(GLV_ARRAY_BUFFER, gl->draw_buffer);
@@ -581,8 +520,7 @@ static bool bind_target(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
 }
 
 /** Binds the planes of a pass, clears what it asks for and draws. */
-static int gl_pass(void *device, const MoTechGpuPass *pass) {
-    MoTechGpuGl *gl = (MoTechGpuGl *)device;
+static int draw_pass(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     const MoTechGlFns *fn = &gl->fn;
     const MoTechGpuPassCommand *c = pass->command;
     if (!bind_target(gl, pass)) {
@@ -605,6 +543,15 @@ static int gl_pass(void *device, const MoTechGpuPass *pass) {
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_CLEARS, (c->clears_color != 0) + (c->clears_depth != 0));
     run_draws(gl, pass);
     return check_gl(gl);
+}
+
+/** Runs a pass, which a profile build times. */
+static int gl_pass(void *device, const MoTechGpuPass *pass) {
+    MoTechGpuGl *gl = (MoTechGpuGl *)device;
+    MOTECH_GL_TIME_PASS_BEGIN(&gl->time, pass_site, "Pass Draw");
+    const int rc = draw_pass(gl, pass);
+    MOTECH_GL_TIME_PASS_END(&gl->time);
+    return rc;
 }
 
 /* Show. */
@@ -782,11 +729,12 @@ static int gl_show(void *device, const MoTechGpuFrame *f) {
     if (rc != MOTECH_OK) {
         return rc;
     }
-    begin_time(gl);
+    motech_gl_time_begin(&gl->time);
+    MOTECH_GL_TIME_PASS_BEGIN(&gl->time, show_site, "Picture Show");
     forget_state(gl);
     rc = bind_upright(gl, f);
     if (rc != MOTECH_OK) {
-        end_time(gl);
+        motech_gl_time_end(&gl->time);
         return rc;
     }
     fn->viewport(0, 0, f->width, f->height);
@@ -812,7 +760,7 @@ static int gl_show(void *device, const MoTechGpuFrame *f) {
     if (rc == MOTECH_OK && f->show->capture) {
         capture_output(gl, f);
     }
-    end_time(gl);
+    motech_gl_time_end(&gl->time);
     if (rc == MOTECH_OK) {
         rc = check_gl(gl);
     }
@@ -829,8 +777,7 @@ static int gl_show(void *device, const MoTechGpuFrame *f) {
 static void gl_forget(void *device) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
     gl->lost = true;
-    gl->timer_open = false;
-    gl->timed = false;
+    motech_gl_time_forget(&gl->time);
 }
 
 /** The OpenGL backend of the core. */
@@ -942,10 +889,7 @@ static int build_device(MoTechGpuGl *gl) {
     fn->disable(GLV_DITHER);
     fn->pixel_store_i(GLV_UNPACK_ALIGNMENT, (int32_t)sizeof(uint32_t));
     fn->pixel_store_i(GLV_PACK_ALIGNMENT, (int32_t)sizeof(uint32_t));
-    gl->timer = motech_gl_load_timer(&gl->fn, &gl->host);
-    if (gl->timer) {
-        fn->gen_queries(TIMER_SLOTS, gl->queries);
-    }
+    motech_gl_time_open(&gl->time, &gl->fn, &gl->host);
     return check_gl(gl);
 }
 
@@ -996,12 +940,6 @@ static void delete_objects(const MoTechGpuGl *gl) {
     for (uint32_t i = 0; i < MOTECH_GL_PROGRAMS; i++) {
         fn->delete_program(gl->programs[i]);
     }
-    if (gl->timer_open) {
-        fn->end_query(GLV_TIME_ELAPSED);
-    }
-    if (gl->timer) {
-        fn->delete_queries(TIMER_SLOTS, gl->queries);
-    }
     fn->delete_framebuffers(1, &gl->mixed_frame);
     fn->delete_buffers(1, &gl->draw_uniforms);
     fn->delete_buffers(1, &gl->draw_buffer);
@@ -1018,6 +956,7 @@ void motech_gpu_gl_destroy(MoTechGpuGl *gl) {
     motech_gpu_core_clear(&gl->core);
     if (!gl->lost) {
         gl_drop(gl, &gl->upright);
+        motech_gl_time_close(&gl->time);
         delete_objects(gl);
     }
     free(gl);

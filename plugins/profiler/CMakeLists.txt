@@ -8,6 +8,7 @@
 #
 # A build with MOTECH_PROFILE then times every function of them and of the engine. With
 # MOTECH_PROFILER_VULKAN it also builds motech_profiler_vulkan, the pass times of a Vulkan device.
+# motech_profiler_gl has those of an OpenGL context.
 cmake_minimum_required(VERSION 3.25)
 project(MoTechProfiler VERSION 5.0.0 LANGUAGES C)
 
@@ -67,6 +68,12 @@ target_compile_definitions(motech_profiler PRIVATE _GNU_SOURCE)
 motech_lint_profile(TARGET motech_profiler TIER 0)
 # The wrappers call the allocator that they stand in for, so the compiler must not know its names.
 set_source_files_properties(src/heap.c PROPERTIES COMPILE_OPTIONS -fno-builtin)
+
+# The pass times of an OpenGL context, which needs no header of OpenGL.
+add_library(motech_profiler_gl STATIC src/gl.c)
+target_include_directories(motech_profiler_gl PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(motech_profiler_gl PUBLIC motech_contracts)
+motech_lint_profile(TARGET motech_profiler_gl TIER 0)
 
 if(MOTECH_PROFILER_VULKAN)
   find_package(Vulkan 1.3 REQUIRED)
@@ -227,6 +234,13 @@ if(MOTECH_PROFILER_BUILD_TESTS)
     add_test(NAME bench_hooks COMMAND bench_hooks "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(bench_hooks PROPERTIES TIMEOUT 60)
 
+    add_executable(test_gl_passes tests/test_gl_passes.c)
+    motech_lint_profile(TARGET test_gl_passes TIER 0)
+    target_link_libraries(test_gl_passes PRIVATE motech_profiler_gl)
+    motech_profiler_time(test_gl_passes)
+    add_test(NAME test_gl_passes COMMAND test_gl_passes)
+    set_tests_properties(test_gl_passes PROPERTIES TIMEOUT 20)
+
     if(MOTECH_PROFILER_VULKAN)
       add_executable(test_vulkan_passes tests/test_vulkan_passes.c)
       motech_lint_profile(TARGET test_vulkan_passes TIER 0)
@@ -253,7 +267,7 @@ if(MOTECH_PROFILER_BUILD_TESTS)
     add_executable(test_release_holds_nothing tests/test_release_holds_nothing.c)
     target_include_directories(test_release_holds_nothing PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(test_release_holds_nothing PRIVATE _GNU_SOURCE)
-    target_link_libraries(test_release_holds_nothing PRIVATE motech_profiler)
+    target_link_libraries(test_release_holds_nothing PRIVATE motech_profiler motech_profiler_gl)
     motech_lint_profile(TARGET test_release_holds_nothing TIER 0)
     add_test(NAME test_release_holds_nothing COMMAND test_release_holds_nothing)
     set_tests_properties(test_release_holds_nothing PROPERTIES TIMEOUT 20)
