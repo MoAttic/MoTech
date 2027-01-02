@@ -8,6 +8,8 @@
  */
 
 constexpr float CHANNEL_MAX_F = 255.0f;
+constexpr float DEPTH_MAX_F = 65535.0f;      /* of a depth that is shown as a color */
+constexpr float DEPTH_MARGIN = 1.0f / 16.0f; /* keeps a whole number whole, as in the shader */
 
 /* Colors. */
 
@@ -30,6 +32,16 @@ MoTechGpuColor motech_gpu_unpack(uint32_t pixel) {
 uint32_t motech_gpu_pack(MoTechGpuColor c) {
     return to_byte(c.r) << shift_of(0) | to_byte(c.g) << shift_of(1) | to_byte(c.b) << shift_of(2) |
            to_byte(c.a) << shift_of(OPACITY);
+}
+
+/** The color that stands for a depth, for a lane too. */
+static inline uint32_t depth_pixel(float depth) {
+    float value = motech_gpu_unit(depth) * DEPTH_MAX_F + DEPTH_MARGIN;
+    return CHANNEL_MAX << (OPACITY * CHANNEL_BITS) | (uint32_t)(int32_t)value;
+}
+
+uint32_t motech_gpu_depth_color(float depth) {
+    return depth_pixel(depth);
 }
 
 MoTechGpuColor motech_gpu_mix(MoTechGpuColor a, MoTechGpuColor b, float amount) {
@@ -342,9 +354,23 @@ static void write_depths(const float *restrict fresh, const uint32_t *restrict h
     }
 }
 
+/** Shows the depths of the lanes as their colors. */
+static void show_depths(const float *restrict depth, size_t count, Colors *restrict colors) {
+    for (size_t k = 0; k < CHANNELS; k++) {
+        const uint32_t shift = shift_of(k);
+        float *restrict out = colors->channel[k];
+        for (size_t i = 0; i < count; i++) {
+            out[i] = motech_gpu_channel(depth_pixel(depth[i]), shift);
+        }
+    }
+}
+
 void motech_gpu_store(const Draw *d, Lanes *lanes, Spot spot) {
     const MoTechGpuPipeline *p = d->job->pipeline;
     const Colors *colors = &lanes->colors;
+    if (p->depth_color) {
+        show_depths(lanes->depth, lanes->count, &lanes->colors);
+    }
     if (p->blend.enabled) {
         blend(&p->blend, spot.color, lanes);
         colors = &lanes->mixed;

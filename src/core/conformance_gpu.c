@@ -1020,6 +1020,7 @@ int motech_conformance_gpu(MoTechConformance *report, const MoTechConformanceGpu
     check_lightmap(b);
     check_compares(b);
     check_fog_alpha_mask(b);
+    motech_conformance_gpu_depths(b);
     check_clip_depth(b);
     check_scissor(b);
     check_wraps(b);

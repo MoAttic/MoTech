@@ -717,8 +717,8 @@ static void test_changed_state_only(void) {
     struct {
         MoTechGpuPipeline next;
         uint32_t changed; /* a bit for each kind of call the second draw makes */
-    } rows[12];
-    for (size_t i = 0; i < 12; i++) {
+    } rows[13];
+    for (size_t i = 0; i < 13; i++) {
         rows[i].next = base;
         rows[i].changed = 0;
     }
@@ -742,7 +742,9 @@ static void test_changed_state_only(void) {
     rows[10].next.lightmapped = 1;
     rows[10].changed = (1u << MADE_TEXTURE) | (1u << MADE_UNIFORM);
     rows[11].next.lightmap.texture = 2; /* read by no draw while the lightmap is off */
-    for (size_t i = 0; i < 12; i++) {
+    rows[12].next.depth_color = 1;
+    rows[12].changed = 1u << MADE_UNIFORM;
+    for (size_t i = 0; i < 13; i++) {
         draws[1].pipeline = rows[i].next;
         draw_pass(api, draws, 2);
         CHECK_EQ(g_fake.draws, 2u);
@@ -779,7 +781,7 @@ static void test_changed_state_only(void) {
 /* Changes one thing of a pipeline, or nothing, as n picks. */
 static void mutate(MoTechGpuPipeline *p, uint64_t n) {
     uint32_t v = (uint32_t)(n >> 8);
-    switch (n % 18) {
+    switch (n % 19) {
     case 0:
         p->depth_test ^= 1u;
         break;
@@ -830,6 +832,9 @@ static void mutate(MoTechGpuPipeline *p, uint64_t n) {
         break;
     case 16:
         p->lightmap.texture = 2 + v % 2;
+        break;
+    case 17:
+        p->depth_color ^= 1u;
         break;
     default:
         break;
@@ -1079,6 +1084,28 @@ static void test_lightmap_sampler(void) {
     constexpr uint32_t destination_color = 0x0306;
     CHECK_EQ(g_drawn[0].source, destination_color);
     CHECK_EQ(g_drawn[0].destination, 0u);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
+/* The flag of the depth as color reaches the block beside the wraps, and a neighbor without it is a
+ * call of its own. */
+static void test_depth_color_flag(void) {
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    MoTechGpuDraw draws[3] = {
+        {textured_pipeline(), 0, 3}, {textured_pipeline(), 3, 3}, {textured_pipeline(), 6, 3}};
+    draws[1].pipeline.depth_color = 1;
+    draws[2].pipeline.depth_color = 1;
+    draw_pass(api, draws, 3);
+    CHECK_EQ(g_fake.draws, 2u);
+    constexpr size_t flag_at = 88;
+    for (size_t i = 0; i < 2; i++) {
+        int32_t flag = -1;
+        memcpy(&flag, g_drawn[i].uniforms + flag_at, sizeof flag);
+        CHECK_EQ(flag, (int32_t)i);
+    }
     motech_gpu_gl_destroy(gl);
     CHECK_EQ(g_fake.live_objects, 0);
 }
@@ -1544,6 +1571,7 @@ int main(void) {
     test_merged_draws();
     test_changed_state_only();
     test_lightmap_sampler();
+    test_depth_color_flag();
     test_state_follows();
     test_state_over_passes();
     test_passes_in_a_row();

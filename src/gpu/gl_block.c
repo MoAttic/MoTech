@@ -54,7 +54,7 @@ MoTechGlDrawBlock motech_gl_draw_block(const MoTechGpuSurface *target, const MoT
                   texture != nullptr},
         .mode = {(int32_t)s->function, s->alpha_from_texture != 0, s->linear != 0,
                  last_level(s, texture)},
-        .wrap = {(int32_t)s->wrap_u, (int32_t)s->wrap_v, 0, 0},
+        .wrap = {(int32_t)s->wrap_u, (int32_t)s->wrap_v, p->depth_color != 0, 0},
         .region = {s->min_u, s->max_u, s->min_v, s->max_v}};
     light_block(&block, &p->lightmap, lightmap);
     place_block(&block, placement);

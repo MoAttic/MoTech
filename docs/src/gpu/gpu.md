@@ -33,6 +33,7 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
 ## Functions
 
 - `motech_gpu_api_check`: Returns MOTECH_OK when the prefix and every callback are right.
+- `motech_gpu_depth_color`: Takes depth * 65535 as a whole number of 16 bits, with the low byte in red and the high byte in green. Blue is 0 and alpha is 1. A depth of n / 65535 gives exactly n, which the 1 / 16 that is added before the rest is cut off keeps safe from the rounding of a driver.
 - `motech_gpu_soft_create`: Returns a device without targets and without an output, or nullptr when memory is out.
 - `motech_gpu_soft_destroy`: Frees the device, its surfaces and its table. A null device is ignored.
 - `motech_gpu_soft_api`: Returns the table that drives the device, valid until the device is destroyed.

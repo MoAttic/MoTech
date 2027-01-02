@@ -1244,6 +1244,54 @@ static void test_static_mesh(void) {
     CHECK_EQ(placed[(SIDE - 1) * SIDE], 0xff00ff00u);
 }
 
+/* Each whole step of a depth gives its own number and nothing outside 0 to 1 passes them. */
+static void test_depth_values(void) {
+    uint32_t wrong = 0;
+    for (uint32_t i = 0; i <= UINT16_MAX; i++) {
+        wrong += motech_gpu_depth_color((float)i / 65535.0f) != (0xff000000u | i) ? 1 : 0;
+    }
+    CHECK_EQ(wrong, 0u);
+    static const float low[] = {-0.0f, -1.0f, -FLT_MAX, -INFINITY, NAN, FLT_TRUE_MIN};
+    for (size_t i = 0; i < sizeof low / sizeof low[0]; i++) {
+        CHECK_EQ(motech_gpu_depth_color(low[i]), 0xff000000u);
+    }
+    CHECK_EQ(motech_gpu_depth_color(nextafterf(1.0f, 2.0f)), 0xff00ffffu);
+    CHECK_EQ(motech_gpu_depth_color(INFINITY), 0xff00ffffu);
+}
+
+/* A placed mesh shows its depth as the list of its triangles does, whatever its own color is. */
+static void test_depth_color(void) {
+    g_api->forget(g_api->self);
+    MoTechGpuCommand made[2] = {create(31, SIDE, SIDE), make_mesh(1)};
+    CHECK_EQ(replay(made, 2), MOTECH_OK);
+    uint32_t listed[SIDE_PIXELS];
+    uint32_t placed[SIDE_PIXELS];
+    MoTechGpuDraw draw = {.pipeline = {.space = MOTECH_GPU_SPACE_CLIP,
+                                       .one = 1.0f,
+                                       .color_mask = 0xf,
+                                       .fog = 1,
+                                       .fog_color = {1.0f, 1.0f, 1.0f},
+                                       .depth_color = 1},
+                          .vertex_count = 3};
+    CHECK_EQ(picture(&draw, listed), MOTECH_OK);
+    CHECK_EQ(listed[(SIDE - 1) * SIDE], motech_gpu_depth_color(0.5f));
+    MoTechGpuPlacement at = identity_of(1);
+    draw.pipeline.placement = &at;
+    CHECK_EQ(picture(&draw, placed), MOTECH_OK);
+    CHECK(memcmp(listed, placed, sizeof listed) == 0);
+
+    at.to_clip[2] = 0.25f; /* z is now 0.5 + x / 4, so the depth falls by 1 / 16 a column */
+    CHECK_EQ(picture(&draw, placed), MOTECH_OK);
+    for (size_t x = 0; x + 1 < SIDE; x++) {
+        float depth = 0.5f - ((float)x + 0.5f - 4.0f) / 16.0f;
+        CHECK_EQ(placed[(SIDE - 1) * SIDE + x], motech_gpu_depth_color(depth));
+    }
+    draw.pipeline.color_mask = 2;
+    CHECK_EQ(picture(&draw, placed), MOTECH_OK);
+    CHECK_EQ(placed[(SIDE - 1) * SIDE] & 0xffff00ffu, 0u);
+    CHECK(placed[(SIDE - 1) * SIDE] != 0);
+}
+
 /* A triangle that passes behind the camera is cut at the near plane, whatever corner is behind. */
 static void test_mesh_near_plane(void) {
     for (uint32_t behind = 0; behind < 3; behind++) {
@@ -1412,6 +1460,8 @@ int main(void) {
     test_hostile_loan();
     test_null();
     test_static_mesh();
+    test_depth_values();
+    test_depth_color();
     test_mesh_near_plane();
     test_hostile_meshes();
     test_shows_only_meshes();

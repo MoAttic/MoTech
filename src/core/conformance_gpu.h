@@ -92,6 +92,8 @@ uint32_t motech_bench_pack(float r, float g, float b, float a);
 
 /** The checks of shows, fields, overlays and the pixel bar against the software device. */
 void motech_conformance_gpu_shows(MoTechBench *bench);
+/** The checks of draws that show their depth as their color. */
+void motech_conformance_gpu_depths(MoTechBench *bench);
 /** The checks of overlay runs that draw a distance field, on an output of the bench side. */
 void motech_conformance_gpu_fields(MoTechBench *bench);
 

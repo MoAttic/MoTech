@@ -24,7 +24,7 @@ static const char *const DRAW_BLOCK =
     "    vec4 fog;       // color, on\n"
     "    ivec4 tests;    // alpha test, its compare, forced alpha, textured\n"
     "    ivec4 mode;     // function, alpha from texture, linear, last level\n"
-    "    ivec4 wrap;     // u, v\n"
+    "    ivec4 wrap;     // u, v, depth as color\n"
     "    ivec4 region;   // min u, max u, min v, max v\n"
     "    vec4 lit;       // lod bias, uv scale of the lightmap\n"
     "    ivec4 lit_mode; // on, unused, linear, last level\n"
@@ -113,7 +113,8 @@ static const char *const DRAW_SAMPLE =
     "    return mix(top, low, part.y);\n"
     "}\n";
 
-/** Runs the texture function, the fog and the alpha test. */
+/** Runs the texture function, the fog and the alpha test. Then it may show the depth as the color,
+ * as motech_gpu_depth_color does. */
 static const char *const DRAW_FRAGMENT =
     // a driver may round a texel or an interpolated alpha apart from C, so this close is equal
     "const float SAME = 1.0 / 524288.0;\n"
@@ -140,12 +141,18 @@ static const char *const DRAW_FRAGMENT =
     "    if (mode.y == 0) { c.a = v_color.a; }\n"
     "    return c;\n"
     "}\n"
+    "vec4 depth_color() {\n"
+    "    float value = floor(clamp(gl_FragCoord.z, 0.0, 1.0) * 65535.0 + 0.0625);\n"
+    "    float high = floor(value / 256.0);\n"
+    "    return vec4(value - high * 256.0, high, 0.0, 255.0) / 255.0;\n"
+    "}\n"
     "void main() { vec4 c = tests.w != 0 ? textured() : vec4(v_color.rgb * scale.x, v_color.a);\n"
     "    if (lit_mode.x != 0) {\n"
     "        Look look = Look(lit.xy, lit_mode.zw, lit_wrap.xy, lit_region);\n"
     "        c.rgb *= sample_texture(light, look, v_uv2).rgb; }\n"
     "    if (fog.w > 0.5) { c.rgb = mix(fog.rgb, c.rgb, clamp(v_fog, 0.0, 1.0)); }\n"
     "    if (tests.x != 0 && !passes(c.a)) { discard; }\n"
+    "    if (wrap.z != 0) { c = depth_color(); }\n"
     "    o_color = vec4(clamp(c.rgb * frame.w, 0.0, 1.0),\n"
     "                   tests.z != 0 ? 1.0 : clamp(c.a, 0.0, 1.0));\n"
     "}\n";

@@ -198,8 +198,9 @@ bool motech_gpu_steady(const Plane *plane);
 void motech_gpu_sample(const Texture *texture, Lanes *lanes, uint32_t level, Colors *out);
 /** Runs texture, lightmap, fog, alpha test and forced alpha. True when a lane is left. */
 bool motech_gpu_shade(const Draw *draw, Lanes *lanes);
-/** Stores the depth of the lanes that are still drawn, blends their colors over the pixels and
- * stores the channels that the draw writes. The other lanes keep their pixels. */
+/** Shows the depths as the colors where the draw asks for it. Then it stores the depth of the lanes
+ * that are still drawn, blends their colors over the pixels and stores the channels that the draw
+ * writes. The other lanes keep their pixels. */
 void motech_gpu_store(const Draw *draw, Lanes *lanes, Spot spot);
 
 #endif

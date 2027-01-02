@@ -50,7 +50,8 @@ static bool same_rect(const MoTechGpuRect *a, const MoTechGpuRect *b) {
 static bool same_tests(const MoTechGpuPipeline *a, const MoTechGpuPipeline *b) {
     bool tested = a->alpha_test == b->alpha_test && a->alpha_compare == b->alpha_compare;
     bool forced = a->alpha_reference == b->alpha_reference && a->force_alpha == b->force_alpha;
-    bool alike = tested && forced && same_depth(a, b);
+    bool shown = forced && a->depth_color == b->depth_color;
+    bool alike = tested && shown && same_depth(a, b);
     return alike && same_rect(&a->scissor, &b->scissor) && a->color_mask == b->color_mask;
 }
 

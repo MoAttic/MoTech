@@ -281,6 +281,16 @@ typedef struct MoTechGpuApi {
 [[nodiscard]] int motech_gpu_api_check(const MoTechGpuApi *api);
 
 /**
+ * The color that stands for a depth, which a draw with depth_color writes.
+ * @behavior Takes depth * 65535 as a whole number of 16 bits, with the low byte in red and the high
+ * byte in green. Blue is 0 and alpha is 1. A depth of n / 65535 gives exactly n, which the 1 / 16
+ * that is added before the rest is cut off keeps safe from the rounding of a driver.
+ * @invariant A depth below 0 or NaN counts as 0 and one above 1 as 1. A clear of a view of the
+ * depth takes this color for the cleared depth. Two devices differ by at most 1 for other depths.
+ */
+[[nodiscard]] uint32_t motech_gpu_depth_color(float depth);
+
+/**
  * The software backend.
  * @behavior Replays lists on the CPU and is the reference of the conformance checks. A show
  * computes only the pixels of its capture, so an output of any size costs no memory for itself.

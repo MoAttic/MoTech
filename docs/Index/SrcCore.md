@@ -9,6 +9,7 @@
 - [conformance_bodies](../src/core/conformance_bodies.md): conformance
 - [conformance_controllers](../src/core/conformance_controllers.md): conformance
 - [conformance_gpu](../src/core/conformance_gpu.md): conformance
+- [conformance_gpu_depth](../src/core/conformance_gpu_depth.md): conformance
 - [conformance_gpu_field](../src/core/conformance_gpu_field.md): conformance
 - [conformance_gpu_show](../src/core/conformance_gpu_show.md): conformance
 - [conformance_lighting](../src/core/conformance_lighting.md): conformance

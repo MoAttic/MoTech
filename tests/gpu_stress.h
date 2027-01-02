@@ -99,6 +99,30 @@ static inline void stress_depth_values(GpuPair *pair) {
     pair_drop_target(pair, STRESS_TARGET);
 }
 
+/* Depths that are whole steps of 16 bits show the same color on both devices, to the bit and in
+ * both spaces, and beside them draws of the same state without the flag. */
+static inline void stress_depth_color(GpuPair *pair) {
+    constexpr int32_t width = 128;
+    constexpr uint32_t stride = 509; /* odd, so every low byte comes up */
+    pair_target(pair, STRESS_TARGET, width, 2);
+    for (uint32_t i = 0; i < (uint32_t)width * 2; i++) {
+        MoTechGpuPipeline p = pair_pipeline();
+        p.space = i / (uint32_t)width == 0 ? MOTECH_GPU_SPACE_TARGET : MOTECH_GPU_SPACE_CLIP;
+        p.depth_color = i % 7 != 0;
+        p.fog = i % 3 == 0;
+        p.depth_test = i % 2;
+        p.depth_write = i % 5 == 0;
+        PairLook look = pair_look(1.0f, 0.0f, 1.0f, 1.0f);
+        look.z = (float)(i * stride % 65536u) / 65535.0f;
+        look.fog = 0.0f;
+        pair_quad(pair, &p, (MoTechGpuRect){(int32_t)i % width, (int32_t)i / width, 1, 1}, &look,
+                  width, 2);
+    }
+    pair_pass(pair, pair_clear(STRESS_TARGET, 0x66ff9933u, 0.5f));
+    pair_compare(pair, STRESS_TARGET, width, 2, 0, "depth as color", nullptr);
+    pair_drop_target(pair, STRESS_TARGET);
+}
+
 /* A compare boundary for every texel alpha, with both scales of one and every compare. */
 static inline void stress_alpha_edges(GpuPair *pair) {
     static const float references[STRESS_REFERENCES] = {0.0f,
@@ -595,11 +619,13 @@ static inline void stress_shows(GpuPair *pair) {
 static inline uint32_t gpu_stress(const MoTechConformanceGpu *soft, const MoTechConformanceGpu *gl,
                                   MoTechConformanceLogFn log) {
     static void (*const scenes[])(GpuPair *) = {
-        stress_blend_depth, stress_alpha_edges, stress_scissors,    stress_state_walk,
-        stress_sizes,       stress_shows,       stress_depth_values};
-    static const char *const names[] = {"blend and depth", "alpha edges", "scissors",
-                                        "state walk",      "weird sizes", "shows",
-                                        "depth values"};
+        stress_blend_depth, stress_alpha_edges, stress_scissors,     stress_state_walk,
+        stress_sizes,       stress_shows,       stress_depth_values, stress_depth_color};
+    static const char *const names[] = {"blend and depth", "alpha edges",   "scissors",
+                                        "state walk",      "weird sizes",   "shows",
+                                        "depth values",    "depth as color"};
+    static_assert(sizeof names / sizeof names[0] == sizeof scenes / sizeof scenes[0],
+                  "every scene has a name");
     GpuPair *pair = (GpuPair *)calloc(1, sizeof(GpuPair));
     if (!pair) {
         log(nullptr, "no memory for the stress scenes");

@@ -71,30 +71,36 @@ enum {
     GPU_MESH_INDICES = 12
 };
 
+/* A floor that passes behind the camera and a wall: x, y, z, w, then s, t, q, then the color, the
+ * fog and the place in the lightmap */
+static const MoTechGpuVertex GPU_MESH_CORNERS[GPU_MESH_VERTICES] = {
+    {-2, -1, -2, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0},
+    {2, -1, -2, 1, 2, 0, 1, 1, 0.5f, 0.5f, 1, 1, 1, 0},
+    {2, -1, 6, 1, 2, 4, 1, 0.5f, 1, 0.5f, 1, 1, 1, 1},
+    {-2, -1, 6, 1, 0, 4, 1, 0.5f, 0.5f, 1, 1, 1, 0, 1},
+    {-1, 1, 3, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0},
+    {1, 1, 3, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0},
+    {1, -0.75f, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+    {-1, -0.75f, 3, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1}};
+static const uint32_t GPU_MESH_ORDER[GPU_MESH_INDICES] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+
+/* Places a mesh in a view where w is z, and z runs from 0 at 0.5 to w at 10. */
+static inline MoTechGpuPlacement gpu_mesh_view(uint32_t mesh) {
+    constexpr float scale = 10.0f / 9.5f;
+    return (MoTechGpuPlacement){
+        .mesh = mesh,
+        .to_clip = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, scale, 1, 0, 0, -0.5f * scale, 0},
+        .color = {1, 1, 1, 1}};
+}
+
 /* Draws a static floor that passes behind the camera and a static wall, textured, lightmapped and
  * tinted, then gives the wall new colors and draws again. Writes both pictures. */
 static inline bool gpu_mesh_pictures(const MoTechGpuApi *api, uint32_t first[GPU_MESH_PIXELS],
                                      uint32_t second[GPU_MESH_PIXELS]) {
-    /* x, y, z, w, then s, t, q, then the color, the fog and the place in the lightmap */
-    static const MoTechGpuVertex vertices[GPU_MESH_VERTICES] = {
-        {-2, -1, -2, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0},
-        {2, -1, -2, 1, 2, 0, 1, 1, 0.5f, 0.5f, 1, 1, 1, 0},
-        {2, -1, 6, 1, 2, 4, 1, 0.5f, 1, 0.5f, 1, 1, 1, 1},
-        {-2, -1, 6, 1, 0, 4, 1, 0.5f, 0.5f, 1, 1, 1, 0, 1},
-        {-1, 1, 3, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0},
-        {1, 1, 3, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0},
-        {1, -0.75f, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
-        {-1, -0.75f, 3, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1}};
-    static const uint32_t indices[GPU_MESH_INDICES] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
     static const float colors[4][4] = {{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}, {1, 1, 0, 1}};
     static const uint32_t checker[4] = {0xffffffffu, 0xff808080u, 0xff808080u, 0xffffffffu};
     static const uint32_t light[4] = {0xffffffffu, 0xffc0c0c0u, 0xffa0a0a0u, 0xffffffffu};
-    /* w is z, and z runs from 0 at 0.5 to w at 10 */
-    constexpr float scale = 10.0f / 9.5f;
-    MoTechGpuPlacement plain = {
-        .mesh = 911,
-        .to_clip = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, scale, 1, 0, 0, -0.5f * scale, 0},
-        .color = {1, 1, 1, 1}};
+    const MoTechGpuPlacement plain = gpu_mesh_view(911);
     MoTechGpuPlacement tinted = plain;
     tinted.color[0] = 0.5f;
     tinted.color[2] = 0.25f;
@@ -125,8 +131,8 @@ static inline bool gpu_mesh_pictures(const MoTechGpuApi *api, uint32_t first[GPU
          .as.upload = {.name = 913, .rect = {0, 0, 2, 2}, .pixels = light, .pixel_count = 4}},
         {.kind = MOTECH_GPU_CREATE_MESH,
          .as.mesh = {.mesh = 911,
-                     .vertices = vertices,
-                     .indices = indices,
+                     .vertices = GPU_MESH_CORNERS,
+                     .indices = GPU_MESH_ORDER,
                      .vertex_count = GPU_MESH_VERTICES,
                      .index_count = GPU_MESH_INDICES}},
         {.kind = MOTECH_GPU_PASS},
@@ -193,6 +199,92 @@ static inline bool gpu_static_meshes(const MoTechGpuApi *device) {
            gpu_pixels_apart(wanted[1], got[1]) <= allowed;
 }
 
+/* Draws the static floor and wall and a triangle of the list, then shows the depth they left in a
+ * second target by drawing them again with the depth as the color, in fog and where the depth is
+ * the stored one. */
+static inline bool gpu_depth_picture(const MoTechGpuApi *api, uint32_t pixels[GPU_MESH_PIXELS]) {
+    static const MoTechGpuVertex front[3] = {{.x = 4, .y = 4, .z = 0.5f, .w = 1, .q = 1, .a = 1},
+                                             {.x = 20, .y = 4, .z = 0.625f, .w = 1, .q = 1, .a = 1},
+                                             {.x = 4, .y = 20, .z = 0.75f, .w = 1, .q = 1, .a = 1}};
+    const MoTechGpuPlacement view = gpu_mesh_view(922);
+    MoTechGpuPipeline placed = {.space = MOTECH_GPU_SPACE_CLIP,
+                                .one = 1.0f,
+                                .color_mask = 0xf,
+                                .depth_test = 1,
+                                .depth_write = 1,
+                                .depth_compare = MOTECH_GPU_COMPARE_GREATER_EQUAL,
+                                .fog = 1,
+                                .placement = &view};
+    MoTechGpuPipeline listed = placed;
+    listed.space = MOTECH_GPU_SPACE_TARGET;
+    listed.placement = nullptr;
+    const MoTechGpuDraw draws[2] = {{placed, 0, GPU_MESH_INDICES}, {listed, 0, 3}};
+    MoTechGpuDraw shown[2] = {draws[0], draws[1]};
+    for (size_t i = 0; i < 2; i++) {
+        shown[i].pipeline.depth_compare = MOTECH_GPU_COMPARE_EQUAL;
+        shown[i].pipeline.depth_write = 0;
+        shown[i].pipeline.depth_color = 1;
+    }
+    int status = MOTECH_ERR_IO;
+    MoTechGpuCommand c[9] = {
+        {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {920, GPU_MESH_WIDTH, GPU_MESH_HEIGHT, 1}},
+        {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {921, GPU_MESH_WIDTH, GPU_MESH_HEIGHT, 0}},
+        {.kind = MOTECH_GPU_CREATE_MESH,
+         .as.mesh = {.mesh = 922,
+                     .vertices = GPU_MESH_CORNERS,
+                     .indices = GPU_MESH_ORDER,
+                     .vertex_count = GPU_MESH_VERTICES,
+                     .index_count = GPU_MESH_INDICES}},
+        {.kind = MOTECH_GPU_PASS},
+        {.kind = MOTECH_GPU_PASS},
+        {.kind = MOTECH_GPU_READBACK},
+        {.kind = MOTECH_GPU_DESTROY_MESH, .as.mesh = {.mesh = 922}},
+        {.kind = MOTECH_GPU_DESTROY_TARGET, .as.target = {.target = 921}},
+        {.kind = MOTECH_GPU_DESTROY_TARGET, .as.target = {.target = 920}}};
+    c[3].as.pass = (MoTechGpuPassCommand){
+        .color = 920, .depth = 920, .clears_depth = 1, .draws = draws, .draw_count = 2};
+    c[4].as.pass = (MoTechGpuPassCommand){.color = 921,
+                                          .depth = 920,
+                                          .clears_color = 1,
+                                          .clear_color = motech_gpu_depth_color(0.0f),
+                                          .draws = shown,
+                                          .draw_count = 2};
+    const MoTechGpuRect all = {0, 0, GPU_MESH_WIDTH, GPU_MESH_HEIGHT};
+    c[5].as.readback =
+        (MoTechGpuReadback){921, all, pixels, GPU_MESH_PIXELS, gpu_region_done, &status};
+    MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), c, 9, front, 3};
+    return api->replay(api->self, &list) == MOTECH_OK && status == MOTECH_OK;
+}
+
+/* True when a device shows the depth of placed meshes and of the list as the software device does.
+ * A step beside the other counts as equal, and 1 in 100 pixels may differ on an edge. */
+static inline bool gpu_depth_as_color(const MoTechGpuApi *device) {
+    static uint32_t wanted[GPU_MESH_PIXELS];
+    static uint32_t got[GPU_MESH_PIXELS];
+    MoTechGpuSoft *soft = motech_gpu_soft_create();
+    if (!soft) {
+        return false;
+    }
+    bool ran =
+        gpu_depth_picture(motech_gpu_soft_api(soft), wanted) && gpu_depth_picture(device, got);
+    motech_gpu_soft_destroy(soft);
+    uint32_t drawn = 0;
+    uint32_t apart = 0;
+    for (size_t i = 0; i < GPU_MESH_PIXELS; i++) {
+        int difference = (int)(wanted[i] & 0xffffu) - (int)(got[i] & 0xffffu);
+        bool beside = difference <= 1 && difference >= -1;
+        bool opaque = wanted[i] >> 16u == 0xff00u && got[i] >> 16u == 0xff00u;
+        apart += beside && opaque ? 0 : 1;
+        drawn += (wanted[i] & 0xffffu) != 0 ? 1 : 0;
+    }
+    /* the wall is at z 3, so its depth is 1 - 10 / 9.5 * 2.5 / 3 */
+    constexpr int wall = 8048;
+    constexpr size_t middle = GPU_MESH_PIXELS / 2 + GPU_MESH_WIDTH / 2;
+    int shown = (int)(wanted[middle] & 0xffffu);
+    bool placed = shown >= wall - 1 && shown <= wall + 1;
+    return ran && placed && drawn > GPU_MESH_PIXELS / 5 && apart <= GPU_MESH_PIXELS / 100;
+}
+
 /* Runs every size and rate and returns the number of failures. */
 static inline uint32_t gpu_check_cases(const MoTechConformanceGpu *stage,
                                        MoTechConformanceLogFn log) {
@@ -208,6 +300,12 @@ static inline uint32_t gpu_check_cases(const MoTechConformanceGpu *stage,
     if (!gpu_static_meshes(stage->api)) {
         if (log) {
             log(nullptr, "static meshes differ from the software device");
+        }
+        failed++;
+    }
+    if (!gpu_depth_as_color(stage->api)) {
+        if (log) {
+            log(nullptr, "the depth as color differs from the software device");
         }
         failed++;
     }
