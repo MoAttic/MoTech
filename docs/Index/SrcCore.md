@@ -43,5 +43,6 @@
 - [state](../src/core/state.md): contracts, 11 functions, 3 types
 - [step](../src/core/step.md): contracts, 6 functions, 1 types
 - [text](../src/core/text.md): contracts, 3 functions, 0 types
+- [text_run](../src/core/text_run.md): contracts, 3 functions, 4 types
 - [tick](../src/core/tick.md): core, 7 functions, 4 types
-- [utf8](../src/core/utf8.md): contracts, 3 functions, 1 types
+- [utf8](../src/core/utf8.md): contracts, 4 functions, 1 types

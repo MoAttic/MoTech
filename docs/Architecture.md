@@ -32,23 +32,23 @@ Level meshes, clips and skeletons are content, never changed after creation and 
 
 Every participant is driven by one stream of commands, one per tick. A local human, a remote peer, a bot and a recorded demo fill the same `MoTechMoveCmd`. The simulation MUST NOT know or ask which one it was.
 
-- One way in: a controller changes the world through its command and nothing else. A bot MAY read the world and MUST NOT write it.
-- No branch: `MoTechSimInput` names no controller, so a match needs no special path for multiplayer, bots or demos.
+- One way in: a controller changes the world through its command alone. A bot MAY read the world and MUST NOT write it.
+- No branch: `MoTechSimInput` names no controller, so a match needs no path for multiplayer, bots or demos.
 - Handover: any kind takes over from another at a tick boundary.
 - Self play: an attract demo or bot match drives AI, physics, camera, controls, picture, sound and rollback without hands and replays bit for bit.
-- Any genre: the command holds buttons, axes, view angles and title bytes. The title gives them meaning and the engine none.
-- Proof: every title with participants MUST pass `motech_conformance_controllers`. See [GameModConformance](GameModConformance).
+- Any genre: the command holds buttons, axes, view angles and title bytes. The title gives them meaning.
+- Proof: a title with participants MUST pass `motech_conformance_controllers`. See [GameModConformance](GameModConformance).
 
 ## Targets
 
-- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `utf8.h`, `workers.h`. `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the step and picture clocks, the frame timing ring and, with `MOTECH_PROFILE`, the profiler seam. `motech_core` builds `fs.h`.
+- Contracts: `status.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `utf8.h`, `text_run.h`, `workers.h`. `motech_contracts` holds the plugin ABI, the tick rate, the tick state, the step and picture clocks, the frame timing ring and, with `MOTECH_PROFILE`, the profiler seam. `motech_core` builds `fs.h`.
 - Core: `motech_core` (links `motech_contracts` and `motech_rng`), `motech_input`.
 - Random: `motech_rng`.
 - Subsystems: `motech_pack`, `motech_ui`, `motech_render` (links `motech_ui`), `motech_audio`, `motech_physics`, `motech_animation`, `motech_net`.
 - GPU: `motech_gpu` holds the device contract with software and OpenGL backends. It includes and links nothing of GL.
 - Navigation: `motech_nav`. Music cues: `motech_music_catalog`, see [Music](Music).
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
-- Leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_gyro`, `motech_mouse_to_stick`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_installer`, `motech_seat`, `motech_prompt`, `motech_pause`, `motech_mailbox`, `motech_frame_budget`, `motech_hold`.
+- Leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_gyro`, `motech_mouse_to_stick`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_installer`, `motech_seat`, `motech_prompt`, `motech_pause`, `motech_mailbox`, `motech_frame_budget`, `motech_hold`, `motech_glyph_cache`.
 - Conformance: `motech_conformance`. Umbrella: `motech`.
 
 ## Boot Contract

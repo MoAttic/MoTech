@@ -80,6 +80,7 @@ set(MOTECH_TEST_LIBS motech_contracts)
 motech_test(test_state)
 motech_test(test_text)
 motech_test(test_utf8)
+motech_test(test_text_run)
 set(MOTECH_TEST_LIBS motech_contracts ${MOTECH_LIBM})
 motech_test(test_frame_ring)
 motech_test_parts(test_picture_clock PARTS even even_984 true_rates slower faster ramp variable
@@ -313,7 +314,7 @@ endif()
 
 # One test per leaf module, registered when its test file exists next to its module. A leaf test
 # may also use the viewport and input modules when they are built.
-foreach(leaf mailbox look gyro mouse_to_stick frame_limit frame_budget pointer cursor touch seat prompt)
+foreach(leaf mailbox look gyro mouse_to_stick frame_limit frame_budget pointer cursor touch seat prompt glyph_cache)
   if(TARGET motech_${leaf} AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test_${leaf}.c)
     set(MOTECH_TEST_LIBS motech_${leaf})
     foreach(dep motech_viewport motech_input)

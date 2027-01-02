@@ -55,6 +55,27 @@ static size_t character_size(const unsigned char *bytes, size_t size) {
     return lead->size;
 }
 
+/** The bits of a code point in a byte behind the first, and those of a first byte before its mark.
+ */
+constexpr unsigned NEXT_BITS = 6;
+constexpr uint32_t NEXT_MASK = 0x3F;
+constexpr uint32_t LEAD_MASK = 0x7F;
+
+uint32_t motech_utf8_next(const char *bytes, size_t size, size_t *at) {
+    const unsigned char *text = (const unsigned char *)bytes + *at;
+    const size_t step = character_size(text, size - *at);
+    if (step == 0) {
+        ++*at;
+        return MOTECH_UTF8_BROKEN;
+    }
+    *at += step;
+    uint32_t code = step == 1 ? text[0] : text[0] & (LEAD_MASK >> step);
+    for (size_t i = 1; i < step; i++) {
+        code = code << NEXT_BITS | (text[i] & NEXT_MASK);
+    }
+    return code;
+}
+
 bool motech_utf8_valid(const char *bytes, size_t size) {
     if (!bytes) {
         return size == 0;

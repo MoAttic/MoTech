@@ -22,6 +22,7 @@
 - [decal](Index/SrcDecal.md)
 - [frame_budget](Index/SrcFrameBudget.md)
 - [frame_limit](Index/SrcFrameLimit.md)
+- [glyph_cache](Index/SrcGlyphCache.md)
 - [gpu](Index/SrcGpu.md)
 - [gyro](Index/SrcGyro.md)
 - [hold](Index/SrcHold.md)

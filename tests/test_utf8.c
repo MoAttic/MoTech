@@ -73,6 +73,26 @@ static void test_a_copy_is_whole_or_nothing(void) {
     CHECK_EQ(motech_utf8_copy(empty, out, 0), MOTECH_ERR_FULL);
 }
 
+static void test_code_points_read_in_turn(void) {
+    static const char text[] = "a\xc3\xa9\xe4\xb8\xad\xf0\x9f\xa6\x96";
+    static const uint32_t want[] = {'a', 0xE9, 0x4E2D, 0x1F996};
+    size_t at = 0;
+    for (size_t i = 0; i < sizeof want / sizeof want[0]; i++) {
+        CHECK_EQ(motech_utf8_next(text, sizeof text - 1, &at), want[i]);
+    }
+    CHECK_EQ(at, sizeof text - 1);
+}
+
+static void test_a_broken_byte_is_one_step(void) {
+    static const char text[] = "\xe2\x82\0A";
+    size_t at = 0;
+    for (size_t i = 1; i <= 3; i++) {
+        CHECK_EQ(motech_utf8_next(text, sizeof text - 1, &at), MOTECH_UTF8_BROKEN);
+        CHECK_EQ(at, i);
+    }
+    CHECK_EQ(motech_utf8_next(text, sizeof text - 1, &at), 'A');
+}
+
 int main(void) {
     test_begin();
     test_every_length_passes_at_its_ends();
@@ -81,5 +101,7 @@ int main(void) {
     test_a_view_passes_the_same_bytes_through();
     test_a_refused_view_stays_as_it_was();
     test_a_copy_is_whole_or_nothing();
+    test_code_points_read_in_turn();
+    test_a_broken_byte_is_one_step();
     return test_finish();
 }

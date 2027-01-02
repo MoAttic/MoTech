@@ -2,6 +2,7 @@
 #define MOTECH_UTF8_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "motech/safety.h"
 #include "motech/status.h"
@@ -30,6 +31,18 @@ typedef struct MoTechUtf8 {
  * give false, as does a null pointer with a size.
  */
 [[nodiscard]] bool motech_utf8_valid(const char *bytes, size_t size);
+
+/** What a byte that belongs to no character reads as. No character has this number. */
+#define MOTECH_UTF8_BROKEN UINT32_MAX
+
+/**
+ * Reads the next code point of text that may be broken, such as a file name.
+ * @behavior Returns the code point at *at and moves *at behind it. A byte that starts no whole
+ * character gives MOTECH_UTF8_BROKEN and moves it by one, so the text behind it still reads.
+ * @invariant *at is less than size. A NUL byte is broken, as in motech_utf8_valid.
+ */
+[[nodiscard]] uint32_t motech_utf8_next(MOTECH_NONNULL(const char *) bytes, size_t size,
+                                        MOTECH_NONNULL(size_t *) at);
 
 /**
  * Takes bytes as a logical string.

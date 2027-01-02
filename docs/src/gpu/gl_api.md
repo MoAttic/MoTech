@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../frame_limit/frame_limit.md) | [Up](../../Home.md) | [Next](gl_block.md)
+[Prev](../glyph_cache/glyph_cache.md) | [Up](../../Home.md) | [Next](gl_block.md)
 
 # gl_api
 

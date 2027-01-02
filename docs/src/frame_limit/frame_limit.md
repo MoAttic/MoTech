@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](../frame_budget/frame_budget.md) | [Up](../../Home.md) | [Next](../gpu/gl_api.md)
+[Prev](../frame_budget/frame_budget.md) | [Up](../../Home.md) | [Next](../glyph_cache/glyph_cache.md)
 
 # frame_limit
 

@@ -17,19 +17,19 @@
 
 Dependencies MUST flow downward only.
 
-- Contracts (`status.h`, `safety.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `utf8.h`, `workers.h`, `achievement_observer.h` and `src/core` files): ISO C23 stdlib and contracts only.
+- Contracts (`status.h`, `safety.h`, `vec3.h`, `plugin.h`, `state.h`, `step.h`, `picture_clock.h`, `frame_ring.h`, `profiler.h`, `fs.h`, `text.h`, `utf8.h`, `text_run.h`, `workers.h`, `achievement_observer.h` and `src/core` files): ISO C23 stdlib and contracts only.
 - Input (`motech_input`): contracts and `-lm` only.
 - Random (`motech_rng`, module `rng`: `rng.h`, `shared_random.h` and their `src/core` files): contracts only. A game MAY link it without the engine.
 - Core (`motech_core`): contracts, input and rng only. `src/core/engine.c` MAY include `motech/pack.h` for ABI dispatch only without linking `motech_pack`.
 - Subsystems (`motech_pack`, `motech_ui`, `motech_render`, `motech_audio`, `motech_physics`, `motech_net`): contracts, core, and sole peer edge `motech_render -> motech_ui`.
-- Netplay: `participant` uses contracts. `sim` uses contracts, participant and pack. `rollback` uses contracts, rng, core, participant and sim. `session` uses contracts, core, pack, net, participant and sim. `net` also uses rng for the loopback faults.
+- Netplay: `participant` uses contracts. `sim` uses contracts, participant and pack. `rollback` uses contracts, rng, core, participant and sim. `session` uses contracts, core, pack, net, participant and sim. `net` also uses rng.
 - Animation (`motech_animation`) and GPU (`motech_gpu`): contracts only.
-- Navigation (`motech_nav`): contracts and pack, for SHA-256.
+- Navigation (`motech_nav`): contracts and pack.
 - `motech_character`: contracts, core, pack, physics. `_blend` adds animation.
 - Game modes (`motech_gamemode`): contracts and rng.
 - Music cues (`motech_music_catalog`): contracts, core, rng, pack and audio.
 - Decals (`motech_decal`): contracts, physics and render.
-- Leaves: `interp`, `viewport`, `frame_budget`, `hold`, `mouse_to_stick` use contracts. `look` and `seat` use contracts and input, `gyro` adds look and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render. `installer` uses core, pack, ui.
+- Leaves: `interp`, `viewport`, `frame_budget`, `hold`, `glyph_cache`, `mouse_to_stick` use contracts. `look` and `seat` use contracts and input, `gyro` adds look and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render. `installer` uses core, pack, ui.
 - Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, subsystems, netplay and leaves downward.
 - The graph, the header and source ownership, and the CMake links are checked against the `module`, `header`, and `source` records of the config. A cycle or an unclassified file fails.
 
