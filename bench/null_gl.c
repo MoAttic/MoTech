@@ -106,10 +106,12 @@ static void attribute(uint32_t, int32_t, uint32_t, uint8_t, int32_t, const void 
     count();
 }
 static void buffer_data(uint32_t, ptrdiff_t bytes, const void *, uint32_t) {
+    g_counts.uploads++;
     g_counts.buffer_bytes += (uint64_t)bytes;
     count();
 }
 static void buffer_sub_data(uint32_t, ptrdiff_t, ptrdiff_t bytes, const void *) {
+    g_counts.uploads++;
     g_counts.buffer_bytes += (uint64_t)bytes;
     count();
 }

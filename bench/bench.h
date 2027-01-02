@@ -57,6 +57,8 @@ extern const BenchGroup BENCH_TINY_SCALE;
 extern const BenchGroup BENCH_GPU;
 /* A split screen of 8 views with 16 actors: its list on the GL device, and its lights. */
 extern const BenchGroup BENCH_SPLIT;
+/* One arena in 1 to 64 views that split one picture of a fixed size. */
+extern const BenchGroup BENCH_NVIEW;
 extern const BenchGroup BENCH_AUDIO;
 extern const BenchGroup BENCH_CLOCK;
 extern const BenchGroup BENCH_TRI_TREE;

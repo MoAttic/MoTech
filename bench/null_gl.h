@@ -18,6 +18,7 @@ typedef struct NullGlCounts {
     uint64_t vertices;
     uint64_t state_changes; /* tests, masks, blends and scissors */
     uint64_t texture_binds;
+    uint64_t uploads;      /* calls that fill a buffer or a part of one */
     uint64_t buffer_bytes; /* of vertices and uniforms */
 } NullGlCounts;
 
