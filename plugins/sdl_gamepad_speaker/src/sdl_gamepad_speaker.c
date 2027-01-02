@@ -293,8 +293,7 @@ int motech_sdl_gamepad_speaker_create(uint32_t sample_rate, MoTechSdlGamepadSpea
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         return refuse(s, false, error, error_bytes);
     }
-    const SDL_AudioSpec mono = {
-        .format = SDL_AUDIO_F32, .channels = 1, .freq = (int)sample_rate};
+    const SDL_AudioSpec mono = {.format = SDL_AUDIO_F32, .channels = 1, .freq = (int)sample_rate};
     s->stream = SDL_CreateAudioStream(&mono, &mono);
     if (s->stream == nullptr) {
         return refuse(s, true, error, error_bytes);
