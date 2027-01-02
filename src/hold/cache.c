@@ -199,7 +199,8 @@ void motech_hold_cache_next(MoTechHoldCache *cache, size_t budget) {
         return;
     }
     motech_hold_cache_unnote(cache);
-    /* The entries the closed frame drew are the newest, so every byte past them is at the old end. */
+    /* The entries the closed frame drew are the newest, so every byte past them is at the old end.
+     */
     while (cache->bytes - cache->drawn > budget) {
         drop_oldest(cache, true);
     }
