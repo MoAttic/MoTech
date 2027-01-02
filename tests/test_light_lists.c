@@ -13,7 +13,9 @@ static float number_of(uint32_t list, uint32_t i) {
     return (float)(list + i * 3u);
 }
 
-static uint32_t length_of(uint32_t list) { return list % 23u + 1u; }
+static uint32_t length_of(uint32_t list) {
+    return list % 23u + 1u;
+}
 
 static void fill(float *values, uint32_t list, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
@@ -72,7 +74,8 @@ static void test_long(MoTechLightLists *lists) {
     CHECK_EQ(wrong_in(rows, row, 5, LONGEST), 0u);
 }
 
-/* A list that starts as another does, or ends in the zeros that fill a row, is a list of its own. */
+/* A list that starts as another does, or ends in the zeros that fill a row, is a list of its own.
+ */
 static void test_alike(MoTechLightLists *lists) {
     static const float three[4] = {1.0f, 2.0f, 3.0f, 0.0f};
     uint32_t shorter = 9, longer = 9, again = 9;

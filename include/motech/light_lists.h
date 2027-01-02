@@ -42,9 +42,9 @@ void motech_light_lists_destroy(MoTechLightLists *lists);
 void motech_light_lists_begin(MoTechLightLists *lists);
 /**
  * Adds a list to the picture.
- * @behavior Writes the row the list starts in, counted from the first row of the lists. A list whose
- * count and bits are those of one before takes the place of that one. The rest of a last row is
- * zero. An empty list takes no row and starts in row 0.
+ * @behavior Writes the row the list starts in, counted from the first row of the lists. A list
+ * whose count and bits are those of one before takes the place of that one. The rest of a last row
+ * is zero. An empty list takes no row and starts in row 0.
  * @invariant Returns MOTECH_ERR_INVALID for a null argument, MOTECH_ERR_NOMEM, and MOTECH_ERR_FULL
  * for more rows than a float can number one by one. A refused call changes no list and leaves row
  * unchanged. values MUST NOT lie in the rows of the lists.

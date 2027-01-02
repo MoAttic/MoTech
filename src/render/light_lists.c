@@ -76,9 +76,8 @@ static uint64_t hash_of(const float *values, size_t count) {
 /** True when a place holds the list of these floats. */
 static bool holds(const MoTechLightLists *lists, const ListPlace *place, const float *values,
                   size_t count) {
-    return place->count == count &&
-           memcmp((const void *)&lists->rows[place->row * ROW_FLOATS], (const void *)values,
-                  count * sizeof *values) == 0;
+    return place->count == count && memcmp((const void *)&lists->rows[place->row * ROW_FLOATS],
+                                           (const void *)values, count * sizeof *values) == 0;
 }
 
 /** Finds the place of a list, or the free one it goes to. The table has a free place. */
@@ -176,10 +175,8 @@ int motech_light_lists_add(MoTechLightLists *lists, const float *values, size_t 
     for (size_t i = count; i < rows * ROW_FLOATS; i++) {
         to[i] = 0.0f;
     }
-    *place = (ListPlace){.hash = hash,
-                         .picture = lists->picture,
-                         .count = count,
-                         .row = (uint32_t)lists->row_count};
+    *place = (ListPlace){
+        .hash = hash, .picture = lists->picture, .count = count, .row = (uint32_t)lists->row_count};
     *row = place->row;
     lists->place_count++;
     lists->row_count += rows;
