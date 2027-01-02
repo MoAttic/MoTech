@@ -193,7 +193,7 @@ static bool common_valid(const MoTechSessionConfig *config) {
                 config->rules.tier <= MOTECH_SIM_TIER_ROLLBACK;
     bool chosen = role && named && transports_valid(config);
     bool wired = chosen && tier && config->clock != nullptr;
-    bool clear = config->reserved == 0 && config->rules.reserved == 0;
+    bool clear = config->rules.reserved == 0;
     bool usable = wired && config->sim != nullptr && clear;
     return usable && motech_tick_rate_valid(config->rules.tick_rate);
 }
@@ -203,8 +203,7 @@ static bool client_limits_valid(const MoTechSessionConfig *config) {
     bool unhosted =
         config->max_peers == 0 && config->max_participants == 0 && config->match_seed == 0;
     bool unpaced = config->bytes_per_second == 0 && config->snapshot_ticks == 0;
-    bool idle = unhosted && unpaced && config->seat_mask != 0;
-    return idle && config->seat_mask < (1u << MOTECH_PEER_SEATS_MAX);
+    return unhosted && unpaced && config->seat_mask != 0;
 }
 
 /** Checks the limits that a host sets. A host joins its own seats as a client. */
@@ -243,7 +242,7 @@ static int tables_check(const MoTechSessionConfig *config) {
 /** Checks the whole config before anything is allocated. */
 static int config_check(const MoTechSessionConfig *config) {
     int rc = motech_table_check(&config->table,
-                                MOTECH_TABLE_BYTES_THROUGH(MoTechSessionConfig, reserved));
+                                MOTECH_TABLE_BYTES_THROUGH(MoTechSessionConfig, bytes_per_second));
     if (rc != MOTECH_OK) {
         return rc;
     }

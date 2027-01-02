@@ -189,6 +189,39 @@ static void test_add_refusals(void) {
     motech_participants_destroy(nullptr);
 }
 
+/* A local set seats every human of one machine, up to a whole match. */
+static void test_local_seats(uint32_t seats) {
+    MoTechParticipants *set = motech_participants_create();
+    CHECK(set != nullptr);
+    Source human = {.rc = MOTECH_OK, .next = sample()};
+    MoTechController local = controller_of(&human, MOTECH_CONTROLLER_LOCAL_HUMAN);
+    uint64_t want = 0;
+    for (uint32_t seat = 0; seat < seats; seat++) {
+        MoTechParticipant who = {.id = (MoTechParticipantId)seat,
+                                 .controller = MOTECH_CONTROLLER_LOCAL_HUMAN,
+                                 .seat = (uint8_t)seat};
+        CHECK_EQ(motech_participants_add(set, &who, &local), MOTECH_OK);
+        want |= 1ull << seat;
+    }
+    CHECK_EQ(motech_participants_mask(set), want);
+    MoTechMoveCmd cmds[MOTECH_PARTICIPANT_MAX];
+    uint64_t repeated = 1;
+    CHECK_EQ(motech_participants_fill(set, 10, cmds, &repeated), MOTECH_OK);
+    CHECK_EQ(human.calls, (int)seats);
+    CHECK_EQ(repeated, 0u);
+    for (uint32_t seat = 0; seat < seats; seat++) {
+        const MoTechParticipant *found = motech_participants_find(set, (MoTechParticipantId)seat);
+        CHECK(found != nullptr && found->seat == seat);
+        CHECK_EQ(cmds[seat].buttons, human.next.buttons);
+        CHECK_EQ(cmds[seat].seat, 0);
+    }
+    MoTechParticipant last = {.id = (MoTechParticipantId)(seats - 1),
+                              .controller = MOTECH_CONTROLLER_LOCAL_HUMAN,
+                              .seat = (uint8_t)(seats - 1)};
+    CHECK_EQ(motech_participants_swap(set, &last, &local, 11), MOTECH_OK);
+    motech_participants_destroy(set);
+}
+
 /* True when the set holds the participant and the controller drives it. */
 static bool is_driven_by(const MoTechParticipants *set, MoTechParticipantId id, uint32_t kind) {
     const MoTechParticipant *found = motech_participants_find(set, id);
@@ -302,6 +335,9 @@ int main(void) {
     test_action_view_time();
     test_hostile_edges();
     test_add_refusals();
+    test_local_seats(9);
+    test_local_seats(16);
+    test_local_seats(MOTECH_PARTICIPANT_MAX);
     test_fill_and_swap();
     test_fill_refuses_bad_flags();
     test_replay();

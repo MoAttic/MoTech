@@ -18,7 +18,7 @@ enum {
     LATENCY_US = 20000,
     LOSS = 200,
     WAIT_STEPS = 600,
-    ALL_SEATS = 0xFF,
+    REMOTE_SEATS = 8, /* of each client, so a match of many ids has several */
     KIND_COUNT = 4,
     REASON_BYTES = 128,
     TOY_SEED = 0x2A7,
@@ -81,7 +81,7 @@ static int sampled_fill(void *self, MoTechParticipantId id, uint64_t tick, MoTec
         return MOTECH_ERR_NOT_FOUND;
     }
     *out = row_of(s, tick)[id];
-    out->seat = (uint8_t)(id % MOTECH_PEER_SEATS_MAX);
+    out->seat = (uint8_t)(id % REMOTE_SEATS);
     return MOTECH_OK;
 }
 
@@ -91,10 +91,10 @@ static MoTechParticipant record_for(uint32_t kind, uint32_t id) {
     if (kind == MOTECH_CONTROLLER_REPLAY_DEMO) {
         record.peer = MOTECH_PEER_SLOT_NONE;
     } else if (kind != MOTECH_CONTROLLER_BOT_AI) {
-        record.seat = (uint8_t)(id % MOTECH_PEER_SEATS_MAX);
+        record.seat = (uint8_t)(id % REMOTE_SEATS);
     }
     if (kind == MOTECH_CONTROLLER_REMOTE_NET) {
-        record.peer = (uint8_t)(id / MOTECH_PEER_SEATS_MAX + 1);
+        record.peer = (uint8_t)(id / REMOTE_SEATS + 1);
     }
     return record;
 }
@@ -133,7 +133,7 @@ static bool open_network(Stage *s) {
     const MoTechTickRate rate = {RATE_TICKS, MOTECH_NS_PER_SECOND};
     uint32_t peers = 1;
     for (uint32_t id = 0; id < MOTECH_PARTICIPANT_MAX; id++) {
-        peers = plays(s, id) ? id / MOTECH_PEER_SEATS_MAX + 1 : peers;
+        peers = plays(s, id) ? id / REMOTE_SEATS + 1 : peers;
     }
     s->network = motech_toy_match_create(&link, rate, peers + 1);
     bool ok = s->network != nullptr;
@@ -141,9 +141,9 @@ static bool open_network(Stage *s) {
         MoTechSessionConfig config =
             motech_toy_match_config(s->network, i, MOTECH_SIM_TIER_LOCKSTEP);
         if (i == 0) {
-            config.max_participants = peers * MOTECH_PEER_SEATS_MAX;
+            config.max_participants = peers * REMOTE_SEATS;
         } else {
-            config.seat_mask = ALL_SEATS;
+            config.seat_mask = (UINT64_C(1) << REMOTE_SEATS) - 1u;
         }
         ok = motech_toy_match_start(s->network, i, &config) == MOTECH_OK;
     }
@@ -159,7 +159,7 @@ static bool send_row(const Stage *s, uint32_t node, uint32_t tick) {
     const MoTechTickTime view = {0};
     MoTechMatchInfo info;
     bool ok = motech_toy_match_info(s->network, node, &info);
-    for (uint32_t seat = 0; ok && seat < MOTECH_PEER_SEATS_MAX; seat++) {
+    for (uint32_t seat = 0; ok && seat < REMOTE_SEATS; seat++) {
         const MoTechParticipantId id = info.seat_participants[seat];
         ok = id < MOTECH_PARTICIPANT_MAX &&
              motech_session_submit(session, seat, tick, &row_of(s, tick)[id], &view) == MOTECH_OK;

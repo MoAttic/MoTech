@@ -18,7 +18,7 @@ enum { BYTE_BITS = 8, U8_BYTES = 1, U16_BYTES = 2, U32_BYTES = 4, U64_BYTES = 8 
 enum {
     HELLO_HEAD_BYTES = 1 + 2 * U16_BYTES,
     HELLO_BYTES = HELLO_HEAD_BYTES + U8_BYTES + 2 * U64_BYTES + 2 * MOTECH_SESSION_DIGEST_BYTES +
-        U8_BYTES + MOTECH_SESSION_NAME_BYTES,
+        U64_BYTES + MOTECH_SESSION_NAME_BYTES,
     RECORD_BYTES = 4,
     WELCOME_HEAD_BYTES = 1 + U8_BYTES + MOTECH_PEER_SEATS_MAX + 2 * U64_BYTES + 3 * U8_BYTES,
     WELCOME_MAX_BYTES = WELCOME_HEAD_BYTES + MOTECH_PARTICIPANT_MAX * RECORD_BYTES,
@@ -48,7 +48,7 @@ typedef struct Hello {
     MoTechTickRate rate;
     uint8_t pack_digest[MOTECH_SESSION_DIGEST_BYTES];
     uint8_t match_digest[MOTECH_SESSION_DIGEST_BYTES];
-    uint32_t seat_mask;
+    uint64_t seat_mask;
 } Hello;
 
 /** The fields of a WELCOME before its records. */
@@ -154,7 +154,7 @@ void motech_session_send_hello(MoTechSession *session) {
     put_uint(&at, session->config.rules.tick_rate.period_ns, U64_BYTES);
     put_bytes(&at, session->config.rules.pack_digest, MOTECH_SESSION_DIGEST_BYTES);
     put_bytes(&at, session->match_digest, MOTECH_SESSION_DIGEST_BYTES);
-    put_uint(&at, session->config.seat_mask, U8_BYTES);
+    put_uint(&at, session->config.seat_mask, U64_BYTES);
     put_bytes(&at, session->name, MOTECH_SESSION_NAME_BYTES);
     session->links[0].state = MOTECH_LINK_GREETING;
     (void)motech_session_send(session, 0, MOTECH_NET_RELIABLE, payload, sizeof(payload));
@@ -168,7 +168,7 @@ static int read_hello(const uint8_t *data, Hello *out) {
     out->rate.period_ns = get_uint(&at, U64_BYTES);
     get_bytes(&at, out->pack_digest, MOTECH_SESSION_DIGEST_BYTES);
     get_bytes(&at, out->match_digest, MOTECH_SESSION_DIGEST_BYTES);
-    out->seat_mask = (uint32_t)get_uint(&at, U8_BYTES);
+    out->seat_mask = get_uint(&at, U64_BYTES);
     bool named = memchr(at, 0, MOTECH_SESSION_NAME_BYTES) != nullptr;
     return out->seat_mask != 0 && named ? MOTECH_OK : MOTECH_ERR_FORMAT;
 }
@@ -203,10 +203,10 @@ static uint32_t refusal_of(const MoTechSession *session, const Hello *hello) {
 }
 
 /** Gives each seat of a new peer the lowest free participant id, in rising seat order. */
-static void admit_seats(MoTechSession *session, uint32_t slot, uint32_t seat_mask) {
+static void admit_seats(MoTechSession *session, uint32_t slot, uint64_t seat_mask) {
     uint32_t id = 0;
     for (uint32_t seat = 0; seat < MOTECH_PEER_SEATS_MAX; seat++) {
-        if ((seat_mask & (1u << seat)) == 0) {
+        if ((seat_mask & (UINT64_C(1) << seat)) == 0) {
             continue;
         }
         while ((session->active & (UINT64_C(1) << id)) != 0) {
@@ -270,7 +270,7 @@ static int send_welcome(MoTechSession *session, uint32_t slot) {
 }
 
 /** Admits a peer that passed every check: participants, WELCOME and then the baseline. */
-static int welcome_peer(MoTechSession *session, uint32_t slot, uint32_t seat_mask) {
+static int welcome_peer(MoTechSession *session, uint32_t slot, uint64_t seat_mask) {
     admit_seats(session, slot, seat_mask);
     session->links[slot].state = MOTECH_LINK_LOADING;
     int rc = send_welcome(session, slot);

@@ -68,12 +68,11 @@ typedef struct MoTechSessionConfig {
     const char *name; /* shown to other peers, below MOTECH_SESSION_NAME_BYTES */
     MoTechMatchRules rules;
     uint64_t match_seed;
-    uint32_t seat_mask;
+    uint64_t seat_mask; /* bit n for seat n */
     uint32_t max_peers;
     uint32_t max_participants;
     uint32_t snapshot_ticks;
     uint32_t bytes_per_second; /* limit per peer */
-    uint32_t reserved;
 } MoTechSessionConfig;
 
 /**

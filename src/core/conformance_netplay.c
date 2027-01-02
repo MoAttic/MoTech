@@ -205,7 +205,7 @@ static bool start_sessions(Netplay *p) {
     bool ok = motech_toy_match_start(m, 0, &config) == MOTECH_OK;
     for (uint32_t i = 1; ok && i < m->nodes; i++) {
         config = motech_toy_match_config(m, i, p->soak->tier);
-        config.seat_mask = (1u << p->soak->seats) - 1u;
+        config.seat_mask = UINT64_MAX >> (MOTECH_PEER_SEATS_MAX - p->soak->seats);
         ok = motech_toy_match_start(m, i, &config) == MOTECH_OK;
     }
     return ok;

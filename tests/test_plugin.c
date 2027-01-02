@@ -253,8 +253,8 @@ int main(void) {
     CHECK(!motech_abi_compatible(host, (1u << 16) | 3u));
     CHECK(!motech_abi_compatible(host, (2u << 16) | 0u));
     CHECK(!motech_abi_compatible(host, 0u));
-    CHECK_EQ(MOTECH_ABI_VERSION, (1u << 16) + 1u);              /* 1.1 adds the motion sensors */
-    CHECK(motech_abi_compatible(MOTECH_ABI_VERSION, 1u << 16)); /* a plugin of 1.0 still runs */
+    CHECK_EQ(MOTECH_ABI_VERSION, 2u << 16);                      /* 2.0 widens the seat mask */
+    CHECK(!motech_abi_compatible(MOTECH_ABI_VERSION, 1u << 16)); /* a plugin of 1.0 is refused */
     CHECK_EQ(MOTECH_ABI_VERSION_MAJOR(MOTECH_ABI_VERSION), MOTECH_ABI_MAJOR);
     CHECK_EQ(MOTECH_ABI_VERSION_MINOR(MOTECH_ABI_VERSION), MOTECH_ABI_MINOR);
 

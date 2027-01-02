@@ -6,7 +6,7 @@ The ABI is defined in `include/motech/plugin.h`. A plugin talks to the engine on
 
 ## Version
 
-- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 1.1. It adds the motion sensors of `MoTechInputApi` to 1.0, the first of the release.
+- `MOTECH_ABI_VERSION` packs a major in the high 16 bits and a minor in the low 16 bits. The current version is 2.0. A peer has as many seats as a match has participants, so the seat mask of a session is 64 bits wide in `MoTechSessionConfig` and on the wire.
 - A major change MUST break compatibility.
 - A minor change MUST only add.
 - `motech_abi_compatible(host, plugin)` answers whether a plugin runs on a host.

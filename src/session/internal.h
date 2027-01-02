@@ -14,9 +14,9 @@
 /** The payload kinds. The comment names the channel and the layout after the kind byte. */
 typedef enum MoTechWireKind {
     /* RELIABLE, client: u16 abi major, u16 abi minor, u8 tier, u64 ticks, u64 period_ns,
-     * pack digest 32, match digest 32, u8 seat mask, name 32. */
+     * pack digest 32, match digest 32, u64 seat mask, name 32. */
     MOTECH_WIRE_HELLO = 1,
-    /* RELIABLE, host: u8 peer slot, 8 bytes seat participants, u64 match seed, u64 start tick,
+    /* RELIABLE, host: u8 peer slot, 64 bytes seat participants, u64 match seed, u64 start tick,
      * u8 max participants, u8 snapshot ticks, u8 count, count records of 4 bytes. */
     MOTECH_WIRE_WELCOME = 2,
     /* RELIABLE, host: u64 tick, record of 4 bytes, u8 removed. */
@@ -65,21 +65,28 @@ typedef struct MoTechBundle {
     uint64_t newest;
     uint32_t ack;      /* newest snapshot sequence received, 0 for none */
     uint32_t ack_bits; /* bit n set when snapshot ack - 1 - n arrived */
-    uint32_t seat_mask;
+    uint64_t seat_mask;
     uint32_t count;
     MoTechSeatCommands seats[MOTECH_PEER_SEATS_MAX];
 } MoTechBundle;
 
 /**
- * Encodes a bundle: kind, u8 seat mask, u8 count, u32 newest tick, u32 ack, u32 ack bits. Each seat
+ * Encodes a bundle: kind, u64 seat mask, u8 count, u32 newest tick, u32 ack, u32 ack bits. Each seat
  * in the mask adds u32 view tick, u8 view fraction and its commands. A command is a u16 change mask
  * and then each changed member in declaration order. Bit 0 is buttons, 1 to 4 the axes, 5 yaw, 6
  * pitch, 7 impulse, 8 action_fraction, 9 flags and 10 to 13 the title bytes. The first command
  * differs from zeros and each later one from the command before it. tick and seat are implied. When
  * the bundle does not fit it lowers `count`, down to MOTECH_SESSION_COMMANDS_MIN or the given
- * count.
+ * count. Seats that do not fit even so give MOTECH_ERR_FULL, and motech_bundle_seats picks fewer.
  */
 int motech_bundle_encode(const MoTechBundle *bundle, uint8_t *out, size_t capacity, size_t *size);
+/**
+ * Encodes the first seats of `seats` that fit one payload and leaves their mask in
+ * bundle->seat_mask. The caller sends the payload and asks again for the seats that are left. The
+ * result is that of motech_bundle_encode.
+ */
+int motech_bundle_seats(MoTechBundle *bundle, uint64_t seats, uint8_t *out, size_t capacity,
+                        size_t *size);
 /** Decodes a bundle and widens its ticks around `reference`. Each command passes the checks of
  * motech_move_cmd_read. */
 int motech_bundle_decode(const void *data, size_t size, uint64_t reference, MoTechBundle *out);

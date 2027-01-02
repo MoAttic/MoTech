@@ -19,7 +19,7 @@ typedef uint8_t MoTechParticipantId; /* 0 to MOTECH_PARTICIPANT_MAX - 1 */
 
 #define MOTECH_PARTICIPANT_MAX 64u
 #define MOTECH_PARTICIPANT_NONE 0xffu
-#define MOTECH_PEER_SEATS_MAX 8u
+#define MOTECH_PEER_SEATS_MAX MOTECH_PARTICIPANT_MAX /* one machine may seat a whole match */
 #define MOTECH_PEER_SLOT_NONE 0xffu
 #define MOTECH_MOVE_CMD_AXES 4u
 #define MOTECH_MOVE_CMD_TITLE_BYTES 4u

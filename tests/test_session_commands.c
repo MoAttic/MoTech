@@ -2,7 +2,7 @@
 #include "session/internal.h"
 
 /* Byte offsets of the payloads, from the layouts in the private header. */
-constexpr size_t BUNDLE_HEADER_BYTES = 15;
+constexpr size_t BUNDLE_HEADER_BYTES = 22;
 constexpr size_t SEAT_HEADER_BYTES = 5;
 constexpr size_t SET_HEADER_BYTES = 17;
 /* A change mask of 2 bytes and every member of a command. */
@@ -29,12 +29,12 @@ static MoTechMoveCmd make_cmd(uint32_t seed) {
     return cmd;
 }
 
-static MoTechBundle make_bundle(uint32_t seat_mask, uint32_t count, uint64_t newest) {
+static MoTechBundle make_bundle(uint64_t seat_mask, uint32_t count, uint64_t newest) {
     MoTechBundle bundle = {
         .newest = newest, .ack = 41, .ack_bits = 0xa5a5a5a5u, .seat_mask = seat_mask};
     bundle.count = count;
     for (uint32_t s = 0; s < MOTECH_PEER_SEATS_MAX; s++) {
-        bundle.seats[s].view = (MoTechTickTime){.tick = newest - 4u, .fraction = 200u + s};
+        bundle.seats[s].view = (MoTechTickTime){.tick = newest - 4u, .fraction = 190u + s};
         for (uint32_t i = 0; i < count; i++) {
             bundle.seats[s].cmds[i] = make_cmd(s * 16u + i);
         }
@@ -66,7 +66,7 @@ static void check_round_trip(const MoTechBundle *sent, uint64_t reference) {
     CHECK_EQ(got.seat_mask, sent->seat_mask);
     CHECK_EQ(got.count, sent->count);
     for (uint32_t s = 0; s < MOTECH_PEER_SEATS_MAX; s++) {
-        if ((sent->seat_mask & (1u << s)) != 0) {
+        if ((sent->seat_mask & (UINT64_C(1) << s)) != 0) {
             check_seat(sent, &got, s);
         }
     }
@@ -91,15 +91,48 @@ static void test_bundle_lowers_count(void) {
     MoTechBundle got = {0};
     CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), &size), MOTECH_OK);
     CHECK_EQ(size, BUNDLE_HEADER_BYTES +
-                       MOTECH_PEER_SEATS_MAX * (SEAT_HEADER_BYTES + 4u * FULL_COMMAND_BYTES));
+                       8u * (SEAT_HEADER_BYTES + 4u * FULL_COMMAND_BYTES));
     CHECK_EQ(motech_bundle_decode(wire, size, 900, &got), MOTECH_OK);
     CHECK_EQ(got.count, 4u);
-    for (uint32_t s = 0; s < MOTECH_PEER_SEATS_MAX; s++) {
+    for (uint32_t s = 0; s < 8u; s++) {
         check_seat(&bundle, &got, s);
     }
     size_t untouched = 7;
     CHECK_EQ(motech_bundle_encode(&bundle, wire, 200, &untouched), MOTECH_ERR_FULL);
     CHECK_EQ(untouched, 7u);
+}
+
+/* The commands of 64 people on one machine go out in several payloads, each seat in one of them. */
+static void test_bundle_splits_seats(void) {
+    MoTechBundle bundle = make_bundle(UINT64_MAX, MOTECH_SESSION_COMMANDS_MAX, 900);
+    const MoTechBundle whole = bundle;
+    uint8_t wire[MOTECH_NET_MAX_PAYLOAD_BYTES];
+    uint64_t left = UINT64_MAX;
+    uint32_t payloads = 0;
+    while (left != 0) {
+        size_t size = 0;
+        MoTechBundle got = {0};
+        const int rc = motech_bundle_seats(&bundle, left, wire, sizeof(wire), &size);
+        CHECK_EQ(rc, MOTECH_OK);
+        if (rc != MOTECH_OK) {
+            return;
+        }
+        const uint64_t sent = bundle.seat_mask;
+        CHECK(sent != 0 && (sent & ~left) == 0);
+        CHECK_EQ(motech_bundle_decode(wire, size, 900, &got), MOTECH_OK);
+        CHECK_EQ(got.seat_mask, sent);
+        CHECK(got.count >= MOTECH_SESSION_COMMANDS_MIN);
+        for (uint32_t s = 0; s < MOTECH_PEER_SEATS_MAX; s++) {
+            if ((sent & (UINT64_C(1) << s)) != 0) {
+                check_seat(&whole, &got, s);
+            }
+        }
+        left &= ~sent;
+        payloads++;
+    }
+    CHECK_EQ(payloads, 4u);
+    size_t size = 0;
+    CHECK_EQ(motech_bundle_seats(&bundle, 1u, wire, 20, &size), MOTECH_ERR_FULL);
 }
 
 static void test_bundle_refuses_input(void) {
@@ -108,8 +141,6 @@ static void test_bundle_refuses_input(void) {
     MoTechBundle bundle = make_bundle(0x01u, 0, 100);
     CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), &size), MOTECH_ERR_INVALID);
     bundle = make_bundle(0x01u, 2, 0);
-    CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), &size), MOTECH_ERR_INVALID);
-    bundle = make_bundle(0x100u, 1, 100);
     CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), &size), MOTECH_ERR_INVALID);
     bundle = make_bundle(0x01u, 1, 100);
     bundle.seats[0].view.fraction = MOTECH_TICK_FRACTIONS;
@@ -345,6 +376,7 @@ int main(void) {
     test_store_forget_far_tick();
     test_bundle_round_trip();
     test_bundle_lowers_count();
+    test_bundle_splits_seats();
     test_bundle_refuses_input();
     test_bundle_refuses_payload();
     test_repeats();

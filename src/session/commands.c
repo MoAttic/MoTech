@@ -19,7 +19,6 @@ enum {
     STORE_TICKS = 256
 };
 
-static const uint32_t SEAT_MASK_ALL = (1u << MOTECH_PEER_SEATS_MAX) - 1u;
 static const float LOSS_RAISES_REPEATS = 0.02f;
 static const float LOSS_LOWERS_REPEATS = 0.005f;
 
@@ -177,7 +176,7 @@ static int get_command(Reader *reader, uint8_t *image, uint64_t tick, uint32_t s
 /** Tests the ranges of the bundle header, with no tick before tick 0. */
 static bool bundle_in_range(const MoTechBundle *bundle) {
     bool counted = bundle->count >= 1 && bundle->count <= MOTECH_SESSION_COMMANDS_MAX;
-    return counted && bundle->seat_mask <= SEAT_MASK_ALL && bundle->newest >= bundle->count - 1u;
+    return counted && bundle->newest >= bundle->count - 1u;
 }
 
 /** Appends the view time and the commands of one seat. */
@@ -202,13 +201,13 @@ static int put_seat(Writer *writer, const MoTechSeatCommands *seat, uint32_t cou
 /** Writes a whole bundle that repeats `count` commands per seat. */
 static int put_bundle(Writer *writer, const MoTechBundle *bundle, uint32_t count) {
     put_uint(writer, MOTECH_WIRE_BUNDLE, U8_BYTES);
-    put_uint(writer, bundle->seat_mask, U8_BYTES);
+    put_uint(writer, bundle->seat_mask, U64_BYTES);
     put_uint(writer, count, U8_BYTES);
     put_uint(writer, bundle->newest, U32_BYTES);
     put_uint(writer, bundle->ack, U32_BYTES);
     put_uint(writer, bundle->ack_bits, U32_BYTES);
     for (uint32_t seat = 0; seat < MOTECH_PEER_SEATS_MAX; seat++) {
-        if ((bundle->seat_mask & (1u << seat)) == 0) {
+        if ((bundle->seat_mask & (UINT64_C(1) << seat)) == 0) {
             continue;
         }
         int rc = put_seat(writer, &bundle->seats[seat], count);
@@ -239,12 +238,36 @@ int motech_bundle_encode(const MoTechBundle *bundle, uint8_t *out, size_t capaci
     return MOTECH_ERR_FULL;
 }
 
+/** Gives the lower half of the seats of a mask, rounded up. */
+static uint64_t first_half(uint64_t seats) {
+    uint64_t upper = seats;
+    bool keep = true;
+    for (uint64_t rest = seats; rest != 0; rest &= rest - 1) {
+        upper &= keep ? upper - 1 : upper;
+        keep = !keep;
+    }
+    return seats & ~upper;
+}
+
+int motech_bundle_seats(MoTechBundle *bundle, uint64_t seats, uint8_t *out, size_t capacity,
+                        size_t *size) {
+    for (;;) {
+        bundle->seat_mask = seats;
+        const int rc = motech_bundle_encode(bundle, out, capacity, size);
+        const uint64_t fewer = first_half(seats);
+        if (rc != MOTECH_ERR_FULL || fewer == seats) {
+            return rc;
+        }
+        seats = fewer;
+    }
+}
+
 /** Reads the fixed part of a bundle and checks its ranges. */
 static int get_bundle_header(Reader *reader, uint64_t reference, MoTechBundle *out) {
     if (get_uint(reader, U8_BYTES) != MOTECH_WIRE_BUNDLE) {
         return MOTECH_ERR_FORMAT;
     }
-    out->seat_mask = (uint32_t)get_uint(reader, U8_BYTES);
+    out->seat_mask = get_uint(reader, U64_BYTES);
     out->count = (uint32_t)get_uint(reader, U8_BYTES);
     out->newest = motech_tick_expand(reference, (uint32_t)get_uint(reader, U32_BYTES));
     out->ack = (uint32_t)get_uint(reader, U32_BYTES);
@@ -275,7 +298,7 @@ int motech_bundle_decode(const void *data, size_t size, uint64_t reference, MoTe
     MoTechBundle bundle = {0};
     int rc = get_bundle_header(&reader, reference, &bundle);
     for (uint32_t seat = 0; rc == MOTECH_OK && seat < MOTECH_PEER_SEATS_MAX; seat++) {
-        if ((bundle.seat_mask & (1u << seat)) != 0) {
+        if ((bundle.seat_mask & (UINT64_C(1) << seat)) != 0) {
             rc = get_seat(&reader, reference, seat, &bundle);
         }
     }

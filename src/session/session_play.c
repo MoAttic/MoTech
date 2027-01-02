@@ -118,7 +118,7 @@ static void gather_bundle(const MoTechSession *session, uint64_t tick, MoTechBun
                 MOTECH_PARTICIPANT_NONE) {
             continue;
         }
-        bundle->seat_mask |= 1u << seat;
+        bundle->seat_mask |= UINT64_C(1) << seat;
         bundle->seats[seat] = history->recent;
         if (history->count < bundle->count) {
             bundle->count = history->count;
@@ -138,17 +138,18 @@ static int client_flush(MoTechSession *session, uint64_t tick) {
     session->client.flushed = tick;
     MoTechBundle bundle = {0};
     gather_bundle(session, tick, &bundle);
-    if (bundle.seat_mask == 0) {
-        return MOTECH_OK;
+    const uint32_t channel = tier_predicts(session) ? MOTECH_NET_UNRELIABLE : MOTECH_NET_RELIABLE;
+    uint64_t left = bundle.seat_mask;
+    while (rc == MOTECH_OK && left != 0) {
+        uint8_t payload[MOTECH_NET_MAX_PAYLOAD_BYTES];
+        size_t size = 0;
+        rc = motech_bundle_seats(&bundle, left, payload, sizeof(payload), &size);
+        if (rc == MOTECH_OK) {
+            left &= ~bundle.seat_mask;
+            rc = motech_session_send(session, 0, channel, payload, size);
+        }
     }
-    uint8_t payload[MOTECH_NET_MAX_PAYLOAD_BYTES];
-    size_t size = 0;
-    rc = motech_bundle_encode(&bundle, payload, sizeof(payload), &size);
-    if (rc != MOTECH_OK) {
-        return rc;
-    }
-    uint32_t channel = tier_predicts(session) ? MOTECH_NET_UNRELIABLE : MOTECH_NET_RELIABLE;
-    return motech_session_send(session, 0, channel, payload, size);
+    return rc;
 }
 
 /** Sends a set of commands to every welcomed peer. */
@@ -251,7 +252,7 @@ static int take_bundle_tick(MoTechSession *session, uint32_t slot, const MoTechB
     }
     for (uint32_t seat = 0; seat < MOTECH_PEER_SEATS_MAX; seat++) {
         MoTechParticipantId id = motech_session_seat_participant(session, slot, seat);
-        if ((bundle->seat_mask & (1u << seat)) == 0 || id == MOTECH_PARTICIPANT_NONE) {
+        if ((bundle->seat_mask & (UINT64_C(1) << seat)) == 0 || id == MOTECH_PARTICIPANT_NONE) {
             continue; /* a bot may have taken the participant while the bundle flew */
         }
         MoTechStoredCommand stored = stored_command(bundle, seat, index);

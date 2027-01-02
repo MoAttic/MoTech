@@ -4,7 +4,7 @@
 #include "fortified_memchr.h"
 
 /* Endpoint 0 hosts, the others join. Every link is the in process network with no faults. */
-enum { CLIENTS = 2, ENDPOINTS = CLIENTS + 1, ROUNDS = 30, EVENTS = 64, HOST_PORT = 1 };
+enum { CLIENTS = 2, ENDPOINTS = CLIENTS + 1, ROUNDS = 30, EVENTS = 128, HOST_PORT = 1 };
 
 /** One side of the match with the events it reported. */
 typedef struct Side {
@@ -377,6 +377,76 @@ static void lockstep_commands_round_trip(void) {
     network_down();
 }
 
+/* A transport that counts the datagrams it sends. */
+static int (*g_real_send)(void *, MoTechNetPeerId, uint32_t, const void *, size_t);
+static uint32_t g_datagrams;
+
+static int counted_send(void *self, MoTechNetPeerId peer, uint32_t channel, const void *data,
+                        size_t size) {
+    g_datagrams++;
+    CHECK(size <= MOTECH_NET_MAX_PAYLOAD_BYTES);
+    return g_real_send(self, peer, channel, data, size);
+}
+
+/* A command with every member set, so that many seats need several datagrams. */
+static MoTechMoveCmd full_cmd(uint32_t seat) {
+    return (MoTechMoveCmd){.buttons = seat + 1,
+                           .axes = {1, 2, 3, 4},
+                           .yaw = 5,
+                           .pitch = 6,
+                           .impulse = 7,
+                           .action_fraction = 8,
+                           .flags = MOTECH_MOVE_TIMED,
+                           .title = {1, 2, 3, 4}};
+}
+
+/* One machine seats `seats` people and every command of a tick reaches the host. */
+static void local_seats_reach_the_host(uint32_t tier, uint32_t seats, uint32_t datagrams) {
+    network_up();
+    g_real_send = g_sides[1].api.send;
+    g_sides[1].api.send = counted_send;
+    MoTechSessionConfig host_config = config_of(0, tier);
+    host_config.max_participants = MOTECH_PARTICIPANT_MAX;
+    MoTechSessionConfig guest_config = config_of(1, tier);
+    guest_config.seat_mask = UINT64_MAX >> (MOTECH_PEER_SEATS_MAX - seats);
+    start(0, &host_config);
+    start(1, &guest_config);
+    join(1);
+    MoTechSession *host = g_sides[0].session;
+    MoTechSession *guest = g_sides[1].session;
+    MoTechMatchInfo info = {.table = MOTECH_TABLE_HEADER(MoTechMatchInfo)};
+    CHECK_EQ(motech_session_match(guest, &info), MOTECH_OK);
+    MoTechTickTime view = {0};
+    for (uint32_t seat = 0; seat < seats; seat++) {
+        CHECK_EQ(info.seat_participants[seat], seat);
+        MoTechMoveCmd cmd = full_cmd(seat);
+        CHECK_EQ(motech_session_submit(guest, seat, 0, &cmd, &view), MOTECH_OK);
+    }
+    g_datagrams = 0;
+    CHECK_EQ(motech_session_flush(guest, 0), MOTECH_OK);
+    CHECK_EQ(g_datagrams, datagrams);
+    run();
+    /* a LOCKSTEP host sends a tick only when it holds the command of every participant */
+    CHECK_EQ(motech_session_flush(host, 0), MOTECH_OK);
+    for (uint32_t id = 0; id < seats; id++) {
+        MoTechMoveCmd got = {0};
+        CHECK_EQ(motech_session_command(host, (MoTechParticipantId)id, 0, &got), MOTECH_OK);
+        CHECK_EQ(got.buttons, id + 1);
+    }
+    if (tier == MOTECH_SIM_TIER_PREDICT) {
+        CHECK_EQ(motech_session_publish(host, 5), MOTECH_OK);
+        run();
+        for (uint32_t id = 0; id < seats; id++) {
+            uint64_t tick = 0;
+            uint32_t state = 0;
+            CHECK_EQ(motech_session_owner_state(guest, (MoTechParticipantId)id, &tick, &state),
+                     MOTECH_OK);
+            CHECK_EQ(tick, 5u);
+        }
+    }
+    network_down();
+}
+
 static void query_finds_the_host(void) {
     network_up();
     for (uint32_t i = 0; i < 2; i++) {
@@ -554,7 +624,7 @@ static void hostile_configs_are_refused(void) {
     config.bytes_per_second = 0;
     expect_invalid(&config);
     config = config_of(1, MOTECH_SIM_TIER_PREDICT);
-    config.seat_mask = 1u << MOTECH_PEER_SEATS_MAX;
+    config.seat_mask = 0;
     expect_invalid(&config);
     network_down();
 }
@@ -881,6 +951,12 @@ int main(void) {
     malformed_packets_drop_their_peer();
     configs_are_checked();
     predict_join_and_snapshot();
+    const uint32_t tiers[] = {MOTECH_SIM_TIER_LOCKSTEP, MOTECH_SIM_TIER_PREDICT};
+    for (size_t i = 0; i < sizeof(tiers) / sizeof(tiers[0]); i++) {
+        local_seats_reach_the_host(tiers[i], 9, 1);
+        local_seats_reach_the_host(tiers[i], 16, 1);
+        local_seats_reach_the_host(tiers[i], MOTECH_PARTICIPANT_MAX, 2);
+    }
     refusals_name_their_cause();
     late_lockstep_join_is_refused();
     leaving_frees_ids_but_not_bots();
