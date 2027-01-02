@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "motech/gpu.h"
+#include "motech/gpu_scene.h"
 #include "motech/viewport.h"
 #include "weird.h"
 
@@ -213,8 +214,28 @@ static void f_color(float r, float g, float b, float a) {
     (void)a;
     touch();
 }
+/* What the last scene dropped, and the framebuffers that were bound then. */
+static struct {
+    uint32_t target, planes[2], drawn, picture;
+    int32_t count;
+    uint32_t drops;
+    uint32_t bound[2]; /* for reads and for draws */
+} g_scene;
+static void f_invalidate(uint32_t target, int32_t count, const uint32_t *planes) {
+    f_u(target);
+    CHECK(count >= 1 && count <= 2);
+    g_scene.target = target;
+    g_scene.count = count;
+    g_scene.planes[0] = planes[0];
+    g_scene.planes[1] = count > 1 ? planes[1] : 0;
+    g_scene.drawn = g_scene.bound[0];
+    g_scene.picture = g_scene.bound[1];
+    g_scene.drops++;
+}
 static void f_bind_frame(uint32_t target, uint32_t name) {
-    (void)target;
+    enum : uint32_t { reads = 0x8CA8, draws = 0x8CA9 };
+    g_scene.bound[0] = target == draws ? g_scene.bound[0] : name;
+    g_scene.bound[1] = target == reads ? g_scene.bound[1] : name;
     g_state.frame = name;
     touch();
 }
@@ -487,6 +508,7 @@ static const FakeRow g_rows[] = {FAKE("glEnable", f_enable),
                                  FAKE("glFramebufferTexture2D", f_attach),
                                  FAKE("glCheckFramebufferStatus", f_frame_status),
                                  FAKE("glBlitFramebuffer", f_blit),
+                                 FAKE("glInvalidateFramebuffer", f_invalidate),
                                  FAKE("glReadPixels", f_read),
                                  FAKE("glCreateShader", f_create_shader),
                                  FAKE("glShaderSource", f_source),
@@ -1402,6 +1424,55 @@ static void test_short_error(void) {
     CHECK_EQ(error[1], 'x');
 }
 
+/* A scene of the title loses its depth, and its samples once they are resolved. */
+static void test_end_scene(void) {
+    enum : uint32_t { whole = 0x8D40, reads = 0x8CA8, depth = 0x8D00, color = 0x8CE0 };
+    MoTechGpuGl *gl = open_device(false);
+    g_scene.drops = 0;
+    MoTechGlScene scene = {.drawn = 41, .picture = 41, .width = 32, .height = 16};
+    g_state.scissor = 1;
+    CHECK_EQ(motech_gpu_gl_end_scene(gl, &scene), MOTECH_OK);
+    CHECK(g_scene.drops == 1 && g_scene.target == whole && g_scene.count == 1);
+    CHECK(g_scene.planes[0] == depth && g_scene.picture == 41);
+    CHECK_EQ(g_state.scissor, 0u);
+    scene.picture = 42;
+    CHECK_EQ(motech_gpu_gl_end_scene(gl, &scene), MOTECH_OK);
+    CHECK(g_scene.drops == 2 && g_scene.target == reads && g_scene.count == 2);
+    CHECK(g_scene.planes[0] == depth && g_scene.planes[1] == color);
+    CHECK(g_scene.drawn == 41 && g_scene.picture == 42);
+
+    MoTechGlScene wrong[] = {scene, scene, scene, scene};
+    wrong[0].drawn = 0;
+    wrong[1].picture = 0;
+    wrong[2].width = 0;
+    wrong[3].height = -1;
+    for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
+        CHECK_EQ(motech_gpu_gl_end_scene(gl, &wrong[i]), MOTECH_ERR_INVALID);
+    }
+    CHECK_EQ(motech_gpu_gl_end_scene(nullptr, &scene), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_gpu_gl_end_scene(gl, nullptr), MOTECH_ERR_INVALID);
+    CHECK_EQ(g_scene.drops, 2u);
+    g_fake.error = 0x0506;
+    CHECK_EQ(motech_gpu_gl_end_scene(gl, &scene), MOTECH_ERR_IO);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    api->forget(api->self);
+    const uint32_t calls = g_fake.calls;
+    CHECK_EQ(motech_gpu_gl_end_scene(gl, &scene), MOTECH_ERR_IO);
+    CHECK_EQ(g_fake.calls, calls);
+    motech_gpu_gl_destroy(gl);
+
+    /* a 3.3 context has no such call, is made without it and only resolves */
+    MoTechGlHost h = host();
+    h.profile = MOTECH_GL_CORE_33;
+    g_fake = (Fake){.missing = "glInvalidateFramebuffer", .width = 32, .height = 16};
+    g_scene.drops = 0;
+    CHECK_EQ(motech_gpu_gl_create(&h, &gl, nullptr, 0), MOTECH_OK);
+    CHECK_EQ(motech_gpu_gl_end_scene(gl, &scene), MOTECH_OK);
+    CHECK_EQ(g_scene.drops, 0u);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
 /* A mesh goes up once. Its draws upload no vertex, share a call where they join and read their own
  * matrix and color. */
 static void test_static_mesh(void) {
@@ -1491,5 +1562,6 @@ int main(void) {
     test_endless_errors();
     test_short_error();
     test_static_mesh();
+    test_end_scene();
     return test_finish();
 }

@@ -4,7 +4,7 @@
 
 /**
  * @module Loads the GL functions of a context through the loader of the host. The host MUST supply
- * every function but those of the timer.
+ * every function of its profile but those of the timer.
  */
 
 /* Loads the GL functions into their typed members by name and offset. */
@@ -110,7 +110,12 @@ const char *motech_gl_load(MoTechGlFns *fns, const MoTechGlHost *host) {
             return REQUIRED[i].name;
         }
     }
-    return nullptr;
+    /* A loader may answer for a function that a 3.3 context does not have, so none is asked. */
+    static const char invalidate[] = "glInvalidateFramebuffer";
+    bool needed = host->profile == MOTECH_GL_ES_30;
+    bool held =
+        needed && load_row(fns, host, invalidate, offsetof(MoTechGlFns, invalidate_framebuffer));
+    return needed && !held ? invalidate : nullptr;
 }
 
 bool motech_gl_load_timer(MoTechGlFns *fns, const MoTechGlHost *host) {

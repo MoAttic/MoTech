@@ -50,6 +50,8 @@ typedef struct MoTechGlFns {
     uint32_t(MOTECH_GL_CALL *check_framebuffer_status)(uint32_t);
     void(MOTECH_GL_CALL *blit_framebuffer)(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t,
                                            int32_t, int32_t, uint32_t, uint32_t);
+    /* nullptr on OpenGL 3.3 core, which does not have it */
+    void(MOTECH_GL_CALL *invalidate_framebuffer)(uint32_t, int32_t, const uint32_t *);
     void(MOTECH_GL_CALL *read_pixels)(int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t,
                                       void *);
     uint32_t(MOTECH_GL_CALL *create_shader)(uint32_t);

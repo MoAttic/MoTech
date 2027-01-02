@@ -57,5 +57,6 @@ The GPU device contract: recorded lists of textured, blended and depth tested tr
   - [plugin](../core/plugin.md)
   - [profiler](../core/profiler.md)
 - Used By:
+  - [gpu_scene](../../include/motech/gpu_scene.md)
   - [conformance](../core/conformance.md)
   - [gpu_backend](gpu_backend.md)

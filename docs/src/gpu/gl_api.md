@@ -3,7 +3,7 @@
 
 # gl_api
 
-Loads the GL functions of a context through the loader of the host. The host MUST supply every function but those of the timer.
+Loads the GL functions of a context through the loader of the host. The host MUST supply every function of its profile but those of the timer.
 
 - Module: `gpu`
 - Source: `src/gpu/gl_api.c`

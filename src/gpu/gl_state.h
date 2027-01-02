@@ -3,6 +3,7 @@
 
 #include "gl_api.h"
 #include "internal.h"
+#include "motech/gpu_scene.h"
 
 /*
  * The state that the draws of the GL device leave in the driver. No title includes this file.
@@ -22,5 +23,7 @@ void motech_gl_open_writes(const MoTechGlFns *fn);
 /** Sets the depth test, the blend, the channels and the scissor of a draw, where they differ. */
 void motech_gl_set_state(const MoTechGlFns *fn, const MoTechGpuSurface *target,
                          const MoTechGlHeld *held, const MoTechGpuPipeline *next);
+/** Resolves a scene that the title drew and drops what nothing reads again. */
+void motech_gl_end_scene(const MoTechGlFns *fn, const MoTechGlScene *scene);
 
 #endif

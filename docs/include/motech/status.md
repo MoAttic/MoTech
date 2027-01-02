@@ -104,6 +104,7 @@ Status codes shared by every fallible MoTech call, which a caller MUST check bef
   - [light_lists](../../src/render/light_lists.md)
   - [render](../../src/render/render.md)
   - [scene](../../src/render/scene.md)
+  - [shader_set](../../src/render/shader_set.md)
   - [world](../../src/render/world.md)
   - [rollback](../../src/rollback/rollback.md)
   - [seat](../../src/seat/seat.md)

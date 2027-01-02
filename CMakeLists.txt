@@ -172,7 +172,7 @@ if(MOTECH_BUILD_RENDER AND MOTECH_BUILD_UI)
                  src/render/material.c src/render/light.c src/render/light_style.c
                  src/render/shadow.c src/render/combiner.c src/render/light_reach.c
                  src/render/light_lists.c
-                 src/render/fill.c
+                 src/render/fill.c src/render/fragment_body.c src/render/shader_set.c
                  src/render/world.c)
   target_link_libraries(motech_render PUBLIC motech_ui)
   list(APPEND MOTECH_MODULES motech_render)
@@ -180,7 +180,8 @@ endif()
 if(MOTECH_BUILD_GPU)
   motech_library(motech_gpu src/gpu/gpu.c src/gpu/gpu_backend.c src/gpu/gpu_raster.c src/gpu/gpu_shade.c
                  src/gpu/gpu_texture.c src/gpu/gpu_scale.c src/gpu/gpu_mesh.c src/gpu/gpu_soft.c src/gpu/gpu_gl.c src/gpu/gl_api.c src/gpu/gl_shader.c
-                 src/gpu/gl_block.c src/gpu/gl_state.c)
+                 src/gpu/gl_block.c src/gpu/gl_state.c
+                 src/gpu/gl_scene.c src/gpu/gpu_prewarm.c)
   target_link_libraries(motech_gpu PUBLIC ${MOTECH_LIBM} motech_contracts)
   target_compile_options(motech_gpu PRIVATE ${MOTECH_EXACT_FLOATS})
   # A GL driver on 32 bit Windows exports stdcall functions. Every other target has one convention.

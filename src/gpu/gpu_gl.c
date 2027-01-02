@@ -1039,6 +1039,24 @@ void motech_gpu_gl_destroy(MoTechGpuGl *gl) {
     free(gl);
 }
 
+int motech_gpu_gl_end_scene(MoTechGpuGl *gl, const MoTechGlScene *scene) {
+    if (!gl || !scene) {
+        return MOTECH_ERR_INVALID;
+    }
+    bool named = scene->drawn != 0 && scene->picture != 0;
+    bool sized = scene->width >= 1 && scene->height >= 1;
+    if (!named || !sized) {
+        return MOTECH_ERR_INVALID;
+    }
+    int rc = check_context(gl);
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    forget_state(gl);
+    motech_gl_end_scene(&gl->fn, scene);
+    return check_gl(gl);
+}
+
 const MoTechGpuApi *motech_gpu_gl_api(const MoTechGpuGl *gl) {
     return gl ? &gl->core.api : nullptr;
 }

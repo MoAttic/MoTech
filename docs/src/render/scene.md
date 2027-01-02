@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](render.md) | [Up](../../Home.md) | [Next](shadow.md)
+[Prev](render.md) | [Up](../../Home.md) | [Next](shader_set.md)
 
 # scene
 

@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gpu_draw.md) | [Up](../../Home.md) | [Next](oled_care.md)
+[Prev](gpu_draw.md) | [Up](../../Home.md) | [Next](gpu_scene.md)
 
 # gpu_overlay
 
