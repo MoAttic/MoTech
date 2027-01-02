@@ -48,7 +48,7 @@ Every participant is driven by one stream of commands, one per tick. A local hum
 - GPU: `motech_gpu` holds the device contract with software and OpenGL backends. It includes and links nothing of GL.
 - Navigation: `motech_nav`. Music cues: `motech_music_catalog`, see [Music](Music).
 - Netplay: `motech_participant`, `motech_sim`, `motech_rollback`, `motech_session`. See [Netplay](Netplay).
-- Leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_gyro`, `motech_mouse_to_stick`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_installer`, `motech_seat`, `motech_prompt`, `motech_pause`, `motech_mailbox`, `motech_frame_budget`.
+- Leaves: `motech_interp`, `motech_viewport`, `motech_look`, `motech_gyro`, `motech_mouse_to_stick`, `motech_pointer`, `motech_cursor`, `motech_touch`, `motech_installer`, `motech_seat`, `motech_prompt`, `motech_pause`, `motech_mailbox`, `motech_frame_budget`, `motech_hold`.
 - Conformance: `motech_conformance`. Umbrella: `motech`.
 
 ## Boot Contract

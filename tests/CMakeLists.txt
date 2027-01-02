@@ -305,6 +305,12 @@ foreach(unit param mock fuzz)
   set_tests_properties(${unit}_test PROPERTIES TIMEOUT ${MOTECH_TEST_HANG_SECONDS} LABELS unit)
 endforeach()
 
+# The holders, in parts: a walk over thousands of ids is one budget of its own.
+if(TARGET motech_hold)
+  set(MOTECH_TEST_LIBS motech_hold)
+  motech_test_parts(test_hold PARTS keys churn cache notes walk)
+endif()
+
 # One test per leaf module, registered when its test file exists next to its module. A leaf test
 # may also use the viewport and input modules when they are built.
 foreach(leaf mailbox look gyro mouse_to_stick frame_limit frame_budget pointer cursor touch seat prompt)

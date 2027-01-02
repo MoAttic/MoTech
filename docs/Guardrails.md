@@ -29,7 +29,7 @@ Dependencies MUST flow downward only.
 - Game modes (`motech_gamemode`): contracts and rng.
 - Music cues (`motech_music_catalog`): contracts, core, rng, pack and audio.
 - Decals (`motech_decal`): contracts, physics and render.
-- Leaves: `interp`, `viewport`, `frame_budget` and `mouse_to_stick` use contracts. `look` and `seat` use contracts and input, `gyro` adds look and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render. `installer` uses core, pack and ui.
+- Leaves: `interp`, `viewport`, `frame_budget`, `hold` and `mouse_to_stick` use contracts. `look` and `seat` use contracts and input, `gyro` adds look and `prompt` adds seat. `pointer` uses contracts and viewport, `touch` adds input and `cursor` adds pack and render. `installer` uses core, pack and ui.
 - Conformance (`motech_conformance`, external plugins): contracts, input, rng, core, subsystems, netplay and leaves downward.
 - The graph, the header and source ownership, and the CMake links are checked against the `module`, `header`, and `source` records of the config. A cycle or an unclassified file fails.
 
