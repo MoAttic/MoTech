@@ -90,8 +90,7 @@ static void test_bundle_lowers_count(void) {
     size_t size = 0;
     MoTechBundle got = {0};
     CHECK_EQ(motech_bundle_encode(&bundle, wire, sizeof(wire), &size), MOTECH_OK);
-    CHECK_EQ(size, BUNDLE_HEADER_BYTES +
-                       8u * (SEAT_HEADER_BYTES + 4u * FULL_COMMAND_BYTES));
+    CHECK_EQ(size, BUNDLE_HEADER_BYTES + 8u * (SEAT_HEADER_BYTES + 4u * FULL_COMMAND_BYTES));
     CHECK_EQ(motech_bundle_decode(wire, size, 900, &got), MOTECH_OK);
     CHECK_EQ(got.count, 4u);
     for (uint32_t s = 0; s < 8u; s++) {

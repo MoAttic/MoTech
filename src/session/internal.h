@@ -71,10 +71,10 @@ typedef struct MoTechBundle {
 } MoTechBundle;
 
 /**
- * Encodes a bundle: kind, u64 seat mask, u8 count, u32 newest tick, u32 ack, u32 ack bits. Each seat
- * in the mask adds u32 view tick, u8 view fraction and its commands. A command is a u16 change mask
- * and then each changed member in declaration order. Bit 0 is buttons, 1 to 4 the axes, 5 yaw, 6
- * pitch, 7 impulse, 8 action_fraction, 9 flags and 10 to 13 the title bytes. The first command
+ * Encodes a bundle: kind, u64 seat mask, u8 count, u32 newest tick, u32 ack, u32 ack bits. Each
+ * seat in the mask adds u32 view tick, u8 view fraction and its commands. A command is a u16 change
+ * mask and then each changed member in declaration order. Bit 0 is buttons, 1 to 4 the axes, 5 yaw,
+ * 6 pitch, 7 impulse, 8 action_fraction, 9 flags and 10 to 13 the title bytes. The first command
  * differs from zeros and each later one from the command before it. tick and seat are implied. When
  * the bundle does not fit it lowers `count`, down to MOTECH_SESSION_COMMANDS_MIN or the given
  * count. Seats that do not fit even so give MOTECH_ERR_FULL, and motech_bundle_seats picks fewer.
