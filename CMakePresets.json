@@ -13,6 +13,18 @@
       }
     },
     {
+      "name": "coverage",
+      "displayName": "Optimized Clang 23 build that counts the code a real run executes",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/coverage",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "clang-23",
+        "CMAKE_CXX_COMPILER": "clang++-23",
+        "MOTECH_COVERAGE": "ON"
+      }
+    },
+    {
       "name": "fuzz",
       "displayName": "libFuzzer with AddressSanitizer, UndefinedBehaviorSanitizer and llvm-cov",
       "generator": "Ninja",
@@ -35,6 +47,7 @@
   ],
   "buildPresets": [
     {"name": "sanitize", "configurePreset": "sanitize"},
+    {"name": "coverage", "configurePreset": "coverage"},
     {"name": "fuzz", "configurePreset": "fuzz", "targets": ["motech_fuzz_cold"]},
     {"name": "wasm", "configurePreset": "wasm"}
   ],

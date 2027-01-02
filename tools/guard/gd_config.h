@@ -62,6 +62,8 @@ typedef enum GdKey {
     GD_KEY_TIMING_MENU,
     GD_KEY_TIMING_GAMEPLAY,
     GD_KEY_TIMING_TEST,
+    GD_KEY_REACH_SHIP,
+    GD_KEY_REACH_ALLOW,
     GD_KEY_COUNT
 } GdKey;
 

@@ -1,0 +1,108 @@
+# The build graph lint: a library that no shipping target links is code that only tests or
+# benchmarks run, or nothing at all.
+#
+#   motech_enable_reach_lint(CONFIG <path to a tracked guard config file>)
+#
+# It writes the link graph of the whole build when the configure ends and registers the CTest entry
+# motech_guard_reach, which runs motech_guard over that graph. The config names the targets that ship
+# in reach_ship and the libraries that stand alone on purpose in reach_allow. It judges the libraries
+# of the folder that calls it. It does not judge those of an engine that a game fetches, nor those
+# of a folder that skip_dirs names. The build compiles nothing more for it.
+include_guard(GLOBAL)
+
+function(motech_enable_reach_lint)
+  cmake_parse_arguments(REACH "" "CONFIG" "" ${ARGN})
+  if(REACH_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "motech_enable_reach_lint: unknown arguments ${REACH_UNPARSED_ARGUMENTS}")
+  endif()
+  if(NOT CMAKE_TESTING_ENABLED)
+    message(FATAL_ERROR "motech_enable_reach_lint: call enable_testing() first")
+  endif()
+  if(NOT REACH_CONFIG OR NOT EXISTS "${REACH_CONFIG}")
+    message(FATAL_ERROR "motech_enable_reach_lint needs CONFIG <guard config file>")
+  endif()
+  if(NOT TARGET motech_guard)
+    message(FATAL_ERROR "motech_enable_reach_lint: the motech_guard target is not built")
+  endif()
+  set(graph "${CMAKE_CURRENT_BINARY_DIR}/motech_reach.graph")
+  # Targets may still follow, so the graph is written once the top folder is read.
+  cmake_language(EVAL CODE "cmake_language(DEFER DIRECTORY [[${CMAKE_SOURCE_DIR}]]
+    CALL _motech_reach_write [[${graph}]] [[${CMAKE_CURRENT_SOURCE_DIR}]])")
+  add_test(NAME motech_guard_reach COMMAND motech_guard --reach "${graph}" "${REACH_CONFIG}")
+  set_tests_properties(motech_guard_reach PROPERTIES TIMEOUT 120 LABELS guard)
+endfunction()
+
+# Appends the target that a name or an alias stands for, if the build has one.
+function(_motech_reach_link name links)
+  if(TARGET "${name}")
+    get_target_property(real "${name}" ALIASED_TARGET)
+    if(real)
+      set(name "${real}")
+    endif()
+    list(APPEND ${links} "${name}")
+    set(${links} "${${links}}" PARENT_SCOPE)
+  endif()
+endfunction()
+
+# The line of one target: its kind, name, folder from the root and every target it links.
+function(_motech_reach_line target root out)
+  get_target_property(type ${target} TYPE)
+  get_target_property(folder ${target} SOURCE_DIR)
+  set(engine "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
+  cmake_path(NORMAL_PATH engine)
+  string(REGEX REPLACE "/$" "" engine "${engine}")
+  cmake_path(IS_PREFIX root "${folder}" NORMALIZE own)
+  cmake_path(IS_PREFIX engine "${folder}" NORMALIZE of_engine)
+  cmake_path(IS_PREFIX CMAKE_BINARY_DIR "${folder}" NORMALIZE fetched)
+  set(kind library)
+  if(type STREQUAL "EXECUTABLE" OR NOT own OR (of_engine AND NOT root STREQUAL engine)
+     OR (fetched AND NOT CMAKE_BINARY_DIR STREQUAL CMAKE_SOURCE_DIR))
+    set(kind binary)
+  endif()
+  file(RELATIVE_PATH relative "${root}" "${folder}")
+  if(relative STREQUAL "")
+    set(relative ".")
+  endif()
+
+  set(links)
+  foreach(property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+    get_target_property(value ${target} ${property})
+    if(value)
+      string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*" names "${value}")
+      foreach(name IN LISTS names)
+        _motech_reach_link("${name}" links)
+      endforeach()
+    endif()
+  endforeach()
+  # An object library may come in as sources, with no link line.
+  get_target_property(sources ${target} SOURCES)
+  string(REGEX MATCHALL "TARGET_OBJECTS:[A-Za-z0-9_.+-]+" objects "${sources}")
+  foreach(object IN LISTS objects)
+    string(REPLACE "TARGET_OBJECTS:" "" name "${object}")
+    _motech_reach_link("${name}" links)
+  endforeach()
+  list(REMOVE_DUPLICATES links)
+  list(REMOVE_ITEM links ${target})
+  list(JOIN links " " joined)
+  set(${out} "${kind} ${target} ${relative} ${joined}\n" PARENT_SCOPE)
+endfunction()
+
+# Writes one line for every target of every folder of the build.
+function(_motech_reach_write graph root)
+  set(text)
+  set(folders "${CMAKE_SOURCE_DIR}")
+  while(folders)
+    list(POP_FRONT folders folder)
+    get_directory_property(below DIRECTORY "${folder}" SUBDIRECTORIES)
+    list(APPEND folders ${below})
+    get_directory_property(targets DIRECTORY "${folder}" BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+      get_target_property(type ${target} TYPE)
+      if(NOT type STREQUAL "UTILITY")
+        _motech_reach_line(${target} "${root}" line)
+        string(APPEND text "${line}")
+      endif()
+    endforeach()
+  endwhile()
+  file(WRITE "${graph}" "${text}")
+endfunction()

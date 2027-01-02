@@ -39,6 +39,9 @@ endif()
 # the processor time.
 set(MOTECH_TEST_HANG_SECONDS 10)
 
+# The opt in coverage build of a real run, which adds no flag unless MOTECH_COVERAGE is on.
+include(cmake/MoTechCoverage.cmake)
+
 # The flags of the lint profile, shared by every target.
 include(cmake/MoTechSafety.cmake)
 add_library(motech_flags INTERFACE)
@@ -419,6 +422,7 @@ endif()
 # The C23 guardrail binary. A repository that fetches MoTech points it at its own tracked
 # config through motech_enable_guardrails and never passes a path on a command line.
 include(cmake/MoTechGuardrails.cmake)
+include(cmake/MoTechReach.cmake)
 if(MOTECH_BUILD_TESTS)
   enable_testing()
 endif()
@@ -438,6 +442,7 @@ if(MOTECH_BUILD_TESTS)
   endif()
   if(TARGET motech_guard)
     motech_enable_guardrails(CONFIG ${PROJECT_SOURCE_DIR}/tools/motech_guard.cfg)
+    motech_enable_reach_lint(CONFIG ${PROJECT_SOURCE_DIR}/tools/motech_guard.cfg)
   endif()
 endif()
 # A game adds the clang-tidy targets for its own folders, so MoTech adds them only for itself.

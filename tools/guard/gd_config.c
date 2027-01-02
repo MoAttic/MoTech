@@ -79,6 +79,8 @@ static const GdKeyInfo GD_KEYS[] = {
     {"timing_menu", GD_KEY_TIMING_MENU, GD_MODE_ONE, false},
     {"timing_gameplay", GD_KEY_TIMING_GAMEPLAY, GD_MODE_ONE, false},
     {"timing_test", GD_KEY_TIMING_TEST, GD_MODE_ONE, false},
+    {"reach_ship", GD_KEY_REACH_SHIP, GD_MODE_WORDS, false},
+    {"reach_allow", GD_KEY_REACH_ALLOW, GD_MODE_WORDS, false},
 };
 
 /** Number of rows in the key table. */

@@ -21,6 +21,12 @@ typedef struct GdStats {
 /** Checks the module graph, the includes and the CMake links against the declared modules. */
 void gd_check_graph(const GdCtx *ctx, GdVec *out);
 
+/**
+ * Holds the link graph of a build to the shipping targets of the config: every library is linked
+ * into one of them or stands in reach_allow. The path names the graph in the findings.
+ */
+void gd_check_reach(const GdConfig *cfg, const char *path, const char *graph, GdVec *out);
+
 /** Checks that plugins see only public headers, build alone and are never named by the engine. */
 void gd_check_plugins(const GdCtx *ctx, GdVec *out);
 

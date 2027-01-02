@@ -15,7 +15,8 @@ typedef enum GdMode {
     GD_RUN_BASELINE,
     GD_RUN_GENERATE,
     GD_RUN_TIDY,
-    GD_RUN_TIDY_BASELINE
+    GD_RUN_TIDY_BASELINE,
+    GD_RUN_REACH
 } GdMode;
 
 /** The flag of every mode but the plain check. */
@@ -25,7 +26,8 @@ static const struct {
 } GD_FLAGS[] = {{"--baseline", GD_RUN_BASELINE},
                 {"--generate-docs", GD_RUN_GENERATE},
                 {"--tidy", GD_RUN_TIDY},
-                {"--tidy-baseline", GD_RUN_TIDY_BASELINE}};
+                {"--tidy-baseline", GD_RUN_TIDY_BASELINE},
+                {"--reach", GD_RUN_REACH}};
 
 /** Prints every finding to the error stream, one per line. */
 static void gd_print_findings(const GdVec *found, const GdStreams *io) {
@@ -131,6 +133,25 @@ static int gd_mode_generate(const GdCtx *ctx, const char *root, const GdStreams 
     return GD_EXIT_OK;
 }
 
+/** Judges the link graph that a configure wrote, which needs no source tree. */
+static int gd_mode_reach(const GdConfig *cfg, const char *graph_path, const GdStreams *io) {
+    char *graph = nullptr;
+    size_t len = 0;
+    if (!gd_host_read_file(graph_path, &graph, &len)) {
+        (void)fprintf(io->err, "guard: cannot read the link graph %s\n", graph_path);
+        return GD_EXIT_USAGE;
+    }
+    GdVec found = gd_vec_make(sizeof(GdFinding));
+    gd_check_reach(cfg, graph_path, graph, &found);
+    int code = found.count > 0 ? gd_fail(&found, io) : GD_EXIT_OK;
+    if (found.count == 0) {
+        (void)fputs("guard: every library is linked into a shipping target\n", io->out);
+    }
+    gd_vec_free(&found);
+    free(graph);
+    return code;
+}
+
 /** Runs the chosen mode over a loaded tree. */
 static int gd_dispatch(GdMode mode, const GdCtx *ctx, const char *root, const GdStreams *io) {
     if (mode == GD_RUN_BASELINE) {
@@ -145,8 +166,28 @@ static int gd_dispatch(GdMode mode, const GdCtx *ctx, const char *root, const Gd
     return gd_mode_check(ctx, io);
 }
 
-/** Loads the config file and the tree it names, then runs the mode. */
-static int gd_run(GdMode mode, const char *config_path, const GdStreams *io) {
+/** Loads the tree that a parsed config names, then runs the mode over it. */
+static int gd_run_tree(GdMode mode, const GdConfig *cfg, const char *config_path,
+                       const GdStreams *io) {
+    char folder[GD_PATH_CAP];
+    char root[GD_PATH_CAP];
+    gd_dirname(config_path, folder, sizeof folder);
+    gd_join(folder, gd_cfg_one(cfg, GD_KEY_ROOT), root, sizeof root);
+    GdTree tree = gd_tree_make();
+    int code = GD_EXIT_USAGE;
+    if (gd_host_load_tree(root, gd_cfg_list(cfg, GD_KEY_SKIP_DIRS), &tree)) {
+        GdCtx ctx = {.tree = &tree, .cfg = cfg};
+        code = gd_dispatch(mode, &ctx, root, io);
+    } else {
+        (void)fprintf(io->err, "guard: cannot load the config root %s\n", root);
+    }
+    gd_tree_free(&tree);
+    return code;
+}
+
+/** Loads the config file, then runs the mode. The graph path is set for the reach mode alone. */
+static int gd_run(GdMode mode, const char *config_path, const char *graph_path,
+                  const GdStreams *io) {
     char *text = nullptr;
     size_t len = 0;
     if (!gd_host_read_file(config_path, &text, &len)) {
@@ -161,21 +202,12 @@ static int gd_run(GdMode mode, const char *config_path, const GdStreams *io) {
     GdVec found = gd_vec_make(sizeof(GdFinding));
     GdConfig cfg;
     int code = GD_EXIT_USAGE;
-    if (gd_config_parse(&cfg, config_path, text, &found)) {
-        char folder[GD_PATH_CAP];
-        char root[GD_PATH_CAP];
-        gd_dirname(config_path, folder, sizeof folder);
-        gd_join(folder, gd_cfg_one(&cfg, GD_KEY_ROOT), root, sizeof root);
-        GdTree tree = gd_tree_make();
-        if (gd_host_load_tree(root, gd_cfg_list(&cfg, GD_KEY_SKIP_DIRS), &tree)) {
-            GdCtx ctx = {.tree = &tree, .cfg = &cfg};
-            code = gd_dispatch(mode, &ctx, root, io);
-        } else {
-            (void)fprintf(io->err, "guard: cannot load the config root %s\n", root);
-        }
-        gd_tree_free(&tree);
-    } else {
+    if (!gd_config_parse(&cfg, config_path, text, &found)) {
         gd_print_findings(&found, io);
+    } else if (mode == GD_RUN_REACH) {
+        code = gd_mode_reach(&cfg, graph_path, io);
+    } else {
+        code = gd_run_tree(mode, &cfg, config_path, io);
     }
     gd_config_free(&cfg);
     gd_vec_free(&found);
@@ -183,8 +215,9 @@ static int gd_run(GdMode mode, const char *config_path, const GdStreams *io) {
     return code;
 }
 
-/** Reads the command line into a mode and a config path, or returns false on a usage error. */
-static bool gd_parse_args(int argc, char **argv, GdMode *mode, const char **config) {
+/** Reads the command line into a mode and its paths, or returns false on a usage error. */
+static bool gd_parse_args(int argc, char **argv, GdMode *mode, const char **config,
+                          const char **graph) {
     *mode = GD_RUN_CHECK;
     bool flagged = false;
     for (size_t i = 0; argc > 1 && i < sizeof GD_FLAGS / sizeof GD_FLAGS[0]; i++) {
@@ -193,10 +226,12 @@ static bool gd_parse_args(int argc, char **argv, GdMode *mode, const char **conf
             flagged = true;
         }
     }
-    int last = flagged ? 2 : 1;
+    int first = flagged ? 2 : 1;
+    int last = *mode == GD_RUN_REACH ? first + 1 : first;
     if (argc != last + 1) {
         return false;
     }
+    *graph = *mode == GD_RUN_REACH ? argv[first] : nullptr;
     *config = argv[last];
     return true;
 }
@@ -204,11 +239,12 @@ static bool gd_parse_args(int argc, char **argv, GdMode *mode, const char **conf
 int gd_cli(int argc, char **argv, const GdStreams *io) {
     GdMode mode;
     const char *config = nullptr;
-    if (!gd_parse_args(argc, argv, &mode, &config)) {
+    const char *graph = nullptr;
+    if (!gd_parse_args(argc, argv, &mode, &config, &graph)) {
         (void)fputs("usage: motech_guard [--baseline | --generate-docs | --tidy | "
-                    "--tidy-baseline] <config file>\n",
+                    "--tidy-baseline | --reach <link graph>] <config file>\n",
                     io->err);
         return GD_EXIT_USAGE;
     }
-    return gd_run(mode, config, io);
+    return gd_run(mode, config, graph, io);
 }
