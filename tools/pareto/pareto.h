@@ -1,8 +1,8 @@
 /**
  * @module The Pareto report of one target: it reads the lines that the guest script printed for a
- * measured window and writes one line of JSON with the rate, the frame times, the processor time, the
- * memory and the parts of the frame with their share of the gap to the budget. It reads and writes
- * what it is given alone, so a test needs no guest.
+ * measured window and writes one line of JSON with the rate, the frame times, the processor time,
+ * the memory and the parts of the frame with their share of the gap to the budget. It reads and
+ * writes what it is given alone, so a test needs no guest.
  *
  * The sample lines are:
  *   version TEXT          the version of the program that ran
@@ -34,15 +34,15 @@ typedef struct ParetoTarget {
 /** What the samples of a window add up to. */
 typedef struct ParetoWindow {
     char version[96];
-    size_t seconds;                /**< Performance lines. */
-    unsigned long long pictures;   /**< Pictures over all of them. */
-    double frame_ms;               /**< Mean time of a picture. */
-    double p99_ms;                 /**< The largest 99th percentile of any one second. */
-    double max_ms;                 /**< The longest picture. */
-    double peak_mib;               /**< Peak resident memory. */
-    double main_cpu_ms;            /**< Processor time of the frame thread for each picture. */
-    double cpu_ms;                 /**< Processor time of all threads for each picture. */
-    double gpu_percent;            /**< Mean reading, when gpu_readings is above 0. */
+    size_t seconds;              /**< Performance lines. */
+    unsigned long long pictures; /**< Pictures over all of them. */
+    double frame_ms;             /**< Mean time of a picture. */
+    double p99_ms;               /**< The largest 99th percentile of any one second. */
+    double max_ms;               /**< The longest picture. */
+    double peak_mib;             /**< Peak resident memory. */
+    double main_cpu_ms;          /**< Processor time of the frame thread for each picture. */
+    double cpu_ms;               /**< Processor time of all threads for each picture. */
+    double gpu_percent;          /**< Mean reading, when gpu_readings is above 0. */
     size_t gpu_readings;
 } ParetoWindow;
 
@@ -56,8 +56,8 @@ typedef struct ParetoWindow {
 [[nodiscard]] const char *Pareto_Sum(const char *samples, double min_passes, ParetoWindow *out);
 
 /**
- * Writes the report line of a measured target. The parts of the frame add up to its time, their over
- * times add up to the gap, and they stand in the order of their size.
+ * Writes the report line of a measured target. The parts of the frame add up to its time, their
+ * over times add up to the gap, and they stand in the order of their size.
  * @param stream Where to.
  * @param target What was asked for.
  * @param window What was measured.

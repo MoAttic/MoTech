@@ -73,7 +73,8 @@ static const char *add_line(Reading *reading, const char *line, double min_passe
         return nullptr;
     }
     if (strncmp(line, "hz ", 3) == 0)
-        return number_at(line + 3, &reading->hz) != nullptr ? nullptr : "the hz line is not a number";
+        return number_at(line + 3, &reading->hz) != nullptr ? nullptr
+                                                            : "the hz line is not a number";
     if (strncmp(line, "gpu ", 4) == 0) {
         double percent = 0;
         if (number_at(line + 4, &percent) == nullptr)

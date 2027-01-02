@@ -2,7 +2,8 @@
  * usage: motech_pareto measure NAME GUEST WIDTH HEIGHT FPS CPU_MS|- MIN_PASSES < samples
  *        motech_pareto blocked NAME GUEST REASON
  * It writes one line of JSON. It ends with 0 for a measured or a blocked line that it wrote, with 1
- * when the samples are refused and it wrote the line as blocked, and with 2 for a wrong command line.
+ * when the samples are refused and it wrote the line as blocked, and with 2 for a wrong command
+ * line.
  */
 #include <errno.h>
 #include <stdlib.h>

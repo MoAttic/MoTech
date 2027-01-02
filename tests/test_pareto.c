@@ -3,8 +3,8 @@
 #include "pareto.h"
 
 #define HEAD "version game 1.0\nhz 100\nticks_start 0 0\nticks_end 10 30\n"
-#define SECOND(n, ms) \
-    "perf: t=1 pictures=" n " fps=1.0 ms_avg=" ms " ms_p99=4.00 ms_max=9.00 passes=50.0 " \
+#define SECOND(n, ms)                                                                              \
+    "perf: t=1 pictures=" n " fps=1.0 ms_avg=" ms " ms_p99=4.00 ms_max=9.00 passes=50.0 "          \
     "batches=1.0 vertices=1 indices=1 rss_mib=90.0 peak_mib=100.5 majflt=0\n"
 
 /* What a report line says, through a stream in memory. */
@@ -39,15 +39,21 @@ static void test_missing_or_broken_samples_are_refused(void) {
     CHECK(Pareto_Sum(HEAD "perf: t=1 pictures=5\n", 10, &window) != nullptr);
     CHECK(Pareto_Sum(HEAD SECOND("100", "2.00") "noise\n", 10, &window) != nullptr);
     CHECK(Pareto_Sum(HEAD SECOND("100", "2.00"), 60, &window) != nullptr);
-    CHECK(Pareto_Sum("version v\nhz 100\nticks_start 0 0\nticks_end 900 900\n" SECOND("100", "2.00"),
-                     10, &window) != nullptr);
+    CHECK(
+        Pareto_Sum("version v\nhz 100\nticks_start 0 0\nticks_end 900 900\n" SECOND("100", "2.00"),
+                   10, &window) != nullptr);
 }
 
 static void test_parts_add_up_to_the_gap(void) {
     ParetoWindow window = {0};
     CHECK(Pareto_Sum(HEAD SECOND("100", "4.00"), 10, &window) == nullptr);
-    const ParetoTarget target = {.name = "a", .guest = "g", .width = 16, .height = 9,
-                                 .fps = 500, .cpu_budget_ms = 1, .min_passes = 10};
+    const ParetoTarget target = {.name = "a",
+                                 .guest = "g",
+                                 .width = 16,
+                                 .height = 9,
+                                 .fps = 500,
+                                 .cpu_budget_ms = 1,
+                                 .min_passes = 10};
     char line[2048] = {0};
     report(line, sizeof line, &target, &window);
     /* 4 ms against 2 ms: the frame thread is 1 ms of it and the rest 3 ms. */
@@ -64,8 +70,8 @@ static void test_parts_add_up_to_the_gap(void) {
 static void test_a_met_target_has_no_gap(void) {
     ParetoWindow window = {0};
     CHECK(Pareto_Sum(HEAD SECOND("100", "4.00"), 10, &window) == nullptr);
-    const ParetoTarget target = {.name = "a", .guest = "g", .width = 16, .height = 9,
-                                 .fps = 60, .min_passes = 10};
+    const ParetoTarget target = {
+        .name = "a", .guest = "g", .width = 16, .height = 9, .fps = 60, .min_passes = 10};
     char line[2048] = {0};
     report(line, sizeof line, &target, &window);
     CHECK(strstr(line, "\"gap_ms\":0.0000,\"target_met\":true") != nullptr);
