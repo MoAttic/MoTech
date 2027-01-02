@@ -94,13 +94,13 @@ typedef struct MoTechGpuFrame {
  * zeroed storage, or leaves it without any. borrow takes the texture of the title that a command
  * names. make_mesh gives a static mesh its storage from a command and color_mesh replaces colors of
  * it. drop frees what make and make_mesh gave. keep copies the top left overlap of a target into a
- * fresh one.
+ * fresh one. show_depth fills a color target with the depth of another one, as SHOW_DEPTH says.
  * output_size writes the size of the output in pixels. forget runs when the context is gone, and
  * later calls of drop make no GPU call.
  * @invariant Arguments are checked before the call. Every call that returns a status gives its
  * reason through motech_gpu_fail. With shows_only the core refuses every command but BORROW_TARGET
- * and DESTROY_TARGET with MOTECH_ERR_UNSUPPORTED, and make_mesh, color_mesh, keep, copy, pass and
- * read may be nullptr.
+ * and DESTROY_TARGET with MOTECH_ERR_UNSUPPORTED, and make_mesh, color_mesh, keep, copy,
+ * show_depth, pass and read may be nullptr.
  */
 typedef struct MoTechGpuBackend {
     bool shows_only;
@@ -116,6 +116,8 @@ typedef struct MoTechGpuBackend {
                   bool is_target);
     int (*copy)(void *device, const MoTechGpuSurface *target, const MoTechGpuSurface *texture,
                 MoTechGpuRect rect);
+    int (*show_depth)(void *device, const MoTechGpuSurface *color, const MoTechGpuSurface *depth,
+                      MoTechGpuRect rect);
     int (*pass)(void *device, const MoTechGpuPass *pass);
     int (*read)(void *device, const MoTechGpuSurface *target, const MoTechGpuReadback *readback);
     void (*output_size)(void *device, int32_t *width, int32_t *height);

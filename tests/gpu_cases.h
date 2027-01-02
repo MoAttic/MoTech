@@ -200,9 +200,10 @@ static inline bool gpu_static_meshes(const MoTechGpuApi *device) {
 }
 
 /* Draws the static floor and wall and a triangle of the list, then shows the depth they left in a
- * second target by drawing them again with the depth as the color, in fog and where the depth is
- * the stored one. */
-static inline bool gpu_depth_picture(const MoTechGpuApi *api, uint32_t pixels[GPU_MESH_PIXELS]) {
+ * second target: as a whole plane, or by drawing them again with the depth as the color, in fog
+ * and where the depth is the stored one. */
+static inline bool gpu_depth_picture(const MoTechGpuApi *api, bool plane,
+                                     uint32_t pixels[GPU_MESH_PIXELS]) {
     static const MoTechGpuVertex front[3] = {{.x = 4, .y = 4, .z = 0.5f, .w = 1, .q = 1, .a = 1},
                                              {.x = 20, .y = 4, .z = 0.625f, .w = 1, .q = 1, .a = 1},
                                              {.x = 4, .y = 20, .z = 0.75f, .w = 1, .q = 1, .a = 1}};
@@ -250,6 +251,9 @@ static inline bool gpu_depth_picture(const MoTechGpuApi *api, uint32_t pixels[GP
                                           .draws = shown,
                                           .draw_count = 2};
     const MoTechGpuRect all = {0, 0, GPU_MESH_WIDTH, GPU_MESH_HEIGHT};
+    if (plane) {
+        c[4] = (MoTechGpuCommand){.kind = MOTECH_GPU_SHOW_DEPTH, .as.depth = {921, 920, all}};
+    }
     c[5].as.readback =
         (MoTechGpuReadback){921, all, pixels, GPU_MESH_PIXELS, gpu_region_done, &status};
     MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), c, 9, front, 3};
@@ -258,15 +262,15 @@ static inline bool gpu_depth_picture(const MoTechGpuApi *api, uint32_t pixels[GP
 
 /* True when a device shows the depth of placed meshes and of the list as the software device does.
  * A step beside the other counts as equal, and 1 in 100 pixels may differ on an edge. */
-static inline bool gpu_depth_as_color(const MoTechGpuApi *device) {
+static inline bool gpu_depth_as_color(const MoTechGpuApi *device, bool plane) {
     static uint32_t wanted[GPU_MESH_PIXELS];
     static uint32_t got[GPU_MESH_PIXELS];
     MoTechGpuSoft *soft = motech_gpu_soft_create();
     if (!soft) {
         return false;
     }
-    bool ran =
-        gpu_depth_picture(motech_gpu_soft_api(soft), wanted) && gpu_depth_picture(device, got);
+    bool ran = gpu_depth_picture(motech_gpu_soft_api(soft), false, wanted) &&
+               gpu_depth_picture(device, plane, got);
     motech_gpu_soft_destroy(soft);
     uint32_t drawn = 0;
     uint32_t apart = 0;
@@ -303,7 +307,7 @@ static inline uint32_t gpu_check_cases(const MoTechConformanceGpu *stage,
         }
         failed++;
     }
-    if (!gpu_depth_as_color(stage->api)) {
+    if (!gpu_depth_as_color(stage->api, false) || !gpu_depth_as_color(stage->api, true)) {
         if (log) {
             log(nullptr, "the depth as color differs from the software device");
         }

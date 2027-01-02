@@ -113,8 +113,16 @@ static const char *const DRAW_SAMPLE =
     "    return mix(top, low, part.y);\n"
     "}\n";
 
-/** Runs the texture function, the fog and the alpha test. Then it may show the depth as the color,
- * as motech_gpu_depth_color does. */
+/** The color of a depth, as motech_gpu_depth_color gives it. */
+#define DEPTH_COLOR                                                                                \
+    "vec4 depth_color(float depth) {\n"                                                            \
+    "    float value = floor(clamp(depth, 0.0, 1.0) * 65535.0 + 0.0625);\n"                        \
+    "    float high = floor(value / 256.0);\n"                                                     \
+    "    return vec4(value - high * 256.0, high, 0.0, 255.0) / 255.0;\n"                           \
+    "}\n"
+
+/** Runs the texture function, the fog and the alpha test. Then it may show the depth as the color.
+ */
 static const char *const DRAW_FRAGMENT =
     // a driver may round a texel or an interpolated alpha apart from C, so this close is equal
     "const float SAME = 1.0 / 524288.0;\n"
@@ -140,19 +148,14 @@ static const char *const DRAW_FRAGMENT =
     "    if (mode.x > 1) { c.rgb += v_color.a * scale.x; }\n"
     "    if (mode.y == 0) { c.a = v_color.a; }\n"
     "    return c;\n"
-    "}\n"
-    "vec4 depth_color() {\n"
-    "    float value = floor(clamp(gl_FragCoord.z, 0.0, 1.0) * 65535.0 + 0.0625);\n"
-    "    float high = floor(value / 256.0);\n"
-    "    return vec4(value - high * 256.0, high, 0.0, 255.0) / 255.0;\n"
-    "}\n"
+    "}\n" DEPTH_COLOR
     "void main() { vec4 c = tests.w != 0 ? textured() : vec4(v_color.rgb * scale.x, v_color.a);\n"
     "    if (lit_mode.x != 0) {\n"
     "        Look look = Look(lit.xy, lit_mode.zw, lit_wrap.xy, lit_region);\n"
     "        c.rgb *= sample_texture(light, look, v_uv2).rgb; }\n"
     "    if (fog.w > 0.5) { c.rgb = mix(fog.rgb, c.rgb, clamp(v_fog, 0.0, 1.0)); }\n"
     "    if (tests.x != 0 && !passes(c.a)) { discard; }\n"
-    "    if (wrap.z != 0) { c = depth_color(); }\n"
+    "    if (wrap.z != 0) { c = depth_color(gl_FragCoord.z); }\n"
     "    o_color = vec4(clamp(c.rgb * frame.w, 0.0, 1.0),\n"
     "                   tests.z != 0 ? 1.0 : clamp(c.a, 0.0, 1.0));\n"
     "}\n";
@@ -217,6 +220,16 @@ static const char *const COPY_FRAGMENT =
     "    mediump float brightness = u_look.x;\n"
     "    o_color = vec4(c * brightness, 1.0);\n"
     "}\n";
+
+/** Shows a part of a depth plane over a whole target, each pixel from the one under its center. */
+static const char *const DEPTH_FRAGMENT =
+    DEPTH_COLOR "uniform sampler2D u_plane;\n"
+                "uniform ivec4 u_part;   // of the plane\n"
+                "uniform ivec4 u_size;   // of the target\n"
+                "void main() { uvec2 halves = uvec2(gl_FragCoord.xy) * 2u + 1u;\n"
+                "    uvec2 at = halves * uvec2(u_part.zw) / (uvec2(u_size.xy) * 2u);\n"
+                "    o_color = depth_color(texelFetch(u_plane, u_part.xy + ivec2(at), 0).r);\n"
+                "}\n";
 
 /** Places an overlay corner that is given in output pixels from the top left. */
 static const char *const OVERLAY_VERTEX =
@@ -313,7 +326,8 @@ uint32_t motech_gl_build(const MoTechGlFns *fns, uint32_t profile, MoTechGlProgr
         [MOTECH_GL_PROGRAM_SHOW] = {{SHOW_VERTEX, "", ""}, {OUTPUT, PICTURE, SHOW_FRAGMENT}},
         [MOTECH_GL_PROGRAM_COPY] = {{SHOW_VERTEX, "", ""}, {OUTPUT, COPY_FRAGMENT, ""}},
         [MOTECH_GL_PROGRAM_OVERLAY] = {{OVERLAY_VERTEX, "", ""},
-                                       {OUTPUT, PICTURE, OVERLAY_FRAGMENT}}};
+                                       {OUTPUT, PICTURE, OVERLAY_FRAGMENT}},
+        [MOTECH_GL_PROGRAM_DEPTH] = {{SHOW_VERTEX, "", ""}, {OUTPUT, DEPTH_FRAGMENT, ""}}};
     const Source *s = &sources[program];
     const char *version = profile == MOTECH_GL_ES_30 ? "#version 300 es\n" : "#version 330 core\n";
     const char *const vertex_parts[PARTS] = {version, PRECISION, s->vertex[0], s->vertex[1],

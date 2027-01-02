@@ -65,6 +65,7 @@ struct MoTechGpuGl {
     MoTechGpuSurface upright; /* the picture of a turned show before its turn */
     int32_t show_source, show_dest, show_look;
     int32_t copy_start, copy_look;
+    int32_t depth_part, depth_size;
     int32_t overlay_output, overlay_kind;
     MoTechGlTime time;
     DrawState state;
@@ -545,6 +546,32 @@ static int draw_pass(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     return check_gl(gl);
 }
 
+/** Shows a part of the depth plane of a target in the color of another one with one strip. */
+static int gl_show_depth(void *device, const MoTechGpuSurface *color, const MoTechGpuSurface *depth,
+                         MoTechGpuRect rect) {
+    MoTechGpuGl *gl = (MoTechGpuGl *)device;
+    const MoTechGlFns *fn = &gl->fn;
+    forget_state(gl);
+    fn->bind_framebuffer(GLV_FRAMEBUFFER, color->gl_frame);
+    fn->viewport(0, 0, color->width, color->height);
+    motech_gl_open_writes(fn);
+    fn->disable(GLV_DEPTH_TEST);
+    fn->disable(GLV_BLEND);
+    fn->use_program(gl->programs[MOTECH_GL_PROGRAM_DEPTH]);
+    fn->active_texture(GLV_TEXTURE0);
+    fn->bind_texture(GLV_TEXTURE_2D, depth->gl_depth);
+    fn->uniform_4i(gl->depth_part, rect.x, rect.y, rect.width, rect.height);
+    fn->uniform_4i(gl->depth_size, color->width, color->height, 0, 0);
+    fn->bind_vertex_array(gl->empty_array);
+    fn->draw_arrays(GLV_TRIANGLE_STRIP, 0, STRIP_VERTICES);
+    fn->bind_texture(GLV_TEXTURE_2D, 0); /* so no later pass draws into a plane that is bound */
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TEXTURE_BINDS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_DRAWS, 1);
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTICES, STRIP_VERTICES);
+    return check_gl(gl);
+}
+
 /** Runs a pass, which a profile build times. */
 static int gl_pass(void *device, const MoTechGpuPass *pass) {
     MoTechGpuGl *gl = (MoTechGpuGl *)device;
@@ -790,6 +817,7 @@ static const MoTechGpuBackend GL_BACKEND = {.begin = gl_begin,
                                             .keep = gl_keep,
                                             .upload = gl_upload,
                                             .copy = gl_copy,
+                                            .show_depth = gl_show_depth,
                                             .pass = gl_pass,
                                             .read = gl_read,
                                             .output_size = gl_output_size,
@@ -832,6 +860,7 @@ static bool find_uniforms(MoTechGpuGl *gl) {
     uint32_t show = gl->programs[MOTECH_GL_PROGRAM_SHOW];
     uint32_t copy = gl->programs[MOTECH_GL_PROGRAM_COPY];
     uint32_t overlay = gl->programs[MOTECH_GL_PROGRAM_OVERLAY];
+    uint32_t depth = gl->programs[MOTECH_GL_PROGRAM_DEPTH];
     uint32_t block = fn->get_uniform_block_index(draw, "Draw");
     if (block == GLV_INVALID_INDEX) {
         return false;
@@ -854,6 +883,10 @@ static bool find_uniforms(MoTechGpuGl *gl) {
     fn->uniform_1i(fn->get_uniform_location(overlay, "atlas"), 0);
     gl->overlay_output = fn->get_uniform_location(overlay, "u_output");
     gl->overlay_kind = fn->get_uniform_location(overlay, "u_kind");
+    fn->use_program(depth);
+    fn->uniform_1i(fn->get_uniform_location(depth, "u_plane"), 0);
+    gl->depth_part = fn->get_uniform_location(depth, "u_part");
+    gl->depth_size = fn->get_uniform_location(depth, "u_size");
     return true;
 }
 

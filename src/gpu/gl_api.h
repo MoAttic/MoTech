@@ -119,6 +119,7 @@ typedef enum MoTechGlProgram : uint32_t {
     MOTECH_GL_PROGRAM_SHOW,
     MOTECH_GL_PROGRAM_COPY,
     MOTECH_GL_PROGRAM_OVERLAY,
+    MOTECH_GL_PROGRAM_DEPTH,
     MOTECH_GL_PROGRAMS
 } MoTechGlProgram;
 

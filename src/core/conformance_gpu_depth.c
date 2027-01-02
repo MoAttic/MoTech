@@ -2,7 +2,7 @@
 
 /**
  * @module Checks that a GPU device shows the depth of a fragment as its color. The draw MUST still
- * run its alpha test, its depth test and its blend.
+ * run its alpha test, its depth test and its blend. A whole depth plane shows with SHOW_DEPTH.
  */
 
 constexpr int32_t SIDE = MOTECH_BENCH_SIDE;
@@ -93,7 +93,37 @@ static void check_tests(MoTechBench *b) {
     motech_bench_expect_pixel(b, 2, BLACK | STEPS[1] / 2, __LINE__);
 }
 
+/** The stored depth of a target shows in another one of half its scale. Each pixel takes the depth
+ * under its center, which is the lower right one of four. */
+static void check_plane(MoTechBench *b) {
+    MoTechGpuPipeline p = depth_pipeline();
+    MoTechBenchLook look = depth_look();
+    p.depth_color = 0;
+    p.depth_write = 1;
+    p.depth_compare = MOTECH_GPU_COMPARE_ALWAYS;
+    motech_bench_begin(b);
+    for (size_t i = 0; i < COUNT; i++) {
+        look.z = (float)STEPS[i] / UNITS;
+        motech_bench_quad(b, &p, (MoTechGpuRect){(int32_t)(2 * i) + 1, 1, 1, 1}, &look);
+    }
+    motech_bench_target(b, MOTECH_BENCH_FREE, (int32_t)COUNT, 1);
+    motech_bench_pass(b, WHITE, HALF);
+    MoTechGpuCommand show = {.kind = MOTECH_GPU_SHOW_DEPTH};
+    show.as.depth = (MoTechGpuDepthCommand){
+        MOTECH_BENCH_FREE, MOTECH_BENCH_MAIN, {0, 0, (int32_t)(2 * COUNT), 2}};
+    motech_bench_add(b, show);
+    motech_bench_read(b, MOTECH_BENCH_FREE, (MoTechGpuRect){0, 0, (int32_t)COUNT, 1});
+    MoTechGpuCommand drop = {.kind = MOTECH_GPU_DESTROY_TARGET};
+    drop.as.target.target = MOTECH_BENCH_FREE;
+    motech_bench_add(b, drop);
+    motech_bench_expect_run(b, __LINE__);
+    for (size_t i = 0; i < COUNT; i++) {
+        motech_bench_expect_pixel(b, i, BLACK | STEPS[i], __LINE__);
+    }
+}
+
 void motech_conformance_gpu_depths(MoTechBench *b) {
     check_spaces(b);
     check_tests(b);
+    check_plane(b);
 }

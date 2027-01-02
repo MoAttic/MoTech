@@ -215,6 +215,27 @@ static int soft_copy([[maybe_unused]] void *device, const MoTechGpuSurface *targ
     return MOTECH_OK;
 }
 
+/** The place along a stretched axis that lies under the center of pixel `at` of `count`. */
+static size_t under_center(int32_t first, int32_t length, int32_t at, int32_t count) {
+    uint64_t halves = 2 * (uint64_t)at + 1;
+    return (size_t)first + (size_t)(halves * (uint64_t)length / (2 * (uint64_t)count));
+}
+
+/** Fills a target with the depth of another one, each pixel from the one under its center. */
+static int soft_show_depth([[maybe_unused]] void *device, const MoTechGpuSurface *color,
+                           const MoTechGpuSurface *depth, MoTechGpuRect rect) {
+    for (int32_t y = 0; y < color->height; y++) {
+        size_t row = under_center(rect.y, rect.height, y, color->height);
+        const float *from = depth->depth + row * (size_t)depth->width;
+        uint32_t *to = color->color + (size_t)y * (size_t)color->width;
+        for (int32_t x = 0; x < color->width; x++) {
+            to[x] = motech_gpu_depth_color(from[under_center(rect.x, rect.width, x, color->width)]);
+        }
+    }
+    MOTECH_PROFILE_COUNT(MOTECH_PROFILE_COPIES, 1);
+    return MOTECH_OK;
+}
+
 /** Copies pixels of a target out. */
 static int soft_read([[maybe_unused]] void *device, const MoTechGpuSurface *target,
                      const MoTechGpuReadback *readback) {
@@ -887,6 +908,7 @@ static const MoTechGpuBackend SOFT_BACKEND = {.begin = soft_begin,
                                               .keep = soft_keep,
                                               .upload = soft_upload,
                                               .copy = soft_copy,
+                                              .show_depth = soft_show_depth,
                                               .pass = soft_pass,
                                               .read = soft_read,
                                               .output_size = soft_output_size,

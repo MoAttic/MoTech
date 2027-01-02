@@ -461,6 +461,27 @@ static int copy_target(MoTechGpuCore *core, const MoTechGpuCopyCommand *c) {
     return core->backend->copy(core->device, target, texture, c->rect);
 }
 
+/** Shows the depth plane of a target in the color of another one. */
+static int show_depth(MoTechGpuCore *core, const MoTechGpuDepthCommand *c) {
+    MoTechGpuSurface *color = nullptr;
+    MoTechGpuSurface *depth = nullptr;
+    int rc = find_owned(core, c->color, &color);
+    if (rc == MOTECH_OK) {
+        rc = find_owned(core, c->depth, &depth);
+    }
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (!depth->with_depth || depth == color) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID,
+                               "the depth target has no depth or is the color target");
+    }
+    if (!inside(c->rect, depth->width, depth->height)) {
+        return motech_gpu_fail(core, MOTECH_ERR_INVALID, OUTSIDE);
+    }
+    return core->backend->show_depth(core->device, color, depth, c->rect);
+}
+
 /** True when a surface can hold the depth of a color target. */
 static bool depth_fits(const MoTechGpuSurface *depth, const MoTechGpuSurface *color) {
     return depth->with_depth && depth->width == color->width && depth->height == color->height;
@@ -522,6 +543,22 @@ static bool serves_shows(uint32_t kind) {
     return kind == MOTECH_GPU_BORROW_TARGET || kind == MOTECH_GPU_DESTROY_TARGET;
 }
 
+/** Runs a command that moves pixels into a surface, or passes on one of a static mesh. */
+static int run_transfer(MoTechGpuCore *core, const MoTechGpuCommand *c) {
+    switch (c->kind) {
+    case MOTECH_GPU_UPLOAD_TEXTURE:
+        return upload_texture(core, &c->as.upload);
+    case MOTECH_GPU_UPLOAD_TARGET:
+        return upload_target(core, &c->as.upload);
+    case MOTECH_GPU_COPY_TARGET:
+        return copy_target(core, &c->as.copy);
+    case MOTECH_GPU_SHOW_DEPTH:
+        return show_depth(core, &c->as.depth);
+    default:
+        return motech_gpu_run_mesh(core, c);
+    }
+}
+
 /** Runs one command that the device serves. */
 static int run_served(MoTechGpuCore *core, const MoTechGpuCommand *c, const MoTechGpuList *list) {
     switch (c->kind) {
@@ -537,18 +574,12 @@ static int run_served(MoTechGpuCore *core, const MoTechGpuCommand *c, const MoTe
         return create_texture(core, &c->as.texture);
     case MOTECH_GPU_DESTROY_TEXTURE:
         return destroy(core, &core->textures, c->as.texture.texture);
-    case MOTECH_GPU_UPLOAD_TEXTURE:
-        return upload_texture(core, &c->as.upload);
-    case MOTECH_GPU_UPLOAD_TARGET:
-        return upload_target(core, &c->as.upload);
-    case MOTECH_GPU_COPY_TARGET:
-        return copy_target(core, &c->as.copy);
     case MOTECH_GPU_PASS:
         return run_pass(core, &c->as.pass, list);
     case MOTECH_GPU_READBACK:
         return read_target(core, &c->as.readback);
     default:
-        return motech_gpu_run_mesh(core, c);
+        return run_transfer(core, c);
     }
 }
 
@@ -563,11 +594,12 @@ static int run_command(MoTechGpuCore *core, const MoTechGpuCommand *c, const MoT
 
 /** Says in plain words what a command of a kind does, for the error text. */
 static const char *command_words(uint32_t kind) {
-    static const char *const words[MOTECH_GPU_DESTROY_MESH + 1] = {
+    static const char *const words[MOTECH_GPU_SHOW_DEPTH + 1] = {
         "command",         "create target",  "resize target", "destroy target", "create texture",
         "destroy texture", "upload texture", "upload target", "copy target",    "pass",
-        "readback",        "borrow target",  "create mesh",   "color mesh",     "destroy mesh"};
-    return words[kind <= MOTECH_GPU_DESTROY_MESH ? kind : 0];
+        "readback",        "borrow target",  "create mesh",   "color mesh",     "destroy mesh",
+        "show depth"};
+    return words[kind <= MOTECH_GPU_SHOW_DEPTH ? kind : 0];
 }
 
 /** Writes the error text of a refusal from the place it happened and the kept reason. */

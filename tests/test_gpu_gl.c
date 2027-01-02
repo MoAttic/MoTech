@@ -1164,6 +1164,35 @@ static void test_depth_color_flag(void) {
     CHECK_EQ(g_fake.live_objects, 0);
 }
 
+/* The depth of a target shows in another one with one strip, however many draws left it, and leaves
+ * the plane unbound. The pass after it sets all of its own state again. */
+static void test_show_depth(void) {
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    const MoTechGpuCommand c[2] = {
+        {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {5, 4, 2, 0}},
+        {.kind = MOTECH_GPU_SHOW_DEPTH, .as.depth = {5, 1, {0, 0, 8, 8}}}};
+    CHECK_EQ(replay(api, c, 1), MOTECH_OK);
+    g_fake.draws = 0;
+    CHECK_EQ(replay(api, &c[1], 1), MOTECH_OK);
+    CHECK_EQ(g_fake.draws, 1u);
+    CHECK_EQ(g_fake.last_count, 4);
+    CHECK_EQ(g_state.texture, 0u);
+    CHECK(g_state.view[2] == 4 && g_state.view[3] == 2);
+
+    const MoTechGpuDraw draw = {textured_pipeline(), 0, 3};
+    const MoTechGpuCommand around[3] = {pass_of(1, &draw, false), c[1], pass_of(1, &draw, false)};
+    g_fake.draws = 0;
+    CHECK_EQ(replay(api, around, 3), MOTECH_OK);
+    CHECK_EQ(g_fake.draws, 3u);
+    CHECK(memcmp(&g_drawn[0], &g_drawn[2], sizeof(State)) == 0);
+    g_fake.error = 0x0505; /* the driver is out of memory */
+    CHECK_EQ(replay(api, &c[1], 1), MOTECH_ERR_IO);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
 /* A clear stores the depth that a fragment of the same depth arrives with. */
 static void test_cleared_depth(void) {
     static const float values[] = {0.0f, 1e-7f, 0.1f, 0.25f, 0.5f, 1.0f};
@@ -1814,6 +1843,7 @@ int main(void) {
     test_names_with_equal_ends();
     test_scissor_inside_target();
     test_cleared_depth();
+    test_show_depth();
     test_driver_failures();
     test_show_and_limits();
     test_overlay_runs();

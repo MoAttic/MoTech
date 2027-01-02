@@ -42,7 +42,8 @@ typedef enum MoTechGpuCommandKind : uint32_t {
     MOTECH_GPU_BORROW_TARGET,
     MOTECH_GPU_CREATE_MESH,
     MOTECH_GPU_COLOR_MESH,
-    MOTECH_GPU_DESTROY_MESH
+    MOTECH_GPU_DESTROY_MESH,
+    MOTECH_GPU_SHOW_DEPTH
 } MoTechGpuCommandKind;
 
 /**
@@ -141,6 +142,17 @@ typedef struct MoTechGpuCopyCommand {
 } MoTechGpuCopyCommand;
 
 /**
+ * SHOW_DEPTH: fills a color target with the depth plane of another one, without drawing it again.
+ * @behavior Each pixel takes motech_gpu_depth_color of the depth under its center, with rect of the
+ * depth stretched over the whole color target.
+ * @invariant depth is not color, has a depth plane and holds rect. No depth changes.
+ */
+typedef struct MoTechGpuDepthCommand {
+    uint32_t color, depth;
+    MoTechGpuRect rect;
+} MoTechGpuDepthCommand;
+
+/**
  * PASS: clears, then draws in order.
  * @behavior Draws into the color of one target, with the depth of the same or of another target.
  * @invariant The depth target has a depth plane of the same size as the color target. A clear or a
@@ -188,6 +200,7 @@ typedef struct MoTechGpuCommand {
         MoTechGpuTextureCommand texture;
         MoTechGpuUploadCommand upload;
         MoTechGpuCopyCommand copy;
+        MoTechGpuDepthCommand depth;
         MoTechGpuPassCommand pass;
         MoTechGpuReadback readback;
         MoTechGpuBorrowCommand borrow;
@@ -218,9 +231,8 @@ typedef struct MoTechGpuList {
  * clockwise: dest and the overlay are then in the upright output, whose sides are those of the
  * output swapped for an odd turn, while a capture reads the turned output itself.
  * @invariant turns is 0 to 3. dest may reach past the output and is clipped, never moved or scaled.
- * The overlay is
- * clipped to dest. The other target has the size and the row order of the first. The same show
- * twice gives the same pixels, with or without a list in between that does not touch its targets.
+ * The overlay is clipped to dest. The other target has the size and the row order of the first. The
+ * same show twice gives the same pixels, also with a list in between that leaves its targets.
  * The parity counts rows from the top of the picture, also for a target that is bottom_up.
  */
 typedef struct MoTechGpuShow {

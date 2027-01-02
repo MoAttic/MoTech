@@ -677,7 +677,7 @@ static void test_hostile_surfaces(void) {
     CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
     c.kind = MOTECH_GPU_DESTROY_TEXTURE;
     CHECK_EQ(run_one(c), MOTECH_ERR_NOT_FOUND);
-    static const uint32_t kinds[] = {0, MOTECH_GPU_DESTROY_MESH + 1, UINT32_MAX};
+    static const uint32_t kinds[] = {0, MOTECH_GPU_SHOW_DEPTH + 1, UINT32_MAX};
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
         c.kind = kinds[i];
         CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
@@ -841,6 +841,24 @@ static void test_hostile_depth(void) {
     CHECK_EQ(run_one(deep), MOTECH_OK);
     c.as.pass = (MoTechGpuPassCommand){.color = 1, .depth = 4};
     CHECK_EQ(run_one(c), MOTECH_ERR_INVALID);
+
+    /* target 5 has no depth plane, 9 is unknown and 3 is BLOCK on each side */
+    static const struct {
+        MoTechGpuDepthCommand command;
+        int status;
+    } shows[] = {{{9, 3, {0, 0, 1, 1}}, MOTECH_ERR_NOT_FOUND},
+                 {{5, 9, {0, 0, 1, 1}}, MOTECH_ERR_NOT_FOUND},
+                 {{3, 5, {0, 0, 1, 1}}, MOTECH_ERR_INVALID},
+                 {{3, 3, {0, 0, 1, 1}}, MOTECH_ERR_INVALID},
+                 {{5, 3, {0, 0, 0, 1}}, MOTECH_ERR_INVALID},
+                 {{5, 3, {-1, 0, 1, 1}}, MOTECH_ERR_INVALID},
+                 {{5, 3, {1, 0, BLOCK, 1}}, MOTECH_ERR_INVALID},
+                 {{5, 3, {0, 1, 1, INT32_MAX}}, MOTECH_ERR_INVALID},
+                 {{5, 3, {0, 0, BLOCK, BLOCK}}, MOTECH_OK}};
+    for (size_t i = 0; i < sizeof shows / sizeof shows[0]; i++) {
+        c = (MoTechGpuCommand){.kind = MOTECH_GPU_SHOW_DEPTH, .as.depth = shows[i].command};
+        CHECK_EQ(run_one(c), shows[i].status);
+    }
 }
 
 /* A list that lies about its arrays is refused, and every readback it holds still wakes. */
@@ -1126,10 +1144,11 @@ static void test_hostile_loan(void) {
     MoTechGpuCommand texture = {.kind = MOTECH_GPU_CREATE_TEXTURE};
     texture.as.texture = (MoTechGpuTextureCommand){LOAN, LOAN_WIDTH, LOAN_HEIGHT, 1};
     CHECK_EQ(run_one(texture), MOTECH_OK);
-    MoTechGpuCommand uses[6] = {
+    MoTechGpuCommand uses[8] = {
         {.kind = MOTECH_GPU_RESIZE_TARGET}, {.kind = MOTECH_GPU_UPLOAD_TARGET},
         {.kind = MOTECH_GPU_COPY_TARGET},   {.kind = MOTECH_GPU_PASS},
-        {.kind = MOTECH_GPU_PASS},          {.kind = MOTECH_GPU_READBACK}};
+        {.kind = MOTECH_GPU_PASS},          {.kind = MOTECH_GPU_READBACK},
+        {.kind = MOTECH_GPU_SHOW_DEPTH},    {.kind = MOTECH_GPU_SHOW_DEPTH}};
     uses[0].as.target = (MoTechGpuTargetCommand){LOAN, 1, 1, 0};
     uses[1].as.upload =
         (MoTechGpuUploadCommand){LOAN, 0, whole, LOAN_WIDTH, LOAN_HEIGHT, out, LOAN_PIXELS};
@@ -1137,6 +1156,8 @@ static void test_hostile_loan(void) {
     uses[3].as.pass = (MoTechGpuPassCommand){.color = LOAN, .clears_color = 1, .clear_color = 1};
     uses[4].as.pass = (MoTechGpuPassCommand){.color = LOAN_FIELD, .depth = LOAN};
     uses[5].as.readback = (MoTechGpuReadback){LOAN, whole, out, LOAN_PIXELS, done, nullptr};
+    uses[6].as.depth = (MoTechGpuDepthCommand){LOAN, LOAN_FIELD, whole};
+    uses[7].as.depth = (MoTechGpuDepthCommand){LOAN_FIELD, LOAN, whole};
     for (size_t i = 0; i < sizeof uses / sizeof uses[0]; i++) {
         CHECK_EQ(run_one(uses[i]), MOTECH_ERR_INVALID);
         CHECK(strstr(g_api->error(g_api->self), "a borrowed target is only shown") != nullptr);
@@ -1415,7 +1436,8 @@ static void test_shows_only_meshes(void) {
         const char *words;
     } rows[] = {{MOTECH_GPU_CREATE_MESH, "create mesh"},
                 {MOTECH_GPU_COLOR_MESH, "color mesh"},
-                {MOTECH_GPU_DESTROY_MESH, "destroy mesh"}};
+                {MOTECH_GPU_DESTROY_MESH, "destroy mesh"},
+                {MOTECH_GPU_SHOW_DEPTH, "show depth"}};
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
         MoTechGpuCommand c = {.kind = rows[i].kind};
         MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), &c, 1, nullptr, 0};
