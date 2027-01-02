@@ -1,5 +1,5 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](status.md) | [Up](../../Home.md) | [Next](viewport_cover.md)
+[Prev](sweep.md) | [Up](../../Home.md) | [Next](viewport_cover.md)
 
 # vec3
 
@@ -40,6 +40,7 @@ The 3D vector type and its float math, shared by physics and the scene renderer.
 - Module: `contracts`
 - Uses: none
 - Used By:
+  - [sweep](sweep.md)
   - [animation](../../src/animation/animation.md)
   - [audio_spatial](../../src/audio/audio_spatial.md)
   - [character_clips](../../src/character/character_clips.md)

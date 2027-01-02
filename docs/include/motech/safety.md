@@ -20,6 +20,7 @@ The safety marks: counted arrays, null, borrowed pointers and locks. A mark stat
   - [gpu_draw](gpu_draw.md)
   - [gpu_overlay](gpu_overlay.md)
   - [sim](sim.md)
+  - [sweep](sweep.md)
   - [animation](../../src/animation/animation.md)
   - [audio](../../src/audio/audio.md)
   - [audio_options](../../src/audio/audio_options.md)
