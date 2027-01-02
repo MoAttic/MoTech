@@ -69,7 +69,8 @@ static const char *add_line(Reading *reading, const char *line, double min_passe
     if (strncmp(line, "perf: ", 6) == 0)
         return add_second(reading, line, min_passes);
     if (strncmp(line, "version ", 8) == 0) {
-        (void)snprintf(window->version, sizeof window->version, "%s", line + 8);
+        /* A version is cut to what the report holds. */
+        (void)snprintf(window->version, sizeof window->version, "%.95s", line + 8);
         return nullptr;
     }
     if (strncmp(line, "hz ", 3) == 0)
