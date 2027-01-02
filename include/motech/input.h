@@ -244,6 +244,20 @@ void motech_input_handle_event(MoTechInputMap *map, const MoTechInputEvent *even
  * @invariant The map is not changed.
  */
 bool motech_input_action_down(const MoTechInputMap *map, int action);
+/** The actions one word of a held mask holds, one bit each. */
+#define MOTECH_INPUT_HELD_WORD_BITS 64u
+/** The words the held mask of count actions takes. */
+#define MOTECH_INPUT_HELD_WORDS(count) \
+    (((size_t)(count) + MOTECH_INPUT_HELD_WORD_BITS - 1u) / MOTECH_INPUT_HELD_WORD_BITS)
+
+/**
+ * Reads which of many actions are held, so a tick reads them once and every later query is a bit test.
+ * @behavior Fills MOTECH_INPUT_HELD_WORDS(count) words. Bit i % MOTECH_INPUT_HELD_WORD_BITS of word i / MOTECH_INPUT_HELD_WORD_BITS is set while actions[i] is held, as
+ * motech_input_action_down tells it. An unknown action reads as up.
+ * @invariant The map is not changed and no word past those is written. A null map fills the words with zero. A null
+ * actions or held reads and writes nothing.
+ */
+void motech_input_held(const MoTechInputMap *map, const int *actions, size_t count, uint64_t *held);
 /**
  * Tests a press edge.
  * @behavior Returns true when the action went down this frame.

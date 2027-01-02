@@ -354,6 +354,22 @@ bool motech_input_action_down(const MoTechInputMap *map, int id) {
     return action_ok(map, id) && map->actions[id].down;
 }
 
+void motech_input_held(const MoTechInputMap *map, const int *actions, size_t count, uint64_t *held) {
+    if (!actions || !held) {
+        return;
+    }
+    for (size_t i = 0; i < count; i++) {
+        const size_t word = i / MOTECH_INPUT_HELD_WORD_BITS;
+        const size_t bit = i % MOTECH_INPUT_HELD_WORD_BITS;
+        if (bit == 0) {
+            held[word] = 0;
+        }
+        if (motech_input_action_down(map, actions[i])) {
+            held[word] |= UINT64_C(1) << bit;
+        }
+    }
+}
+
 bool motech_input_action_pressed(const MoTechInputMap *map, int id) {
     return action_ok(map, id) && map->actions[id].pressed;
 }

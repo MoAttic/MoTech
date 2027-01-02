@@ -619,8 +619,37 @@ static void test_sensor_table(void) {
     motech_input_destroy(m);
 }
 
+/** A held mask fills as many words as its count takes and no more. */
+static void test_held_mask(void) {
+    enum { COUNT = 130 };
+    MoTechInputMap *m = motech_input_create();
+    CHECK(m != nullptr);
+    const int up = motech_input_define_action(m, "up");
+    const int down = motech_input_define_action(m, "down");
+    CHECK_EQ(motech_input_bind_action(m, up, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_W)), MOTECH_OK);
+    const MoTechInputEvent press = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1.0f);
+    motech_input_handle_event(m, &press);
+    int actions[COUNT];
+    for (int i = 0; i < COUNT; i++) {
+        actions[i] = down;
+    }
+    actions[0] = actions[64] = actions[COUNT - 1] = up;
+    actions[1] = -1;
+    uint64_t held[MOTECH_INPUT_HELD_WORDS(COUNT) + 1];
+    memset(held, 0xFF, sizeof held);
+    motech_input_held(m, actions, COUNT, held);
+    CHECK(held[0] == 1u && held[1] == 1u && held[2] == 2u && held[3] == UINT64_MAX);
+    motech_input_held(nullptr, actions, COUNT, held);
+    CHECK(held[0] == 0u && held[1] == 0u && held[2] == 0u && held[3] == UINT64_MAX);
+    motech_input_held(m, nullptr, COUNT, held);
+    motech_input_held(m, actions, COUNT, nullptr);
+    CHECK(held[0] == 0u);
+    motech_input_destroy(m);
+}
+
 int main(void) {
     test_begin();
+    test_held_mask();
     test_sensor_table();
     test_repeated_source_restore();
     test_state_part();

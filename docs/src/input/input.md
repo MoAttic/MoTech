@@ -37,6 +37,7 @@ Native input: the Input plugin contract and the action and axis map. A backend M
 - `motech_input_begin_frame`: Resets the pressed and released edges and the motion sums.
 - `motech_input_handle_event`: Updates the actions and axes bound to the source of the event.
 - `motech_input_action_down`: Returns true while the action is held: a bound source has a value of at least 0.5 in magnitude. An unknown action gives false.
+- `motech_input_held`: Fills MOTECH_INPUT_HELD_WORDS(count) words. Bit i % MOTECH_INPUT_HELD_WORD_BITS of word i / MOTECH_INPUT_HELD_WORD_BITS is set while actions[i] is held, as motech_input_action_down tells it. An unknown action reads as up.
 - `motech_input_action_pressed`: Returns true when the action went down this frame.
 - `motech_input_action_released`: Returns true when the action went up this frame.
 - `motech_input_axis_value`: Returns the sum of the contributions of the bound sources.
