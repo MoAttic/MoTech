@@ -1,13 +1,12 @@
-# Pareto cycle
+# Pareto report
 
-One run of `run.sh` starts each target on its guest, measures a window inside a level and writes one
-line of JSON for each target to `<out>/pareto.jsonl`. The head of [run.sh](run.sh) gives its command
-line and the form of the targets file. The guests, sizes, budgets and program commands are in that
-file, which the caller owns.
+`motech_pareto` reads one second of `perf:` lines and writes one JSON line summarizing frame rate,
+frame time, worst-second p99, CPU time per picture, and a two-part contributor gap breakdown
+(frame thread on-CPU vs off-CPU).
 
 ```sh
 cmake --build <tree> --target motech_pareto
-sh tools/pareto/run.sh <tree>/tools/pareto/motech_pareto <targets file> <out folder>
+<samples> | <tree>/tools/pareto/motech_pareto measure <name> <target> <width> <height> <fps> <cpu_ms|-> <min_passes>
 ```
 
 ## What a measured line says
