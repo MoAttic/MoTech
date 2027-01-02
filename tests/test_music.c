@@ -980,6 +980,63 @@ static void stereo_gain_ramps(void) {
     check_sides(&music, 50, 49, 4000, 2000);
 }
 
+/* A song that no one touches is mixed in runs. Each frame still has the value of its sample under
+ * the gains, and a change in the middle of a block is heard from its very frame, however the pulls
+ * are cut. */
+enum { RUN_FRAMES = 3000, RUN_CHANGE = 1501 };
+
+static int32_t run_sample(uint64_t frame, size_t channel) {
+    return (int32_t)((frame * (7919u + 104729u * channel)) % 60001u) - 30000;
+}
+
+static int run_render(void *self, const MoTechMusicBlock *block) {
+    (void)self;
+    for (size_t f = 0; f < block->frames; f++) {
+        block->stereo[f * 2] = run_sample(block->frame + f, 0);
+        block->stereo[f * 2 + 1] = run_sample(block->frame + f, 1);
+        block->send[f] = run_sample(block->frame + f, 2);
+    }
+    return (int)block->frames;
+}
+
+static void runs_match(size_t cut) {
+    static int32_t sum[RUN_FRAMES * 2], send[RUN_FRAMES], one[RUN_FRAMES * 2], one_send[RUN_FRAMES];
+    const MoTechMusicSource source = {.table = MOTECH_TABLE_HEADER(MoTechMusicSource),
+                                      .render = run_render};
+    const MoTechMusicTrack track = {.source = &source};
+    MoTechMusic cuts = started(), frames = started();
+    memset(sum, 0, sizeof sum), memset(send, 0, sizeof send);
+    memset(one, 0, sizeof one), memset(one_send, 0, sizeof one_send);
+    MoTechMusic *both[2] = {&cuts, &frames};
+    for (size_t i = 0; i < 2; i++) {
+        CHECK(motech_music_set_gain(both[i], 0.75f, 0.3f, 0) == MOTECH_OK);
+        CHECK(motech_music_play(both[i], &track, 0) == MOTECH_OK);
+    }
+    for (size_t at = 0; at < RUN_FRAMES;) {
+        size_t stop = at < RUN_CHANGE ? RUN_CHANGE : RUN_FRAMES;
+        size_t n = stop - at < cut ? stop - at : cut;
+        if (at == RUN_CHANGE) {
+            for (size_t i = 0; i < 2; i++) {
+                CHECK(motech_music_hold(both[i], true) == MOTECH_OK);
+            }
+        }
+        CHECK(motech_music_mix_send(&cuts, sum + at * 2, send + at, n, 0.5f) == (int)n);
+        for (size_t f = at; f < at + n; f++) {
+            CHECK(motech_music_mix_send(&frames, one + f * 2, one_send + f, 1, 0.5f) == 1);
+        }
+        at += n;
+    }
+    CHECK(memcmp(sum, one, sizeof sum) == 0 && memcmp(send, one_send, sizeof send) == 0);
+    const int64_t full = (int64_t)1 << 30;
+    const int64_t left = (int64_t)(0.75f * (float)full), right = (int64_t)(0.3f * (float)full);
+    for (size_t f = 1000; f < RUN_CHANGE; f++) {
+        CHECK(sum[f * 2] == run_sample(f, 0) * left / full / 2);
+        CHECK(sum[f * 2 + 1] == run_sample(f, 1) * right / full / 2);
+        CHECK(send[f] == run_sample(f, 2) * ((left + right) / 2) / full / 2);
+    }
+    CHECK(sum[(RUN_FRAMES - 1) * 2] == 0 && send[RUN_FRAMES - 1] == 0);
+}
+
 int main(void) {
     test_begin();
     fill();
@@ -1022,5 +1079,8 @@ int main(void) {
     stop_ends_during_the_ramp(true);
     stop_ends_during_the_ramp(false);
     stereo_gain_ramps();
+    for (size_t i = 0; i < sizeof CUTS / sizeof CUTS[0]; i++) {
+        runs_match(CUTS[i]);
+    }
     return test_finish();
 }

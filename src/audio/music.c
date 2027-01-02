@@ -432,6 +432,58 @@ static int mix_frame(MoTechMusic *m, int32_t *sum, int32_t *send, int64_t gain) 
     return faded != MOTECH_OK ? faded : played;
 }
 
+/** True when a level stands at its aim. */
+static bool side_rests(const MoTechMusicSide *side) {
+    return side->level == side->aim;
+}
+
+/** True when one live song plays at full level and no hold, fade, cut or gain moves. */
+static bool rests(const MoTechMusic *m) {
+    bool held = m->held || m->hold_level != FULL_LEVEL;
+    bool alone = !loaded(&m->fading) && m->cut_left == 0 && !m->waits;
+    bool sides = side_rests(&m->sides[0]) && side_rests(&m->sides[1]);
+    const MoTechMusicDeck *deck = &m->current;
+    bool full = deck->level == FULL_LEVEL && deck->aim == FULL_LEVEL;
+    bool live = full && deck->track.source;
+    bool still = sides && !held;
+    return alone && still && live;
+}
+
+/**
+ * Returns how many frames mix_run may add at once, 0 for none. The last frame of a block goes
+ * through mix_frame, which ends the song or renders the next block.
+ */
+static size_t resting_frames(const MoTechMusic *m, size_t frames) {
+    const MoTechMusicDeck *deck = &m->current;
+    if (!rests(m) || deck->read + 1u >= deck->ready) {
+        return 0;
+    }
+    size_t left = deck->ready - deck->read - 1u;
+    return frames < left ? frames : left;
+}
+
+/** Adds frames of a transport that rests, as mix_frame does. */
+static void mix_run(MoTechMusic *m, int32_t *sum, int32_t *send, size_t frames, int64_t gain) {
+    MoTechMusicDeck *deck = &m->current;
+    const int64_t left = m->sides[0].level;
+    const int64_t right = m->sides[1].level;
+    const int64_t middle = (left + right) / 2;
+    const int32_t *stereo = deck->stereo + (size_t)deck->read * 2u;
+    const int32_t *effect = deck->send + deck->read;
+    for (size_t f = 0; f < frames; f++) {
+        sum[f * 2u] += (int32_t)(stereo[f * 2u] * left / FULL_LEVEL * gain / GAIN_UNITY);
+        sum[f * 2u + 1u] += (int32_t)(stereo[f * 2u + 1u] * right / FULL_LEVEL * gain / GAIN_UNITY);
+    }
+    for (size_t f = 0; send && f < frames; f++) {
+        send[f] += (int32_t)(effect[f] * middle / FULL_LEVEL * gain / GAIN_UNITY);
+    }
+    deck->last[0] = stereo[(frames - 1u) * 2u];
+    deck->last[1] = stereo[(frames - 1u) * 2u + 1u];
+    deck->last[SEND] = effect[frames - 1u];
+    deck->frame += frames;
+    deck->read += (uint32_t)frames;
+}
+
 /** Adds frames to the sums and to an effect bus, if any, and returns the first failure. */
 static int mix_buses(MoTechMusic *m, int32_t *sum, int32_t *send, size_t frames, float gain) {
     bool started = m && m->rate != 0;
@@ -443,9 +495,17 @@ static int mix_buses(MoTechMusic *m, int32_t *sum, int32_t *send, size_t frames,
     float held_in = fminf(fmaxf(gain, 0.0f), 1.0f);
     int64_t q12 = (int64_t)lroundf(held_in * (float)GAIN_UNITY);
     int status = MOTECH_OK;
-    for (size_t f = 0; f < frames; f++) {
-        int rc = mix_frame(m, sum + f * 2u, send ? send + f : nullptr, q12);
+    for (size_t f = 0; f < frames;) {
+        int32_t *effect = send ? send + f : nullptr;
+        size_t run = resting_frames(m, frames - f);
+        if (run > 0) {
+            mix_run(m, sum + f * 2u, effect, run, q12);
+            f += run;
+            continue;
+        }
+        int rc = mix_frame(m, sum + f * 2u, effect, q12);
         status = status != MOTECH_OK ? status : rc;
+        f++;
     }
     return status != MOTECH_OK ? status : (int)frames;
 }
