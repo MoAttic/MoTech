@@ -116,7 +116,8 @@ static MoTechVec3 corner_at(const MoTechLightBox *box, uint32_t corner) {
     return at;
 }
 
-/** True when no side of the tile has the whole box behind it. Each side is linear over the box. */
+/** True when no side of what the tile holds has the whole box behind it. Each side is linear over
+ * the box. */
 static bool sides_meet(const MoTechShadowTile *tile, const MoTechLightBox *box) {
     float most[SIDES];
     for (size_t side = 0; side < SIDES; side++) {
@@ -129,10 +130,10 @@ static bool sides_meet(const MoTechShadowTile *tile, const MoTechLightBox *box) 
         const float z = clip_at(tile, 2, at);
         for (size_t axis = 0; axis < 2; axis++) {
             const float value = clip_at(tile, axis, at);
-            most[2 * axis] = fmaxf(most[2 * axis], w - value);
-            most[2 * axis + 1] = fmaxf(most[2 * axis + 1], w + value);
+            most[2 * axis] = fmaxf(most[2 * axis], w * tile->drawn[2 + axis] - value);
+            most[2 * axis + 1] = fmaxf(most[2 * axis + 1], value - w * tile->drawn[axis]);
         }
-        most[SIDE_NEAR] = fmaxf(most[SIDE_NEAR], z);
+        most[SIDE_NEAR] = fmaxf(most[SIDE_NEAR], z - w * tile->front);
         most[SIDE_FAR] = fmaxf(most[SIDE_FAR], w - z);
         deepest = fmaxf(deepest, fabsf(w));
     }
@@ -145,8 +146,20 @@ static bool sides_meet(const MoTechShadowTile *tile, const MoTechLightBox *box) 
     return meets;
 }
 
+/** True when a box meets the one around all that the drawn body can shade. */
+static bool shade_meets(const MoTechShadowTile *tile, const MoTechLightBox *box) {
+    const float *low = tile->low, *high = tile->high;
+    const bool x = box->low.x <= high[0] && box->high.x >= low[0];
+    const bool y = box->low.y <= high[1] && box->high.y >= low[1];
+    const bool z = box->low.z <= high[2] && box->high.z >= low[2];
+    return x && y && z;
+}
+
 bool motech_shadow_tile_reaches(const MoTechShadowTile *tile, const MoTechLightBox *box) {
-    if (!(tile->strength > 0.0f) || !(box_square(box, tile->ball) < tile->ball_square)) {
+    if (!(tile->strength > 0.0f) || !shade_meets(tile, box)) {
+        return false;
+    }
+    if (!(box_square(box, tile->ball) < tile->ball_square)) {
         return false;
     }
     return sides_meet(tile, box);

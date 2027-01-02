@@ -100,6 +100,69 @@ static void check_light(MoTechLightType type) {
     CHECK(unshaded > BOXES / 2u && unshaded < BOXES);
 }
 
+/* Whether the way from a point to the light goes through a box. */
+static bool way_meets(const MoTechLight *light, MoTechVec3 from, const MoTechLightBox *box) {
+    const bool lamp = light->type != MOTECH_LIGHT_DIRECTIONAL;
+    const MoTechVec3 way =
+        lamp ? motech_vec3_sub(light->position, from) : motech_vec3_scale(light->direction, -1.0f);
+    const float start[3] = {from.x, from.y, from.z}, along[3] = {way.x, way.y, way.z};
+    const float low[3] = {box->low.x, box->low.y, box->low.z};
+    const float high[3] = {box->high.x, box->high.y, box->high.z};
+    float enter = 0.0f, leave = lamp ? 1.0f : 1e6f;
+    for (size_t k = 0; k < 3; k++) {
+        const float a = (low[k] - start[k]) / along[k], b = (high[k] - start[k]) / along[k];
+        enter = fmaxf(enter, fminf(a, b));
+        leave = fminf(leave, fmaxf(a, b));
+    }
+    return enter <= leave;
+}
+
+/* A tile that knows the box of its body never leaves out a box with a point behind the body, and
+ * leaves out more boxes than one that counts as drawn all over. */
+static void check_drawn(MoTechLightType type) {
+    const MoTechLight light = light_of(type);
+    const MoTechLightBox body = {{-0.3f, 0.1f, -0.25f}, {0.3f, 1.9f, 0.25f}};
+    plan_for(&light);
+    const MoTechShadowTile whole = g_plan.tiles[0];
+    MoTechShadowTile tile = whole;
+    CHECK_EQ(motech_shadow_tile_drawn(&tile, body.low, body.high), MOTECH_OK);
+    uint32_t lost = 0, more = 0, shaded = 0, fewer = 0;
+    for (uint32_t i = 0; i < BOXES; i++) {
+        const MoTechLightBox box = box_at(i);
+        const bool reaches = motech_shadow_tile_reaches(&tile, &box);
+        const bool before = motech_shadow_tile_reaches(&whole, &box);
+        more += reaches && !before ? 1u : 0u;
+        fewer += before && !reaches ? 1u : 0u;
+        for (uint32_t p = 0; p < POINTS; p++) {
+            const MoTechVec3 at = point_at(&box, p);
+            MoTechVec3 read = {0};
+            const bool behind = way_meets(&light, at, &body) &&
+                                motech_shadow_project(&tile, at, (MoTechVec3){0, 1, 0}, &read);
+            shaded += behind ? 1u : 0u;
+            lost += behind && !reaches ? 1u : 0u;
+        }
+    }
+    CHECK_EQ(lost, 0u);
+    CHECK_EQ(more, 0u);
+    CHECK(shaded > 20);
+    CHECK(fewer > 0);
+}
+
+/* A box that is turned, not finite or behind the lamp changes nothing of a tile. */
+static void test_drawn_refused(void) {
+    const MoTechLight light = light_of(MOTECH_LIGHT_POINT);
+    plan_for(&light);
+    MoTechShadowTile tile = g_plan.tiles[0];
+    const MoTechVec3 low = {-1, 0, -1}, high = {1, 2, 1};
+    CHECK_EQ(motech_shadow_tile_drawn(nullptr, low, high), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shadow_tile_drawn(&tile, high, low), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shadow_tile_drawn(&tile, low, (MoTechVec3){NAN, 2, 1}), MOTECH_ERR_INVALID);
+    CHECK_EQ(motech_shadow_tile_drawn(&tile, low, (MoTechVec3){9, 9, 9}), MOTECH_OK);
+    CHECK_NEAR(tile.drawn[0], -1.0, 0.0);
+    CHECK_NEAR(tile.drawn[3], 1.0, 0.0);
+    CHECK_NEAR(tile.front, 0.0, 0.0);
+}
+
 /* A tile without strength and a light without a tile shade nothing. */
 static void test_nothing_to_shade(void) {
     const MoTechLight light = light_of(MOTECH_LIGHT_POINT);
@@ -201,6 +264,10 @@ int main(void) {
     check_light(MOTECH_LIGHT_POINT);
     check_light(MOTECH_LIGHT_SPOT);
     check_light(MOTECH_LIGHT_DIRECTIONAL);
+    check_drawn(MOTECH_LIGHT_POINT);
+    check_drawn(MOTECH_LIGHT_SPOT);
+    check_drawn(MOTECH_LIGHT_DIRECTIONAL);
+    test_drawn_refused();
     test_nothing_to_shade();
     return test_finish();
 }

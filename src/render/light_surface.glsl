@@ -5,13 +5,13 @@
  *
  * The host defines these before it:
  *   vec4 motech_light_at(int row)          row of the MoTechLightRow array, four for each light
- *   vec4 motech_tile_at(int row)           row of the MoTechShadowTile array, eight for each tile
+ *   vec4 motech_tile_at(int row)           row of the MoTechShadowTile array, eleven for each tile
  *   float motech_shadow_depth(ivec2 texel) raw depth of the atlas at a texel, row 0 on top
  *   int motech_shadow_side()               the side of the atlas in texels
  *   float motech_light_visibility(int light)
  *                                          share of a light that the walls let through, 1 for all
- *   #define MOTECH_TILE_BALLS             only by a host with a vec4 motech_tile_ball(int tile) of its own, the last
- *                                          row of a tile, for balls that it keeps nearer than the tiles
+ *   #define MOTECH_TILE_BALLS             only by a host with a vec4 motech_tile_ball(int tile) of its own, row 7
+ *                                          of a tile, for balls that it keeps nearer than the tiles
  *   #define MOTECH_SHADOW_TAPS            1, 4 or 9
  *   #define MOTECH_LIGHT_SPECULAR          1, or 0 to leave the highlights out
  *
@@ -26,7 +26,7 @@
 
 const float MOTECH_PI = 3.14159265358979;
 const int MOTECH_LIGHT_ROWS = 4;
-const int MOTECH_TILE_ROWS = 8;
+const int MOTECH_TILE_ROWS = 11;
 /* MOTECH_LIGHT_ROW_CONSTANT_FALLOFF of the row flags. */
 const int MOTECH_ROW_CONSTANT_FALLOFF = 256;
 

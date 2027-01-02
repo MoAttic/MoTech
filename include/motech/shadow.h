@@ -78,11 +78,11 @@ typedef struct MoTechShadowRequest {
 } MoTechShadowRequest;
 
 /* The vec4 rows of one tile and of one light. */
-constexpr size_t MOTECH_SHADOW_TILE_ROWS = 8;
+constexpr size_t MOTECH_SHADOW_TILE_ROWS = 11;
 constexpr size_t MOTECH_LIGHT_ROW_ROWS = 4;
 
 /**
- * One tile of the atlas, eight vec4 as the shader reads it.
+ * One tile of the atlas, eleven vec4 as the shader reads it.
  * @behavior Holds how the depth pass writes and how a receiver reads one light and one caster. The
  * shadow takes strength times the light of its own light and nothing of any other, so the shadows
  * of several lights on one body are each as dark as their light is bright.
@@ -90,8 +90,10 @@ constexpr size_t MOTECH_LIGHT_ROW_ROWS = 4;
  * atlas side, both exact. near_plane and far_plane count from a lamp, or from the front of the
  * caster for a sun. strength is from 0 to 1. A game may lower it, as for a body that a wall keeps
  * half in the dark. The ball holds every point that motech_shadow_project finds inside the tile, so
- * a receiver outside of it reads nothing else of the tile. A game changes no other field but by
- * motech_shadow_tile_end.
+ * a receiver outside of it reads nothing else of the tile. Around what the tile holds lies a part
+ * of the atlas that stays clear. A receiver there, or outside of the box from low to high, is not
+ * shaded. The planner counts the whole tile as drawn. A game changes no other field but by
+ * motech_shadow_tile_end and motech_shadow_tile_drawn.
  */
 typedef struct MoTechShadowTile {
     float world_to_clip[MOTECH_MATRIX_FLOATS];
@@ -108,6 +110,11 @@ typedef struct MoTechShadowTile {
     float throw_length;             /* the shadow fades out over the last quarter of it */
     float ball[MOTECH_VEC3_FLOATS]; /* the middle of the ball around all that the tile shades */
     float ball_square;              /* its radius, squared */
+    float low[MOTECH_VEC3_FLOATS];  /* the box around all that the drawn body can shade */
+    float front;                    /* the least clip depth of a receiver behind the body */
+    float high[MOTECH_VEC3_FLOATS];
+    float unused;
+    float drawn[4]; /* clip x and y over w that reads the body: from x, from y, to x, to y */
 } MoTechShadowTile;
 static_assert(sizeof(MoTechShadowTile) ==
               sizeof(float[MOTECH_SHADOW_TILE_ROWS * MOTECH_VEC4_FLOATS]));
@@ -190,6 +197,15 @@ static_assert(offsetof(MoTechLightRow, inner_cosine) ==
  * @invariant A refused call writes nothing.
  */
 [[nodiscard]] int motech_shadow_tile_end(MoTechShadowTile *tile, float end, float fade);
+/**
+ * Says which box holds every triangle that the game draws into a tile.
+ * @behavior Fits low, high, front and drawn of the tile to the box, so motech_shadow_tile_reaches
+ * leaves out the draws that only the clear part of the tile meets. It moves no texel. Returns
+ * MOTECH_ERR_INVALID for a null tile, or a box that is not finite or is turned. A box that reaches
+ * to the lamp or behind it leaves the tile as it is.
+ * @invariant Call it after motech_shadow_tile_end, which counts the whole tile as drawn again.
+ */
+[[nodiscard]] int motech_shadow_tile_drawn(MoTechShadowTile *tile, MoTechVec3 low, MoTechVec3 high);
 /**
  * Finds where a receiver reads a tile.
  * @behavior Fills the atlas uv in x and y and the depth to compare in z, and returns true. It

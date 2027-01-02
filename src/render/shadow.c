@@ -27,6 +27,10 @@ constexpr float MAX_BOX_SLOPE = 4.0f;
 constexpr float FADE_RATIO = 0.25f;
 /** How much wider than its tile a ball is, so the rounding of a pixel never meets its edge. */
 constexpr float BALL_SPARE_RATIO = 1.001f;
+/** How many texels past its softest tap a receiver still reads, with the rounding to a texel. */
+constexpr float EDGE_SPARE_TEXELS = 1.5f;
+/** How far before the body a receiver still counts as behind it, in clip depth. */
+constexpr float FRONT_SPARE_DEPTH = 0.01f;
 
 /** A light and a caster that share a tile. */
 typedef struct Pair {
@@ -494,6 +498,16 @@ static void put_ball(MoTechShadowTile *tile) {
     tile->ball[1] = at.y;
     tile->ball[2] = at.z;
     tile->ball_square = radius * radius;
+    /* Until the game says what it draws, the whole tile counts. */
+    tile->low[0] = at.x - radius;
+    tile->low[1] = at.y - radius;
+    tile->low[2] = at.z - radius;
+    tile->high[0] = at.x + radius;
+    tile->high[1] = at.y + radius;
+    tile->high[2] = at.z + radius;
+    tile->front = 0.0f;
+    tile->drawn[0] = tile->drawn[1] = -1.0f;
+    tile->drawn[2] = tile->drawn[3] = 1.0f;
 }
 
 /** Builds the tile of a placed pair. */
@@ -550,6 +564,89 @@ int motech_shadow_tile_end(MoTechShadowTile *tile, float end, float fade) {
     tile->far_plane = end;
     tile->throw_length = fade / FADE_RATIO;
     put_ball(tile);
+    return MOTECH_OK;
+}
+
+/** What a tile sees of a box, and the box around the shade behind it. */
+typedef struct Drawn {
+    float from[2], to[2]; /* clip x and y over w */
+    float front;          /* the least clip depth */
+    MoTechVec3 low, high;
+} Drawn;
+
+/** Widens a box to hold a point. */
+static void hold_point(Drawn *d, MoTechVec3 at) {
+    d->low = motech_vec3(fminf(d->low.x, at.x), fminf(d->low.y, at.y), fminf(d->low.z, at.z));
+    d->high = motech_vec3(fmaxf(d->high.x, at.x), fmaxf(d->high.y, at.y), fmaxf(d->high.z, at.z));
+}
+
+/** Adds one corner of the box and the end of its shade to what a tile sees. False for a corner that
+ * the lamp does not look at. */
+static bool see_corner(const MoTechShadowTile *tile, MoTechVec3 at, Drawn *d) {
+    const float *m = tile->world_to_clip;
+    const MoTechVec3 ahead = tile_axis(tile, 2);
+    const float w = motech_vec3_dot(tile_axis(tile, MAT4_SIDE_CELLS - 1u), at) + m[MAT4_CELLS - 1u];
+    if (!(w > 0.0f)) {
+        return false;
+    }
+    const float depth = (motech_vec3_dot(ahead, at) + m[CELL_XT + 2u]) / w;
+    for (size_t axis = 0; axis < 2u; axis++) {
+        const float seen = (motech_vec3_dot(tile_axis(tile, axis), at) + m[CELL_XT + axis]) / w;
+        d->from[axis] = fminf(d->from[axis], seen);
+        d->to[axis] = fmaxf(d->to[axis], seen);
+    }
+    d->front = fminf(d->front, depth);
+    hold_point(d, at);
+    /* The light of a sun goes ahead. That of a lamp goes on from the lamp, which is the middle of
+     * the ball less the way to it. */
+    MoTechVec3 way;
+    float more;
+    if (tile_of_lamp(tile)) {
+        const MoTechVec3 forward = tile_axis(tile, MAT4_SIDE_CELLS - 1u);
+        const MoTechVec3 middle = motech_vec3(tile->ball[0], tile->ball[1], tile->ball[2]);
+        const float deep = motech_vec3_dot(forward, middle) + m[MAT4_CELLS - 1u];
+        way = motech_vec3_sub(at, motech_vec3_sub(middle, motech_vec3_scale(forward, deep)));
+        more = tile->far_plane / w - 1.0f;
+    } else {
+        way = motech_vec3_scale(ahead, 1.0f / motech_vec3_dot(ahead, ahead));
+        more = 1.0f - depth;
+    }
+    hold_point(d, motech_vec3_add(at, motech_vec3_scale(way, fmaxf(more, 0.0f))));
+    return true;
+}
+
+int motech_shadow_tile_drawn(MoTechShadowTile *tile, MoTechVec3 low, MoTechVec3 high) {
+    const bool finite = finite3(low) && finite3(high);
+    const bool upright = low.x <= high.x && low.y <= high.y && low.z <= high.z;
+    if (!tile || !finite || !upright) {
+        return MOTECH_ERR_INVALID;
+    }
+    Drawn d = {.from = {1.0f, 1.0f}, .to = {-1.0f, -1.0f}, .front = 1.0f, .low = low, .high = high};
+    for (uint32_t i = 0; i < BOX_CORNERS; i++) {
+        const MoTechVec3 at =
+            motech_vec3((i & HIGH_X) != 0 ? high.x : low.x, (i & HIGH_Y) != 0 ? high.y : low.y,
+                        (i & HIGH_Z) != 0 ? high.z : low.z);
+        if (!see_corner(tile, at, &d)) {
+            return MOTECH_OK;
+        }
+    }
+    /* The normal offset is a fixed count of texels, so it tells how wide a texel is. */
+    const float texel = tile->normal_offset / NORMAL_OFFSET_TEXELS;
+    const float half = 1.0f / motech_vec3_length(tile_axis(tile, 0));
+    const float edge = (tile->softness + EDGE_SPARE_TEXELS) * texel;
+    const float wide = tile_of_lamp(tile) ? tile->far_plane : 1.0f;
+    const float around = (edge + tile->normal_offset) * wide * BALL_SPARE_RATIO;
+    for (size_t axis = 0; axis < 2u; axis++) {
+        tile->drawn[axis] = fmaxf(d.from[axis] - edge / half, -1.0f);
+        tile->drawn[2u + axis] = fminf(d.to[axis] + edge / half, 1.0f);
+    }
+    tile->front = fmaxf(d.front - FRONT_SPARE_DEPTH, 0.0f);
+    tile->low[0] = d.low.x - around;
+    tile->low[1] = d.low.y - around;
+    tile->low[2] = d.low.z - around;
+    tile->high[0] = d.high.x + around;
+    tile->high[1] = d.high.y + around;
+    tile->high[2] = d.high.z + around;
     return MOTECH_OK;
 }
 

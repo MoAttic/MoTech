@@ -40,9 +40,11 @@ typedef struct MoTechLightBox {
 /**
  * Tells whether a point of a box can read a shadow tile.
  * @behavior Returns false when the ball or one side of the tile keeps the whole box out, or when
- * the tile has no strength. It counts the step that a receiver takes along its normal.
- * @invariant False only when motech_shadow_project refuses every point of the box with every normal
- * of unit length, or when the tile holds no light off.
+ * the tile has no strength. The same for a box that only the clear part of the tile meets, when the
+ * game said what it draws (motech_shadow_tile_drawn). It counts the step that a receiver takes
+ * along its normal and the spread of the taps.
+ * @invariant False only when the tile holds no light off at any point of the box, with any normal
+ * of unit length.
  */
 [[nodiscard]] bool motech_shadow_tile_reaches(const MoTechShadowTile *tile,
                                               const MoTechLightBox *box);
