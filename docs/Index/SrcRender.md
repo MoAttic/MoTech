@@ -17,4 +17,4 @@
 - [scene](../src/render/scene.md): render, 10 functions, 16 types
 - [shader_set](../src/render/shader_set.md): render, 4 functions, 2 types
 - [shadow](../src/render/shadow.md): render, 5 functions, 7 types
-- [world](../src/render/world.md): render, 8 functions, 9 types
+- [world](../src/render/world.md): render, 8 functions, 10 types

@@ -120,9 +120,16 @@ typedef enum MoTechGlProgram : uint32_t {
     MOTECH_GL_PROGRAM_COPY,
     MOTECH_GL_PROGRAM_OVERLAY,
     MOTECH_GL_PROGRAM_DEPTH,
+    MOTECH_GL_PROGRAM_SKINNED,
     MOTECH_GL_PROGRAMS
 } MoTechGlProgram;
 
+/** The binding points of the uniform blocks. */
+enum { MOTECH_GL_POINT_DRAW = 0, MOTECH_GL_POINT_SKIN };
+
+/** Points the samplers and the blocks of a built draw program and leaves it in use. False for one
+ * without its blocks. */
+bool motech_gl_point_draw(const MoTechGlFns *fns, uint32_t program, bool skinned);
 /** Builds a program, or returns 0 and writes the log of the driver. */
 uint32_t motech_gl_build(const MoTechGlFns *fns, uint32_t profile, MoTechGlProgram program,
                          char *log, size_t log_bytes);

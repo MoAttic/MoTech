@@ -1,9 +1,9 @@
 <!-- motech:generated, do not edit by hand -->
-[Prev](gl_scene.md) | [Up](../../Home.md) | [Next](gl_state.md)
+[Prev](gl_scene.md) | [Up](../../Home.md) | [Next](gl_skin.md)
 
 # gl_shader
 
-The shader sources of the GL device and the code that builds its four programs. A program MUST build for OpenGL ES 3.0 and for OpenGL 3.3 core.
+The shader sources of the GL device and the code that builds its programs. A program MUST build for OpenGL ES 3.0 and for OpenGL 3.3 core.
 
 - Module: `gpu`
 - Source: `src/gpu/gl_shader.c`

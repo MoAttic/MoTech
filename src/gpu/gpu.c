@@ -119,6 +119,8 @@ static void drop_storage(MoTechGpuCore *core, MoTechGpuSurface *surface) {
     if (!surface->borrowed) {
         core->backend->drop(core->device, surface);
     }
+    free(surface->index_bones);
+    surface->index_bones = nullptr;
 }
 
 void motech_gpu_remove_surface(MoTechGpuCore *core, MoTechGpuSurfaces *surfaces,

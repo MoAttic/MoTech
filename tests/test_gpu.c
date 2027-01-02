@@ -1265,6 +1265,185 @@ static void test_static_mesh(void) {
     CHECK_EQ(placed[(SIDE - 1) * SIDE], 0xff00ff00u);
 }
 
+/* HALF again, with each corner at the origin of a bone that stands where the corner was. */
+static MoTechGpuSkin half_skin(void) {
+    MoTechGpuSkin skin = {.bone_count = 3, .ambient = {1, 1, 1}, .most = 1};
+    for (size_t i = 0; i < 3; i++) {
+        float *m = skin.bones[i].to_model;
+        m[0] = m[5] = m[10] = m[15] = 1.0f;
+        m[12] = HALF[i].x;
+        m[13] = HALF[i].y;
+    }
+    return skin;
+}
+
+static const MoTechGpuSkinVertex HALF_BOUND[3] = {{{0, 0, 1}, 0}, {{0, 0, 1}, 1}, {{0, 0, 1}, 2}};
+static const MoTechGpuVertex HALF_ORIGINS[3] = {{.z = 0.5f, .w = 1, .r = 1, .a = 1},
+                                                {.z = 0.5f, .w = 1, .r = 1, .a = 1},
+                                                {.z = 0.5f, .w = 1, .r = 1, .a = 1}};
+
+static MoTechGpuCommand make_skinned(uint32_t name) {
+    MoTechGpuCommand c = make_mesh(name);
+    c.as.mesh.skin = HALF_BOUND;
+    return c;
+}
+
+static MoTechGpuDraw draw_at(const MoTechGpuPlacement *at) {
+    return (MoTechGpuDraw){.pipeline = {.space = MOTECH_GPU_SPACE_CLIP,
+                                        .one = 1.0f,
+                                        .color_mask = 0xf,
+                                        .placement = at},
+                           .vertex_count = 3};
+}
+
+/* Three bones put the corners where the rigid mesh has them, and a mesh with skin vertices draws
+ * the same pixels as one without them when no skin is given. */
+static void test_skinned_mesh(void) {
+    g_api->forget(g_api->self);
+    MoTechGpuCommand made[4] = {create(31, SIDE, SIDE), make_mesh(1), make_skinned(2),
+                                make_skinned(3)};
+    made[3].as.mesh.vertices = HALF_ORIGINS;
+    CHECK_EQ(replay(made, 4), MOTECH_OK);
+    uint32_t wanted[SIDE_PIXELS];
+    uint32_t pixels[SIDE_PIXELS];
+    MoTechGpuPlacement at = identity_of(1);
+    const MoTechGpuDraw draw = draw_at(&at);
+    CHECK_EQ(picture(&draw, wanted), MOTECH_OK);
+    CHECK(lit_pixels(wanted) > 0);
+    at = identity_of(2);
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+    CHECK(memcmp(wanted, pixels, sizeof wanted) == 0);
+    at = identity_of(3);
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+    CHECK_EQ(lit_pixels(pixels), 0u);
+    MoTechGpuSkin skin = half_skin();
+    at.skin = &skin;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+    CHECK(memcmp(wanted, pixels, sizeof wanted) == 0);
+    /* the bone comes before the placement: half the size, then to the right by one */
+    at.to_clip[0] = at.to_clip[5] = 0.5f;
+    at.to_clip[12] = 0.5f;
+    at.to_clip[13] = -0.5f;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+    CHECK_EQ(pixels[(SIDE - 1) * SIDE + SIDE / 2], 0xff0000ffu);
+    CHECK_EQ(pixels[(SIDE - 1) * SIDE], 0u);
+    /* both sides of a triangle are drawn */
+    at = identity_of(3);
+    at.skin = &skin;
+    at.to_clip[0] = -1.0f;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+    CHECK_EQ(pixels[SIDE_PIXELS - 1], 0xff0000ffu);
+}
+
+/* The one color that a skin gives to all three corners of the shared picture. */
+static uint32_t skin_color(const MoTechGpuSkin *skin) {
+    static uint32_t pixels[GPU_MESH_PIXELS];
+    CHECK(gpu_skin_picture(g_api, skin, pixels));
+    uint32_t color = pixels[GPU_MESH_WIDTH * (GPU_MESH_HEIGHT - 10) + 12];
+    for (size_t i = 0; i < GPU_MESH_PIXELS; i++) {
+        CHECK(pixels[i] == color || pixels[i] == 0xff000000u);
+    }
+    return color;
+}
+
+/* Two lights, one behind the normal, the ambient and the cap. */
+static void test_skin_light(void) {
+    MoTechGpuSkin skin = gpu_skin();
+    CHECK_EQ(skin_color(&skin), GPU_SKIN_LIT);
+    MoTechGpuSkin away = skin;
+    for (size_t i = 0; i < 3; i++) {
+        memcpy(away.bones[i].directions[0], skin.bones[i].directions[2], sizeof(float[3]));
+        memcpy(away.bones[i].directions[1], skin.bones[i].directions[2], sizeof(float[3]));
+    }
+    /* every light is behind, so the ambient is all there is: 0.0625, 0.25 and 0.03125 */
+    CHECK_EQ(skin_color(&away), 0xfd084010u);
+    skin.most = 2.0f;
+    /* without a cap below 1 the green of 2.25 stops at the 1 of the target and alpha stays */
+    CHECK_EQ(skin_color(&skin), 0xff18ff50u);
+    skin.most = 0.25f;
+    CHECK_EQ(skin_color(&skin), 0x40184040u);
+}
+
+/* The color of the placement multiplies what the cap left. */
+static void test_skin_tint(void) {
+    g_api->forget(g_api->self);
+    MoTechGpuCommand made[2] = {create(31, SIDE, SIDE), make_skinned(3)};
+    made[1].as.mesh.vertices = HALF_ORIGINS;
+    CHECK_EQ(replay(made, 2), MOTECH_OK);
+    MoTechGpuSkin skin = half_skin();
+    skin.ambient[0] = 8.0f;
+    MoTechGpuPlacement at = identity_of(3);
+    at.skin = &skin;
+    at.color[0] = 0.25f;
+    const MoTechGpuDraw draw = draw_at(&at);
+    uint32_t pixels[SIDE_PIXELS];
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+    CHECK_EQ(pixels[(SIDE - 1) * SIDE], 0xff000040u);
+}
+
+/* Each broken skin is refused, and nothing past bone_count is read. */
+static void test_hostile_skins(void) {
+    static const uint32_t order[6] = {0, 0, 0, 0, 1, 2};
+    g_api->forget(g_api->self);
+    MoTechGpuCommand made[3] = {create(31, SIDE, SIDE), make_mesh(1), make_skinned(2)};
+    made[2].as.mesh.indices = order;
+    made[2].as.mesh.index_count = 6;
+    CHECK_EQ(replay(made, 3), MOTECH_OK);
+    uint32_t pixels[SIDE_PIXELS];
+    MoTechGpuSkin skin = half_skin();
+    MoTechGpuPlacement at = identity_of(1);
+    at.skin = &skin;
+    MoTechGpuDraw draw = draw_at(&at);
+    CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_INVALID);
+    at.mesh = 2;
+    draw.first_vertex = 3;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+    static const uint32_t counts[] = {0, 1, 2, 4, UINT32_MAX};
+    for (size_t i = 0; i < sizeof counts / sizeof counts[0]; i++) {
+        skin.bone_count = counts[i];
+        CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_INVALID);
+    }
+    /* the first triangle of the mesh follows bone 0 alone, so a skin of one bone draws it */
+    draw.first_vertex = 0;
+    skin.bone_count = 1;
+    skin.bones[1].to_model[0] = NAN;
+    skin.bones[2].directions[0][0] = INFINITY;
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+    draw.first_vertex = 3;
+    skin = half_skin();
+    float *const fields[] = {&skin.bones[0].to_model[3],
+                             &skin.bones[2].to_model[15],
+                             &skin.bones[1].directions[0][2],
+                             &skin.bones[2].directions[2][0],
+                             &skin.light_colors[0][0],
+                             &skin.light_colors[2][2],
+                             &skin.ambient[1],
+                             &skin.most};
+    static const float broken[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        const float good = *fields[i];
+        for (size_t k = 0; k < sizeof broken / sizeof broken[0]; k++) {
+            *fields[i] = broken[k];
+            CHECK_EQ(picture(&draw, pixels), MOTECH_ERR_INVALID);
+        }
+        *fields[i] = good;
+    }
+    CHECK_EQ(picture(&draw, pixels), MOTECH_OK);
+
+    MoTechGpuSkinVertex bound[3] = {HALF_BOUND[0], HALF_BOUND[1], HALF_BOUND[2]};
+    MoTechGpuCommand c = make_skinned(4);
+    c.as.mesh.skin = bound;
+    bound[2].bone = MOTECH_GPU_BONES;
+    CHECK_EQ(replay(&c, 1), MOTECH_ERR_INVALID);
+    bound[2].bone = UINT32_MAX;
+    CHECK_EQ(replay(&c, 1), MOTECH_ERR_INVALID);
+    bound[2].bone = 2;
+    bound[1].normal[1] = NAN;
+    CHECK_EQ(replay(&c, 1), MOTECH_ERR_INVALID);
+    bound[1].normal[1] = 0.0f;
+    CHECK_EQ(replay(&c, 1), MOTECH_OK);
+}
+
 /* Each whole step of a depth gives its own number and nothing outside 0 to 1 passes them. */
 static void test_depth_values(void) {
     uint32_t wrong = 0;
@@ -1482,6 +1661,10 @@ int main(void) {
     test_hostile_loan();
     test_null();
     test_static_mesh();
+    test_skinned_mesh();
+    test_skin_light();
+    test_skin_tint();
+    test_hostile_skins();
     test_depth_values();
     test_depth_color();
     test_mesh_near_plane();

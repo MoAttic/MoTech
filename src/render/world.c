@@ -131,11 +131,12 @@ static bool piece_valid(const MoTechWorldPiece *piece, uint32_t group_count) {
     return indices_valid(piece) && vertices_valid(piece);
 }
 
-/** True when a level has pieces, groups and the lights that it counts. */
+/** True when a level has the pieces and the lights that it counts, and groups only with pieces. */
 static bool level_listed(const MoTechWorldLevel *level) {
-    const bool counted = level->piece_count > 0 && level->group_count > 0;
+    const bool counted = (level->piece_count > 0) == (level->group_count > 0);
+    const bool listed = level->piece_count == 0 || level->pieces;
     const bool lit = level->light_count == 0 || level->lights;
-    return level->pieces && counted && lit;
+    return counted && listed && lit;
 }
 
 /** MOTECH_OK for a level that can be built. */
@@ -447,9 +448,13 @@ static int upload(const Build *build, MoTechWorld *world) {
     return handle != 0 ? MOTECH_OK : MOTECH_ERR_CONTRACT;
 }
 
-/** Builds the chunks of a checked level and uploads them. */
+/** Builds the chunks of a checked level and uploads them. One without pieces has nothing to upload.
+ */
 static int load(Build *build, MoTechWorld *world) {
     const MoTechWorldLevel *level = build->level;
+    if (level->piece_count == 0) {
+        return world_snapshots(world, level->instance_room) ? MOTECH_OK : MOTECH_ERR_NOMEM;
+    }
     build->order = (Order *)calloc(level->piece_count, sizeof *build->order);
     if (!build->order) {
         return MOTECH_ERR_NOMEM;
@@ -571,6 +576,32 @@ static bool pose_valid(const MoTechMat4 *pose) {
     return affine;
 }
 
+/** True when every vector is finite. */
+static bool finite_vectors(const MoTechVec3 *vectors, size_t count) {
+    bool finite = true;
+    for (size_t i = 0; i < count; i++) {
+        const float axes[] = {vectors[i].x, vectors[i].y, vectors[i].z};
+        finite = finite && finite_floats(axes, MOTECH_GPU_SKIN_AXES);
+    }
+    return finite;
+}
+
+/** True for an instance without bones, or with bones that can be posed and lit. */
+static bool bones_valid(const MoTechWorldInstance *instance) {
+    if (instance->bone_count == 0) {
+        return true;
+    }
+    const bool capped = finite_vectors(&instance->ambient, 1) && isfinite(instance->most);
+    const bool lit = finite_vectors(instance->light_colors, MOTECH_GPU_SKIN_LIGHTS);
+    bool valid = capped && lit && instance->bone_count <= MOTECH_GPU_BONES;
+    for (size_t i = 0; valid && i < instance->bone_count; i++) {
+        const MoTechWorldBone *bone = &instance->bones[i];
+        const bool posed = pose_valid(&bone->now) && pose_valid(&bone->before);
+        valid = posed && finite_vectors(bone->directions, MOTECH_GPU_SKIN_LIGHTS);
+    }
+    return valid;
+}
+
 /** True for an instance that can be drawn and culled. */
 static bool instance_valid(const MoTechWorldInstance *instance) {
     const float ball[] = {instance->center.x, instance->center.y, instance->center.z,
@@ -579,7 +610,8 @@ static bool instance_valid(const MoTechWorldInstance *instance) {
     const bool drawn = named && triangle_list(instance->index_count);
     const bool bounded = finite_floats(ball, MOTECH_VEC4_FLOATS) && instance->radius >= 0.0f;
     const bool posed = pose_valid(&instance->now) && pose_valid(&instance->before);
-    return drawn && bounded && posed;
+    const bool skinned = posed && bones_valid(instance);
+    return drawn && bounded && skinned;
 }
 
 /** True when the list is there and each instance is valid. */
@@ -744,16 +776,41 @@ static int draw_chunks(const MoTechWorld *world, const MoTechWorldView *view,
     return MOTECH_OK;
 }
 
-/** The pose `alpha` of the way from the tick before to this one. */
-static MoTechMat4 blend(const MoTechWorldInstance *instance, float alpha) {
-    if (instance->jump) {
-        return instance->now;
+/** The pose `alpha` of the way from the tick before to this one, or the new one after a jump. */
+static MoTechMat4 blend(const MoTechMat4 *before, const MoTechMat4 *now, bool jump, float alpha) {
+    if (jump) {
+        return *now;
     }
     MoTechMat4 pose;
     for (size_t i = 0; i < MOTECH_MATRIX_FLOATS; i++) {
-        pose.m[i] = instance->before.m[i] * (1.0f - alpha) + instance->now.m[i] * alpha;
+        pose.m[i] = before->m[i] * (1.0f - alpha) + now->m[i] * alpha;
     }
     return pose;
+}
+
+/** Writes vectors as the rows of a skin. */
+static void put_rows(float rows[][MOTECH_GPU_SKIN_AXES], const MoTechVec3 *vectors, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        rows[i][0] = vectors[i].x;
+        rows[i][1] = vectors[i].y;
+        rows[i][2] = vectors[i].z;
+    }
+}
+
+/** The skin of an instance with bones, each of them blended as its pose is. */
+static MoTechGpuSkin skin_of(const MoTechWorldInstance *instance, float alpha) {
+    MoTechGpuSkin skin = {
+        .bone_count = instance->bone_count,
+        .ambient = {instance->ambient.x, instance->ambient.y, instance->ambient.z},
+        .most = instance->most};
+    put_rows(skin.light_colors, instance->light_colors, MOTECH_GPU_SKIN_LIGHTS);
+    for (size_t i = 0; i < instance->bone_count; i++) {
+        const MoTechWorldBone *bone = &instance->bones[i];
+        const MoTechMat4 pose = blend(&bone->before, &bone->now, instance->jump != 0, alpha);
+        memcpy(skin.bones[i].to_model, pose.m, sizeof pose.m);
+        put_rows(skin.bones[i].directions, bone->directions, MOTECH_GPU_SKIN_LIGHTS);
+    }
+    return skin;
 }
 
 /** At least the most that a pose stretches a length: the root of all squares of its axes. */
@@ -769,16 +826,22 @@ static float stretch(const MoTechMat4 *pose) {
 /** Draws one instance when the view sees its ball. */
 static int draw_instance(const MoTechWorld *world, const MoTechWorldInstance *instance,
                          const Frustum *frustum, float alpha) {
-    const MoTechWorldDraw draw = {.mesh = instance->mesh,
-                                  .first_index = instance->first_index,
-                                  .index_count = instance->index_count,
-                                  .material = instance->material,
-                                  .model = blend(instance, alpha),
-                                  .tag = instance->tag};
+    MoTechWorldDraw draw = {
+        .mesh = instance->mesh,
+        .first_index = instance->first_index,
+        .index_count = instance->index_count,
+        .material = instance->material,
+        .model = blend(&instance->before, &instance->now, instance->jump != 0, alpha),
+        .tag = instance->tag};
     const MoTechVec3 center = motech_mat4_point(&draw.model, instance->center);
     if (!sees_ball(frustum, center, instance->radius * stretch(&draw.model))) {
         return MOTECH_OK;
     }
+    if (instance->bone_count == 0) {
+        return world->device.draw(world->device.self, &draw);
+    }
+    const MoTechGpuSkin skin = skin_of(instance, alpha);
+    draw.skin = &skin;
     return world->device.draw(world->device.self, &draw);
 }
 

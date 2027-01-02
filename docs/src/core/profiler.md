@@ -53,6 +53,7 @@ The profiler seam of debug and profile builds. Code marks zones, frames, arenas 
   - [frame_budget](../frame_budget/frame_budget.md)
   - [gl_scene](../gpu/gl_scene.md)
   - [gl_shader](../gpu/gl_shader.md)
+  - [gl_skin](../gpu/gl_skin.md)
   - [gpu](../gpu/gpu.md)
   - [gpu_gl](../gpu/gpu_gl.md)
   - [gpu_soft](../gpu/gpu_soft.md)

@@ -101,10 +101,12 @@ static void soft_drop([[maybe_unused]] void *device, MoTechGpuSurface *surface) 
     free(surface->depth);
     free(surface->vertices);
     free(surface->indices);
+    free(surface->skin);
     surface->color = nullptr;
     surface->depth = nullptr;
     surface->vertices = nullptr;
     surface->indices = nullptr;
+    surface->skin = nullptr;
 }
 
 /** Allocates zeroed pixels and, for a target with depth, a zeroed depth plane. */
@@ -124,12 +126,16 @@ static int soft_make(void *device, MoTechGpuSurface *surface, [[maybe_unused]] b
     return MOTECH_OK;
 }
 
-/** Keeps a copy of the vertices and the indices of a mesh. */
+/** Keeps a copy of the vertices, the indices and the skin vertices of a mesh. */
 static int soft_make_mesh(void *device, MoTechGpuSurface *mesh, const MoTechGpuMeshCommand *c) {
     MoTechGpuSoft *soft = (MoTechGpuSoft *)device;
     mesh->vertices = (MoTechGpuVertex *)calloc(c->vertex_count, sizeof(MoTechGpuVertex));
     mesh->indices = (uint32_t *)calloc(c->index_count, sizeof(uint32_t));
-    if (!mesh->vertices || !mesh->indices) {
+    if (c->skin) {
+        mesh->skin = (MoTechGpuSkinVertex *)calloc(c->vertex_count, sizeof(MoTechGpuSkinVertex));
+    }
+    bool lost_skin = c->skin && !mesh->skin;
+    if (!mesh->vertices || !mesh->indices || lost_skin) {
         soft_drop(soft, mesh);
         return motech_gpu_fail(&soft->core, MOTECH_ERR_NOMEM, "no memory for the mesh");
     }
@@ -137,6 +143,11 @@ static int soft_make_mesh(void *device, MoTechGpuSurface *mesh, const MoTechGpuM
     memcpy(mesh->indices, c->indices, (size_t)c->index_count * sizeof(uint32_t));
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES,
                          (uint64_t)c->vertex_count * sizeof(MoTechGpuVertex));
+    if (c->skin) {
+        memcpy(mesh->skin, c->skin, (size_t)c->vertex_count * sizeof(MoTechGpuSkinVertex));
+        MOTECH_PROFILE_COUNT(MOTECH_PROFILE_VERTEX_BYTES,
+                             (uint64_t)c->vertex_count * sizeof(MoTechGpuSkinVertex));
+    }
     return MOTECH_OK;
 }
 
@@ -282,18 +293,47 @@ static float row_times(const float *matrix, size_t row, const float place[MATRIX
     return sum;
 }
 
-/** The vertex of a mesh where a placement puts it, computed in floats as the shader does. */
-static MoTechGpuVertex placed_vertex(const MoTechGpuPlacement *at, const MoTechGpuVertex *v) {
+/** Moves the place of a vertex by a matrix. */
+static void move_vertex(const float *matrix, MoTechGpuVertex *v) {
     const float place[MATRIX_SIDE] = {v->x, v->y, v->z, v->w};
-    MoTechGpuVertex out = *v;
-    out.x = row_times(at->to_clip, 0, place);
-    out.y = row_times(at->to_clip, 1, place);
-    out.z = row_times(at->to_clip, 2, place);
-    out.w = row_times(at->to_clip, MATRIX_SIDE - 1, place);
-    out.r = v->r * at->color[0];
-    out.g = v->g * at->color[1];
-    out.b = v->b * at->color[2];
-    out.a = v->a * at->color[ALPHA];
+    v->x = row_times(matrix, 0, place);
+    v->y = row_times(matrix, 1, place);
+    v->z = row_times(matrix, 2, place);
+    v->w = row_times(matrix, MATRIX_SIDE - 1, place);
+}
+
+/** Poses a vertex by its bone and lights it, computed in floats as the shader does. */
+static void skin_vertex(const MoTechGpuSkin *skin, const MoTechGpuSkinVertex *bound,
+                        MoTechGpuVertex *v) {
+    const MoTechGpuBone *bone = &skin->bones[bound->bone];
+    const float *normal = bound->normal;
+    float light[MOTECH_GPU_SKIN_AXES] = {0.0f};
+    for (size_t i = 0; i < MOTECH_GPU_SKIN_LIGHTS; i++) {
+        const float *to = bone->directions[i];
+        float faced = fmaxf(0.0f, to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2]);
+        for (size_t k = 0; k < MOTECH_GPU_SKIN_AXES; k++) {
+            light[k] += faced * skin->light_colors[i][k];
+        }
+    }
+    move_vertex(bone->to_model, v);
+    v->r = fminf(v->r * (light[0] + skin->ambient[0]), skin->most);
+    v->g = fminf(v->g * (light[1] + skin->ambient[1]), skin->most);
+    v->b = fminf(v->b * (light[2] + skin->ambient[2]), skin->most);
+    v->a = fminf(v->a, skin->most);
+}
+
+/** A vertex of a mesh where a placement puts it, computed in floats as the shader does. */
+static MoTechGpuVertex placed_vertex(const MoTechGpuPlacement *at, const MoTechGpuSurface *mesh,
+                                     uint32_t index) {
+    MoTechGpuVertex out = mesh->vertices[index];
+    if (at->skin) {
+        skin_vertex(at->skin, &mesh->skin[index], &out);
+    }
+    move_vertex(at->to_clip, &out);
+    out.r *= at->color[0];
+    out.g *= at->color[1];
+    out.b *= at->color[2];
+    out.a *= at->color[ALPHA];
     return out;
 }
 
@@ -377,7 +417,7 @@ static bool place_triangle(MoTechGpuSoft *soft, const MoTechGpuPlacement *at,
     MoTechGpuVertex polygon[CUT_CORNERS];
     MoTechGpuVertex other[CUT_CORNERS];
     for (size_t i = 0; i < MOTECH_GPU_TRIANGLE_VERTICES; i++) {
-        polygon[i] = placed_vertex(at, &mesh->vertices[indices[i]]);
+        polygon[i] = placed_vertex(at, mesh, indices[i]);
     }
     if (!corners_finite(polygon)) {
         return true;

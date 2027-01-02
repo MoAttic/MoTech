@@ -32,6 +32,7 @@ constexpr uint32_t CAP_SCISSOR = 0x0C11;
 constexpr uint32_t UNIFORM_TARGET = 0x8A11;
 enum {
     BLOCK_BYTES = 256,
+    SKIN_BYTES = 400,
     PLACE_BYTES = 176,
     TINT_BYTES = 240,
     DRAWS_KEPT = 256,
@@ -391,6 +392,9 @@ static int32_t f_location(uint32_t program, const char *name) {
 }
 static uint32_t f_block(uint32_t program, const char *name) {
     f_u(program);
+    if (strcmp(name, "Skin") == 0) {
+        return 1;
+    }
     return strcmp(name, "Draw") == 0 ? 0 : UINT32_MAX;
 }
 static int32_t g_light_unit; /* what the sampler named light was last pointed at */
@@ -421,11 +425,19 @@ static void f_uniform_4f(int32_t at, float a, float b, float c, float d) {
     }
     f_color(a, b, c, d);
 }
+/* The last skin that went up and how many did. It has a block of its own beside that of the draw.
+ */
+static float g_skin[SKIN_BYTES / sizeof(float)];
+static uint32_t g_skins;
+
 static void f_buffer_data(uint32_t target, ptrdiff_t bytes, const void *data, uint32_t usage) {
     CHECK(bytes > 0 && data != nullptr);
     f_uu(target, usage);
     g_fake.vertex_uploads += target != UNIFORM_TARGET ? 1 : 0;
-    if (target == UNIFORM_TARGET && data != nullptr) {
+    if (target == UNIFORM_TARGET && bytes == SKIN_BYTES && data != nullptr) {
+        memcpy(g_skin, data, SKIN_BYTES);
+        g_skins++;
+    } else if (target == UNIFORM_TARGET && data != nullptr) {
         CHECK_EQ(bytes, (ptrdiff_t)BLOCK_BYTES);
         memcpy(g_state.uniforms, data, BLOCK_BYTES);
         g_fake.made[MADE_UNIFORM]++;
@@ -1830,6 +1842,79 @@ static void test_static_mesh(void) {
     CHECK_EQ(g_fake.live_objects, 0);
 }
 
+/* A skinned draw runs a program of its own and brings its skin in a second block, once for equal
+ * skins. A rigid draw beside it sets what it always did. */
+static void test_skinned_mesh(void) {
+    static const MoTechGpuVertex corners[3] = {{.w = 1}, {.x = 1, .w = 1}, {.y = 1, .w = 1}};
+    static const MoTechGpuSkinVertex bound[3] = {{{0, 0, 1}, 0}, {{0, 1, 0}, 1}, {{1, 0, 0}, 1}};
+    static const uint32_t order[3] = {0, 1, 2};
+    MoTechGpuGl *gl = open_device(false);
+    const MoTechGpuApi *api = motech_gpu_gl_api(gl);
+    make_surfaces(api, 8, 8);
+    const int32_t before = g_fake.live_objects;
+    MoTechGpuCommand mesh = {.kind = MOTECH_GPU_CREATE_MESH};
+    mesh.as.mesh = (MoTechGpuMeshCommand){.mesh = 7,
+                                          .vertices = corners,
+                                          .indices = order,
+                                          .vertex_count = 3,
+                                          .index_count = 3,
+                                          .skin = bound};
+    CHECK_EQ(replay(api, &mesh, 1), MOTECH_OK);
+    CHECK_EQ(g_fake.live_objects, before + 5);
+
+    MoTechGpuSkin skin = {.bone_count = 2,
+                          .light_colors = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}},
+                          .ambient = {10, 11, 12},
+                          .most = 13};
+    for (size_t i = 0; i < 16; i++) {
+        skin.bones[1].to_model[i] = (float)i;
+    }
+    skin.bones[1].directions[2][1] = 14;
+    skin.bones[2].to_model[0] = NAN; /* past the count, so it never goes up */
+    const MoTechGpuSkin same = skin;
+    const MoTechGpuPlacement rigid = {.mesh = 7,
+                                      .to_clip = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+                                      .color = {1, 1, 1, 1}};
+    MoTechGpuPlacement posed = rigid;
+    posed.skin = &skin;
+    MoTechGpuPlacement again = rigid;
+    again.skin = &same;
+    MoTechGpuPipeline p = textured_pipeline();
+    p.space = MOTECH_GPU_SPACE_CLIP;
+    MoTechGpuDraw draws[4] = {{p, 0, 3}, {p, 0, 3}, {p, 0, 3}, {p, 0, 3}};
+    draws[0].pipeline.placement = &rigid;
+    draws[1].pipeline.placement = &posed;
+    draws[2].pipeline.placement = &again;
+    draws[3].pipeline.placement = &rigid;
+    g_skins = 0;
+    draw_pass(api, draws, 4);
+    CHECK_EQ(g_fake.draws, 4u);
+    CHECK_EQ(g_skins, 1u);
+    CHECK(g_drawn[1].program != g_drawn[0].program);
+    CHECK_EQ(g_drawn[2].program, g_drawn[1].program);
+    CHECK(memcmp(&g_drawn[0], &g_drawn[3], sizeof g_drawn[0]) == 0);
+    CHECK(memcmp(g_drawn[0].uniforms, g_drawn[1].uniforms, BLOCK_BYTES) == 0);
+    /* three matrices, nine directions, three colors, then the ambient and the cap */
+    CHECK_EQ(g_skin[16 + 7], 7.0f);
+    CHECK_EQ(g_skin[32], 0.0f);
+    CHECK_EQ(g_skin[48 + 5 * 4 + 1], 14.0f);
+    CHECK_EQ(g_skin[84 + 4 + 2], 6.0f);
+    CHECK_EQ(g_skin[96], 10.0f);
+    CHECK_EQ(g_skin[99], 13.0f);
+
+    /* another skin goes up, and after that a block of a draw still reaches its own buffer */
+    skin.most = 1;
+    draws[2].pipeline.one = 0.5f;
+    draw_pass(api, draws + 1, 2);
+    CHECK_EQ(g_skins, 3u);
+    CHECK(memcmp(g_drawn[0].uniforms, g_drawn[1].uniforms, BLOCK_BYTES) != 0);
+    /* a list of rigid draws sends no skin */
+    draw_pass(api, draws, 1);
+    CHECK_EQ(g_skins, 3u);
+    motech_gpu_gl_destroy(gl);
+    CHECK_EQ(g_fake.live_objects, 0);
+}
+
 int main(void) {
     test_begin();
     test_refused_creation();
@@ -1860,6 +1945,7 @@ int main(void) {
     test_endless_errors();
     test_short_error();
     test_static_mesh();
+    test_skinned_mesh();
     test_end_scene();
     return test_finish();
 }

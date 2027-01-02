@@ -4,6 +4,7 @@
 
 #include "gl_api.h"
 #include "gl_block.h"
+#include "gl_skin.h"
 #include "gl_state.h"
 #include "gl_time.h"
 #include "internal.h"
@@ -49,6 +50,7 @@ typedef struct DrawState {
     uint32_t frame;          /* of the color target, or 0 when none is bound for draws */
     uint32_t depth;          /* the depth texture of another target, or 0 */
     uint32_t array;          /* the bound vertex array while draws run */
+    uint32_t program;        /* in use while draws run */
 } DrawState;
 
 /** The OpenGL device. */
@@ -69,6 +71,7 @@ struct MoTechGpuGl {
     int32_t overlay_output, overlay_kind;
     MoTechGlTime time;
     DrawState state;
+    MoTechGlSkins skins;
 };
 
 /* Errors. */
@@ -95,6 +98,7 @@ static int check_context(MoTechGpuGl *gl) {
 static void forget_state(MoTechGpuGl *gl) {
     gl->state.held = (MoTechGlHeld){.pipeline = nullptr};
     gl->state.frame = 0;
+    gl->skins.held = false;
 }
 
 /** Gives the time of the last picture whose result has arrived. */
@@ -125,6 +129,7 @@ static void drop_mesh(const MoTechGlFns *fn, MoTechGpuSurface *s) {
     fn->delete_buffers(1, &s->gl_vertices);
     fn->delete_buffers(1, &s->gl_colors);
     fn->delete_buffers(1, &s->gl_indices);
+    fn->delete_buffers(1, &s->gl_skin);
     s->gl_array = 0;
 }
 
@@ -254,6 +259,9 @@ static int gl_make_mesh(void *device, MoTechGpuSurface *s, const MoTechGpuMeshCo
     attribute(fn, SLOT_LIGHTMAP, 2, vertex, offsetof(MoTechGpuVertex, u2));
     static_buffer(fn, GLV_ARRAY_BUFFER, &s->gl_colors, c->vertex_count * rgba, colors);
     attribute(fn, SLOT_COLOR, VECTOR, rgba, 0);
+    if (c->skin) {
+        motech_gl_skin_vertices(fn, s, c);
+    }
     static_buffer(fn, GLV_ELEMENT_ARRAY_BUFFER, &s->gl_indices, c->index_count * sizeof(uint32_t),
                   c->indices);
     fn->bind_vertex_array(0); /* so the title cannot change the array of the mesh */
@@ -396,9 +404,23 @@ static void upload_block(const MoTechGpuGl *gl, const MoTechGlDrawBlock *block, 
     }
     gl->fn.buffer_data(GLV_UNIFORM_BUFFER, (ptrdiff_t)sizeof *block, block, GLV_STREAM_DRAW);
     if (first) {
-        gl->fn.bind_buffer_base(GLV_UNIFORM_BUFFER, 0, gl->draw_uniforms);
+        gl->fn.bind_buffer_base(GLV_UNIFORM_BUFFER, MOTECH_GL_POINT_DRAW, gl->draw_uniforms);
     }
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_UNIFORM_BYTES, sizeof *block);
+}
+
+/** Picks the program of a draw and gives it the skin of its placement, if it has one. */
+static void prepare_program(MoTechGpuGl *gl, const MoTechGpuPlacement *placement,
+                            DrawState *state) {
+    const MoTechGpuSkin *skin = placement ? placement->skin : nullptr;
+    uint32_t program = gl->programs[skin ? MOTECH_GL_PROGRAM_SKINNED : MOTECH_GL_PROGRAM_DRAW];
+    if (program != state->program) {
+        gl->fn.use_program(program);
+        state->program = program;
+    }
+    if (skin) {
+        motech_gl_skin_upload(&gl->fn, &gl->skins, skin, gl->draw_uniforms);
+    }
 }
 
 /** Binds the lightmap to unit 1 and leaves unit 0 active. The first draw of a list also unbinds
@@ -433,6 +455,7 @@ static void prepare_draw(MoTechGpuGl *gl, const MoTechGpuSurface *target, const 
         upload_block(gl, &block, !last);
         state->block = block;
     }
+    prepare_program(gl, p->placement, state);
     uint32_t name = texture ? texture->gl_color : 0;
     if (!last || name != state->texture) {
         fn->bind_texture(GLV_TEXTURE_2D, name);
@@ -513,6 +536,7 @@ static bool bind_target(MoTechGpuGl *gl, const MoTechGpuPass *pass) {
     fn->bind_vertex_array(gl->draw_array);
     fn->active_texture(GLV_TEXTURE0);
     gl->state.array = gl->draw_array;
+    gl->state.program = gl->programs[MOTECH_GL_PROGRAM_DRAW];
     MOTECH_PROFILE_COUNT(MOTECH_PROFILE_TARGET_BINDS, 1);
     gl->state.frame = pass->color->gl_frame;
     gl->state.depth = depth;
@@ -833,6 +857,7 @@ static void make_buffers(MoTechGpuGl *gl) {
     constexpr size_t vertex = sizeof(MoTechGpuVertex);
     fn->gen_framebuffers(1, &gl->mixed_frame);
     fn->gen_buffers(1, &gl->draw_uniforms);
+    fn->gen_buffers(1, &gl->skins.buffer);
     fn->gen_buffers(1, &gl->draw_buffer);
     fn->gen_buffers(1, &gl->overlay_buffer);
     fn->gen_vertex_arrays(1, &gl->empty_array);
@@ -856,19 +881,14 @@ static void make_buffers(MoTechGpuGl *gl) {
 /** Points the samplers at their units and finds the uniforms. */
 static bool find_uniforms(MoTechGpuGl *gl) {
     const MoTechGlFns *fn = &gl->fn;
-    uint32_t draw = gl->programs[MOTECH_GL_PROGRAM_DRAW];
     uint32_t show = gl->programs[MOTECH_GL_PROGRAM_SHOW];
     uint32_t copy = gl->programs[MOTECH_GL_PROGRAM_COPY];
     uint32_t overlay = gl->programs[MOTECH_GL_PROGRAM_OVERLAY];
     uint32_t depth = gl->programs[MOTECH_GL_PROGRAM_DEPTH];
-    uint32_t block = fn->get_uniform_block_index(draw, "Draw");
-    if (block == GLV_INVALID_INDEX) {
+    if (!motech_gl_point_draw(fn, gl->programs[MOTECH_GL_PROGRAM_DRAW], false) ||
+        !motech_gl_point_draw(fn, gl->programs[MOTECH_GL_PROGRAM_SKINNED], true)) {
         return false;
     }
-    fn->uniform_block_binding(draw, block, 0);
-    fn->use_program(draw);
-    fn->uniform_1i(fn->get_uniform_location(draw, "tex"), 0);
-    fn->uniform_1i(fn->get_uniform_location(draw, "light"), 1);
     fn->use_program(show);
     fn->uniform_1i(fn->get_uniform_location(show, "even"), 0);
     fn->uniform_1i(fn->get_uniform_location(show, "odd"), 1);
@@ -916,7 +936,7 @@ static int build_device(MoTechGpuGl *gl) {
     }
     make_buffers(gl);
     if (!find_uniforms(gl)) {
-        return motech_gpu_fail(&gl->core, MOTECH_ERR_IO, "the draw program has no Draw block");
+        return motech_gpu_fail(&gl->core, MOTECH_ERR_IO, "a draw program lacks a uniform block");
     }
     read_limits(gl);
     fn->disable(GLV_DITHER);
@@ -975,6 +995,7 @@ static void delete_objects(const MoTechGpuGl *gl) {
     }
     fn->delete_framebuffers(1, &gl->mixed_frame);
     fn->delete_buffers(1, &gl->draw_uniforms);
+    fn->delete_buffers(1, &gl->skins.buffer);
     fn->delete_buffers(1, &gl->draw_buffer);
     fn->delete_buffers(1, &gl->overlay_buffer);
     fn->delete_vertex_arrays(1, &gl->empty_array);

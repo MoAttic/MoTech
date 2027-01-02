@@ -199,6 +199,111 @@ static inline bool gpu_static_meshes(const MoTechGpuApi *device) {
            gpu_pixels_apart(wanted[1], got[1]) <= allowed;
 }
 
+/* One triangle whose corners follow a bone each. Every corner stands at the origin of its bone and
+ * its normal points along another axis of it. */
+static const MoTechGpuVertex GPU_SKIN_CORNERS[3] = {
+    {.z = 0.5f, .w = 1, .q = 1, .r = 0.5f, .g = 1, .b = 0.25f, .a = 1},
+    {.z = 0.5f, .w = 1, .q = 1, .r = 0.5f, .g = 1, .b = 0.25f, .a = 1},
+    {.z = 0.5f, .w = 1, .q = 1, .r = 0.5f, .g = 1, .b = 0.25f, .a = 1}};
+static const MoTechGpuSkinVertex GPU_SKIN_BOUND[3] = {
+    {{0, 0, 1}, 0}, {{1, 0, 0}, 1}, {{0, -1, 0}, 2}};
+static const uint32_t GPU_SKIN_ORDER[3] = {0, 1, 2};
+/* What the skin below makes of each corner: 0.5 * (0.5 * 1 + 0.125), the cap 127 / 128 for the
+ * green that reaches 2.25, 0.25 * (0.5 * 0.5 + 0.125) and the cap for the alpha. */
+constexpr uint32_t GPU_SKIN_LIT = 0xfd18fd50u;
+
+/* Three bones that stand at three corners of the view. Of its three lights the first stands at half
+ * strength, the second faces the normal and the third is behind it. The first two are the ones that
+ * count, and the third would turn the picture white. */
+static inline MoTechGpuSkin gpu_skin(void) {
+    MoTechGpuSkin skin = {.bone_count = 3,
+                          .light_colors = {{1, 0, 0.5f}, {0, 2, 0}, {9, 9, 9}},
+                          .ambient = {0.125f, 0.25f, 0.125f},
+                          .most = 127.0f / 128.0f};
+    static const float corners[3][2] = {{-0.75f, -0.75f}, {0.75f, -0.75f}, {-0.75f, 0.75f}};
+    static const float strengths[3] = {0.5f, 1.0f, -1.0f};
+    for (size_t i = 0; i < 3; i++) {
+        float *m = skin.bones[i].to_model;
+        m[0] = m[5] = m[10] = m[15] = 1.0f;
+        m[12] = corners[i][0];
+        m[13] = corners[i][1];
+        for (size_t k = 0; k < 3; k++) {
+            for (size_t axis = 0; axis < 3; axis++) {
+                skin.bones[i].directions[k][axis] = GPU_SKIN_BOUND[i].normal[axis] * strengths[k];
+            }
+        }
+    }
+    return skin;
+}
+
+/* Draws the triangle of three bones with a skin over a black target. */
+static inline bool gpu_skin_picture(const MoTechGpuApi *api, const MoTechGpuSkin *skin,
+                                    uint32_t pixels[GPU_MESH_PIXELS]) {
+    const MoTechGpuPlacement at = {.mesh = 931,
+                                   .to_clip = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+                                   .color = {1, 1, 1, 1},
+                                   .skin = skin};
+    const MoTechGpuDraw draw = {.pipeline = {.space = MOTECH_GPU_SPACE_CLIP,
+                                             .one = 1.0f,
+                                             .color_mask = 0xf,
+                                             .placement = &at},
+                                .vertex_count = 3};
+    int status = MOTECH_ERR_IO;
+    MoTechGpuCommand c[6] = {
+        {.kind = MOTECH_GPU_CREATE_TARGET, .as.target = {930, GPU_MESH_WIDTH, GPU_MESH_HEIGHT, 0}},
+        {.kind = MOTECH_GPU_CREATE_MESH,
+         .as.mesh = {.mesh = 931,
+                     .vertices = GPU_SKIN_CORNERS,
+                     .indices = GPU_SKIN_ORDER,
+                     .vertex_count = 3,
+                     .index_count = 3,
+                     .skin = GPU_SKIN_BOUND}},
+        {.kind = MOTECH_GPU_PASS,
+         .as.pass = {.color = 930,
+                     .clears_color = 1,
+                     .clear_color = 0xff000000u,
+                     .draws = &draw,
+                     .draw_count = 1}},
+        {.kind = MOTECH_GPU_READBACK},
+        {.kind = MOTECH_GPU_DESTROY_MESH, .as.mesh = {.mesh = 931}},
+        {.kind = MOTECH_GPU_DESTROY_TARGET, .as.target = {.target = 930}}};
+    c[3].as.readback = (MoTechGpuReadback){.target = 930,
+                                           .rect = {0, 0, GPU_MESH_WIDTH, GPU_MESH_HEIGHT},
+                                           .pixels = pixels,
+                                           .pixel_count = GPU_MESH_PIXELS,
+                                           .done = gpu_region_done,
+                                           .user = &status};
+    MoTechGpuList list = {MOTECH_TABLE_HEADER(MoTechGpuList), c, 6, nullptr, 0};
+    return api->replay(api->self, &list) == MOTECH_OK && status == MOTECH_OK;
+}
+
+/* True when a device poses and lights three bones as the software device does. Corners that are lit
+ * alike give the same pixels bit for bit. With one corner in the dark the colors run over the
+ * triangle, where a channel may round apart by a step or two. */
+static inline bool gpu_skinned_meshes(const MoTechGpuApi *device) {
+    static uint32_t wanted[2][GPU_MESH_PIXELS];
+    static uint32_t got[2][GPU_MESH_PIXELS];
+    MoTechGpuSoft *soft = motech_gpu_soft_create();
+    if (!soft) {
+        return false;
+    }
+    const MoTechGpuApi *api = motech_gpu_soft_api(soft);
+    const MoTechGpuSkin even = gpu_skin();
+    MoTechGpuSkin uneven = even;
+    memset(uneven.bones[1].directions, 0, sizeof uneven.bones[1].directions);
+    bool ran = gpu_skin_picture(api, &even, wanted[0]) && gpu_skin_picture(device, &even, got[0]) &&
+               gpu_skin_picture(api, &uneven, wanted[1]) &&
+               gpu_skin_picture(device, &uneven, got[1]);
+    motech_gpu_soft_destroy(soft);
+    uint32_t lit = 0;
+    for (size_t i = 0; i < GPU_MESH_PIXELS; i++) {
+        lit += wanted[0][i] == GPU_SKIN_LIT ? 1 : 0;
+    }
+    return ran && lit > GPU_MESH_PIXELS / 5 && memcmp(wanted[0], got[0], sizeof got[0]) == 0 &&
+           gpu_pixels_apart(wanted[0], wanted[1]) > GPU_MESH_PIXELS / 10 &&
+           gpu_pixels_apart(wanted[1], got[1]) == 0;
+}
+
 /* Draws the static floor and wall and a triangle of the list, then shows the depth they left in a
  * second target: as a whole plane, or by drawing them again with the depth as the color, in fog
  * and where the depth is the stored one. */
@@ -304,6 +409,12 @@ static inline uint32_t gpu_check_cases(const MoTechConformanceGpu *stage,
     if (!gpu_static_meshes(stage->api)) {
         if (log) {
             log(nullptr, "static meshes differ from the software device");
+        }
+        failed++;
+    }
+    if (!gpu_skinned_meshes(stage->api)) {
+        if (log) {
+            log(nullptr, "skinned meshes differ from the software device");
         }
         failed++;
     }

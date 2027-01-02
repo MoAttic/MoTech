@@ -5,7 +5,7 @@
 #include "motech/profiler.h"
 
 /**
- * @module The shader sources of the GL device and the code that builds its four programs. A
+ * @module The shader sources of the GL device and the code that builds its programs. A
  * program MUST build for OpenGL ES 3.0 and for OpenGL 3.3 core.
  */
 
@@ -34,6 +34,30 @@ static const char *const DRAW_BLOCK =
     "    vec4 tint;      // of a placed mesh, or white\n"
     "};\n";
 
+/** What a vertex without a skin does before its placement: nothing. */
+static const char *const RIGID_VERTEX = "vec4 posed(vec4 place) { return place; }\n"
+                                        "vec4 shaded(vec4 color) { return color; }\n";
+
+/** Poses a vertex by its one bone and lights it in the space of that bone. */
+static const char *const SKINNED_VERTEX =
+    "layout(std140) uniform Skin {\n"
+    "    mat4 to_model[3];\n"
+    "    vec4 directions[9]; // three of each bone\n"
+    "    vec4 light_colors[3];\n"
+    "    vec4 ambient;       // color, the cap\n"
+    "};\n"
+    "layout(location = 5) in vec3 a_normal;\n"
+    "layout(location = 6) in float a_bone;\n"
+    "vec4 posed(vec4 place) { return to_model[int(a_bone + 0.5)] * place; }\n"
+    "vec4 shaded(vec4 color) {\n"
+    "    int first = int(a_bone + 0.5) * 3;\n"
+    "    vec3 sum = vec3(0.0);\n"
+    "    for (int i = 0; i < 3; i++) {\n"
+    "        float faced = max(0.0, dot(directions[first + i].xyz, a_normal));\n"
+    "        sum += faced * light_colors[i].rgb; }\n"
+    "    return min(vec4(color.rgb * (sum + ambient.rgb), color.a), vec4(ambient.w));\n"
+    "}\n";
+
 /** Places a vertex. Row 0 of a target is its top, and a nearer pixel has the larger depth. */
 static const char *const DRAW_VERTEX =
     "layout(location = 0) in vec4 a_place;\n"
@@ -47,9 +71,9 @@ static const char *const DRAW_VERTEX =
     "out float v_fog;\n"
     "void main() { v_stq = a_stq;\n"
     "    v_uv2 = a_uv2;\n"
-    "    v_color = a_color * tint;\n"
+    "    v_color = shaded(a_color) * tint;\n"
     "    v_fog = a_fog;\n"
-    "    vec4 place = to_clip * a_place;\n"
+    "    vec4 place = to_clip * posed(a_place);\n"
     "    if (frame.z > 0.5) {\n"
     "        gl_Position = vec4(place.x, -place.y, place.w - 2.0 * place.z, place.w);\n"
     "    } else {\n"
@@ -321,8 +345,10 @@ static uint32_t link(const MoTechGlFns *fns, uint32_t vertex, uint32_t fragment,
 uint32_t motech_gl_build(const MoTechGlFns *fns, uint32_t profile, MoTechGlProgram program,
                          char *log, size_t log_bytes) {
     const Source sources[MOTECH_GL_PROGRAMS] = {
-        [MOTECH_GL_PROGRAM_DRAW] = {{DRAW_BLOCK, DRAW_VERTEX, ""},
+        [MOTECH_GL_PROGRAM_DRAW] = {{DRAW_BLOCK, RIGID_VERTEX, DRAW_VERTEX},
                                     {DRAW_BLOCK, DRAW_SAMPLE, DRAW_FRAGMENT}},
+        [MOTECH_GL_PROGRAM_SKINNED] = {{DRAW_BLOCK, SKINNED_VERTEX, DRAW_VERTEX},
+                                       {DRAW_BLOCK, DRAW_SAMPLE, DRAW_FRAGMENT}},
         [MOTECH_GL_PROGRAM_SHOW] = {{SHOW_VERTEX, "", ""}, {OUTPUT, PICTURE, SHOW_FRAGMENT}},
         [MOTECH_GL_PROGRAM_COPY] = {{SHOW_VERTEX, "", ""}, {OUTPUT, COPY_FRAGMENT, ""}},
         [MOTECH_GL_PROGRAM_OVERLAY] = {{OVERLAY_VERTEX, "", ""},
@@ -346,4 +372,22 @@ uint32_t motech_gl_build(const MoTechGlFns *fns, uint32_t profile, MoTechGlProgr
     }
     fns->delete_shader(vertex);
     return built;
+}
+
+/** Points a uniform block of a program at a binding point. False for a program without it. */
+static bool point_block(const MoTechGlFns *fns, uint32_t program, const char *name,
+                        uint32_t point) {
+    uint32_t block = fns->get_uniform_block_index(program, name);
+    if (block != GLV_INVALID_INDEX) {
+        fns->uniform_block_binding(program, block, point);
+    }
+    return block != GLV_INVALID_INDEX;
+}
+
+bool motech_gl_point_draw(const MoTechGlFns *fns, uint32_t program, bool skinned) {
+    fns->use_program(program);
+    fns->uniform_1i(fns->get_uniform_location(program, "tex"), 0);
+    fns->uniform_1i(fns->get_uniform_location(program, "light"), 1);
+    bool posed = !skinned || point_block(fns, program, "Skin", MOTECH_GL_POINT_SKIN);
+    return posed && point_block(fns, program, "Draw", MOTECH_GL_POINT_DRAW);
 }

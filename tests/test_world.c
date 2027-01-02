@@ -46,6 +46,7 @@ typedef struct Device {
     uint32_t recolor_first, recolor_count;
     uint64_t draws, draws_in_view;
     MoTechWorldDraw kept[DRAWS_KEPT];
+    MoTechGpuSkin skin; /* of the last draw with one */
     int upload_status;
     int draw_status;
     uint32_t handle;
@@ -88,6 +89,9 @@ static int draw(void *self, const MoTechWorldDraw *range) {
     Device *device = (Device *)self;
     if (device->draws_in_view < DRAWS_KEPT) {
         device->kept[device->draws_in_view] = *range;
+    }
+    if (range->skin) {
+        device->skin = *range->skin;
     }
     device->draws_in_view++;
     device->draws++;
@@ -366,6 +370,139 @@ static void a_snapshot_is_whole_and_blends_two_ticks(void) {
     CHECK_EQ(g_live, 0u);
 }
 
+/* Two bones that moved from x 0 to x 0.5 and from x 1 to x 3, with lights that tell each other. */
+static MoTechWorldInstance skinned_instance(void) {
+    MoTechWorldInstance thing = instance_at(0.0f, 5);
+    thing.bone_count = 2;
+    for (uint32_t i = 0; i < 2; i++) {
+        MoTechWorldBone *bone = &thing.bones[i];
+        bone->before = motech_mat4_translation((MoTechVec3){(float)i, 0.0f, 0.0f});
+        bone->now = motech_mat4_translation((MoTechVec3){i == 0 ? 0.5f : 3.0f, 0.0f, 0.0f});
+        bone->directions[2] = (MoTechVec3){1.0f, 2.0f, 3.0f + (float)i};
+    }
+    thing.light_colors[1] = (MoTechVec3){4.0f, 5.0f, 6.0f};
+    thing.ambient = (MoTechVec3){7.0f, 8.0f, 9.0f};
+    thing.most = 0.5f;
+    return thing;
+}
+
+/* The one draw of a thing in a world of its own, `alpha` of the way between its ticks. */
+static MoTechWorldDraw drawn_alone(MoTechWorld *world, Device *device,
+                                   const MoTechWorldInstance *thing, float alpha) {
+    const MoTechWorldView view = view_of(0);
+    uint64_t tick = 0;
+    CHECK_EQ(motech_world_publish(world, thing, 1, 1), MOTECH_OK);
+    CHECK_EQ(motech_world_latch(world, &tick), MOTECH_OK);
+    CHECK_EQ(motech_world_draw(world, &view, 1, alpha), MOTECH_OK);
+    CHECK_EQ(device->draws_in_view, 1u);
+    return device->kept[0];
+}
+
+/* A world of no pieces, which makes no mesh. */
+static MoTechWorld *bare_world(Device *device) {
+    static const MoTechWorldLevel none = {.table = MOTECH_TABLE_HEADER(MoTechWorldLevel),
+                                          .instance_room = 1};
+    *device = (Device){.handle = MESH};
+    const MoTechWorldDevice table = device_table(device);
+    MoTechWorld *world = nullptr;
+    CHECK_EQ(motech_world_create(&none, &table, &world), MOTECH_OK);
+    return world;
+}
+
+/* Each bone blends as the pose does, a jump shows the new ones, and no bones give no skin. */
+static void bones_blend_two_ticks(void) {
+    Device device;
+    MoTechWorld *world = bare_world(&device);
+    MoTechWorldInstance thing = skinned_instance();
+    CHECK(drawn_alone(world, &device, &thing, 0.5f).skin != nullptr);
+    CHECK_EQ(device.skin.bone_count, 2u);
+    CHECK_NEAR(device.skin.bones[0].to_model[12], 0.25, 1e-6);
+    CHECK_NEAR(device.skin.bones[1].to_model[12], 2.0, 1e-6);
+    CHECK_NEAR(device.skin.bones[1].to_model[15], 1.0, 0.0);
+    CHECK_NEAR(device.skin.bones[1].directions[2][2], 4.0, 0.0);
+    CHECK_NEAR(device.skin.light_colors[1][2], 6.0, 0.0);
+    CHECK_NEAR(device.skin.ambient[1], 8.0, 0.0);
+    CHECK_NEAR(device.skin.most, 0.5, 0.0);
+    thing.jump = 1;
+    CHECK(drawn_alone(world, &device, &thing, 0.5f).skin != nullptr);
+    CHECK_NEAR(device.skin.bones[0].to_model[12], 0.5, 0.0);
+    CHECK_NEAR(device.skin.bones[1].to_model[12], 3.0, 0.0);
+    thing.bone_count = 0;
+    CHECK(drawn_alone(world, &device, &thing, 0.5f).skin == nullptr);
+    motech_world_destroy(world);
+    CHECK_EQ(g_live, 0u);
+}
+
+/* A bone that is counted must be whole, and one past the count is never read. */
+static void broken_bones_are_refused(void) {
+    Device device;
+    MoTechWorld *world = bare_world(&device);
+    MoTechWorldInstance thing = skinned_instance();
+    float *const fields[] = {&thing.bones[0].now.m[12],
+                             &thing.bones[1].before.m[5],
+                             &thing.bones[1].now.m[3],
+                             &thing.bones[1].directions[2].z,
+                             &thing.light_colors[2].x,
+                             &thing.ambient.y,
+                             &thing.most};
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        const float good = *fields[i];
+        *fields[i] = (float)NAN;
+        CHECK_EQ(motech_world_publish(world, &thing, 1, 1), MOTECH_ERR_INVALID);
+        *fields[i] = (float)INFINITY;
+        CHECK_EQ(motech_world_publish(world, &thing, 1, 1), MOTECH_ERR_INVALID);
+        *fields[i] = good;
+    }
+    thing.bone_count = MOTECH_GPU_BONES + 1;
+    CHECK_EQ(motech_world_publish(world, &thing, 1, 1), MOTECH_ERR_INVALID);
+    thing.bone_count = 2;
+    thing.bones[1].now.m[3] = 1.0f;
+    CHECK_EQ(motech_world_publish(world, &thing, 1, 1), MOTECH_ERR_INVALID);
+    thing.bone_count = 1;
+    CHECK_EQ(motech_world_publish(world, &thing, 1, 1), MOTECH_OK);
+    motech_world_destroy(world);
+}
+
+/* A level without pieces makes no mesh and still draws what moves. */
+static void a_world_without_pieces_holds_things_alone(void) {
+    Device device;
+    const size_t before = g_allocations;
+    MoTechWorld *world = bare_world(&device);
+    const size_t needed = g_allocations - before;
+    CHECK_EQ(device.uploads, 0u);
+    CHECK_EQ(motech_world_chunk_count(world), (size_t)0);
+    CHECK(motech_world_chunk(world, 0) == nullptr);
+    const float rgba[4] = {0};
+    CHECK_EQ(motech_world_color(world, 0, rgba, 1), MOTECH_ERR_NOT_FOUND);
+    const MoTechWorldInstance thing = instance_at(0.0f, 3);
+    const MoTechWorldDraw range = drawn_alone(world, &device, &thing, 1.0f);
+    CHECK_EQ(range.mesh, (uint32_t)INSTANCE_MESH);
+    CHECK_EQ(range.tag, 3u);
+    motech_world_destroy(world);
+    CHECK_EQ(device.destroys, 0u);
+    CHECK_EQ(g_live, 0u);
+
+    static Level level;
+    level_of(&level);
+    const MoTechWorldDevice table = device_table(&device);
+    world = nullptr;
+    level.level.group_count = 0;
+    CHECK_EQ(motech_world_create(&level.level, &table, &world), MOTECH_ERR_INVALID);
+    level.level.piece_count = 0;
+    level.level.pieces = nullptr;
+    level.level.instance_room = 1;
+    for (size_t i = 1; i <= needed; i++) {
+        g_fail_at = g_allocations + i;
+        CHECK_EQ(motech_world_create(&level.level, &table, &world), MOTECH_ERR_NOMEM);
+        CHECK_EQ(g_live, 0u);
+    }
+    g_fail_at = 0;
+    level.level.group_count = 1;
+    CHECK_EQ(motech_world_create(&level.level, &table, &world), MOTECH_ERR_INVALID);
+    CHECK(world == nullptr);
+    CHECK_EQ(device.uploads, 0u);
+}
+
 static void a_recolor_piece_takes_new_colors(void) {
     static Level level;
     Device device;
@@ -478,6 +615,9 @@ int main(void) {
     any_number_of_views_costs_one_upload();
     a_view_sees_its_groups_and_its_frustum();
     a_snapshot_is_whole_and_blends_two_ticks();
+    bones_blend_two_ticks();
+    broken_bones_are_refused();
+    a_world_without_pieces_holds_things_alone();
     a_recolor_piece_takes_new_colors();
     broken_calls_change_nothing();
     create_refuses_and_leaves_nothing();

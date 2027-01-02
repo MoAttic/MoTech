@@ -9,7 +9,7 @@
  * @module What one GPU draw is made of: the vertex, the blend, the sampler and the pipeline. A
  * title includes motech/gpu.h, which includes this header. Every vertex field MUST be finite and w
  * MUST be above 0. A draw takes its vertices from its list, or from a static mesh of the device
- * that a matrix places.
+ * that a matrix places and up to three bones may pose and light.
  */
 
 /* The corners of one triangle. */
@@ -22,6 +22,11 @@ constexpr uint32_t MOTECH_GPU_FOG_CHANNELS = 3;
 constexpr uint32_t MOTECH_GPU_VERTEX_FLOATS = 14;
 constexpr uint32_t MOTECH_GPU_OVERLAY_VERTEX_FLOATS = 8;
 constexpr uint32_t MOTECH_GPU_MATRIX_FLOATS = 16;
+
+/* The bones of one draw, the lights of each bone and the numbers of a direction or an rgb. */
+constexpr uint32_t MOTECH_GPU_BONES = 3;
+constexpr uint32_t MOTECH_GPU_SKIN_LIGHTS = 3;
+constexpr uint32_t MOTECH_GPU_SKIN_AXES = 3;
 
 /**
  * A rectangle in pixels from the top left corner.
@@ -150,19 +155,60 @@ typedef struct MoTechGpuSampler {
 } MoTechGpuSampler;
 
 /**
+ * What a skin needs of one vertex of a static mesh.
+ * @behavior Binds the vertex to one whole bone and holds its normal in the space of that bone.
+ * @invariant The normal is finite and bone is below MOTECH_GPU_BONES, or CREATE_MESH returns
+ * MOTECH_ERR_INVALID. The device takes the normal as it is and never makes it a unit.
+ */
+typedef struct MoTechGpuSkinVertex {
+    float normal[MOTECH_GPU_SKIN_AXES];
+    uint32_t bone;
+} MoTechGpuSkinVertex;
+
+/**
+ * One bone of a draw.
+ * @behavior to_model is column major and takes a position of the bone to the model. Each direction
+ * points to one light, in the space of the bone.
+ * @invariant Every value of a bone below the bone_count of its skin is finite.
+ */
+typedef struct MoTechGpuBone {
+    float to_model[MOTECH_GPU_MATRIX_FLOATS];
+    float directions[MOTECH_GPU_SKIN_LIGHTS][MOTECH_GPU_SKIN_AXES];
+} MoTechGpuBone;
+
+/**
+ * The pose and the light of one draw of a static mesh.
+ * @behavior Each vertex follows its one bone: clip = to_clip * to_model[bone] * (x, y, z, w). L[i]
+ * is max(0, dot(directions[i], normal)) with the directions of that bone. Then rgb is
+ * min(rgb * (L[0] * light_colors[0] + L[1] * light_colors[1] + L[2] * light_colors[2] + ambient),
+ * most) and alpha is min(alpha, most). The color of the placement multiplies after that. Both sides
+ * of a triangle are drawn.
+ * @invariant bone_count is from 1 to MOTECH_GPU_BONES and every value is finite. The mesh has skin
+ * vertices and every vertex that the draw reaches names a bone below bone_count. Otherwise the list
+ * returns MOTECH_ERR_INVALID. Bones from bone_count on are never read.
+ */
+typedef struct MoTechGpuSkin {
+    uint32_t bone_count;
+    MoTechGpuBone bones[MOTECH_GPU_BONES];
+    float light_colors[MOTECH_GPU_SKIN_LIGHTS][MOTECH_GPU_SKIN_AXES];
+    float ambient[MOTECH_GPU_SKIN_AXES];
+    float most; /* the cap of the lit rgb and of alpha */
+} MoTechGpuSkin;
+
+/**
  * Where a draw of a static mesh puts it.
  * @behavior The device takes clip = to_clip * (x, y, z, w) of each vertex, with to_clip column
  * major and clip in the CLIP space, and multiplies the vertex color by `color`, channel by channel.
- * Every other field of the vertex stays.
+ * Every other field of the vertex stays. With a skin, its bones pose and light the vertex first.
  * @invariant mesh names a static mesh of the device. Every value of to_clip is finite. Every value
  * of color is finite and 0 or more, and 1, 1, 1, 1 leaves the colors as they are. Several draws MAY
- * share one placement. It is borrowed
- * for the call only.
+ * share one placement. It is borrowed for the call only, and so is its skin.
  */
 typedef struct MoTechGpuPlacement {
     uint32_t mesh;
     float to_clip[MOTECH_GPU_MATRIX_FLOATS];
     float color[MOTECH_GPU_COLOR_CHANNELS];
+    MOTECH_NULLABLE(const MoTechGpuSkin *) skin; /* nullptr draws the mesh rigid and unlit */
 } MoTechGpuPlacement;
 
 /**

@@ -44,10 +44,14 @@ typedef struct MoTechGpuSurface {
     uint32_t index_count;
     MoTechGpuVertex *vertices; /* software: the copy of the vertices */
     uint32_t *indices;         /* software: the copy of the indices */
-    uint32_t gl_array;         /* OpenGL: the vertex array over the three buffers */
+    uint32_t bones;            /* the highest bone of a skin vertex plus 1, or 0 without any */
+    uint8_t *index_bones;      /* core: the bone of each index, or nullptr below two bones */
+    MoTechGpuSkinVertex *skin; /* software: the copy of the skin vertices, or nullptr */
+    uint32_t gl_array;         /* OpenGL: the vertex array over the buffers */
     uint32_t gl_vertices;      /* OpenGL: the vertex buffer */
     uint32_t gl_colors;        /* OpenGL: the color buffer */
     uint32_t gl_indices;       /* OpenGL: the index buffer */
+    uint32_t gl_skin;          /* OpenGL: the buffer of the skin vertices, or 0 */
 } MoTechGpuSurface;
 
 /**
