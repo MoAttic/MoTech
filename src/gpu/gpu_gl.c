@@ -949,22 +949,6 @@ static int build_device(MoTechGpuGl *gl) {
     return check_gl(gl);
 }
 
-/** Checks the table of a host. */
-static int check_host(const MoTechGlHost *host) {
-    if (!host) {
-        return MOTECH_ERR_INVALID;
-    }
-    int rc = motech_table_check(&host->table, MOTECH_TABLE_BYTES_THROUGH(MoTechGlHost, swap));
-    if (rc != MOTECH_OK) {
-        return rc;
-    }
-    if (!host->load || !host->output_size || !host->swap) {
-        return MOTECH_ERR_CONTRACT;
-    }
-    bool known = host->profile == MOTECH_GL_ES_30 || host->profile == MOTECH_GL_CORE_33;
-    return known ? MOTECH_OK : MOTECH_ERR_INVALID;
-}
-
 /** Writes the reason of a refused creation and returns its status. */
 static int refuse(char *error, size_t error_bytes, int status, const char *reason) {
     if (error && error_bytes > 0) {
@@ -978,7 +962,7 @@ static int refuse(char *error, size_t error_bytes, int status, const char *reaso
 
 int motech_gpu_gl_create(const MoTechGlHost *host, MoTechGpuGl **out, char *error,
                          size_t error_bytes) {
-    int rc = check_host(host);
+    int rc = motech_gl_check_host(host);
     if (!host || !out || rc != MOTECH_OK) {
         return refuse(error, error_bytes, rc != MOTECH_OK ? rc : MOTECH_ERR_INVALID,
                       "the host table or the place of the device is refused");

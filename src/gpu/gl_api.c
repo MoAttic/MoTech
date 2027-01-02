@@ -104,6 +104,21 @@ static bool load_row(MoTechGlFns *fns, const MoTechGlHost *host, const char *nam
     return found != nullptr;
 }
 
+int motech_gl_check_host(const MoTechGlHost *host) {
+    if (!host) {
+        return MOTECH_ERR_INVALID;
+    }
+    int rc = motech_table_check(&host->table, MOTECH_TABLE_BYTES_THROUGH(MoTechGlHost, swap));
+    if (rc != MOTECH_OK) {
+        return rc;
+    }
+    if (!host->load || !host->output_size || !host->swap) {
+        return MOTECH_ERR_CONTRACT;
+    }
+    bool known = host->profile == MOTECH_GL_ES_30 || host->profile == MOTECH_GL_CORE_33;
+    return known ? MOTECH_OK : MOTECH_ERR_INVALID;
+}
+
 const char *motech_gl_load(MoTechGlFns *fns, const MoTechGlHost *host) {
     for (size_t i = 0; i < sizeof REQUIRED / sizeof REQUIRED[0]; i++) {
         if (!load_row(fns, host, REQUIRED[i].name, REQUIRED[i].offset)) {

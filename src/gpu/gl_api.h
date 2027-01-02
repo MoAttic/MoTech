@@ -96,6 +96,8 @@ typedef struct MoTechGlFns {
     void(MOTECH_GL_CALL *get_query_object_ui64v)(uint32_t, uint32_t, uint64_t *);
 } MoTechGlFns;
 
+/** Checks the table of a host, its callbacks and its profile. */
+int motech_gl_check_host(const MoTechGlHost *host);
 /** Fills the table from the loader of a host and returns nullptr, or the first missing name. */
 const char *motech_gl_load(MoTechGlFns *fns, const MoTechGlHost *host);
 /** Loads the timer functions and tells whether the context has the timer. */
