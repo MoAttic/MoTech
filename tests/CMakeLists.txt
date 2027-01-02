@@ -312,7 +312,7 @@ set(MOTECH_TEST_LIBS ${MOTECH_LIBM})
 motech_test(test_matrix)
 
 # Each part of the harness keeps its test beside it, which the guard holds it to.
-foreach(unit param mock fuzz)
+foreach(unit param mock fuzz tiny tiny_clock pixels)
   add_executable(${unit}_test harness/${unit}_test.c)
   target_include_directories(${unit}_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${unit}_test PRIVATE motech_flags motech_test_host motech_testing motech_fuzz)

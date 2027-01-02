@@ -390,9 +390,21 @@ target_link_libraries(motech INTERFACE ${MOTECH_MODULES})
 
 # The parameterized test harness and the strict mocks. A repository that fetches MoTech links it
 # into its tests, also with MOTECH_BUILD_TESTS off. It is built only when a target links it.
-add_library(motech_testing STATIC EXCLUDE_FROM_ALL tests/harness/param.c tests/harness/mock.c)
+add_library(motech_testing STATIC EXCLUDE_FROM_ALL tests/harness/param.c tests/harness/mock.c
+            tests/harness/tiny.c tests/harness/tiny_clock.c tests/harness/pixels.c)
 target_include_directories(motech_testing PUBLIC ${PROJECT_SOURCE_DIR}/tests/harness)
-target_link_libraries(motech_testing PRIVATE motech_flags)
+target_link_libraries(motech_testing PUBLIC ${MOTECH_LIBM} PRIVATE motech_flags)
+# The clocks of the machine behind the Tiny benchmark, on Linux alone. A test takes tiny_clock.h.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_library(motech_tiny_host STATIC EXCLUDE_FROM_ALL bench/tiny_host.c)
+  target_include_directories(motech_tiny_host PUBLIC ${PROJECT_SOURCE_DIR}/bench)
+  target_compile_definitions(motech_tiny_host PRIVATE _DEFAULT_SOURCE)
+  target_link_libraries(motech_tiny_host PUBLIC motech_testing PRIVATE motech_flags)
+  # Nothing of the engine runs it, so the build of the engine compiles it for its own sake.
+  if(PROJECT_IS_TOP_LEVEL)
+    set_target_properties(motech_tiny_host PROPERTIES EXCLUDE_FROM_ALL FALSE)
+  endif()
+endif()
 
 # The harness between libFuzzer and a parser or a driver, see cmake/MoTechFuzz.cmake. It is a library
 # of its own, since the program that links it defines the target.
