@@ -141,3 +141,21 @@ bool motech_light_row_shades(const MoTechLightRow *row,
     }
     return shades;
 }
+
+MoTechTileRun motech_light_row_tiles(const MoTechLightRow *row,
+                                     MOTECH_NULLABLE(const MoTechShadowTile *) tiles,
+                                     uint32_t tile_count, const MoTechLightBox *box) {
+    MoTechTileRun run = {0};
+    if (!tiles) {
+        return run;
+    }
+    const uint32_t first = (uint32_t)row->first_tile;
+    const uint32_t end = first + (uint32_t)row->tile_count;
+    for (uint32_t i = first; i < end && i < tile_count; i++) {
+        if (motech_shadow_tile_reaches(&tiles[i], box)) {
+            run.first = run.end > 0 ? run.first : i;
+            run.end = i + 1;
+        }
+    }
+    return run;
+}

@@ -116,8 +116,44 @@ static void test_nothing_to_shade(void) {
     CHECK(!motech_light_row_shades(&row, g_plan.tiles, 1, &around));
 }
 
+/* The run of a light holds each tile that reaches the box, ends at one on both sides and leaves the
+ * tiles of other lights out. */
+static void test_tile_runs(void) {
+    enum { TILES = 6, FIRST = 1, COUNT = 4 };
+    const MoTechLight light = light_of(MOTECH_LIGHT_POINT);
+    plan_for(&light);
+    const MoTechShadowTile near = g_plan.tiles[0];
+    const MoTechLightBox around = {{-1, 0, -1}, {1, 2, 1}};
+    CHECK(motech_shadow_tile_reaches(&near, &around));
+    MoTechLightRow row = {0};
+    CHECK_EQ(motech_light_pack(&light, 0, nullptr, &g_plan, &row), MOTECH_OK);
+    row.first_tile = (float)FIRST;
+    row.tile_count = (float)COUNT;
+    for (uint32_t set = 0; set < 1u << TILES; set++) {
+        MoTechShadowTile tiles[TILES];
+        uint32_t first = 0, end = 0;
+        for (uint32_t t = 0; t < TILES; t++) {
+            const bool reaches = (set >> t & 1u) != 0;
+            const bool ours = t >= FIRST && t < FIRST + COUNT;
+            tiles[t] = near;
+            tiles[t].strength = reaches ? 1.0f : 0.0f;
+            if (reaches && ours) {
+                first = end > 0 ? first : t;
+                end = t + 1;
+            }
+        }
+        const MoTechTileRun run = motech_light_row_tiles(&row, tiles, TILES, &around);
+        CHECK_EQ(run.first, first);
+        CHECK_EQ(run.end, end);
+        CHECK_EQ(run.end > run.first, motech_light_row_shades(&row, tiles, TILES, &around));
+    }
+    const MoTechTileRun none = motech_light_row_tiles(&row, nullptr, 0, &around);
+    CHECK_EQ(none.first, none.end);
+}
+
 int main(void) {
     test_begin();
+    test_tile_runs();
     check_light(MOTECH_LIGHT_POINT);
     check_light(MOTECH_LIGHT_SPOT);
     check_light(MOTECH_LIGHT_DIRECTIONAL);

@@ -82,15 +82,14 @@ mediump float motech_shadow_tile(int row, bool sun, vec3 world, mediump vec3 nor
     return mix(1.0, lit, strength);
 }
 
-/* How much of light number `light` passes the casters of its tiles, from 0 to 1. Each caster holds off the strength of
- * its tile and no more. A point outside the ball of a tile reads one row of it. The search for the next ball is a
- * loop of its own: a processor that steps many points at once then runs the lookup as often as its busiest point
- * needs it, and not once for every tile. */
-mediump float motech_shadow(int light, vec3 world, mediump vec3 normal) {
-    vec2 span = motech_light_at(light * MOTECH_LIGHT_ROWS + 3).yz;
-    bool sun = motech_light_at(light * MOTECH_LIGHT_ROWS).w <= 0.0;
-    int row = int(span.x) * MOTECH_TILE_ROWS;
-    int end = row + int(span.y) * MOTECH_TILE_ROWS;
+/* How much of a light passes the casters of the tiles from number `first` up to `last`, from 0 to 1, without `last`. Each caster holds
+ * off the strength of its tile and no more. A host that knows the run of tiles that reaches its draw
+ * (motech_light_row_tiles) gives that one, and the light of a sun does not spread. A point outside the ball of a tile
+ * reads one row of it. The search for the next ball is a loop of its own: a processor that steps many points at once
+ * then runs the lookup as often as its busiest point needs it, and not once for every tile. */
+mediump float motech_shadow_run(int first, int last, bool sun, vec3 world, mediump vec3 normal) {
+    int row = first * MOTECH_TILE_ROWS;
+    int end = last * MOTECH_TILE_ROWS;
     mediump float visible = 1.0;
     while (row < end) {
         bool inside = false;
@@ -102,6 +101,13 @@ mediump float motech_shadow(int light, vec3 world, mediump vec3 normal) {
         if (inside) visible *= motech_shadow_tile(row - MOTECH_TILE_ROWS, sun, world, normal);
     }
     return visible;
+}
+
+/* The same for all tiles of light number `light`. */
+mediump float motech_shadow(int light, vec3 world, mediump vec3 normal) {
+    vec2 span = motech_light_at(light * MOTECH_LIGHT_ROWS + 3).yz;
+    bool sun = motech_light_at(light * MOTECH_LIGHT_ROWS).w <= 0.0;
+    return motech_shadow_run(int(span.x), int(span.x) + int(span.y), sun, world, normal);
 }
 
 /* The radiance of light number `light` at a point before any shadow. toward is the unit vector to

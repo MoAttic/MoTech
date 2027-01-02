@@ -45,5 +45,22 @@ typedef struct MoTechLightBox {
 [[nodiscard]] bool motech_light_row_shades(const MoTechLightRow *row,
                                            MOTECH_NULLABLE(const MoTechShadowTile *) tiles,
                                            uint32_t tile_count, const MoTechLightBox *box);
+/**
+ * A run of shadow tiles that stand beside each other.
+ * @behavior Names its tiles by their numbers, from first up to end and without end.
+ * @invariant first is end for a run without a tile.
+ */
+typedef struct MoTechTileRun {
+    uint32_t first, end;
+} MoTechTileRun;
+/**
+ * Finds the tiles of a light that motech_shadow_run of light_surface.glsl has to read on a box.
+ * @behavior Gives the shortest run that holds every tile of the light that reaches the box. tiles
+ * are those that the row was packed with, tile_count in all.
+ * @invariant A tile of the light outside of the run reaches no point of the box.
+ */
+[[nodiscard]] MoTechTileRun motech_light_row_tiles(const MoTechLightRow *row,
+                                                   MOTECH_NULLABLE(const MoTechShadowTile *) tiles,
+                                                   uint32_t tile_count, const MoTechLightBox *box);
 
 #endif
