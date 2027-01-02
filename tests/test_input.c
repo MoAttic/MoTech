@@ -626,7 +626,9 @@ static void test_held_mask(void) {
     CHECK(m != nullptr);
     const int up = motech_input_define_action(m, "up");
     const int down = motech_input_define_action(m, "down");
-    CHECK_EQ(motech_input_bind_action(m, up, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_W)), MOTECH_OK);
+    CHECK_EQ(
+        motech_input_bind_action(m, up, src(MOTECH_DEVICE_KEYBOARD, MOTECH_INPUT_BUTTON, KEY_W)),
+        MOTECH_OK);
     const MoTechInputEvent press = button(MOTECH_DEVICE_KEYBOARD, KEY_W, 1.0f);
     motech_input_handle_event(m, &press);
     int actions[COUNT];

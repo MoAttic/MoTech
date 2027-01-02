@@ -354,7 +354,8 @@ bool motech_input_action_down(const MoTechInputMap *map, int id) {
     return action_ok(map, id) && map->actions[id].down;
 }
 
-void motech_input_held(const MoTechInputMap *map, const int *actions, size_t count, uint64_t *held) {
+void motech_input_held(const MoTechInputMap *map, const int *actions, size_t count,
+                       uint64_t *held) {
     if (!actions || !held) {
         return;
     }
